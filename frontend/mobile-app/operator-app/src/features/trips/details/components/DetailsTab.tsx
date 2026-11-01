@@ -202,7 +202,13 @@ function TripSummary({ trip, overview, f }: { trip: OperatorTripDetail; overview
     { label: 'Started', value: run.start ? f.dateTime(run.start) : 'Not recorded' },
     { label: 'Delivered', value: run.end ? f.dateTime(run.end) : 'Not recorded' },
     { label: 'Time taken', value: run.sec ? formatDuration(run.sec) : 'Not recorded' },
-    ...run.legs.map((l) => ({ label: l.label, value: formatDuration(l.sec) })),
+    // The booked transit time beside the real one (TestFlight 31 Oct 20:27: "show allowed transit time").
+    ...(run.allowed ? [{
+      label: 'Allowed transit',
+      value: formatDuration(run.allowed),
+      color: run.sec ? (run.sec <= run.allowed ? TONE.green.fg : TONE.red.fg) : undefined,
+    }] : []),
+    ...run.legs.map((l) => ({ label: l.label, value: `${formatDuration(l.sec)}${l.allowed ? ` · allowed ${formatDuration(l.allowed)}` : ''}` })),
     // Under 1 km means the truck's GPS never reported the drive, not that it didn't move.
     { label: 'Distance driven', value: meters >= 1000 ? `${Math.round(meters / 1000)} km` : 'No GPS record' },
     {

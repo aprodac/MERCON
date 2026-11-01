@@ -130,6 +130,15 @@ function spanOf(stops: Stop[]): { start: string; end: string; sec: number } | nu
   return start && end && sec > 0 ? { start, end, sec } : null;
 }
 
+/** The booked time from the first stop to the last (the transit time the trip was allowed), in seconds; null without both plans. */
+function plannedSpanOf(stops: Stop[]): number | null {
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  if (!first || !last || first === last) return null;
+  const sec = (ms(last.planned_arrival) - ms(first.planned_arrival)) / 1000;
+  return sec > 0 ? sec : null;
+}
+
 /**
  * How long the trip really ran. The stop times (taken off the driver's
  * screenshots or GPS) win over the Start / Finish taps, which a driver on the
@@ -138,7 +147,9 @@ function spanOf(stops: Stop[]): { start: string; end: string; sec: number } | nu
  */
 export function runTimes(t: OperatorTripDetail): {
   start: string | null; end: string | null; sec: number | null;
-  legs: { label: string; sec: number }[];
+  /** The booked transit time, first stop to last (TestFlight 31 Oct 20:27: "show allowed transit time"). */
+  allowed: number | null;
+  legs: { label: string; sec: number; allowed: number | null }[];
 } {
   const legs = tripLegsOf(t);
   const all = spanOf(sortedStops(t));
@@ -146,9 +157,9 @@ export function runTimes(t: OperatorTripDetail): {
   const run = all ?? (tapped > 0 ? { start: t.actual_start!, end: t.actual_end!, sec: tapped } : null);
   const legTimes = legs.round
     ? ([['Leg 1 going', spanOf(legs.outbound)], ['Leg 2 returning', spanOf(legs.ret)]] as const)
-        .flatMap(([label, span]) => (span ? [{ label, sec: span.sec }] : []))
+        .flatMap(([label, span]) => (span ? [{ label, sec: span.sec, allowed: plannedSpanOf(label === 'Leg 1 going' ? legs.outbound : legs.ret) }] : []))
     : [];
-  return { start: run?.start ?? t.actual_start ?? null, end: run?.end ?? t.actual_end ?? null, sec: run?.sec ?? null, legs: legTimes };
+  return { start: run?.start ?? t.actual_start ?? null, end: run?.end ?? t.actual_end ?? null, sec: run?.sec ?? null, allowed: plannedSpanOf(sortedStops(t)), legs: legTimes };
 }
 
 export const delayText = (s: Stop) =>

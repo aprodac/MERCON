@@ -23,7 +23,7 @@ import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { driverTimelineProgress, driverWorkflowState } from '../utils/driverWorkflow';
 import { useCurrentTrip } from '../hooks/use-current-trip';
 import { useScheduledTrips } from '../hooks/use-scheduled-trips';
-import { tripService, plannedRouteText, statusLabel, stopAddress, stopLabel, isRoundTrip, parseStopWorkflowState, getTripChargeValue, getMonthlyDriverPayout, DRIVER_WORKFLOW_STATES, type TripStatus, type MobileTrip } from '@mercon/mobile-shared/lib/trips';
+import { workflowStateStore, tripService, plannedRouteText, statusLabel, stopAddress, stopLabel, isRoundTrip, parseStopWorkflowState, getTripChargeValue, getMonthlyDriverPayout, DRIVER_WORKFLOW_STATES, type TripStatus, type MobileTrip } from '@mercon/mobile-shared/lib/trips';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { useLanguage, getLocalizedStatus, bilingual, translate } from '@mercon/mobile-shared/lib/language-context';
 import { parseTripRouteNodes, getIntermediateStops, getOutboundIntermediateStops, getReturnIntermediateStops, targetFromWorkflowState, type TimelineStop } from '../utils/routeParser';
@@ -202,6 +202,20 @@ const HomeScreen = () => {
   // The office undid a step (or moved the trip on): say so on Home until read,
   // so what Start does next is no surprise (TestFlight feedback after an undo).
   const { items: notes, markRead: markNoteRead } = useNotifications();
+  // The office undid a step while the app was closed: drop the step this phone saved for that
+  // trip (else "Not started" comes back as the old step, e.g. "Next stop"), mark it seen and
+  // refetch. No banner — telling drivers about it only confused them (TestFlight 31 Oct 17:25).
+  useEffect(() => {
+    const undone = notes.filter((n) => n.type === 'TripSteppedBack' && !n.is_read);
+    if (!undone.length) return;
+    void (async () => {
+      for (const n of undone) {
+        if (n.entity_id) await workflowStateStore.clearState(n.entity_id);
+        markNoteRead(n.id);
+      }
+      await refetch();
+    })();
+  }, [notes, markNoteRead, refetch]);
   /** Same, but one language only — for small pills where both would not fit. */
   const LS = (en: string, ur: string) => (language === 'ur' ? ur : en);
   const [activeTab, setActiveTab] = useState('Home');
@@ -841,16 +855,8 @@ const HomeScreen = () => {
                 // A trip log has no pickup arrival to wait for once started.
                 const late = displayTrip.driver_workflow_state === TRIP_LOG_STATE ? 0 : minutesLate(displayTrip);
                 const lateText = late >= 60 ? `${Math.floor(late / 60)} h ${late % 60} min` : `${late} min`;
-                const officeChange = notes.find((n) => n.type === 'TripSteppedBack' && !n.is_read && n.entity_id === displayTrip.id);
                 return (
                   <View style={styles.actionsContainer}>
-                    {officeChange ? (
-                      <TouchableOpacity style={styles.officeBanner} activeOpacity={0.8} onPress={() => markNoteRead(officeChange.id)} accessibilityRole="button" accessibilityLabel="Dismiss">
-                        <Text style={styles.officeBannerTitle}>{localizeNotification(officeChange, language).title}</Text>
-                        <Text style={styles.officeBannerText}>{localizeNotification(officeChange, language).message}</Text>
-                        <Text style={styles.officeBannerHint}>{L('Tap to dismiss', 'بند کرنے کے لیے ٹیپ کریں')}</Text>
-                      </TouchableOpacity>
-                    ) : null}
                     {late > 0 ? (
                       <View style={styles.lateBanner}>
                         <Clock size={16} color="#92400E" strokeWidth={2.2} />

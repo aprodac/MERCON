@@ -699,7 +699,13 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
    * unless the operator untick it: this trip only (TestFlight 29 Oct).
    */
   const [saveQuotation, setSaveQuotation] = useState(true);
-  const savesNewQuotation = priceState === 'define' && num(slot.billingAmount) > 0 && saveQuotation;
+  /**
+   * A quotation's price edited for this trip: kept for this trip only, unless the operator picks
+   * "Save as a new quotation" (TestFlight 31 Oct 17:46). Off by default; the price card resets it.
+   */
+  const [saveEditedQuotation, setSaveEditedQuotation] = useState(false);
+  const savesNewQuotation = num(slot.billingAmount) > 0
+    && ((priceState === 'define' && saveQuotation) || (priceState === 'matched' && saveEditedQuotation));
 
   const setCustomerId = useCallback((id: string) => {
     setCustomerIdRaw(id);
@@ -1490,6 +1496,8 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     savesNewQuotation,
     saveQuotation,
     setSaveQuotation,
+    saveEditedQuotation,
+    setSaveEditedQuotation,
     payoutMissing,
     dutyMinutes,
     // route

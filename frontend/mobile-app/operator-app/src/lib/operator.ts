@@ -1387,6 +1387,12 @@ export const operatorService = {
     return data.data;
   },
 
+  /** "Undo" of Make stop / Add to a stop: the send comes off its stop (a stop made for it goes). */
+  async logEntryOffStop(tripId: string, entry: string): Promise<{ stop_removed: boolean }> {
+    const { data } = await api.delete(`/trips/${tripId}/log/${encodeURIComponent(entry)}/stop`);
+    return data.data;
+  },
+
   /** A driver's photo / screenshot sent by mistake → Recently deleted (restorable). */
   async deleteTripPhoto(tripId: string, docId: string): Promise<void> {
     await api.delete(`/trips/${tripId}/photos/${docId}`);

@@ -31,6 +31,7 @@ export function DriverLog({ trip, f, onOpen, onPick, onDone }: {
   const stops = useMemo(() => sortedStops(trip), [trip]);
   const [expanded, setExpanded] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [undoing, setUndoing] = useState<string | null>(null);
   // What the screenshots say each open send is: a stop, LOAD / UNLOAD, arrived, left. Two sends never claim one stop.
   const suggestions = useMemo(() => {
     const out = new Map<string, TripLogSuggestion>();
@@ -61,6 +62,27 @@ export function DriverLog({ trip, f, onOpen, onPick, onDone }: {
     } finally {
       setConfirming(null);
     }
+  };
+  const undoStop = (e: LogEntry, stopIdx: number) => {
+    const name = stopName(stops[stopIdx], stopIdx);
+    Alert.alert('Take it off the stop?', `This send comes off Stop ${stopIdx + 1} · ${name}. A stop made for it is removed; a stop it was added to gets its earlier times back. Its screenshots go back to "to check".`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Undo',
+        style: 'destructive',
+        onPress: async () => {
+          setUndoing(e.id);
+          try {
+            await operatorService.logEntryOffStop(trip.id, e.id);
+            onDone();
+          } catch (err) {
+            Alert.alert('Could not undo', getApiErrorMessage(err));
+          } finally {
+            setUndoing(null);
+          }
+        },
+      },
+    ]);
   };
   const open = entries.filter((e) => !e.stop_id).length;
 
@@ -96,7 +118,8 @@ export function DriverLog({ trip, f, onOpen, onPick, onDone }: {
             <View style={s.head}>
               <View style={{ flex: 1, minWidth: 0 }}>
                 {/* Numbered in the order sent (owner, 23 Oct). */}
-                <Text style={s.time}><Text style={s.num}>#{i + 1}</Text>{'  '}{f.smart(e.at)}{stopIdx < 0 ? <Text style={[s.timeState, s.timeTodo]}>{'  '}· time to confirm</Text> : null}</Text>
+                <Text style={s.time}><Text style={s.num}>#{i + 1}</Text>{'  '}{f.smart(e.at)}{/* Check times marks every screenshot checked, on a stop or not — so say so here too (TestFlight 31 Oct 20:11: "time already saved … but above it's telling to confirm time"). */}
+                  {stopIdx < 0 ? <Text style={[s.timeState, confirmed ? s.timeOk : s.timeTodo]}>{'  '}· {confirmed ? 'time checked' : 'time to confirm'}</Text> : null}</Text>
                 {e.place ? (
                   <View style={s.placeRow}>
                     <MapPin size={12} color={MUTED} />
@@ -112,6 +135,10 @@ export function DriverLog({ trip, f, onOpen, onPick, onDone }: {
                 </View>
                 {/* Whether its time was checked (TestFlight 24 Oct: "show whether the times are confirmed or not"). */}
                 <Text style={[s.timeState, confirmed ? s.timeOk : s.timeTodo]}>{confirmed ? '✓ Time confirmed' : 'Time to confirm'}</Text>
+                {/* Put on the wrong stop: take it back off (TestFlight 31 Oct 20:33: "Undo of make stop"). */}
+                <TouchableOpacity onPress={() => undoStop(e, stopIdx)} disabled={undoing === e.id} hitSlop={8} accessibilityRole="button" accessibilityLabel="Undo: take this send off the stop">
+                  <Text style={s.undo}>{undoing === e.id ? 'Undoing…' : 'Undo'}</Text>
+                </TouchableOpacity>
                 </View>
               ) : (
                 <TouchableOpacity style={s.btn} onPress={() => { tap(); onPick(e); }} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="Make a stop or add to one">
@@ -266,6 +293,7 @@ export function LogStopSheet({ trip, entry, f, tz, onClose, onDone }: {
 }
 
 const s = StyleSheet.create({
+  undo: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
   open: { fontSize: 12, fontWeight: '800', color: '#B42318' },
   folded: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E4E4E7', paddingHorizontal: 14, paddingVertical: 12, marginBottom: 12 },
   foldedText: { flex: 1, fontSize: 13.5, fontWeight: '700', color: INK },

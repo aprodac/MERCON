@@ -28,7 +28,7 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
   const router = useRouter();
   const queryClient = useQueryClient();
   /** "Saved as Given TT …" under the transit tile, per leg, after a save from the sheet. */
-  const [savedNote, setSavedNote] = useState<{ out?: string; return?: string }>({});
+  const [savedNote, setSavedNote] = useState<{ out?: { text: string; key: string }; return?: { text: string; key: string } }>({});
   const { slot } = form;
   const issues = form.stepIssues(2);
   const err = (field: string) => (showErrors ? issues.find((i) => i.field === field || i.field === `${field}-${slot.id}`)?.message : undefined);
@@ -63,13 +63,29 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
   /** Saves a transit time as the route's Given TT for this customer, every truck size (TestFlight 29 Oct). */
   const saveGivenTT = (leg: 'out' | 'return', from: string, to: string, min: number) => {
     if (!form.customerId || !placeKey(from) || !placeKey(to)) return;
+    const key = `${leg}|${placeKey(from)}|${placeKey(to)}|${ANY_SIZE}`;
     operatorService
-      .setPlannedTransit(form.customerId, `${leg}|${placeKey(from)}|${placeKey(to)}|${ANY_SIZE}`, min)
+      .setPlannedTransit(form.customerId, key, min)
       .then(() => {
         queryClient.invalidateQueries({ queryKey: ['transit', form.customerId] });
-        setSavedNote((n) => ({ ...n, [leg]: `✓ Saved ${transitText(min)} as ${company}'s Given TT for ${niceName(from)} → ${niceName(to)}` }));
+        setSavedNote((n) => ({ ...n, [leg]: { key, text: `✓ Saved ${transitText(min)} as ${company}'s Given TT for ${niceName(from)} → ${niceName(to)}` } }));
       })
       .catch(() => Alert.alert('Couldn’t save the transit time', 'It is still set on this trip. Try again from the transit time.'));
+  };
+  /**
+   * Unticked after saving it here: take the saved Given TT off again, and the "Saved" line with it
+   * (TestFlight 31 Oct 11:07: "first I tapped save as JDL … then made it off but still showing saved").
+   */
+  const unsaveGivenTT = (leg: 'out' | 'return') => {
+    const note = savedNote[leg];
+    if (!note || !form.customerId) return;
+    operatorService
+      .clearPlannedTransit(form.customerId, note.key)
+      .then(() => {
+        queryClient.invalidateQueries({ queryKey: ['transit', form.customerId] });
+        setSavedNote((n) => ({ ...n, [leg]: undefined }));
+      })
+      .catch(() => Alert.alert('Couldn’t remove the saved transit time', 'Try again from the transit time.'));
   };
   // Saved TTs belong to one customer (TestFlight 30 Oct: "TT added for iMile should only reflect to them").
   const company = niceName(form.selectedCustomer?.name) || 'this customer';
@@ -135,7 +151,7 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
   );
   // Planned vs real transit times of this customer, opened on this truck size; says so when the drop-off
   // still follows a saved time (not once the user set the drop-off by hand).
-  const savedLine = (leg: 'out' | 'return') => (savedNote[leg] ? <Text style={styles.savedNote}>{savedNote[leg]}</Text> : null);
+  const savedLine = (leg: 'out' | 'return') => (savedNote[leg] ? <Text style={styles.savedNote}>{savedNote[leg]!.text}</Text> : null);
   const transitLink = form.customerId ? (
     <TouchableOpacity
       onPress={() => { tap(); router.push({ pathname: '/transit-times', params: { customerId: form.customerId, customerName: form.selectedCustomer?.name ?? '', size: form.vehicleType ?? '' } }); }}
@@ -331,7 +347,8 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
         arrivalText={(m) => { const { time, days } = transitAt(m); return `Drop-off ${time}${plusDays(days)}`; }}
         saveLabel={saveLabelFor(slot.origin, slot.destination)}
         saveSub={saveSub}
-        onDone={(m, save) => { setTransit(m); setTransitOpen(null); if (save) saveGivenTT('out', slot.origin, slot.destination, m); }}
+        saved={!!savedNote.out}
+        onDone={(m, save) => { setTransit(m); setTransitOpen(null); if (save) saveGivenTT('out', slot.origin, slot.destination, m); else unsaveGivenTT('out'); }}
         onClose={() => setTransitOpen(null)}
       />
       <TransitSheet
@@ -341,7 +358,8 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
         arrivalText={(m) => { const { time, days } = later(returnLoad?.time ?? '00:00', m); return `Arrival home ${time}${plusDays(days)}`; }}
         saveLabel={saveLabelFor(returnFrom, returnTo)}
         saveSub={saveSub}
-        onDone={(m, save) => { setReturnTransit(m); setTransitOpen(null); if (save) saveGivenTT('return', returnFrom, returnTo, m); }}
+        saved={!!savedNote.return}
+        onDone={(m, save) => { setReturnTransit(m); setTransitOpen(null); if (save) saveGivenTT('return', returnFrom, returnTo, m); else unsaveGivenTT('return'); }}
         onClose={() => setTransitOpen(null)}
       />
       <WhenSheet
