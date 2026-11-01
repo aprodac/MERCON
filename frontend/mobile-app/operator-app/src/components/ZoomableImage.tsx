@@ -9,10 +9,15 @@ import { Image, ScrollView, View, type StyleProp, type ViewStyle } from 'react-n
 export function ZoomableImage({ uri, style }: { uri: string | null | undefined; style?: StyleProp<ViewStyle> }) {
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   return (
-    <View style={style} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
+    <View style={[{ overflow: 'hidden' }, style]} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       {size && uri ? (
         <ScrollView
+          // A new size (the strip grows / shrinks, a time starts editing) or a new photo starts
+          // fresh at 1× and centred. Without this the old zoom and scroll position stayed and the
+          // photo sat off to one side, half out of its frame (TestFlight 1 Nov).
+          key={`${uri}|${Math.round(size.w)}x${Math.round(size.h)}`}
           style={{ flex: 1 }}
+          contentInsetAdjustmentBehavior="never"
           maximumZoomScale={5}
           minimumZoomScale={1}
           bouncesZoom
