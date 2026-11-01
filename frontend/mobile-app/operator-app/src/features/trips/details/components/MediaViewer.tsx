@@ -4,7 +4,8 @@
  *
  * Layout, top to bottom: header (where / which trip / n of m) → the photo, as big as possible →
  * one strip of facts (sent mark, GPS, notes) → a toolbar of equal icon buttons → Send.
- * The full geotag stamp folds into the GPS line so it never pushes the photo off screen.
+ * The full geotag stamp folds into the GPS line and opens over the photo's bottom edge, so the
+ * photo keeps the same size whether it is open or not.
  */
 import React, { useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Modal, FlatList, Linking, useWindowDimensions, StatusBar } from 'react-native';
@@ -134,6 +135,22 @@ export function MediaViewer({ items, startIndex, title, context, onClose, onSend
                 <Text style={s.counterText}>{index + 1} / {items.length}</Text>
               </View>
             ) : null}
+            {/* The stamp opens over the bottom of the photo, so the photo never shrinks for it. */}
+            {stampOpen && geo ? (
+              <TouchableOpacity style={s.stampScrim} activeOpacity={1} onPress={() => setStampOpen(false)} accessibilityLabel="Hide GPS stamp">
+                <View style={s.stamp}>
+                  <GoogleMapsGeotagPreview
+                    latitude={geo.lat}
+                    longitude={geo.lng}
+                    timestamp={geo.captured_at}
+                    locationName={geo.place ?? null}
+                    fullAddress={geo.address ?? null}
+                    companyName={geo.customer ?? null}
+                    bottomPadding={10}
+                  />
+                </View>
+              </TouchableOpacity>
+            ) : null}
             {many && items.length <= 12 ? (
               <View style={s.dots} pointerEvents="none">
                 {items.map((m, i) => <View key={m.id} style={[s.dot, i === index && s.dotOn]} />)}
@@ -181,19 +198,6 @@ export function MediaViewer({ items, startIndex, title, context, onClose, onSend
                   <Text style={s.geoToggle}>{stampOpen ? 'Hide' : 'GPS stamp'}</Text>
                   {stampOpen ? <ChevronUp size={14} color="#A1A1AA" /> : <ChevronDown size={14} color="#A1A1AA" />}
                 </TouchableOpacity>
-                {stampOpen ? (
-                  <View style={s.stamp}>
-                    <GoogleMapsGeotagPreview
-                      latitude={geo.lat}
-                      longitude={geo.lng}
-                      timestamp={geo.captured_at}
-                      locationName={geo.place ?? null}
-                      fullAddress={geo.address ?? null}
-                      companyName={geo.customer ?? null}
-                      bottomPadding={10}
-                    />
-                  </View>
-                ) : null}
               </>
             ) : null}
           </View>
@@ -280,7 +284,8 @@ const s = StyleSheet.create({
   geoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 24 },
   geoText: { flex: 1, color: '#D4D4D8', fontSize: 13, fontVariant: ['tabular-nums'] },
   geoToggle: { color: '#A1A1AA', fontSize: 12, fontWeight: '700' },
-  stamp: { borderRadius: 12, overflow: 'hidden', marginTop: 10 },
+  stampScrim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'flex-end', paddingHorizontal: 12, paddingBottom: 14, backgroundColor: 'rgba(0,0,0,0.35)' },
+  stamp: { borderRadius: 14, overflow: 'hidden' },
 
   tools: { flexDirection: 'row', gap: 8, marginHorizontal: 16, marginTop: 10 },
   tool: { flex: 1, minHeight: 58, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.08)', alignItems: 'center', justifyContent: 'center', gap: 5, paddingHorizontal: 4, paddingVertical: 8 },
