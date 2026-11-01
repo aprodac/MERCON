@@ -53,6 +53,9 @@ export const stepBack = async (req: Request, res: Response) => {
         'TripSteppedBack',
         'Trip',
         result.trip_id,
+        undefined,
+        // No phone notification: the app refreshes quietly; drivers found "undone" confusing (TestFlight 31 Oct 17:25).
+        { push: false },
       );
     }
     res.json({ success: true, data: result });
@@ -126,6 +129,8 @@ export const undoStepBackHandler = async (req: Request, res: Response) => {
         'TripSteppedBack',
         'Trip',
         tripId,
+        undefined,
+        { push: false },
       );
     }
     res.json({ success: true, data: result });

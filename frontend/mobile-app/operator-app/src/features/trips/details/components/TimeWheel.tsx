@@ -11,6 +11,7 @@ import * as Haptics from 'expo-haptics';
 import { INK, MUTED } from './parts';
 
 const ROW = 36;
+const WIDTH = 64;
 const VISIBLE = 5; // odd, so one row sits in the middle
 const padFor = (visible: number) => ROW * ((visible - 1) / 2);
 /** The rows repeat this many times; the wheel sits in the middle copy and hops back to it after each turn. */
@@ -52,10 +53,17 @@ function Wheel({ count, value, onChange, label, visible }: { count: number; valu
   };
 
   return (
-    <View style={{ width: 64, height: ROW * visible }}>
+    <View style={{ width: WIDTH, height: ROW * visible, overflow: 'hidden' }}>
       <ScrollView
         ref={ref}
         nestedScrollEnabled
+        // Up and down only: iOS let the seconds wheel slide sideways and cut its numbers in half
+        // (TestFlight 1 Nov). The content is pinned to the wheel's width and side-scrolling is off.
+        horizontal={false}
+        directionalLockEnabled
+        alwaysBounceHorizontal={false}
+        showsHorizontalScrollIndicator={false}
+        contentInsetAdjustmentBehavior="never"
         showsVerticalScrollIndicator={false}
         snapToInterval={ROW}
         decelerationRate="fast"
@@ -63,7 +71,7 @@ function Wheel({ count, value, onChange, label, visible }: { count: number; valu
         onLayout={() => ref.current?.scrollTo({ y: home(value), animated: false })}
         onScrollEndDrag={onDragEnd}
         onMomentumScrollEnd={(e) => settle(e.nativeEvent.contentOffset.y)}
-        contentContainerStyle={{ paddingVertical: padFor(visible) }}
+        contentContainerStyle={{ width: WIDTH, paddingVertical: padFor(visible) }}
         accessibilityLabel={label}
       >
         {Array.from({ length: count * COPIES }, (_, row) => {
@@ -74,10 +82,10 @@ function Wheel({ count, value, onChange, label, visible }: { count: number; valu
             <TouchableOpacity
               key={row}
               activeOpacity={0.6}
-              style={s.item}
+              style={[s.item, { width: WIDTH }]}
               onPress={() => { ref.current?.scrollTo({ y: row * ROW, animated: true }); pick(i); }}
             >
-              <Text style={[s.itemText, d === 0 ? s.itemOn : d === 1 ? s.itemNear : s.itemFar]}>{p2(i)}</Text>
+              <Text maxFontSizeMultiplier={1.15} numberOfLines={1} style={[s.itemText, d === 0 ? s.itemOn : d === 1 ? s.itemNear : s.itemFar]}>{p2(i)}</Text>
             </TouchableOpacity>
           );
         })}

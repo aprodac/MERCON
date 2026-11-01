@@ -320,7 +320,9 @@ export const createDriverNotification = async (
   type: string,
   entity_type?: string,
   entity_id?: string,
-  dataPayload?: Record<string, any>
+  dataPayload?: Record<string, any>,
+  /** `push: false`: stored and sent live to an open app, but no phone notification. */
+  opts?: { push?: boolean }
 ) => {
   try {
     const notification = await prisma.notification.create({
@@ -330,6 +332,8 @@ export const createDriverNotification = async (
     // 1. Emit real-time Socket.io event to driver's private room
     const shown = visibleNotificationMessage(message);
     getIO()?.to(`driver:${driverId}`).emit(`driver:notification:${driverId}`, { ...notification, message: shown });
+
+    if (opts?.push === false) return notification;
 
     // 2. Attempt push notification dispatch (non-blocking for DB and socket)
     const pushData = {

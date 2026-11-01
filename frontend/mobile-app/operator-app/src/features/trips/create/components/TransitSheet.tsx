@@ -25,7 +25,7 @@ export const transitText = (min: number) => {
   return h && m ? `${h} h ${m} m` : h ? `${h} h` : `${m} m`;
 };
 
-export function TransitSheet({ visible, title = 'Transit time', value, arrivalText, saveLabel, saveSub, onDone, onClose }: {
+export function TransitSheet({ visible, title = 'Transit time', value, arrivalText, saveLabel, saveSub, saved = false, onDone, onClose }: {
   visible: boolean;
   title?: string;
   /** Current transit time in minutes, if any. */
@@ -39,6 +39,8 @@ export function TransitSheet({ visible, title = 'Transit time', value, arrivalTe
   saveLabel?: string;
   /** The line under it, e.g. which company's trips use the saved time. */
   saveSub?: string;
+  /** Already saved from this sheet: the box starts ticked, and unticking it takes the save back. */
+  saved?: boolean;
   onDone: (min: number, save: boolean) => void;
   onClose: () => void;
 }) {
@@ -50,7 +52,7 @@ export function TransitSheet({ visible, title = 'Transit time', value, arrivalTe
     setShownFor(visible);
     if (visible) {
       setDraft(value && value > 0 ? Math.min(MAX_HOURS * 60, Math.round(value / MINUTE_STEP) * MINUTE_STEP) : 8 * 60);
-      setSave(false);
+      setSave(saved);
     }
   }
   const h = Math.floor(draft / 60);

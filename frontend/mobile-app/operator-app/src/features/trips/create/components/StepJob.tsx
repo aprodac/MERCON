@@ -1,5 +1,5 @@
 /** Step 1 — customer, their quotations, route and price. */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, TextInput, StyleSheet, FlatList } from 'react-native';
 import { ArrowRight, Building2, CheckCircle2, Clock, FileText, MapPin, Pencil, Repeat, RotateCcw, Route, Search, X, Receipt, Plus, ChevronDown, ChevronUp, Timer, type LucideIcon } from 'lucide-react-native';
 import { Colors, Spacing, Radius } from '@mercon/mobile-shared/theme/tokens';
@@ -54,6 +54,9 @@ export function StepJob({ form, showErrors, onSetPayout }: {
   const priceEdited = Boolean(
     quoted && (Number(form.slot.billingAmount) !== Number(quoted.billingAmount) || Number(form.slot.driverPayout || 0) !== Number(quoted.driverPayout || 0)),
   );
+  // Back to the quotation's own price (Reset, or another quotation): nothing new to save.
+  const { setSaveEditedQuotation } = form;
+  useEffect(() => { if (!priceEdited) setSaveEditedQuotation(false); }, [priceEdited, setSaveEditedQuotation]);
 
   // One list for recent routes and quotations (TestFlight 30 Oct: "combine recent routes and quotations").
   // A recent route that used a quotation is shown on that quotation's card; one without a quotation gets
@@ -296,11 +299,15 @@ export function StepJob({ form, showErrors, onSetPayout }: {
             </TouchableOpacity>
             {priceEdited ? (
               <>
-                <Chip label="Edited for this trip" tone="accent" />
+                <Chip label={form.saveEditedQuotation ? 'New quotation' : 'Edited for this trip'} tone="accent" />
                 <LinkButton label="Reset" onPress={() => form.updateSlot({ billingAmount: quoted!.billingAmount, driverPayout: quoted!.driverPayout })} />
               </>
             ) : null}
           </View>
+          {/* An edited price: this trip only, or a new quotation at this price (TestFlight 31 Oct 17:46). */}
+          {priceEdited ? (
+            <PriceSaveChoice save={form.saveEditedQuotation} onChange={form.setSaveEditedQuotation} saveLabel="Save as new quotation" />
+          ) : null}
         </>
       )}
       {charges}
@@ -314,13 +321,8 @@ export function StepJob({ form, showErrors, onSetPayout }: {
       </Text>
       {tripSelects}
       <PriceInputs form={form} err={err} />
-      {/* TestFlight 29 Oct: "option to set it only for this trip, not as quotation rate". */}
-      <TouchableOpacity style={styles.saveQuoteRow} onPress={() => { tap(); form.setSaveQuotation(!form.saveQuotation); }} activeOpacity={0.7} accessibilityRole="checkbox" accessibilityState={{ checked: form.saveQuotation }}>
-        <View style={[styles.saveQuoteBox, form.saveQuotation && styles.saveQuoteBoxOn]}>
-          {form.saveQuotation ? <CheckCircle2 size={14} color={Colors.white} /> : null}
-        </View>
-        <Text style={styles.saveQuoteText}>Save as a quotation for this customer</Text>
-      </TouchableOpacity>
+      {/* TestFlight 29 Oct / 31 Oct 18:30: "only for this trip" or saved as the customer's quotation — two clear choices, not a tick box. */}
+      <PriceSaveChoice save={form.saveQuotation} onChange={form.setSaveQuotation} saveLabel="Save as quotation" />
       {charges}
     </Section>
   ) : (
@@ -1175,6 +1177,28 @@ const tl = StyleSheet.create({
   feeInput: { flex: 1, fontSize: 13, color: Colors.charcoal, paddingVertical: 0 },
 });
 
+/** "Only this trip" | "Save as quotation": where a typed price goes when the trip is created. */
+function PriceSaveChoice({ save, onChange, saveLabel }: { save: boolean; onChange: (save: boolean) => void; saveLabel: string }) {
+  const opt = (on: boolean, label: string, value: boolean) => (
+    <TouchableOpacity
+      style={[styles.choiceOpt, on && styles.choiceOn]}
+      onPress={() => { tap(); onChange(value); }}
+      activeOpacity={0.8}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: on }}
+    >
+      {on ? <CheckCircle2 size={14} color={Colors.white} /> : null}
+      <Text style={[styles.choiceText, on && styles.choiceTextOn]} numberOfLines={1}>{label}</Text>
+    </TouchableOpacity>
+  );
+  return (
+    <View style={styles.choice} accessibilityRole="radiogroup">
+      {opt(!save, 'Only this trip', false)}
+      {opt(save, saveLabel, true)}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   link: { fontSize: 13, color: Colors.primary, fontWeight: '600' },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
@@ -1257,6 +1281,11 @@ const styles = StyleSheet.create({
   editBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: Colors.white, borderWidth: 1, borderColor: Colors.gray200 },
   editText: { fontSize: 13, fontWeight: '700', color: Colors.charcoal },
   saveQuoteRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
+  choice: { flexDirection: 'row', gap: 6, marginTop: 10, padding: 3, borderRadius: 12, backgroundColor: Colors.gray100 },
+  choiceOpt: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 38, borderRadius: 9, paddingHorizontal: 8 },
+  choiceOn: { backgroundColor: Colors.success },
+  choiceText: { fontSize: 13, fontWeight: '700', color: Colors.gray700 },
+  choiceTextOn: { color: Colors.white },
   saveQuoteBox: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: Colors.gray300, alignItems: 'center', justifyContent: 'center' },
   saveQuoteBoxOn: { backgroundColor: Colors.success, borderColor: Colors.success },
   saveQuoteText: { fontSize: 14, fontWeight: '600', color: Colors.gray800 },
