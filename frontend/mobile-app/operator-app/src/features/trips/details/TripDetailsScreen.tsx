@@ -401,12 +401,14 @@ export default function TripDetailsScreen() {
         // or — on a customer-app trip — Check times for the whole trip.
         timeAction: st && (st.actual_arrival || externalApp) ? {
           label: st.actual_arrival ? `Edit ${name}'s time` : `Set ${name}'s time`,
+          short: st.actual_arrival ? 'Edit time' : 'Set time',
           onPress: () => openTimes(st.id),
         } : externalApp ? { label: 'Check times', onPress: () => openTimes(null) } : null,
         deleteAction: { onPress: () => deletePhoto(m.id) },
         moveAction: stops.length > 1 ? { onPress: () => askMove(m.id, st?.id ?? null) } : null,
         pinAction: canPin ? {
           label: needsPin(st!) ? `Use as ${name}'s pin` : `Move ${name}'s pin here`,
+          short: needsPin(st!) ? 'Set as pin' : 'Pin here',
           onPress: () => { setViewer(null); setTimeout(() => openPin(st!, m.id), 300); },
         } : null,
       };
@@ -557,7 +559,7 @@ export default function TripDetailsScreen() {
                   // On a stop: its times. Not on one yet: put it on a stop, with its times.
                   timeAction: e.stop_id
                     ? { label: 'Edit times', onPress: () => openTimes(e.stop_id) }
-                    : { label: 'Put on a stop · set times', onPress: () => { setViewer(null); setTimeout(() => setLogEntry(e), 300); } },
+                    : { label: 'Put on a stop · set times', short: 'Put on stop', onPress: () => { setViewer(null); setTimeout(() => setLogEntry(e), 300); } },
                 })),
               })}
               onPick={setLogEntry}
