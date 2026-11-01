@@ -198,6 +198,17 @@ export function MediaViewer({ items, startIndex, title, context, onClose, onSend
                   <Text style={s.geoToggle}>{stampOpen ? 'Hide' : 'GPS stamp'}</Text>
                   {stampOpen ? <ChevronUp size={14} color="#A1A1AA" /> : <ChevronDown size={14} color="#A1A1AA" />}
                 </TouchableOpacity>
+                <TouchableOpacity
+                  style={s.mapsLink}
+                  activeOpacity={0.7}
+                  hitSlop={6}
+                  accessibilityRole="link"
+                  accessibilityLabel="Open where this photo was taken in Maps"
+                  onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${geo.lat},${geo.lng}`).catch(() => {})}
+                >
+                  <ExternalLink size={12} color="#93C5FD" />
+                  <Text style={s.mapsText}>Open in Maps</Text>
+                </TouchableOpacity>
               </>
             ) : null}
           </View>
@@ -284,6 +295,8 @@ const s = StyleSheet.create({
   geoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 24 },
   geoText: { flex: 1, color: '#D4D4D8', fontSize: 13, fontVariant: ['tabular-nums'] },
   geoToggle: { color: '#A1A1AA', fontSize: 12, fontWeight: '700' },
+  mapsLink: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', marginTop: 6, marginLeft: 22 },
+  mapsText: { color: '#93C5FD', fontSize: 12, fontWeight: '700' },
   stampScrim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'flex-end', paddingHorizontal: 12, paddingBottom: 14, backgroundColor: 'rgba(0,0,0,0.35)' },
   stamp: { borderRadius: 14, overflow: 'hidden' },
 

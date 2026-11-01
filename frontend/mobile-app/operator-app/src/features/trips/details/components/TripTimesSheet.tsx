@@ -7,7 +7,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView, FlatList } from 'react-native';
-import { isoToWall, resolveStopTimes, type StopTimeRow } from '@mercon/shared-types';
+import { isoToWall, placeSimilarity, resolveStopTimes, type StopTimeRow, type TripLogRead } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
@@ -16,7 +16,7 @@ import { sortedStops, stopName } from '../tripDetailsModel';
 import { ACTION, INK, MUTED } from './parts';
 import { TimeWheel } from './TimeWheel';
 import { ZoomableImage } from '../../../../components/ZoomableImage';
-import { Check, ChevronLeft, ChevronRight, Maximize2, Minimize2 } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight, Maximize2, Minimize2, ScanText } from 'lucide-react-native';
 
 /** Drop-offs show planned and arrived only — when the truck left doesn't matter there. */
 export const isDropoff = (st: { stop_type?: string | null }) => /drop|deliver/i.test(st.stop_type ?? '');
@@ -67,6 +67,24 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
     const own = shotsOf(st.id);
     if (own.length) return !own.some(pendingTimeCheck);
     return allShots.length > 0 && pending === 0 && !!st.actual_arrival;
+  };
+  /**
+   * The time the server read off this stop's own screenshots (`ai_extracted_json.read`, filled in
+   * the background for customer-app sends), as an instant — offered as "Use" while editing.
+   * Picks the read line whose name matches the stop best, else the one line that has times.
+   */
+  const readTime = (st: { id: string; location_name?: string | null }, field: Field): string | null => {
+    const key = field === 'arrival' ? 'arrive_at' : 'depart_at';
+    let best: { iso: string; score: number } | null = null;
+    for (const d of shotsOf(st.id)) {
+      const read = (d.ai_extracted_json ?? {}).read as TripLogRead | undefined;
+      const lines = (read?.stops ?? []).filter((l) => l[key]);
+      for (const l of lines) {
+        const score = (st.location_name ? placeSimilarity(l.name ?? '', st.location_name) : 0) + (lines.length === 1 ? 0.5 : 0) + (read?.confidence ?? 0) / 10;
+        if (!best || score > best.score) best = { iso: l[key] as string, score };
+      }
+    }
+    return best && best.score >= 0.5 ? best.iso : null;
   };
   /** Editing one stop shows only its screenshots; "See all" shows every one. */
   const [onlyStop, setOnlyStop] = useState<string | null>(null);
@@ -232,6 +250,24 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
     return other ? `${name}: ${other}` : null;
   };
 
+  /** Closing with times changed and not saved asks first, so a stray tap doesn't lose the work. */
+  const close = () => {
+    if (!edited.length || saving) { onClose(); return; }
+    Alert.alert('Discard your changes?', `${edited.length} stop${edited.length === 1 ? '' : 's'} changed and not saved.`, [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: onClose },
+    ]);
+  };
+
+  /** "N to check" jumps to the first screenshot whose times aren't checked yet. */
+  const jumpToPending = () => {
+    const i = allShots.findIndex(pendingTimeCheck);
+    if (i < 0) return;
+    setOnlyStop(null);
+    setShotIdx(i);
+    setTimeout(() => shotList.current?.scrollToIndex({ index: i, animated: true }), 60);
+  };
+
   const confirm = async () => {
     if (hasError) return;
     setSaving(true);
@@ -255,7 +291,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
   const shotStop = stops.findIndex((s) => s.id === shot?.ai_extracted_json?.stop_id);
 
   return (
-    <AppModal visible={visible} onClose={onClose} type="bottom-sheet" title={`Check times · ${trip.ref_id}`} maxHeight="94%">
+    <AppModal visible={visible} onClose={close} type="bottom-sheet" title={`Check times · ${trip.ref_id}`} maxHeight="94%">
       {shotUrl ? (
         <View style={{ gap: 6 }}>
           {/* Swipe sideways between the screenshots; tap one to enlarge it, then pinch to zoom. */}
@@ -405,6 +441,36 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
                 <ChevronRight size={16} color={INK} strokeWidth={2.6} />
               </TouchableOpacity>
             </View>
+            {(() => {
+              const iso = readTime(st, field);
+              if (!iso) return null;
+              const wall = isoToWall(iso, tz);
+              const same = shown(active) === wall.clock && (dayFor(active) ?? wall.date) === wall.date;
+              return same ? (
+                <View style={[s.readChip, s.readSame]}>
+                  <Check size={13} color="#067647" strokeWidth={3} />
+                  <Text style={[s.readText, { color: '#067647' }]}>Matches the screenshot</Text>
+                </View>
+              ) : (
+                <TouchableOpacity
+                  style={s.readChip}
+                  activeOpacity={0.75}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Use ${wall.clock} read from the screenshot`}
+                  onPress={() => {
+                    set(st.id, field, wall.clock);
+                    // Only pin the day when the screenshot's differs from the one shown.
+                    if (dayFor(active) !== wall.date) setTypedDate((t) => ({ ...t, [st.id]: { ...(t[st.id] ?? {}), [field]: wall.date } }));
+                  }}
+                >
+                  <ScanText size={14} color="#1D4ED8" strokeWidth={2.4} />
+                  <Text style={s.readText} numberOfLines={1}>
+                    Screenshot reads <Text style={s.readTime}>{wall.clock}</Text>{dayFor(active) && dayFor(active) !== wall.date ? ` on ${dayOf(iso)}` : ''}
+                  </Text>
+                  <Text style={s.readUse}>Use</Text>
+                </TouchableOpacity>
+              );
+            })()}
             <TimeWheel compact key={active} value={wheelStart(active)} onChange={(v) => set(st.id, field, v)} />
             <View style={s.panelBtns}>
               {prev !== null ? (
@@ -429,11 +495,18 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
       })() : (
         <View style={s.footHint}>
           {shots.length > 0 ? (
-            <View style={[s.pill, pending > 0 ? s.pillWarn : s.pillOk]}>
+            <TouchableOpacity
+              disabled={pending === 0}
+              onPress={jumpToPending}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel={pending > 0 ? 'Show the first screenshot to check' : 'All screenshots checked'}
+              style={[s.pill, pending > 0 ? s.pillWarn : s.pillOk]}
+            >
               <Text style={[s.pillText, { color: pending > 0 ? '#8A5200' : '#067647' }]}>
-                {pending > 0 ? `${pending} screenshot${pending === 1 ? '' : 's'} to check` : 'All checked'}
+                {pending > 0 ? `${pending} screenshot${pending === 1 ? '' : 's'} to check ›` : 'All checked'}
               </Text>
-            </View>
+            </TouchableOpacity>
           ) : null}
           <Text style={[s.hint, { flex: 1 }]} numberOfLines={2}>
             Tap a time to change it. Untouched times stay as the driver tapped them.
@@ -505,6 +578,11 @@ const s = StyleSheet.create({
   pillWarn: { backgroundColor: '#FEF3C7' },
   pillOk: { backgroundColor: '#DCFCE7' },
   pillText: { fontSize: 11.5, fontWeight: '800' },
+  readChip: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'stretch', borderRadius: 10, backgroundColor: '#EFF4FF', paddingHorizontal: 10, paddingVertical: 7 },
+  readSame: { backgroundColor: '#ECFDF3', alignSelf: 'center' },
+  readText: { flex: 1, fontSize: 12.5, fontWeight: '600', color: '#1E3A8A' },
+  readTime: { fontWeight: '800', fontVariant: ['tabular-nums'] },
+  readUse: { fontSize: 12.5, fontWeight: '800', color: '#1D4ED8' },
   btn: { height: 52, borderRadius: 14, backgroundColor: ACTION, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
   btnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
 });
