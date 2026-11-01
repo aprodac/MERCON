@@ -16,6 +16,7 @@ import { sortedStops, stopName } from '../tripDetailsModel';
 import { ACTION, INK, MUTED } from './parts';
 import { TimeWheel } from './TimeWheel';
 import { ZoomableImage } from '../../../../components/ZoomableImage';
+import { Check, ChevronLeft, ChevronRight, Maximize2, Minimize2 } from 'lucide-react-native';
 
 /** Drop-offs show planned and arrived only — when the truck left doesn't matter there. */
 export const isDropoff = (st: { stop_type?: string | null }) => /drop|deliver/i.test(st.stop_type ?? '');
@@ -272,7 +273,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
                 getItemLayout={(_, i) => ({ length: shotW, offset: shotW * i, index: i })}
                 onMomentumScrollEnd={(e) => onSwiped(Math.round(e.nativeEvent.contentOffset.x / shotW))}
                 renderItem={({ item, index }) => (
-                  <TouchableOpacity style={{ width: shotW }} activeOpacity={0.9} onPress={() => setTall((t) => !t)}>
+                  <TouchableOpacity style={{ width: shotW }} activeOpacity={0.95} onPress={() => setTall((t) => !t)} accessibilityLabel={tall ? 'Shrink the screenshot' : 'Enlarge the screenshot'}>
                     {/* Which picture this is (TestFlight: "show its serial number, 1st picture, 2nd picture"). */}
                     {/* Its number in the order sent and when (owner, 23 Oct): "#2 · sent 09:48 · 4 in all". */}
                     <View style={s.shotNo} pointerEvents="none">
@@ -282,6 +283,9 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
                     </View>
                     {/* Pinch to zoom at either size, also while a time is being edited (TestFlight: "not able to zoom"). */}
                     <ZoomableImage uri={resolveMediaUrl(item.file_url)} style={[s.shot, active !== null && !tall && s.shotEditing, tall && (active === null ? s.shotTall : s.shotTallEditing)]} />
+                    <View style={s.sizeBtn} pointerEvents="none">
+                      {tall ? <Minimize2 size={14} color="#fff" strokeWidth={2.4} /> : <Maximize2 size={14} color="#fff" strokeWidth={2.4} />}
+                    </View>
                   </TouchableOpacity>
                 )}
               />
@@ -289,7 +293,8 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
           </View>
           <View style={s.shotBar}>
             <Text style={[s.hint, { flex: 1 }]} numberOfLines={1}>
-              {shotStop >= 0 ? stopName(stops[shotStop], shotStop) : 'Trip'}{focused.length ? ' only' : ''} · {shots.length > 1 ? 'swipe for the next · ' : ''}pinch to zoom · {tall ? 'tap to shrink' : 'tap to enlarge'}
+              <Text style={s.hintStrong}>{shotStop >= 0 ? stopName(stops[shotStop], shotStop) : 'Whole trip'}{focused.length ? ' only' : ''}</Text>
+              {shots.length > 1 ? ' · swipe' : ''} · pinch to zoom
             </Text>
             {shots.length > 1 ? (
               <View style={s.pager}>
@@ -309,22 +314,30 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
         </View>
       ) : null}
 
-      <ScrollView ref={rowsScroll} style={{ marginTop: 10 }} keyboardShouldPersistTaps="handled">
-        <View style={s.headRow}>
-          <Text style={[s.cap, { flex: 1 }]}>Stop</Text>
-          <Text style={[s.cap, s.col]}>Arrived</Text>
-          <Text style={[s.cap, s.col]}>Left</Text>
-        </View>
+      {/* Pinned above the list, so the columns stay named while scrolling. */}
+      <View style={s.headRow}>
+        <Text style={[s.cap, { flex: 1 }]}>STOP</Text>
+        <Text style={[s.cap, s.col, s.capCol]}>ARRIVED</Text>
+        <Text style={[s.cap, s.col, s.capCol]}>LEFT</Text>
+      </View>
+      <ScrollView ref={rowsScroll} keyboardShouldPersistTaps="handled">
         {stops.map((st, i) => {
           const r = resolved[i];
           const problem = problemOf(i);
           return (
             <View key={st.id} style={s.rowWrap} onLayout={(e) => { rowY.current[st.id] = e.nativeEvent.layout.y; }}>
               <View style={s.row}>
-                <View style={{ flex: 1, minWidth: 0, paddingTop: 7 }}>
-                  <Text style={s.name} numberOfLines={1}>{stopName(st, i)}</Text>
-                  <Text style={[s.hint, checked(st) && s.checkedHint]} numberOfLines={1}>
-                    {checked(st) ? '✓ checked · ' : ''}{st.actual_arrival ? `tapped ${clock(st.actual_arrival)?.slice(0, 5)}${st.actual_departure ? `–${clock(st.actual_departure)?.slice(0, 5)}` : ''}` : 'not reached'}
+                <View style={{ flex: 1, minWidth: 0, justifyContent: 'center', minHeight: 40 }}>
+                  <View style={s.nameRow}>
+                    {checked(st) ? (
+                      <View style={s.tick} accessibilityLabel="Checked">
+                        <Check size={10} color="#fff" strokeWidth={3.4} />
+                      </View>
+                    ) : null}
+                    <Text style={[s.name, { flexShrink: 1 }]} numberOfLines={1}>{stopName(st, i)}</Text>
+                  </View>
+                  <Text style={s.hint} numberOfLines={1}>
+                    {st.actual_arrival ? `tapped ${clock(st.actual_arrival)?.slice(0, 5)}${st.actual_departure ? `–${clock(st.actual_departure)?.slice(0, 5)}` : ''}` : 'not reached'}
                   </Text>
                 </View>
                 {FIELDS.map((field, f) => {
@@ -341,11 +354,13 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
                         accessibilityLabel={`${stopName(st, i)} ${FIELD_LABEL[field]}`}
                         style={[s.input, !t.changed && !t.error && !!recorded && checked(st) && s.inputChecked, t.changed && s.inputChanged, !!t.error && s.inputError, active === idx && s.inputActive]}
                       >
-                        <Text style={[s.inputText, !typed[st.id]?.[field] && { color: '#A1A1AA' }]}>{value ?? 'set'}</Text>
+                        <Text style={[s.inputText, !value && s.inputEmpty, !typed[st.id]?.[field] && !!value && s.inputTapped]}>{value ?? 'set'}</Text>
                       </TouchableOpacity>
-                      <Text style={s.note} numberOfLines={2}>
-                        {t.error ? ' ' : t.changed ? [t.dayOffset && t.iso ? dayOf(t.iso) : '', recorded ? `was ${clock(recorded)?.slice(0, 5)}` : 'new'].filter(Boolean).join(' · ') : ' '}
-                      </Text>
+                      {!t.error && t.changed ? (
+                        <Text style={s.note} numberOfLines={1}>
+                          {[t.dayOffset && t.iso ? dayOf(t.iso) : '', recorded ? `was ${clock(recorded)?.slice(0, 5)}` : 'new'].filter(Boolean).join(' · ')}
+                        </Text>
+                      ) : null}
                     </View>
                   );
                 })}
@@ -367,7 +382,10 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
         return (
           <View style={s.panel}>
             <View style={s.panelHead}>
-              <Text style={s.name} numberOfLines={1}>{stopName(st, i)} · {FIELD_LABEL[field]}</Text>
+              <View style={s.panelTitle}>
+                <View style={s.fieldChip}><Text style={s.fieldChipText}>{FIELD_LABEL[field]}</Text></View>
+                <Text style={[s.name, { flexShrink: 1 }]} numberOfLines={1}>{stopName(st, i)}</Text>
+              </View>
               {picked ? (
                 <TouchableOpacity onPress={() => { set(st.id, field, ''); setTypedDate((t) => ({ ...t, [st.id]: { ...(t[st.id] ?? {}), [field]: undefined } })); }} hitSlop={8}>
                   <Text style={s.link}>{recorded ? `Undo · tapped ${clock(recorded)}` : 'Clear'}</Text>
@@ -377,40 +395,50 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
             {/* The day, with ‹ › to move it (TestFlight 24 Oct: "a date column … for any confusion"). */}
             <View style={s.dayRow}>
               <TouchableOpacity style={s.dayBtn} onPress={() => shiftDay(active, -1)} hitSlop={6} accessibilityLabel="Day before">
-                <Text style={s.dayBtnText}>‹</Text>
+                <ChevronLeft size={16} color={INK} strokeWidth={2.6} />
               </TouchableOpacity>
               <Text style={s.dayText}>
                 {dayFor(active) ? longDay(dayFor(active) as string) : '—'}
                 {typedDate[st.id]?.[field] ? <Text style={s.daySet}>  · set by you</Text> : null}
               </Text>
               <TouchableOpacity style={s.dayBtn} onPress={() => shiftDay(active, 1)} hitSlop={6} accessibilityLabel="Day after">
-                <Text style={s.dayBtnText}>›</Text>
+                <ChevronRight size={16} color={INK} strokeWidth={2.6} />
               </TouchableOpacity>
             </View>
             <TimeWheel compact key={active} value={wheelStart(active)} onChange={(v) => set(st.id, field, v)} />
             <View style={s.panelBtns}>
               {prev !== null ? (
-                <TouchableOpacity style={s.ghostBtn} onPress={() => edit(prev, true)} accessibilityLabel="Back to the time before">
-                  <Text style={s.ghostText} numberOfLines={1}>‹ Back</Text>
+                <TouchableOpacity style={s.iconBtn} onPress={() => edit(prev, true)} accessibilityLabel="Back to the time before">
+                  <ChevronLeft size={20} color={INK} strokeWidth={2.4} />
                 </TouchableOpacity>
               ) : null}
-              <TouchableOpacity style={s.ghostBtn} onPress={() => setActive(null)}>
+              <TouchableOpacity style={[s.ghostBtn, next === null && { flex: 1 }]} onPress={() => setActive(null)}>
                 <Text style={s.ghostText}>Done</Text>
               </TouchableOpacity>
               {next !== null ? (
-                <TouchableOpacity style={[s.ghostBtn, { flex: 2 }]} onPress={() => edit(next, true)}>
-                  <Text style={s.ghostText} numberOfLines={1}>
-                    Next: {stopName(stops[Math.floor(next / 2)], Math.floor(next / 2))} · {FIELD_LABEL[FIELDS[next % 2]]} ›
+                <TouchableOpacity style={s.nextBtn} onPress={() => edit(next, true)} accessibilityLabel={`Next: ${stopName(stops[Math.floor(next / 2)], Math.floor(next / 2))} ${FIELD_LABEL[FIELDS[next % 2]]}`}>
+                  <Text style={s.nextText} numberOfLines={1}>
+                    Next · {stopName(stops[Math.floor(next / 2)], Math.floor(next / 2))} {FIELD_LABEL[FIELDS[next % 2]].toLowerCase()}
                   </Text>
+                  <ChevronRight size={16} color="#fff" strokeWidth={2.6} />
                 </TouchableOpacity>
               ) : null}
             </View>
           </View>
         );
       })() : (
-        <Text style={[s.hint, { marginTop: 8 }]}>
-          {shots.length === 0 ? 'Times the driver tapped' : pending > 0 ? `${pending} screenshot${pending === 1 ? '' : 's'} to check` : 'All screenshots checked'} · tap a time to change it · untouched times stay as tapped
-        </Text>
+        <View style={s.footHint}>
+          {shots.length > 0 ? (
+            <View style={[s.pill, pending > 0 ? s.pillWarn : s.pillOk]}>
+              <Text style={[s.pillText, { color: pending > 0 ? '#8A5200' : '#067647' }]}>
+                {pending > 0 ? `${pending} screenshot${pending === 1 ? '' : 's'} to check` : 'All checked'}
+              </Text>
+            </View>
+          ) : null}
+          <Text style={[s.hint, { flex: 1 }]} numberOfLines={2}>
+            Tap a time to change it. Untouched times stay as the driver tapped them.
+          </Text>
+        </View>
       )}
       <TouchableOpacity style={[s.btn, (saving || hasError) && { opacity: 0.5 }]} onPress={confirm} disabled={saving || hasError}>
         <Text style={s.btnText}>
@@ -424,43 +452,59 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
 const s = StyleSheet.create({
   shot: { width: '100%', height: 200, borderRadius: 14, backgroundColor: '#F1F3F7' },
   // While a time is being edited the picture shrinks so the rows above the wheel stay readable.
-  shotEditing: { height: 120 },
+  shotEditing: { height: 130 },
   shotTall: { height: 440 },
   shotTallEditing: { height: 320 },
-  shotNo: { position: 'absolute', top: 8, left: 8, zIndex: 2, backgroundColor: 'rgba(17,17,17,0.72)', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
-  shotNoText: { color: '#fff', fontSize: 12, fontWeight: '800' },
-  shotBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  pager: { flexDirection: 'row', gap: 6 },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#D4D4D8' },
-  dotOn: { backgroundColor: INK },
+  shotNo: { position: 'absolute', top: 8, left: 8, zIndex: 2, backgroundColor: 'rgba(17,17,17,0.66)', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  shotNoText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  sizeBtn: { position: 'absolute', top: 8, right: 8, width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(17,17,17,0.55)', alignItems: 'center', justifyContent: 'center' },
+  shotBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: 20 },
+  pager: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#D4D4D8' },
+  dotOn: { backgroundColor: INK, width: 16 },
   dotPending: { backgroundColor: '#F59E0B' },
   hint: { fontSize: 12, color: MUTED },
-  cap: { fontSize: 11, fontWeight: '700', color: MUTED },
-  headRow: { flexDirection: 'row', gap: 8, paddingBottom: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#D4D4D8' },
-  rowWrap: { paddingVertical: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#ECECEF' },
-  row: { flexDirection: 'row', gap: 8 },
-  problem: { fontSize: 12.5, fontWeight: '600', color: '#B42318', backgroundColor: '#FEF3F2', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, marginTop: 2 },
-  col: { width: 84 },
-  name: { fontSize: 13, fontWeight: '700', color: INK },
-  input: { height: 36, borderRadius: 9, borderWidth: 1, borderColor: '#D4D4D8', paddingHorizontal: 8, justifyContent: 'center', backgroundColor: '#FAFAFB' },
-  inputText: { fontSize: 14, fontVariant: ['tabular-nums'], color: INK },
-  inputActive: { borderColor: INK, borderWidth: 2 },
+  hintStrong: { fontWeight: '700', color: INK },
+  cap: { fontSize: 10.5, fontWeight: '700', color: MUTED, letterSpacing: 0.6 },
+  capCol: { textAlign: 'center' },
+  headRow: { flexDirection: 'row', gap: 8, marginTop: 12, paddingBottom: 6, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#D4D4D8' },
+  rowWrap: { paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#ECECEF' },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  problem: { fontSize: 12.5, fontWeight: '600', color: '#B42318', backgroundColor: '#FEF3F2', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, marginTop: 6 },
+  col: { width: 86 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  tick: { width: 15, height: 15, borderRadius: 8, backgroundColor: '#12B76A', alignItems: 'center', justifyContent: 'center' },
+  name: { fontSize: 14, fontWeight: '700', color: INK },
+  input: { height: 40, borderRadius: 10, borderWidth: 1, borderColor: '#E4E4E7', alignItems: 'center', justifyContent: 'center', backgroundColor: '#FAFAFB' },
+  inputText: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'], color: INK },
+  inputTapped: { color: '#52525B', fontWeight: '500' },
+  inputEmpty: { color: '#A1A1AA', fontWeight: '500' },
+  inputActive: { borderColor: INK, borderWidth: 2, backgroundColor: '#FFFFFF' },
   inputChanged: { borderColor: '#F59E0B', backgroundColor: '#FFFBEB' },
-  inputChecked: { borderColor: '#12B76A', backgroundColor: '#ECFDF3' },
-  checkedHint: { color: '#067647', fontWeight: '700' },
+  inputChecked: { borderColor: '#A6E9C5', backgroundColor: '#F0FDF6' },
   inputError: { borderColor: '#F04438', backgroundColor: '#FEF3F2' },
-  panel: { marginTop: 8, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#D4D4D8', gap: 4 },
+  note: { fontSize: 10.5, fontWeight: '600', color: '#8A5200', marginTop: 3, textAlign: 'center' },
+  panel: { marginTop: 10, padding: 12, borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E4E4E7', gap: 6 },
   panelHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  panelTitle: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  fieldChip: { backgroundColor: INK, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
+  fieldChipText: { color: '#fff', fontSize: 11, fontWeight: '800' },
   link: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
-  panelBtns: { flexDirection: 'row', gap: 8 },
   dayRow: { flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'center' },
-  dayBtn: { width: 34, height: 30, borderRadius: 9, backgroundColor: '#F1F1F3', alignItems: 'center', justifyContent: 'center' },
-  dayBtnText: { fontSize: 18, fontWeight: '800', color: INK, marginTop: -2 },
+  dayBtn: { width: 32, height: 28, borderRadius: 8, backgroundColor: '#FFFFFF', borderWidth: StyleSheet.hairlineWidth, borderColor: '#D4D4D8', alignItems: 'center', justifyContent: 'center' },
   dayText: { fontSize: 13.5, fontWeight: '700', color: INK, minWidth: 110, textAlign: 'center' },
   daySet: { fontSize: 11.5, fontWeight: '600', color: '#8A5200' },
-  ghostBtn: { flex: 1, height: 40, borderRadius: 12, backgroundColor: '#F1F1F3', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
-  ghostText: { fontSize: 13, fontWeight: '700', color: INK },
-  note: { fontSize: 10.5, color: '#8A5200', marginTop: 2 },
-  btn: { height: 50, borderRadius: 14, backgroundColor: ACTION, alignItems: 'center', justifyContent: 'center', marginTop: 8 },
+  panelBtns: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  iconBtn: { width: 44, height: 42, borderRadius: 12, backgroundColor: '#FFFFFF', borderWidth: StyleSheet.hairlineWidth, borderColor: '#D4D4D8', alignItems: 'center', justifyContent: 'center' },
+  ghostBtn: { height: 42, borderRadius: 12, backgroundColor: '#FFFFFF', borderWidth: StyleSheet.hairlineWidth, borderColor: '#D4D4D8', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
+  ghostText: { fontSize: 13.5, fontWeight: '700', color: INK },
+  nextBtn: { flex: 1, height: 42, borderRadius: 12, backgroundColor: '#2563EB', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 12 },
+  nextText: { flexShrink: 1, fontSize: 13.5, fontWeight: '700', color: '#FFFFFF' },
+  footHint: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
+  pill: { borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
+  pillWarn: { backgroundColor: '#FEF3C7' },
+  pillOk: { backgroundColor: '#DCFCE7' },
+  pillText: { fontSize: 11.5, fontWeight: '800' },
+  btn: { height: 52, borderRadius: 14, backgroundColor: ACTION, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
   btnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
 });
