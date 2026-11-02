@@ -15,7 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2, CalendarRange, ChevronDown, MapPin, Plus, Route, Truck, Wallet, X } from 'lucide-react-native';
+import { Building2, CalendarRange, ChevronDown, ChevronUp, MapPin, Plus, Route, Truck, Wallet, X } from 'lucide-react-native';
 import { LINE_TYPES, TRUCK_CLASSES, lineTypeLabel, normalizeBillingTypeToken, normalizeLineTypeToken } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { DatePickerModal } from '@mercon/mobile-shared/components/common/DateTimePickerModal';
@@ -165,6 +165,20 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
   };
   const addStop = () => setStops((list) => [...list.slice(0, -1), newStop('Rest', list[list.length - 1].leg_index), list[list.length - 1]]);
   const removeStop = (key: string) => setStops((list) => list.filter((s) => s.key !== key));
+  /**
+   * Move a place up or down the route (TestFlight 31 Oct 17:22: "option to edit the route … like
+   * dragging and deleting some stop"). The places swap; each slot keeps its load / drop-off type
+   * and leg, so the route still starts with a pickup and ends with a drop-off.
+   */
+  const moveStop = (i: number, dir: -1 | 1) => setStops((list) => {
+    const j = i + dir;
+    if (j < 0 || j >= list.length) return list;
+    const next = [...list];
+    const a = next[i], b = next[j];
+    next[i] = { ...a, locationId: b.locationId, name: b.name };
+    next[j] = { ...b, locationId: a.locationId, name: a.name };
+    return next;
+  });
 
   const changeBilling = (b: Billing) => {
     setBilling(b);
@@ -288,6 +302,14 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
                       </TouchableOpacity>
                     )}
                   </TouchableOpacity>
+                  <View style={s.moveCol}>
+                    <TouchableOpacity onPress={() => { tap(); moveStop(i, -1); }} disabled={i === 0} hitSlop={6} style={[s.moveBtn, i === 0 && { opacity: 0.25 }]} accessibilityLabel={`Move ${stopLabel(i)} up`}>
+                      <ChevronUp size={16} color={Colors.charcoal} strokeWidth={2.4} />
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => { tap(); moveStop(i, 1); }} disabled={i === stops.length - 1} hitSlop={6} style={[s.moveBtn, i === stops.length - 1 && { opacity: 0.25 }]} accessibilityLabel={`Move ${stopLabel(i)} down`}>
+                      <ChevronDown size={16} color={Colors.charcoal} strokeWidth={2.4} />
+                    </TouchableOpacity>
+                  </View>
                 </View>
               );
             })}
@@ -492,6 +514,8 @@ const s = StyleSheet.create({
   },
   stopCap: { fontSize: 11, fontWeight: '600', color: Colors.gray500 },
   stopName: { fontSize: 15, fontWeight: '600', color: Colors.charcoal, marginTop: 1 },
+  moveCol: { justifyContent: 'center', gap: 2, marginLeft: 6 },
+  moveBtn: { width: 28, height: 22, borderRadius: 6, backgroundColor: Colors.gray100, alignItems: 'center', justifyContent: 'center' },
   addStop: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 42, borderRadius: 12,
     borderWidth: 1, borderColor: Colors.gray200, borderStyle: 'dashed', backgroundColor: Colors.gray50,

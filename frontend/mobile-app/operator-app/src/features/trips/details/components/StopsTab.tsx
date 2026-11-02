@@ -218,7 +218,11 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                   <Chip label={late > ON_TIME_GRACE_MIN ? `${late} min late` : delay ? 'Delayed' : 'On time'} tone={late > ON_TIME_GRACE_MIN || delay ? 'red' : 'green'} />
                 ) : delay ? <Chip label="Delayed" tone="red" /> : null}
               </View>
-              <Text style={s.muted}>{st.stop_type}{leg}{st.actual_arrival ? '' : ` · ${times}`}</Text>
+              {/* What happens here, at a glance (Lazin 21 Oct: "can't tell what happened where"). */}
+              <Text style={s.muted}>
+                <Text style={[s.kind, isDropoff(st) ? s.kindOff : s.kindLoad]}>{isDropoff(st) ? 'Offload' : st.stop_type === 'Pickup' ? 'Load' : st.stop_type}</Text>
+                {leg}{st.actual_arrival ? '' : ` · ${times}`}
+              </Text>
               {st.actual_arrival ? (() => {
                 const { late: lateMin, dwell, movedDue } = stopTiming(stops, i);
                 return (
@@ -393,6 +397,9 @@ function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime }: {
 }
 
 const s = StyleSheet.create({
+  kind: { fontWeight: '800' },
+  kindLoad: { color: '#1D4ED8' },
+  kindOff: { color: '#B54708' },
   backNote: { flexDirection: 'row', gap: 8, alignItems: 'flex-start', marginHorizontal: 8, marginTop: 4, marginBottom: 6, padding: 10, borderRadius: 12, backgroundColor: '#F5F2FD' },
   backNoteTitle: { fontSize: 12, fontWeight: '800', color: '#4A2A93' },
   backNoteText: { fontSize: 13, color: INK, marginTop: 1, lineHeight: 18 },
