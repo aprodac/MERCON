@@ -10,6 +10,7 @@ import { extraStopNote } from '@mercon/shared-types';
 import { liveLegOf } from '../../tripLegs';
 import { Card, Chip, INK, MUTED, WA, WA_INK, WA_LIGHT, tap } from './parts';
 import { isAppScreenshot, isDropoff, pendingTimeCheck } from './TripTimesSheet';
+import { driverLogOf } from './DriverLog';
 
 interface Props {
   trip: OperatorTripDetail;
@@ -138,7 +139,8 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
           ) : null}
         </View>
       ) : null}
-      {pendingShots > 0 ? (
+      {/* A driver's-log trip does its time checks in the Driver's screenshots list above — one place, not two (client 2 Nov). */}
+      {pendingShots > 0 && driverLogOf(trip).length === 0 ? (
         <TouchableOpacity style={s.timesBar} activeOpacity={0.8} onPress={() => onCheckTimes()}>
           <Clock3 size={14} color={ACT} />
           <Text style={s.timesText}>{pendingShots} screenshot{pendingShots === 1 ? '' : 's'} · check the stop times</Text>

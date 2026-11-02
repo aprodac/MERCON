@@ -563,6 +563,7 @@ export default function TripDetailsScreen() {
                 })),
               })}
               onPick={setLogEntry}
+              onCheckTimes={(stopId) => { setTimesStop(stopId); setCheckingTimes(true); }}
               onDone={reload}
             />
             <StopsTab
