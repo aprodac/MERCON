@@ -695,11 +695,11 @@ export const TRANSLATIONS: Record<string, TranslationItem> = {
 
   // 10 / 12 hours duty on a customer-app trip: screenshots only, then Finish (2026-10-29)
   duty_hours: { en: 'hours duty', ur: 'گھنٹے ڈیوٹی' },
-  duty_title: { en: 'Each time you load or offload, send a screenshot', ur: 'ہر بار لوڈ یا ان لوڈ پر اسکرین شاٹ بھیجیں' },
+  duty_title: { en: 'Screenshot at every load & offload', ur: 'ہر لوڈ اور ان لوڈ پر اسکرین شاٹ' },
   duty_send: { en: 'Send screenshot', ur: 'اسکرین شاٹ بھیجیں' },
   duty_hint: { en: 'Send as many as you need. When the duty is over, tap Finish duty.', ur: 'جتنے چاہیں بھیجیں۔ ڈیوٹی ختم ہو تو "ڈیوٹی ختم کریں" دبائیں۔' },
   duty_sent: { en: 'screenshots sent', ur: 'اسکرین شاٹس بھیجے گئے' },
-  duty_list: { en: 'Sent on this duty', ur: 'اس ڈیوٹی پر بھیجے گئے' },
+  duty_list: { en: 'Sent', ur: 'بھیجے گئے' },
   duty_none: { en: 'Nothing sent yet', ur: 'ابھی کچھ نہیں بھیجا' },
   duty_finish: { en: 'Finish duty', ur: 'ڈیوٹی ختم کریں' },
   duty_finish_first: { en: 'Send at least one screenshot, then you can finish.', ur: 'کم از کم ایک اسکرین شاٹ بھیجیں، پھر ختم کر سکتے ہیں۔' },
@@ -708,4 +708,11 @@ export const TRANSLATIONS: Record<string, TranslationItem> = {
   duty_remove_title: { en: 'Remove this screenshot?', ur: 'یہ اسکرین شاٹ ہٹائیں؟' },
   duty_remove_body: { en: 'Only if it was sent by mistake.', ur: 'صرف اگر غلطی سے بھیجا ہو۔' },
   duty_removed: { en: 'Screenshot removed', ur: 'اسکرین شاٹ ہٹا دیا گیا' },
+  ext_add_screenshot: { en: 'Add screenshot', ur: 'اسکرین شاٹ شامل کریں' },
+  ext_use_camera: { en: 'Use camera', ur: 'کیمرہ استعمال کریں' },
+  ext_another: { en: 'Another', ur: 'ایک اور' },
+  ext_already_added: { en: 'Already added', ur: 'پہلے سے شامل ہے' },
+  ext_view_screenshot: { en: 'View screenshot', ur: 'اسکرین شاٹ دیکھیں' },
+  ext_send_when_leave: { en: 'Send when you leave', ur: 'نکلتے وقت بھیجیں' },
+  ext_cargo_photos: { en: 'Cargo photos', ur: 'سامان کی تصاویر' },
 };

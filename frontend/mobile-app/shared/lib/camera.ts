@@ -79,6 +79,8 @@ export interface CapturedPhoto {
   geotag?: LocationTag | null;
   /** Already on the server (kept in saved drafts so a reopen doesn't upload it twice). */
   uploaded?: boolean;
+  /** The gallery item it came from, so the same picture picked twice can be caught. */
+  source?: string | null;
 }
 
 /**
@@ -195,7 +197,10 @@ export async function pickManyFromGallery(): Promise<CapturedPhoto[]> {
     orderedSelection: true,
   });
   if (result.canceled || !result.assets?.length) return [];
-  return Promise.all(result.assets.map((a) => compressPhoto(a.uri, location)));
+  return Promise.all(result.assets.map(async (a) => ({
+    ...(await compressPhoto(a.uri, location)),
+    source: a.assetId ?? (a.fileName && a.fileSize ? `${a.fileName}:${a.fileSize}` : null),
+  })));
 }
 
 export interface CapturedMedia {

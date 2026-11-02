@@ -10,9 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { setStringAsync } from '../../../lib/clipboard';
-import {
-  ArrowLeft, ChevronRight, Copy, ExternalLink, MapPin, MessageCircle, Phone, ReceiptText, Search, Share2, SquarePen, Tag, Timer, Users, X,
-} from 'lucide-react-native';
+import { ArrowLeft, ChevronRight, Copy, ExternalLink, MapPin, MessageCircle, Phone, ReceiptText, Search, Share2, SquarePen, Tag, Timer, Users, X, Plus } from 'lucide-react-native';
 import { EmptyHint, PageTitle, SectionLabel, TabIcon, Tile } from '@/components/pageCues';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
@@ -304,6 +302,11 @@ export default function CustomerDetailsScreen() {
         : c.quotations;
       return (
         <Card style={s.listCard}>
+          {/* WhatsApp 1 Nov (#6808): "Customer > quotation > no add option". */}
+          <TouchableOpacity style={s.addQuote} onPress={() => router.push({ pathname: '/quotation-edit', params: { customerId: id } })} activeOpacity={0.8} accessibilityRole="button">
+            <Plus size={16} color="#2563EB" strokeWidth={2.6} />
+            <Text style={s.addQuoteText}>New quotation</Text>
+          </TouchableOpacity>
           {c.quotations.length > 5 ? (
             <View style={s.search}>
               <Search size={16} color={MUTED} />
@@ -484,6 +487,8 @@ function Figure({ value, label, accent }: { value: string; label: string; accent
 }
 
 const s = StyleSheet.create({
+  addQuote: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 4, marginBottom: 4 },
+  addQuoteText: { fontSize: 14, fontWeight: '800', color: '#2563EB' },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#F6F6F7', borderRadius: 12, paddingHorizontal: 12, marginBottom: 6 },
   searchInput: { flex: 1, paddingVertical: 9, fontSize: 14, color: INK },
   page: { flex: 1, backgroundColor: PAGE },

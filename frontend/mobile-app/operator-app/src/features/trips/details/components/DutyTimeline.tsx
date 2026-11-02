@@ -78,12 +78,14 @@ function dutyClock(trip: OperatorTripDetail, stops: Stop[], rows: Row[], phase: 
   return { start, end, ended, minutes: (end - start) / 60_000 };
 }
 
-export function DutyTimeline({ trip, phase, f, tz, onDone }: {
+export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false }: {
   trip: OperatorTripDetail;
   phase: TripPhase;
   f: Formatters;
   tz: string;
   onDone: () => void;
+  /** Opened from a "screenshots to check" notification: start checking straight away. */
+  openReview?: boolean;
 }) {
   const hours = dutyOf(trip) ?? 12;
   const stops = useMemo(() => sortedStops(trip), [trip]);
@@ -91,7 +93,10 @@ export function DutyTimeline({ trip, phase, f, tz, onDone }: {
   const clock = dutyClock(trip, stops, rows, phase);
   const todo = rows.filter((r) => !r.checked);
   // The review queue: the tapped one first, then every unchecked one after it in time.
-  const [queue, setQueue] = useState<string[] | null>(null);
+  const [queue, setQueue] = useState<string[] | null>(() => {
+    const ids = todo.map((r) => r.e.id);
+    return openReview && ids.length ? ids : null;
+  });
   const startReview = (firstId?: string) => {
     tap();
     const rest = todo.map((r) => r.e.id).filter((id) => id !== firstId);

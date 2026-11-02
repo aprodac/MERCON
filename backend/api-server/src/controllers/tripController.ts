@@ -2116,8 +2116,9 @@ export const confirmEvidenceTime = async (req: Request, res: Response) => {
  * Confirm a whole EXTERNAL_APP trip's stop times at once. The customer's app
  * shows every stop's arrive/departure time on one screen, so the operator
  * copies them all in one pass instead of one screenshot at a time. Saves the
- * times and marks every pending screenshot on the trip as checked — except those
+ * times and marks the pending screenshots that are on a stop as checked — except those
  * on `keep_pending_stop_ids`, stops left out because their times still need fixing.
+ * A screenshot on no stop stays "to check": it has no time row here.
  *
  * Same post-completion rule as confirmEvidenceTime: no frozen-trip guard.
  */
@@ -2169,9 +2170,14 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
         status: DocStatus.PendingReview,
         ai_extracted_json: { path: ['source'], equals: 'external_app_screenshot' },
       };
-      if (!keepPending.size) return tx.document.updateMany({ where, data: { status: DocStatus.Verified, verified_by: verifiedBy } });
+      // Only screenshots on a stop: one not on any stop has no time row in this sheet, so the
+      // operator never checked it. Marking those too made a 4th "screenshot to check" vanish
+      // unchecked after three were saved (client 1 Nov, voice note 6939).
       const pending = await tx.document.findMany({ where, select: { id: true, ai_extracted_json: true } });
-      const ids = pending.filter((d) => !keepPending.has((d.ai_extracted_json as any)?.stop_id)).map((d) => d.id);
+      const ids = pending.filter((d) => {
+        const stopId = (d.ai_extracted_json as any)?.stop_id;
+        return typeof stopId === 'string' && !!stopId && !keepPending.has(stopId);
+      }).map((d) => d.id);
       return tx.document.updateMany({ where: { id: { in: ids } }, data: { status: DocStatus.Verified, verified_by: verifiedBy } });
     });
 

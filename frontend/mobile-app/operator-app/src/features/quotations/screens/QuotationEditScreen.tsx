@@ -61,7 +61,7 @@ const money = (v: string) => v.replace(/[^0-9.]/g, '');
 
 export default function QuotationEditScreen() {
   const router = useRouter();
-  const { id, copyFrom } = useLocalSearchParams<{ id?: string; copyFrom?: string }>();
+  const { id, copyFrom, customerId: forCustomer } = useLocalSearchParams<{ id?: string; copyFrom?: string; customerId?: string }>();
   const isNew = !id;
   const sourceId = id || copyFrom;
   const [quotation, setQuotation] = useState<OperatorQuotationDetail | null>(null);
@@ -77,7 +77,7 @@ export default function QuotationEditScreen() {
   }, [sourceId]);
 
   const body = () => {
-    if (isNew && !copyFrom) return <QuotationForm onDone={() => router.back()} />;
+    if (isNew && !copyFrom) return <QuotationForm presetCustomerId={forCustomer} onDone={() => router.back()} />;
     if (loadError) return <Text style={formStyles.errorText}>{loadError}</Text>;
     if (!quotation) return <ActivityIndicator color={Colors.primary} style={{ marginTop: 48 }} />;
     // Duplicate: a new quotation starting from this one's route, truck and price.
@@ -98,14 +98,14 @@ export default function QuotationEditScreen() {
   );
 }
 
-function QuotationForm({ quotation, template, onDone }: { quotation?: OperatorQuotationDetail; template?: OperatorQuotationDetail; onDone: () => void }) {
+function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quotation?: OperatorQuotationDetail; template?: OperatorQuotationDetail; presetCustomerId?: string; onDone: () => void }) {
   /** Where the fields start from: the quotation being edited, or the one being duplicated. */
   const src = quotation ?? template;
   const queryClient = useQueryClient();
   const isNew = !quotation;
   const { customers } = useOperatorCustomers();
 
-  const [customerId, setCustomerId] = useState(src?.customerId ?? '');
+  const [customerId, setCustomerId] = useState(src?.customerId ?? presetCustomerId ?? '');
   const [stops, setStops] = useState<StopDraft[]>(() => {
     const existing = [...(src?.stops ?? [])].sort((a, b) => a.sequence - b.sequence);
     if (existing.length >= 2) {
