@@ -1387,6 +1387,14 @@ export const operatorService = {
     return data.data;
   },
 
+  /**
+   * One screenshot's times checked: saves the stop's times and marks only that screenshot
+   * checked (unlike confirmTripTimes, which marks every pending one on the trip).
+   */
+  async confirmStopTime(tripId: string, stopId: string, documentId: string, times: { actual_arrival?: string; actual_departure?: string } = {}): Promise<void> {
+    await api.patch(`/trips/${tripId}/stops/${stopId}/confirm-time`, { document_id: documentId, ...times });
+  },
+
   /** "Undo" of Make stop / Add to a stop: the send comes off its stop (a stop made for it goes). */
   async logEntryOffStop(tripId: string, entry: string): Promise<{ stop_removed: boolean }> {
     const { data } = await api.delete(`/trips/${tripId}/log/${encodeURIComponent(entry)}/stop`);

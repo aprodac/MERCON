@@ -6,7 +6,7 @@
  */
 import { stageTitle } from '../../dashboard/actions/actionModel';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import { formatTripStatusMessage, haltActivityLabel, insertByTime, stopDueAt, stopMinutesLate, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
+import { dutyHours, formatTripStatusMessage, haltActivityLabel, insertByTime, stopDueAt, stopMinutesLate, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
 import { niceName } from '../create/components/ui';
 import { legLabel, liveLegOf, splitLegs } from '../tripLegs';
@@ -226,8 +226,9 @@ export function lineType(t: OperatorTripDetail): string {
     const s = String(raw).trim();
     if (/round/i.test(s)) return 'Round trip';
     if (/single/i.test(s) || /one.?way/i.test(s)) return 'Single trip';
-    if (/10.?hour/i.test(s)) return '10 hours duty';
-    if (/12.?hour/i.test(s)) return '12 hours duty';
+    // "10_HRS" / "12 hours duty" / "10 HRS" (the 10_HRS form fell through to the raw value).
+    const duty = dutyHours(s);
+    if (duty) return `${duty} hours duty`;
     return s;
   }
   const stops = t.stops ?? [];
