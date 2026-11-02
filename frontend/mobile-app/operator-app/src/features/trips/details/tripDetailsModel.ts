@@ -6,7 +6,7 @@
  */
 import { stageTitle } from '../../dashboard/actions/actionModel';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import { formatTripStatusMessage, haltActivityLabel, insertByTime, stopDueAt, stopMinutesLate, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
+import { dutyHours, isDutyCategory, formatTripStatusMessage, haltActivityLabel, insertByTime, stopDueAt, stopMinutesLate, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
 import { niceName } from '../create/components/ui';
 import { legLabel, liveLegOf, splitLegs } from '../tripLegs';
@@ -220,14 +220,21 @@ export function ago(iso: string): string {
 
 // ── Header facts ──────────────────────────────────────────────────────────────
 
+/** 10 or 12 when the trip is a 10 / 12 hours duty ("local"), wherever its type is kept; else null. */
+export function dutyOf(trip: OperatorTripDetail): 10 | 12 | null {
+  const c = [trip.rate_category, trip.quotation_line_type, trip.rateCard?.rate_category].find((x) => isDutyCategory(x));
+  return c ? dutyHours(c) ?? 12 : null;
+}
+
 export function lineType(t: OperatorTripDetail): string {
   const raw = t.rate_category || t.quotation_line_type || t.rateCard?.rate_category;
   if (raw) {
     const s = String(raw).trim();
     if (/round/i.test(s)) return 'Round trip';
     if (/single/i.test(s) || /one.?way/i.test(s)) return 'Single trip';
-    if (/10.?hour/i.test(s)) return '10 hours duty';
-    if (/12.?hour/i.test(s)) return '12 hours duty';
+    // "10_HRS" / "12 hours duty" / "10 HRS" (the 10_HRS form fell through to the raw value).
+    const duty = dutyHours(s);
+    if (duty) return `${duty} hours duty`;
     return s;
   }
   const stops = t.stops ?? [];
@@ -255,13 +262,16 @@ export function statePhrase(t: OperatorTripDetail, phase: TripPhase, f: Formatte
     const ms = new Date(t.planned_start).getTime() - Date.now();
     return ms > 0 ? `Starts in ${formatDuration(ms / 1000)}` : 'Start time has passed';
   }
+  // A duty has hours, not a next stop.
+  if (phase === 'active' && dutyOf(t)) return `On duty${t.planned_end ? ` · ends ${f.smart(t.planned_end)}` : ''}`;
   if (phase === 'active') {
     const i = tripStopProgress(t).next;
     if (i < 0) return 'At the last stop';
     const dueAt = stopDueIso(stops, i);
     const due = dueAt ? ` · due ${f.smart(dueAt)}` : '';
     const legs = tripLegsOf(t);
-    const leg = legs.round ? (legs.ret.includes(stops[i]) ? 2 : 1) : liveLegOf(legs, t.status);
+    // The same leg everywhere (list, map, driver app): still leg 1 at the turn-around until the truck leaves.
+    const leg = liveLegOf(legs, t.status);
     const legText = leg ? `${legLabel(leg)} · ` : '';
     return `${legText}Heading to ${stopName(stops[i], i)}${due}`;
   }

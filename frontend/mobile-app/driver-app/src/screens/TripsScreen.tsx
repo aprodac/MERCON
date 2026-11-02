@@ -14,6 +14,7 @@ import { SearchInput } from '@mercon/mobile-shared/components/Input';
 import { useCurrentTrip } from '../hooks/use-current-trip';
 import { useScheduledTrips } from '../hooks/use-scheduled-trips';
 import { useTripHistory } from '../hooks/use-trip-history';
+import { dutyHours, isDutyCategory } from '@mercon/shared-types';
 import { statusLabel, stopLabel, getTripChargeValue, getMonthlyDriverPayout, type MobileTrip, type TripStatus } from '@mercon/mobile-shared/lib/trips';
 import { matchesSearch } from '@mercon/mobile-shared/lib/search';
 import { useLanguage, formatCurrency, getLocalizedStatus, LanguageMode } from '@mercon/mobile-shared/lib/language-context';
@@ -93,7 +94,11 @@ function toCard(t: MobileTrip, isCompletedTab: boolean, lang: LanguageMode = 'en
   const pickup = t.stops?.find((s) => s.stop_type === 'Pickup');
   const dropoff = t.stops?.find((s) => s.stop_type === 'Dropoff');
   const fromCity = stopLabel(pickup, tr('label_pickup_point', 'Pickup Point')) ?? tr('label_pickup_point', 'Pickup Point');
-  const toCity = stopLabel(dropoff, tr('label_delivery_point', 'Delivery Point')) ?? tr('label_delivery_point', 'Delivery Point');
+  // A 10 / 12 hours duty stays in one city: say the duty, not the office's stop notes.
+  const dutyCat = [t.rate_category, t.quotation_line_type, t.trip_type].find((c) => isDutyCategory(c));
+  const toCity = dutyCat
+    ? `${dutyHours(dutyCat) ?? ''} ${tr('duty_hours', 'hours duty')}`.trim()
+    : stopLabel(dropoff, tr('label_delivery_point', 'Delivery Point')) ?? tr('label_delivery_point', 'Delivery Point');
   const isCancelled = t.status === 'Cancelled';
   const isComp = !isCancelled && (t.status === 'Completed' || t.status === 'Invoiced' || isCompletedTab);
   const logoUrl = resolveLogoUrl(t.customer?.logo_url || null);

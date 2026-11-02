@@ -328,7 +328,7 @@ const HomeScreen = () => {
     if (usesTripLog(t)) {
       if (t.driver_workflow_state === TRIP_LOG_STATE) {
         if (dutyCategoryOf(t)) {
-          return { badgeLabel: 'On duty', btnLabel: 'Send screenshot', urLabel: 'اسکرین شاٹ بھیجیں', onPress: () => router.push({ pathname: '/trip/external-app', params: { tripId: t.id } } as any) };
+          return { badgeLabel: 'On duty', btnLabel: 'Open duty', urLabel: 'ڈیوٹی کھولیں', onPress: () => router.push({ pathname: '/trip/external-app', params: { tripId: t.id } } as any) };
         }
         return { badgeLabel: 'On the road', btnLabel: 'Next stop', urLabel: 'اگلا اسٹاپ', onPress: () => router.push({ pathname: '/trip/external-app', params: { tripId: t.id } } as any) };
       }
@@ -680,6 +680,9 @@ const HomeScreen = () => {
                 if (dutyCat) {
                   const sent = tripLogEntries(displayTrip.documents ?? []).length;
                   const hours = dutyHours(dutyCat);
+                  // The city, not the office's stop notes ("Riyadh load 1 → Riyadh offload 1…").
+                  const firstStop = [...(displayTrip.stops ?? [])].sort((a, b) => a.stop_sequence - b.stop_sequence)[0];
+                  const city = (firstStop ? stopLabel(firstStop) : null) || displayTrip.origin || '';
                   return (
                     <View style={styles.routeContainer}>
                       <TouchableOpacity style={styles.nextStopBox} activeOpacity={0.85} onPress={() => router.push({ pathname: '/trip/external-app', params: { tripId: displayTrip.id } } as any)}>
@@ -692,8 +695,8 @@ const HomeScreen = () => {
                             <Camera size={20} color="#FFFFFF" strokeWidth={2.2} />
                           </View>
                           <View style={styles.routeTextCol}>
-                            <Text style={styles.nextStopType} numberOfLines={1}>{L('Send a screenshot each load / offload', 'ہر لوڈ / ان لوڈ پر اسکرین شاٹ بھیجیں')}</Text>
-                            <Text style={styles.routePlaceName} numberOfLines={1}>{plannedRouteText(displayTrip)}</Text>
+                            <Text style={styles.nextStopType} numberOfLines={1}>{L('Screenshot at every load & offload', 'ہر لوڈ اور ان لوڈ پر اسکرین شاٹ')}</Text>
+                            <Text style={styles.routePlaceName} numberOfLines={1}>{city}</Text>
                           </View>
                         </View>
                       </TouchableOpacity>

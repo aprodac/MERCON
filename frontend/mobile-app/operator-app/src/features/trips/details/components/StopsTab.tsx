@@ -10,6 +10,7 @@ import { extraStopNote } from '@mercon/shared-types';
 import { liveLegOf } from '../../tripLegs';
 import { Card, Chip, INK, MUTED, WA, WA_INK, WA_LIGHT, tap } from './parts';
 import { isAppScreenshot, isDropoff, pendingTimeCheck } from './TripTimesSheet';
+import { driverLogOf } from './DriverLog';
 
 interface Props {
   trip: OperatorTripDetail;
@@ -65,7 +66,8 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
   // The stop after the furthest one passed — not the first stop without a time.
   const nextIdx = phase === 'active' ? progress.next : -1;
   // The leg of the next stop — so "Now" moves to leg 2 with the stops, not only with recorded times.
-  const liveLeg = phase === 'active' ? (legs.round && nextIdx >= 0 ? (legs.ret.includes(stops[nextIdx]) ? 2 : 1) : liveLegOf(legs, trip.status)) : null;
+  // The shared rule (trip list, map, driver app): at the turn-around it is still leg 1 until the truck leaves.
+  const liveLeg = phase === 'active' ? liveLegOf(legs, trip.status) : null;
   const legStart = legs.round
     ? new Map<string, { title: string | null; current: boolean }>([
         [legs.outbound[0]?.id, { title: legTitle(legs.outbound, 1), current: liveLeg === 1 }],
@@ -73,6 +75,7 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
       ])
     : null;
   const docs = trip.documents ?? [];
+  const tripDelayed = trip.status === 'Delayed';
 
   if (stops.length === 0) {
     return <Card><Text style={s.muted}>This trip has no stops.</Text></Card>;
@@ -138,7 +141,8 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
           ) : null}
         </View>
       ) : null}
-      {pendingShots > 0 ? (
+      {/* A driver's-log trip does its time checks in the Driver's screenshots list above — one place, not two (client 2 Nov). */}
+      {pendingShots > 0 && driverLogOf(trip).length === 0 ? (
         <TouchableOpacity style={s.timesBar} activeOpacity={0.8} onPress={() => onCheckTimes()}>
           <Clock3 size={14} color={ACT} />
           <Text style={s.timesText}>{pendingShots} screenshot{pendingShots === 1 ? '' : 's'} · check the stop times</Text>
@@ -209,11 +213,17 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
             <View style={[s.body, !last && { paddingBottom: 16 }]}>
               <View style={s.titleRow}>
                 <Text style={[s.name, isNext && { fontWeight: '800' }]} numberOfLines={2}>{stopName(st, i)}</Text>
-                {isNext ? <Chip label="Next" tone="blue" solid /> : late != null ? (
-                  <Chip label={late > ON_TIME_GRACE_MIN ? `${late} min late` : 'On time'} tone={late > ON_TIME_GRACE_MIN ? 'red' : 'green'} />
-                ) : null}
+                {/* Never green beside a delay (TestFlight 1 Nov 15:40: "it's delayed but showing in green"):
+                    a delay the driver reported here, or the trip flagged Delayed on its way to this stop. */}
+                {isNext ? <Chip label={tripDelayed ? 'Next · delayed' : 'Next'} tone={tripDelayed ? 'red' : 'blue'} solid /> : late != null ? (
+                  <Chip label={late > ON_TIME_GRACE_MIN ? `${late} min late` : delay ? 'Delayed' : 'On time'} tone={late > ON_TIME_GRACE_MIN || delay ? 'red' : 'green'} />
+                ) : delay ? <Chip label="Delayed" tone="red" /> : null}
               </View>
-              <Text style={s.muted}>{st.stop_type}{leg}{st.actual_arrival ? '' : ` · ${times}`}</Text>
+              {/* What happens here, at a glance (Lazin 21 Oct: "can't tell what happened where"). */}
+              <Text style={s.muted}>
+                <Text style={[s.kind, isDropoff(st) ? s.kindOff : s.kindLoad]}>{isDropoff(st) ? 'Offload' : st.stop_type === 'Pickup' ? 'Load' : st.stop_type}</Text>
+                {leg}{st.actual_arrival ? '' : ` · ${times}`}
+              </Text>
               {st.actual_arrival ? (() => {
                 const { late: lateMin, dwell, movedDue } = stopTiming(stops, i);
                 return (
@@ -221,11 +231,11 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                     {/* Planned vs real, side by side */}
                     <View style={s.timeGrid}>
                       <TimeCell label="PLANNED" f={f} iso={st.planned_arrival} />
-                      <TimeCell label="ARRIVED" f={f} iso={st.actual_arrival} tone={lateMin != null && lateMin > ON_TIME_GRACE_MIN ? 'red' : lateMin != null ? 'green' : undefined} />
+                      <TimeCell label="ARRIVED" f={f} iso={st.actual_arrival} tone={(lateMin != null && lateMin > ON_TIME_GRACE_MIN) || delay ? 'red' : lateMin != null ? 'green' : undefined} />
                       {isDropoff(st) ? null : <TimeCell label="LEFT" f={f} iso={st.actual_departure} empty={phase === 'active' ? 'Still there' : '—'} />}
                     </View>
                     <Text style={s.timeNote}>
-                      {lateMin == null ? 'No planned time' : lateMin > ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} late` : lateMin < -ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} early` : 'On time'}
+                      {lateMin == null ? 'No planned time' : lateMin > ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} late` : delay ? 'Delay reported' : lateMin < -ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} early` : 'On time'}
                       {dwell != null && !isDropoff(st) ? ` · ${minutesText(dwell)} at the stop` : ''}
                       {movedDue ? ` · due ${f.time(movedDue)} by transit time` : ''}
                     </Text>
@@ -388,6 +398,9 @@ function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime }: {
 }
 
 const s = StyleSheet.create({
+  kind: { fontWeight: '800' },
+  kindLoad: { color: '#1D4ED8' },
+  kindOff: { color: '#B54708' },
   backNote: { flexDirection: 'row', gap: 8, alignItems: 'flex-start', marginHorizontal: 8, marginTop: 4, marginBottom: 6, padding: 10, borderRadius: 12, backgroundColor: '#F5F2FD' },
   backNoteTitle: { fontSize: 12, fontWeight: '800', color: '#4A2A93' },
   backNoteText: { fontSize: 13, color: INK, marginTop: 1, lineHeight: 18 },

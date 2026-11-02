@@ -17,12 +17,7 @@ import { DocumentPackSheet, type PackOwnerKind } from '../../../documents/Docume
 import { initialsOf, niceName } from '../../create/components/ui';
 import { transitText } from '../../create/components/TransitSheet';
 import type { LiveGpsFix, OperatorTripDetail, OperatorTripDocument, TripOverview, TripPhase } from '../../../../lib/operator';
-import {
-  ON_TIME_GRACE_MIN, TONE, type Tone, ago, billingLabel, canChangeAssignment, formatDuration, lineType, moneyOf, runTimes, sar, sortedStops, stopTiming,
-  type Formatters,
-  tripLegsOf,
-  stopName,
-} from '../tripDetailsModel';
+import { ON_TIME_GRACE_MIN, TONE, type Tone, ago, billingLabel, canChangeAssignment, formatDuration, lineType, moneyOf, runTimes, sar, sortedStops, stopTiming, type Formatters, tripLegsOf, stopName, dutyOf } from '../tripDetailsModel';
 import { Card, Chip, Divider, INK, InfoRow, MUTED, SectionHead } from './parts';
 
 interface Props {
@@ -51,6 +46,14 @@ function scheduleRows(trip: OperatorTripDetail, f: Formatters): { label: string;
     const min = a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 60_000) : NaN;
     return Number.isFinite(min) && min > 0 ? transitText(min) : null;
   };
+  const duty = dutyOf(trip);
+  if (duty) {
+    return [
+      { label: trip.actual_start ? 'Started' : 'Starts', value: (trip.actual_start || trip.planned_start) ? f.dayTime(trip.actual_start || trip.planned_start!) : '—' },
+      ...(trip.planned_end ? [{ label: 'Duty ends', value: f.dayTime(trip.planned_end) }] : []),
+      { label: 'Duty', value: `${duty} hours` },
+    ];
+  }
   if (!legs.round) {
     const st = sortedStops(trip);
     const time = tt(st[0]?.planned_arrival || trip.planned_start, st[st.length - 1]?.planned_arrival || trip.planned_end);

@@ -17,7 +17,7 @@
  * pin on a city centre.
  */
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { isDelayedNotStarted } from '@mercon/shared-types';
+import { dutyHours, isDelayedNotStarted } from '@mercon/shared-types';
 
 interface LatestTripFix {
   tripId: string;
@@ -105,6 +105,8 @@ export interface LiveUnit {
     customer_name: string | null;
     /** The customer's logo (uploads path or URL), for the map's cards. */
     customer_logo_url: string | null;
+    /** 10 / 12 for a 10 / 12 hours duty ("local"): no route to show, only hours. */
+    duty_hours: 10 | 12 | null;
     planned_start: string | null;
     planned_end: string | null;
     stops: LiveStop[];
@@ -168,6 +170,7 @@ export interface LiveTripRow {
   planned_end: Date | null;
   updatedAt: Date;
   customerId?: string | null;
+  rate_category?: string | null;
   customer: { name: string; logo_url: string | null } | null;
   driver: LiveDriverRow | null;
   stops: Array<{
@@ -297,6 +300,7 @@ export function tripOut(t: LiveTripRow | undefined): LiveUnit['trip'] {
     customer_id: t.customerId ?? null,
     customer_name: t.customer?.name ?? null,
     customer_logo_url: t.customer?.logo_url ?? null,
+    duty_hours: dutyHours(t.rate_category ?? null),
     planned_start: iso(t.planned_start),
     planned_end: iso(t.planned_end),
     stops,
@@ -479,6 +483,7 @@ export async function loadLiveUnits(db: PrismaClient): Promise<LiveUnit[]> {
         status: true,
         vehicleId: true,
         customerId: true,
+        rate_category: true,
         actual_start: true,
         driver_workflow_state: true,
         planned_start: true,

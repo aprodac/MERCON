@@ -347,6 +347,8 @@ export interface LiveUnit {
     customer_name: string | null;
     /** The customer's logo; absent from servers older than 2026-10-07. */
     customer_logo_url?: string | null;
+    /** 10 / 12 for a 10 / 12 hours duty; absent from servers older than 2026-11-02. */
+    duty_hours?: 10 | 12 | null;
     planned_start: string | null;
     planned_end: string | null;
     stops: { id: string; sequence: number; type: string; name: string | null; address: string | null; lat: number | null; lng: number | null; planned_arrival: string | null; actual_arrival: string | null; actual_departure: string | null }[];
@@ -1385,6 +1387,14 @@ export const operatorService = {
   ): Promise<{ stop_id: string }> {
     const { data } = await api.post(`/trips/${tripId}/log/${encodeURIComponent(entry)}/stop`, body);
     return data.data;
+  },
+
+  /**
+   * One screenshot's times checked: saves the stop's times and marks only that screenshot
+   * checked (unlike confirmTripTimes, which marks every pending one on the trip).
+   */
+  async confirmStopTime(tripId: string, stopId: string, documentId: string, times: { actual_arrival?: string; actual_departure?: string } = {}): Promise<void> {
+    await api.patch(`/trips/${tripId}/stops/${stopId}/confirm-time`, { document_id: documentId, ...times });
   },
 
   /** "Undo" of Make stop / Add to a stop: the send comes off its stop (a stop made for it goes). */

@@ -5,7 +5,7 @@
  * so a time just past midnight rolls back to 23:59 (TestFlight: "editing time
  * to back is not possible").
  */
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { INK, MUTED } from './parts';
@@ -24,6 +24,11 @@ function Wheel({ count, value, onChange, label, visible }: { count: number; valu
   const ref = useRef<ScrollView>(null);
   const last = useRef(value);
   const home = (v: number) => (MID * count + v) * ROW;
+  // A layout change (the screenshot above zoomed or enlarged) re-centres the wheel on its value —
+  // but never while it is being turned: that pulled it back mid-turn (TestFlight 1 Nov: "time
+  // moves back and forth on its own after zooming"). It re-centres on the value it shows now.
+  const turning = useRef(false);
+  const [start] = useState(() => ({ x: 0, y: home(value) }));
 
   // Follow a value set from outside (e.g. "Undo" back to the tapped time).
   useEffect(() => {
@@ -38,6 +43,7 @@ function Wheel({ count, value, onChange, label, visible }: { count: number; valu
     const i = row % count;
     // Off the middle copy: hop back to the same number there, so it can keep turning.
     if (Math.floor(row / count) !== MID) ref.current?.scrollTo({ y: home(i), animated: false });
+    turning.current = false;
     pick(i);
   };
   const pick = (i: number) => {
@@ -67,8 +73,12 @@ function Wheel({ count, value, onChange, label, visible }: { count: number; valu
         showsVerticalScrollIndicator={false}
         snapToInterval={ROW}
         decelerationRate="fast"
-        contentOffset={{ x: 0, y: home(value) }}
-        onLayout={() => ref.current?.scrollTo({ y: home(value), animated: false })}
+        contentOffset={start}
+        onLayout={() => {
+          if (!turning.current) ref.current?.scrollTo({ y: home(last.current), animated: false });
+        }}
+        onScrollBeginDrag={() => { turning.current = true; }}
+        onMomentumScrollBegin={() => { turning.current = true; }}
         onScrollEndDrag={onDragEnd}
         onMomentumScrollEnd={(e) => settle(e.nativeEvent.contentOffset.y)}
         contentContainerStyle={{ width: WIDTH, paddingVertical: padFor(visible) }}

@@ -1,7 +1,8 @@
 /** Step 1 — customer, their quotations, route and price. */
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, TextInput, StyleSheet, FlatList } from 'react-native';
-import { ArrowRight, Building2, CheckCircle2, Clock, FileText, MapPin, Pencil, Repeat, RotateCcw, Route, Search, X, Receipt, Plus, ChevronDown, ChevronUp, Timer, type LucideIcon } from 'lucide-react-native';
+import { ArrowRight, Building2, CheckCircle2, Clock, FileText, GripVertical, MapPin, Pencil, Repeat, RotateCcw, Route, Search, X, Receipt, Plus, ChevronDown, Timer, type LucideIcon } from 'lucide-react-native';
+import { DragReorder, type DragHandle } from '@/components/DragReorder';
 import { Colors, Spacing, Radius } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { TRUCK_CLASSES, lineTypeLabel, filterQuotationsBySearch, normalizeLineTypeToken, pricingFromQuotation } from '@mercon/shared-types';
@@ -586,17 +587,22 @@ function RouteTimeline({
   const same = (a?: string | null, b?: string | null) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
   const returnStart = slot.returnOrigin?.trim() || slot.destination;
   const returnEnd = slot.returnDestination?.trim() || slot.origin;
-  // Reorder the stops in between (TestFlight 29 Oct: "drag option to change location"), shown with 2+ of them.
-  const moveFor = (leg: 0 | 1, i: number, n: number) =>
-    n < 2 ? undefined : { up: i > 0 ? () => (tap(), form.moveStop(leg, i, -1)) : undefined, down: i < n - 1 ? () => (tap(), form.moveStop(leg, i, 1)) : undefined };
+  // Drag the stops in between to reorder them (TestFlight 29 Oct: "drag option to change location"), with 2+ of them.
+  const indexed = (names: string[]) => names.map((name, i) => ({ name, i }));
 
   return (
     <View style={tl.wrap}>
       <View style={tl.rail} />
       <Stop dot="start" value={niceName(slot.origin)} placeholder="Pickup" onPress={() => onPick({ kind: 'origin' })} onPin={onPin('origin')} error={Boolean(err('origin'))} />
-      {slot.intermediateLocations.map((name, i) => (
-        <Stop key={`o-${i}`} dot="stop" value={niceName(name)} onPin={onStopPin(0, i)} fee={fees[i] ?? ''} onFee={(v) => form.setStopFee(0, i, fee(v))} onRemove={() => form.removeStop(0, i)} move={moveFor(0, i, slot.intermediateLocations.length)} />
-      ))}
+      <DragReorder
+        items={indexed(slot.intermediateLocations)}
+        keyOf={(x) => `o-${x.i}`}
+        onMove={(from, to) => form.moveStop(0, from, to)}
+        renderRow={({ name }, i, handle) => (
+          <Stop dot="stop" value={niceName(name)} onPin={onStopPin(0, i)} fee={fees[i] ?? ''} onFee={(v) => form.setStopFee(0, i, fee(v))} onRemove={() => form.removeStop(0, i)}
+            grip={slot.intermediateLocations.length > 1 ? handle : undefined} />
+        )}
+      />
       <Stop dot="end" value={niceName(slot.destination)} placeholder="Drop-off" onPress={() => onPick({ kind: 'destination' })} onPin={onPin('destination')} error={Boolean(err('destination'))} />
 
       {form.isRound ? (
@@ -611,9 +617,15 @@ function RouteTimeline({
             onPress={() => onPick({ kind: 'returnOrigin' })}
             onRemove={same(returnStart, slot.destination) ? undefined : () => form.setReturnEndpoint('returnOrigin', null)}
           />
-          {(slot.returnIntermediateLocations || []).map((name, i) => (
-            <Stop key={`r-${i}`} dot="stop" muted value={niceName(name)} onPin={onStopPin(1, i)} fee={returnFees[i] ?? ''} onFee={(v) => form.setStopFee(1, i, fee(v))} onRemove={() => form.removeStop(1, i)} move={moveFor(1, i, (slot.returnIntermediateLocations || []).length)} />
-          ))}
+          <DragReorder
+            items={indexed(slot.returnIntermediateLocations || [])}
+            keyOf={(x) => `r-${x.i}`}
+            onMove={(from, to) => form.moveStop(1, from, to)}
+            renderRow={({ name }, i, handle) => (
+              <Stop dot="stop" muted value={niceName(name)} onPin={onStopPin(1, i)} fee={returnFees[i] ?? ''} onFee={(v) => form.setStopFee(1, i, fee(v))} onRemove={() => form.removeStop(1, i)}
+                grip={(slot.returnIntermediateLocations || []).length > 1 ? handle : undefined} />
+            )}
+          />
           <AddRow label="+ Add return stop" onPress={() => onPick({ kind: 'stop', leg: 1 })} />
           <Stop
             dot="end"
@@ -643,7 +655,7 @@ function Stop({
   fee,
   onFee,
   onPin,
-  move,
+  grip,
 }: {
   dot: 'start' | 'stop' | 'end';
   value: string;
@@ -658,8 +670,8 @@ function Stop({
   onFee?: (v: string) => void;
   /** The stop's pin chip: "Set pin", "Set exact" or "Exact". */
   onPin?: EndpointPin;
-  /** Move this stop one place earlier / later; a side is missing at that end. */
-  move?: { up?: () => void; down?: () => void };
+  /** Drag handle: hold and drag to move this stop among the stops in between. */
+  grip?: DragHandle;
 }) {
   const color = dot === 'start' ? Colors.success : dot === 'end' ? Colors.primary : Colors.gray400;
   return (
@@ -696,14 +708,9 @@ function Stop({
             />
           </View>
         ) : null}
-        {move ? (
-          <View style={tl.move}>
-            <TouchableOpacity onPress={move.up} disabled={!move.up} hitSlop={{ top: 6, bottom: 2, left: 6, right: 6 }} accessibilityLabel="Move stop earlier">
-              <ChevronUp size={15} color={move.up ? Colors.gray700 : Colors.gray300} />
-            </TouchableOpacity>
-            <TouchableOpacity onPress={move.down} disabled={!move.down} hitSlop={{ top: 2, bottom: 6, left: 6, right: 6 }} accessibilityLabel="Move stop later">
-              <ChevronDown size={15} color={move.down ? Colors.gray700 : Colors.gray300} />
-            </TouchableOpacity>
+        {grip ? (
+          <View {...grip.handlers} style={tl.grip} accessibilityLabel="Hold and drag to move this stop">
+            <GripVertical size={18} color={grip.active ? Colors.gray700 : Colors.gray400} />
           </View>
         ) : null}
         {onRemove ? (
@@ -1145,7 +1152,7 @@ function ChargeSheet({
 }
 
 const tl = StyleSheet.create({
-  move: { alignItems: 'center', justifyContent: 'center', marginLeft: 2, gap: 0 },
+  grip: { alignSelf: 'stretch', width: 30, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
   wrap: { position: 'relative', paddingLeft: 22 },
   rail: { position: 'absolute', left: 6, top: 22, bottom: 22, borderLeftWidth: 1.5, borderColor: Colors.gray300, borderStyle: 'dashed' },
   row: { position: 'relative', justifyContent: 'center', marginTop: 6 },

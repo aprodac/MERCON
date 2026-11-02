@@ -15,7 +15,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { CalendarClock, Clock, Lock, MapPin, Plus, Route, Wallet, X } from 'lucide-react-native';
+import { CalendarClock, Clock, GripVertical, Lock, MapPin, Plus, Route, Wallet, X } from 'lucide-react-native';
+import { DragReorder } from '@/components/DragReorder';
 import { dateInZone, extraStopNote, findExtraStopRule, isStopReached, isTripRouteEditable, stopsEditMode, zonedWallTimeToUtcIso } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
@@ -222,6 +223,25 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
     ];
   });
   const removeStop = (key: string) => setStops((list) => list.filter((st) => st.key !== key));
+  /** A stop in between that the driver hasn't reached: its place can be dragged among the others like it. */
+  const draggable = (i: number) => editable(i) && !legEdge(i) && !stops[i].reached;
+  /**
+   * Drag a stop's place to another slot between the same leg's ends. The places move; each slot keeps
+   * its time and leg. A drop past a reached stop or into the other leg snaps back.
+   */
+  const moveStop = (from: number, to: number) => {
+    const lo = Math.min(from, to), hi = Math.max(from, to);
+    for (let k = lo; k <= hi; k++) if (!draggable(k) || stops[k].leg_index !== stops[from].leg_index) return;
+    setStops((list) => {
+      const place = (st: StopDraft) => ({ stop_type: st.stop_type, rawName: st.rawName, name: st.name, locationId: st.locationId, lat: st.lat, lng: st.lng });
+      const places = list.map(place);
+      const [moved] = places.splice(from, 1);
+      places.splice(to, 0, moved);
+      return list.map((st, k) => (k < lo || k > hi ? st : { ...st, ...places[k], changed: true }));
+    });
+    clear('route');
+  };
+  const [dragging, setDragging] = useState(false);
 
   const stopLabel = (i: number) => {
     const st = stops[i];
@@ -359,7 +379,7 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={formStyles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={formStyles.scroll} keyboardShouldPersistTaps="handled" scrollEnabled={!dragging}>
         {!routeOpen ? <LockNote text={lockedNote} /> : null}
         {extraStopNote(trip) ? <Text style={s.hint}>{extraStopNote(trip)}</Text> : null}
 
@@ -394,11 +414,16 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
         </Section>
 
         <Section title="Route" Icon={Route} note={routeOpen ? 'Tap a stop to change its place, or its time to change when it happens.' : stopsOpen ? 'Stops the driver has reached are locked.' : undefined}>
-          <View style={{ gap: 8 }}>
-            {stops.map((st, i) => {
+          <DragReorder
+            items={stops}
+            keyOf={(st) => st.key}
+            gap={8}
+            onMove={moveStop}
+            onDragging={setDragging}
+            renderRow={(st, i, handle) => {
               const edge = i === 0 || i === stops.length - 1;
               return (
-                <View key={st.key} style={s.stopRow}>
+                <View style={s.stopRow}>
                   <View style={s.rail}>
                     <View style={[s.pin, i === stops.length - 1 && s.pinEnd, !edge && s.pinMid]} />
                     {i < stops.length - 1 ? <View style={s.railLine} /> : null}
@@ -433,10 +458,16 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
                       </TouchableOpacity>
                     )}
                   </TouchableOpacity>
+                  {/* Hold and drag a stop in between to move it (not reached yet, same leg). */}
+                  {draggable(i) && stops.filter((x, k) => draggable(k) && x.leg_index === st.leg_index).length > 1 ? (
+                    <View {...handle.handlers} style={s.grip} accessibilityLabel={`Hold and drag to move ${stopLabel(i)}`}>
+                      <GripVertical size={20} color={handle.active ? Colors.charcoal : Colors.gray400} />
+                    </View>
+                  ) : null}
                 </View>
               );
-            })}
-          </View>
+            }}
+          />
           {errors.route ? <Text style={s.error}>{errors.route}</Text> : null}
           {stopsOpen ? legs.filter((leg) => !legClosed(leg)).map((leg) => (
             <TouchableOpacity key={leg} style={s.addStop} activeOpacity={0.75} onPress={() => { tap(); addStop(leg); }}>
@@ -639,6 +670,7 @@ const s = StyleSheet.create({
   },
   stopCap: { fontSize: 11, fontWeight: '600', color: Colors.gray500 },
   stopName: { fontSize: 15, fontWeight: '600', color: Colors.charcoal, marginTop: 1 },
+  grip: { width: 30, alignItems: 'center', justifyContent: 'center' },
   addStop: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 42, borderRadius: 12,
     borderWidth: 1, borderColor: Colors.gray200, borderStyle: 'dashed', backgroundColor: Colors.gray50,

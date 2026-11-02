@@ -102,6 +102,8 @@ export function useEditTripForm() {
     handleUpdateSlotIntermediate,
     handleAddSlotReturnIntermediate,
     handleRemoveSlotReturnIntermediate,
+    handleMoveSlotIntermediate,
+    handleMoveSlotReturnIntermediate,
     handleUpdateSlotReturnIntermediate,
   } = useTripSlotsState();
 
@@ -614,6 +616,8 @@ export function useEditTripForm() {
     handleUpdateSlotIntermediate,
     handleAddSlotReturnIntermediate,
     handleRemoveSlotReturnIntermediate,
+    handleMoveSlotIntermediate,
+    handleMoveSlotReturnIntermediate,
     handleUpdateSlotReturnIntermediate,
     recentRoutesList: [],
     handleApplyRecentRoute,

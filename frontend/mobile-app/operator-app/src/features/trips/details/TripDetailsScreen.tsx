@@ -34,7 +34,8 @@ import { StopsTab } from './components/StopsTab';
 import { DetailsTab } from './components/DetailsTab';
 import { ShareSheet, type ShareTarget } from './components/ShareSheet';
 import { MediaViewer, type ViewerItem } from './components/MediaViewer';
-import { DriverLog, LogStopSheet, type LogEntry } from './components/DriverLog';
+import { DriverLog, LogStopSheet, driverLogOf, type LogEntry } from './components/DriverLog';
+import { DutyTimeline, dutyOf } from './components/DutyTimeline';
 import { TripTimesSheet } from './components/TripTimesSheet';
 import { PinSheet } from './components/PinSheet';
 import { ActivitySheet, ChargesSheet, MoreSheet, UploadSheet } from './components/Sheets';
@@ -69,6 +70,9 @@ export default function TripDetailsScreen() {
   const [checkingTimes, setCheckingTimes] = useState(false);
   const [timesStop, setTimesStop] = useState<string | null>(null);
   const [logEntry, setLogEntry] = useState<LogEntry | null>(null);
+  // A 10 / 12 hours duty shows its timeline; its stop list (made from the screenshots) folds away.
+  const [dutyStops, setDutyStops] = useState(false);
+  const [dutyReview, setDutyReview] = useState(false);
   /** A photo being moved to another stop (the stop picker is open). */
   const [moving, setMoving] = useState<{ docId: string; fromStopId: string | null } | null>(null);
   const [pinTarget, setPinTarget] = useState<{ stop: Stop; label: string; photoPins?: PhotoPin[]; preselect?: string | null } | null>(null);
@@ -84,7 +88,12 @@ export default function TripDetailsScreen() {
   if (trip && !linkDone) {
     setLinkDone(true);
     if (params.share === 'delay' || params.share === 'status' || params.share === 'assignment') setShare({ type: 'quick', kind: params.share });
-    if (params.times === '1') setCheckingTimes(true);
+    // A duty trip checks its screenshots in its own flow (DutyTimeline), not the stop-times sheet.
+    // A screenshot on no stop has no row in Check times: then the Stops tab (Driver's screenshots on top) is where to check it.
+    if (params.times === '1') {
+      if (dutyOf(trip)) setDutyReview(true);
+      else if (!driverLogOf(trip).some((e) => !e.stop_id)) setCheckingTimes(true);
+    }
   }
   // `share=update&update=<key>` (Notifications → From drivers → Send): open the share sheet on that
   // photo set once the trip's updates have arrived (they load after the trip itself).
@@ -545,7 +554,32 @@ export default function TripDetailsScreen() {
 
         {/* 2 · tab body */}
         <View style={{ paddingHorizontal: 16 }} onLayout={(e) => { tabBodyY.current = e.nativeEvent.layout.y; }}>
-          {tab === 'stops' ? (
+          {tab === 'stops' && trip && dutyOf(trip) ? (
+            <>
+            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} />
+            <TouchableOpacity onPress={() => setDutyStops((v) => !v)} style={{ alignSelf: 'center', paddingVertical: 8, marginBottom: 8 }} accessibilityRole="button">
+              <Text style={{ fontSize: 13, fontWeight: '700', color: '#2563EB' }}>{dutyStops ? 'Hide stop details' : 'Stop details, photos & driver steps'}</Text>
+            </TouchableOpacity>
+            {dutyStops ? (
+            <StopsTab
+              trip={trip}
+              phase={phase}
+              updates={updates}
+              f={f}
+              onOpenPhotos={openPhotos}
+              onSendUpdate={(u) => setShare({ type: 'update', update: u })}
+              onCheckTimes={(stopId) => { setTimesStop(stopId ?? null); setCheckingTimes(true); }}
+              onSetPin={(st) => openPin(st)}
+              focusStopId={focusStop}
+              onStopLayout={params.stop ? onStopLayout : undefined}
+              onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
+              onRestorePhotos={restorePhotos}
+              onUndoStepBack={undoStepBack}
+              onAddMedia={uploadAtStop}
+            />
+            ) : null}
+            </>
+          ) : tab === 'stops' ? (
             <>
             <DriverLog
               trip={trip}
@@ -563,6 +597,7 @@ export default function TripDetailsScreen() {
                 })),
               })}
               onPick={setLogEntry}
+              onCheckTimes={(stopId) => { setTimesStop(stopId); setCheckingTimes(true); }}
               onDone={reload}
             />
             <StopsTab

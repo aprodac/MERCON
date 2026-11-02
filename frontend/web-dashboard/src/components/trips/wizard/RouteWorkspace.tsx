@@ -1,6 +1,7 @@
 import React from 'react';
 import { StopRoleDot, StopRoleBadge, stopRoleStyle } from '@/components/trips/StopRole';
 import { Plus, Trash2, Calendar, Clock, RotateCcw, AlertCircle, Lock, ArrowDown, Route as RouteIcon } from 'lucide-react';
+import { SortableList, DragGrip } from '@/components/ui/SortableList';
 import { Button } from '@/components/ui/button';
 import LocationCombobox from '@/components/quotations/LocationCombobox';
 import { DateTimePicker } from '@/components/ui/date-time-picker';
@@ -34,6 +35,9 @@ interface RouteWorkspaceProps {
   handleSlotLocationChange: (slotId: string, field: 'origin' | 'destination', locName: string, locObj: any) => void;
   handleUpdateTripSlot: (slotId: string, patch: any) => void;
   handleRemoveSlotIntermediate: (slotId: string, idx: number) => void;
+  /** Drag a stop in between to another place (optional: without it there is no grip). */
+  handleMoveSlotIntermediate?: (slotId: string, from: number, to: number) => void;
+  handleMoveSlotReturnIntermediate?: (slotId: string, from: number, to: number) => void;
   handleUpdateSlotIntermediate: (slotId: string, idx: number, val: string) => void;
   handleAddSlotReturnIntermediate?: (slotId: string) => void;
   handleRemoveSlotReturnIntermediate?: (slotId: string, idx: number) => void;
@@ -103,6 +107,8 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
   handleSlotLocationChange,
   handleUpdateTripSlot,
   handleRemoveSlotIntermediate,
+  handleMoveSlotIntermediate,
+  handleMoveSlotReturnIntermediate,
   handleUpdateSlotIntermediate,
   handleAddSlotReturnIntermediate,
   handleRemoveSlotReturnIntermediate,
@@ -525,8 +531,19 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
           {/* INTERMEDIATE STOPS (IF ANY) */}
           {slot.intermediateLocations?.length > 0 && (
             <div className="pl-3 border-l-2 border-dashed space-y-1.5 py-0.5" style={{ borderColor: stopRoleStyle('stop').soft }}>
-              {slot.intermediateLocations.map((stopVal: string, idx: number) => (
-                <div key={idx} className="flex items-center gap-2">
+              <SortableList
+                items={slot.intermediateLocations as string[]}
+                idOf={(_v, i) => `out-${slot.id}-${i}`}
+                className="space-y-1.5"
+                canDrag={(_v, i) => !!handleMoveSlotIntermediate && slot.intermediateLocations.length > 1 && !outLocked(i)}
+                onMove={(from, to) => {
+                  // A stop the driver reached stays where it is: no drop across one.
+                  for (let k = Math.min(from, to); k <= Math.max(from, to); k++) if (outLocked(k)) return;
+                  handleMoveSlotIntermediate?.(slot.id, from, to);
+                }}
+                renderItem={(stopVal: string, idx: number, handle) => (
+                <div className="flex items-center gap-2">
+                  <DragGrip handle={handle} disabled={!handleMoveSlotIntermediate || slot.intermediateLocations.length < 2 || outLocked(idx)} label={`Drag stop #${idx + 1} to reorder`} />
                   <StopRoleBadge role="stop">
                     Stop #{idx + 1}
                   </StopRoleBadge>
@@ -574,7 +591,8 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                     </button>
                   )}
                 </div>
-              ))}
+                )}
+              />
             </div>
           )}
 
@@ -700,8 +718,18 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
             {/* RETURN INTERMEDIATE STOPS */}
             {slot.returnIntermediateLocations?.length > 0 && (
               <div className="pl-3 border-l-2 border-dashed space-y-1.5 py-1" style={{ borderColor: stopRoleStyle('stop').soft }}>
-                {slot.returnIntermediateLocations.map((rStop: string, rIdx: number) => (
-                  <div key={rIdx} className="flex items-center gap-2">
+                <SortableList
+                  items={(slot.returnIntermediateLocations || []) as string[]}
+                  idOf={(_v, i) => `ret-${slot.id}-${i}`}
+                  className="space-y-1.5"
+                  canDrag={(_v, i) => !!handleMoveSlotReturnIntermediate && (slot.returnIntermediateLocations || []).length > 1 && !retLocked(i)}
+                  onMove={(from, to) => {
+                    for (let k = Math.min(from, to); k <= Math.max(from, to); k++) if (retLocked(k)) return;
+                    handleMoveSlotReturnIntermediate?.(slot.id, from, to);
+                  }}
+                  renderItem={(rStop: string, rIdx: number, handle) => (
+                  <div className="flex items-center gap-2">
+                    <DragGrip handle={handle} disabled={!handleMoveSlotReturnIntermediate || (slot.returnIntermediateLocations || []).length < 2 || retLocked(rIdx)} label={`Drag return stop #${rIdx + 1} to reorder`} />
                     <StopRoleBadge role="stop">
                       Return Stop #{rIdx + 1}
                     </StopRoleBadge>
@@ -746,7 +774,8 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                       </button>
                     )}
                   </div>
-                ))}
+                  )}
+                />
               </div>
             )}
           </div>

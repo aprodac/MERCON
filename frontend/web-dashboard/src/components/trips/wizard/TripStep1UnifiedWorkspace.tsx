@@ -35,6 +35,8 @@ interface TripStep1UnifiedWorkspaceProps {
   handleSlotLocationChange: (slotId: string, field: 'origin' | 'destination', locName: string, locObj: any) => void;
   handleUpdateTripSlot: (slotId: string, patch: any) => void;
   handleRemoveSlotIntermediate: (slotId: string, index: number) => void;
+  handleMoveSlotIntermediate?: (slotId: string, from: number, to: number) => void;
+  handleMoveSlotReturnIntermediate?: (slotId: string, from: number, to: number) => void;
   handleUpdateSlotIntermediate: (slotId: string, index: number, locName: string) => void;
   handleAddSlotReturnIntermediate?: (slotId: string) => void;
   handleRemoveSlotReturnIntermediate?: (slotId: string, index: number) => void;
@@ -120,6 +122,8 @@ export const TripStep1UnifiedWorkspace: React.FC<TripStep1UnifiedWorkspaceProps>
   handleSlotLocationChange,
   handleUpdateTripSlot,
   handleRemoveSlotIntermediate,
+  handleMoveSlotIntermediate,
+  handleMoveSlotReturnIntermediate,
   handleUpdateSlotIntermediate,
   handleAddSlotReturnIntermediate,
   handleRemoveSlotReturnIntermediate,
@@ -242,6 +246,8 @@ export const TripStep1UnifiedWorkspace: React.FC<TripStep1UnifiedWorkspaceProps>
                 handleSlotLocationChange={handleSlotLocationChange}
                 handleUpdateTripSlot={handleUpdateTripSlot}
                 handleRemoveSlotIntermediate={handleRemoveSlotIntermediate}
+                handleMoveSlotIntermediate={handleMoveSlotIntermediate}
+                handleMoveSlotReturnIntermediate={handleMoveSlotReturnIntermediate}
                 handleUpdateSlotIntermediate={handleUpdateSlotIntermediate}
                 handleAddSlotReturnIntermediate={handleAddSlotReturnIntermediate}
                 handleRemoveSlotReturnIntermediate={handleRemoveSlotReturnIntermediate}
@@ -276,6 +282,8 @@ export const TripStep1UnifiedWorkspace: React.FC<TripStep1UnifiedWorkspaceProps>
                 handleSlotLocationChange={handleSlotLocationChange}
                 handleUpdateTripSlot={handleUpdateTripSlot}
                 handleRemoveSlotIntermediate={handleRemoveSlotIntermediate}
+                handleMoveSlotIntermediate={handleMoveSlotIntermediate}
+                handleMoveSlotReturnIntermediate={handleMoveSlotReturnIntermediate}
                 handleUpdateSlotIntermediate={handleUpdateSlotIntermediate}
                 handleAddSlotReturnIntermediate={handleAddSlotReturnIntermediate}
                 handleRemoveSlotReturnIntermediate={handleRemoveSlotReturnIntermediate}

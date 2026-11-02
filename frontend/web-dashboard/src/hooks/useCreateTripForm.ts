@@ -198,6 +198,8 @@ export function useCreateTripForm() {
     handleUpdateSlotIntermediateFee,
     handleAddSlotReturnIntermediate,
     handleRemoveSlotReturnIntermediate,
+    handleMoveSlotIntermediate,
+    handleMoveSlotReturnIntermediate,
     handleUpdateSlotReturnIntermediate,
     handleUpdateSlotReturnIntermediateFee,
   } = useTripSlotsState();
@@ -1392,6 +1394,8 @@ export function useCreateTripForm() {
     handleUpdateSlotIntermediateFee,
     handleAddSlotReturnIntermediate,
     handleRemoveSlotReturnIntermediate,
+    handleMoveSlotIntermediate,
+    handleMoveSlotReturnIntermediate,
     handleUpdateSlotReturnIntermediate,
     handleUpdateSlotReturnIntermediateFee,
     isStepValid,

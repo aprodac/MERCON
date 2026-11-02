@@ -103,6 +103,8 @@ export default function EditTripPage() {
               handleSlotLocationChange={form.handleSlotLocationChange}
               handleUpdateTripSlot={form.handleUpdateTripSlot}
               handleRemoveSlotIntermediate={form.handleRemoveSlotIntermediate}
+              handleMoveSlotIntermediate={form.handleMoveSlotIntermediate}
+              handleMoveSlotReturnIntermediate={form.handleMoveSlotReturnIntermediate}
               handleUpdateSlotIntermediate={form.handleUpdateSlotIntermediate}
               handleAddSlotReturnIntermediate={form.handleAddSlotReturnIntermediate}
               handleRemoveSlotReturnIntermediate={form.handleRemoveSlotReturnIntermediate}

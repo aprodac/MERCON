@@ -277,7 +277,7 @@ const LoginScreen = ({ variant }: LoginScreenProps) => {
               {!keyboardOpen && (
                 <Text style={styles.subtitle}>
                   {isDriver
-                    ? t('subtitle_driver_login', 'Use the phone number your company registered and your password or licence number.')
+                    ? t('subtitle_driver_login', 'Your phone number and password or licence number.')
                     : t('subtitle_operator_login', 'Use the same account you use on the Mercon dashboard.')}
                 </Text>
               )}
@@ -339,7 +339,7 @@ const LoginScreen = ({ variant }: LoginScreenProps) => {
                   secureTextEntry={!showSecret}
                   state={fieldErrors.secret ? 'error' : 'default'}
                   errorText={fieldErrors.secret}
-                  helperText={isDriver ? t('hint_licence', "Type a password exactly. For a licence number, spaces and dashes don't matter.") : undefined}
+                  // No helper line for drivers: the label says what to type; "Can't sign in?" helps the rest.
                   iconLeft={<Lock size={20} color={Colors.gray400} />}
                   iconRight={
                     <TouchableOpacity
