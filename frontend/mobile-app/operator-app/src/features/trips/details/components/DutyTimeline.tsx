@@ -17,13 +17,13 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, Alert } from 'react-native';
 import { Check, ChevronRight, CircleCheck, Clock3, MapPin, ScanText } from 'lucide-react-native';
-import { dutyHours, isDutyCategory, isoToWall, type TripLogSuggestion } from '@mercon/shared-types';
+import { isoToWall, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { operatorService, type OperatorTripDetail, type TripPhase } from '../../../../lib/operator';
 import { ZoomableImage } from '../../../../components/ZoomableImage';
-import { sortedStops, stopName, type Formatters, type Stop } from '../tripDetailsModel';
+import { dutyOf, sortedStops, stopName, type Formatters, type Stop } from '../tripDetailsModel';
 import { driverLogOf, logSuggestions, type LogEntry } from './DriverLog';
 import { Card, INK, MUTED, tap } from './parts';
 import { TimeWheel } from './TimeWheel';
@@ -36,12 +36,7 @@ const OFF_C = { fg: '#7A2E0E', bg: '#FEF0E7' };
 
 type Kind = 'Pickup' | 'Dropoff';
 
-/** 10 or 12 when the trip is a duty (any of the places its type is kept), else null. */
-export function dutyOf(trip: OperatorTripDetail): 10 | 12 | null {
-  const cats = [trip.rate_category, trip.quotation_line_type, trip.rateCard?.rate_category];
-  const c = cats.find((x) => isDutyCategory(x));
-  return c ? dutyHours(c) ?? 12 : null;
-}
+export { dutyOf } from '../tripDetailsModel';
 
 const isChecked = (e: LogEntry) => !!e.stop_id && e.docs.every((d) => d.status === 'Verified');
 const kindWord = (k: Kind) => (k === 'Pickup' ? 'Load' : 'Offload');

@@ -94,7 +94,7 @@ export const TRANSLATIONS: Record<string, TranslationItem> = {
   // Login screen (2026-10 redesign)
   title_driver_login: { en: 'Driver sign in', ur: 'ڈرائیور سائن ان' },
   title_operator_login: { en: 'Operator sign in', ur: 'آپریٹر سائن ان' },
-  subtitle_driver_login: { en: 'Use the phone number your company registered and your password or licence number.', ur: 'کمپنی میں رجسٹرڈ موبائل نمبر اور اپنا پاس ورڈ یا لائسنس نمبر استعمال کریں۔' },
+  subtitle_driver_login: { en: 'Your phone number and password or licence number.', ur: 'اپنا موبائل نمبر اور پاس ورڈ یا لائسنس نمبر' },
   subtitle_operator_login: { en: 'Use the same account you use on the Mercon dashboard.', ur: 'وہی اکاؤنٹ استعمال کریں جو آپ مرکون ڈیش بورڈ پر استعمال کرتے ہیں۔' },
   label_identifier: { en: 'Username, email or phone', ur: 'یوزر نیم، ای میل یا فون' },
   placeholder_identifier: { en: 'e.g. ahmed or ahmed@company.com', ur: 'مثلاً ahmed یا ahmed@company.com' },
@@ -492,7 +492,7 @@ export const TRANSLATIONS: Record<string, TranslationItem> = {
   // Phone setup guide (driver app, after sign-in)
   tab_trip_history: { en: 'History', ur: 'تاریخچہ' },
   setup_title: { en: 'Set up your phone for trips', ur: 'ٹرپس کے لیے اپنا فون سیٹ کریں' },
-  setup_subtitle: { en: 'Do these steps once so you get new trips instantly and the office can follow your trip, even when MERCON is closed.', ur: 'یہ مراحل ایک بار مکمل کریں تاکہ نئے ٹرپس فوراً ملیں اور دفتر آپ کا ٹرپ دیکھ سکے، چاہے MERCON بند ہو۔' },
+  setup_subtitle: { en: 'Do this once to get new trips.', ur: 'نئے ٹرپس پانے کے لیے یہ ایک بار کریں۔' },
   setup_notif_title: { en: 'Allow notifications', ur: 'نوٹیفکیشنز کی اجازت دیں' },
   setup_notif_body: { en: 'New trips, changes and cancellations arrive as notifications.', ur: 'نئے ٹرپس، تبدیلیاں اور منسوخیاں نوٹیفکیشن کے ذریعے آتی ہیں۔' },
   setup_location_title: { en: 'Allow location', ur: 'لوکیشن کی اجازت دیں' },

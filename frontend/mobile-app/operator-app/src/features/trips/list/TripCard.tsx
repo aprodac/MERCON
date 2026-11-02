@@ -6,6 +6,7 @@
  *   driver (first and last name) · plate · call
  * Long-press for quick actions.
  */
+import { dutyHours } from '@mercon/shared-types';
 import React, { memo } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Linking } from 'react-native';
 import { Phone, Truck, AlertCircle, Clock3, RotateCcw } from 'lucide-react-native';
@@ -42,6 +43,7 @@ function TripCardBase({ trip: t, f, now, showDay, clash, onPress, onLongPress }:
   const phase = phaseOf(t.status);
   const ps = PHASE_STYLE[phase];
   const route = routeOf(t);
+  const duty = dutyHours(t.rate_category ?? null);
   const driver = driverNameOf(t);
   const phone = driverPhoneOf(t);
   const plate = plateOf(t);
@@ -93,9 +95,14 @@ function TripCardBase({ trip: t, f, now, showDay, clash, onPress, onLongPress }:
 
       {/* Route on one line; round trip, leg and extra stops as small tags after it. */}
       <View style={s.routeRow}>
+        {/* A 10 / 12 hours duty runs in one city: its stops are the office's notes, not a route. */}
+        {duty ? (
+          <Text style={s.routeText} numberOfLines={1}>{niceName(route.from)}<Text style={s.arrow}>{`  ·  ${duty} hours duty`}</Text></Text>
+        ) : (
         <Text style={s.routeText} numberOfLines={2}>
           {niceName(route.from)}<Text style={s.arrow}>{'  →  '}</Text>{niceName(route.to)}
         </Text>
+        )}
         {route.back ? (
           <View style={s.tag}>
             <RotateCcw size={11} color={MUTED} strokeWidth={2.4} />
@@ -103,7 +110,7 @@ function TripCardBase({ trip: t, f, now, showDay, clash, onPress, onLongPress }:
           </View>
         ) : null}
         {route.leg ? <View style={[s.tag, s.legTag]}><Text style={[s.tagText, s.legText]}>{legLabel(route.leg)}</Text></View> : null}
-        {route.via > 0 ? <View style={s.tag}><Text style={s.tagText}>{`+${route.via} ${route.via === 1 ? 'stop' : 'stops'}`}</Text></View> : null}
+        {route.via > 0 && !duty ? <View style={s.tag}><Text style={s.tagText}>{`+${route.via} ${route.via === 1 ? 'stop' : 'stops'}`}</Text></View> : null}
       </View>
 
       {late || reason ? (

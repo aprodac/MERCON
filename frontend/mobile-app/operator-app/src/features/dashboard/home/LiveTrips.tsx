@@ -179,7 +179,9 @@ function TripCard({ row, now, time, width, onOpen, onTrack }: {
   const logo = t.customer_logo_url ? resolveMediaUrl(t.customer_logo_url) : null;
   const tone = TONE[kind];
   const plate = u.vehicle?.plate_number ?? t.ref_id ?? 'Trip';
-  const route = routeLine(t.stops);
+  // A 10 / 12 hours duty runs in one city: its stops are the office's notes, not a route.
+  const duty = t.duty_hours ?? null;
+  const route = duty ? `${niceName(t.stops[0]?.name) || 'Local'} · ${duty} hours duty` : routeLine(t.stops);
   const next = t.next_stop_index != null ? t.stops[t.next_stop_index] : null;
   // A next stop without a saved name still says which stop it is.
   const nextName = next ? niceName(next.name) || `Stop ${t.next_stop_index! + 1}` : null;
@@ -206,10 +208,13 @@ function TripCard({ row, now, time, width, onOpen, onTrack }: {
           <View style={[s.dot, { backgroundColor: st.dot }]} />
           <Text style={[s.pillText, { color: st.color }]} numberOfLines={1}>{st.text}</Text>
         </View>
-        <View style={s.feed} pointerEvents="none">
-          <View style={[s.dot, { backgroundColor: feedLive ? '#4ADE80' : '#A1A1AA' }]} />
-          <Text style={s.feedText} numberOfLines={1}>{feed}</Text>
-        </View>
+        {/* Said once: the status pill already reads "No GPS" when there is no feed. */}
+        {kind === 'silent' && !feedLive ? null : (
+          <View style={s.feed} pointerEvents="none">
+            <View style={[s.dot, { backgroundColor: feedLive ? '#4ADE80' : '#A1A1AA' }]} />
+            <Text style={s.feedText} numberOfLines={1}>{feed}</Text>
+          </View>
+        )}
         <View style={s.expand} pointerEvents="none"><Maximize2 size={14} color={INK} strokeWidth={2.2} /></View>
       </View>
 
@@ -220,9 +225,11 @@ function TripCard({ row, now, time, width, onOpen, onTrack }: {
           <Text style={s.customer} numberOfLines={1}>· {niceName(t.customer_name) || t.ref_id}</Text>
         </View>
         {route ? <Text style={s.route} numberOfLines={1}>{route}</Text> : null}
-        <TripStepBar stops={t.stops} late={kind === 'late'} showRoute={false} caption={false} />
+        {duty ? null : <TripStepBar stops={t.stops} late={kind === 'late'} showRoute={false} caption={false} />}
         <View style={s.next}>
-          {nextName ? (
+          {duty ? (
+            time(t.planned_end) ? <Text style={s.meta}>Duty ends <Text style={s.metaStrong}>{time(t.planned_end)}</Text></Text> : null
+          ) : nextName ? (
             <>
               <Text style={s.meta} numberOfLines={1}>Next <Text style={s.metaStrong}>{nextName}</Text></Text>
               {time(next!.planned_arrival) ? <Text style={s.meta}>{kind === 'late' ? 'Due' : 'ETA'} {time(next!.planned_arrival)}</Text> : null}

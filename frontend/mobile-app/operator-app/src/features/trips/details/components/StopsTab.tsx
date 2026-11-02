@@ -66,7 +66,8 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
   // The stop after the furthest one passed — not the first stop without a time.
   const nextIdx = phase === 'active' ? progress.next : -1;
   // The leg of the next stop — so "Now" moves to leg 2 with the stops, not only with recorded times.
-  const liveLeg = phase === 'active' ? (legs.round && nextIdx >= 0 ? (legs.ret.includes(stops[nextIdx]) ? 2 : 1) : liveLegOf(legs, trip.status)) : null;
+  // The shared rule (trip list, map, driver app): at the turn-around it is still leg 1 until the truck leaves.
+  const liveLeg = phase === 'active' ? liveLegOf(legs, trip.status) : null;
   const legStart = legs.round
     ? new Map<string, { title: string | null; current: boolean }>([
         [legs.outbound[0]?.id, { title: legTitle(legs.outbound, 1), current: liveLeg === 1 }],
