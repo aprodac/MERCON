@@ -771,15 +771,15 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     );
   }, []);
 
-  /** Moves a stop in between one place earlier (-1) or later (+1), with its place, fee and pin (TestFlight 29 Oct). */
-  const moveStop = useCallback((leg: 0 | 1, index: number, dir: -1 | 1) => {
+  /** Moves a stop in between from one place to another (dragged), with its place, fee and pin (TestFlight 29 Oct). */
+  const moveStop = useCallback((leg: 0 | 1, index: number, to: number) => {
     setSlot((s) => {
       const names = leg === 0 ? s.intermediateLocations : s.returnIntermediateLocations || [];
-      const to = index + dir;
-      if (to < 0 || to >= names.length) return s;
+      if (to < 0 || to >= names.length || to === index) return s;
       const swap = <T,>(arr: T[]) => {
         const out = [...arr];
-        [out[index], out[to]] = [out[to], out[index]];
+        const [moved] = out.splice(index, 1);
+        out.splice(to, 0, moved);
         return out;
       };
       const n = names.length;
@@ -1512,7 +1512,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     setEndpointPin,
     setStopPin,
     setStopFee,
-    moveStop: (leg: 0 | 1, index: number, dir: -1 | 1) => { keepApplied(); moveStop(leg, index, dir); },
+    moveStop: (leg: 0 | 1, index: number, to: number) => { keepApplied(); moveStop(leg, index, to); },
     quotationKept,
     routeComplete,
     charges,

@@ -15,7 +15,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2, CalendarRange, ChevronDown, ChevronUp, MapPin, Plus, Route, Truck, Wallet, X } from 'lucide-react-native';
+import { Building2, CalendarRange, ChevronDown, GripVertical, MapPin, Plus, Route, Truck, Wallet, X } from 'lucide-react-native';
+import { DragReorder } from '@/components/DragReorder';
 import { LINE_TYPES, TRUCK_CLASSES, lineTypeLabel, normalizeBillingTypeToken, normalizeLineTypeToken } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { DatePickerModal } from '@mercon/mobile-shared/components/common/DateTimePickerModal';
@@ -166,19 +167,19 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
   const addStop = () => setStops((list) => [...list.slice(0, -1), newStop('Rest', list[list.length - 1].leg_index), list[list.length - 1]]);
   const removeStop = (key: string) => setStops((list) => list.filter((s) => s.key !== key));
   /**
-   * Move a place up or down the route (TestFlight 31 Oct 17:22: "option to edit the route … like
-   * dragging and deleting some stop"). The places swap; each slot keeps its load / drop-off type
+   * Drag a place along the route (TestFlight 31 Oct 17:22: "option to edit the route … like
+   * dragging and deleting some stop"). The places move; each slot keeps its load / drop-off type
    * and leg, so the route still starts with a pickup and ends with a drop-off.
    */
-  const moveStop = (i: number, dir: -1 | 1) => setStops((list) => {
-    const j = i + dir;
-    if (j < 0 || j >= list.length) return list;
-    const next = [...list];
-    const a = next[i], b = next[j];
-    next[i] = { ...a, locationId: b.locationId, name: b.name };
-    next[j] = { ...b, locationId: a.locationId, name: a.name };
-    return next;
+  const moveStop = (from: number, to: number) => setStops((list) => {
+    if (to < 0 || to >= list.length || from === to) return list;
+    const places = list.map((s) => ({ locationId: s.locationId, name: s.name }));
+    const [moved] = places.splice(from, 1);
+    places.splice(to, 0, moved);
+    return list.map((s, i) => ({ ...s, ...places[i] }));
   });
+  // The page holds still while a stop is dragged.
+  const [dragging, setDragging] = useState(false);
 
   const changeBilling = (b: Billing) => {
     setBilling(b);
@@ -264,7 +265,7 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={formStyles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={formStyles.scroll} keyboardShouldPersistTaps="handled" scrollEnabled={!dragging}>
         <Section title="Customer" Icon={Building2}>
           <Field
             label="Customer"
@@ -280,16 +281,21 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
         </Section>
 
         <Section title="Route" Icon={Route} note="Where the truck loads, any stops on the way, and where it delivers.">
-          <View style={s.stops}>
-            {stops.map((st, i) => {
+          <DragReorder
+            items={stops}
+            keyOf={(st) => st.key}
+            gap={8}
+            onMove={moveStop}
+            onDragging={setDragging}
+            renderRow={(st, i, handle) => {
               const edge = i === 0 || i === stops.length - 1;
               return (
-                <View key={st.key} style={s.stopRow}>
+                <View style={s.stopRow}>
                   <View style={s.rail}>
                     <View style={[s.pin, i === stops.length - 1 && s.pinEnd, !edge && s.pinMid]} />
-                    {i < stops.length - 1 ? <View style={s.railLine} /> : null}
+                    {i < stops.length - 1 && !handle.active ? <View style={s.railLine} /> : null}
                   </View>
-                  <TouchableOpacity style={[s.stopBox, errors.route && !st.name.trim() ? { borderColor: Colors.error } : null]} activeOpacity={0.7} onPress={() => openStop(st.key)}>
+                  <TouchableOpacity style={[s.stopBox, handle.active && s.stopBoxDrag, errors.route && !st.name.trim() ? { borderColor: Colors.error } : null]} activeOpacity={0.7} onPress={() => openStop(st.key)}>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={s.stopCap}>{stopLabel(i)}</Text>
                       <Text style={[s.stopName, !st.name && { color: Colors.gray400, fontWeight: '400' }]} numberOfLines={1}>
@@ -302,18 +308,22 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
                       </TouchableOpacity>
                     )}
                   </TouchableOpacity>
-                  <View style={s.moveCol}>
-                    <TouchableOpacity onPress={() => { tap(); moveStop(i, -1); }} disabled={i === 0} hitSlop={6} style={[s.moveBtn, i === 0 && { opacity: 0.25 }]} accessibilityLabel={`Move ${stopLabel(i)} up`}>
-                      <ChevronUp size={16} color={Colors.charcoal} strokeWidth={2.4} />
-                    </TouchableOpacity>
-                    <TouchableOpacity onPress={() => { tap(); moveStop(i, 1); }} disabled={i === stops.length - 1} hitSlop={6} style={[s.moveBtn, i === stops.length - 1 && { opacity: 0.25 }]} accessibilityLabel={`Move ${stopLabel(i)} down`}>
-                      <ChevronDown size={16} color={Colors.charcoal} strokeWidth={2.4} />
-                    </TouchableOpacity>
+                  {/* Hold and drag to move this place along the route. */}
+                  <View
+                    {...handle.handlers}
+                    style={s.grip}
+                    accessible
+                    accessibilityRole="adjustable"
+                    accessibilityLabel={`Move ${stopLabel(i)}`}
+                    accessibilityActions={[{ name: 'increment', label: 'Move down' }, { name: 'decrement', label: 'Move up' }]}
+                    onAccessibilityAction={(e) => moveStop(i, e.nativeEvent.actionName === 'increment' ? i + 1 : i - 1)}
+                  >
+                    <GripVertical size={20} color={handle.active ? Colors.charcoal : Colors.gray400} />
                   </View>
                 </View>
               );
-            })}
-          </View>
+            }}
+          />
           {errors.route ? <Text style={s.error}>{errors.route}</Text> : null}
           <TouchableOpacity style={s.addStop} activeOpacity={0.75} onPress={() => { tap(); addStop(); }}>
             <Plus size={15} color={Colors.charcoal} strokeWidth={2.4} />
@@ -514,8 +524,8 @@ const s = StyleSheet.create({
   },
   stopCap: { fontSize: 11, fontWeight: '600', color: Colors.gray500 },
   stopName: { fontSize: 15, fontWeight: '600', color: Colors.charcoal, marginTop: 1 },
-  moveCol: { justifyContent: 'center', gap: 2, marginLeft: 6 },
-  moveBtn: { width: 28, height: 22, borderRadius: 6, backgroundColor: Colors.gray100, alignItems: 'center', justifyContent: 'center' },
+  grip: { width: 32, alignItems: 'center', justifyContent: 'center' },
+  stopBoxDrag: { borderColor: Colors.charcoal },
   addStop: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 42, borderRadius: 12,
     borderWidth: 1, borderColor: Colors.gray200, borderStyle: 'dashed', backgroundColor: Colors.gray50,

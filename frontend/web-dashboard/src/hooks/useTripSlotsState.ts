@@ -292,9 +292,54 @@ export function useTripSlotsState() {
     );
   };
 
+  /** Move an element of each parallel array from one index to another (padding short arrays first). */
+  const moveIn = <V,>(arr: V[] | undefined, n: number, pad: V, from: number, to: number): V[] => {
+    const out = [...(arr || [])];
+    while (out.length < n) out.push(pad);
+    const [x] = out.splice(from, 1);
+    out.splice(to, 0, x);
+    return out;
+  };
+
+  /** Drag a stop in between to another place — its place, id and fee go with it (TestFlight 31 Oct). */
+  const handleMoveSlotIntermediate = (slotId: string, from: number, to: number) => {
+    setContractSlots((prev) =>
+      prev.map((s) => {
+        if (s.id !== slotId) return s;
+        const n = s.intermediateLocations.length;
+        if (from === to || from < 0 || to < 0 || from >= n || to >= n) return s;
+        return {
+          ...s,
+          intermediateLocations: moveIn(s.intermediateLocations, n, '', from, to),
+          intermediateLocationIds: moveIn<string | null>(s.intermediateLocationIds, n, null, from, to),
+          intermediateStopFees: moveIn(s.intermediateStopFees, n, '', from, to),
+        };
+      })
+    );
+  };
+
+  /** Same for the return leg's stops in between. */
+  const handleMoveSlotReturnIntermediate = (slotId: string, from: number, to: number) => {
+    setContractSlots((prev) =>
+      prev.map((s) => {
+        if (s.id !== slotId) return s;
+        const n = (s.returnIntermediateLocations || []).length;
+        if (from === to || from < 0 || to < 0 || from >= n || to >= n) return s;
+        return {
+          ...s,
+          returnIntermediateLocations: moveIn(s.returnIntermediateLocations, n, '', from, to),
+          returnIntermediateLocationIds: moveIn<string | null>(s.returnIntermediateLocationIds, n, null, from, to),
+          returnIntermediateStopFees: moveIn(s.returnIntermediateStopFees, n, '', from, to),
+        };
+      })
+    );
+  };
+
   return {
     contractSlots,
     setContractSlots,
+    handleMoveSlotIntermediate,
+    handleMoveSlotReturnIntermediate,
     handleAddTripSlot,
     handleRemoveTripSlot,
     handleUpdateTripSlot,
