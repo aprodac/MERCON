@@ -162,12 +162,24 @@ export function DriverLog({ trip, f, onOpen, onPick, onCheckTimes, onDone }: {
                   <>
                     <Text style={s.stopLine} numberOfLines={1}>Stop {stopIdx + 1} · {stopName(stops[stopIdx], stopIdx)}</Text>
                     {confirmed ? (
-                      <TouchableOpacity style={s.stateRow} onPress={() => { tap(); onCheckTimes(e.stop_id!); }} hitSlop={6} accessibilityRole="button" accessibilityLabel="Time confirmed. Recheck it">
-                        <CircleCheck size={13} color={GREEN} />
-                        <Text style={[s.state, { color: GREEN }]}>Time confirmed</Text>
-                        <Text style={s.link}>· Recheck</Text>
-                      </TouchableOpacity>
-                    ) : null}
+                      <>
+                        <View style={s.stateRow}>
+                          <CircleCheck size={13} color={GREEN} />
+                          <Text style={[s.state, { color: GREEN }]}>Time confirmed</Text>
+                        </View>
+                        <View style={s.stateRow}>
+                          <TouchableOpacity onPress={() => { tap(); onCheckTimes(e.stop_id!); }} hitSlop={6} accessibilityRole="button" accessibilityLabel="Recheck the time">
+                            <Text style={s.link}>Recheck</Text>
+                          </TouchableOpacity>
+                          <Text style={s.dot}>·</Text>
+                          <TouchableOpacity onPress={() => undoStop(e, stopIdx)} disabled={undoing === e.id} hitSlop={6} accessibilityRole="button" accessibilityLabel="Wrong stop: take this send off it">
+                            <Text style={s.undoSmall}>{undoing === e.id ? 'Taking off…' : 'Wrong stop?'}</Text>
+                          </TouchableOpacity>
+                        </View>
+                      </>
+                    ) : (
+                      <Text style={[s.state, { color: TODO }]}>Time not confirmed yet</Text>
+                    )}
                   </>
                 ) : sg ? (
                   // Read off the screenshot — shown as a proposal; nothing is saved until the office says so.
@@ -186,13 +198,9 @@ export function DriverLog({ trip, f, onOpen, onPick, onCheckTimes, onDone }: {
 
             {/* One action per send. */}
             {placed ? (
-              confirmed ? (
-                <TouchableOpacity onPress={() => undoStop(e, stopIdx)} disabled={undoing === e.id} hitSlop={8} style={s.undoWrap} accessibilityRole="button" accessibilityLabel="Wrong stop: take this send off it">
-                  <Text style={s.undo}>{undoing === e.id ? 'Taking off…' : 'Wrong stop?'}</Text>
-                </TouchableOpacity>
-              ) : (
+              confirmed ? null : (
                 <View style={s.actions}>
-                  <TouchableOpacity style={[s.btn, s.primary]} onPress={() => { tap(); onCheckTimes(e.stop_id!); }} activeOpacity={0.85} accessibilityRole="button">
+                  <TouchableOpacity style={[s.btn, s.primary, { flex: 1 }]} onPress={() => { tap(); onCheckTimes(e.stop_id!); }} activeOpacity={0.85} accessibilityRole="button">
                     <Clock3 size={15} color="#fff" />
                     <Text style={[s.btnText, { color: '#fff' }]}>Confirm time</Text>
                   </TouchableOpacity>
@@ -429,24 +437,25 @@ const s = StyleSheet.create({
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   place: { fontSize: 12.5, color: MUTED, fontWeight: '600', flexShrink: 1 },
   stopLine: { fontSize: 13.5, fontWeight: '700', color: INK, marginTop: 2 },
-  stateRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  stateRow: { flexDirection: 'row', alignItems: 'center', gap: 4, flexWrap: 'wrap' },
   state: { fontSize: 12.5, fontWeight: '700' },
   link: { fontSize: 12.5, fontWeight: '700', color: '#2563EB' },
   suggest: { flexDirection: 'row', alignItems: 'flex-start', gap: 5, backgroundColor: '#F5F2FD', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 6, marginTop: 2 },
   suggestText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: '#3B2470' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  undoWrap: { alignSelf: 'flex-start', marginLeft: 68 },
+  dot: { fontSize: 12.5, color: '#A1A1AA' },
+  undoSmall: { fontSize: 12, fontWeight: '600', color: '#8A8A96', textDecorationLine: 'underline' },
   undo: { fontSize: 12.5, fontWeight: '700', color: MUTED, textDecorationLine: 'underline' },
   btn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: '#D4D4D8', borderRadius: 12, paddingVertical: 11, paddingHorizontal: 16 },
   primary: { backgroundColor: INK, borderColor: INK },
   full: { alignSelf: 'stretch' },
   btnText: { color: INK, fontSize: 14, fontWeight: '800' },
   // Sheet
-  shot: { height: 300, borderRadius: 12, backgroundColor: '#F1F3F7' },
+  shot: { height: 240, borderRadius: 12, backgroundColor: '#F1F3F7' },
   shotHint: { fontSize: 11.5, color: MUTED, textAlign: 'center', marginTop: 4, marginBottom: 12 },
   cap: { fontSize: 12, fontWeight: '800', color: MUTED, textTransform: 'uppercase', marginBottom: 8, letterSpacing: 0.3 },
-  choices: { gap: 6 },
-  choice: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: '#E4E4E7', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  choices: { gap: 5 },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderColor: '#E4E4E7', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7 },
   choiceOn: { borderColor: INK, backgroundColor: '#F6F6F7' },
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: '#C4C4CC', alignItems: 'center', justifyContent: 'center' },
   radioOn: { backgroundColor: INK, borderColor: INK },
