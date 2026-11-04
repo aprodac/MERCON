@@ -191,6 +191,8 @@ export const readTripLogEntry = async (req: Request, res: Response) => {
     res.json({ success: true, data: { docs: fresh.map((d) => ({ id: d.id, read: (d.ai_extracted_json as { read?: unknown } | null)?.read ?? null })) } });
   } catch (error) {
     logger.error({ err: error }, 'readTripLogEntry error:');
-    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not read the screenshot' } });
+    // Google's own reason (bad key, quota, model) so the office can tell what is wrong.
+    const why = String((error as Error)?.message ?? '').replace(/^All AI Vision model endpoints failed\. Last error: /, '').slice(0, 300);
+    res.status(502).json({ success: false, error: { code: 'READ_FAILED', message: why ? `AI couldn’t read the screenshot: ${why}` : 'Could not read the screenshot' } });
   }
 };
