@@ -747,7 +747,7 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ## 3. 🔜 What's next (remaining work)
 
-### AI usage page — cost of Gemini in SAR / INR (owner, 4 Nov) — 🔄 built 2026-11-04 (branch `ilan`)
+### AI usage page — cost of Gemini in SAR / INR (owner, 4 Nov) — 🔄 built 2026-11-04 (branch `ilan`), released 2026-11-04 (PR #352 → dev, #353 → main; migration `20261104090000_ai_usage` applied on production)
 Checked: tsc 0 errors (api, web `tsc -b`), api unit tests 0 failures; endpoints and page clicked through locally with seeded usage rows; Read / Auto-fill record rows end to end (Gemini HTTP answer stubbed locally — no key in the test env).
 - 🔄 New table `ai_usage` (migration `20261104090000_ai_usage`, additive; backfills screenshot reads that saved tokens): one row per answered Gemini call — feature (screenshot_read / document_ocr), source (upload / auto_fill / read_button / document_import / bulk_ocr), model, tokens, cost in USD at list price (`services/aiUsage.ts` PRICES), trip, document, user. Recorded inside `generateWithGemini` when the caller passes what it is for.
 - 🔄 `GET /ai-usage/summary` and `/ai-usage/calls` (Admin): filters from / to (deployment timezone), feature, source, model, user, trip (id or TRP-…), customer; group by day / week / month.
