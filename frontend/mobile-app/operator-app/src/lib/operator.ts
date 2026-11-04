@@ -1516,6 +1516,12 @@ export const operatorService = {
     return data.data;
   },
 
+  /** Read one send's screenshots with Gemini now (POST /trips/:id/log/:entry/read); nothing is saved to the stop. */
+  async readTripLogEntry(tripId: string, entry: string): Promise<{ docs: { id: string; read: unknown }[] }> {
+    const { data } = await api.post(`/trips/${tripId}/log/${encodeURIComponent(entry)}/read`, {}, { timeout: 60_000 });
+    return data.data;
+  },
+
   /** Correct when a finished trip ended. */
   async updateTripEndTime(id: string, endedAt: string): Promise<void> {
     await api.patch(`/trips/${id}/end-time`, { ended_at: endedAt });

@@ -8,7 +8,7 @@ import {
 import { exportTrips } from '../controllers/tripExportController';
 import { getTripTrackingLink, getTripTrackingLinks, trackingLinkBody, trackingLinksBody } from '../controllers/trackingController';
 import { idParam, logEntryToStopBody } from '../schemas';
-import { autoCheckTripLog, deleteTripPhoto, logEntryOffStop, logEntryToStop, moveTripPhoto } from '../controllers/tripLogController';
+import { autoCheckTripLog, readTripLogEntry, deleteTripPhoto, logEntryOffStop, logEntryToStop, moveTripPhoto } from '../controllers/tripLogController';
 import { getTripDriverTrail } from '../controllers/driverPhoneController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
@@ -60,6 +60,7 @@ router.post('/:id/step-forward', validate({ params: idParam }), stepForward);
 router.post('/:id/log/:entry/stop', validate({ body: logEntryToStopBody }), logEntryToStop);
 router.delete('/:id/log/:entry/stop', logEntryOffStop);
 router.post('/:id/log/auto-check', autoCheckTripLog);
+router.post('/:id/log/:entry/read', readTripLogEntry);
 // A driver's photo / screenshot sent by mistake → Recently deleted.
 router.delete('/:id/photos/:docId', deleteTripPhoto);
 // …or sent at the wrong stop → move it to the right one.

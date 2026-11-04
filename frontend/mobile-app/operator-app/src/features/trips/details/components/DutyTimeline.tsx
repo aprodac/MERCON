@@ -24,7 +24,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, Alert } from 'react-native';
 import { Check, ChevronRight, CircleCheck, Clock3, MapPin, ScanText, Sparkles } from 'lucide-react-native';
-import { TRIP_LOG_READ_SURE, isoToWall, readForStop, type TripLogSuggestion } from '@mercon/shared-types';
+import { TRIP_LOG_READ_SURE, entryRead, isoToWall, readForStop, suggestForEntry, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
@@ -299,6 +299,9 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
   // The wheel shows only after a time is tapped: most screenshots just need a look and Save.
   const [editing, setEditing] = useState<'arrive' | 'depart' | null>(null);
   const [pickStop, setPickStop] = useState(false);
+  // ✨ Read: Gemini on this one screenshot, now (owner 4 Nov). Fills the fields; Correct saves.
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiNote, setAiNote] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [shotW, setShotW] = useState(0);
   const [shownFor, setShownFor] = useState<string | null>(null);
@@ -315,14 +318,15 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
     setShownFor(id);
     setRemoving(false);
     setEditing(null);
+    setAiNote(null);
     if (row) {
       // Load / offload: its stop's, else the read's, else the opposite of the one before it.
       const before = rows.slice(0, rows.indexOf(row)).reverse().find((r) => r.kind);
       const k: Kind = row.kind ?? sg?.stop_type ?? (before?.kind === 'Pickup' ? 'Dropoff' : 'Pickup');
       setKind(k);
-      // Normal trip: its stop, else the read's match, else the first stop no checked screenshot is on yet.
-      const usedStops = new Set(rows.filter((r) => r.checked && r.stop).map((r) => r.stop!.id));
-      const t = duty ? 'new' : row.stop?.id ?? sg?.stop_id ?? stops.find((st) => !usedStops.has(st.id))?.id ?? 'new';
+      // Normal trip: its stop, else the read's match, else the first stop no other screenshot is on yet.
+      const onOther = new Set(rows.filter((r) => r.stop && r.e.id !== row.e.id).map((r) => r.stop!.id));
+      const t = duty ? 'new' : row.stop?.id ?? sg?.stop_id ?? stops.find((st) => !onOther.has(st.id))?.id ?? 'new';
       setTarget(t);
       setPickStop(t === 'new');
       const onStop = !duty && t !== 'new' ? stops.find((st) => st.id === t) : undefined;
@@ -378,6 +382,35 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
     const word = loading ? 'load' : 'offload';
     const same = stops.filter((st) => st.id !== row.stop?.id && st.stop_type === kind && new RegExp(`\\b${word}\\b`, 'i').test(st.location_name ?? '')).length;
     return `${city} ${word} ${same + 1}`;
+  };
+
+  const aiRead = async () => {
+    setAiBusy(true);
+    setAiNote(null);
+    try {
+      const r = await operatorService.readTripLogEntry(trip.id, row.e.id);
+      const docs = row.e.docs.map((d) => ({ ...d, ai_extracted_json: { ...(d.ai_extracted_json ?? {}), read: r.docs.find((x) => x.id === d.id)?.read ?? null } }));
+      // Which stop it says (normal trip, not placed yet), then its times for that stop.
+      let stop = chosen;
+      if (!duty && !row.stop) {
+        const onOther = new Set(rows.filter((r) => r.stop && r.e.id !== row.e.id).map((r) => r.stop!.id));
+        const sgNow = suggestForEntry({ docs, place: row.e.place, stop_id: null }, stops, { taken: onOther });
+        if (sgNow?.stop_id) { stop = stops.find((x) => x.id === sgNow.stop_id) ?? stop; setTarget(sgNow.stop_id); setPickStop(false); }
+      }
+      const t = stop ? readForStop(docs, stop) : (() => { const line = entryRead(docs)?.stops.find((x) => x.arrive_at || x.depart_at); return line ? { arrive_at: line.arrive_at ?? null, depart_at: line.depart_at ?? null, confidence: entryRead(docs)!.confidence } : null; })();
+      if (t?.arrive_at || t?.depart_at) {
+        setArrive((t.arrive_at ?? t.depart_at)!);
+        setDepart(t.depart_at ?? null);
+        setAiNote(t.confidence >= TRIP_LOG_READ_SURE ? '✨ Read by AI — check and tap Correct' : '✨ Read by AI, not sure — check the times');
+      } else {
+        setAiNote('✨ AI found no times on this screenshot');
+      }
+      onDone();
+    } catch (err) {
+      setAiNote(getApiErrorMessage(err));
+    } finally {
+      setAiBusy(false);
+    }
   };
 
   /** "Same screenshot": this send goes on the earlier one's stop, with its times, checked. */
@@ -488,6 +521,11 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
           ) : null}
           <View style={s.underShot}>
             <Text style={s.shotHint} numberOfLines={1}>Sent {f.smart(row.e.at)}{row.e.place ? ` · near ${row.e.place}` : ''}</Text>
+            {!editing ? (
+              <Text style={[s.link, { color: AI }, aiBusy && { opacity: 0.5 }]} onPress={aiBusy ? undefined : () => { tap(); void aiRead(); }} accessibilityRole="button" accessibilityLabel="Read this screenshot with AI">
+                {aiBusy ? 'Reading…' : '✨ Read'}
+              </Text>
+            ) : null}
             {!editing && repeats ? (
               <Text style={[s.link, looksSame && { color: '#B54708' }]} onPress={() => { tap(); void markSame(); }} accessibilityRole="button">
                 {looksSame ? `Looks like #${repeats.n} · ` : ''}Same as #{repeats.n}
@@ -544,7 +582,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
           {timeBox('arrive', 'ARRIVED', arrive)}
           {loading ? timeBox('depart', 'LEFT', depart) : null}
         </View>
-        {!editing ? <Text style={s.source}>{source === 'Read off the screenshot' ? '✓ Read off the screenshot' : source} · tap a time to change it</Text> : null}
+        {!editing ? <Text style={[s.source, aiNote ? { color: AI } : null]}>{aiNote ?? `${source === 'Read off the screenshot' ? '✓ Read off the screenshot' : source} · tap a time to change it`}</Text> : null}
         {read ? (
           <TouchableOpacity style={s.readChip} activeOpacity={0.75} onPress={() => (editing === 'arrive' ? setArrive(read) : setDepart(read))} accessibilityRole="button">
             <ScanText size={14} color="#1D4ED8" />
