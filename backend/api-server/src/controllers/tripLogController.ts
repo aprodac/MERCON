@@ -5,6 +5,7 @@
  * then sit on that stop, so Check times and the stop's photos work as usual.
  * The work is in services/tripLogPlace.ts (the driver app uses it too).
  */
+import { autoCheckTrip } from '../services/tripLogAutoCheck';
 import { Request, Response } from 'express';
 import { DocStatus, Prisma } from '@prisma/client';
 import { prisma } from '../db';
@@ -139,5 +140,26 @@ export const moveTripPhoto = async (req: Request, res: Response) => {
   } catch (error) {
     logger.error({ err: error }, 'moveTripPhoto error:');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to move the photo' } });
+  }
+};
+
+/**
+ * POST /trips/:id/log/auto-check — "Fill from screenshots": read the customer-app
+ * screenshots (Gemini, only those not read yet) and save every sure stop time as
+ * checked; the rest stay for the office (services/tripLogAutoCheck).
+ */
+export const autoCheckTripLog = async (req: Request, res: Response) => {
+  try {
+    const raw = req.params.id as string;
+    const tripId = isUuid(raw) ? raw : await resolveTripId(raw);
+    if (!tripId) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
+    const userId = isUuid((req as any).user?.id) ? (req as any).user.id : null;
+    const result = await autoCheckTrip(tripId, userId);
+    if (!result) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
+    void logAuditEvent({ req, action: 'TRIP_LOG_AUTO_CHECKED', entityType: 'Trip', entityId: tripId, metadata: { read: result.read, checked: result.checked, left: result.left } });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    logger.error({ err: error }, 'autoCheckTripLog error:');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not fill the times from the screenshots' } });
   }
 };

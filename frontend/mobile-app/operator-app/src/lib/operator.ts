@@ -1510,6 +1510,12 @@ export const operatorService = {
     return data.data as OperatorTripDetail;
   },
 
+  /** "Fill from screenshots": read the customer-app screenshots and save every sure time (POST /trips/:id/log/auto-check). */
+  async autoCheckTripLog(tripId: string): Promise<{ read: number; checked: number; left: number; reader: boolean }> {
+    const { data } = await api.post(`/trips/${tripId}/log/auto-check`, {}, { timeout: 120_000 });
+    return data.data;
+  },
+
   /** Correct when a finished trip ended. */
   async updateTripEndTime(id: string, endedAt: string): Promise<void> {
     await api.patch(`/trips/${id}/end-time`, { ended_at: endedAt });

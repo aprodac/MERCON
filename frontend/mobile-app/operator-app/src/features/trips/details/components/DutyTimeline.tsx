@@ -1,4 +1,11 @@
 /**
+ * Checking a customer-app trip's screenshots — one flow for every trip (owner, 4 Nov:
+ * "don't make it different for 10 / 12 hours and the others, everything one way").
+ * A normal trip picks which of its stops each screenshot is for; a duty has no stop
+ * list, so it picks Load or Offload. "Fill from screenshots" does all of it in one
+ * tap from the Gemini reads (POST /trips/:id/log/auto-check). It replaces the old
+ * all-stops "Check times" table on customer-app trips.
+ *
  * A 10 / 12 hours duty ("local", RUH>>>RUH) on the Stops tab. The truck loads and
  * offloads as often as the customer needs, so there is no stop list to build: the
  * driver sends a screenshot each time (driver app ExternalTripScreen › DutyView).
@@ -16,8 +23,8 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, Alert } from 'react-native';
-import { Check, ChevronLeft, ChevronRight, CircleCheck, Clock3, Copy, MapPin, ScanText, Trash2 } from 'lucide-react-native';
-import { isoToWall, type TripLogSuggestion } from '@mercon/shared-types';
+import { Check, ChevronLeft, ChevronRight, CircleCheck, Clock3, Copy, MapPin, Plus, ScanText, Sparkles, Trash2 } from 'lucide-react-native';
+import { TRIP_LOG_READ_SURE, isoToWall, readForStop, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
@@ -31,6 +38,7 @@ import { TimeWheel } from './TimeWheel';
 const GREEN = '#15803D';
 const TODO = '#B54708';
 const RED = '#B42318';
+const AI = '#4338CA';
 const LOAD_C = { fg: '#1D4ED8', bg: '#EFF4FF' };
 const OFF_C = { fg: '#7A2E0E', bg: '#FEF0E7' };
 
@@ -49,6 +57,8 @@ const span = (min: number) => {
 /** Each send with what it stands for: Load / Offload and its times (its stop's once on one). */
 interface Row {
   e: LogEntry; n: number; stop: Stop | null; checked: boolean; kind: Kind | null; arrive: string | null; depart: string | null;
+  /** The stop's name (a normal trip's rows say where: "Al Bahah"). */
+  place: string | null;
   /** The driver sent the same thing again: the number of the earlier send on the same stop. */
   sameAs: number | null;
 }
@@ -65,6 +75,7 @@ function rowsOf(trip: OperatorTripDetail, stops: Stop[]): Row[] {
       arrive: stop?.actual_arrival ?? null,
       depart: stop?.stop_type === 'Pickup' ? stop?.actual_departure ?? null : null,
       sameAs: earlier,
+      place: stop ? stopName(stop, stops.indexOf(stop)) : null,
     };
   });
 }
@@ -81,7 +92,7 @@ function dutyClock(trip: OperatorTripDetail, stops: Stop[], rows: Row[], phase: 
   return { start, end, ended, minutes: (end - start) / 60_000 };
 }
 
-export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, onEditEnd }: {
+export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, onEditEnd, reviewAsk }: {
   trip: OperatorTripDetail;
   phase: TripPhase;
   f: Formatters;
@@ -91,8 +102,11 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
   openReview?: boolean;
   /** Change when a finished duty ended. */
   onEditEnd?: () => void;
+  /** "Check times" asked from elsewhere (a stop, a photo): open on that stop's first send. */
+  reviewAsk?: { stop: string | null; at: number } | null;
 }) {
-  const hours = dutyOf(trip) ?? 12;
+  const duty = dutyOf(trip);
+  const hours = duty ?? 12;
   const stops = useMemo(() => sortedStops(trip), [trip]);
   const rows = useMemo(() => rowsOf(trip, stops), [trip, stops]);
   const clock = dutyClock(trip, stops, rows, phase);
@@ -107,6 +121,34 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
     const rest = todo.map((r) => r.e.id).filter((id) => id !== firstId);
     setQueue(firstId ? [firstId, ...rest] : rest);
   };
+  const [askSeen, setAskSeen] = useState<number | null>(null);
+  if (reviewAsk && reviewAsk.at !== askSeen) {
+    setAskSeen(reviewAsk.at);
+    const first = rows.find((r) => r.stop?.id === reviewAsk.stop && !r.checked) ?? rows.find((r) => r.stop?.id === reviewAsk.stop) ?? todo[0] ?? rows[0];
+    if (first) setQueue([first.e.id, ...todo.map((r) => r.e.id).filter((x) => x !== first.e.id)]);
+  }
+
+  // "Fill from screenshots": Gemini reads → every sure stop time saved as checked, in one tap.
+  const [filling, setFilling] = useState(false);
+  const [filled, setFilled] = useState<string | null>(null);
+  const fill = async () => {
+    tap();
+    setFilling(true);
+    setFilled(null);
+    try {
+      const r = await operatorService.autoCheckTripLog(trip.id);
+      setFilled(
+        r.checked
+          ? `${r.checked} filled from the screenshots${r.left ? ` · ${r.left} left for you to check` : ' · all done'}`
+          : r.reader ? 'Couldn’t read sure times off these screenshots — check them one by one.' : 'Screenshot reading isn’t set up on this server.',
+      );
+      onDone();
+    } catch (err) {
+      setFilled(getApiErrorMessage(err));
+    } finally {
+      setFilling(false);
+    }
+  };
 
   const used = clock?.minutes ?? 0;
   const over = used - hours * 60;
@@ -115,6 +157,7 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
   return (
     <>
       {/* Hours used against the duty — what the customer is billed on. */}
+      {duty ? (
       <Card style={{ paddingVertical: 14, marginBottom: 12 }}>
         <View style={s.meterHead}>
           <Text style={s.dutyLabel}>{hours} HOURS DUTY</Text>
@@ -138,11 +181,12 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
           </>
         ) : <Text style={s.meterSub}>Not started yet.</Text>}
       </Card>
+      ) : null}
 
       {rows.length ? (
         <Card style={{ paddingVertical: 12, marginBottom: 12 }}>
           <View style={s.listHead}>
-            <Text style={s.listTitle}>Loading &amp; offloading</Text>
+            <Text style={s.listTitle}>{duty ? 'Loading & offloading' : 'Driver’s screenshots'}</Text>
             <Text style={[s.count, { color: todo.length ? TODO : GREEN }]}>{todo.length ? `${todo.length} to check` : 'All checked'}</Text>
           </View>
           {todo.length ? (
@@ -152,6 +196,15 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
               <ChevronRight size={17} color="#fff" />
             </TouchableOpacity>
           ) : null}
+          {todo.length ? (
+            <TouchableOpacity style={[s.fillBtn, filling && { opacity: 0.6 }]} disabled={filling} onPress={() => { void fill(); }} activeOpacity={0.85} accessibilityRole="button"
+              accessibilityLabel="Fill every time from the screenshots">
+              <Sparkles size={16} color={AI} />
+              <Text style={s.fillText}>{filling ? 'Reading the screenshots…' : 'Fill from screenshots'}</Text>
+              <Text style={s.fillSub}>AI</Text>
+            </TouchableOpacity>
+          ) : null}
+          {filled ? <Text style={s.filled}>{filled}</Text> : null}
 
           {rows.map((r, i) => {
             const c = r.kind === 'Pickup' ? LOAD_C : OFF_C;
@@ -172,6 +225,7 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
                         ) : (
                           <View style={[s.kind, { backgroundColor: c.bg }]}><Text style={[s.kindText, { color: c.fg }]}>{kindWord(r.kind)}</Text></View>
                         )}
+                        {!duty && r.place ? <Text style={s.rowPlace} numberOfLines={1}>{r.place}</Text> : null}
                         <CircleCheck size={15} color={GREEN} />
                       </View>
                       <Text style={[s.times, r.sameAs ? { color: MUTED, fontSize: 14 } : null]}>
@@ -181,7 +235,7 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
                     </>
                   ) : (
                     <>
-                      <Text style={[s.todo]}>Not checked yet</Text>
+                      <Text style={[s.todo]}>{!duty && r.place ? `${r.place} · not checked` : 'Not checked yet'}</Text>
                       <Text style={s.times}>Sent {f.time(r.e.at)}</Text>
                     </>
                   )}
@@ -198,7 +252,7 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
         <Card style={{ marginBottom: 12 }}><Text style={s.meterSub}>No screenshots from the driver yet.</Text></Card>
       )}
 
-      <DutyReview trip={trip} rows={rows} stops={stops} queue={queue} f={f} tz={tz}
+      <DutyReview trip={trip} rows={rows} stops={stops} queue={queue} f={f} tz={tz} duty={!!duty}
         onClose={() => setQueue(null)} onNext={(rest) => setQueue(rest.length ? rest : null)} onDone={onDone}
         onJump={(jid) => {
           // The one swiped to, then every unchecked one after it, then the ones before it.
@@ -227,8 +281,10 @@ const secsOf = (c: string) => { const [h = 0, m = 0, sec = 0] = c.split(':').map
  * Pre-filled from the screenshot read when there is one, else from the order
  * (a load is followed by an offload) and the time it was sent.
  */
-function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone, onJump }: {
+function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, onDone, onJump }: {
   trip: OperatorTripDetail; rows: Row[]; stops: Stop[]; queue: string[] | null; f: Formatters; tz: string;
+  /** A 10 / 12 hours duty: Load / Offload. Otherwise: which of the trip's stops. */
+  duty: boolean;
   onClose: () => void; onNext: (rest: string[]) => void; onDone: () => void;
   /** Swiped / arrowed to another screenshot (TestFlight 3 Nov: "swipe to next screenshot"). */
   onJump: (id: string) => void;
@@ -237,6 +293,8 @@ function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone, 
   const row = rows.find((r) => r.e.id === id) ?? null;
   const sg: TripLogSuggestion | undefined = useMemo(() => (row ? logSuggestions(rows.map((r) => r.e), stops).get(row.e.id) : undefined), [row, rows, stops]);
   const [kind, setKind] = useState<Kind>('Pickup');
+  /** Normal trip: the stop this screenshot is for, or 'new' (a stop the plan didn't have). */
+  const [target, setTarget] = useState<string>('new');
   const [arrive, setArrive] = useState<string | null>(null);
   const [depart, setDepart] = useState<string | null>(null);
   const [editing, setEditing] = useState<'arrive' | 'depart'>('arrive');
@@ -261,8 +319,16 @@ function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone, 
       const before = rows.slice(0, rows.indexOf(row)).reverse().find((r) => r.kind);
       const k: Kind = row.kind ?? sg?.stop_type ?? (before?.kind === 'Pickup' ? 'Dropoff' : 'Pickup');
       setKind(k);
-      setArrive(row.arrive ?? sg?.arrive_at ?? row.e.at);
-      setDepart(row.depart ?? sg?.depart_at ?? null);
+      // Normal trip: its stop, else the read's match, else the first stop no checked screenshot is on yet.
+      const usedStops = new Set(rows.filter((r) => r.checked && r.stop).map((r) => r.stop!.id));
+      const t = duty ? 'new' : row.stop?.id ?? sg?.stop_id ?? stops.find((st) => !usedStops.has(st.id))?.id ?? 'new';
+      setTarget(t);
+      const onStop = !duty && t !== 'new' ? stops.find((st) => st.id === t) : undefined;
+      const r = onStop ? readForStop(row.e.docs, onStop) : null;
+      // Not checked yet: a sure read fills the times; else the driver's tapped time, else when it was sent.
+      const sure = r && r.confidence >= TRIP_LOG_READ_SURE;
+      setArrive(row.checked ? row.arrive : (sure && (r!.arrive_at ?? r!.depart_at)) || (row.arrive ?? sg?.arrive_at ?? row.e.at));
+      setDepart(row.checked ? row.depart : (sure && r!.depart_at) || (row.depart ?? sg?.depart_at ?? null));
     }
   }
   if (!row) return null;
@@ -288,16 +354,27 @@ function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone, 
     if (ms - sent > 3 * 3600_000) ms -= 24 * 3600_000;
     return new Date(ms).toISOString();
   };
-  const loading = kind === 'Pickup';
+  const chosen = !duty && target !== 'new' ? stops.find((st) => st.id === target) ?? null : null;
+  const effKind: Kind = chosen ? (/pick|load/i.test(chosen.stop_type ?? '') ? 'Pickup' : 'Dropoff') : kind;
+  const loading = effKind === 'Pickup';
+  // What the screenshot says for the chosen stop (normal trip), else the send's own read.
+  const stopRead = chosen ? readForStop(row.e.docs, chosen) : null;
+  const rd = stopRead ?? (sg ? { arrive_at: sg.arrive_at, depart_at: sg.depart_at } : null);
+  const usedStops = new Set(rows.filter((r) => r.checked && r.stop && r.e.id !== row.e.id).map((r) => r.stop!.id));
   const departBad = !!(loading && arrive && depart && Date.parse(depart) < Date.parse(arrive));
-  const readArrive = sg?.arrive_at && clock(sg.arrive_at) !== clock(arrive) ? sg.arrive_at : null;
-  const readDepart = loading && sg?.depart_at && clock(sg.depart_at) !== clock(depart) ? sg.depart_at : null;
+  const readArrive = rd?.arrive_at && clock(rd.arrive_at) !== clock(arrive) ? rd.arrive_at : null;
+  const readDepart = loading && rd?.depart_at && clock(rd.depart_at) !== clock(depart) ? rd.depart_at : null;
+  /** Where the times shown came from, so the office knows what it's confirming. */
+  const source = row.checked ? 'Checked earlier'
+    : rd?.arrive_at && clock(rd.arrive_at) === clock(arrive) ? 'Read off the screenshot'
+      : row.arrive && clock(row.arrive) === clock(arrive) ? 'As the driver tapped' : clock(row.e.at) === clock(arrive) ? 'When it was sent' : 'Set by you';
   const read = editing === 'arrive' ? readArrive : readDepart;
   const rest = (queue ?? []).slice(1);
 
   /** "Riyadh load 3": the place, the kind, and how many of that kind came before. */
   const newName = () => {
-    const city = row.e.place ?? (stops[0] ? stopName(stops[0], 0) : 'Stop');
+    const city = row.e.place ?? (stops[0] ? stopName(stops[0], 0).replace(/\s+(load|offload)\s+\d+$/i, '') : 'Stop');
+    if (!duty) return city;
     const word = loading ? 'load' : 'offload';
     const same = stops.filter((st) => st.id !== row.stop?.id && st.stop_type === kind && new RegExp(`\\b${word}\\b`, 'i').test(st.location_name ?? '')).length;
     return `${city} ${word} ${same + 1}`;
@@ -344,6 +421,23 @@ function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone, 
     setSaving(true);
     try {
       const times = { arrive_at: arrive, ...(loading && depart ? { depart_at: depart } : {}), needs_check: false };
+      if (!duty) {
+        if (chosen && row.stop?.id === chosen.id) {
+          // On the right stop: its times, and the screenshots checked.
+          const docs = row.checked ? row.e.docs.slice(0, 1) : row.e.docs.filter((d) => d.status !== 'Verified');
+          for (const [k, d] of docs.entries()) {
+            await operatorService.confirmStopTime(trip.id, chosen.id, d.id, k === 0 ? { actual_arrival: arrive, ...(loading && depart ? { actual_departure: depart } : {}) } : {});
+          }
+        } else {
+          if (row.stop) await operatorService.logEntryOffStop(trip.id, row.e.id);
+          await operatorService.logEntryToStop(trip.id, row.e.id, chosen
+            ? { action: 'attach', stop_id: chosen.id, ...times }
+            : { action: 'new', name: newName(), stop_type: kind, ...times });
+        }
+        onDone();
+        onNext(rest);
+        return;
+      }
       const changed = !row.stop || row.kind !== kind || clock(row.arrive) !== clock(arrive) || clock(row.depart) !== clock(loading ? depart : null);
       if (!row.stop) {
         await operatorService.logEntryToStop(trip.id, row.e.id, { action: 'new', name: newName(), stop_type: kind, ...times });
@@ -423,6 +517,34 @@ function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone, 
           </TouchableOpacity>
         </View>
 
+        {!duty ? (
+          <>
+            <Text style={s.pickLabel}>Which stop is this?</Text>
+            <View style={s.stopChips}>
+              {stops.map((st, i) => {
+                const on = target === st.id;
+                const k: Kind = /pick|load/i.test(st.stop_type ?? '') ? 'Pickup' : 'Dropoff';
+                const c = k === 'Pickup' ? LOAD_C : OFF_C;
+                const done = usedStops.has(st.id);
+                return (
+                  <TouchableOpacity key={st.id} style={[s.stopChip, on && { borderColor: c.fg, backgroundColor: c.bg }]} onPress={() => { tap(); setTarget(st.id); setEditing('arrive'); }}
+                    accessibilityRole="radio" accessibilityState={{ selected: on }}>
+                    <Text style={[s.stopNum, on && { color: c.fg }]}>{i + 1}</Text>
+                    <View style={{ flexShrink: 1 }}>
+                      <Text style={[s.stopName, on && { color: c.fg }]} numberOfLines={1}>{stopName(st, i)}</Text>
+                      <Text style={s.stopKind} numberOfLines={1}>{kindWord(k)}{(st.leg_index ?? 0) === 1 ? ' · return' : ''}{done ? ' · ✓' : ''}</Text>
+                    </View>
+                  </TouchableOpacity>
+                );
+              })}
+              <TouchableOpacity style={[s.stopChip, target === 'new' && { borderColor: INK, backgroundColor: '#F4F4F5' }]} onPress={() => { tap(); setTarget('new'); }} accessibilityRole="radio" accessibilityState={{ selected: target === 'new' }}>
+                <Plus size={15} color={INK} />
+                <Text style={s.stopName}>New stop</Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        ) : null}
+        {duty || target === 'new' ? (
         <View style={s.seg}>
           {(['Pickup', 'Dropoff'] as const).map((k) => {
             const on = kind === k;
@@ -434,6 +556,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone, 
             );
           })}
         </View>
+        ) : null}
 
         <View style={s.timeTabs}>
           <TouchableOpacity style={[s.timeTab, editing === 'arrive' && s.timeTabOn]} onPress={() => setEditing('arrive')} accessibilityRole="tab">
@@ -447,6 +570,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone, 
             </TouchableOpacity>
           ) : null}
         </View>
+        <Text style={s.source}>{source}</Text>
         {read ? (
           <TouchableOpacity style={s.readChip} activeOpacity={0.75} onPress={() => (editing === 'arrive' ? setArrive(read) : setDepart(read))} accessibilityRole="button">
             <ScanText size={14} color="#1D4ED8" />
@@ -460,18 +584,19 @@ function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone, 
         ) : null}
         {departBad ? <Text style={s.error}>Left is before arrived — fix one of the two.</Text> : null}
 
-        <View style={s.footer}>
-          {rest.length ? (
-            <TouchableOpacity style={s.skip} onPress={() => onNext(rest)} accessibilityRole="button"><Text style={s.skipText}>Skip</Text></TouchableOpacity>
-          ) : null}
-          <TouchableOpacity style={[s.save, (saving || departBad) && { opacity: 0.5 }]} disabled={saving || departBad} onPress={() => { tap(); void save(); }} accessibilityRole="button">
-            <Check size={17} color="#fff" strokeWidth={3} />
-            <Text style={s.saveText} numberOfLines={1}>
-              {saving ? 'Saving…' : `${kindWord(kind)} ${clock(arrive).slice(0, 5)}${loading && depart ? `–${clock(depart).slice(0, 5)}` : ''} · ${rest.length ? 'save & next' : 'save'}`}
-            </Text>
-          </TouchableOpacity>
-        </View>
       </ScrollView>
+      {/* Always in reach: Skip / Save stay under the scrolling part (stop chips pushed them off screen). */}
+      <View style={s.footer}>
+        {rest.length ? (
+          <TouchableOpacity style={s.skip} onPress={() => onNext(rest)} accessibilityRole="button"><Text style={s.skipText}>Skip</Text></TouchableOpacity>
+        ) : null}
+        <TouchableOpacity style={[s.save, (saving || departBad) && { opacity: 0.5 }]} disabled={saving || departBad} onPress={() => { tap(); void save(); }} accessibilityRole="button">
+          <Check size={17} color="#fff" strokeWidth={3} />
+          <Text style={s.saveText} numberOfLines={1}>
+            {saving ? 'Saving…' : `${chosen ? stopName(chosen, stops.indexOf(chosen)) : kindWord(effKind)} ${clock(arrive).slice(0, 5)}${loading && depart ? `–${clock(depart).slice(0, 5)}` : ''} · ${rest.length ? 'save & next' : 'save'}`}
+          </Text>
+        </TouchableOpacity>
+      </View>
     </AppModal>
   );
 }
@@ -508,6 +633,19 @@ const s = StyleSheet.create({
   recheck: { fontSize: 12.5, fontWeight: '700', color: '#2563EB' },
   checkBtn: { borderWidth: 1, borderColor: INK, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8 },
   checkBtnText: { fontSize: 13.5, fontWeight: '800', color: INK },
+  // Fill from screenshots (AI)
+  fillBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1.5, borderColor: '#C7D2FE', backgroundColor: '#EEF2FF', borderRadius: 12, paddingVertical: 11, marginTop: 8, marginBottom: 4 },
+  fillText: { fontSize: 14.5, fontWeight: '800', color: AI },
+  fillSub: { fontSize: 10.5, fontWeight: '800', color: '#fff', backgroundColor: AI, borderRadius: 5, paddingHorizontal: 5, paddingVertical: 1, overflow: 'hidden' },
+  filled: { fontSize: 12.5, fontWeight: '700', color: AI, textAlign: 'center', marginTop: 4, marginBottom: 4 },
+  rowPlace: { fontSize: 13, fontWeight: '700', color: INK, flexShrink: 1 },
+  pickLabel: { fontSize: 12, fontWeight: '800', color: MUTED, letterSpacing: 0.3, marginBottom: 6 },
+  stopChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
+  stopChip: { flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: 1.5, borderColor: '#E4E4E7', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 7, maxWidth: '48%', flexGrow: 1 },
+  stopNum: { fontSize: 13, fontWeight: '800', color: MUTED, width: 14, textAlign: 'center' },
+  stopName: { fontSize: 14, fontWeight: '800', color: INK },
+  stopKind: { fontSize: 11.5, fontWeight: '600', color: MUTED },
+  source: { fontSize: 11.5, fontWeight: '700', color: MUTED, marginBottom: 6, marginTop: -2 },
   // Review
   num: { fontSize: 11.5, fontWeight: '800', color: '#9A9AA5' },
   nav: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
@@ -528,7 +666,7 @@ const s = StyleSheet.create({
   extraBtnHint: { borderColor: '#F79009', backgroundColor: '#FFFAF5' },
   removeOn: { backgroundColor: RED, borderColor: RED },
   extraText: { fontSize: 14, fontWeight: '800', color: INK },
-  shot: { height: 280, borderRadius: 12, backgroundColor: '#F1F3F7' },
+  shot: { height: 250, borderRadius: 12, backgroundColor: '#F1F3F7' },
   shotHint: { fontSize: 11.5, color: MUTED, textAlign: 'center', marginTop: 5, marginBottom: 12 },
   seg: { flexDirection: 'row', gap: 8, marginBottom: 10 },
   segBtn: { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 12, borderWidth: 1.5, borderColor: '#E4E4E7' },
@@ -542,7 +680,7 @@ const s = StyleSheet.create({
   readText: { flex: 1, fontSize: 13, color: '#1D4ED8', fontWeight: '600' },
   readUse: { fontSize: 13, fontWeight: '800', color: '#1D4ED8' },
   error: { fontSize: 12.5, fontWeight: '700', color: RED, textAlign: 'center', marginTop: 6 },
-  footer: { flexDirection: 'row', gap: 10, marginTop: 14, marginBottom: 10 },
+  footer: { flexDirection: 'row', gap: 10, paddingTop: 10, marginBottom: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E4E4E7' },
   skip: { paddingHorizontal: 18, justifyContent: 'center', borderRadius: 14, borderWidth: 1, borderColor: '#D4D4D8' },
   skipText: { fontSize: 15, fontWeight: '800', color: INK },
   save: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: INK, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 12 },

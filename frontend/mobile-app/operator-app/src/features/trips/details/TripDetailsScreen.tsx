@@ -74,6 +74,8 @@ export default function TripDetailsScreen() {
   // A 10 / 12 hours duty shows its timeline; its stop list (made from the screenshots) folds away.
   const [dutyStops, setDutyStops] = useState(false);
   const [dutyReview, setDutyReview] = useState(false);
+  // Customer-app trips check their screenshots in one flow (DutyTimeline) — "Check times" from a stop or photo opens it there.
+  const [reviewAsk, setReviewAsk] = useState<{ stop: string | null; at: number } | null>(null);
   // Confirm delivery / change a finished trip's end: asks when it ended (TestFlight 4 Nov, TRP-0136).
   const [endSheet, setEndSheet] = useState<'confirm' | 'edit' | null>(null);
   /** A photo being moved to another stop (the stop picker is open). */
@@ -91,10 +93,9 @@ export default function TripDetailsScreen() {
   if (trip && !linkDone) {
     setLinkDone(true);
     if (params.share === 'delay' || params.share === 'status' || params.share === 'assignment') setShare({ type: 'quick', kind: params.share });
-    // A duty trip checks its screenshots in its own flow (DutyTimeline), not the stop-times sheet.
-    // A screenshot on no stop has no row in Check times: then the Stops tab (Driver's screenshots on top) is where to check it.
+    // Customer-app trips (duty or not) check their screenshots one by one (DutyTimeline), owner 4 Nov.
     if (params.times === '1') {
-      if (dutyOf(trip)) setDutyReview(true);
+      if (dutyOf(trip) || trip.driver_workflow === 'EXTERNAL_APP') setDutyReview(true);
       else if (!driverLogOf(trip).some((e) => !e.stop_id)) setCheckingTimes(true);
     }
   }
@@ -385,7 +386,19 @@ export default function TripDetailsScreen() {
   const askMove = (docId: string, fromStopId: string | null) => { setViewer(null); setTimeout(() => setMoving({ docId, fromStopId }), 300); };
 
   const externalApp = trip.driver_workflow === 'EXTERNAL_APP';
-  const openTimes = (stopId: string | null) => { setViewer(null); setTimeout(() => { setTimesStop(stopId); setCheckingTimes(true); }, 300); };
+  const openTimes = (stopId: string | null) => {
+    setViewer(null);
+    setTimeout(() => {
+      if (externalApp) { setTab('stops'); setReviewAsk({ stop: stopId, at: Date.now() }); return; }
+      setTimesStop(stopId);
+      setCheckingTimes(true);
+    }, 300);
+  };
+  const checkTimes = (stopId: string | null | undefined) => {
+    if (externalApp) { setReviewAsk({ stop: stopId ?? null, at: Date.now() }); return; }
+    setTimesStop(stopId ?? null);
+    setCheckingTimes(true);
+  };
 
   const openPhotos = (u: DriverUpdate, index: number) => {
     const st = stops.find((x) => x.id === u.stop?.id);
@@ -560,7 +573,7 @@ export default function TripDetailsScreen() {
         <View style={{ paddingHorizontal: 16 }} onLayout={(e) => { tabBodyY.current = e.nativeEvent.layout.y; }}>
           {tab === 'stops' && trip && dutyOf(trip) ? (
             <>
-            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} onEditEnd={() => setEndSheet('edit')} />
+            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} onEditEnd={() => setEndSheet('edit')} reviewAsk={reviewAsk} />
             <TouchableOpacity onPress={() => setDutyStops((v) => !v)} style={{ alignSelf: 'center', paddingVertical: 8, marginBottom: 8 }} accessibilityRole="button">
               <Text style={{ fontSize: 13, fontWeight: '700', color: '#2563EB' }}>{dutyStops ? 'Hide stop details' : 'Stop details, photos & driver steps'}</Text>
             </TouchableOpacity>
@@ -572,7 +585,7 @@ export default function TripDetailsScreen() {
               f={f}
               onOpenPhotos={openPhotos}
               onSendUpdate={(u) => setShare({ type: 'update', update: u })}
-              onCheckTimes={(stopId) => { setTimesStop(stopId ?? null); setCheckingTimes(true); }}
+              onCheckTimes={checkTimes}
               onSetPin={(st) => openPin(st)}
               focusStopId={focusStop}
               onStopLayout={params.stop ? onStopLayout : undefined}
@@ -582,6 +595,26 @@ export default function TripDetailsScreen() {
               onAddMedia={uploadAtStop}
             />
             ) : null}
+            </>
+          ) : tab === 'stops' && externalApp ? (
+            <>
+            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} reviewAsk={reviewAsk} />
+            <StopsTab
+              trip={trip}
+              phase={phase}
+              updates={updates}
+              f={f}
+              onOpenPhotos={openPhotos}
+              onSendUpdate={(u) => setShare({ type: 'update', update: u })}
+              onCheckTimes={checkTimes}
+              onSetPin={(st) => openPin(st)}
+              focusStopId={focusStop}
+              onStopLayout={params.stop ? onStopLayout : undefined}
+              onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
+              onRestorePhotos={restorePhotos}
+              onUndoStepBack={undoStepBack}
+              onAddMedia={uploadAtStop}
+            />
             </>
           ) : tab === 'stops' ? (
             <>
@@ -611,7 +644,7 @@ export default function TripDetailsScreen() {
               f={f}
               onOpenPhotos={openPhotos}
               onSendUpdate={(u) => setShare({ type: 'update', update: u })}
-              onCheckTimes={(stopId) => { setTimesStop(stopId ?? null); setCheckingTimes(true); }}
+              onCheckTimes={checkTimes}
               onSetPin={(st) => openPin(st)}
               focusStopId={focusStop}
               onStopLayout={params.stop ? onStopLayout : undefined}
