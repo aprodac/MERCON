@@ -14,9 +14,9 @@
  * with the existing log-entry endpoints, so invoices, the customer status message
  * and every report keep reading stops as before.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, Alert } from 'react-native';
-import { Check, ChevronRight, CircleCheck, Clock3, MapPin, ScanText } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight, CircleCheck, Clock3, Copy, MapPin, ScanText, Trash2 } from 'lucide-react-native';
 import { isoToWall, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
@@ -47,16 +47,24 @@ const span = (min: number) => {
 };
 
 /** Each send with what it stands for: Load / Offload and its times (its stop's once on one). */
-interface Row { e: LogEntry; n: number; stop: Stop | null; checked: boolean; kind: Kind | null; arrive: string | null; depart: string | null }
+interface Row {
+  e: LogEntry; n: number; stop: Stop | null; checked: boolean; kind: Kind | null; arrive: string | null; depart: string | null;
+  /** The driver sent the same thing again: the number of the earlier send on the same stop. */
+  sameAs: number | null;
+}
 
 function rowsOf(trip: OperatorTripDetail, stops: Stop[]): Row[] {
+  const firstOnStop = new Map<string, number>();
   return driverLogOf(trip).map((e, i) => {
     const stop = e.stop_id ? stops.find((s) => s.id === e.stop_id) ?? null : null;
+    const earlier = stop ? firstOnStop.get(stop.id) ?? null : null;
+    if (stop && earlier == null) firstOnStop.set(stop.id, i + 1);
     return {
       e, n: i + 1, stop, checked: isChecked(e),
       kind: stop ? (stop.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff') : null,
       arrive: stop?.actual_arrival ?? null,
       depart: stop?.stop_type === 'Pickup' ? stop?.actual_departure ?? null : null,
+      sameAs: earlier,
     };
   });
 }
@@ -73,7 +81,7 @@ function dutyClock(trip: OperatorTripDetail, stops: Stop[], rows: Row[], phase: 
   return { start, end, ended, minutes: (end - start) / 60_000 };
 }
 
-export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false }: {
+export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, onEditEnd }: {
   trip: OperatorTripDetail;
   phase: TripPhase;
   f: Formatters;
@@ -81,6 +89,8 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false }:
   onDone: () => void;
   /** Opened from a "screenshots to check" notification: start checking straight away. */
   openReview?: boolean;
+  /** Change when a finished duty ended. */
+  onEditEnd?: () => void;
 }) {
   const hours = dutyOf(trip) ?? 12;
   const stops = useMemo(() => sortedStops(trip), [trip]);
@@ -123,6 +133,7 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false }:
               Started {f.smart(new Date(clock.start).toISOString())}
               {clock.ended ? ` · ended ${f.smart(new Date(clock.end).toISOString())}` : ' · still on duty'}
               {!clock.ended && over < 0 ? ` · ${span(-over)} left` : ''}
+              {clock.ended && onEditEnd && trip.status === 'Completed' ? <Text style={s.change} onPress={onEditEnd} accessibilityRole="button">{'  ·  Change'}</Text> : null}
             </Text>
           </>
         ) : <Text style={s.meterSub}>Not started yet.</Text>}
@@ -152,14 +163,19 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false }:
                   {r.e.docs.length > 1 ? <View style={s.more}><Text style={s.moreText}>+{r.e.docs.length - 1}</Text></View> : null}
                 </View>
                 <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                  <Text style={s.num}>#{r.n}</Text>
                   {r.checked && r.kind ? (
                     <>
                       <View style={s.kindRow}>
-                        <View style={[s.kind, { backgroundColor: c.bg }]}><Text style={[s.kindText, { color: c.fg }]}>{kindWord(r.kind)}</Text></View>
+                        {r.sameAs ? (
+                          <View style={[s.kind, { backgroundColor: '#F1F1F3' }]}><Text style={[s.kindText, { color: MUTED }]}>{`Same as #${r.sameAs}`}</Text></View>
+                        ) : (
+                          <View style={[s.kind, { backgroundColor: c.bg }]}><Text style={[s.kindText, { color: c.fg }]}>{kindWord(r.kind)}</Text></View>
+                        )}
                         <CircleCheck size={15} color={GREEN} />
                       </View>
-                      <Text style={s.times}>
-                        {f.time(r.arrive)}{r.depart ? ` → ${f.time(r.depart)}` : ''}
+                      <Text style={[s.times, r.sameAs ? { color: MUTED, fontSize: 14 } : null]}>
+                        {r.sameAs ? `${kindWord(r.kind)} ` : ''}{f.time(r.arrive)}{r.depart ? ` → ${f.time(r.depart)}` : ''}
                         {r.depart && r.arrive ? <Text style={s.dwell}>  · {span((Date.parse(r.depart) - Date.parse(r.arrive)) / 60_000)}</Text> : null}
                       </Text>
                     </>
@@ -183,9 +199,25 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false }:
       )}
 
       <DutyReview trip={trip} rows={rows} stops={stops} queue={queue} f={f} tz={tz}
-        onClose={() => setQueue(null)} onNext={(rest) => setQueue(rest.length ? rest : null)} onDone={onDone} />
+        onClose={() => setQueue(null)} onNext={(rest) => setQueue(rest.length ? rest : null)} onDone={onDone}
+        onJump={(jid) => {
+          // The one swiped to, then every unchecked one after it, then the ones before it.
+          const at = rows.findIndex((r) => r.e.id === jid);
+          const open = (r: Row) => !r.checked && r.e.id !== jid;
+          setQueue([jid, ...rows.slice(at + 1).filter(open).map((r) => r.e.id), ...rows.slice(0, at).filter(open).map((r) => r.e.id)]);
+        }} />
     </>
   );
+}
+
+/** Two sends whose screenshots read the same stops and times (the driver sent one again). */
+function sameRead(a: LogEntry, b: LogEntry): boolean {
+  const key = (e: LogEntry) => {
+    const r = (e.docs[0]?.ai_extracted_json as { read?: { stops?: { name?: string; arrive?: string | null; depart?: string | null }[] } } | undefined)?.read;
+    return r?.stops?.length ? JSON.stringify(r.stops.map((x) => [x.name, x.arrive, x.depart])) : null;
+  };
+  const ka = key(a);
+  return !!ka && ka === key(b);
 }
 
 const secsOf = (c: string) => { const [h = 0, m = 0, sec = 0] = c.split(':').map((x) => Number(x) || 0); return h * 3600 + m * 60 + sec; };
@@ -195,9 +227,11 @@ const secsOf = (c: string) => { const [h = 0, m = 0, sec = 0] = c.split(':').map
  * Pre-filled from the screenshot read when there is one, else from the order
  * (a load is followed by an offload) and the time it was sent.
  */
-function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone }: {
+function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone, onJump }: {
   trip: OperatorTripDetail; rows: Row[]; stops: Stop[]; queue: string[] | null; f: Formatters; tz: string;
   onClose: () => void; onNext: (rest: string[]) => void; onDone: () => void;
+  /** Swiped / arrowed to another screenshot (TestFlight 3 Nov: "swipe to next screenshot"). */
+  onJump: (id: string) => void;
 }) {
   const id = queue?.[0] ?? null;
   const row = rows.find((r) => r.e.id === id) ?? null;
@@ -209,8 +243,18 @@ function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone }
   const [saving, setSaving] = useState(false);
   const [shotW, setShotW] = useState(0);
   const [shownFor, setShownFor] = useState<string | null>(null);
+  // Remove asks twice in the sheet itself (no pop-up over the screenshot).
+  const [removing, setRemoving] = useState(false);
+  const pager = useRef<ScrollView>(null);
+  const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const idx = rows.findIndex((r) => r.e.id === id);
+  // Keep the pager on the screenshot being checked (after Save & next, the arrows, or opening one).
+  useEffect(() => {
+    if (shotW > 0 && idx >= 0) pager.current?.scrollTo({ x: idx * shotW, animated: false });
+  }, [idx, shotW]);
   if (id !== shownFor) {
     setShownFor(id);
+    setRemoving(false);
     setEditing('arrive');
     if (row) {
       // Load / offload: its stop's, else the read's, else the opposite of the one before it.
@@ -224,6 +268,18 @@ function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone }
   if (!row) return null;
 
   const pos = rows.indexOf(row) + 1;
+  const prevRow = idx > 0 ? rows[idx - 1] : null;
+  const nextRow = idx < rows.length - 1 ? rows[idx + 1] : null;
+  // The send this one probably repeats: the nearest earlier one already checked (and not itself a repeat).
+  const repeats = rows.slice(0, idx).reverse().find((r) => r.checked && r.stop && !r.sameAs) ?? null;
+  const looksSame = !!repeats && sameRead(repeats.e, row.e);
+  const onPagerScroll = (x: number) => {
+    if (settle.current) clearTimeout(settle.current);
+    settle.current = setTimeout(() => {
+      const to = rows[Math.round(x / Math.max(1, shotW))];
+      if (to && to.e.id !== id) { tap(); onJump(to.e.id); }
+    }, 140);
+  };
   const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock : '—');
   /** The wheel turns the clock; the day is the send's (a clock well after the send is the day before). */
   const withClock = (c: string) => {
@@ -245,6 +301,42 @@ function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone }
     const word = loading ? 'load' : 'offload';
     const same = stops.filter((st) => st.id !== row.stop?.id && st.stop_type === kind && new RegExp(`\\b${word}\\b`, 'i').test(st.location_name ?? '')).length;
     return `${city} ${word} ${same + 1}`;
+  };
+
+  /** "Same screenshot": this send goes on the earlier one's stop, with its times, checked. */
+  const markSame = async () => {
+    if (!repeats?.stop) return;
+    setSaving(true);
+    try {
+      if (row.stop) await operatorService.logEntryOffStop(trip.id, row.e.id);
+      await operatorService.logEntryToStop(trip.id, row.e.id, {
+        action: 'attach', stop_id: repeats.stop.id,
+        ...(repeats.arrive ? { arrive_at: repeats.arrive } : {}), ...(repeats.depart ? { depart_at: repeats.depart } : {}), needs_check: false,
+      });
+      onDone();
+      onNext(rest);
+    } catch (err) {
+      Alert.alert('Could not save', getApiErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Remove: the send's screenshots go to Recently deleted (restorable there). */
+  const remove = async () => {
+    if (!removing) { setRemoving(true); return; }
+    setSaving(true);
+    try {
+      if (row.stop) await operatorService.logEntryOffStop(trip.id, row.e.id);
+      for (const d of row.e.docs) await operatorService.deleteTripPhoto(trip.id, d.id);
+      onDone();
+      onNext(rest);
+    } catch (err) {
+      Alert.alert('Could not remove', getApiErrorMessage(err));
+    } finally {
+      setSaving(false);
+      setRemoving(false);
+    }
   };
 
   const save = async () => {
@@ -275,17 +367,60 @@ function DutyReview({ trip, rows, stops, queue, f, tz, onClose, onNext, onDone }
   };
 
   return (
-    <AppModal visible onClose={onClose} type="bottom-sheet" title={`Screenshot ${pos} of ${rows.length}${rest.length ? ` · ${rest.length} more after` : ''}`} maxHeight="96%">
+    <AppModal visible onClose={onClose} type="bottom-sheet" title={`Screenshot ${pos} of ${rows.length}`} maxHeight="96%">
       <ScrollView keyboardShouldPersistTaps="handled">
+        {/* Swipe the screenshot, or use the arrows, to move between every send of the duty. */}
+        <View style={s.nav}>
+          <TouchableOpacity style={[s.navBtn, !prevRow && s.navOff]} disabled={!prevRow} onPress={() => { tap(); if (prevRow) onJump(prevRow.e.id); }} accessibilityRole="button" accessibilityLabel="Previous screenshot">
+            <ChevronLeft size={20} color={prevRow ? INK : '#C4C4CC'} />
+          </TouchableOpacity>
+          <View style={s.dots}>
+            {rows.map((r) => (
+              <View key={r.e.id} style={[s.dot, r.checked && s.dotDone, r.e.id === id && s.dotOn]} />
+            ))}
+          </View>
+          <TouchableOpacity style={[s.navBtn, !nextRow && s.navOff]} disabled={!nextRow} onPress={() => { tap(); if (nextRow) onJump(nextRow.e.id); }} accessibilityRole="button" accessibilityLabel="Next screenshot">
+            <ChevronRight size={20} color={nextRow ? INK : '#C4C4CC'} />
+          </TouchableOpacity>
+        </View>
         <View onLayout={(ev) => setShotW(ev.nativeEvent.layout.width)}>
           {shotW > 0 ? (
-            <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}>
-              {row.e.docs.map((d) => <ZoomableImage key={d.id} uri={resolveMediaUrl(d.file_url)} style={[s.shot, { width: shotW }]} />)}
+            <ScrollView ref={pager} horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={32}
+              onScroll={(ev) => onPagerScroll(ev.nativeEvent.contentOffset.x)}>
+              {rows.map((r) => (
+                <View key={r.e.id} style={{ width: shotW }}>
+                  <ZoomableImage uri={resolveMediaUrl(r.e.docs[0]?.file_url)} style={[s.shot, { width: shotW }]} />
+                  {r.e.docs.length > 1 ? <View style={s.shotMore}><Text style={s.moreText}>+{r.e.docs.length - 1} more in this send</Text></View> : null}
+                  <View style={[s.shotTag, r.checked ? s.shotTagDone : null]}>
+                    <Text style={[s.shotTagText, r.checked ? { color: GREEN } : null]}>{r.checked ? (r.sameAs ? `Same as #${r.sameAs}` : 'Checked') : 'Not checked'}</Text>
+                  </View>
+                </View>
+              ))}
             </ScrollView>
           ) : null}
           <Text style={s.shotHint}>
-            Sent {f.smart(row.e.at)}{row.e.place ? ` · near ${row.e.place}` : ''} · {row.e.docs.length > 1 ? 'swipe, ' : ''}pinch to zoom
+            #{pos} · sent {f.smart(row.e.at)}{row.e.place ? ` · near ${row.e.place}` : ''} · swipe for next · pinch to zoom
           </Text>
+        </View>
+
+        {/* The driver sent the same screenshot again, or one that shouldn't count (TestFlight 3 Nov). */}
+        {looksSame ? (
+          <View style={s.dupe}>
+            <Copy size={15} color="#B54708" />
+            <Text style={s.dupeText}>Looks the same as #{repeats!.n} ({kindWord(repeats!.kind!)} {f.time(repeats!.arrive)})</Text>
+          </View>
+        ) : null}
+        <View style={s.extra}>
+          {repeats ? (
+            <TouchableOpacity style={[s.extraBtn, looksSame && s.extraBtnHint]} disabled={saving} onPress={() => { tap(); void markSame(); }} accessibilityRole="button">
+              <Copy size={15} color={INK} />
+              <Text style={s.extraText} numberOfLines={1}>Same as #{repeats.n}</Text>
+            </TouchableOpacity>
+          ) : null}
+          <TouchableOpacity style={[s.extraBtn, removing && s.removeOn]} disabled={saving} onPress={() => { tap(); void remove(); }} accessibilityRole="button">
+            <Trash2 size={15} color={removing ? '#fff' : RED} />
+            <Text style={[s.extraText, { color: removing ? '#fff' : RED }]} numberOfLines={1}>{removing ? 'Tap again to remove' : 'Remove'}</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={s.seg}>
@@ -351,6 +486,7 @@ const s = StyleSheet.create({
   track: { height: 10, borderRadius: 5, backgroundColor: '#EEF0F3', overflow: 'hidden', marginTop: 8 },
   fill: { height: 10, borderRadius: 5 },
   meterSub: { fontSize: 12.5, color: MUTED, marginTop: 8 },
+  change: { fontWeight: '800', color: '#2563EB' },
   listHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   listTitle: { fontSize: 15, fontWeight: '800', color: INK },
   count: { fontSize: 12.5, fontWeight: '800' },
@@ -373,6 +509,25 @@ const s = StyleSheet.create({
   checkBtn: { borderWidth: 1, borderColor: INK, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8 },
   checkBtnText: { fontSize: 13.5, fontWeight: '800', color: INK },
   // Review
+  num: { fontSize: 11.5, fontWeight: '800', color: '#9A9AA5' },
+  nav: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  navBtn: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, borderColor: '#E4E4E7', alignItems: 'center', justifyContent: 'center' },
+  navOff: { opacity: 0.5 },
+  dots: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 5 },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#F5C9A8' },
+  dotDone: { backgroundColor: '#A7D7B8' },
+  dotOn: { width: 20, backgroundColor: INK },
+  shotMore: { position: 'absolute', left: 10, bottom: 10, backgroundColor: 'rgba(62,60,61,0.8)', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
+  shotTag: { position: 'absolute', right: 10, top: 10, backgroundColor: '#FEF0E7', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
+  shotTagDone: { backgroundColor: '#E8F5EE' },
+  shotTagText: { fontSize: 12, fontWeight: '800', color: TODO },
+  dupe: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#FFF6ED', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, marginBottom: 8 },
+  dupeText: { flex: 1, fontSize: 13, fontWeight: '700', color: '#B54708' },
+  extra: { flexDirection: 'row', gap: 8, marginBottom: 12 },
+  extraBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: '#E4E4E7', borderRadius: 12, paddingVertical: 10 },
+  extraBtnHint: { borderColor: '#F79009', backgroundColor: '#FFFAF5' },
+  removeOn: { backgroundColor: RED, borderColor: RED },
+  extraText: { fontSize: 14, fontWeight: '800', color: INK },
   shot: { height: 280, borderRadius: 12, backgroundColor: '#F1F3F7' },
   shotHint: { fontSize: 11.5, color: MUTED, textAlign: 'center', marginTop: 5, marginBottom: 12 },
   seg: { flexDirection: 'row', gap: 8, marginBottom: 10 },

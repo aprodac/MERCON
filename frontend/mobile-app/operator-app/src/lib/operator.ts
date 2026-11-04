@@ -1505,9 +1505,14 @@ export const operatorService = {
   },
 
   /** Generic trip status transition — drives most of the trip lifecycle. */
-  async updateTripStatus(id: string, status: string): Promise<OperatorTripDetail> {
-    const { data } = await api.patch(`/trips/${id}/status`, { status });
+  async updateTripStatus(id: string, status: string, extra?: { ended_at?: string }): Promise<OperatorTripDetail> {
+    const { data } = await api.patch(`/trips/${id}/status`, { status, ...extra });
     return data.data as OperatorTripDetail;
+  },
+
+  /** Correct when a finished trip ended. */
+  async updateTripEndTime(id: string, endedAt: string): Promise<void> {
+    await api.patch(`/trips/${id}/end-time`, { ended_at: endedAt });
   },
 
   /** Stamps the pickup stop's actual arrival time in addition to the status change. */
