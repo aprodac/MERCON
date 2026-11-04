@@ -1511,7 +1511,7 @@ export const operatorService = {
   },
 
   /** "Fill from screenshots": read the customer-app screenshots and save every sure time (POST /trips/:id/log/auto-check). */
-  async autoCheckTripLog(tripId: string): Promise<{ read: number; checked: number; left: number; reader: boolean }> {
+  async autoCheckTripLog(tripId: string): Promise<{ read: number; checked: number; left: number; reader: boolean; failed?: number; error?: string | null; unsure?: number; no_times?: number }> {
     const { data } = await api.post(`/trips/${tripId}/log/auto-check`, {}, { timeout: 120_000 });
     return data.data;
   },

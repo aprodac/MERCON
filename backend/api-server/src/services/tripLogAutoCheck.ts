@@ -29,6 +29,13 @@ export interface AutoCheckResult {
   left: number;
   /** Whether reading was possible at all (no Gemini key → only earlier reads are used). */
   reader: boolean;
+  /** Reads that failed on this tap, and Google's first error (bad key, quota, model…). */
+  failed: number;
+  error: string | null;
+  /** Sends with a read that wasn't sure enough to save — their times are pre-filled for the office. */
+  unsure: number;
+  /** Sends whose screenshots show no time at all. */
+  no_times: number;
   steps: Pick<AutoCheckStep, 'entry' | 'action' | 'name' | 'arrive_at' | 'depart_at' | 'sure'>[];
 }
 
@@ -48,6 +55,8 @@ export async function autoCheckTrip(tripId: string, userId: string | null): Prom
   let docs = await loadDocs(tripId);
   const reader = !!env.GEMINI_API_KEY;
   let read = 0;
+  let failed = 0;
+  let error: string | null = null;
   if (reader) {
     const open = tripLogEntries(docs.map((d) => ({ ...d, createdAt: d.createdAt.toISOString() })))
       .filter((e) => !e.docs.every((d) => (d as { status?: string }).status === DocStatus.Verified));
@@ -57,6 +66,8 @@ export async function autoCheckTrip(tripId: string, userId: string | null): Prom
         await readTripLogDocument(d.id, { source: 'auto_fill', userId });
         read += 1;
       } catch (err) {
+        failed += 1;
+        error ??= String((err as Error)?.message ?? 'Unknown error').replace(/^All AI Vision model endpoints failed\. Last error: /, '').slice(0, 300);
         logger.warn({ err: (err as Error)?.message, documentId: d.id }, 'auto-check read failed');
       }
     }
@@ -112,11 +123,16 @@ export async function autoCheckTrip(tripId: string, userId: string | null): Prom
   }
 
   const open = entries.filter((e) => !e.checked).length;
+  const unsure = plan.filter((p) => !p.sure).length;
   return {
     read,
     checked,
     left: Math.max(0, open - checked),
     reader,
+    failed,
+    error,
+    unsure,
+    no_times: Math.max(0, open - plan.length - failed),
     steps: plan.map(({ entry, action, name, arrive_at, depart_at, sure }) => ({ entry, action, name, arrive_at, depart_at, sure })),
   };
 }
