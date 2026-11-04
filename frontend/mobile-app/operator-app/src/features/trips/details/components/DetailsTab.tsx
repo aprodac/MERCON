@@ -17,12 +17,7 @@ import { DocumentPackSheet, type PackOwnerKind } from '../../../documents/Docume
 import { initialsOf, niceName } from '../../create/components/ui';
 import { transitText } from '../../create/components/TransitSheet';
 import type { LiveGpsFix, OperatorTripDetail, OperatorTripDocument, TripOverview, TripPhase } from '../../../../lib/operator';
-import {
-  ON_TIME_GRACE_MIN, TONE, type Tone, ago, billingLabel, canChangeAssignment, formatDuration, lineType, moneyOf, runTimes, sar, sortedStops, stopTiming,
-  type Formatters,
-  tripLegsOf,
-  stopName,
-} from '../tripDetailsModel';
+import { ON_TIME_GRACE_MIN, TONE, type Tone, ago, billingLabel, canChangeAssignment, formatDuration, lineType, moneyOf, runTimes, sar, sortedStops, stopTiming, type Formatters, tripLegsOf, stopName, dutyOf } from '../tripDetailsModel';
 import { Card, Chip, Divider, INK, InfoRow, MUTED, SectionHead } from './parts';
 
 interface Props {
@@ -51,6 +46,14 @@ function scheduleRows(trip: OperatorTripDetail, f: Formatters): { label: string;
     const min = a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 60_000) : NaN;
     return Number.isFinite(min) && min > 0 ? transitText(min) : null;
   };
+  const duty = dutyOf(trip);
+  if (duty) {
+    return [
+      { label: trip.actual_start ? 'Started' : 'Starts', value: (trip.actual_start || trip.planned_start) ? f.dayTime(trip.actual_start || trip.planned_start!) : '—' },
+      ...(trip.planned_end ? [{ label: 'Duty ends', value: f.dayTime(trip.planned_end) }] : []),
+      { label: 'Duty', value: `${duty} hours` },
+    ];
+  }
   if (!legs.round) {
     const st = sortedStops(trip);
     const time = tt(st[0]?.planned_arrival || trip.planned_start, st[st.length - 1]?.planned_arrival || trip.planned_end);
@@ -202,7 +205,13 @@ function TripSummary({ trip, overview, f }: { trip: OperatorTripDetail; overview
     { label: 'Started', value: run.start ? f.dateTime(run.start) : 'Not recorded' },
     { label: 'Delivered', value: run.end ? f.dateTime(run.end) : 'Not recorded' },
     { label: 'Time taken', value: run.sec ? formatDuration(run.sec) : 'Not recorded' },
-    ...run.legs.map((l) => ({ label: l.label, value: formatDuration(l.sec) })),
+    // The booked transit time beside the real one (TestFlight 31 Oct 20:27: "show allowed transit time").
+    ...(run.allowed ? [{
+      label: 'Allowed transit',
+      value: formatDuration(run.allowed),
+      color: run.sec ? (run.sec <= run.allowed ? TONE.green.fg : TONE.red.fg) : undefined,
+    }] : []),
+    ...run.legs.map((l) => ({ label: l.label, value: `${formatDuration(l.sec)}${l.allowed ? ` · allowed ${formatDuration(l.allowed)}` : ''}` })),
     // Under 1 km means the truck's GPS never reported the drive, not that it didn't move.
     { label: 'Distance driven', value: meters >= 1000 ? `${Math.round(meters / 1000)} km` : 'No GPS record' },
     {

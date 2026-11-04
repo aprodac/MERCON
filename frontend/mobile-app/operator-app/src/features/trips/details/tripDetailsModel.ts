@@ -6,7 +6,7 @@
  */
 import { stageTitle } from '../../dashboard/actions/actionModel';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import { formatTripStatusMessage, haltActivityLabel, insertByTime, stopDueAt, stopMinutesLate, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
+import { dutyHours, isDutyCategory, formatTripStatusMessage, haltActivityLabel, insertByTime, stopDueAt, stopMinutesLate, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
 import { niceName } from '../create/components/ui';
 import { legLabel, liveLegOf, splitLegs } from '../tripLegs';
@@ -130,6 +130,15 @@ function spanOf(stops: Stop[]): { start: string; end: string; sec: number } | nu
   return start && end && sec > 0 ? { start, end, sec } : null;
 }
 
+/** The booked time from the first stop to the last (the transit time the trip was allowed), in seconds; null without both plans. */
+function plannedSpanOf(stops: Stop[]): number | null {
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  if (!first || !last || first === last) return null;
+  const sec = (ms(last.planned_arrival) - ms(first.planned_arrival)) / 1000;
+  return sec > 0 ? sec : null;
+}
+
 /**
  * How long the trip really ran. The stop times (taken off the driver's
  * screenshots or GPS) win over the Start / Finish taps, which a driver on the
@@ -138,7 +147,9 @@ function spanOf(stops: Stop[]): { start: string; end: string; sec: number } | nu
  */
 export function runTimes(t: OperatorTripDetail): {
   start: string | null; end: string | null; sec: number | null;
-  legs: { label: string; sec: number }[];
+  /** The booked transit time, first stop to last (TestFlight 31 Oct 20:27: "show allowed transit time"). */
+  allowed: number | null;
+  legs: { label: string; sec: number; allowed: number | null }[];
 } {
   const legs = tripLegsOf(t);
   const all = spanOf(sortedStops(t));
@@ -146,9 +157,9 @@ export function runTimes(t: OperatorTripDetail): {
   const run = all ?? (tapped > 0 ? { start: t.actual_start!, end: t.actual_end!, sec: tapped } : null);
   const legTimes = legs.round
     ? ([['Leg 1 going', spanOf(legs.outbound)], ['Leg 2 returning', spanOf(legs.ret)]] as const)
-        .flatMap(([label, span]) => (span ? [{ label, sec: span.sec }] : []))
+        .flatMap(([label, span]) => (span ? [{ label, sec: span.sec, allowed: plannedSpanOf(label === 'Leg 1 going' ? legs.outbound : legs.ret) }] : []))
     : [];
-  return { start: run?.start ?? t.actual_start ?? null, end: run?.end ?? t.actual_end ?? null, sec: run?.sec ?? null, legs: legTimes };
+  return { start: run?.start ?? t.actual_start ?? null, end: run?.end ?? t.actual_end ?? null, sec: run?.sec ?? null, allowed: plannedSpanOf(sortedStops(t)), legs: legTimes };
 }
 
 export const delayText = (s: Stop) =>
@@ -209,14 +220,21 @@ export function ago(iso: string): string {
 
 // ── Header facts ──────────────────────────────────────────────────────────────
 
+/** 10 or 12 when the trip is a 10 / 12 hours duty ("local"), wherever its type is kept; else null. */
+export function dutyOf(trip: OperatorTripDetail): 10 | 12 | null {
+  const c = [trip.rate_category, trip.quotation_line_type, trip.rateCard?.rate_category].find((x) => isDutyCategory(x));
+  return c ? dutyHours(c) ?? 12 : null;
+}
+
 export function lineType(t: OperatorTripDetail): string {
   const raw = t.rate_category || t.quotation_line_type || t.rateCard?.rate_category;
   if (raw) {
     const s = String(raw).trim();
     if (/round/i.test(s)) return 'Round trip';
     if (/single/i.test(s) || /one.?way/i.test(s)) return 'Single trip';
-    if (/10.?hour/i.test(s)) return '10 hours duty';
-    if (/12.?hour/i.test(s)) return '12 hours duty';
+    // "10_HRS" / "12 hours duty" / "10 HRS" (the 10_HRS form fell through to the raw value).
+    const duty = dutyHours(s);
+    if (duty) return `${duty} hours duty`;
     return s;
   }
   const stops = t.stops ?? [];
@@ -244,12 +262,16 @@ export function statePhrase(t: OperatorTripDetail, phase: TripPhase, f: Formatte
     const ms = new Date(t.planned_start).getTime() - Date.now();
     return ms > 0 ? `Starts in ${formatDuration(ms / 1000)}` : 'Start time has passed';
   }
+  // A duty has hours, not a next stop.
+  if (phase === 'active' && dutyOf(t)) return `On duty${t.planned_end ? ` · ends ${f.smart(t.planned_end)}` : ''}`;
   if (phase === 'active') {
     const i = tripStopProgress(t).next;
     if (i < 0) return 'At the last stop';
-    const due = stops[i].planned_arrival ? ` · due ${f.smart(stops[i].planned_arrival)}` : '';
+    const dueAt = stopDueIso(stops, i);
+    const due = dueAt ? ` · due ${f.smart(dueAt)}` : '';
     const legs = tripLegsOf(t);
-    const leg = legs.round ? (legs.ret.includes(stops[i]) ? 2 : 1) : liveLegOf(legs, t.status);
+    // The same leg everywhere (list, map, driver app): still leg 1 at the turn-around until the truck leaves.
+    const leg = liveLegOf(legs, t.status);
     const legText = leg ? `${legLabel(leg)} · ` : '';
     return `${legText}Heading to ${stopName(stops[i], i)}${due}`;
   }
@@ -664,6 +686,16 @@ export function metersText(m: number): string {
   if (m < 1000) return `${Math.max(1, Math.round(m / 10) * 10)} m`;
   const km = m / 1000;
   return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+}
+
+/**
+ * When a stop not reached yet is due, for "due …" text: the departure from the stop
+ * before + the planned time between, never earlier than booked (shared-types stopDue).
+ * A trip booked 04:00 → 20:35 that leaves at 04:31 is due 21:06, not 20:35
+ * (TestFlight 31 Oct, TRP-0084). Null when the stop has no planned time.
+ */
+export function stopDueIso(stops: Stop[], i: number): string | null {
+  return stopDueAt(stops, i)?.toISOString() ?? null;
 }
 
 /** Planned vs real at a stop: how late it arrived (negative = early) and how long the truck stood there. */

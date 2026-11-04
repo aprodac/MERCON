@@ -32,6 +32,11 @@ export interface PlaceLogInput {
   gps?: { lat: number; lng: number };
 }
 
+/** How a send was put on a stop: a stop made for it, or an existing stop and the times it had before. */
+type LogPlaced =
+  | { action: 'new'; stop_id: string }
+  | { action: 'attach'; stop_id: string; prev_arrival: string | null; prev_departure: string | null };
+
 /** Where a stop sits in time: when it was reached, else when it was planned. */
 const whenOf = (s: { actual_arrival: Date | null; planned_arrival: Date | null }) =>
   (s.actual_arrival ?? s.planned_arrival)?.getTime() ?? null;
@@ -45,7 +50,7 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
       stops: {
         where: { deletedAt: null },
         orderBy: { stop_sequence: 'asc' },
-        select: { id: true, stop_sequence: true, leg_index: true, actual_arrival: true, planned_arrival: true },
+        select: { id: true, stop_sequence: true, leg_index: true, actual_arrival: true, actual_departure: true, planned_arrival: true },
       },
     },
   });
@@ -69,9 +74,12 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
 
   return prisma.$transaction(async (tx) => {
     let target: string;
+    /** What this did, kept on the screenshots so "Undo" can take it back (unplaceLogEntry). */
+    let placed: LogPlaced;
     if (action === 'attach') {
       const stop = trip.stops.find((s) => s.id === stop_id);
       if (!stop) throw new PlaceLogError(400, 'UNKNOWN_STOP', 'That stop is not on this trip');
+      placed = { action: 'attach', stop_id: stop.id, prev_arrival: stop.actual_arrival?.toISOString() ?? null, prev_departure: stop.actual_departure?.toISOString() ?? null };
       if (arrival || departure) {
         // The operator confirmed these times: they are what gets saved.
         await tx.tripStop.update({ where: { id: stop.id }, data: { ...(arrival ? { actual_arrival: arrival } : {}), ...(departure ? { actual_departure: departure } : {}) } });
@@ -107,18 +115,68 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
         await tx.tripStop.update({ where: { id: sid }, data: { stop_sequence: i + 1 } });
       }
       target = created.id;
+      placed = { action: 'new', stop_id: created.id };
     }
     for (const d of e.docs) {
       const meta = (d.ai_extracted_json ?? {}) as Record<string, unknown>;
       await tx.document.update({
         where: { id: d.id },
         data: {
-          ai_extracted_json: { ...meta, stop_id: target, ...(byDriver ? { placed_by: 'driver', ...(action === 'new' ? { added_by_driver: true } : {}) } : {}) } as Prisma.InputJsonValue,
+          ai_extracted_json: { ...meta, stop_id: target, log_placed: placed, ...(byDriver ? { placed_by: 'driver', ...(action === 'new' ? { added_by_driver: true } : {}) } : {}) } as Prisma.InputJsonValue,
           // A sure read, confirmed by the operator, is a checked time; an unsure one stays "to confirm".
           ...((arrival || departure) && !needs_check && !byDriver ? { status: DocStatus.Verified, verified_by: verifiedBy } : {}),
         },
       });
     }
     return target;
+  });
+}
+
+/**
+ * Takes a send back off its stop (TestFlight 31 Oct 20:33: "Undo of make stop"): its screenshots
+ * are unplaced and "to check" again. A stop made for it goes (when nothing else sits on it); a stop
+ * it was added to gets back the times it had. A send placed before this was recorded only comes off.
+ */
+export async function unplaceLogEntry(tripId: string, entry: string): Promise<{ stop_removed: boolean }> {
+  const docs = await prisma.document.findMany({
+    where: { entity_type: 'Trip', entity_id: tripId, deletedAt: null, ai_extracted_json: { path: ['log_entry'], equals: entry } },
+    select: { id: true, ai_extracted_json: true },
+  });
+  if (!docs.length) throw new PlaceLogError(404, 'NOT_FOUND', 'That update is not on this trip');
+  const metaOf = (d: { ai_extracted_json: unknown }) => (d.ai_extracted_json ?? {}) as Record<string, unknown>;
+  const stopId = docs.map((d) => metaOf(d).stop_id).find((x): x is string => typeof x === 'string');
+  if (!stopId) throw new PlaceLogError(409, 'NOT_PLACED', 'That update is not on a stop');
+  const placed = docs.map((d) => metaOf(d).log_placed as LogPlaced | undefined).find((p) => p?.stop_id === stopId);
+
+  return prisma.$transaction(async (tx) => {
+    for (const d of docs) {
+      const { stop_id: _s, log_placed: _p, placed_by: _b, added_by_driver: _a, ...rest } = metaOf(d);
+      await tx.document.update({
+        where: { id: d.id },
+        data: { ai_extracted_json: rest as Prisma.InputJsonValue, status: DocStatus.PendingReview, verified_by: null },
+      });
+    }
+    let stopRemoved = false;
+    if (placed?.action === 'new') {
+      // Anything else on that stop since (another send, a photo) keeps it.
+      const others = await tx.document.count({
+        where: { deletedAt: null, id: { notIn: docs.map((d) => d.id) }, ai_extracted_json: { path: ['stop_id'], equals: stopId } },
+      });
+      if (!others) {
+        await tx.tripStop.update({ where: { id: stopId }, data: { deletedAt: new Date() } });
+        const rest = await tx.tripStop.findMany({ where: { tripId, deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { id: true } });
+        for (const [i, s] of rest.entries()) await tx.tripStop.update({ where: { id: s.id }, data: { stop_sequence: i + 1 } });
+        stopRemoved = true;
+      }
+    } else if (placed?.action === 'attach') {
+      await tx.tripStop.update({
+        where: { id: stopId },
+        data: {
+          actual_arrival: placed.prev_arrival ? new Date(placed.prev_arrival) : null,
+          actual_departure: placed.prev_departure ? new Date(placed.prev_departure) : null,
+        },
+      });
+    }
+    return { stop_removed: stopRemoved };
   });
 }

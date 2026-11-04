@@ -11,7 +11,7 @@ import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { isUuid } from '../utils/uuid';
 import { resolveTripId } from './tripController';
-import { PlaceLogError, placeLogEntry, type PlaceLogInput } from '../services/tripLogPlace';
+import { PlaceLogError, placeLogEntry, unplaceLogEntry, type PlaceLogInput } from '../services/tripLogPlace';
 import { trashDocuments } from './documentController';
 import { logAuditEvent } from '../services/auditService';
 
@@ -31,6 +31,25 @@ export const logEntryToStop = async (req: Request, res: Response) => {
     }
     logger.error({ err: error }, 'logEntryToStop error:');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to make the stop' } });
+  }
+};
+
+/** DELETE /trips/:id/log/:entry/stop — "Undo" of Make stop / Add to a stop (see unplaceLogEntry). */
+export const logEntryOffStop = async (req: Request, res: Response) => {
+  try {
+    const raw = req.params.id as string;
+    const entry = req.params.entry as string;
+    const tripId = isUuid(raw) ? raw : await resolveTripId(raw);
+    if (!tripId) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
+    const result = await unplaceLogEntry(tripId, entry);
+    void logAuditEvent({ req, action: 'TRIP_LOG_ENTRY_UNPLACED', entityType: 'Trip', entityId: tripId, metadata: { entry, ...result } });
+    res.json({ success: true, data: result });
+  } catch (error: any) {
+    if (error instanceof PlaceLogError) {
+      return res.status(error.status).json({ success: false, error: { code: error.code, message: error.message } });
+    }
+    logger.error({ err: error }, 'logEntryOffStop error:');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to undo the stop' } });
   }
 };
 

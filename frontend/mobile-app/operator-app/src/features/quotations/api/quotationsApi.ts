@@ -90,6 +90,19 @@ export interface RawQuotationTrip {
 }
 
 export const quotationsApi = {
+  /**
+   * POST /quotations/bulk-delete — never forced from the phone: a quotation a trip uses is
+   * refused (409) rather than detached from its trips.
+   */
+  async bulkDelete(ids: string[]): Promise<void> {
+    await api.post('/quotations/bulk-delete', { ids });
+  },
+
+  /** DELETE /quotations/:id — never forced either: one a trip uses is refused (409). */
+  async remove(id: string): Promise<void> {
+    await api.delete(`/quotations/${id}`);
+  },
+
   /** GET /surcharge-rules — this lane's extra charges plus the customer-wide ones (same as the web drawer). */
   async getSurchargeRules(quotationId: string, customerId: string): Promise<RawSurchargeRule[]> {
     const { data } = await api.get('/surcharge-rules', { params: { quotationId, customerId, active_only: 'true' } });

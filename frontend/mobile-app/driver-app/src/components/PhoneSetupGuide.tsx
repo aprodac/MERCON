@@ -208,7 +208,7 @@ export function PhoneSetupGuide() {
           </View>
           <Text style={styles.title}>{t('setup_title', 'Set up your phone for trips')}</Text>
           <Text style={styles.subtitle}>
-            {t('setup_subtitle', 'Do these steps once so you get new trips instantly and the office can follow your trip, even when MERCON is closed.')}
+            {t('setup_subtitle', 'Do this once to get new trips.')}
           </Text>
 
           <View style={styles.progressRow}>

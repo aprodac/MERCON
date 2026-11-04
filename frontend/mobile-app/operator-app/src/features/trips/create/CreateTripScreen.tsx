@@ -3,6 +3,7 @@
  * trip's money always visible at the bottom.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ScrollLock } from '@/components/DragReorder';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, StatusBar, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
@@ -51,6 +52,8 @@ export default function CreateTripScreen() {
   );
   const [showErrors, setShowErrors] = useState<Record<CreateTripStep, boolean>>({ 1: false, 2: false, 3: false });
   const [reviewOpen, setReviewOpen] = useState(false);
+  // The page holds still while a stop is dragged (DragReorder).
+  const [scrollLocked, setScrollLocked] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
   // After creating: offer the assignment message to the customer's group before leaving.
   const [created, setCreated] = useState<{ tripIds: string[]; message: string } | null>(null);
@@ -203,8 +206,10 @@ export default function CreateTripScreen() {
         </View>
       ) : (
         <KeyboardAvoidingView style={styles.body} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollLock.Provider value={setScrollLocked}>
           <ScrollView
             ref={scrollRef}
+            scrollEnabled={!scrollLocked}
             contentContainerStyle={styles.scroll}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
@@ -221,6 +226,7 @@ export default function CreateTripScreen() {
               ) : null}
             </View>
           </ScrollView>
+          </ScrollLock.Provider>
 
           <View style={styles.bar}>
             <View style={styles.moneyRow}>

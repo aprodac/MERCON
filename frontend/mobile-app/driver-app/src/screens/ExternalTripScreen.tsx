@@ -29,6 +29,7 @@ import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { tripService, stopLabel, type MobileTrip, type TripStop } from '@mercon/mobile-shared/lib/trips';
 import { getDeviceLocationTag, pickFromGallery, pickManyFromGallery, takePhoto, type CapturedPhoto, type LocationTag } from '@mercon/mobile-shared/lib/camera';
 import { formatTime, formatDayTime } from '@mercon/mobile-shared/lib/dates';
+import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
@@ -338,12 +339,6 @@ export default function ExternalTripScreen() {
       </ScrollView>
 
       <View style={s.footer}>
-        {duty && m.entries.length === 0 ? (
-          <Text style={s.hint}>{t('duty_finish_first', 'Send at least one screenshot, then you can finish.')}</Text>
-        ) : null}
-        {!duty && m.next < 0 && m.rows.length > 0 ? (
-          <Text style={s.hint}>{m.photoMode ? t('ext_all_done_photos', 'Every stop has its photos. Finish the trip when you are done.') : t('ext_all_done', 'Every stop has its screenshot. Finish the trip when you are done.')}</Text>
-        ) : null}
         <TouchableOpacity style={[s.finishBtn, ready && s.finishReady]} activeOpacity={0.85} onPress={m.finish} disabled={m.finishing}>
           {m.finishing ? <ActivityIndicator color={Colors.gray900} /> : <Flag size={18} color={ready ? '#fff' : Colors.gray900} />}
           <Text style={[s.finishText, ready && { color: '#fff' }]}>{duty ? t('duty_finish', 'Finish duty') : t('tlog_finish', 'Finish trip')}</Text>
@@ -364,6 +359,7 @@ function NextStopView({ m, newStop, onCancelNew, onAdd }: { m: Model; newStop: N
   const { t } = useLanguage();
   const r = m.next >= 0 ? m.rows[m.next] : null;
   const [tray, setTray] = useState<CapturedPhoto[]>([]);
+  const [viewing, setViewing] = useState<string | null>(null);
   // A new card (next stop, or an added one) starts with an empty tray.
   const cardKey = newStop ? `new:${newStop.name ?? ''}:${newStop.stop_type}` : r?.stop.id ?? 'none';
   const [trayFor, setTrayFor] = useState(cardKey);
@@ -378,7 +374,11 @@ function NextStopView({ m, newStop, onCancelNew, onAdd }: { m: Model; newStop: N
       // MERCON trip: the camera (gallery as the other way); customer app: the gallery, several at once.
       const fromGallery = m.photoMode ? alt : !alt;
       const picked = fromGallery ? await pickManyFromGallery() : [await takePhoto()].filter((p): p is CapturedPhoto => !!p);
-      if (picked.length) setTray((cur) => [...cur, ...picked].slice(0, MAX_IMAGES));
+      // The same screenshot picked again (client 1 Nov: drivers sent one screenshot three times).
+      const have = new Set(tray.map((p) => p.source).filter(Boolean));
+      const fresh = picked.filter((p) => !p.source || !have.has(p.source));
+      if (fresh.length < picked.length) showToast(t('ext_already_added', 'Already added'), 'error');
+      if (fresh.length) setTray((cur) => [...cur, ...fresh].slice(0, MAX_IMAGES));
     } catch (e) {
       showToast(getApiErrorMessage(e), 'error');
     }
@@ -427,9 +427,7 @@ function NextStopView({ m, newStop, onCancelNew, onAdd }: { m: Model; newStop: N
           ) : null}
           {card.arrived ? (
             <>
-              <Text style={[s.eyebrow, { marginTop: 12 }]}>
-                {`${m.photoMode ? t('ext_proof_photos', 'Photos of the cargo') : t('ext_proof_shots', 'Screenshot of the customer app')} · ${t('ext_one_to_three', '1 to 3')}`}
-              </Text>
+              {m.photoMode ? <Text style={[s.eyebrow, { marginTop: 12 }]}>{t('ext_cargo_photos', 'Cargo photos')}</Text> : null}
               <ProofTray
                 photos={tray}
                 photoMode={m.photoMode}
@@ -440,10 +438,12 @@ function NextStopView({ m, newStop, onCancelNew, onAdd }: { m: Model; newStop: N
               />
             </>
           ) : null}
+          {card.arrived && tray.length > 0 ? (
+          <>
           <TouchableOpacity
-            style={[s.bigBtn, (!card.arrived || tray.length === 0) && s.bigOff]}
+            style={s.bigBtn}
             activeOpacity={0.85}
-            disabled={!card.arrived || tray.length === 0 || !!m.sending}
+            disabled={!!m.sending}
             onPress={() => void send(card.target, card.name)}
           >
             {m.sending ? <ActivityIndicator color="#fff" /> : <Camera size={22} color="#fff" strokeWidth={2.4} />}
@@ -452,16 +452,12 @@ function NextStopView({ m, newStop, onCancelNew, onAdd }: { m: Model; newStop: N
                 ? t('tlog_sending', 'Sending…')
                 : tray.length
                   ? `${t('ext_send', 'Send')} ${tray.length} ${tray.length === 1 ? nounOne : nounMany}`
-                  : `${t('ext_send', 'Send')} ${nounMany} ${t('ext_at', 'at')} ${card.name}`}
+                  : `${t('ext_send', 'Send')} ${m.photoMode ? nounMany : nounOne} ${t('ext_at', 'at')} ${card.name}`}
             </Text>
           </TouchableOpacity>
-          <Text style={s.oneShot}>
-            {!card.arrived
-              ? t('ext_tap_arrived_first', "Tap 'Arrived' first")
-              : tray.length
-                ? t('ext_send_when_done', 'Send when the work here is done — it records when you left.')
-                : `${t('ext_add_first', 'Add at least 1')} ${nounOne}${m.photoMode ? '' : ` ${t('ext_of_customer_app', 'of the customer app')}`}.`}
-          </Text>
+          <Text style={s.oneShot}>{t('ext_send_when_leave', 'Send when you leave')}</Text>
+          </>
+          ) : null}
           {newStop ? (
             <TouchableOpacity onPress={onCancelNew} style={{ alignSelf: 'center', padding: 4 }} hitSlop={8}>
               <Text style={s.removeText}>{t('ext_remove_added', 'Remove this stop')}</Text>
@@ -492,7 +488,6 @@ function NextStopView({ m, newStop, onCancelNew, onAdd }: { m: Model; newStop: N
           <View style={s.addIcon}><MapPin size={20} color={Colors.primary} strokeWidth={2.4} /></View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={s.addTitle} numberOfLines={1}>{r ? `${t('ext_not_at', 'Not at')} ${r.name}?` : t('ext_somewhere_else', 'Somewhere else?')}</Text>
-            <Text style={s.addSub}>{t('ext_add_stop_card', 'Add the place you are at — a stop the office didn’t plan')}</Text>
           </View>
           <ChevronRight size={20} color={Colors.gray400} />
         </TouchableOpacity>
@@ -514,10 +509,87 @@ function NextStopView({ m, newStop, onCancelNew, onAdd }: { m: Model; newStop: N
                 ? [formatTime(row.doneAt), row.stop.actual_departure ? formatTime(row.stop.actual_departure) : null].filter(Boolean).join(' → ')
                 : i === m.next ? (row.arrivedAt ? t('ext_here', 'Here') : t('tlog_next', 'Next')) : ''}
             </Text>
+            {row.done && row.shots.length ? <SentThumb docs={row.shots} onView={setViewing} /> : null}
           </View>
         ))}
       </View> : null}
+      <ShotViewer uri={viewing} onClose={() => setViewing(null)} />
     </>
+  );
+}
+
+/**
+ * Customer-app screenshot: ONE place to add it, not three empty boxes. Three
+ * boxes made drivers send the same screenshot three times (client 1 Nov, voice
+ * notes 6937 / 6938). A second one is there only if one doesn't show everything.
+ * Each added screenshot shows big enough to see what it is; tap to view it.
+ */
+function ShotTray({ photos, disabled, onAdd, onAlt, onRemove }: {
+  photos: CapturedPhoto[]; disabled: boolean; onAdd: () => void; onAlt: () => void; onRemove: (i: number) => void;
+}) {
+  const { t } = useLanguage();
+  const [viewing, setViewing] = useState<string | null>(null);
+  if (photos.length === 0) {
+    return (
+      <>
+        <TouchableOpacity style={s.shotAdd} disabled={disabled} onPress={onAdd} activeOpacity={0.8} accessibilityRole="button">
+          <ImagePlus size={28} color={Colors.primary} />
+          <Text style={s.shotAddText}>{t('ext_add_screenshot', 'Add screenshot')}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={onAlt} disabled={disabled} style={{ alignSelf: 'center', paddingVertical: 2 }} hitSlop={6}>
+          <Text style={s.altLink}>{t('ext_use_camera', 'Use camera')}</Text>
+        </TouchableOpacity>
+      </>
+    );
+  }
+  return (
+    <>
+      <View style={s.shotRow}>
+        {photos.map((p, i) => (
+          <View key={`${p.uri}-${i}`} style={s.shotBox}>
+            <TouchableOpacity onPress={() => setViewing(p.uri)} activeOpacity={0.85} accessibilityRole="imagebutton" accessibilityLabel={t('ext_view_screenshot', 'View screenshot')}>
+              <Image source={{ uri: p.uri }} style={s.shotImg} />
+            </TouchableOpacity>
+            <TouchableOpacity style={s.slotX} onPress={() => onRemove(i)} hitSlop={8} disabled={disabled} accessibilityLabel={t('action_remove', 'Remove')}>
+              <X size={12} color="#fff" strokeWidth={3} />
+            </TouchableOpacity>
+          </View>
+        ))}
+      </View>
+      {photos.length < MAX_IMAGES ? (
+        <TouchableOpacity onPress={onAdd} disabled={disabled} style={s.anotherBtn} hitSlop={6} accessibilityRole="button">
+          <Plus size={14} color={Colors.gray500} />
+          <Text style={s.anotherText}>{t('ext_another', 'Another')}</Text>
+        </TouchableOpacity>
+      ) : null}
+      <ShotViewer uri={viewing} onClose={() => setViewing(null)} />
+    </>
+  );
+}
+
+/** A sent or added screenshot, full screen (client 1 Nov, voice note 6992: "see what was uploaded"). */
+function ShotViewer({ uri, onClose }: { uri: string | null; onClose: () => void }) {
+  return (
+    <Modal visible={!!uri} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={s.viewerBg}>
+        {uri ? <Image source={{ uri }} style={s.viewerImg} resizeMode="contain" /> : null}
+        <TouchableOpacity style={s.viewerClose} onPress={onClose} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+          <X size={22} color="#fff" strokeWidth={2.6} />
+        </TouchableOpacity>
+      </View>
+    </Modal>
+  );
+}
+
+/** Small preview of what was sent; tap to see it full screen. */
+function SentThumb({ docs, onView }: { docs: Doc[]; onView: (uri: string) => void }) {
+  const uri = resolveMediaUrl(docs[0]?.file_url);
+  if (!uri) return null;
+  return (
+    <TouchableOpacity onPress={() => onView(uri)} activeOpacity={0.85} accessibilityRole="imagebutton" accessibilityLabel="View what was sent">
+      <Image source={{ uri }} style={s.sentThumb} />
+      {docs.length > 1 ? <View style={s.sentMore}><Text style={s.sentMoreText}>+{docs.length - 1}</Text></View> : null}
+    </TouchableOpacity>
   );
 }
 
@@ -526,6 +598,7 @@ function ProofTray({ photos, photoMode, disabled, onAdd, onAlt, onRemove }: {
   photos: CapturedPhoto[]; photoMode: boolean; disabled: boolean; onAdd: () => void; onAlt: () => void; onRemove: (i: number) => void;
 }) {
   const { t } = useLanguage();
+  if (!photoMode) return <ShotTray photos={photos} disabled={disabled} onAdd={onAdd} onAlt={onAlt} onRemove={onRemove} />;
   return (
     <>
       <View style={s.tray}>
@@ -571,6 +644,7 @@ function DutyView({ m }: { m: Model }) {
   const city = (stops[0] ? stopLabel(stops[0]) : null) ?? trip.origin ?? null;
   const sent = [...m.entries].reverse();
   const n = m.entries.length;
+  const [viewing, setViewing] = useState<string | null>(null);
   return (
     <>
       <View style={s.nextCard}>
@@ -587,11 +661,10 @@ function DutyView({ m }: { m: Model }) {
           {m.sending ? <ActivityIndicator color="#fff" /> : <Camera size={22} color="#fff" strokeWidth={2.4} />}
           <Text style={s.bigText}>{m.sending ? t('tlog_sending', 'Sending…') : t('duty_send', 'Send screenshot')}</Text>
         </TouchableOpacity>
-        <Text style={s.oneShot}>{t('duty_hint', 'Send as many as you need. When the duty is over, tap Finish duty.')}</Text>
       </View>
 
       <View style={s.listCard}>
-        <Text style={[s.eyebrow, { paddingTop: 6 }]}>{`${t('duty_list', 'Sent on this duty')} · ${n}`}</Text>
+        <Text style={[s.eyebrow, { paddingTop: 6 }]}>{`${t('duty_list', 'Sent')} · ${n}`}</Text>
         {n === 0 ? <Text style={[s.miniSub, { paddingVertical: 10 }]}>{t('duty_none', 'Nothing sent yet')}</Text> : null}
         {sent.map((e, i) => (
           <View key={e.id} style={[s.miniRow, i > 0 && s.rowBorder]}>
@@ -599,15 +672,17 @@ function DutyView({ m }: { m: Model }) {
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={s.miniName} numberOfLines={1}>{`#${n - i} · ${formatTime(e.at)}`}</Text>
               {e.place ? <Text style={s.miniSub} numberOfLines={1}>{e.place}</Text> : null}
+              {canUndoTripLogEntry(e) && !m.finishing ? (
+                <TouchableOpacity onPress={() => m.remove(e.id)} disabled={!!m.removing} hitSlop={8} style={{ alignSelf: 'flex-start', marginTop: 2 }}>
+                  {m.removing === e.id ? <ActivityIndicator size="small" color={Colors.gray500} /> : <Text style={s.removeText}>{t('duty_remove', 'Remove')}</Text>}
+                </TouchableOpacity>
+              ) : null}
             </View>
-            {canUndoTripLogEntry(e) && !m.finishing ? (
-              <TouchableOpacity onPress={() => m.remove(e.id)} disabled={!!m.removing} hitSlop={8}>
-                {m.removing === e.id ? <ActivityIndicator size="small" color={Colors.gray500} /> : <Text style={s.removeText}>{t('duty_remove', 'Remove')}</Text>}
-              </TouchableOpacity>
-            ) : null}
+            <SentThumb docs={e.docs} onView={setViewing} />
           </View>
         ))}
       </View>
+      <ShotViewer uri={viewing} onClose={() => setViewing(null)} />
     </>
   );
 }
@@ -722,6 +797,19 @@ function openMaps(st: TripStop) {
 }
 
 const s = StyleSheet.create({
+  shotAdd: { alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 26, borderRadius: 16, borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.primary, backgroundColor: '#FFF6F3', marginTop: 8 },
+  shotAddText: { fontSize: 17, fontWeight: '800', color: Colors.primary },
+  shotRow: { flexDirection: 'row', gap: 10, marginTop: 8 },
+  shotBox: { width: 104, height: 168, borderRadius: 14, overflow: 'hidden', backgroundColor: Colors.gray100, borderWidth: 1, borderColor: Colors.gray200 },
+  shotImg: { width: 104, height: 168 },
+  anotherBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', paddingVertical: 8 },
+  anotherText: { fontSize: 13, fontWeight: '700', color: Colors.gray500 },
+  viewerBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.94)', alignItems: 'center', justifyContent: 'center' },
+  viewerImg: { width: '100%', height: '86%' },
+  viewerClose: { position: 'absolute', top: 54, right: 20, width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
+  sentThumb: { width: 40, height: 58, borderRadius: 8, backgroundColor: Colors.gray100, marginLeft: 8, borderWidth: 1, borderColor: Colors.gray200 },
+  sentMore: { position: 'absolute', right: 2, bottom: 2, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 5, paddingHorizontal: 4 },
+  sentMoreText: { fontSize: 10, fontWeight: '800', color: '#fff' },
   page: { flex: 1, backgroundColor: Colors.gray100 },
   band: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 16 },
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
@@ -757,7 +845,6 @@ const s = StyleSheet.create({
   addCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 18, padding: 14, borderWidth: 1.5, borderColor: '#FBD3C9', borderStyle: 'dashed' },
   addIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#FFF1EC', alignItems: 'center', justifyContent: 'center' },
   addTitle: { fontSize: 16, fontWeight: '800', color: Colors.gray900 },
-  addSub: { fontSize: 12.5, color: Colors.gray500, marginTop: 2 },
   tray: { flexDirection: 'row', gap: 8, marginTop: 4 },
   slot: { flex: 1, aspectRatio: 1, borderRadius: 14, overflow: 'hidden', backgroundColor: Colors.gray100 },
   slotImg: { width: '100%', height: '100%' },

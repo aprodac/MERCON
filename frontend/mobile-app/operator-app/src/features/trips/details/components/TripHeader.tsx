@@ -9,7 +9,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { RotateCcw, UserRound } from 'lucide-react-native';
 import { CompanyAvatar, niceName } from '../../create/components/ui';
 import type { OperatorTripDetail, TripPhase } from '../../../../lib/operator';
-import { TONE, delayText, sortedStops, statusChip, stopName, tripLegsOf, tripStopProgress, type Formatters, type Tone, statePhrase } from '../tripDetailsModel';
+import { TONE, delayText, sortedStops, statusChip, stopName, tripLegsOf, tripStopProgress, type Formatters, type Tone, statePhrase, dutyOf } from '../tripDetailsModel';
 import { Card, Chip, INK, MUTED } from './parts';
 
 const PHASE_TONE: Record<TripPhase, Tone> = { planned: 'violet', active: 'blue', done: 'green', cancelled: 'gray' };
@@ -35,7 +35,8 @@ export function TripHeader({ trip, phase, f, children }: { trip: OperatorTripDet
   const via = legs.round ? Math.max(0, legs.outbound.length - 2) + Math.max(0, legs.ret.length - 2) : Math.max(0, stops.length - 2);
   const now = delayed ? `Delayed${reported ? ` · ${delayText(reported)}` : ''}` : phrase;
   // Progress only means something while the trip is running.
-  const showProgress = phase === 'active' && stops.length > 0;
+  const duty = dutyOf(trip);
+  const showProgress = phase === 'active' && stops.length > 0 && !duty;
   // Who drove it, on every trip — a finished one showed no driver (TestFlight 25 Oct "Show driver").
   const driverName = trip.is_third_party
     ? trip.third_party_driver_name
@@ -58,14 +59,14 @@ export function TripHeader({ trip, phase, f, children }: { trip: OperatorTripDet
           <View style={s.routeBox}>
             <View style={s.rail}>
               <View style={[s.pin, { backgroundColor: '#FFFFFF', borderColor: INK }]} />
-              {to ? <View style={s.railLine} /> : null}
-              {to ? <View style={[s.pin, { backgroundColor: INK, borderColor: INK }]} /> : null}
+              {to && !duty ? <View style={s.railLine} /> : null}
+              {to && !duty ? <View style={[s.pin, { backgroundColor: INK, borderColor: INK }]} /> : null}
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: 10 }}>
-              <Text style={s.route} numberOfLines={1}>{from}</Text>
-              {to ? <Text style={s.route} numberOfLines={1}>{to}</Text> : null}
+              <Text style={s.route} numberOfLines={1}>{duty ? `${from} · ${duty} hours duty` : from}</Text>
+              {to && !duty ? <Text style={s.route} numberOfLines={1}>{to}</Text> : null}
             </View>
-            {via > 0 ? <Text style={s.via}>{`+${via} ${via === 1 ? 'stop' : 'stops'}`}</Text> : null}
+            {via > 0 && !duty ? <Text style={s.via}>{`+${via} ${via === 1 ? 'stop' : 'stops'}`}</Text> : null}
           </View>
           {back ? (
             <View style={s.backRow}>
@@ -88,7 +89,7 @@ export function TripHeader({ trip, phase, f, children }: { trip: OperatorTripDet
       <View style={{ gap: 4 }}>
         {now && !(delayed && !reported) ? <Text style={[s.now, { color: tone.fg }]}>{now}</Text> : null}
         {/* Every trip runs stop by stop since 30 Oct; only the proof differs. */}
-        <Text style={s.note}>{trip.driver_workflow === 'EXTERNAL_APP' ? 'Driver uses the customer’s app · screenshots as proof' : 'Driver sends 1–3 photos of the cargo at each stop'}</Text>
+        <Text style={s.note}>{trip.driver_workflow === 'EXTERNAL_APP' ? 'Proof: customer-app screenshots' : 'Proof: cargo photos'}</Text>
       </View>
 
       {showProgress ? (
