@@ -15,13 +15,9 @@ import { DriverAvatar } from '../../../drivers/components/DriverAvatar';
 import { PhoneActivityRow } from '../../../drivers/phone/PhoneActivityRow';
 import { DocumentPackSheet, type PackOwnerKind } from '../../../documents/DocumentPackSheet';
 import { initialsOf, niceName } from '../../create/components/ui';
+import { transitText } from '../../create/components/TransitSheet';
 import type { LiveGpsFix, OperatorTripDetail, OperatorTripDocument, TripOverview, TripPhase } from '../../../../lib/operator';
-import {
-  ON_TIME_GRACE_MIN, TONE, type Tone, ago, billingLabel, canChangeAssignment, formatDuration, lineType, minutesLate, moneyOf, sar, sortedStops,
-  type Formatters,
-  tripLegsOf,
-  stopName,
-} from '../tripDetailsModel';
+import { ON_TIME_GRACE_MIN, TONE, type Tone, ago, billingLabel, canChangeAssignment, formatDuration, lineType, moneyOf, runTimes, sar, sortedStops, stopTiming, type Formatters, tripLegsOf, stopName, dutyOf } from '../tripDetailsModel';
 import { Card, Chip, Divider, INK, InfoRow, MUTED, SectionHead } from './parts';
 
 interface Props {
@@ -45,17 +41,38 @@ function scheduleRows(trip: OperatorTripDetail, f: Formatters): { label: string;
   const legs = tripLegsOf(trip);
   const span = (a?: string | null, b?: string | null) =>
     a && b ? `${f.dayTime(a)} → ${f.dayKey(a) === f.dayKey(b) ? f.time(b) : f.dayTime(b)}` : a ? f.dayTime(a) : b ? `by ${f.dayTime(b)}` : '—';
+  // The planned transit time, as set on Create / Edit trip (TestFlight 24 Oct: "transit time should be shown").
+  const tt = (a?: string | null, b?: string | null) => {
+    const min = a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 60_000) : NaN;
+    return Number.isFinite(min) && min > 0 ? transitText(min) : null;
+  };
+  const duty = dutyOf(trip);
+  if (duty) {
+    return [
+      { label: trip.actual_start ? 'Started' : 'Starts', value: (trip.actual_start || trip.planned_start) ? f.dayTime(trip.actual_start || trip.planned_start!) : '—' },
+      ...(trip.planned_end ? [{ label: 'Duty ends', value: f.dayTime(trip.planned_end) }] : []),
+      { label: 'Duty', value: `${duty} hours` },
+    ];
+  }
   if (!legs.round) {
+    const st = sortedStops(trip);
+    const time = tt(st[0]?.planned_arrival || trip.planned_start, st[st.length - 1]?.planned_arrival || trip.planned_end);
     return [
       { label: 'Scheduled', value: trip.planned_start ? f.dayTime(trip.planned_start) : '—' },
       ...(trip.planned_end ? [{ label: 'Due by', value: f.dayTime(trip.planned_end) }] : []),
+      ...(time ? [{ label: 'Transit time', value: time }] : []),
     ];
   }
   const out = legs.outbound;
   const back = legs.ret;
+  const going = [out[0]?.planned_arrival || trip.planned_start, out[out.length - 1]?.planned_arrival] as const;
+  const returning = [back[0]?.planned_arrival, back[back.length - 1]?.planned_arrival || trip.planned_end] as const;
+  const ttGoing = tt(...going);
+  const ttBack = tt(...returning);
   return [
-    { label: 'Leg 1 · going', value: span(out[0]?.planned_arrival || trip.planned_start, out[out.length - 1]?.planned_arrival) },
-    { label: 'Leg 2 · returning', value: span(back[0]?.planned_arrival, back[back.length - 1]?.planned_arrival || trip.planned_end) },
+    { label: 'Leg 1 · going', value: span(...going) },
+    { label: 'Leg 2 · returning', value: span(...returning) },
+    ...(ttGoing || ttBack ? [{ label: 'Transit time', value: [ttGoing ? `${ttGoing} going` : null, ttBack ? `${ttBack} back` : null].filter(Boolean).join(' · ') }] : []),
   ];
 }
 
@@ -177,17 +194,24 @@ function PreTripChecks({ checks, f }: { checks: NonNullable<TripOverview['checks
 /** How the finished trip actually ran: when, how long, how far, how punctual, and whether it's been invoiced. */
 function TripSummary({ trip, overview, f }: { trip: OperatorTripDetail; overview: TripOverview | null; f: Formatters }) {
   const stops = sortedStops(trip);
-  const judged = stops.map((st) => minutesLate(st.planned_arrival, st.actual_arrival)).filter((m): m is number => m != null);
+  const judged = stops.map((_, i) => stopTiming(stops, i).late).filter((m): m is number => m != null);
   const onTime = judged.filter((m) => m <= ON_TIME_GRACE_MIN).length;
   const late = judged.length - onTime;
-  const durationSec = trip.actual_start && trip.actual_end ? (new Date(trip.actual_end).getTime() - new Date(trip.actual_start).getTime()) / 1000 : null;
+  const run = runTimes(trip);
   const meters = overview?.path_distance_m ?? 0;
   const invoiced = trip.status === 'Invoiced';
 
   const rows: { label: string; value: string; color?: string }[] = [
-    { label: 'Started', value: trip.actual_start ? f.dateTime(trip.actual_start) : 'Not recorded' },
-    { label: 'Delivered', value: trip.actual_end ? f.dateTime(trip.actual_end) : 'Not recorded' },
-    { label: 'Time taken', value: durationSec && durationSec > 0 ? formatDuration(durationSec) : 'Not recorded' },
+    { label: 'Started', value: run.start ? f.dateTime(run.start) : 'Not recorded' },
+    { label: 'Delivered', value: run.end ? f.dateTime(run.end) : 'Not recorded' },
+    { label: 'Time taken', value: run.sec ? formatDuration(run.sec) : 'Not recorded' },
+    // The booked transit time beside the real one (TestFlight 31 Oct 20:27: "show allowed transit time").
+    ...(run.allowed ? [{
+      label: 'Allowed transit',
+      value: formatDuration(run.allowed),
+      color: run.sec ? (run.sec <= run.allowed ? TONE.green.fg : TONE.red.fg) : undefined,
+    }] : []),
+    ...run.legs.map((l) => ({ label: l.label, value: `${formatDuration(l.sec)}${l.allowed ? ` · allowed ${formatDuration(l.allowed)}` : ''}` })),
     // Under 1 km means the truck's GPS never reported the drive, not that it didn't move.
     { label: 'Distance driven', value: meters >= 1000 ? `${Math.round(meters / 1000)} km` : 'No GPS record' },
     {

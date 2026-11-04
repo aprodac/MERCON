@@ -493,6 +493,8 @@ export const confirmTripTimesBody = z.object({
     actual_arrival: z.string().datetime({ offset: true }).optional(),
     actual_departure: z.string().datetime({ offset: true }).optional(),
   })).max(100),
+  /** Stops whose times still have a problem: their screenshots stay "to check". */
+  keep_pending_stop_ids: z.array(z.string().uuid()).max(100).optional(),
 });
 
 /** Settings → Assistant (shape: AssistantConfig in @mercon/shared-types). */
@@ -518,6 +520,18 @@ export const reviewTripChargesBody = z.object({
     quantity: z.number().positive().max(10_000),
   })).max(20),
 });
+
+/** Optional charge / payout raise offered after adding a stop to an existing trip. */
+export const extraStopChargeBody = z.object({
+  charge: z.object({
+    surchargeRuleId: z.string().uuid().nullish(),
+    charge_type: z.string().trim().min(1, 'Charge type is required').max(120),
+    unit: z.string().trim().max(40).nullish(),
+    rate: z.number().positive().max(1_000_000),
+    quantity: z.number().positive().max(10_000),
+  }).optional(),
+  driver_payout_increase: z.number().positive().max(1_000_000).optional(),
+}).refine((b) => b.charge || b.driver_payout_increase, { message: 'Send a charge or a driver payout increase' });
 
 /* ─── Drivers ────────────────────────────────────────────────────────────── */
 export const createDriverBody = z.object({
@@ -822,3 +836,16 @@ export const updateTripStopsRouteBody = z.object({
   planned_end: z.string().optional().nullable(),
 });
 
+
+/** Office: turn a trip log entry into a stop, or add it to one (controllers/tripLogController). */
+export const logEntryToStopBody = z.object({
+  action: z.enum(['new', 'attach']),
+  stop_id: z.string().uuid().optional(),
+  stop_type: z.enum(['Pickup', 'Dropoff']).optional(),
+  name: z.string().max(120).optional(),
+  // Times read off the screenshots, saved when the operator taps Confirm.
+  arrive_at: z.string().datetime({ offset: true }).optional(),
+  depart_at: z.string().datetime({ offset: true }).optional(),
+  /** The read was not sure: the times are saved but still shown as "to confirm". */
+  needs_check: z.boolean().optional(),
+}).refine((b) => b.action !== 'attach' || !!b.stop_id, { message: 'stop_id is needed to add to a stop', path: ['stop_id'] });

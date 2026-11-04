@@ -11,11 +11,12 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Activity, Check, Container, MapPin, Truck, UserRound } from 'lucide-react-native';
+import { Activity, Check, Container, MapPin, Plus, Truck, UserRound } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { FilterChip } from '@mercon/mobile-shared/components/Badge';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
-import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
+import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
+import { DeleteRecord } from '@/components/DeleteRecord';
 import {
   operatorService, invalidateOperatorVehicles, invalidateOperatorDrivers, useOperatorVehicleById,
   type CreateVehicleInput, type OperatorVehicle, type UpdateVehicleInput,
@@ -57,6 +58,7 @@ export default function VehicleEditScreen() {
 
 function VehicleForm({ vehicle, onDone }: { vehicle?: OperatorVehicle; onDone: () => void }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const isNew = !vehicle;
   const originalDriverId = vehicle?.assignedDriver?.id ?? null;
 
@@ -171,7 +173,7 @@ function VehicleForm({ vehicle, onDone }: { vehicle?: OperatorVehicle; onDone: (
 
         {!isNew ? (
           <Section title="Driver" Icon={UserRound}>
-            <Field label="Assigned driver" value={driverLabel} placeholder="No driver" onPressBox={() => setPickerOpen(true)} />
+            <Field label="Assigned driver" value={driverLabel} placeholder="No driver" onPressBox={() => { setPickerOpen(true); void drivers.refetch(); }} />
             <AssignmentImpact vehicleId={vehicle?.id ?? null} driverId={driverId} changed={driverId !== originalDriverId} />
           </Section>
         ) : null}
@@ -200,6 +202,16 @@ function VehicleForm({ vehicle, onDone }: { vehicle?: OperatorVehicle; onDone: (
           ) : null}
         </Section>
         <View />
+        {vehicle ? (
+          <DeleteRecord
+            label="Delete truck"
+            name={vehicle.plate_number}
+            consequence="The truck leaves the fleet list and is freed from its driver. Its past trips, documents and costs stay. Admins can restore it from Trash."
+            run={() => api.delete(`/vehicles/${vehicle.id}`)}
+            backTo="/vehicles"
+            onDeleted={() => { invalidateOperatorVehicles(); invalidateOperatorDrivers(); }}
+          />
+        ) : null}
       </ScrollView>
 
       <SaveBar label={isNew ? 'Add vehicle' : 'Save changes'} onPress={handleSave} saving={saving} />
@@ -212,6 +224,8 @@ function VehicleForm({ vehicle, onDone }: { vehicle?: OperatorVehicle; onDone: (
         vehicleId={vehicle?.id ?? null}
         onPick={(next) => { setDriverId(next); setPickerOpen(false); }}
         onClose={() => setPickerOpen(false)}
+        // TestFlight 31 Oct 11:01: "New driver option". Back from adding, the list refetches when opened.
+        onAddNew={() => { setPickerOpen(false); router.push('/driver-edit' as any); }}
       />
     </KeyboardAvoidingView>
   );
@@ -230,8 +244,8 @@ function TypeChips({ label, value, onChange }: { label: string; value: AssetType
 
 type PickerDriver = { id: string; first_name: string; last_name: string; phone_primary?: string | null; assignedVehicle?: { id?: string; plate_number?: string | null } | null };
 
-function DriverPicker({ visible, drivers, loading, selectedId, vehicleId, onPick, onClose }: {
-  visible: boolean; drivers: PickerDriver[]; loading: boolean; selectedId: string | null; vehicleId: string | null; onPick: (id: string | null) => void; onClose: () => void;
+function DriverPicker({ visible, drivers, loading, selectedId, vehicleId, onPick, onClose, onAddNew }: {
+  visible: boolean; drivers: PickerDriver[]; loading: boolean; selectedId: string | null; vehicleId: string | null; onPick: (id: string | null) => void; onClose: () => void; onAddNew: () => void;
 }) {
   const [query, setQuery] = useState('');
   const shown = useMemo(() => {
@@ -254,6 +268,10 @@ function DriverPicker({ visible, drivers, loading, selectedId, vehicleId, onPick
       <View style={{ gap: 10, paddingBottom: 8 }}>
         <ListSearch value={query} onChangeText={setQuery} placeholder="Search name or phone" />
         <ScrollView style={{ maxHeight: 360 }} keyboardShouldPersistTaps="handled">
+          <TouchableOpacity style={s.pick} activeOpacity={0.7} onPress={onAddNew} accessibilityRole="button">
+            <Plus size={18} color={Colors.primary} strokeWidth={2.4} />
+            <Text style={[s.pickTitle, { color: Colors.primary, flex: 1 }]}>Add a new driver</Text>
+          </TouchableOpacity>
           {row(null, 'No driver')}
           {loading ? <ActivityIndicator color={Colors.primary} style={{ marginVertical: 16 }} /> : shown.map((d) => {
             // Someone who drives another truck: picking them moves them off it.

@@ -3,6 +3,7 @@
  * it (the warning pills), a one-line route, stop progress, and day buckets in
  * the deployment's timezone.
  */
+import { isLateToStart as sharedIsLateToStart } from '@mercon/shared-types';
 import type { OperatorTrip } from '../../../lib/operator';
 import { liveLegOf, splitLegs } from '../tripLegs';
 
@@ -32,8 +33,18 @@ export const PHASE_STYLE: Record<Phase, { label: string; bg: string; fg: string;
   cancelled: { label: 'Cancelled', bg: '#F1F1F3', fg: '#6E6E80', dot: '#B8BCC8' },
 };
 
+/**
+ * Delayed, but no stop reached yet: waiting to start, not on the road — also when
+ * the driver tapped Start but hasn't got to the first pickup (TestFlight 25 Oct:
+ * TRP-0066 "not started yet and it's showing arriving late instead of starting late").
+ */
+export const isLateToStart = (t: OperatorTrip) => sharedIsLateToStart(t as any);
+
 export const statusText = (t: OperatorTrip) =>
-  t.status === 'Loading' ? 'Loading' : t.status === 'Invoiced' ? 'Invoiced' : PHASE_STYLE[phaseOf(t.status)].label;
+  t.status === 'Loading' ? 'Loading'
+  : t.status === 'Invoiced' ? 'Invoiced'
+  : t.status === 'Delayed' ? (isLateToStart(t) ? 'Starting late' : 'Late arriving')
+  : PHASE_STYLE[phaseOf(t.status)].label;
 
 interface Stop {
   id: string;
@@ -83,7 +94,9 @@ export function routeOf(t: OperatorTrip): TripRoute {
     to: placeName(out[out.length - 1]),
     via: Math.max(0, out.length - 2) + Math.max(0, ret.length - 2),
     back: ret.length ? placeName(ret[ret.length - 1]) : placeName(out[0]),
-    leg: liveLegOf(legs, t.status),
+    // A trip the driver never started isn't on a leg yet (TestFlight 24 Oct: "starting late
+    // should show as delayed / to start, not on the road" — its card said "Leg 1 going").
+    leg: isLateToStart(t) ? null : liveLegOf(legs, t.status),
   };
 }
 
@@ -116,6 +129,20 @@ export function shortDuration(min: number): string {
   return `${Math.round(h / 24)}d`;
 }
 
+/**
+ * The planned transit time of the trip's first leg, in minutes: from the first stop's
+ * planned time (or the trip's start) to the leg's last stop. null when not planned.
+ */
+export function plannedTransitMin(t: OperatorTrip): number | null {
+  const st = stopsOf(t);
+  if (st.length < 2) return null;
+  const legs = splitLegs(st, t.rate_category);
+  const out = legs.round ? legs.outbound : st;
+  const from = Date.parse(out[0]?.planned_arrival ?? t.planned_start ?? '');
+  const to = Date.parse(out[out.length - 1]?.planned_arrival ?? '');
+  return Number.isFinite(from) && Number.isFinite(to) && to > from ? minutes(to - from) : null;
+}
+
 /** What's wrong with a trip — the pills on its card, most serious first. */
 export function flagsOf(t: OperatorTrip, now = Date.now()): Flag[] {
   const flags: Flag[] = [];
@@ -145,6 +172,41 @@ export function flagsOf(t: OperatorTrip, now = Date.now()): Flag[] {
 }
 
 /** The reason the driver gave for the delay, in words ("Traffic Jam"). */
+/** "45 min", "3 h", "3 h 20 min", "1 d 4 h". */
+export function lateFor(min: number): string {
+  const m = Math.max(0, Math.round(min));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h >= 24) return `${Math.floor(h / 24)} d ${h % 24} h`;
+  return m % 60 >= 5 ? `${h} h ${m % 60} min` : `${h} h`;
+}
+
+/**
+ * How late a delayed trip is and where, for its card (owner, 23 Oct: "Late
+ * arriving" said neither): "3 h late · due 05:11 at Jeddah", "Not started ·
+ * 17 h past start". Null when it isn't behind its plan.
+ */
+export function lateLineOf(t: OperatorTrip, now: number, time: (iso: string) => string): string | null {
+  if (phaseOf(t.status) !== 'delayed') return null;
+  if (isLateToStart(t)) {
+    const start = t.planned_start ? Date.parse(t.planned_start) : NaN;
+    return Number.isFinite(start) && start < now ? `Not started · ${lateFor((now - start) / 60000)} past start` : 'Not started';
+  }
+  // The stop after the furthest one reached — one the truck left counts even without an
+  // arrival time (TestFlight 24 Oct: TRP-0013 left Jeddah 20:30, still "due 20:00 at Jeddah").
+  const st = stopsOf(t);
+  let reached = -1;
+  st.forEach((x, i) => { if (x.actual_arrival || x.actual_departure) reached = i; });
+  const next = st.slice(reached + 1).find((x) => !x.actual_arrival);
+  const due = next?.planned_arrival ? Date.parse(next.planned_arrival) : NaN;
+  if (next && Number.isFinite(due) && due < now) {
+    const at = placeName(next);
+    return `${lateFor((now - due) / 60000)} late · due ${time(next.planned_arrival!)}${at !== '—' ? ` at ${at}` : ''}`;
+  }
+  const end = t.planned_end ? Date.parse(t.planned_end) : NaN;
+  return Number.isFinite(end) && end < now ? `${lateFor((now - end) / 60000)} past planned end` : null;
+}
+
 export function delayReasonOf(t: OperatorTrip): string | null {
   const reason = stopsOf(t).find((s) => s.delay_reason)?.delay_reason;
   return reason ? String(reason).replace(/([a-z])([A-Z])/g, '$1 $2') : null;
@@ -187,8 +249,12 @@ export function makeTime(tz: string) {
 export type TimeFmt = ReturnType<typeof makeTime>;
 
 export const tripDayIso = (t: OperatorTrip) => t.planned_start || t.createdAt || null;
-/** History is about when a trip finished: delivered time, else the planned day (cancelled trips). */
-export const finishedDayIso = (t: OperatorTrip) => t.actual_end || tripDayIso(t);
+/**
+ * History files a trip under the day it started — a trip out on 19 Oct and
+ * delivered on the 20th is one of the 19th's trips (TestFlight 21 Oct). The
+ * planned day when it never started (cancelled trips).
+ */
+export const historyDayIso = (t: OperatorTrip) => t.actual_start || tripDayIso(t);
 
 /** "Today", "Tomorrow", "Yesterday" or "Fri 26 Sep". */
 export function dayLabel(key: string, todayKey: string, f: TimeFmt): string {
@@ -215,22 +281,44 @@ export function dayRange(todayKey: string, before: number, after: number): strin
   return out;
 }
 
-/** Groups trips into day sections (newest day first for history, soonest first otherwise). */
-export function groupByDay(trips: OperatorTrip[], f: TimeFmt, todayKey: string, newestFirst: boolean, dayOf = tripDayIso) {
-  const map = new Map<string, OperatorTrip[]>();
-  for (const t of trips) {
-    const iso = dayOf(t);
-    const key = iso ? f.dayKey(iso) : 'none';
-    map.set(key, [...(map.get(key) ?? []), t]);
+/** Whole days from `a` to `b` (YYYY-MM-DD keys); negative when b is before a. */
+export function daysBetween(a: string, b: string): number {
+  const toDate = (k: string) => {
+    const [y, m, d] = k.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((toDate(b) - toDate(a)) / 86400000);
+}
+
+/**
+ * Open trips that double-book a driver or truck: planned windows that overlap
+ * (a trip with no end counts as 4 h). Returns trip id → "Overlaps TRP-0026 · same driver".
+ */
+export function clashesOf(trips: OperatorTrip[]): Map<string, string> {
+  const HOUR = 3_600_000;
+  const open = trips.filter((t) => {
+    const p = phaseOf(t.status);
+    return (p === 'draft' || p === 'planned' || p === 'running' || p === 'delayed') && t.planned_start && !t.is_third_party;
+  });
+  const span = (t: OperatorTrip) => {
+    const a = Date.parse(t.planned_start!);
+    return [a, t.planned_end ? Date.parse(t.planned_end) : a + 4 * HOUR] as const;
+  };
+  const out = new Map<string, string>();
+  for (let i = 0; i < open.length; i++) {
+    for (let j = i + 1; j < open.length; j++) {
+      const a = open[i];
+      const b = open[j];
+      const sameDriver = !!a.driver?.id && a.driver.id === b.driver?.id;
+      const sameTruck = !!a.vehicle?.id && a.vehicle.id === b.vehicle?.id;
+      if (!sameDriver && !sameTruck) continue;
+      const [as, ae] = span(a);
+      const [bs, be] = span(b);
+      if (as >= be || bs >= ae) continue;
+      const what = sameDriver && sameTruck ? 'same driver and truck' : sameDriver ? 'same driver' : 'same truck';
+      if (!out.has(a.id)) out.set(a.id, `Overlaps ${b.ref_id ?? 'another trip'} · ${what}`);
+      if (!out.has(b.id)) out.set(b.id, `Overlaps ${a.ref_id ?? 'another trip'} · ${what}`);
+    }
   }
-  const keys = [...map.keys()].sort((a, b) => (newestFirst ? b.localeCompare(a) : a.localeCompare(b)));
-  return keys.map((k) => ({
-    key: k,
-    title: k === 'none' ? 'No date' : dayLabel(k, todayKey, f),
-    data: map.get(k)!.sort((a, b) => {
-      const ta = new Date(dayOf(a) ?? 0).getTime();
-      const tb = new Date(dayOf(b) ?? 0).getTime();
-      return newestFirst ? tb - ta : ta - tb;
-    }),
-  }));
+  return out;
 }

@@ -4,9 +4,9 @@
  * Mirrors the web's TripDetailsPage (tripStatus.ts, stopEvidence.ts,
  * utils/financialCalculations.ts) so both show the same thing.
  */
-import { STAGE_TITLE } from '../../dashboard/actions/actionModel';
+import { stageTitle } from '../../dashboard/actions/actionModel';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import { formatTripStatusMessage, haltActivityLabel, insertByTime, type StatusTrip } from '@mercon/shared-types';
+import { dutyHours, isDutyCategory, formatTripStatusMessage, haltActivityLabel, insertByTime, stopDueAt, stopMinutesLate, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
 import { niceName } from '../create/components/ui';
 import { legLabel, liveLegOf, splitLegs } from '../tripLegs';
@@ -117,6 +117,51 @@ export function minutesLate(planned: string | null | undefined, actual: string |
   return Math.round((new Date(actual).getTime() - new Date(planned).getTime()) / 60000);
 }
 
+const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : NaN);
+
+/** Leaving the first stop → reaching the last one, from the stop times; null when either is missing or out of order. */
+function spanOf(stops: Stop[]): { start: string; end: string; sec: number } | null {
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  if (!first || !last || first === last) return null;
+  const start = first.actual_departure || first.actual_arrival;
+  const end = last.actual_arrival || last.actual_departure;
+  const sec = (ms(end) - ms(start)) / 1000;
+  return start && end && sec > 0 ? { start, end, sec } : null;
+}
+
+/** The booked time from the first stop to the last (the transit time the trip was allowed), in seconds; null without both plans. */
+function plannedSpanOf(stops: Stop[]): number | null {
+  const first = stops[0];
+  const last = stops[stops.length - 1];
+  if (!first || !last || first === last) return null;
+  const sec = (ms(last.planned_arrival) - ms(first.planned_arrival)) / 1000;
+  return sec > 0 ? sec : null;
+}
+
+/**
+ * How long the trip really ran. The stop times (taken off the driver's
+ * screenshots or GPS) win over the Start / Finish taps, which a driver on the
+ * customer's app often makes together at the end (TRP-0039: both 05:04 → "0 min").
+ * A round trip also gets each leg's time on the road.
+ */
+export function runTimes(t: OperatorTripDetail): {
+  start: string | null; end: string | null; sec: number | null;
+  /** The booked transit time, first stop to last (TestFlight 31 Oct 20:27: "show allowed transit time"). */
+  allowed: number | null;
+  legs: { label: string; sec: number; allowed: number | null }[];
+} {
+  const legs = tripLegsOf(t);
+  const all = spanOf(sortedStops(t));
+  const tapped = t.actual_start && t.actual_end ? (ms(t.actual_end) - ms(t.actual_start)) / 1000 : NaN;
+  const run = all ?? (tapped > 0 ? { start: t.actual_start!, end: t.actual_end!, sec: tapped } : null);
+  const legTimes = legs.round
+    ? ([['Leg 1 going', spanOf(legs.outbound)], ['Leg 2 returning', spanOf(legs.ret)]] as const)
+        .flatMap(([label, span]) => (span ? [{ label, sec: span.sec, allowed: plannedSpanOf(label === 'Leg 1 going' ? legs.outbound : legs.ret) }] : []))
+    : [];
+  return { start: run?.start ?? t.actual_start ?? null, end: run?.end ?? t.actual_end ?? null, sec: run?.sec ?? null, allowed: plannedSpanOf(sortedStops(t)), legs: legTimes };
+}
+
 export const delayText = (s: Stop) =>
   s.delay_note || (s.delay_reason ? String(s.delay_reason).replace(/([a-z])([A-Z])/g, '$1 $2') : null);
 
@@ -175,14 +220,21 @@ export function ago(iso: string): string {
 
 // ── Header facts ──────────────────────────────────────────────────────────────
 
+/** 10 or 12 when the trip is a 10 / 12 hours duty ("local"), wherever its type is kept; else null. */
+export function dutyOf(trip: OperatorTripDetail): 10 | 12 | null {
+  const c = [trip.rate_category, trip.quotation_line_type, trip.rateCard?.rate_category].find((x) => isDutyCategory(x));
+  return c ? dutyHours(c) ?? 12 : null;
+}
+
 export function lineType(t: OperatorTripDetail): string {
   const raw = t.rate_category || t.quotation_line_type || t.rateCard?.rate_category;
   if (raw) {
     const s = String(raw).trim();
     if (/round/i.test(s)) return 'Round trip';
     if (/single/i.test(s) || /one.?way/i.test(s)) return 'Single trip';
-    if (/10.?hour/i.test(s)) return '10 hours duty';
-    if (/12.?hour/i.test(s)) return '12 hours duty';
+    // "10_HRS" / "12 hours duty" / "10 HRS" (the 10_HRS form fell through to the raw value).
+    const duty = dutyHours(s);
+    if (duty) return `${duty} hours duty`;
     return s;
   }
   const stops = t.stops ?? [];
@@ -210,11 +262,16 @@ export function statePhrase(t: OperatorTripDetail, phase: TripPhase, f: Formatte
     const ms = new Date(t.planned_start).getTime() - Date.now();
     return ms > 0 ? `Starts in ${formatDuration(ms / 1000)}` : 'Start time has passed';
   }
+  // A duty has hours, not a next stop.
+  if (phase === 'active' && dutyOf(t)) return `On duty${t.planned_end ? ` · ends ${f.smart(t.planned_end)}` : ''}`;
   if (phase === 'active') {
-    const i = stops.findIndex((s) => !s.actual_arrival);
+    const i = tripStopProgress(t).next;
     if (i < 0) return 'At the last stop';
-    const due = stops[i].planned_arrival ? ` · due ${f.smart(stops[i].planned_arrival)}` : '';
-    const leg = liveLegOf(tripLegsOf(t), t.status);
+    const dueAt = stopDueIso(stops, i);
+    const due = dueAt ? ` · due ${f.smart(dueAt)}` : '';
+    const legs = tripLegsOf(t);
+    // The same leg everywhere (list, map, driver app): still leg 1 at the turn-around until the truck leaves.
+    const leg = liveLegOf(legs, t.status);
     const legText = leg ? `${legLabel(leg)} · ` : '';
     return `${legText}Heading to ${stopName(stops[i], i)}${due}`;
   }
@@ -304,7 +361,7 @@ export const sar = (n: number) => `SAR ${Math.round(n).toLocaleString('en-US')}`
 
 export function updateTitle(u: DriverUpdate): string {
   // One name per photo set across the app (Home, Notifications, trip page, WhatsApp caption).
-  return STAGE_TITLE[u.stage] ?? 'Photos';
+  return stageTitle(u);
 }
 
 const RECIPIENT_LABEL: Record<string, string> = {
@@ -485,6 +542,7 @@ export function statusTripOf(
     eta = {
       time: f.smart(arrival.toISOString()),
       inText: formatDuration(remaining.sec),
+      minutes: Math.round(remaining.sec / 60),
       kmLeft: remaining.approx ? null : remaining.km,
       to: remaining.to,
       late: lateMin != null && lateMin > ON_TIME_GRACE_MIN ? `${formatDuration(lateMin * 60)} late` : null,
@@ -519,7 +577,7 @@ export function statusMessageOf(trip: OperatorTripDetail, ctx: { phase: TripPhas
   });
 }
 
-/** Both stops in the same city — the route then reads "RUH >>> RUH(LOCAL)". */
+/** Both stops in the same city — the route then reads "RUH>>>RUH(LOCAL)". */
 function sameCity(a: Stop | undefined, b: Stop | undefined): boolean {
   const key = (s: Stop | undefined) => (s?.location?.city || s?.location?.code || '').trim().toLowerCase();
   return !!key(a) && key(a) === key(b);
@@ -527,16 +585,16 @@ function sameCity(a: Stop | undefined, b: Stop | undefined): boolean {
 
 /**
  * The reply in the customer's group once a truck is assigned, in the operators' own format:
- *   @Rashed Ahmed
- *   1. RUH >>> RUH(LOCAL) 05 TON (SINGLE TRIP)
- *   Driver Name # RIZWAN / Number # +966 580130492 / Truck no # DRA-9973
+ *   @Taha / *(MONTHLY VEHICLE)*
+ *   1. KHA>>>NAJ 05 TON (ROUND TRIP)
+ *   Driver Name # SHAHBAZ / Number # +966 51 078 5259 / Truck no # DRA-6487
  *   WITH TAILGATE (when the truck has one) · the tracking link
  */
 function assignmentMessage(trip: OperatorTripDetail, trackingUrl: string | null | undefined, tag: TagPerson | null | undefined, f: Formatters): string {
-  // The one shared format (@mercon/shared-types statusMessage), without the Status / ETA lines.
+  // The one shared format (@mercon/shared-types statusMessage): the dispatch layout.
   const t = statusTripOf(trip, { phase: 'planned', f, remaining: null, trackingUrl });
   const notes = !trip.is_third_party && trip.vehicle?.has_tailgate ? ['WITH TAILGATE'] : null;
-  return formatTripStatusMessage({ ...t, notes }, { tag: tag?.name ?? null, brief: true });
+  return formatTripStatusMessage({ ...t, notes }, { tag: tag?.name ?? null, billing: isMonthly(trip) ? 'MONTHLY' : 'EXTRA', brief: true });
 }
 
 /** The message for a quick send — every line the operator can still edit before sending. */
@@ -594,7 +652,8 @@ export function activitySteps(t: OperatorTripDetail, f: Formatters, halts?: Trip
     names.set(s.id, name);
     steps.push({
       label: s.actual_arrival ? `Arrived at ${name}` : `Planned arrival at ${name}`,
-      time: f.dateTime(s.actual_arrival || s.planned_arrival) || null,
+      // A stop with no planned time says so, instead of a blank line under its name.
+      time: f.dateTime(s.actual_arrival || s.planned_arrival) || (t.status === 'Cancelled' ? null : 'No time set · Edit trip to add it'),
       done: !!s.actual_arrival,
       at: ms(s.actual_arrival),
     });
@@ -629,13 +688,31 @@ export function metersText(m: number): string {
   return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
 }
 
+/**
+ * When a stop not reached yet is due, for "due …" text: the departure from the stop
+ * before + the planned time between, never earlier than booked (shared-types stopDue).
+ * A trip booked 04:00 → 20:35 that leaves at 04:31 is due 21:06, not 20:35
+ * (TestFlight 31 Oct, TRP-0084). Null when the stop has no planned time.
+ */
+export function stopDueIso(stops: Stop[], i: number): string | null {
+  return stopDueAt(stops, i)?.toISOString() ?? null;
+}
+
 /** Planned vs real at a stop: how late it arrived (negative = early) and how long the truck stood there. */
-export function stopTiming(st: Pick<Stop, 'planned_arrival' | 'actual_arrival' | 'actual_departure'>) {
-  const late = minutesLate(st.planned_arrival, st.actual_arrival);
+/**
+ * A stop's lateness against when it was due by the transit time (shared-types stopDue:
+ * the departure from the stop before + the planned time between, never earlier than
+ * booked — TestFlight 29 Oct), its time there, and that due time when it isn't the booked one.
+ */
+export function stopTiming(stops: Stop[], i: number) {
+  const st = stops[i];
+  const late = stopMinutesLate(stops, i, st.actual_arrival);
+  const due = stopDueAt(stops, i);
+  const movedDue = due && st.planned_arrival && Math.abs(due.getTime() - new Date(st.planned_arrival).getTime()) >= 60_000 ? due.toISOString() : null;
   const dwell = st.actual_arrival && st.actual_departure
     ? Math.max(0, Math.round((new Date(st.actual_departure).getTime() - new Date(st.actual_arrival).getTime()) / 60000))
     : null;
-  return { late, dwell };
+  return { late, dwell, movedDue };
 }
 
 /** "22 min", "1 h 05 min". */
@@ -670,4 +747,53 @@ export function photoPinsForStop(updates: DriverUpdate[], stopId: string): Photo
 export function distanceFromStop(st: Pick<Stop, 'location_lat' | 'location_lng'>, p: { lat: number; lng: number }): number | null {
   if (!Number.isFinite(st.location_lat) || !(st.location_lat || st.location_lng)) return null;
   return haversineKm({ lat: st.location_lat, lng: st.location_lng }, p) * 1000;
+}
+
+/** A driver's-log send this close to a stop counts as the truck being there. */
+const LOG_NEAR_STOP_KM = 25;
+
+/**
+ * How far along the stops the truck has got. A stop is passed when it has a
+ * time, when a later stop has one, or — on a customer-app trip, where the driver
+ * only sends screenshots — when a driver's-log send was made at it (made into
+ * that stop, or its GPS within 25 km, walking the sends in time order so a
+ * round trip's start and end at the same city aren't mixed up; a send never
+ * moves on to a stop at the same place as the one already reached).
+ * TestFlight 21 Oct: "it should also update the stops, which stop has been covered" —
+ * the list kept "Next" on stop 1 while the driver was already at the drop-off.
+ */
+export function stopProgress(stops: Stop[], log: Pick<TripLogEntry, 'at' | 'gps' | 'place' | 'stop_id'>[]): {
+  /** Index of the furthest stop passed, -1 for none. */
+  last: number;
+  /** Stops passed on the driver's log's word only (no time recorded): when and where it was sent. */
+  fromLog: Map<string, { at: string; place: string | null }>;
+} {
+  let last = -1;
+  stops.forEach((st, i) => { if (st.actual_arrival || st.actual_departure) last = i; });
+  const fromLog = new Map<string, { at: string; place: string | null }>();
+  let walked = -1;
+  for (const e of [...log].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) {
+    let hit = e.stop_id ? stops.findIndex((st) => st.id === e.stop_id) : -1;
+    if (hit < 0 && e.gps) {
+      const gps = e.gps;
+      const near = (st: Stop | undefined, p: { lat: number; lng: number }) => !!st && Number.isFinite(st.location_lat) && Number.isFinite(st.location_lng)
+        && !!(st.location_lat || st.location_lng) && haversineKm(p, { lat: st.location_lat, lng: st.location_lng }) <= LOG_NEAR_STOP_KM;
+      hit = stops.findIndex((st, i) => i > walked && near(st, gps));
+      // A send at the stop it's already at says nothing about the next one there too
+      // (a drop-off then loading at one place, or a short trip inside one city).
+      const at = stops[walked];
+      if (hit >= 0 && at && near(at, { lat: stops[hit].location_lat, lng: stops[hit].location_lng })) hit = -1;
+    }
+    if (hit < 0) continue;
+    walked = Math.max(walked, hit);
+    if (!stops[hit].actual_arrival && !fromLog.has(stops[hit].id)) fromLog.set(stops[hit].id, { at: e.at, place: e.place });
+  }
+  return { last: Math.max(last, walked), fromLog };
+}
+
+/** stopProgress for a trip, from its stops and its driver's log, plus the stop it is heading to (-1 when none). */
+export function tripStopProgress(t: OperatorTripDetail) {
+  const stops = sortedStops(t);
+  const p = stopProgress(stops, tripLogEntries(t.documents ?? []));
+  return { ...p, next: p.last + 1 < stops.length ? p.last + 1 : -1 };
 }

@@ -5,6 +5,7 @@ import {
   isRoundTrip,
   getLegIntermediateDbStops,
   getEffectiveWorkflowState,
+  isReturnLoadingPhase,
   resolveAuthoritativeActiveStop,
   parseStopWorkflowState,
   stopLabel as sharedStopLabel,
@@ -19,6 +20,7 @@ export {
   isRoundTrip,
   getLegIntermediateDbStops,
   getEffectiveWorkflowState,
+  isReturnLoadingPhase,
   resolveAuthoritativeActiveStop,
   parseStopWorkflowState,
   DRIVER_WORKFLOW_STATES,
@@ -80,6 +82,7 @@ export interface TripStop {
   location_name: string | null;
   location_address: string | null;
   location?: { id: string; name: string; address: string | null } | null;
+  planned_arrival?: string | null;
   actual_arrival?: string | null;
   actual_departure?: string | null;
 }
@@ -263,8 +266,10 @@ export function getMonthlyDriverPayout(trips: (MobileTrip | null | undefined)[],
 export type EvidenceStage = 'loading' | 'stop' | 'delivery';
 
 export interface EvidencePolicy {
-  /** Photos the driver must attach before the step can be confirmed. */
+  /** Photo boxes shown for the step (the driver may fill up to this many). */
   count: number;
+  /** Photos needed before the step can be confirmed — 1 is enough, 3 is the most. */
+  min: number;
   /**
    * true for EXTERNAL_APP trips: the proof is a screenshot of the customer's
    * own app, so the gallery opens first (camera on long-press) and no
@@ -282,8 +287,17 @@ export interface EvidencePolicy {
  * dashboard's time confirmation keeps working whichever screen sent them.
  */
 export function getEvidencePolicy(trip: MobileTrip | null | undefined, stage: EvidenceStage): EvidencePolicy {
-  if (trip?.driver_workflow === 'EXTERNAL_APP') return { count: 1, screenshot: true };
-  return { count: 3, screenshot: false };
+  if (trip?.driver_workflow === 'EXTERNAL_APP') return { count: 1, min: 1, screenshot: true };
+  return { count: 3, min: 1, screenshot: false };
+}
+
+/** "Riyadh → Jeddah → Riyadh": every planned place in order, a repeat in a row shown once. */
+export function plannedRouteText(trip: Pick<MobileTrip, 'stops'> | null | undefined): string {
+  const names = [...(trip?.stops ?? [])]
+    .sort((a, b) => a.stop_sequence - b.stop_sequence)
+    .map((s) => stopLabel(s) ?? '')
+    .filter(Boolean);
+  return names.filter((n, i) => n !== names[i - 1]).join(' → ') || '—';
 }
 
 /** A road route to the trip's next stop, as MERCON returns it. */
@@ -420,6 +434,8 @@ export const tripService = {
     reason?: string,
     /** TripStop id of an intermediate stop the driver just finished — stamps its arrival/departure. */
     completedStopId?: string,
+    /** Trip-log trips: the trip the driver believes they are finishing — the server refuses a mismatch. */
+    claimedTripId?: string,
   ): Promise<MobileTrip> {
     if (driver_workflow_state) {
       if (driver_workflow_state === 'COMPLETED') {
@@ -429,7 +445,7 @@ export const tripService = {
       }
     }
     const { data } = await api.post(`/mobile/trips/${id}/status`, {
-      status, driver_workflow_state, reason, notes: reason, completed_stop_id: completedStopId,
+      status, driver_workflow_state, reason, notes: reason, completed_stop_id: completedStopId, trip_id: claimedTripId,
     });
     const trip = data.data as MobileTrip;
     if (driver_workflow_state && !trip.driver_workflow_state) {
@@ -450,6 +466,34 @@ export const tripService = {
     return tripService.updateStatus(id, payload, driver_workflow_state, reason);
   },
 
+  /** Start a customer-app trip as a trip log (screenshots only from here on). */
+  async startTripLog(id: string, opts: { confirmEarly?: boolean } = {}): Promise<MobileTrip> {
+    // A trip planned more than 3 h ahead starts only with confirm_early (the driver said yes).
+    const { data } = await api.post(`/mobile/trips/${id}/log/start`, opts.confirmEarly ? { confirm_early: true } : {});
+    await workflowStateStore.saveState(id, 'TRIP_LOG');
+    return data.data as MobileTrip;
+  },
+
+  /**
+   * Say where a trip log send was made: at one of the trip's stops, or at a
+   * stop the office didn't set (a new stop). Returns the trip as it is now.
+   */
+  async placeTripLogEntry(id: string, entry: string, at: { stop_id: string } | { new_stop: { name?: string; stop_type: 'Pickup' | 'Dropoff'; lat?: number; lng?: number } }): Promise<MobileTrip> {
+    const { data } = await api.post(`/mobile/trips/${id}/log/${encodeURIComponent(entry)}/stop`, at);
+    return data.data as MobileTrip;
+  },
+
+  /** "Arrived" at a stop of a trip-log trip: the server stamps the arrival once. Returns the trip as it is now. */
+  async arriveAtTripLogStop(id: string, stopId: string, gps?: { lat: number; lng: number }): Promise<MobileTrip> {
+    const { data } = await api.post(`/mobile/trips/${id}/log/arrive`, { stop_id: stopId, ...(gps ?? {}) });
+    return data.data as MobileTrip;
+  },
+
+  /** Take back a trip log send made by mistake (only shortly after sending). */
+  async undoTripLogEntry(id: string, entry: string): Promise<void> {
+    await api.delete(`/mobile/trips/${id}/log/${encodeURIComponent(entry)}`);
+  },
+
   /** Upload a cargo (pickup) or POD (delivery) photo and attach it to the trip. */
   async uploadPhoto(
     id: string,
@@ -460,9 +504,15 @@ export const tripService = {
     stopId?: string,
     /** Called with 0..1 as the file uploads (drives the upload bar). */
     onProgress?: (fraction: number) => void,
+    /** Trip log screenshots: which send they belong to, and where the phone was. */
+    log?: { entry: string; place?: string | null },
   ): Promise<void> {
     const form = new FormData();
     form.append('kind', kind);
+    if (log) {
+      form.append('log_entry', log.entry);
+      if (log.place) form.append('place', log.place);
+    }
     if (operation) {
       form.append('operation', operation);
     }

@@ -3,17 +3,19 @@ import {
   getTrips, getTripById, createTrip, updateTripStatus,
   dispatchTrip, replaceDriver, pickupArrive, pickupVerify, deliveryVerify,
   bulkDeleteTrips, bulkUpdateTripStatus, bulkAssignTrips, getUnsettledCompletedTrips, updateTripFinancials, reviewTripCharges,
-  logStopDelay, confirmEvidenceTime, confirmTripTimes, bulkImportTrips, updateTripStop, pinStop, updateTripStopsRoute, getMonthlyTripBoard, shareTripMediaToWhatsApp
+  logStopDelay, confirmEvidenceTime, confirmTripTimes, bulkImportTrips, updateTripStop, pinStop, updateTripStopsRoute, addExtraStopCharge, getMonthlyTripBoard, shareTripMediaToWhatsApp, sameDayCheck
 } from '../controllers/tripController';
 import { exportTrips } from '../controllers/tripExportController';
 import { getTripTrackingLink, getTripTrackingLinks, trackingLinkBody, trackingLinksBody } from '../controllers/trackingController';
-import { idParam } from '../schemas';
+import { idParam, logEntryToStopBody } from '../schemas';
+import { deleteTripPhoto, logEntryOffStop, logEntryToStop, moveTripPhoto } from '../controllers/tripLogController';
 import { getTripDriverTrail } from '../controllers/driverPhoneController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 import { validate } from '../middlewares/validate';
-import { createTripBody, listQuery, logStopDelayBody, confirmEvidenceTimeBody, confirmTripTimesBody, bulkImportTripsBody, updateTripStopBody, updateTripStopsRouteBody, pinBody, reviewTripChargesBody, tripStepBackBody } from '../schemas';
-import { getProgressSteps, restoreStepBackPhotosHandler, stepBack } from '../controllers/tripStepBackController';
+import { createTripBody, listQuery, logStopDelayBody, confirmEvidenceTimeBody, confirmTripTimesBody, bulkImportTripsBody, updateTripStopBody, updateTripStopsRouteBody, extraStopChargeBody, pinBody, reviewTripChargesBody, tripStepBackBody } from '../schemas';
+import { repeatTrips, repeatTripsBody } from '../controllers/tripRepeatController';
+import { getProgressSteps, restoreStepBackPhotosHandler, undoStepBackHandler, stepBack, stepForward } from '../controllers/tripStepBackController';
 
 import { getDriverRecommendations, getVehicleRecommendations } from '../controllers/fleetDispatchController';
 
@@ -32,6 +34,9 @@ router.post('/bulk-update-status', bulkUpdateTripStatus);
 router.post('/bulk-assign', bulkAssignTrips);
 // Customer tracking links for several trips at once (trip list share).
 router.post('/tracking-links', validate({ body: trackingLinksBody }), getTripTrackingLinks);
+// Create Trip: does the driver already have a trip that day?
+router.post('/same-day-check', sameDayCheck);
+router.post('/repeat', validate({ body: repeatTripsBody }), repeatTrips);
 router.post('/bulk-import', validate({ body: bulkImportTripsBody }), bulkImportTrips);
 
 
@@ -47,6 +52,16 @@ router.patch('/:id/status', updateTripStatus);
 router.get('/:id/progress-steps', validate({ params: idParam }), getProgressSteps);
 router.post('/:id/step-back', validate({ params: idParam, body: tripStepBackBody }), stepBack);
 router.post('/:id/step-back/restore-photos', validate({ params: idParam }), restoreStepBackPhotosHandler);
+router.post('/:id/step-back/undo', validate({ params: idParam }), undoStepBackHandler);
+// The reverse: move the trip on one step for the driver.
+router.post('/:id/step-forward', validate({ params: idParam }), stepForward);
+// Trip log (customer-app trips): make a driver's log entry a stop, or add it to one.
+router.post('/:id/log/:entry/stop', validate({ body: logEntryToStopBody }), logEntryToStop);
+router.delete('/:id/log/:entry/stop', logEntryOffStop);
+// A driver's photo / screenshot sent by mistake → Recently deleted.
+router.delete('/:id/photos/:docId', deleteTripPhoto);
+// …or sent at the wrong stop → move it to the right one.
+router.patch('/:id/photos/:docId', moveTripPhoto);
 router.patch('/:id/financials', updateTripFinancials);
 router.post('/:id/charge-review', validate({ body: reviewTripChargesBody }), reviewTripCharges);
 
@@ -64,6 +79,8 @@ router.patch('/:id/stops/:stopId/confirm-time', validate({ body: confirmEvidence
 router.patch('/:id/confirm-times', validate({ body: confirmTripTimesBody }), confirmTripTimes);
 
 router.put('/:id/stops', validate({ body: updateTripStopsRouteBody }), updateTripStopsRoute);
+// After adding a stop to an existing trip: optional extra-stop charge (TripCharge) and driver payout raise.
+router.post('/:id/extra-stop', validate({ body: extraStopChargeBody }), addExtraStopCharge);
 
 // Correct where a stop is (label, address, lane endpoint, pin). Allowed while
 // the trip is still running — a wrong address is exactly what needs fixing

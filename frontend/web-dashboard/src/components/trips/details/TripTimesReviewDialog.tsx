@@ -57,6 +57,7 @@ export default function TripTimesReviewDialog({ open, onOpenChange, trip, docume
     recordedDeparture: s.actual_departure,
     arrival: typed[s.id]?.arrival ?? '',
     departure: typed[s.id]?.departure ?? '',
+    place: (s as any).locationId || (s as any).location?.id || s.location_name?.trim().toLowerCase() || null,
   }));
   const fallback = trip.actual_start || trip.planned_start || stops[0]?.planned_arrival || new Date().toISOString();
   const resolved = resolveStopTimes(rows, tz, fallback);
@@ -92,6 +93,8 @@ export default function TripTimesReviewDialog({ open, onOpenChange, trip, docume
   };
 
   const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock : null);
+  /** "17 Oct" instead of "+1 day" when a time is on another day than the trip's first stop. */
+  const dayOf = (iso: string) => new Date(`${isoToWall(iso, tz).date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
   return (
     <Dialog open={open} onOpenChange={close}>
@@ -189,7 +192,7 @@ export default function TripTimesReviewDialog({ open, onOpenChange, trip, docume
                             )}
                           />
                           <p className={cn('mt-0.5 h-4 text-[10.5px]', t.error ? 'text-rose-600 dark:text-rose-400' : 'text-amber-700 dark:text-amber-400')}>
-                            {t.error ?? (t.changed ? [recorded ? `was ${clock(recorded)?.slice(0, 5)}` : 'new', t.dayOffset ? `+${t.dayOffset} day` : ''].filter(Boolean).join(' · ') : '')}
+                            {t.error ?? (t.changed ? [recorded ? `was ${clock(recorded)?.slice(0, 5)}` : 'new', t.dayOffset && t.iso ? dayOf(t.iso) : ''].filter(Boolean).join(' · ') : '')}
                           </p>
                         </div>
                       );

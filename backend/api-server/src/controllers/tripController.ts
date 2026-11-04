@@ -1,7 +1,7 @@
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
-import { normalizeAssistantConfig } from '@mercon/shared-types';
+import { DISPATCH_RULES, normalizeAssistantConfig, planStopsEdit } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
@@ -14,16 +14,21 @@ import { resolveVehicleLocation, resolveVehicleLocationsForTrips } from '../serv
 import { parseOptionalFloat, getValidUuid } from '../utils/uuid';
 import { buildSearchAnd } from '../utils/search';
 import { getCompanyLegalName } from './settingsController';
+import { completedOnCreateTimes, stampCompletedStops } from '../utils/completedOnCreate';
 import { computeTripChargesTotal, calculateBackendTripFinancials, resolveDriverPayout, resolveInitialTripStatus, splitCoDriverPayout } from '../utils/tripFinancials';
 import { resolveMonth, toDayKey } from '../utils/tripBoard';
 import { validateTripDrivers, TripDriverInput, validateTripSchedule, validateTripStops } from '../services/tripValidationService';
 import { recordAssignmentEvent } from '../services/fleetDispatchService';
-import { buildTripRouteTimeline, isRouteLocked, buildTripStops } from '../services/tripRouteTimeline';
+// Sends now, or on the trip's day for trips further out (a month plan isn't 30 alerts at once).
+import { driverWasTold, notifyDriverAssigned } from '../services/driverPhone/assignmentNotice';
+import { buildTripRouteTimeline, buildTripStops } from '../services/tripRouteTimeline';
 import { parseFullTripStops } from '../services/legacyStopStringParser';
 import { writeTripStops } from '../services/tripStopWriter';
 import { pinTripStop, PinError } from '../services/locationPin';
 import { whatsappService } from '../services/whatsappService';
 import { getTripMediaPurge } from '../services/media/tripMediaRetention';
+import { findSameDayTrips } from '../services/sameDayTrips';
+import { blocksTripDelete, notifyCompletedTripsDeleted } from '../services/tripDeleteNotice';
 
 /** Fields the trip ledger search bar looks at. */
 const TRIP_SEARCH_FIELDS = [
@@ -223,29 +228,6 @@ export async function resolveTripId(idOrRef: string, tx: Prisma.TransactionClien
 }
 
 /**
- * Notify a driver they've been assigned a trip. Notifications target the driver
- * directly (Notification.driverId). Call after the assignment transaction commits.
- */
-async function notifyDriverAssigned(
-  driverId: string,
-  trip: { id: string; ref_id: string | null },
-) {
-  try {
-    await createDriverNotification(
-      driverId,
-      'Trip Assigned',
-      `You've been assigned trip ${trip.ref_id ?? ''}. Open the app to start.`.replace('  ', ' '),
-      'TripAssigned',
-      'Trip',
-      trip.id,
-      { tripId: trip.id, ref_id: trip.ref_id, event: 'TripAssigned' }
-    );
-  } catch (err) {
-    logger.error({ err }, 'Failed to send driver assignment notification');
-  }
-}
-
-/**
  * What a blocked assignment means, in words. The code stays in error.code (and
  * clients that matched on the old message still fall back to this text).
  */
@@ -261,6 +243,48 @@ const CONFLICT_TEXT: Record<string, string> = {
 };
 const conflictError = (code: string) => ({ success: false, error: { code, message: CONFLICT_TEXT[code] ?? code } });
 
+
+const TRIP_STATUSES = new Set<string>(Object.values(TripStatus));
+/** The valid TripStatus values in a ?status= filter ("A,B" or repeated); unknown ones are ignored. */
+function tripStatusesOf(raw: unknown): TripStatus[] {
+  const parts = (Array.isArray(raw) ? raw : [raw]).flatMap((v) => String(v ?? '').split(','));
+  return parts.map((v) => v.trim()).filter((v): v is TripStatus => TRIP_STATUSES.has(v));
+}
+
+/**
+ * A Delayed trip that hasn't started ("Starting late"): no stop reached, and either the
+ * driver never started it or it has stops. Prisma twin of `isLateToStart` in
+ * @mercon/shared-types — keep the two in sync.
+ */
+const lateToStartWhere: Prisma.TripWhereInput = {
+  status: TripStatus.Delayed,
+  stops: { none: { OR: [{ actual_arrival: { not: null } }, { actual_departure: { not: null } }] } },
+  OR: [
+    { actual_start: null, OR: [{ driver_workflow_state: null }, { driver_workflow_state: 'ASSIGNED' }] },
+    { stops: { some: {} } },
+  ],
+};
+
+/**
+ * The ?status= filter as a where clause. Besides TripStatus values it takes the two
+ * halves of Delayed the apps show apart: `StartingLate` (not started yet) and
+ * `LateOnRoad` (on the road, late) — so "Not started" / "On the road" filters on the
+ * web match the operator app (owner, 31 Oct: web showed late-to-start trips as on the road).
+ * Nothing valid asked for gives an empty `in` (no trips), as before.
+ */
+function tripStatusWhere(raw: unknown): Prisma.TripWhereInput {
+  const parts = (Array.isArray(raw) ? raw : [raw]).flatMap((v) => String(v ?? '').split(',')).map((v) => v.trim());
+  const statuses = tripStatusesOf(parts.join(','));
+  const startingLate = parts.includes('StartingLate') && !statuses.includes(TripStatus.Delayed);
+  const lateOnRoad = parts.includes('LateOnRoad') && !statuses.includes(TripStatus.Delayed);
+  if (!startingLate && !lateOnRoad) return { status: statuses.length === 1 ? statuses[0] : { in: statuses } };
+  const or: Prisma.TripWhereInput[] = [];
+  if (statuses.length) or.push({ status: { in: statuses } });
+  if (startingLate && lateOnRoad) or.push({ status: TripStatus.Delayed });
+  else if (startingLate) or.push(lateToStartWhere);
+  else or.push({ status: TripStatus.Delayed, NOT: lateToStartWhere });
+  return or.length === 1 ? or[0] : { OR: or };
+}
 export const getTrips = async (req: Request, res: Response) => {
   try {
     const { status, driver_id, vehicle_id, customer_id, rate_card_id, search, date_filter, start_date, end_date, page = '1', per_page = '20' } = req.query;
@@ -271,15 +295,11 @@ export const getTrips = async (req: Request, res: Response) => {
     const isLite = req.query.lite === 'true';
 
     const whereClause: Prisma.TripWhereInput = { deletedAt: null };
-    if (status) {
-      if (typeof status === 'string' && status.includes(',')) {
-        whereClause.status = { in: status.split(',') as TripStatus[] };
-      } else if (Array.isArray(status)) {
-        whereClause.status = { in: status as TripStatus[] };
-      } else {
-        whereClause.status = status as TripStatus;
-      }
-    }
+    // Unknown statuses are dropped rather than failing the whole list: an
+    // app build asked for "Emergency" (not a TripStatus) and got no trips at all.
+    // StartingLate / LateOnRoad split Delayed (tripStatusWhere); added to AND below,
+    // after the date window and search have set theirs.
+    const statusWhere = status ? tripStatusWhere(status) : null;
     if (driver_id) whereClause.driverId = driver_id as string;
     if (vehicle_id) whereClause.vehicleId = vehicle_id as string;
     const customerFilter = (customer_id || req.query.customerId) as string | undefined;
@@ -363,6 +383,13 @@ export const getTrips = async (req: Request, res: Response) => {
       whereClause.AND = [
         ...(Array.isArray(whereClause.AND) ? whereClause.AND : whereClause.AND ? [whereClause.AND] : []),
         ...searchAnd,
+      ];
+    }
+
+    if (statusWhere) {
+      whereClause.AND = [
+        ...(Array.isArray(whereClause.AND) ? whereClause.AND : whereClause.AND ? [whereClause.AND] : []),
+        statusWhere,
       ];
     }
 
@@ -538,13 +565,21 @@ async function tripStepBacks(tripId: string) {
       where: { entityType: 'Trip', entityId: tripId, action: 'TRIP_STEPPED_BACK' },
       orderBy: { createdAt: 'desc' },
       take: 20,
-      select: { createdAt: true, metadata: true, user: { select: { name: true, username: true } } },
+      select: { id: true, createdAt: true, metadata: true, user: { select: { name: true, username: true } } },
     });
-    return Promise.all(rows.map(async (r) => {
+    const undoneIds = new Set((await prisma.auditLog.findMany({
+      where: { entityType: 'Trip', entityId: tripId, action: 'TRIP_STEP_BACK_UNDONE' },
+      select: { metadata: true },
+    })).map((u) => String((u.metadata as any)?.step_back_id ?? '')));
+    return Promise.all(rows.map(async (r, i) => {
       const m = (r.metadata ?? {}) as any;
       const removedAt: string | null = m.photos?.removed_at ?? null;
+      const undone = undoneIds.has(r.id);
       return {
         at: r.createdAt.toISOString(),
+        undone,
+        // Only the latest, still in place, and recorded with what to put back (older ones weren't).
+        can_undo: i === 0 && !undone && !!m.undo,
         by: r.user?.name || r.user?.username || null,
         from: m.from?.label ?? null,
         to: m.to?.label ?? null,
@@ -620,6 +655,15 @@ export const getTripById = async (req: Request, res: Response) => {
     }
 
     if (!trip) {
+      // Deleted (not just mistyped): say so, so screens don't offer a pointless Retry
+      // (TestFlight feedback: opening a deleted trip's alert showed Retry).
+      const deleted = await prisma.trip.findFirst({
+        where: { ...whereClause, deletedAt: { not: null } },
+        select: { ref_id: true, deletedAt: true },
+      });
+      if (deleted) {
+        return res.status(404).json({ success: false, error: { code: 'TRIP_DELETED', message: `${deleted.ref_id ?? 'This trip'} was deleted on ${deleted.deletedAt!.toISOString().slice(0, 10)}.` } });
+      }
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
     }
 
@@ -722,6 +766,26 @@ export const getTripById = async (req: Request, res: Response) => {
   }
 };
 
+/**
+ * POST /trips/same-day-check — before Create Trip saves: which of the new
+ * trips' drivers already have a trip that day. Body: { trips: [{ driver_id,
+ * co_driver_id?, planned_start }] }. The form warns and may still book; the
+ * later trip then waits for the earlier one (services/sameDayTrips).
+ */
+export const sameDayCheck = async (req: Request, res: Response) => {
+  try {
+    const trips = Array.isArray(req.body?.trips) ? req.body.trips.slice(0, 400) : [];
+    const items = trips.map((t: any) => ({
+      driverIds: [t?.driver_id, t?.co_driver_id].filter((id: unknown): id is string => typeof id === 'string' && isUuid(id)),
+      plannedStart: typeof t?.planned_start === 'string' ? t.planned_start : '',
+    }));
+    res.json({ success: true, data: await findSameDayTrips(items) });
+  } catch (error: any) {
+    logger.error({ err: error }, 'sameDayCheck error');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not check the driver’s day' } });
+  }
+};
+
 export const createTrip = async (req: Request, res: Response) => {
   try {
     const {
@@ -794,6 +858,21 @@ export const createTrip = async (req: Request, res: Response) => {
     const isDispatchingNow = false;
     let targetStatus = requestedStatus || TripStatus.Scheduled;
     targetStatus = resolveInitialTripStatus(targetStatus, requestedStatus, parsedPlannedStart);
+
+    // No double booking — the same rule as bulk import.
+    if (!is_third_party && !(req as any).allowScheduleClash && !CLASH_IGNORED_STATUSES.includes(targetStatus)) {
+      const clash = await findScheduleClash({
+        tripId: null,
+        start: parsedPlannedStart,
+        end: parsedPlannedEnd,
+        driverIds: [driver_id, co_driver_id].filter((x): x is string => typeof x === 'string' && isUuid(x)),
+        vehicleId: typeof vehicle_id === 'string' && isUuid(vehicle_id) ? vehicle_id : null,
+        bufferHours: 0,
+      });
+      if (clash) {
+        return res.status(409).json({ success: false, error: { code: 'SCHEDULE_CLASH', message: clash.message, details: clash } });
+      }
+    }
 
     const carrierName = await getCompanyLegalName();
 
@@ -980,6 +1059,7 @@ export const createTrip = async (req: Request, res: Response) => {
               planned_start: parsedPlannedStart,
               planned_end: parsedPlannedEnd,
               status: targetStatus,
+              ...(completedOnCreateTimes(targetStatus, parsedPlannedStart, parsedPlannedEnd) ?? {}),
               carrier_name: carrierName,
               ...(createdBy ? { created_by: createdBy } : {}),
               financials: {
@@ -1028,7 +1108,9 @@ export const createTrip = async (req: Request, res: Response) => {
               } : {}),
               ...(stopsToCreate.length > 0 ? {
                 stops: {
-                  create: stopsToCreate,
+                  create: completedOnCreateTimes(targetStatus, parsedPlannedStart, parsedPlannedEnd)
+                    ? stampCompletedStops(stopsToCreate, parsedPlannedStart!, parsedPlannedEnd)
+                    : stopsToCreate,
                 }
               } : {})
             } as any,
@@ -1058,9 +1140,10 @@ export const createTrip = async (req: Request, res: Response) => {
     }
 
     // A trip created with its driver already chosen is how most trips are
-    // assigned, so the driver hears about it now — the same "Trip Assigned"
-    // alert (and "Got it" prompt) as a later dispatch. Drafts aren't planned
-    // yet and a trip entered after the fact needs no action from the driver.
+    // assigned, so the driver hears about it — the same "Trip Assigned" alert
+    // (and "Got it" prompt) as a later dispatch: now when the trip is today or
+    // tomorrow morning, else on its own day (assignmentNotice). Drafts aren't
+    // planned yet and a trip entered after the fact needs no action from the driver.
     const NO_ALERT_STATUSES: TripStatus[] = [TripStatus.Draft, TripStatus.Cancelled, TripStatus.Completed, TripStatus.Invoiced];
     if (driver_id && !NO_ALERT_STATUSES.includes(trip.status as TripStatus)) {
       await notifyDriverAssigned(driver_id, trip);
@@ -1223,6 +1306,22 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
           : TripStatus.Scheduled;
         targetStatus = resolveInitialTripStatus(targetStatus, row.status, parsedPlannedStart);
 
+        // No double booking: the driver, co-driver or truck must not already be
+        // on another open trip at that time (a trip booked over the same hours
+        // was only spotted later as "Overlapped"). A finished trip entered after
+        // the fact isn't checked.
+        if (!row.is_third_party && !CLASH_IGNORED_STATUSES.includes(targetStatus)) {
+          const clash = await findScheduleClash({
+            tripId: null,
+            start: parsedPlannedStart,
+            end: parsedPlannedEnd,
+            driverIds: [driverId, row.co_driver_id].filter((x): x is string => typeof x === 'string' && isUuid(x)),
+            vehicleId,
+            bufferHours: 0,
+          });
+          if (clash) throw new Error(clash.message);
+        }
+
 
         const ref_id = await generateRefId('TRP', () =>
           prisma.trip.findMany({ select: { ref_id: true } }), { keepDeletedNumbers: true });
@@ -1288,6 +1387,11 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
           rowCharges.push({ amount: Number(row.additional_charge), description: 'Additional Charge' });
         }
 
+        const completedTimes = completedOnCreateTimes(targetStatus, parsedPlannedStart, parsedPlannedEnd);
+        const tripStopsToWrite = completedTimes
+          ? stampCompletedStops(resolvedImportStops, completedTimes.actual_start, completedTimes.actual_end)
+          : resolvedImportStops;
+
         const rowAwb = (row as any).awb_number ? String((row as any).awb_number).trim() : '';
         const updateQuotationPayout = (row as any).update_quotation_driver_payout === true;
 
@@ -1350,6 +1454,7 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
               planned_start: parsedPlannedStart,
               planned_end: parsedPlannedEnd,
               status: targetStatus,
+              ...(completedTimes ?? {}),
               financials: {
                 create: {
                   quotationId: appliedQuotation ? appliedQuotation.id : null,
@@ -1379,9 +1484,9 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
                   })),
                 }
               } : {}),
-              ...(resolvedImportStops.length > 0 ? {
+              ...(tripStopsToWrite.length > 0 ? {
                 stops: {
-                  create: resolvedImportStops,
+                  create: tripStopsToWrite,
                 }
               } : {})
             } as any,
@@ -1498,7 +1603,7 @@ export const updateTripStatus = async (req: Request, res: Response) => {
     }
 
     // Notify driver if trip was cancelled
-    if (status === TripStatus.Cancelled && trip.driverId) {
+    if (status === TripStatus.Cancelled && trip.driverId && await driverWasTold(trip.driverId, trip.id)) {
       try {
         await createDriverNotification(
           trip.driverId,
@@ -1640,7 +1745,7 @@ export const dispatchTrip = async (req: Request, res: Response) => {
     if (driver_id) await notifyDriverAssigned(driver_id, result);
 
     // Notify the unassigned/replaced driver
-    if (oldDriverIdToNotify && oldDriverIdToNotify !== driver_id) {
+    if (oldDriverIdToNotify && oldDriverIdToNotify !== driver_id && await driverWasTold(oldDriverIdToNotify, result.id)) {
       try {
         await createDriverNotification(
           oldDriverIdToNotify,
@@ -1752,7 +1857,7 @@ export const replaceDriver = async (req: Request, res: Response) => {
     await notifyDriverAssigned(new_driver_id, result);
 
     // Notify the unassigned/replaced driver
-    if (oldDriverIdToNotify && oldDriverIdToNotify !== new_driver_id) {
+    if (oldDriverIdToNotify && oldDriverIdToNotify !== new_driver_id && await driverWasTold(oldDriverIdToNotify, result.id)) {
       try {
         await createDriverNotification(
           oldDriverIdToNotify,
@@ -1937,6 +2042,25 @@ export const logStopDelay = async (req: Request, res: Response) => {
  * evidence is exactly the case that needs review *after* completion. Mirrors
  * logStopDelay, which edits TripStop post-completion for the same reason.
  */
+/**
+ * A trip starts when the truck leaves its first stop. The driver often taps
+ * Start well after that (and sends the screenshot later), so once the office
+ * confirms the first stop's departure the trip's start moves to it — the
+ * activity log read "Trip started 05:21" after "Left riyadh 04:32" (TestFlight 26 Oct).
+ */
+async function alignTripStartToFirstDeparture(db: Prisma.TransactionClient | typeof prisma, tripId: string) {
+  const first = await db.tripStop.findFirst({
+    where: { tripId, deletedAt: null },
+    orderBy: { stop_sequence: 'asc' },
+    select: { actual_departure: true },
+  });
+  if (!first?.actual_departure) return;
+  await db.trip.updateMany({
+    where: { id: tripId, OR: [{ actual_start: null }, { actual_start: { not: first.actual_departure } }] },
+    data: { actual_start: first.actual_departure },
+  });
+}
+
 export const confirmEvidenceTime = async (req: Request, res: Response) => {
   try {
     const { id: rawTripId, stopId } = req.params as { id: string; stopId: string };
@@ -1979,6 +2103,7 @@ export const confirmEvidenceTime = async (req: Request, res: Response) => {
         data: { status: DocStatus.Verified, verified_by: (req as any).user?.id ?? null },
       }),
     ]);
+    if (actual_departure) await alignTripStartToFirstDeparture(prisma, tripId);
 
     res.json({ success: true, data: updatedStop });
   } catch (error) {
@@ -1991,7 +2116,9 @@ export const confirmEvidenceTime = async (req: Request, res: Response) => {
  * Confirm a whole EXTERNAL_APP trip's stop times at once. The customer's app
  * shows every stop's arrive/departure time on one screen, so the operator
  * copies them all in one pass instead of one screenshot at a time. Saves the
- * times and marks every pending screenshot on the trip as checked.
+ * times and marks the pending screenshots that are on a stop as checked — except those
+ * on `keep_pending_stop_ids`, stops left out because their times still need fixing.
+ * A screenshot on no stop stays "to check": it has no time row here.
  *
  * Same post-completion rule as confirmEvidenceTime: no frozen-trip guard.
  */
@@ -2030,19 +2157,28 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
       if (Object.keys(data).length) updates.push({ id: stop.id, data });
     }
 
+    // Stops the operator still has to fix were left out of the save: their screenshots stay to check.
+    const keepPending = new Set((req.body.keep_pending_stop_ids ?? []) as string[]);
     const verifiedBy = isUuid((req as any).user?.id) ? (req as any).user.id : null;
     const verified = await prisma.$transaction(async (tx) => {
       for (const u of updates) await tx.tripStop.update({ where: { id: u.id }, data: u.data });
-      return tx.document.updateMany({
-        where: {
-          entity_type: 'Trip',
-          entity_id: tripId,
-          deletedAt: null,
-          status: DocStatus.PendingReview,
-          ai_extracted_json: { path: ['source'], equals: 'external_app_screenshot' },
-        },
-        data: { status: DocStatus.Verified, verified_by: verifiedBy },
-      });
+      if (updates.some((u) => u.data.actual_departure)) await alignTripStartToFirstDeparture(tx, tripId);
+      const where = {
+        entity_type: 'Trip',
+        entity_id: tripId,
+        deletedAt: null,
+        status: DocStatus.PendingReview,
+        ai_extracted_json: { path: ['source'], equals: 'external_app_screenshot' },
+      };
+      // Only screenshots on a stop: one not on any stop has no time row in this sheet, so the
+      // operator never checked it. Marking those too made a 4th "screenshot to check" vanish
+      // unchecked after three were saved (client 1 Nov, voice note 6939).
+      const pending = await tx.document.findMany({ where, select: { id: true, ai_extracted_json: true } });
+      const ids = pending.filter((d) => {
+        const stopId = (d.ai_extracted_json as any)?.stop_id;
+        return typeof stopId === 'string' && !!stopId && !keepPending.has(stopId);
+      }).map((d) => d.id);
+      return tx.document.updateMany({ where: { id: { in: ids } }, data: { status: DocStatus.Verified, verified_by: verifiedBy } });
     });
 
     res.json({ success: true, data: { stops_updated: updates.length, screenshots_verified: verified.count } });
@@ -2171,10 +2307,11 @@ export const pinStop = async (req: Request, res: Response) => {
 };
 
 /**
- * Re-constructs trip stops and schedule for a Draft or Scheduled trip.
+ * Re-constructs trip stops and schedule (see rules below).
  * Replaces active stops in a single transaction, updates origin/destination,
  * and returns updated trip details with route_timeline.
- * Returns HTTP 409 if the trip status is locked (Dispatched, AtPickup, InTransit, Completed, Invoiced, Cancelled).
+ * Draft/Scheduled: fully editable. Loading/InTransit/Delayed: only stops not reached yet
+ * (else 409 STOP_ALREADY_REACHED). Completed/Invoiced/Cancelled: 409 ROUTE_LOCKED.
  */
 export const updateTripStopsRoute = async (req: Request, res: Response) => {
   try {
@@ -2186,20 +2323,22 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
 
     const existingTrip = await prisma.trip.findFirst({
       where: { id: tripId, deletedAt: null },
-      select: { id: true, status: true, customerId: true },
+      select: { id: true, ref_id: true, status: true, customerId: true, planned_start: true, planned_end: true, driverId: true, co_driver_id: true, vehicleId: true },
     });
     if (!existingTrip) {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
     }
 
-    if (isRouteLocked(existingTrip.status)) {
-      return res.status(409).json({
-        success: false,
-        error: {
-          code: 'ROUTE_LOCKED',
-          message: `Trip is in status ${existingTrip.status} — route stops cannot be edited.`,
-        },
-      });
+    // Draft/Scheduled: fully editable. Running: only stops not reached yet.
+    // Completed/Invoiced/Cancelled: locked. Checked against the stops below.
+    const existingStops = await prisma.tripStop.findMany({
+      where: { tripId: existingTrip.id, deletedAt: null },
+      orderBy: { stop_sequence: 'asc' },
+      select: { id: true, stop_sequence: true, leg_index: true, location_name: true, locationId: true, actual_arrival: true, actual_departure: true },
+    });
+    const lockPlan = planStopsEdit(existingTrip.status, existingStops.map((s) => ({ ...s, location_id: s.locationId })), []);
+    if (!lockPlan.ok && lockPlan.code === 'ROUTE_LOCKED') {
+      return res.status(409).json({ success: false, error: { code: lockPlan.code, message: lockPlan.message } });
     }
 
     const {
@@ -2254,6 +2393,24 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
       parsedPlannedEnd = new Date(planned_end);
     }
 
+    // Moving the dates must not double-book the trip's driver or truck (the
+    // same rule as picking a driver: no overlap, with a gap between trips).
+    const timesMoved =
+      (parsedPlannedStart && parsedPlannedStart.getTime() !== existingTrip.planned_start?.getTime()) ||
+      (parsedPlannedEnd && parsedPlannedEnd.getTime() !== existingTrip.planned_end?.getTime());
+    if (timesMoved) {
+      const clash = await findScheduleClash({
+        tripId: existingTrip.id,
+        start: parsedPlannedStart ?? existingTrip.planned_start,
+        end: parsedPlannedEnd ?? existingTrip.planned_end,
+        driverIds: [existingTrip.driverId, existingTrip.co_driver_id].filter((x): x is string => !!x),
+        vehicleId: existingTrip.vehicleId,
+      });
+      if (clash) {
+        return res.status(409).json({ success: false, error: { code: 'SCHEDULE_CLASH', message: clash.message, details: clash } });
+      }
+    }
+
     // One stop at a time, not Promise.all: a round trip names the same new
     // place twice (A→B, then B→A), and two parallel creates of one Location
     // collide on its unique code — which left one of the stops without its location.
@@ -2304,14 +2461,22 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: stopValidation.error } });
     }
 
+    const plan = planStopsEdit(existingTrip.status, existingStops.map((s) => ({ ...s, location_id: s.locationId })), resolvedStops);
+    if (!plan.ok) {
+      return res.status(409).json({ success: false, error: { code: plan.code, message: plan.message } });
+    }
+    const frozenCount = plan.frozenCount;
+    const routeBefore = existingStops.map((s) => `${s.leg_index}|${s.locationId ?? s.location_name}`).join('>');
+
     await prisma.$transaction(async (tx) => {
-      // 1. Soft-delete old stops
+      // 1. Soft-delete old stops — except stops already reached, which keep
+      // their arrival times and evidence.
       await tx.tripStop.updateMany({
-        where: { tripId: existingTrip.id, deletedAt: null },
+        where: { tripId: existingTrip.id, deletedAt: null, id: { notIn: plan.frozenIds } },
         data: { deletedAt: new Date() },
       });
 
-      // 2. Insert new stops
+      // 2. Insert new stops, numbered after the kept ones
       await tx.tripStop.createMany({
         data: resolvedStops.map((stop: any, index: number) => {
           const rawLat = parseOptionalFloat(stop.lat ?? stop.location_lat);
@@ -2344,8 +2509,21 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
             locationId: stop.location_id || null,
             planned_arrival: stopPlannedArrival,
           };
-        }),
+        }).slice(frozenCount),
       });
+
+      // 2b. Stops the driver already reached keep their real arrival/departure,
+      // but their planned time follows the new plan: a Saturday trip the driver
+      // started on Friday can be re-planned to Friday (TestFlight 23 Oct).
+      for (let i = 0; i < frozenCount; i++) {
+        const raw = resolvedStops[i]?.planned_arrival;
+        const planned = i === 0 && parsedPlannedStart ? parsedPlannedStart
+          : i === resolvedStops.length - 1 && parsedPlannedEnd ? parsedPlannedEnd
+          : raw && !isNaN(Date.parse(raw)) ? new Date(raw) : null;
+        if (planned) {
+          await tx.tripStop.update({ where: { id: plan.frozenIds[i] }, data: { planned_arrival: planned } });
+        }
+      }
 
       // 3. Update trip planned times
       await tx.trip.update({
@@ -2357,6 +2535,24 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
         },
       });
     });
+
+    // Tell the driver the route changed (running trip, stops actually different).
+    const routeAfter = resolvedStops.map((s: any) => `${s.leg_index ?? 0}|${s.location_id ?? s.location_name}`).join('>');
+    if (existingTrip.driverId && existingTrip.status !== 'Draft' && routeBefore !== routeAfter && await driverWasTold(existingTrip.driverId, existingTrip.id)) {
+      try {
+        await createDriverNotification(
+          existingTrip.driverId,
+          'Route changed',
+          `The route of trip ${existingTrip.ref_id ?? ''} was changed. Check your stops.`.replace('  ', ' '),
+          'TripRouteChanged',
+          'Trip',
+          existingTrip.id,
+          { tripId: existingTrip.id, ref_id: existingTrip.ref_id, event: 'TripRouteChanged' }
+        );
+      } catch (err) {
+        logger.error({ err }, 'Failed to send driver route-changed notification');
+      }
+    }
 
     // Re-fetch updated trip with timeline
     const updatedTrip = await prisma.trip.findFirst({
@@ -2387,6 +2583,71 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
   }
 };
 
+
+const CLASH_IGNORED_STATUSES: TripStatus[] = [TripStatus.Cancelled, TripStatus.Completed, TripStatus.Invoiced];
+
+/**
+ * Another open trip with the same driver (or co-driver) or truck whose planned
+ * window overlaps [start, end] — with DISPATCH_RULES.bufferHours between trips,
+ * as the driver ranking requires when a trip is created. A trip with no end is
+ * taken as 4 h long (the ranking's rule).
+ */
+export async function findScheduleClash(opts: {
+  /** The trip being moved (left out of the search); null for a new trip. */
+  tripId: string | null;
+  start: Date | null;
+  end: Date | null;
+  driverIds: string[];
+  vehicleId: string | null;
+  /** Gap required between trips; DISPATCH_RULES.bufferHours unless given (0 = real overlap only). */
+  bufferHours?: number;
+}): Promise<{ tripId: string; ref: string | null; start: string; end: string | null; by: 'driver' | 'truck'; message: string } | null> {
+  if (!opts.start || (!opts.driverIds.length && !opts.vehicleId)) return null;
+  const HOUR = 3_600_000;
+  const bufferHours = opts.bufferHours ?? DISPATCH_RULES.bufferHours;
+  const buffer = bufferHours * HOUR;
+  const start = opts.start.getTime();
+  const end = (opts.end ?? new Date(start + 4 * HOUR)).getTime();
+  const people = opts.driverIds.length
+    ? [{ driverId: { in: opts.driverIds } }, { co_driver_id: { in: opts.driverIds } }]
+    : [];
+  const candidates = await prisma.trip.findMany({
+    where: {
+      deletedAt: null,
+      ...(opts.tripId ? { id: { not: opts.tripId } } : {}),
+      status: { notIn: CLASH_IGNORED_STATUSES },
+      // Anything starting before this trip ends; a trip longer than 30 days is not a thing here.
+      planned_start: { lt: new Date(end + buffer), gt: new Date(start - 30 * 24 * HOUR) },
+      OR: [...people, ...(opts.vehicleId ? [{ vehicleId: opts.vehicleId }] : [])],
+    },
+    select: {
+      id: true, ref_id: true, planned_start: true, planned_end: true, driverId: true, co_driver_id: true, vehicleId: true,
+      driver: { select: { first_name: true, last_name: true } },
+      vehicle: { select: { plate_number: true } },
+    },
+    orderBy: { planned_start: 'asc' },
+  });
+  const hit = candidates.find((t) => {
+    const s = t.planned_start!.getTime();
+    const e = t.planned_end ? t.planned_end.getTime() : s + 4 * HOUR;
+    return s < end + buffer && e > start - buffer;
+  });
+  if (!hit) return null;
+  const byDriver = opts.driverIds.some((d) => d === hit.driverId || d === hit.co_driver_id);
+  const who = byDriver
+    ? `${[hit.driver?.first_name, hit.driver?.last_name].filter(Boolean).join(' ') || 'The driver'} is`
+    : `Truck ${hit.vehicle?.plate_number ?? ''} is`.replace('  ', ' ');
+  return {
+    tripId: hit.id,
+    ref: hit.ref_id,
+    start: hit.planned_start!.toISOString(),
+    end: hit.planned_end?.toISOString() ?? null,
+    by: byDriver ? 'driver' : 'truck',
+    message: bufferHours > 0
+      ? `${who} already on ${hit.ref_id ?? 'another trip'} at that time (trips need a ${bufferHours} h gap). Pick another date, or change the driver or truck first.`
+      : `${who} already on ${hit.ref_id ?? 'another trip'} at that time. Pick another time, or another driver or truck.`,
+  };
+}
 
 /** Trip statuses where the assigned driver/vehicle are actively held as `OnTrip`. */
 const IN_FLIGHT_STATUSES: TripStatus[] = [
@@ -2433,15 +2694,16 @@ export const bulkDeleteTrips = async (req: Request, res: Response) => {
       },
     });
 
-    const eligibleTrips = allTrips.filter((t) => !isFinanciallyProtectedTrip(t));
-    const blockedTrips = allTrips.filter((t) => isFinanciallyProtectedTrip(t));
+    // A reviewed (settled) Completed trip may be deleted; invoiced / paid ones are kept.
+    const eligibleTrips = allTrips.filter((t) => !blocksTripDelete(t));
+    const blockedTrips = allTrips.filter((t) => blocksTripDelete(t));
 
     if (eligibleTrips.length === 0) {
       return res.status(400).json({
         success: false,
         error: {
           code: 'PROTECTED_TRIP',
-          message: 'Selected trip(s) cannot be deleted because they are invoiced or financially settled.',
+          message: 'Selected trip(s) cannot be deleted because they are invoiced or paid.',
         },
         data: {
           deletedCount: 0,
@@ -2449,7 +2711,7 @@ export const bulkDeleteTrips = async (req: Request, res: Response) => {
           skippedTrips: blockedTrips.map((t) => ({
             id: t.id,
             ref_id: t.ref_id,
-            reason: 'Trip is invoiced or financially settled',
+            reason: 'Trip is invoiced or paid',
           })),
         },
       });
@@ -2503,10 +2765,12 @@ export const bulkDeleteTrips = async (req: Request, res: Response) => {
       await releaseVehiclesIfFree(tx, vehicleIds);
     });
 
+    void notifyCompletedTripsDeleted(eligibleTrips, getValidUuid(userId));
+
     const skippedReasons = blockedTrips.map((t) => ({
       id: t.id,
       ref_id: t.ref_id,
-      reason: 'Trip is invoiced or financially settled',
+      reason: 'Trip is invoiced or paid',
     }));
 
     res.json({
@@ -2517,7 +2781,7 @@ export const bulkDeleteTrips = async (req: Request, res: Response) => {
         skippedTrips: skippedReasons,
         message:
           blockedTrips.length > 0
-            ? `Soft-deleted ${eligibleTrips.length} trip(s). ${blockedTrips.length} trip(s) were protected from deletion (invoiced/settled).`
+            ? `Soft-deleted ${eligibleTrips.length} trip(s). ${blockedTrips.length} trip(s) were protected from deletion (invoiced/paid).`
             : `Successfully soft-deleted ${eligibleTrips.length} trip(s)`,
       },
     });
@@ -2585,7 +2849,7 @@ export const bulkUpdateTripStatus = async (req: Request, res: Response) => {
 
     if (status === TripStatus.Cancelled && affectedTrips?.length) {
       for (const t of affectedTrips) {
-        if (t.driverId) {
+        if (t.driverId && await driverWasTold(t.driverId, t.id)) {
           try {
             await createDriverNotification(
               t.driverId,
@@ -2963,6 +3227,63 @@ export const updateTripFinancials = async (req: Request, res: Response) => {
 };
 
 
+/**
+ * Adds one charge line (never replaces the list) and/or raises the driver
+ * payout after a stop was added to an existing trip. Does not touch the
+ * quotation or the trip's billing amount, nor the "settled" flag.
+ */
+export const addExtraStopCharge = async (req: Request, res: Response) => {
+  try {
+    const rawId = req.params.id as string;
+    const tripId = isUuid(rawId) ? rawId : await resolveTripId(rawId);
+    if (!tripId) {
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
+    }
+    const userId = (req as any).user?.id;
+    const { charge, driver_payout_increase } = req.body as {
+      charge?: { surchargeRuleId?: string | null; charge_type: string; unit?: string | null; rate: number; quantity: number };
+      driver_payout_increase?: number;
+    };
+
+    const result = await prisma.$transaction(async (tx) => {
+      const trip = await tx.trip.findFirst({ where: { id: tripId, deletedAt: null }, select: { id: true, status: true, driver_payout: true } });
+      if (!trip) throw new Error('NOT_FOUND');
+      if (trip.status === TripStatus.Invoiced || trip.status === TripStatus.Cancelled) throw new Error('LOCKED');
+      if (charge) {
+        await tx.tripCharge.create({
+          data: {
+            tripId,
+            surchargeRuleId: getValidUuid(charge.surchargeRuleId) || null,
+            charge_type: charge.charge_type.trim(),
+            unit: charge.unit ? charge.unit.trim() || null : null,
+            rate: charge.rate,
+            quantity: charge.quantity,
+            amount: Math.round(charge.rate * charge.quantity * 100) / 100,
+            created_by: userId,
+          },
+        });
+      }
+      if (driver_payout_increase) {
+        await tx.trip.update({
+          where: { id: tripId },
+          data: { driver_payout: Math.round((Number(trip.driver_payout ?? 0) + driver_payout_increase) * 100) / 100, updated_by: userId },
+        });
+      }
+      return tx.trip.findUnique({ where: { id: tripId }, select: { id: true, ref_id: true, driver_payout: true, charges: true } });
+    });
+    res.json({ success: true, data: result });
+  } catch (error: any) {
+    if (error.message === 'NOT_FOUND') {
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
+    }
+    if (error.message === 'LOCKED') {
+      return res.status(409).json({ success: false, error: { code: 'ROUTE_LOCKED', message: 'This trip is invoiced or cancelled' } });
+    }
+    logger.error({ err: error }, 'Failed to add extra stop charge');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to save the extra stop charge' } });
+  }
+};
+
 /* ─── Monthly board ───────────────────────────────────────────────────────
  *
  * A month of work seen the way it is actually sold: "this company gets N trips
@@ -3013,8 +3334,8 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
     if (driver_id && isUuid(driver_id)) whereClause.driverId = driver_id as string;
     if (vehicle_id && isUuid(vehicle_id)) whereClause.vehicleId = vehicle_id as string;
     if (typeof status === 'string' && status.trim()) {
-      const values = status.split(',').map((s) => s.trim()).filter(Boolean) as TripStatus[];
-      whereClause.status = values.length > 1 ? { in: values } : values[0];
+      const values = tripStatusesOf(status);
+      whereClause.status = values.length === 1 ? values[0] : { in: values };
     }
     // The tier/category a trip was booked under is copied onto the trip at
     // creation, but older trips predate those columns and only carry it on

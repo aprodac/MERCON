@@ -90,6 +90,19 @@ export interface RawQuotationTrip {
 }
 
 export const quotationsApi = {
+  /**
+   * POST /quotations/bulk-delete — never forced from the phone: a quotation a trip uses is
+   * refused (409) rather than detached from its trips.
+   */
+  async bulkDelete(ids: string[]): Promise<void> {
+    await api.post('/quotations/bulk-delete', { ids });
+  },
+
+  /** DELETE /quotations/:id — never forced either: one a trip uses is refused (409). */
+  async remove(id: string): Promise<void> {
+    await api.delete(`/quotations/${id}`);
+  },
+
   /** GET /surcharge-rules — this lane's extra charges plus the customer-wide ones (same as the web drawer). */
   async getSurchargeRules(quotationId: string, customerId: string): Promise<RawSurchargeRule[]> {
     const { data } = await api.get('/surcharge-rules', { params: { quotationId, customerId, active_only: 'true' } });
@@ -100,6 +113,16 @@ export const quotationsApi = {
   async getTripsUsingRate(quotationId: string): Promise<{ trips: RawQuotationTrip[]; total: number }> {
     const { data } = await api.get('/trips', { params: { quotation_id: quotationId, per_page: 50 } });
     return { trips: data?.data ?? [], total: data?.meta?.total ?? (data?.data ?? []).length };
+  },
+
+  /**
+   * POST /quotations/clear-driver-payouts — clears the driver payout on every
+   * quotation of these customers (null = all customers). Trips that were paid
+   * the quotation's payout keep it. `dryRun` only counts.
+   */
+  async clearDriverPayouts(customerIds: string[] | null, dryRun: boolean): Promise<{ quotations: number; trips_kept: number }> {
+    const { data } = await api.post('/quotations/clear-driver-payouts', { ...(customerIds ? { customer_ids: customerIds } : {}), dry_run: dryRun });
+    return data.data;
   },
 
   async getQuotations(params: {

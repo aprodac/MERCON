@@ -17,7 +17,7 @@ import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, RefreshControl, SectionList, Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, ChevronRight, CircleAlert, Clock, FileText, LayoutList, Moon, Pin, Rows3, SlidersHorizontal, Tag, X } from 'lucide-react-native';
+import { ArrowLeft, ChevronRight, CircleAlert, Clock, FileText, LayoutList, Moon, Pin, Rows3, SlidersHorizontal, Tag, Trash2, X } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { formatQuotationRef, lineTypeLabel } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
@@ -26,10 +26,12 @@ import { FilterChips } from '@/components/FilterChips';
 import { ListSearch, listPage } from '@/components/ListSearch';
 import { niceName } from '@/features/trips/create/components/ui';
 import {
-  CompanyLogo, OPERATION_TONE, QuotationFilterSheet, QuotationRow, QuotationsHeader, RoutePriceCard, SORT_OPTIONS,
+  CompanyLogo, OPERATION_TONE, QuotationFilterSheet, QuotationRow, QuotationsHeader, RemovePayoutsSheet, RoutePriceCard, SORT_OPTIONS,
   groupByRoute, lineTypeIcon, truckOrder, type FilterOption,
 } from '../components';
 import { useCompanyShortcuts, useQuotations } from '../hooks';
+import { quotationsApi } from '../api/quotationsApi';
+import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { ATTENTION_LABEL, filterCount, matchesFilters, matchesStatus, needsAttention, routeText, sortQuotations } from '../services/quotationsService';
 import { shareQuotationPdf } from '../services/quotationPdf';
 import { EMPTY_QUOTATION_FILTERS, type QuotationFilters, type QuotationListItem, type QuotationSortOption, type QuotationStatusFilter } from '../types';
@@ -86,12 +88,45 @@ type CompanyListItem = { kind: 'company'; company: CompanySummary } | { kind: 'h
 export default function QuotationsScreen() {
   const router = useRouter();
   const { quotations, loading, error, refresh, isRefreshing } = useQuotations();
+  // Select several to delete (TestFlight 1 Nov 07:29: "bulk select delete option needed").
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const togglePick = (id: string) => setPicked((cur) => {
+    const next = new Set(cur ?? []);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const deletePicked = () => {
+    const ids = [...(picked ?? [])];
+    if (!ids.length) return;
+    Alert.alert(`Delete ${ids.length} quotation${ids.length === 1 ? '' : 's'}?`, 'This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          setDeleting(true);
+          try {
+            await quotationsApi.bulkDelete(ids);
+            setPicked(null);
+            refresh();
+          } catch (e) {
+            const used = (e as { response?: { status?: number } })?.response?.status === 409;
+            Alert.alert('Not deleted', used ? 'Some of these are used by trips. Set them inactive instead, or delete them on the web.' : getApiErrorMessage(e));
+          } finally {
+            setDeleting(false);
+          }
+        },
+      },
+    ]);
+  };
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<QuotationStatusFilter>('all');
   const [filters, setFilters] = useState<QuotationFilters>(EMPTY_QUOTATION_FILTERS);
   const [sort, setSort] = useState<QuotationSortOption>('route');
   const [view, setView] = useState<View_>('list');
   const [sheet, setSheet] = useState(false);
+  const [payoutSheet, setPayoutSheet] = useState(false);
   /** The company whose quotations are open; null = the list of companies. */
   const [customerId, setCustomerId] = useState<string | null>(null);
 
@@ -275,6 +310,9 @@ export default function QuotationsScreen() {
       countFor={(f) => searched.filter((q) => matchesStatus(q, status) && matchesFilters(q, f)).length}
     />
   );
+  const payoutSheetEl = (
+    <RemovePayoutsSheet visible={payoutSheet} onClose={() => setPayoutSheet(false)} quotations={quotations} customerId={customerId} onDone={() => refresh()} />
+  );
   const refreshControl = <RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} />;
 
   if (error && quotations.length === 0) {
@@ -320,6 +358,11 @@ export default function QuotationsScreen() {
           <Text style={listPage.count}>
             {view === 'route' ? `${routeGroups.length} ${routeGroups.length === 1 ? 'route' : 'routes'}  ·  ` : ''}{sorted.length} {sorted.length === 1 ? 'quotation' : 'quotations'}
           </Text>
+          {view === 'list' && sorted.length ? (
+            <TouchableOpacity onPress={() => setPicked((p) => (p ? null : new Set()))} hitSlop={8} style={{ marginRight: 10 }} accessibilityRole="button">
+              <Text style={s.selectText}>{picked ? 'Cancel' : 'Select'}</Text>
+            </TouchableOpacity>
+          ) : null}
           <View style={s.toggle}>
             {([['list', LayoutList, 'List'], ['route', Rows3, 'By route']] as const).map(([key, Icon, label]) => (
               <TouchableOpacity key={key} style={[s.toggleBtn, view === key && s.toggleOn]} onPress={() => { Haptics.selectionAsync().catch(() => {}); setView(key); }} accessibilityRole="button" accessibilityState={{ selected: view === key }}>
@@ -335,7 +378,7 @@ export default function QuotationsScreen() {
 
     return (
       <SafeAreaView style={listPage.page} edges={['top']}>
-        <QuotationsHeader onAddPress={() => router.push('/quotation-edit')} onFinderPress={() => router.push('/rate-finder')} />
+        <QuotationsHeader onAddPress={() => router.push({ pathname: '/quotation-edit', params: { customerId } })} onFinderPress={() => router.push('/rate-finder')} onRemovePayouts={() => setPayoutSheet(true)} />
         {view === 'route' ? (
           <FlatList
             key="routes"
@@ -368,11 +411,28 @@ export default function QuotationsScreen() {
                 <Text style={s.sectionCount}>{section.data.length}</Text>
               </View>
             ) : null)}
-            renderItem={({ item }) => <QuotationRow quotation={item} hideCustomer onPress={() => open(item.id)} />}
+            renderItem={({ item }) => (
+              <QuotationRow quotation={item} hideCustomer selected={picked ? picked.has(item.id) : undefined}
+                onPress={() => (picked ? togglePick(item.id) : open(item.id))}
+                onLongPress={() => { Haptics.selectionAsync().catch(() => {}); togglePick(item.id); }} />
+            )}
             ListEmptyComponent={empty}
           />
         )}
+        {picked && view === 'list' ? (
+          <View style={s.pickBar}>
+            <TouchableOpacity onPress={() => setPicked(picked.size === sorted.length ? new Set() : new Set(sorted.map((q) => q.id)))} hitSlop={8} accessibilityRole="button">
+              <Text style={s.selectText}>{picked.size === sorted.length ? 'None' : 'All'}</Text>
+            </TouchableOpacity>
+            <Text style={s.pickCount}>{picked.size} selected</Text>
+            <TouchableOpacity style={[s.pickDelete, (!picked.size || deleting) && { opacity: 0.4 }]} disabled={!picked.size || deleting} onPress={deletePicked} accessibilityRole="button">
+              {deleting ? <ActivityIndicator size="small" color="#fff" /> : <Trash2 size={16} color="#fff" />}
+              <Text style={s.pickDeleteText}>Delete</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
         {sheetEl}
+        {payoutSheetEl}
       </SafeAreaView>
     );
   }
@@ -381,7 +441,7 @@ export default function QuotationsScreen() {
   const nCompanies = companyItems.filter((i) => i.kind === 'company').length;
   return (
     <SafeAreaView style={listPage.page} edges={['top']}>
-      <QuotationsHeader onAddPress={() => router.push('/quotation-edit')} onFinderPress={() => router.push('/rate-finder')} />
+      <QuotationsHeader onAddPress={() => router.push('/quotation-edit')} onFinderPress={() => router.push('/rate-finder')} onRemovePayouts={() => setPayoutSheet(true)} />
       <FlatList
         key="companies"
         data={first ? [] : companyItems}
@@ -437,6 +497,7 @@ export default function QuotationsScreen() {
         }
       />
       {sheetEl}
+      {payoutSheetEl}
     </SafeAreaView>
   );
 }
@@ -487,6 +548,11 @@ function Flag({ Icon, color, text }: { Icon: typeof Clock; color: string; text: 
 }
 
 const s = StyleSheet.create({
+  selectText: { fontSize: 13.5, fontWeight: '800', color: '#2563EB' },
+  pickBar: { position: 'absolute', left: 16, right: 16, bottom: 24, flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: '#fff', borderRadius: 16, paddingHorizontal: 16, paddingVertical: 10, borderWidth: 1, borderColor: '#E4E4E7', shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6 },
+  pickCount: { flex: 1, fontSize: 14, fontWeight: '700', color: INK },
+  pickDelete: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#B42318', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 },
+  pickDeleteText: { color: '#fff', fontSize: 14, fontWeight: '800' },
   company: { gap: 10, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E9E9EC', paddingVertical: 12, paddingHorizontal: 14 },
   companyTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   companyTags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },

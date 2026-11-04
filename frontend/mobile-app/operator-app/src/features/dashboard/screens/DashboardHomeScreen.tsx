@@ -1,13 +1,17 @@
 /**
  * Operator Home ("today at a glance"), under the MERCON top bar:
- *   TodayCard       the charcoal header: date and "Good afternoon, <name>",
- *                   done / on the road / to start, a day strip with what's
- *                   next, and what needs you as tiles by kind
+ *   greeting        "Good afternoon, <name>" with today's date at the end of the line
  *   EmergencyStrip  only while a driver emergency is open
- *   LiveNow         fleet map + the trips on the road, late ones first
- *   FreeTrucks      trucks that can take a job now, by class; Book opens
- *                   Create trip with the truck chosen
- *   FromDrivers     photo sets drivers sent that the customer hasn't had yet
+ *   TodayCard       ring of done / on the road / to start, and what needs
+ *                   you as tiles by kind, most important first
+ *   LiveTrips       a card per trip on the road (its own map, status,
+ *                   route, next stop, driver), late ones first
+ *   FleetMapCard    one slim row (trucks on the map · on the road); opens the Fleet map
+ *   FleetUtilisation folded to one line by default; opens to the share of
+ *                   trucks that ran a trip today / week / month, the fleet
+ *                   right now (on trip · free · maintenance), by body type
+ * Photo sets drivers sent that the customer hasn't had yet are "Photos to
+ * send" in TodayCard (the "From drivers" strip was removed, owner 23 Oct).
  * Everything to act on in full lives on Notifications → To do.
  * Composes hooks + components only — no direct API calls here.
  *
@@ -15,10 +19,11 @@
  * the route stack, in src/app/_layout.tsx (`<OperatorBottomNav />`), so every
  * operator screen shares one persistent nav instead of remounting it.
  */
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StatusBar, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Search } from 'lucide-react-native';
 import { ErrorState } from '@mercon/mobile-shared/ui';
@@ -30,14 +35,29 @@ import { useActionInbox } from '../actions/useActionInbox';
 import { useActionIntent } from '../actions/useActionIntent';
 import { EmergencyStrip } from '../home/EmergencyStrip';
 import { TodayCard } from '../home/TodayCard';
-import { LiveNow } from '../home/LiveNow';
-import { FreeTrucks } from '../home/FreeTrucks';
-import { useTruckDetails } from '../hooks/useTruckDetails';
-import { FromDrivers } from '../home/FromDrivers';
+import { LiveTrips } from '../home/LiveTrips';
+import { FleetMapCard } from '../home/FleetMapCard';
+import { FleetUtilisation } from '../home/FleetUtilisation';
 import { dateLabel, greeting, toStartToday } from '../home/today';
 import { needTiles } from '../home/needsTiles';
 
-const HEADER = '#3E3C3D';
+/** A soft brand-coral wash behind the greeting and the top card, fading into the page (owner, 23 Oct: "some life lacking"). */
+function WarmBackdrop() {
+  return (
+    <View style={styles.backdrop} pointerEvents="none">
+      <Svg width="100%" height="100%">
+        <Defs>
+          <LinearGradient id="homeWarm" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0" stopColor="#FFD9CC" stopOpacity="0.9" />
+            <Stop offset="0.55" stopColor="#FFEDE6" stopOpacity="0.6" />
+            <Stop offset="1" stopColor="#F6F6F7" stopOpacity="0" />
+          </LinearGradient>
+        </Defs>
+        <Rect x="0" y="0" width="100%" height="100%" fill="url(#homeWarm)" />
+      </Svg>
+    </View>
+  );
+}
 
 export default function DashboardHomeScreen() {
   const router = useRouter();
@@ -51,51 +71,30 @@ export default function DashboardHomeScreen() {
 
   const inbox = useActionInbox();
   const { data: me } = useCurrentUser();
-  const truckDetails = useTruckDetails();
   const { onIntent, openTrip, toast, setToast } = useActionIntent();
 
   const emergencies = useMemo(() => inbox.items.filter((i) => i.kind === 'emergency'), [inbox.items]);
   const needs = useMemo(() => needTiles(inbox.items), [inbox.items]);
-  const toStartTrips = useMemo(() => toStartToday(inbox.scheduled, inbox.tz, now), [inbox.scheduled, inbox.tz, now]);
+  // Late trips that never started still count as to start, not on the road.
+  const toStart = useMemo(() => toStartToday(inbox.scheduled, inbox.tz, now).length + inbox.counts.lateToStart, [inbox.scheduled, inbox.tz, now, inbox.counts.lateToStart]);
 
   const first = (me?.name || me?.username || '').trim().split(/\s+/)[0];
   const hello = `${greeting(inbox.tz, now)}${first ? `, ${first[0].toUpperCase()}${first.slice(1)}` : ''}`;
   const trips = (view: string) => router.push({ pathname: '/trips', params: { view } });
 
-  // Light status bar text over the charcoal header while Home is in front; back to dark for the other pages.
-  useFocusEffect(useCallback(() => {
-    StatusBar.setBarStyle('light-content');
-    return () => StatusBar.setBarStyle('dark-content');
-  }, []));
-
   return (
-    // Charcoal behind the status bar and top bar, continuing into the header.
-    <SafeAreaView style={{ flex: 1, backgroundColor: HEADER }} edges={['top']}>
-      <AppTopBar tone="dark" urgent={inbox.counts.now} actions={[{ icon: Search, label: 'Search trips', onPress: () => router.push('/trips') }]} />
+    <SafeAreaView style={{ flex: 1, backgroundColor: '#F6F6F7' }} edges={['top']}>
+      <WarmBackdrop />
+      <AppTopBar urgent={inbox.counts.now} actions={[{ icon: Search, label: 'Search trips', onPress: () => router.push('/trips') }]} />
       <ScrollView
-        style={{ backgroundColor: '#F6F6F7' }}
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 120, gap: 24 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor="#FFFFFF" />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor="#FA634E" />}
       >
-        {/* Keeps the pull-to-refresh bounce charcoal instead of showing the light page above the header. */}
-        <View style={{ position: 'absolute', top: -1000, left: 0, right: 0, height: 1000, backgroundColor: HEADER }} />
-
-        <TodayCard
-          hello={hello}
-          date={dateLabel(inbox.tz, now)}
-          units={inbox.units}
-          toStartTrips={toStartTrips}
-          tz={inbox.tz}
-          now={now}
-          done={inbox.finishedToday}
-          running={inbox.counts.running}
-          toStart={toStartTrips.length}
-          needs={needs}
-          loading={inbox.loading}
-          onTrips={trips}
-          onTodo={() => router.push({ pathname: '/notifications', params: { tab: 'todo' } })}
-          onKind={(kind) => router.push({ pathname: '/needs-action', params: { kind } })}
-        />
+        {/* The date sits at the end of the greeting's line instead of a row of its own (owner, 23 Oct). */}
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10, paddingHorizontal: 2 }}>
+          <Text style={{ flex: 1, fontSize: 24, fontWeight: '700', color: '#3E3C3D', letterSpacing: -0.4 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} accessibilityRole="header">{hello}</Text>
+          <Text style={{ fontSize: 13, fontWeight: '500', color: '#6B6B76' }}>{dateLabel(inbox.tz, now)}</Text>
+        </View>
 
         <EmergencyStrip
           items={emergencies}
@@ -105,29 +104,32 @@ export default function DashboardHomeScreen() {
           onAll={() => router.push({ pathname: '/notifications', params: { tab: 'todo' } })}
         />
 
+        <TodayCard
+          done={inbox.finishedToday}
+          running={inbox.counts.running}
+          toStart={toStart}
+          needs={needs}
+          loading={inbox.loading}
+          onTrips={trips}
+          onTodo={() => router.push({ pathname: '/notifications', params: { tab: 'todo' } })}
+          onKind={(kind) => router.push({ pathname: '/needs-action', params: { kind } })}
+        />
+
         {inbox.liveError ? <ErrorState message="Couldn't load live trips." onRetry={inbox.retry} /> : null}
 
-        <LiveNow
+        <LiveTrips
           units={inbox.units}
           tz={inbox.tz}
           now={now}
-          onOpenMap={() => router.push('/fleet-map')}
           onOpenTrip={(id) => openTrip(id)}
+          onTrack={(trip) => router.push({ pathname: '/fleet-map', params: { trip } })}
           onAll={() => trips('now')}
         />
 
-        <FreeTrucks
-          units={inbox.units}
-          details={truckDetails.data ?? []}
-          expiries={inbox.expiries}
-          tz={inbox.tz}
-          now={now}
-          onOpenTruck={(id) => router.push({ pathname: '/vehicle-details', params: { id } })}
-          onBook={(vehicleId) => router.push({ pathname: '/create-trip', params: { vehicleId } })}
-          onAll={() => router.push('/vehicles')}
-        />
+        <FleetMapCard units={inbox.units} onOpenMap={() => router.push('/fleet-map')} />
 
-        <FromDrivers updates={inbox.updates} now={now} onSend={(u) => openTrip(u.trip.id, { share: 'update', update: u.key })} />
+        <FleetUtilisation onAll={() => router.push('/vehicles')} />
+
       </ScrollView>
       {/* Finished trips waiting for an answer on extra charges */}
       <ChargeAssistant userName={me?.name || me?.username || undefined} />
@@ -135,3 +137,8 @@ export default function DashboardHomeScreen() {
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  // Behind the top bar and the top of the page, edge to edge; the page scrolls over it.
+  backdrop: { position: 'absolute', top: 0, left: 0, right: 0, height: 420 },
+});

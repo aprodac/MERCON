@@ -6,6 +6,7 @@
  * Same rules as the web's Operator Inbox (components/dashboard/inbox).
  */
 import type { AppNotification } from '@mercon/mobile-shared/lib/notifications';
+import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 import { needsSending, type DriverUpdate, type ExpiryItem, type LiveUnit, type OperatorInvoice, type OperatorTripDocument } from '../../../lib/operator';
 
 export type Urgency = 'now' | 'today' | 'watch';
@@ -31,6 +32,7 @@ export type ActionIntent =
   | { type: 'handled'; notificationId: string }
   | { type: 'driver'; id: string }
   | { type: 'vehicle'; id: string }
+  | { type: 'documents'; kind: 'Driver' | 'Vehicle'; owner: string }
   | { type: 'invoices' }
   | { type: 'customer'; id: string };
 
@@ -55,6 +57,18 @@ export interface ActionItem {
   media?: { id: string; url: string; kind: 'photo' | 'video' }[];
 }
 
+/** Which trip a document to check is on (GET /documents?entity_type=Trip sends it). */
+export interface ReviewTrip {
+  ref_id: string | null;
+  customer: string | null;
+  plate: string | null;
+  driver: string | null;
+  from: string | null;
+  to: string | null;
+  round: boolean;
+  planned_start: string | null;
+}
+
 export interface ActionSources {
   units: LiveUnit[];
   unassigned: {
@@ -72,7 +86,7 @@ export interface ActionSources {
   }[];
   updates: DriverUpdate[];
   expiries: ExpiryItem[];
-  reviews: (OperatorTripDocument & { entity_id?: string })[];
+  reviews: (OperatorTripDocument & { entity_id?: string; trip?: ReviewTrip | null })[];
   invoices: OperatorInvoice[];
   notifications: AppNotification[];
   now?: number;
@@ -107,6 +121,13 @@ export function durationText(min: number): string {
 
 const unitName = (u: LiveUnit) => u.vehicle?.plate_number ?? u.driver?.name ?? '';
 
+/** "Khamis Mushayt → Najran → Khamis Mushayt": the trip's places in order, a repeat in a row once. */
+function routeName(u: LiveUnit): string | null {
+  const names = (u.trip?.stops ?? []).map((s) => s.name?.split(',')[0].trim()).filter((n): n is string => !!n);
+  const route = names.filter((n, i) => n !== names[i - 1]).join(' → ');
+  return route || null;
+}
+
 function nextStopName(u: LiveUnit): string | null {
   const t = u.trip;
   if (!t || t.next_stop_index == null) return null;
@@ -120,8 +141,35 @@ export const STAGE_TITLE: Record<string, string> = {
   stop: 'Stop photos',
   delivered: 'Proof of delivery',
   delay: 'Delay photos',
+  log: 'Customer-app screenshots',
   other: 'Photos',
 };
+
+/**
+ * A photo set's name. A trip log send is the customer-app screenshots on a
+ * customer-app trip; on a MERCON trip (every trip runs as a trip log since
+ * 30 Oct) it is the loading or delivery photos of its stop.
+ */
+export function stageTitle(u: { stage: string; screenshots?: boolean; stop?: { type: string } | null }): string {
+  if (u.stage === 'log' && u.screenshots === false) {
+    const type = u.stop?.type ?? '';
+    return /pick|load/i.test(type) ? STAGE_TITLE.loaded : /drop|deliver|unload/i.test(type) ? STAGE_TITLE.delivered : STAGE_TITLE.stop;
+  }
+  return STAGE_TITLE[u.stage] ?? 'Photos';
+}
+
+/**
+ * Where a photo set is from (TestFlight 23 Oct: "show which stop and which leg,
+ * also loading or offloading"): "Stop 2 · Najran · Leg 1 · Unloading". The
+ * loading word is left out when the set's own title already says it.
+ */
+export function photoSetWhere(u: { stage: string; stop?: { name: string; type: string; sequence: number; leg?: 1 | 2 | null } | null; place?: string | null }, niceName: (n?: string | null) => string): string | null {
+  const st = u.stop;
+  if (!st) return u.place ? `near ${u.place}` : null;
+  const work = /pick|load/i.test(st.type) ? 'Loading' : /drop|deliver|unload/i.test(st.type) ? 'Unloading' : null;
+  const titled = u.stage === 'loaded' || u.stage === 'delivered';
+  return [`Stop ${st.sequence}`, niceName(st.name) || null, st.leg ? `Leg ${st.leg}` : null, titled ? null : work].filter(Boolean).join(' · ');
+}
 
 export function buildActions(src: ActionSources): ActionItem[] {
   const now = src.now ?? Date.now();
@@ -158,7 +206,7 @@ export function buildActions(src: ActionSources): ActionItem[] {
     const who = [t.ref_id, t.customer_name].filter(Boolean).join(' · ');
 
     // 2 · Delayed trips — tell the customer.
-    if (t.phase === 'delayed') {
+    if (t.phase === 'delayed' && t.started !== false) {
       const due = t.next_stop_index != null ? t.stops[t.next_stop_index]?.planned_arrival ?? null : null;
       out.push({
         key: `delay-${t.id}`,
@@ -166,7 +214,7 @@ export function buildActions(src: ActionSources): ActionItem[] {
         urgency: 'now',
         group: 'trips',
         title: `${t.ref_id ?? 'Trip'} is delayed`,
-        detail: [name, next ? `heading to ${next}` : null, t.customer_name].filter(Boolean).join(' · '),
+        detail: [routeName(u), [name, u.driver?.name].filter(Boolean).join(' · '), next ? `heading to ${next}` : null, t.customer_name].filter(Boolean).join(' · '),
         at: due,
         tripId: t.id,
         primary: { label: 'Notify', intent: { type: 'trip', tripId: t.id, tab: 'updates', share: 'delay' } },
@@ -175,14 +223,14 @@ export function buildActions(src: ActionSources): ActionItem[] {
     }
 
     // 3 · Should have started but hasn't.
-    if (t.phase === 'upcoming' && t.planned_start && minutesSince(t.planned_start, now) > LATE_START_GRACE_MIN) {
+    if ((t.phase === 'upcoming' || t.started === false) && t.planned_start && minutesSince(t.planned_start, now) > LATE_START_GRACE_MIN) {
       out.push({
         key: `late-${t.id}`,
         kind: 'late-start',
         urgency: 'now',
         group: 'trips',
         title: `${t.ref_id ?? 'Trip'} hasn't started`,
-        detail: [`${durationText(minutesSince(t.planned_start, now))} past its start`, name, t.customer_name].filter(Boolean).join(' · '),
+        detail: [`${durationText(minutesSince(t.planned_start, now))} past its start`, routeName(u), name, u.driver?.name, t.customer_name].filter(Boolean).join(' · '),
         at: t.planned_start,
         tripId: t.id,
         primary: phone ? { label: 'Call', intent: { type: 'call', phone } } : { label: 'Open', intent: { type: 'trip', tripId: t.id } },
@@ -191,14 +239,14 @@ export function buildActions(src: ActionSources): ActionItem[] {
 
     // 5 · Truck gone quiet on a running trip.
     const quiet = minutesSince(u.position?.recorded_at, now);
-    if (t.phase !== 'upcoming' && quiet > QUIET_MINUTES) {
+    if (t.phase !== 'upcoming' && t.started !== false && quiet > QUIET_MINUTES) {
       out.push({
         key: `quiet-${t.id}`,
         kind: 'gps-quiet',
         urgency: 'now',
         group: 'trips',
         title: `${name || t.ref_id} has no GPS${Number.isFinite(quiet) ? '' : ' at all'}`,
-        detail: [who, u.driver?.name ? `driver ${u.driver.name}` : null].filter(Boolean).join(' · '),
+        detail: [routeName(u), who, u.driver?.name ? `driver ${u.driver.name}` : null].filter(Boolean).join(' · '),
         at: u.position?.recorded_at ?? null,
         tripId: t.id,
         primary: phone ? { label: 'Call', intent: { type: 'call', phone } } : { label: 'Open', intent: { type: 'trip', tripId: t.id } },
@@ -252,7 +300,7 @@ export function buildActions(src: ActionSources): ActionItem[] {
       kind: 'photos',
       urgency: u.stage === 'delivered' || u.stage === 'delay' ? 'today' : 'watch',
       group: 'whatsapp',
-      title: `${STAGE_TITLE[u.stage] ?? 'Photos'} to send`,
+      title: `${stageTitle(u)} to send`,
       detail: [u.trip.ref_id, u.stop?.name ?? u.customer?.name, `${u.unsent_count} new`].filter(Boolean).join(' · '),
       at: u.latest_at,
       tripId: u.trip.id,
@@ -262,20 +310,25 @@ export function buildActions(src: ActionSources): ActionItem[] {
   }
 
   // 7 · External-app screenshots whose time must be confirmed.
-  const reviewsByTrip = new Map<string, number>();
+  const reviewsByTrip = new Map<string, { count: number; trip: ReviewTrip | null }>();
   for (const d of src.reviews) {
     if (d.ai_extracted_json?.source !== 'external_app_screenshot' || !d.entity_id) continue;
-    reviewsByTrip.set(d.entity_id, (reviewsByTrip.get(d.entity_id) ?? 0) + 1);
+    const r = reviewsByTrip.get(d.entity_id);
+    reviewsByTrip.set(d.entity_id, { count: (r?.count ?? 0) + 1, trip: r?.trip ?? d.trip ?? null });
   }
-  for (const [tripId, count] of reviewsByTrip) {
+  for (const [tripId, { count, trip }] of reviewsByTrip) {
     const u = unitByTrip.get(tripId);
+    // Which trip: ref · customer · truck, then the route and start (TestFlight 21 Oct:
+    // "show vehicle, company, route, time" — finished trips had only "Driver uses the customer's app").
+    const route = trip && (trip.from || trip.to) ? `${trip.from ?? '?'} → ${trip.to ?? '?'}${trip.round ? ' · round' : ''}` : null;
+    const when = trip?.planned_start ? new Date(trip.planned_start).toLocaleString('en-GB', inCompanyZone({ day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })) : null;
     out.push({
       key: `review-${tripId}`,
       kind: 'time-check',
       urgency: 'today',
       group: 'trips',
       title: `${count} screenshot${count > 1 ? 's' : ''} · check stop times`,
-      detail: [u?.trip?.ref_id, u?.trip?.customer_name, u ? unitName(u) : null].filter(Boolean).join(' · ') || 'Driver uses the customer’s app',
+      detail: [trip?.ref_id ?? u?.trip?.ref_id, trip?.customer ?? u?.trip?.customer_name, trip?.plate ?? (u ? unitName(u) : null), route, when].filter(Boolean).join(' · ') || 'Driver uses the customer’s app',
       at: null,
       tripId,
       primary: { label: 'Check', intent: { type: 'trip', tripId, tab: 'stops', times: true } },
@@ -302,6 +355,8 @@ export function buildActions(src: ActionSources): ActionItem[] {
       primary: e.contact
         ? { label: 'Remind', intent: { type: 'whatsapp', phone: e.contact.phone, text: remind } }
         : e.entity_type === 'Vehicle' ? { label: 'Open', intent: { type: 'vehicle', id: e.entity_id } } : { label: 'Open', intent: { type: 'driver', id: e.entity_id } },
+      // Got the renewed copy already? Straight to its folder to upload it (TestFlight: "add option to Add new").
+      secondary: { label: 'Add new', intent: { type: 'documents', kind: e.entity_type === 'Vehicle' ? 'Vehicle' : 'Driver', owner: e.entity_id } },
     });
   }
 

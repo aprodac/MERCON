@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import type { AssignmentPreview, DriverGroup, DriverReason } from '@mercon/shared-types';
+import type { AssignmentPreview, DriverGroup, DriverReason, SameDayConflict } from '@mercon/shared-types';
 
 export interface Kpi { value: number; delta: number | null }
 
@@ -34,10 +34,17 @@ export interface OperatorTrip {
   planned_end?: string | null;
   actual_start?: string | null;
   actual_end?: string | null;
+  /** What the customer pays for the trip (SAR). */
+  billing_amount?: number | string | null;
   createdAt?: string;
   updatedAt?: string;
   is_third_party?: boolean;
   driver_workflow?: string | null;
+  /** Where the driver's app is in the trip (ASSIGNED until the driver starts). */
+  driver_workflow_state?: string | null;
+  /** The quotation it was priced from (create "same as a recent trip" copies it). */
+  quotationId?: string | null;
+  quotation?: { id: string; name?: string | null } | null;
   customer?: { id?: string; name: string; logo_url?: string | null } | null;
   driver?: { id?: string; first_name: string; last_name: string; avatar_url?: string | null; phone_primary?: string | null } | null;
   vehicle?: { id?: string; plate_number: string; ref_id?: string | null; asset_type?: string } | null;
@@ -155,7 +162,7 @@ export interface OperatorTripDetail {
   // Line type / quotation — drives the Round Trip vs Single Trip label.
   quotation_line_type?: string | null;
   quotationId?: string | null;
-  quotation?: { id?: string; name?: string | null; rate?: number | null; driver_payout?: number | null; pricing_basis?: string | null } | null;
+  quotation?: { id?: string; name?: string | null; rate?: number | null; driver_payout?: number | null; pricing_basis?: string | null; quotation_number?: number | null; stops?: { sequence?: number | null; leg_index?: number | null }[] | null } | null;
   rateCard?: { name?: string | null; rate_category?: string | null; vehicle_type?: string | null } | null;
   /** Truck class and trip type as booked ("5 TON", "SINGLE_TRIP"). */
   vehicle_type?: string | null;
@@ -182,7 +189,7 @@ export interface OperatorTripCharge {
 
 /** Same shape as the web's `fleetLiveService` types (backend services/fleetLiveMap.ts). */
 export type TripPhase = 'planned' | 'active' | 'done' | 'cancelled';
-export type LiveMediaStage = 'loaded' | 'arrived' | 'stop' | 'delivered' | 'delay' | 'other';
+export type LiveMediaStage = 'loaded' | 'arrived' | 'stop' | 'delivered' | 'delay' | 'log' | 'other';
 
 /** Mirrors `LiveGpsFix` in backend services/fleetLiveMap.ts (field names as the API sends them). */
 export interface LiveGpsFix {
@@ -267,6 +274,10 @@ export interface TripStepBackEntry {
   from: string | null;
   to: string | null;
   photos: { choice: 'move' | 'remove' | 'keep'; count: number; moved_to: string | null; removed_at?: string | null; restorable?: number } | null;
+  /** Put back with "Undo" since. */
+  undone?: boolean;
+  /** The latest take-back, still in place: it can be undone. */
+  can_undo?: boolean;
 }
 
 export type ShareRecipient = 'customer_contact' | 'customer_group' | 'internal' | 'other';
@@ -285,7 +296,12 @@ export interface DriverUpdate {
   } | null;
   vehicle_plate: string | null;
   driver: { name: string; phone: string | null } | null;
-  stop: { id: string; name: string; type: string; sequence: number } | null;
+  /** `leg`: 1 going / 2 returning on a round trip, null one-way (absent from servers before 23 Oct). */
+  stop: { id: string; name: string; type: string; sequence: number; leg?: 1 | 2 | null } | null;
+  /** Trip log send (customer-app trip): where the phone was — no stop yet. */
+  place?: string | null;
+  /** Trip log send: customer-app screenshots, else photos of the cargo (absent from servers before 30 Oct). */
+  screenshots?: boolean;
   stage: LiveMediaStage;
   items: LiveMediaItem[];
   delay_note: string | null;
@@ -293,6 +309,8 @@ export interface DriverUpdate {
   shares: { id: string; recipient: ShareRecipient; channel: 'link' | 'whatsapp_api'; shared_by: string | null; shared_at: string; count: number }[];
   sent_ids: string[];
   unsent_count: number;
+  /** Marked as read without sending (by whom, when); new photos in the set clear it. */
+  marked_read?: { by: string | null; at: string } | null;
 }
 
 /**
@@ -300,7 +318,8 @@ export interface DriverUpdate {
  * one of a set's photos (most have three) reaches the customer; the others
  * stay marked "not sent" on the trip without being asked for again.
  */
-export const needsSending = (u: Pick<DriverUpdate, 'items' | 'sent_ids'>): boolean => u.items.length > 0 && u.sent_ids.length === 0;
+export const needsSending = (u: Pick<DriverUpdate, 'items' | 'sent_ids' | 'marked_read'>): boolean =>
+  u.items.length > 0 && u.sent_ids.length === 0 && !u.marked_read;
 
 export interface ShareResult {
   share_url: string;
@@ -321,11 +340,15 @@ export interface LiveUnit {
     ref_id: string | null;
     status: string;
     phase: 'upcoming' | 'active' | 'delayed';
+    /** False for a late trip that never started; absent from servers older than 2026-10-17. */
+    started?: boolean;
     /** Absent from servers older than the live map's customer link (2026-10). */
     customer_id?: string | null;
     customer_name: string | null;
     /** The customer's logo; absent from servers older than 2026-10-07. */
     customer_logo_url?: string | null;
+    /** 10 / 12 for a 10 / 12 hours duty; absent from servers older than 2026-11-02. */
+    duty_hours?: 10 | 12 | null;
     planned_start: string | null;
     planned_end: string | null;
     stops: { id: string; sequence: number; type: string; name: string | null; address: string | null; lat: number | null; lng: number | null; planned_arrival: string | null; actual_arrival: string | null; actual_departure: string | null }[];
@@ -341,6 +364,15 @@ export interface LiveUnit {
   /** Since when a running trip's truck has stood within ~300 m of where it is (driver app GPS); null while moving. */
   stopped_since?: string | null;
 }
+
+/**
+ * Late but never started (Delayed, nothing reached): waiting to start, not on
+ * the road. Servers older than 2026-10-17 don't send `started`.
+ */
+export const isLateToStart = (u: LiveUnit) => !!u.trip && u.trip.phase === 'delayed' && u.trip.started === false;
+
+/** The trip is under way: started, or Loading / In transit. */
+export const isOnRoad = (u: LiveUnit) => !!u.trip && u.trip.phase !== 'upcoming' && !isLateToStart(u);
 
 /** What a driver sent from a trip's stops (backend services/fleetLiveMap.ts `LiveTripMedia`). */
 export interface TripMediaItem {
@@ -675,6 +707,21 @@ export interface OperatorQuotation {
 }
 
 /** Helper to extract origin and destination location labels from a quotation object. */
+/**
+ * The places a quotation's outbound leg passes between its two ends, in order
+ * ("Jeddah → At Ta'if → Makkah" gives ["At Ta'if"]) — TestFlight 29 Oct: two
+ * Jeddah quotations looked the same when only the ends were shown.
+ */
+export function getQuotationVia(q: { stops?: any[] | null }): string[] {
+  const out = (q.stops || [])
+    .filter((s: any) => (s?.leg_index ?? 0) === 0)
+    .sort((a: any, b: any) => (a?.sequence ?? a?.stop_sequence ?? 0) - (b?.sequence ?? b?.stop_sequence ?? 0));
+  return out
+    .slice(1, -1)
+    .map((s: any) => String(s?.location?.name || s?.source_label || s?.location_name || s?.name || s?.label || '').trim())
+    .filter(Boolean);
+}
+
 export function getQuotationRoute(q: Partial<OperatorQuotation> & { stops?: any[] }): { origin: string; dest: string } {
   if (!q) return { origin: 'Origin', dest: 'Destination' };
 
@@ -780,6 +827,41 @@ export const ACTIVE_TRIP_STATUSES = ['Scheduled', 'Loading', 'InTransit', 'Delay
 
 let timezoneRequest: Promise<string> | null = null;
 
+export type TransitTone = 'green' | 'amber' | 'red';
+export interface TransitRow {
+  key: string; leg: 'out' | 'return'; from: string; to: string; size: string; trips: number;
+  plannedMin: number | null; plannedSaved: boolean; actualAvgMin: number | null; tone: TransitTone | null;
+}
+export interface TransitSummary {
+  days: number; size: string | null; sizes: string[];
+  kpis: { routes: number; onTimePct: number | null; avgLateMin: number | null };
+  routes: TransitRow[];
+  skipped: { missing: number; out_of_order: number; stamped: number; total: number };
+}
+export interface TransitRouteDetail extends TransitRow {
+  days: number; p90Min: number | null;
+  time: { loadingMin: number | null; roadMin: number | null; offloadMin: number | null; biggest: 'loading' | 'road' | 'offload' | null };
+  canUseActual: boolean; suggestedMin: number | null;
+  recent: Array<{ tripId: string; ref: string | null; departedAt: string; actualMin: number; plannedMin: number | null }>;
+}
+export interface QuotationTransitLeg {
+  key: string; leg: 'out' | 'return'; from: string; to: string; via: number; size: string;
+  estimatedMin: number | null; estimateSource: 'road' | 'approx' | 'duty' | null;
+  savedMin: number | null; actualAvgMin: number | null; trips: number;
+  /** The leg's located stops, in order, as [lng, lat] (older API: missing). */
+  points?: [number, number][];
+}
+export interface QuotationTransit { quotationId: string; number: number | null; name: string; lineType: string | null; size: string; legs: QuotationTransitLeg[] }
+/** One customer's quotation routes — the Transit times page (sidebar). */
+export interface CustomerRouteTransits { customerId: string; name: string; quotations: QuotationTransit[] }
+export interface SavedTransit { origin_key: string; destination_key: string; leg: string; truck_class: string; planned_minutes: number }
+
+export type RepeatResult =
+  | { trip_id: string; status: 'created'; new_trip_id: string; new_ref: string | null }
+  | { trip_id: string; status: 'clash'; clashes: Array<{ kind: 'double_booking' | 'rest' | 'same_day'; message: string }> }
+  | { trip_id: string; status: 'skipped'; reason: string };
+export interface RepeatOutcome { results: RepeatResult[]; summary: { created: number; skipped: number; clashes: number; text: string } }
+
 export const operatorService = {
   async summary(): Promise<DashboardSummary> {
     const { data } = await api.get('/reports/summary');
@@ -848,6 +930,12 @@ export const operatorService = {
   async availableDrivers(): Promise<OperatorDriver[]> {
     const { data } = await api.get('/drivers', { params: { mode: 'lookup', per_page: 100, status: 'Available' } });
     return (data.data ?? []) as OperatorDriver[];
+  },
+
+  /** Open (not finished) trips planned to start between two instants — for clash checks. */
+  async openTripsBetween(fromIso: string, toIso: string): Promise<OperatorTrip[]> {
+    const { data } = await api.get('/trips', { params: { status: 'Draft,Scheduled,Loading,InTransit,Delayed', start_date: fromIso, end_date: toIso, per_page: 500 } });
+    return (data.data ?? []) as OperatorTrip[];
   },
 
   async availableVehicles(): Promise<OperatorVehicle[]> {
@@ -1070,10 +1158,63 @@ export const operatorService = {
     }
   },
 
+  /** Transit times: every route of a customer with planned vs actual (finished trips only). */
+  async transitTimes(customerId: string, params: { size?: string | null; days: number }): Promise<TransitSummary> {
+    const { data } = await api.get(`/customers/${customerId}/transit-times`, { params: { days: params.days, ...(params.size ? { size: params.size } : {}) } });
+    return data.data as TransitSummary;
+  },
+
+  async transitRoute(customerId: string, key: string, days: number): Promise<TransitRouteDetail> {
+    const { data } = await api.get(`/customers/${customerId}/transit-times/route`, { params: { key, days } });
+    return data.data as TransitRouteDetail;
+  },
+
+  /** The planned times saved for a customer — Create trip plans new trips with them. */
+  async savedTransits(customerId: string): Promise<SavedTransit[]> {
+    try {
+      const { data } = await api.get(`/customers/${customerId}/transit-times/saved`);
+      return (data?.data ?? []) as SavedTransit[];
+    } catch {
+      return [];
+    }
+  },
+
+  /** Each active quotation's legs: Create trip's estimate, the saved time and what trips took (last 90 days). */
+  async quotationTransits(customerId: string): Promise<QuotationTransit[]> {
+    const { data } = await api.get(`/customers/${customerId}/transit-times/quotations`);
+    return (data?.data ?? []) as QuotationTransit[];
+  },
+
+  /** Every customer's quotation routes with Given TT, actual average and map points. */
+  async transitOverview(): Promise<CustomerRouteTransits[]> {
+    const { data } = await api.get('/customers/transit-overview');
+    return (data?.data ?? []) as CustomerRouteTransits[];
+  },
+
+  /** Removes a saved planned time: new trips on that route go back to the estimate. */
+  async clearPlannedTransit(customerId: string, key: string): Promise<void> {
+    await api.delete(`/customers/${customerId}/transit-times/planned`, { params: { key } });
+  },
+
+  /** "Use actual as the planned time": new trips of this route and truck size plan with it; existing trips don't change. */
+  async setPlannedTransit(customerId: string, key: string, plannedMinutes: number): Promise<void> {
+    await api.put(`/customers/${customerId}/transit-times/planned`, { key, planned_minutes: plannedMinutes });
+  },
+
+  /** Repeat trips onto another day at the same times. Clashes come back for a decision; resend them in createAnywayIds. */
+  async repeatTrips(body: { tripIds: string[]; targetDate: string; shiftMinutes?: number; createAnywayIds?: string[] }): Promise<RepeatOutcome> {
+    const { data } = await api.post('/trips/repeat', {
+      trip_ids: body.tripIds, target_date: body.targetDate, shift_minutes: body.shiftMinutes ?? 0, create_anyway_ids: body.createAnywayIds ?? [],
+    });
+    return data.data as RepeatOutcome;
+  },
+
   /** A customer's latest trips (light rows) — for recently used routes and quotations. */
   async customerRecentTrips(customerId: string): Promise<OperatorTrip[]> {
     try {
-      const { data } = await api.get('/trips', { params: { customer_id: customerId, per_page: 50, lite: true } });
+      // The last 30 days (TestFlight 29 Oct: "show last routes in 30 days").
+      const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+      const { data } = await api.get('/trips', { params: { customer_id: customerId, start_date: since, per_page: 300, lite: true } });
       return (data?.data ?? []) as OperatorTrip[];
     } catch {
       return [];
@@ -1154,6 +1295,12 @@ export const operatorService = {
     return data.data as OperatorQuotationDetail;
   },
 
+  /** Which of these new trips' drivers already have a trip that day (Create Trip warns). */
+  async sameDayCheck(trips: Array<{ driver_id?: string; co_driver_id?: string; planned_start: string }>): Promise<SameDayConflict[]> {
+    const { data } = await api.post('/trips/same-day-check', { trips });
+    return (data.data ?? []) as SameDayConflict[];
+  },
+
   async bulkImportTrips(rows: unknown[]): Promise<{ imported: number; failed: number; results: Array<{ row: number; success: boolean; error?: string; created_id?: string }> }> {
     const { data } = await api.post('/trips/bulk-import', { rows });
     return data.data;
@@ -1228,6 +1375,54 @@ export const operatorService = {
   async stepBackTrip(id: string, body: { to_index: number; photos: 'move' | 'remove' | 'keep' }): Promise<StepBackResult> {
     const { data } = await api.post(`/trips/${id}/step-back`, body);
     return data.data as StepBackResult;
+  },
+
+  /** Move the trip on one step for the driver (POST /trips/:id/step-forward); not the step that finishes it. */
+  /** Trip log (customer-app trip): make a driver's send a stop, or add it to one. */
+  async logEntryToStop(
+    tripId: string,
+    entry: string,
+    body: ({ action: 'new'; name: string; stop_type: 'Pickup' | 'Dropoff' } | { action: 'attach'; stop_id: string })
+      & { arrive_at?: string; depart_at?: string; needs_check?: boolean },
+  ): Promise<{ stop_id: string }> {
+    const { data } = await api.post(`/trips/${tripId}/log/${encodeURIComponent(entry)}/stop`, body);
+    return data.data;
+  },
+
+  /**
+   * One screenshot's times checked: saves the stop's times and marks only that screenshot
+   * checked (unlike confirmTripTimes, which marks every pending one on the trip).
+   */
+  async confirmStopTime(tripId: string, stopId: string, documentId: string, times: { actual_arrival?: string; actual_departure?: string } = {}): Promise<void> {
+    await api.patch(`/trips/${tripId}/stops/${stopId}/confirm-time`, { document_id: documentId, ...times });
+  },
+
+  /** "Undo" of Make stop / Add to a stop: the send comes off its stop (a stop made for it goes). */
+  async logEntryOffStop(tripId: string, entry: string): Promise<{ stop_removed: boolean }> {
+    const { data } = await api.delete(`/trips/${tripId}/log/${encodeURIComponent(entry)}/stop`);
+    return data.data;
+  },
+
+  /** A driver's photo / screenshot sent by mistake → Recently deleted (restorable). */
+  async deleteTripPhoto(tripId: string, docId: string): Promise<void> {
+    await api.delete(`/trips/${tripId}/photos/${docId}`);
+  },
+
+  /** A driver's photo / screenshot sent at the wrong stop → onto the right one. */
+  async moveTripPhoto(tripId: string, docId: string, stopId: string): Promise<void> {
+    await api.patch(`/trips/${tripId}/photos/${docId}`, { stop_id: stopId });
+  },
+
+  /** Mark the next step done — or every step up to `toIndex`. */
+  async stepForwardTrip(id: string, toIndex?: number): Promise<{ to: { index: number; label: string; next: string } }> {
+    const { data } = await api.post(`/trips/${id}/step-forward`, toIndex === undefined ? {} : { to_index: toIndex });
+    return data.data;
+  },
+
+  /** Undo the trip's latest take-back: stop times, status and photos go back to how they were. */
+  async undoStepBack(id: string): Promise<{ to: { index: number; label: string } }> {
+    const { data } = await api.post(`/trips/${id}/step-back/undo`, {});
+    return data.data;
   },
 
   /** Bring back the photos a step-back removed. */
@@ -1333,6 +1528,12 @@ export const operatorService = {
     const { data } = await api.post(`/trips/${id}/dispatch`, body);
     return data.data as OperatorTripDetail;
   },
+  /** Give a trip that has none a driver (and optionally the truck too) — `/dispatch`, the web's assign path. */
+  async assignTrip(id: string, body: { driver_id?: string; vehicle_id?: string }): Promise<OperatorTripDetail> {
+    const { data } = await api.post(`/trips/${id}/dispatch`, body);
+    return data.data as OperatorTripDetail;
+  },
+
   async replaceVehicle(id: string, newVehicleId: string): Promise<OperatorTripDetail> {
     const { data } = await api.post(`/trips/${id}/dispatch`, { vehicle_id: newVehicleId });
     return data.data as OperatorTripDetail;
@@ -1343,9 +1544,11 @@ export const operatorService = {
    * Only changed times are sent; an empty list confirms the tapped times. */
   async confirmTripTimes(
     tripId: string,
-    stops: { stop_id: string; actual_arrival?: string; actual_departure?: string }[]
+    stops: { stop_id: string; actual_arrival?: string; actual_departure?: string }[],
+    /** Stops left out because their times still have a problem: their screenshots stay to check. */
+    keepPendingStopIds: string[] = [],
   ): Promise<{ stops_updated: number; screenshots_verified: number }> {
-    const { data } = await api.patch(`/trips/${tripId}/confirm-times`, { stops });
+    const { data } = await api.patch(`/trips/${tripId}/confirm-times`, { stops, ...(keepPendingStopIds.length ? { keep_pending_stop_ids: keepPendingStopIds } : {}) });
     return data.data;
   },
 
@@ -1491,6 +1694,12 @@ export const operatorService = {
     return data.data as ShareResult;
   },
 
+  /** Takes photo sets out of "To send" for everyone without sending them. */
+  async markDriverUpdatesRead(updates: Array<{ trip_id: string; update_key: string }>): Promise<number> {
+    const { data } = await api.post('/operator-inbox/driver-updates/mark-read', { updates });
+    return Number(data.data?.marked ?? 0);
+  },
+
   /** The chosen photos combined into one picture (POST /operator-inbox/driver-updates/collage) — its /uploads URL. */
   async driverUpdateCollage(body: { trip_id: string; update_key: string; media_ids: string[] }): Promise<string> {
     const { data } = await api.post('/operator-inbox/driver-updates/collage', body);
@@ -1501,6 +1710,11 @@ export const operatorService = {
   async updateTripRoute(id: string, payload: UpdateTripRouteInput): Promise<OperatorTripDetail> {
     const { data } = await api.put(`/trips/${id}/stops`, payload);
     return data.data as OperatorTripDetail;
+  },
+
+  /** After adding a stop: optional extra-stop charge line and/or driver payout raise (POST /trips/:id/extra-stop). */
+  async addExtraStop(id: string, payload: { charge?: { surchargeRuleId?: string | null; charge_type: string; unit?: string | null; rate: number; quantity: number }; driver_payout_increase?: number }): Promise<void> {
+    await api.post(`/trips/${id}/extra-stop`, payload);
   },
 
   /** Billing amount and driver payout (PATCH /trips/:id/financials, as the web's Edit Trip). */
@@ -1528,7 +1742,13 @@ export const operatorService = {
   },
 
   /** Attaches a photo, video or file to the trip as a Document (POST /documents, as the web's upload). */
-  async uploadTripDocument(tripId: string, file: { uri: string; name?: string; mimeType?: string | null }, docType: TripDocKind): Promise<OperatorTripDocument> {
+  async uploadTripDocument(
+    tripId: string,
+    file: { uri: string; name?: string; mimeType?: string | null },
+    docType: TripDocKind,
+    /** Put it under a stop, tagged like the driver app's photos (the server checks the stop is on the trip). */
+    at?: { stopId: string; operation: 'pickup' | 'delivery' | 'intermediate' | 'return_loading' },
+  ): Promise<OperatorTripDocument> {
     const name = file.name || file.uri.split('/').pop() || 'upload.jpg';
     const ext = (/\.(\w+)$/.exec(name)?.[1] || 'jpg').toLowerCase();
     const type = file.mimeType
@@ -1538,6 +1758,10 @@ export const operatorService = {
     form.append('entity_type', 'Trip');
     form.append('entity_id', tripId);
     form.append('doc_type', docType);
+    if (at) {
+      form.append('stop_id', at.stopId);
+      form.append('operation', at.operation);
+    }
     const { data } = await api.post('/documents', form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return data.data as OperatorTripDocument;
   },

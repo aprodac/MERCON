@@ -1,6 +1,7 @@
 import React from 'react';
 import { StopRoleDot, StopRoleBadge, stopRoleStyle } from '@/components/trips/StopRole';
 import { Plus, Trash2, Calendar, Clock, RotateCcw, AlertCircle, Lock, ArrowDown, Route as RouteIcon } from 'lucide-react';
+import { SortableList, DragGrip } from '@/components/ui/SortableList';
 import { Button } from '@/components/ui/button';
 import LocationCombobox from '@/components/quotations/LocationCombobox';
 import { DateTimePicker } from '@/components/ui/date-time-picker';
@@ -34,12 +35,19 @@ interface RouteWorkspaceProps {
   handleSlotLocationChange: (slotId: string, field: 'origin' | 'destination', locName: string, locObj: any) => void;
   handleUpdateTripSlot: (slotId: string, patch: any) => void;
   handleRemoveSlotIntermediate: (slotId: string, idx: number) => void;
+  /** Drag a stop in between to another place (optional: without it there is no grip). */
+  handleMoveSlotIntermediate?: (slotId: string, from: number, to: number) => void;
+  handleMoveSlotReturnIntermediate?: (slotId: string, from: number, to: number) => void;
   handleUpdateSlotIntermediate: (slotId: string, idx: number, val: string) => void;
   handleAddSlotReturnIntermediate?: (slotId: string) => void;
   handleRemoveSlotReturnIntermediate?: (slotId: string, idx: number) => void;
   handleUpdateSlotReturnIntermediate?: (slotId: string, idx: number, val: string) => void;
   fieldErrors?: Record<string, boolean>;
   isRouteLocked?: boolean;
+  /** Running trip: origin/destination stay locked but stops not reached yet can be added or removed. */
+  canEditStops?: boolean;
+  /** Which existing intermediate stops the driver has reached (shown locked). */
+  reachedStops?: { outbound: boolean[]; returnLeg: boolean[]; outboundClosed: boolean };
   /** Fill the arrival from the travel-time estimate (create only — never over a saved trip). */
   autoFillArrival?: boolean;
   handleUpdateSlotIntermediateFee?: (slotId: string, idx: number, val: string) => void;
@@ -99,12 +107,16 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
   handleSlotLocationChange,
   handleUpdateTripSlot,
   handleRemoveSlotIntermediate,
+  handleMoveSlotIntermediate,
+  handleMoveSlotReturnIntermediate,
   handleUpdateSlotIntermediate,
   handleAddSlotReturnIntermediate,
   handleRemoveSlotReturnIntermediate,
   handleUpdateSlotReturnIntermediate,
   fieldErrors = {},
   isRouteLocked = false,
+  canEditStops = false,
+  reachedStops,
   autoFillArrival = true,
   handleUpdateSlotIntermediateFee,
   handleUpdateSlotReturnIntermediateFee,
@@ -114,6 +126,10 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
   firstOperatingDay,
 }) => {
   const showRoute = part !== 'schedule';
+  // A locked route (running trip) still takes stops the driver has not reached yet.
+  const stopsOpen = !isRouteLocked || canEditStops;
+  const outLocked = (idx: number) => !stopsOpen || !!reachedStops?.outbound[idx];
+  const retLocked = (idx: number) => !stopsOpen || !!reachedStops?.returnLeg[idx];
   const showSchedule = part !== 'route';
   const tz = useDeploymentTimezone();
   // A route filled by a quotation folds into one line; "Edit route" opens it.
@@ -515,8 +531,19 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
           {/* INTERMEDIATE STOPS (IF ANY) */}
           {slot.intermediateLocations?.length > 0 && (
             <div className="pl-3 border-l-2 border-dashed space-y-1.5 py-0.5" style={{ borderColor: stopRoleStyle('stop').soft }}>
-              {slot.intermediateLocations.map((stopVal: string, idx: number) => (
-                <div key={idx} className="flex items-center gap-2">
+              <SortableList
+                items={slot.intermediateLocations as string[]}
+                idOf={(_v, i) => `out-${slot.id}-${i}`}
+                className="space-y-1.5"
+                canDrag={(_v, i) => !!handleMoveSlotIntermediate && slot.intermediateLocations.length > 1 && !outLocked(i)}
+                onMove={(from, to) => {
+                  // A stop the driver reached stays where it is: no drop across one.
+                  for (let k = Math.min(from, to); k <= Math.max(from, to); k++) if (outLocked(k)) return;
+                  handleMoveSlotIntermediate?.(slot.id, from, to);
+                }}
+                renderItem={(stopVal: string, idx: number, handle) => (
+                <div className="flex items-center gap-2">
+                  <DragGrip handle={handle} disabled={!handleMoveSlotIntermediate || slot.intermediateLocations.length < 2 || outLocked(idx)} label={`Drag stop #${idx + 1} to reorder`} />
                   <StopRoleBadge role="stop">
                     Stop #{idx + 1}
                   </StopRoleBadge>
@@ -524,7 +551,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                     <LocationCombobox
                       customerId={contractCustomer}
                       value={stopVal}
-                      disabled={isRouteLocked}
+                      disabled={outLocked(idx)}
                       onChange={(locId, locObj) => {
                         const val = locObj?.name || locObj?.address || (isUuid(locId) ? '' : locId);
                         handleUpdateSlotIntermediate(slot.id, idx, val);
@@ -532,7 +559,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                       placeholder={`Search intermediate stop #${idx + 1}...`}
                       triggerClassName={cn(
                         "h-8 text-xs font-semibold",
-                        isRouteLocked && "bg-slate-100/90 dark:bg-slate-800/60 text-slate-400 cursor-not-allowed pointer-events-none border-slate-200 dark:border-slate-800"
+                        outLocked(idx) && "bg-slate-100/90 dark:bg-slate-800/60 text-slate-400 cursor-not-allowed pointer-events-none border-slate-200 dark:border-slate-800"
                       )}
                     />
                   </div>
@@ -543,14 +570,17 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                       min="0"
                       inputMode="decimal"
                       aria-label="Stop fee"
-                      disabled={isRouteLocked || !handleUpdateSlotIntermediateFee}
+                      disabled={outLocked(idx) || !handleUpdateSlotIntermediateFee}
                       value={slot.intermediateStopFees?.[idx] ?? ''}
                       onChange={(e) => handleUpdateSlotIntermediateFee?.(slot.id, idx, e.target.value)}
                       placeholder="Fee"
                       className="min-w-0 flex-1 bg-transparent text-right text-xs font-semibold tabular-nums outline-none"
                     />
                   </label>
-                  {!isRouteLocked && (
+                  {outLocked(idx) && reachedStops?.outbound[idx] && (
+                    <span className="text-[10px] font-bold text-slate-400 shrink-0">Reached</span>
+                  )}
+                  {!outLocked(idx) && (
                     <button
                       type="button"
                       aria-label="Remove stop"
@@ -561,11 +591,12 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                     </button>
                   )}
                 </div>
-              ))}
+                )}
+              />
             </div>
           )}
 
-          {!isRouteLocked && (
+          {stopsOpen && !reachedStops?.outboundClosed && (
             <div className="flex items-center gap-2">
               <Button
                 type="button"
@@ -671,7 +702,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
             </div>
 
             <div className="flex items-center gap-2 pt-1">
-              {handleAddSlotReturnIntermediate && !isRouteLocked && (
+              {handleAddSlotReturnIntermediate && stopsOpen && (
                 <Button
                   type="button"
                   variant="outline"
@@ -687,8 +718,18 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
             {/* RETURN INTERMEDIATE STOPS */}
             {slot.returnIntermediateLocations?.length > 0 && (
               <div className="pl-3 border-l-2 border-dashed space-y-1.5 py-1" style={{ borderColor: stopRoleStyle('stop').soft }}>
-                {slot.returnIntermediateLocations.map((rStop: string, rIdx: number) => (
-                  <div key={rIdx} className="flex items-center gap-2">
+                <SortableList
+                  items={(slot.returnIntermediateLocations || []) as string[]}
+                  idOf={(_v, i) => `ret-${slot.id}-${i}`}
+                  className="space-y-1.5"
+                  canDrag={(_v, i) => !!handleMoveSlotReturnIntermediate && (slot.returnIntermediateLocations || []).length > 1 && !retLocked(i)}
+                  onMove={(from, to) => {
+                    for (let k = Math.min(from, to); k <= Math.max(from, to); k++) if (retLocked(k)) return;
+                    handleMoveSlotReturnIntermediate?.(slot.id, from, to);
+                  }}
+                  renderItem={(rStop: string, rIdx: number, handle) => (
+                  <div className="flex items-center gap-2">
+                    <DragGrip handle={handle} disabled={!handleMoveSlotReturnIntermediate || (slot.returnIntermediateLocations || []).length < 2 || retLocked(rIdx)} label={`Drag return stop #${rIdx + 1} to reorder`} />
                     <StopRoleBadge role="stop">
                       Return Stop #{rIdx + 1}
                     </StopRoleBadge>
@@ -696,7 +737,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                       <LocationCombobox
                         customerId={contractCustomer}
                         value={rStop}
-                        disabled={isRouteLocked}
+                        disabled={retLocked(rIdx)}
                         onChange={(locId, locObj) => {
                           const val = locObj?.name || locObj?.address || (isUuid(locId) ? '' : locId);
                           handleUpdateSlotReturnIntermediate && handleUpdateSlotReturnIntermediate(slot.id, rIdx, val);
@@ -704,7 +745,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                         placeholder={`Search return stop #${rIdx + 1}...`}
                         triggerClassName={cn(
                           "h-8 text-xs font-semibold",
-                          isRouteLocked && "bg-slate-100/90 dark:bg-slate-800/60 text-slate-400 cursor-not-allowed pointer-events-none border-slate-200 dark:border-slate-800"
+                          retLocked(rIdx) && "bg-slate-100/90 dark:bg-slate-800/60 text-slate-400 cursor-not-allowed pointer-events-none border-slate-200 dark:border-slate-800"
                         )}
                       />
                     </div>
@@ -715,14 +756,14 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                       min="0"
                       inputMode="decimal"
                       aria-label="Stop fee"
-                      disabled={isRouteLocked || !handleUpdateSlotReturnIntermediateFee}
+                      disabled={retLocked(rIdx) || !handleUpdateSlotReturnIntermediateFee}
                       value={slot.returnIntermediateStopFees?.[rIdx] ?? ''}
                       onChange={(e) => handleUpdateSlotReturnIntermediateFee?.(slot.id, rIdx, e.target.value)}
                       placeholder="Fee"
                       className="min-w-0 flex-1 bg-transparent text-right text-xs font-semibold tabular-nums outline-none"
                     />
                   </label>
-                    {handleRemoveSlotReturnIntermediate && !isRouteLocked && (
+                    {handleRemoveSlotReturnIntermediate && !retLocked(rIdx) && (
                       <button
                         type="button"
                         aria-label="Remove return stop"
@@ -733,7 +774,8 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                       </button>
                     )}
                   </div>
-                ))}
+                  )}
+                />
               </div>
             )}
           </div>
@@ -840,7 +882,10 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                   destinationLng={slot.destinationLng}
                   pickupDate={slot.date || slot.pickupDate}
                   pickupTime={slot.pickupTime || ''}
-                  intermediateStops={(slot.intermediateLocations || []).map((name: string) => ({ name }))}
+                  intermediateStops={(slot.intermediateLocations || []).map((name: string, i: number) => {
+                    const loc = slot.intermediateLocationIds?.[i] ? locationById.get(slot.intermediateLocationIds[i]) : undefined;
+                    return { name, lat: loc?.lat ?? null, lng: loc?.lng ?? null };
+                  })}
                   fixedDurationMinutes={dutyShiftMinutes(contractRateCategory)}
                   onAutoSetDropoffDateTime={(dDate, dTime, isOvernight, _estimate, stopOffsetsMinutes) => {
                     // Never overwrite an arrival the user set by hand, nor a saved trip's.

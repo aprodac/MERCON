@@ -9,6 +9,8 @@ export interface LocationTag {
   longitude: number;
   timestamp: string;
   address?: string | null;
+  /** Town or city only ("Taif"), for short labels like a trip log entry. */
+  city?: string | null;
 }
 
 export async function getDeviceLocationTag(): Promise<LocationTag | null> {
@@ -22,6 +24,7 @@ export async function getDeviceLocationTag(): Promise<LocationTag | null> {
     if (!pos) return null;
 
     let address: string | null = null;
+    let city: string | null = null;
     try {
       // The street address is a nice-to-have: never hold the photo up for it.
       const geocoded = await withTimeout(
@@ -39,6 +42,7 @@ export async function getDeviceLocationTag(): Promise<LocationTag | null> {
         if (placeParts.length > 0) {
           address = placeParts.join(', ');
         }
+        city = item.city || item.subregion || item.district || null;
       }
     } catch (_) {}
 
@@ -47,6 +51,7 @@ export async function getDeviceLocationTag(): Promise<LocationTag | null> {
       longitude: pos.coords.longitude,
       timestamp: new Date().toISOString(),
       address,
+      city,
     };
   } catch (e) {
     // Silently fall back if GPS location is unavailable on device/simulator
@@ -74,6 +79,8 @@ export interface CapturedPhoto {
   geotag?: LocationTag | null;
   /** Already on the server (kept in saved drafts so a reopen doesn't upload it twice). */
   uploaded?: boolean;
+  /** The gallery item it came from, so the same picture picked twice can be caught. */
+  source?: string | null;
 }
 
 /**
@@ -93,6 +100,33 @@ async function compressPhoto(uri: string, location?: Promise<LocationTag | null>
     withTimeout(location ?? getDeviceLocationTag(), 1500, null),
   ]);
   return { uri: result.uri, mimeType: 'image/jpeg', fileName: 'photo.jpg', location: loc };
+}
+
+/**
+ * Saved draft photos whose local file still exists (Android may clear the app
+ * cache between sessions). Server URLs are kept as they are; entries without
+ * a uri are dropped. If the file check itself fails, everything with a uri is kept.
+ */
+export async function keepExistingPhotos<T extends { uri?: string | null }>(photos: (T | null | undefined)[]): Promise<T[]> {
+  const withUri = photos.filter((p): p is T => !!p?.uri);
+  let FileSystem: typeof import('expo-file-system/legacy') | null = null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    FileSystem = require('expo-file-system/legacy');
+  } catch {
+    return withUri;
+  }
+  const checks = await Promise.all(
+    withUri.map(async (p) => {
+      if (!p.uri!.startsWith('file:')) return true;
+      try {
+        return (await FileSystem!.getInfoAsync(p.uri!)).exists;
+      } catch {
+        return true;
+      }
+    }),
+  );
+  return withUri.filter((_, i) => checks[i]);
 }
 
 /** Compress + geotag a photo taken by the in-app camera. */
@@ -123,6 +157,23 @@ export async function capturePhoto(): Promise<CapturedPhoto | null> {
   return toPhoto(result, location);
 }
 
+/**
+ * Android can close MERCON while the phone's camera app is open (low-memory
+ * phones). The photo isn't lost: it is handed back on the next start. Returns
+ * it (compressed, geotagged now) or null.
+ */
+export async function recoverPendingPhoto(): Promise<CapturedPhoto | null> {
+  try {
+    const pending = await ImagePicker.getPendingResultAsync();
+    const result = Array.isArray(pending) ? pending[0] : pending;
+    if (!result || 'code' in result) return null;
+    if (result.assets?.[0]?.type === 'video') return null;
+    return await toPhoto(result, getDeviceLocationTag());
+  } catch {
+    return null;
+  }
+}
+
 export async function pickFromGallery(): Promise<CapturedPhoto | null> {
   const location = getDeviceLocationTag();
   const result = await ImagePicker.launchImageLibraryAsync({
@@ -132,6 +183,24 @@ export async function pickFromGallery(): Promise<CapturedPhoto | null> {
   });
 
   return toPhoto(result, location);
+}
+
+/** Several screenshots at once from the gallery (trip log), each compressed and tagged with where the phone is now. */
+export async function pickManyFromGallery(): Promise<CapturedPhoto[]> {
+  const location = getDeviceLocationTag();
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: 'images',
+    quality: 1,
+    exif: false,
+    allowsMultipleSelection: true,
+    selectionLimit: 0,
+    orderedSelection: true,
+  });
+  if (result.canceled || !result.assets?.length) return [];
+  return Promise.all(result.assets.map(async (a) => ({
+    ...(await compressPhoto(a.uri, location)),
+    source: a.assetId ?? (a.fileName && a.fileSize ? `${a.fileName}:${a.fileSize}` : null),
+  })));
 }
 
 export interface CapturedMedia {
