@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import {
-  getTrips, getTripById, createTrip, updateTripStatus,
+  getTrips, getTripById, createTrip, updateTripStatus, updateTripEndTime,
   dispatchTrip, replaceDriver, pickupArrive, pickupVerify, deliveryVerify,
   bulkDeleteTrips, bulkUpdateTripStatus, bulkAssignTrips, getUnsettledCompletedTrips, updateTripFinancials, reviewTripCharges,
   logStopDelay, confirmEvidenceTime, confirmTripTimes, bulkImportTrips, updateTripStop, pinStop, updateTripStopsRoute, addExtraStopCharge, getMonthlyTripBoard, shareTripMediaToWhatsApp, sameDayCheck
@@ -48,6 +48,7 @@ router.get('/:id', getTripById);
 // What the driver was sent for this trip, whether it reached the phone, and what they did.
 router.get('/:id/driver-trail', getTripDriverTrail);
 router.patch('/:id/status', updateTripStatus);
+router.patch('/:id/end-time', updateTripEndTime);
 // Undo the driver's progress back to an earlier step (driver tapped ahead by mistake).
 router.get('/:id/progress-steps', validate({ params: idParam }), getProgressSteps);
 router.post('/:id/step-back', validate({ params: idParam, body: tripStepBackBody }), stepBack);

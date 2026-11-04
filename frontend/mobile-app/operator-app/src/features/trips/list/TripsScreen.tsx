@@ -37,7 +37,7 @@ import { FilterChips } from '@/components/FilterChips';
 import { useNow, useTripList, HISTORY_DAYS, SCHEDULE_AFTER, type View as ListView } from './useTripList';
 import { COMPLETED_DELETE_WARNING, askDeleteTrip, canDeleteTrip, deleteTrips } from '../edit/movePlan';
 import {
-  clashesOf, dayLabel, isLateToStart, dayRange, daysBetween, driverNameOf, driverPhoneOf, historyDayIso, needsAttention, phaseOf, tripDayIso, type TimeFmt,
+  clashesOf, dayLabel, isLateToStart, dayRange, daysBetween, driverNameOf, driverPhoneOf, historyDayIso, needsAttention, attentionOf, phaseOf, tripDayIso, type TimeFmt,
 } from './tripListModel';
 
 import { RepeatTripsSheet } from './RepeatTripsSheet';
@@ -165,7 +165,12 @@ export default function TripsScreen() {
     const earliest = [...perDay.keys()].sort()[0];
     return dayRange(todayKey, earliest && earliest < todayKey ? -daysBetween(todayKey, earliest) : 0, SCHEDULE_AFTER);
   }, [perDay, todayKey]);
-  const dayTrips = useMemo(() => tripsOn(toRun, f, tripDayIso, selectedDay, false), [toRun, f, selectedDay]);
+  const allDayTrips = useMemo(() => tripsOn(toRun, f, tripDayIso, selectedDay, false), [toRun, f, selectedDay]);
+  // "N need attention" in the day's header filters the list to those trips.
+  // Kept per day, so moving to another day shows all of its trips again.
+  const [attentionDay, setAttentionDay] = useState<string | null>(null);
+  const attentionOnly = attentionDay === selectedDay;
+  const dayTrips = useMemo(() => (attentionOnly ? allDayTrips.filter((t) => needsAttention(t, now)) : allDayTrips), [allDayTrips, attentionOnly, now]);
   const selectedCount = perDay.get(selectedDay);
   // Trips planned for the chosen day that the driver already started on an earlier day.
   const ranEarly = useMemo(
@@ -295,7 +300,7 @@ export default function TripsScreen() {
   const renderCard = (t: OperatorTrip, showDay = false) => {
     const card = (
       <TripCard
-        trip={t} f={f} now={now} showDay={showDay} clash={clashes.get(t.id)}
+        trip={t} f={f} now={now} showDay={showDay} clash={clashes.get(t.id)} attention={attentionOf(t, now)}
         onPress={selecting ? togglePick : open}
         onLongPress={selecting ? togglePick : setActionsFor}
       />
@@ -449,10 +454,14 @@ export default function TripsScreen() {
                       </TouchableOpacity>
                     ) : null}
                     <View style={{ flex: 1 }} />
-                    <Text style={s.dayCount}>
-                      {plural(selectedCount?.total ?? 0, 'trip')}
-                      {selectedCount?.attention ? <Text style={{ color: '#B42318' }}> · {selectedCount.attention} need attention</Text> : null}
-                    </Text>
+                    <Text style={s.dayCount}>{plural(selectedCount?.total ?? 0, 'trip')}</Text>
+                    {selectedCount?.attention ? (
+                      <TouchableOpacity style={[s.attnChip, attentionOnly && s.attnChipOn]} onPress={() => { tap(); setAttentionDay(attentionOnly ? null : selectedDay); }} hitSlop={6}
+                        accessibilityRole="button" accessibilityState={{ selected: attentionOnly }} accessibilityLabel={attentionOnly ? 'Show all trips' : `Show the ${selectedCount.attention} that need attention`}>
+                        <View style={[s.attnDot, attentionOnly && { backgroundColor: '#fff' }]} />
+                        <Text style={[s.attnText, attentionOnly && { color: '#fff' }]}>{attentionOnly ? 'Show all' : `${selectedCount.attention} need attention`}</Text>
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
                   {dayTrips.length ? (
                     <View style={s.toolRow}>
@@ -762,6 +771,10 @@ function QuickActions({ trip, onClose, onOpen, onDelete }: { trip: OperatorTrip 
 }
 
 const s = StyleSheet.create({
+  attnChip: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, borderWidth: 1, borderColor: '#FDD5D1', backgroundColor: '#FEF3F2', paddingHorizontal: 9, paddingVertical: 4, marginLeft: 6 },
+  attnChipOn: { backgroundColor: '#B42318', borderColor: '#B42318' },
+  attnDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#D92D20' },
+  attnText: { fontSize: 12.5, fontWeight: '800', color: '#B42318' },
   truckChip: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: '#E6F1FB' },
   companyBtn: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ECEDF1' },
   companyBtnOn: { backgroundColor: INK },

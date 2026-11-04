@@ -212,6 +212,17 @@ export function delayReasonOf(t: OperatorTrip): string | null {
   return reason ? String(reason).replace(/([a-z])([A-Z])/g, '$1 $2') : null;
 }
 
+/**
+ * What makes a trip "need attention", in words for its card — the red / amber flags
+ * a card doesn't already show another way (delays have their own late line).
+ */
+export function attentionOf(t: OperatorTrip, now = Date.now()): string[] {
+  const phase = phaseOf(t.status);
+  return flagsOf(t, now)
+    .filter((x) => (x.tone === 'red' || x.tone === 'amber') && x.key !== 'delayed' && !(phase === 'delayed' && x.key === 'overdue'))
+    .map((x) => x.label);
+}
+
 export const needsAttention = (t: OperatorTrip, now = Date.now()) =>
   flagsOf(t, now).some((f) => f.tone === 'red' || f.tone === 'amber');
 
