@@ -2650,3 +2650,29 @@ model CustomerRouteTransit {
   @@index([customerId])
   @@map("customer_route_transits")
 }
+
+// One Gemini call and what it cost — the AI usage page (Settings → AI usage).
+// The cost is worked out when the call is made, from the model's list price per
+// million tokens at that time (services/aiUsage.ts PRICES), so a later price
+// change doesn't rewrite past months.
+model AiUsage {
+  id            String   @id @default(uuid()) @db.Uuid
+  createdAt     DateTime @default(now()) @db.Timestamptz
+  // What it was for: screenshot_read (customer-app screenshots) | document_ocr.
+  feature       String
+  // What started it: upload | auto_fill | read_button | document_import | bulk_ocr.
+  source        String?
+  model         String
+  input_tokens  Int      @default(0)
+  output_tokens Int      @default(0)
+  cost_usd      Decimal  @default(0) @db.Decimal(12, 6)
+  tripId        String?  @db.Uuid
+  documentId    String?  @db.Uuid
+  // The office user who tapped it; null for reads started by an upload.
+  userId        String?  @db.Uuid
+
+  @@index([createdAt])
+  @@index([feature, createdAt])
+  @@index([tripId])
+  @@map("ai_usage")
+}
