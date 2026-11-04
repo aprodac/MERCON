@@ -1,3 +1,4 @@
+import { logAuditEvent } from '../services/auditService';
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
@@ -7,7 +8,7 @@ import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
 import { Prisma, TripStatus, StopType, DriverStatus, AssetStatus, AssignmentEntityType, DocStatus } from '@prisma/client';
 import { logger } from '../utils/logger';
-import { isValidTransition, completeTripAndInvoice, stampStopTransition, releaseDriversIfFree, releaseVehiclesIfFree, type DelayDetection } from '../services/tripLifecycle';
+import { isValidTransition, completeTripAndInvoice, endTimeProblem, stampStopTransition, releaseDriversIfFree, releaseVehiclesIfFree, type DelayDetection } from '../services/tripLifecycle';
 import { findRateForLane, findPricingRuleForLane, findQuotationForLane } from '../services/rateLookup';
 import { resolveLocation } from './locationController';
 import { resolveVehicleLocation, resolveVehicleLocationsForTrips } from '../services/locationResolver';
@@ -1573,7 +1574,14 @@ export const updateTripStatus = async (req: Request, res: Response) => {
       // Completing a trip always goes through the shared helper so every
       // path that can complete a trip also generates its invoice.
       if (status === TripStatus.Completed) {
-        return completeTripAndInvoice(tx, tripId, (req as any).user?.id);
+        // The office may say when it really ended (default in the app: the driver's last screenshot).
+        let endedAt: Date | null = null;
+        if (req.body.ended_at != null) {
+          endedAt = new Date(String(req.body.ended_at));
+          const problem = endTimeProblem(current, endedAt);
+          if (problem) throw Object.assign(new Error('BAD_END_TIME'), { detail: problem });
+        }
+        return completeTripAndInvoice(tx, tripId, (req as any).user?.id, endedAt);
       }
 
       const updateData: any = { status: status as TripStatus, updated_by: (req as any).user?.id };
@@ -1631,6 +1639,9 @@ export const updateTripStatus = async (req: Request, res: Response) => {
     if (error.message === 'INVALID_TRANSITION') {
       return res.status(400).json({ success: false, error: { code: 'INVALID_TRANSITION', message: 'That status change is not allowed from the trip\'s current state' } });
     }
+    if (error.message === 'BAD_END_TIME') {
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: error.detail } });
+    }
     if (error.message === 'MISSING_ASSIGNMENT') {
       return res.status(400).json({ success: false, error: { code: 'MISSING_ASSIGNMENT', message: 'Assign a driver and vehicle before dispatching this trip' } });
     }
@@ -1638,6 +1649,33 @@ export const updateTripStatus = async (req: Request, res: Response) => {
       return res.status(400).json(conflictError(error.message));
     }
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to update trip status' } });
+  }
+};
+
+/**
+ * PATCH /trips/:id/end-time { ended_at } — correct when a finished trip ended
+ * (the office closed it for the driver and the time was off). Completed trips
+ * only: an invoiced trip's times are what was billed.
+ */
+export const updateTripEndTime = async (req: Request, res: Response) => {
+  try {
+    const rawId = req.params.id as string;
+    const tripId = isUuid(rawId) ? rawId : (await resolveTripId(rawId));
+    const trip = tripId ? await prisma.trip.findFirst({ where: { id: tripId, deletedAt: null }, select: { id: true, status: true, actual_start: true, actual_end: true } }) : null;
+    if (!trip) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
+    if (trip.status !== TripStatus.Completed) {
+      return res.status(400).json({ success: false, error: { code: 'INVALID_STATE', message: trip.status === TripStatus.Invoiced ? 'This trip is invoiced; its end time can’t change.' : 'Only a finished trip has an end time to change.' } });
+    }
+    const endedAt = new Date(String(req.body?.ended_at ?? ''));
+    const problem = endTimeProblem(trip, endedAt);
+    if (problem) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: problem } });
+    const userId = isUuid((req as any).user?.id) ? (req as any).user.id : undefined;
+    const updated = await prisma.trip.update({ where: { id: trip.id }, data: { actual_end: endedAt, updated_by: userId } });
+    void logAuditEvent({ req, action: 'TRIP_END_TIME_CHANGED', entityType: 'Trip', entityId: trip.id, metadata: { from: trip.actual_end?.toISOString() ?? null, to: endedAt.toISOString() } });
+    res.json({ success: true, data: { id: updated.id, actual_end: updated.actual_end } });
+  } catch (error) {
+    logger.error({ err: error }, 'updateTripEndTime error:');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to change the end time' } });
   }
 };
 

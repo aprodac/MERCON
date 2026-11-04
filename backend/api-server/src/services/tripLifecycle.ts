@@ -151,12 +151,19 @@ export async function completeTrip(
   tx: Prisma.TransactionClient,
   tripId: string,
   userId: string | null | undefined,
+  /**
+   * When the trip really ended, if the office says so. A driver who never closed
+   * the trip used to get "now" — the moment the office tapped Confirm delivery —
+   * so a duty ended at 14:27 read "ended 08:25 · 6 h 42 over" (TestFlight 4 Nov).
+   * Check it with endTimeProblem() first.
+   */
+  endedAt?: Date | null,
 ) {
   const trip = await tx.trip.findUnique({ where: { id: tripId } });
   if (!trip) throw new Error('NOT_FOUND');
 
   // Stamp the final dropoff stop
-  const now = new Date();
+  const now = endedAt ?? new Date();
   const finalDropoff = await tx.tripStop.findFirst({
     where: { tripId, stop_type: StopType.Dropoff, deletedAt: null },
     orderBy: { stop_sequence: 'desc' },
@@ -179,7 +186,7 @@ export async function completeTrip(
     where: { id: tripId },
     data: {
       status: TripStatus.Completed,
-      actual_end: trip.actual_end ?? now,
+      actual_end: endedAt ?? trip.actual_end ?? now,
       updated_by: userId ?? undefined,
     },
   });
@@ -188,6 +195,21 @@ export async function completeTrip(
   await releaseVehiclesIfFree(tx, [trip.vehicleId]);
 
   return updatedTrip;
+}
+
+/**
+ * Why an end time the office picked can't be used, or null when it can: a real
+ * time, not in the future, not before the trip started.
+ */
+export function endTimeProblem(
+  trip: { actual_start: Date | null },
+  endedAt: Date,
+  now: Date = new Date(),
+): string | null {
+  if (Number.isNaN(endedAt.getTime())) return 'Pick a valid end time.';
+  if (endedAt.getTime() > now.getTime() + 2 * 60_000) return 'The end time can’t be in the future.';
+  if (trip.actual_start && endedAt.getTime() < trip.actual_start.getTime()) return 'The end time is before the trip started.';
+  return null;
 }
 
 /** Trip statuses that keep a driver and truck "On trip". */

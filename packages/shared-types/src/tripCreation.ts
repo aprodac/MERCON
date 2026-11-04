@@ -1150,9 +1150,13 @@ export function countPastTrips(rows: Pick<TripImportRow, 'planned_start'>[], now
 
 /**
  * Status for trips entered after the fact. Only rows that start before now
- * change: 'Completed' marks them done; 'Incomplete' keeps them live
- * (In Transit if they started today or yesterday, Draft if older).
- * Future rows always stay Scheduled.
+ * change: 'Completed' marks them done; 'Incomplete' keeps them live —
+ * Scheduled if they were due today or yesterday (the server makes a past
+ * Scheduled trip Delayed, shown as "Starting late" until the driver starts),
+ * Draft if older. Future rows always stay Scheduled.
+ *
+ * 'Incomplete' used to give In Transit: a trip created at 11:12 for 11:00 read
+ * "On the road" before the driver had even accepted it (TestFlight 3 Nov, TRP-0137).
  */
 export function applyPastTripStatus<T extends Pick<TripImportRow, 'planned_start' | 'status'>>(
   rows: T[],
@@ -1165,6 +1169,6 @@ export function applyPastTripStatus<T extends Pick<TripImportRow, 'planned_start
     const t = new Date(row.planned_start).getTime();
     if (isNaN(t) || t >= now) return { ...row, status: 'Scheduled' };
     if (choice === 'Completed') return { ...row, status: 'Completed' };
-    return { ...row, status: dateInZone(t, tz) < yesterday ? 'Draft' : 'InTransit' };
+    return { ...row, status: dateInZone(t, tz) < yesterday ? 'Draft' : 'Scheduled' };
   });
 }

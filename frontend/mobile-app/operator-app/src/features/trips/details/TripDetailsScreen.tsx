@@ -36,6 +36,7 @@ import { ShareSheet, type ShareTarget } from './components/ShareSheet';
 import { MediaViewer, type ViewerItem } from './components/MediaViewer';
 import { DriverLog, LogStopSheet, driverLogOf, type LogEntry } from './components/DriverLog';
 import { DutyTimeline, dutyOf } from './components/DutyTimeline';
+import { EndTimeSheet } from './components/EndTimeSheet';
 import { TripTimesSheet } from './components/TripTimesSheet';
 import { PinSheet } from './components/PinSheet';
 import { ActivitySheet, ChargesSheet, MoreSheet, UploadSheet } from './components/Sheets';
@@ -73,6 +74,10 @@ export default function TripDetailsScreen() {
   // A 10 / 12 hours duty shows its timeline; its stop list (made from the screenshots) folds away.
   const [dutyStops, setDutyStops] = useState(false);
   const [dutyReview, setDutyReview] = useState(false);
+  // Customer-app trips check their screenshots in one flow (DutyTimeline) — "Check times" from a stop or photo opens it there.
+  const [reviewAsk, setReviewAsk] = useState<{ stop: string | null; at: number } | null>(null);
+  // Confirm delivery / change a finished trip's end: asks when it ended (TestFlight 4 Nov, TRP-0136).
+  const [endSheet, setEndSheet] = useState<'confirm' | 'edit' | null>(null);
   /** A photo being moved to another stop (the stop picker is open). */
   const [moving, setMoving] = useState<{ docId: string; fromStopId: string | null } | null>(null);
   const [pinTarget, setPinTarget] = useState<{ stop: Stop; label: string; photoPins?: PhotoPin[]; preselect?: string | null } | null>(null);
@@ -88,10 +93,9 @@ export default function TripDetailsScreen() {
   if (trip && !linkDone) {
     setLinkDone(true);
     if (params.share === 'delay' || params.share === 'status' || params.share === 'assignment') setShare({ type: 'quick', kind: params.share });
-    // A duty trip checks its screenshots in its own flow (DutyTimeline), not the stop-times sheet.
-    // A screenshot on no stop has no row in Check times: then the Stops tab (Driver's screenshots on top) is where to check it.
+    // Customer-app trips (duty or not) check their screenshots one by one (DutyTimeline), owner 4 Nov.
     if (params.times === '1') {
-      if (dutyOf(trip)) setDutyReview(true);
+      if (dutyOf(trip) || trip.driver_workflow === 'EXTERNAL_APP') setDutyReview(true);
       else if (!driverLogOf(trip).some((e) => !e.stop_id)) setCheckingTimes(true);
     }
   }
@@ -185,6 +189,7 @@ export default function TripDetailsScreen() {
   // ── Actions ────────────────────────────────────────────────────────────────
   const advance = () => {
     if (!next) return;
+    if (trip.status === 'InTransit' || trip.status === 'Delayed') { setEndSheet('confirm'); return; }
     const run = async () => {
       setBusy(true);
       try {
@@ -381,7 +386,20 @@ export default function TripDetailsScreen() {
   const askMove = (docId: string, fromStopId: string | null) => { setViewer(null); setTimeout(() => setMoving({ docId, fromStopId }), 300); };
 
   const externalApp = trip.driver_workflow === 'EXTERNAL_APP';
-  const openTimes = (stopId: string | null) => { setViewer(null); setTimeout(() => { setTimesStop(stopId); setCheckingTimes(true); }, 300); };
+  const openTimes = (stopId: string | null) => {
+    setViewer(null);
+    setTimeout(() => {
+      if (externalApp) { setTab('stops'); setReviewAsk({ stop: stopId, at: Date.now() }); return; }
+      setTimesStop(stopId);
+      setCheckingTimes(true);
+    }, 300);
+  };
+  const checkTimes = (stopId: string | null | undefined) => {
+    // A stop's link → its screenshot in the one-by-one check; "Edit times" (no stop) → every stop's times, by hand.
+    if (externalApp && stopId) { setReviewAsk({ stop: stopId, at: Date.now() }); return; }
+    setTimesStop(stopId ?? null);
+    setCheckingTimes(true);
+  };
 
   const openPhotos = (u: DriverUpdate, index: number) => {
     const st = stops.find((x) => x.id === u.stop?.id);
@@ -519,7 +537,7 @@ export default function TripDetailsScreen() {
             )}
           </View>
           <View style={s.sheetTop}>
-            <TripHeader trip={trip} phase={phase} f={f}>
+            <TripHeader trip={trip} phase={phase} f={f} onEditEnd={() => setEndSheet('edit')}>
               <View style={s.actions}>
                 {actions.map((a) => (
                   <TouchableOpacity key={a.key} style={s.action} disabled={!a.onPress} onPress={() => { tap(); a.onPress?.(); }} activeOpacity={0.7}
@@ -556,7 +574,7 @@ export default function TripDetailsScreen() {
         <View style={{ paddingHorizontal: 16 }} onLayout={(e) => { tabBodyY.current = e.nativeEvent.layout.y; }}>
           {tab === 'stops' && trip && dutyOf(trip) ? (
             <>
-            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} />
+            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} onEditEnd={() => setEndSheet('edit')} reviewAsk={reviewAsk} />
             <TouchableOpacity onPress={() => setDutyStops((v) => !v)} style={{ alignSelf: 'center', paddingVertical: 8, marginBottom: 8 }} accessibilityRole="button">
               <Text style={{ fontSize: 13, fontWeight: '700', color: '#2563EB' }}>{dutyStops ? 'Hide stop details' : 'Stop details, photos & driver steps'}</Text>
             </TouchableOpacity>
@@ -568,7 +586,7 @@ export default function TripDetailsScreen() {
               f={f}
               onOpenPhotos={openPhotos}
               onSendUpdate={(u) => setShare({ type: 'update', update: u })}
-              onCheckTimes={(stopId) => { setTimesStop(stopId ?? null); setCheckingTimes(true); }}
+              onCheckTimes={checkTimes}
               onSetPin={(st) => openPin(st)}
               focusStopId={focusStop}
               onStopLayout={params.stop ? onStopLayout : undefined}
@@ -578,6 +596,26 @@ export default function TripDetailsScreen() {
               onAddMedia={uploadAtStop}
             />
             ) : null}
+            </>
+          ) : tab === 'stops' && externalApp ? (
+            <>
+            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} reviewAsk={reviewAsk} />
+            <StopsTab
+              trip={trip}
+              phase={phase}
+              updates={updates}
+              f={f}
+              onOpenPhotos={openPhotos}
+              onSendUpdate={(u) => setShare({ type: 'update', update: u })}
+              onCheckTimes={checkTimes}
+              onSetPin={(st) => openPin(st)}
+              focusStopId={focusStop}
+              onStopLayout={params.stop ? onStopLayout : undefined}
+              onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
+              onRestorePhotos={restorePhotos}
+              onUndoStepBack={undoStepBack}
+              onAddMedia={uploadAtStop}
+            />
             </>
           ) : tab === 'stops' ? (
             <>
@@ -607,7 +645,7 @@ export default function TripDetailsScreen() {
               f={f}
               onOpenPhotos={openPhotos}
               onSendUpdate={(u) => setShare({ type: 'update', update: u })}
-              onCheckTimes={(stopId) => { setTimesStop(stopId ?? null); setCheckingTimes(true); }}
+              onCheckTimes={checkTimes}
               onSetPin={(st) => openPin(st)}
               focusStopId={focusStop}
               onStopLayout={params.stop ? onStopLayout : undefined}
@@ -709,6 +747,16 @@ export default function TripDetailsScreen() {
         onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
         onDelete={canDeleteTrip(trip) ? deleteTrip : undefined}
       />
+      {endSheet ? (
+        <EndTimeSheet visible trip={trip} tz={tz} f={f} mode={endSheet} dutyHours={dutyOf(trip)} onClose={() => setEndSheet(null)}
+          onSubmit={async (endedAt) => {
+            if (endSheet === 'confirm') await operatorService.updateTripStatus(trip.id, 'Completed', { ended_at: endedAt });
+            else await operatorService.updateTripEndTime(trip.id, endedAt);
+            setEndSheet(null);
+            invalidateOperatorTrips();
+            reload();
+          }} />
+      ) : null}
       <StepBackSheet visible={sheet === 'stepback'} tripId={trip.id} f={f} onClose={() => setSheet(null)} onDone={reload} />
       <UploadSheet visible={sheet === 'upload'} onClose={() => setSheet(null)} onPick={upload} />
       <ActivitySheet visible={sheet === 'activity'} trip={trip} f={f} halts={overview?.halts ?? null} onClose={() => setSheet(null)} />
