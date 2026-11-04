@@ -479,7 +479,8 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
               onScroll={(ev) => onPagerScroll(ev.nativeEvent.contentOffset.x)}>
               {rows.map((r) => (
                 <View key={r.e.id} style={{ width: shotW }}>
-                  <ZoomableImage uri={resolveMediaUrl(r.e.docs[0]?.file_url)} style={[s.shot, { width: shotW }]} />
+                  {/* Changing a time: the screenshot gets smaller so the wheel has room (owner 4 Nov: "too cramped"). */}
+                  <ZoomableImage uri={resolveMediaUrl(r.e.docs[0]?.file_url)} style={[s.shot, { width: shotW, height: editing ? 150 : 250 }]} />
                   {r.e.docs.length > 1 ? <View style={s.shotMore}><Text style={s.moreText}>+{r.e.docs.length - 1}</Text></View> : null}
                 </View>
               ))}
@@ -487,12 +488,14 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
           ) : null}
           <View style={s.underShot}>
             <Text style={s.shotHint} numberOfLines={1}>Sent {f.smart(row.e.at)}{row.e.place ? ` · near ${row.e.place}` : ''}</Text>
-            {repeats ? (
+            {!editing && repeats ? (
               <Text style={[s.link, looksSame && { color: '#B54708' }]} onPress={() => { tap(); void markSame(); }} accessibilityRole="button">
                 {looksSame ? `Looks like #${repeats.n} · ` : ''}Same as #{repeats.n}
               </Text>
             ) : null}
-            <Text style={[s.link, { color: RED }]} onPress={() => { tap(); void remove(); }} accessibilityRole="button">{removing ? 'Tap again' : 'Remove'}</Text>
+            {editing ? (
+              <Text style={s.link} onPress={() => { tap(); setEditing(null); }} accessibilityRole="button">Done</Text>
+            ) : <Text style={[s.link, { color: RED }]} onPress={() => { tap(); void remove(); }} accessibilityRole="button">{removing ? 'Tap again' : 'Remove'}</Text>}
           </View>
         </View>
 
@@ -550,7 +553,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
           </TouchableOpacity>
         ) : null}
         {editing ? (
-          <TimeWheel compact key={`${row.e.id}-${editing}`} value={clock(editing === 'arrive' ? arrive : depart) === '—' ? clock(row.e.at) : clock(editing === 'arrive' ? arrive : depart)}
+          <TimeWheel key={`${row.e.id}-${editing}`} value={clock(editing === 'arrive' ? arrive : depart) === '—' ? clock(row.e.at) : clock(editing === 'arrive' ? arrive : depart)}
             onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c)) : setDepart(withClock(c)))} />
         ) : null}
         {departBad ? <Text style={s.error}>Left is before arrived — fix one of the two.</Text> : null}
