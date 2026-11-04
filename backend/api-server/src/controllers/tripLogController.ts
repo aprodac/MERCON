@@ -184,7 +184,8 @@ export const readTripLogEntry = async (req: Request, res: Response) => {
     const where = { entity_type: 'Trip', entity_id: tripId, deletedAt: null, ai_extracted_json: { path: ['log_entry'], equals: entry } };
     const docs = await prisma.document.findMany({ where, select: { id: true, mime_type: true } });
     if (!docs.length) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'That screenshot is not on this trip' } });
-    for (const d of docs.filter((x) => x.mime_type?.startsWith('image/'))) await readTripLogDocument(d.id);
+    const userId = isUuid((req as any).user?.id) ? (req as any).user.id : null;
+    for (const d of docs.filter((x) => x.mime_type?.startsWith('image/'))) await readTripLogDocument(d.id, { source: 'read_button', userId });
     const fresh = await prisma.document.findMany({ where, select: { id: true, ai_extracted_json: true } });
     void logAuditEvent({ req, action: 'TRIP_LOG_ENTRY_READ', entityType: 'Trip', entityId: tripId, metadata: { entry, documents: docs.length } });
     res.json({ success: true, data: { docs: fresh.map((d) => ({ id: d.id, read: (d.ai_extracted_json as { read?: unknown } | null)?.read ?? null })) } });

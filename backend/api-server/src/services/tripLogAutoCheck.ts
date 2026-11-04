@@ -54,7 +54,7 @@ export async function autoCheckTrip(tripId: string, userId: string | null): Prom
     const unread = open.flatMap((e) => e.docs).filter((d) => d.mime_type?.startsWith('image/') && !(d.ai_extracted_json as { read?: unknown } | null)?.read);
     for (const d of unread.slice(0, AUTO_CHECK_MAX_READS)) {
       try {
-        await readTripLogDocument(d.id);
+        await readTripLogDocument(d.id, { source: 'auto_fill', userId });
         read += 1;
       } catch (err) {
         logger.warn({ err: (err as Error)?.message, documentId: d.id }, 'auto-check read failed');

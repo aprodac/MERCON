@@ -1,3 +1,4 @@
+import { recordAiUsage, type AiUsageMeta } from './aiUsage';
 import axios from 'axios';
 import fs from 'fs';
 import path from 'path';
@@ -121,7 +122,7 @@ export function getLocalFilePathFromUrl(fileUrl: string): string | null {
 export interface GeminiUsage { model: string; promptTokens: number; outputTokens: number }
 
 /** One generateContent call: the configured model first, then the fallbacks. Throws when every model fails. */
-export async function generateWithGemini(apiKey: string, requestPayload: unknown): Promise<{ text: string; usage: GeminiUsage }> {
+export async function generateWithGemini(apiKey: string, requestPayload: unknown, meta?: AiUsageMeta): Promise<{ text: string; usage: GeminiUsage }> {
   const primaryModel = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
   const fallbackModels = ['gemini-2.0-flash', 'gemini-1.5-flash'];
   const modelsToTry = Array.from(new Set([primaryModel, ...fallbackModels]));
@@ -138,7 +139,10 @@ export async function generateWithGemini(apiKey: string, requestPayload: unknown
       const text = response?.data?.candidates?.[0]?.content?.parts?.[0]?.text;
       if (text) {
         const u = response.data.usageMetadata ?? {};
-        return { text, usage: { model, promptTokens: Number(u.promptTokenCount) || 0, outputTokens: (Number(u.candidatesTokenCount) || 0) + (Number(u.thoughtsTokenCount) || 0) } };
+        const usage = { model, promptTokens: Number(u.promptTokenCount) || 0, outputTokens: (Number(u.candidatesTokenCount) || 0) + (Number(u.thoughtsTokenCount) || 0) };
+        // Settings → AI usage: every answered call, with what it was for.
+        if (meta) void recordAiUsage(meta, usage);
+        return { text, usage };
       }
     } catch (err: any) {
       lastError = err;
@@ -154,6 +158,8 @@ export async function generateWithGemini(apiKey: string, requestPayload: unknown
 export async function analyzeDocumentWithAI(
   filePath: string,
   documentTypes?: DocumentTypeChoice[],
+  /** Who asked (AI usage page); the feature is always document_ocr. */
+  usageMeta?: Omit<AiUsageMeta, 'feature'>,
 ): Promise<OcrResult> {
   const fallback = fallbackRegexExtract(path.basename(filePath));
 
@@ -238,7 +244,7 @@ Respond ONLY with valid JSON inside a json code block.
       ],
     };
 
-    const { text: responseText } = await generateWithGemini(apiKey, requestPayload);
+    const { text: responseText } = await generateWithGemini(apiKey, requestPayload, { feature: 'document_ocr', ...usageMeta });
 
     // Parse JSON block from response text
     let jsonString = responseText;
