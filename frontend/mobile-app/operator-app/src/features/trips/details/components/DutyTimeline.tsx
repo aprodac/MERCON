@@ -137,10 +137,16 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
     setFilled(null);
     try {
       const r = await operatorService.autoCheckTripLog(trip.id);
+      // Say exactly what happened (owner 4 Nov: "couldn't read sure times" didn't say whether the AI ran at all).
+      const parts: string[] = [];
+      if (r.checked) parts.push(`${r.checked} filled`);
+      if (r.unsure) parts.push(`${r.unsure} read but not sure — times filled in, check them`);
+      if (r.no_times) parts.push(`${r.no_times} show no time`);
+      if (r.failed) parts.push(`AI couldn’t read ${r.failed}${r.error ? `: ${r.error}` : ''}`);
       setFilled(
-        r.checked
-          ? `${r.checked} filled from the screenshots${r.left ? ` · ${r.left} left for you to check` : ' · all done'}`
-          : r.reader ? 'Couldn’t read sure times off these screenshots — check them one by one.' : 'Screenshot reading isn’t set up on this server.',
+        !r.reader ? 'Screenshot reading isn’t set up on this server.'
+          : parts.length ? `${parts.join(' · ')}${r.checked && !r.left ? ' · all done' : ''}`
+            : 'Nothing to read: every screenshot is already checked.',
       );
       onDone();
     } catch (err) {
