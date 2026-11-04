@@ -35,11 +35,16 @@ interface Props {
   showDay?: boolean;
   /** This trip double-books its driver or truck ("Overlaps TRP-0026 · same driver"). */
   clash?: string | null;
+  /**
+   * Why it needs attention ("No truck", "Not started · 20m late"), shown on the card so
+   * "1 need attention" points at something (TestFlight 1 Nov: "What need attention?").
+   */
+  attention?: string[];
   onPress: (t: OperatorTrip) => void;
   onLongPress: (t: OperatorTrip) => void;
 }
 
-function TripCardBase({ trip: t, f, now, showDay, clash, onPress, onLongPress }: Props) {
+function TripCardBase({ trip: t, f, now, showDay, clash, attention, onPress, onLongPress }: Props) {
   const phase = phaseOf(t.status);
   const ps = PHASE_STYLE[phase];
   const route = routeOf(t);
@@ -77,7 +82,7 @@ function TripCardBase({ trip: t, f, now, showDay, clash, onPress, onLongPress }:
       onPress={() => onPress(t)}
       onLongPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); onLongPress(t); }}
       delayLongPress={300}
-      style={[s.card, (phase === 'delayed' || !!clash) && s.cardUrgent, muted && { opacity: 0.65 }]}
+      style={[s.card, (phase === 'delayed' || !!clash || !!attention?.length) && s.cardUrgent, muted && { opacity: 0.65 }]}
     >
       {/* Customer · status */}
       <View style={s.top}>
@@ -134,6 +139,13 @@ function TripCardBase({ trip: t, f, now, showDay, clash, onPress, onLongPress }:
           </View>
         );
       })()}
+
+      {attention?.length ? (
+        <View style={s.reason}>
+          <AlertCircle size={14} color={RED} strokeWidth={2.4} />
+          <Text style={s.reasonText} numberOfLines={2}>{`Needs attention · ${attention.join(' · ')}`}</Text>
+        </View>
+      ) : null}
 
       {clash ? (
         <View style={s.reason}>

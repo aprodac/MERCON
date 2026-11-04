@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import {
-  getTrips, getTripById, createTrip, updateTripStatus,
+  getTrips, getTripById, createTrip, updateTripStatus, updateTripEndTime,
   dispatchTrip, replaceDriver, pickupArrive, pickupVerify, deliveryVerify,
   bulkDeleteTrips, bulkUpdateTripStatus, bulkAssignTrips, getUnsettledCompletedTrips, updateTripFinancials, reviewTripCharges,
   logStopDelay, confirmEvidenceTime, confirmTripTimes, bulkImportTrips, updateTripStop, pinStop, updateTripStopsRoute, addExtraStopCharge, getMonthlyTripBoard, shareTripMediaToWhatsApp, sameDayCheck
@@ -8,7 +8,7 @@ import {
 import { exportTrips } from '../controllers/tripExportController';
 import { getTripTrackingLink, getTripTrackingLinks, trackingLinkBody, trackingLinksBody } from '../controllers/trackingController';
 import { idParam, logEntryToStopBody } from '../schemas';
-import { deleteTripPhoto, logEntryOffStop, logEntryToStop, moveTripPhoto } from '../controllers/tripLogController';
+import { autoCheckTripLog, readTripLogEntry, deleteTripPhoto, logEntryOffStop, logEntryToStop, moveTripPhoto } from '../controllers/tripLogController';
 import { getTripDriverTrail } from '../controllers/driverPhoneController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
@@ -48,6 +48,7 @@ router.get('/:id', getTripById);
 // What the driver was sent for this trip, whether it reached the phone, and what they did.
 router.get('/:id/driver-trail', getTripDriverTrail);
 router.patch('/:id/status', updateTripStatus);
+router.patch('/:id/end-time', updateTripEndTime);
 // Undo the driver's progress back to an earlier step (driver tapped ahead by mistake).
 router.get('/:id/progress-steps', validate({ params: idParam }), getProgressSteps);
 router.post('/:id/step-back', validate({ params: idParam, body: tripStepBackBody }), stepBack);
@@ -58,6 +59,8 @@ router.post('/:id/step-forward', validate({ params: idParam }), stepForward);
 // Trip log (customer-app trips): make a driver's log entry a stop, or add it to one.
 router.post('/:id/log/:entry/stop', validate({ body: logEntryToStopBody }), logEntryToStop);
 router.delete('/:id/log/:entry/stop', logEntryOffStop);
+router.post('/:id/log/auto-check', autoCheckTripLog);
+router.post('/:id/log/:entry/read', readTripLogEntry);
 // A driver's photo / screenshot sent by mistake → Recently deleted.
 router.delete('/:id/photos/:docId', deleteTripPhoto);
 // …or sent at the wrong stop → move it to the right one.

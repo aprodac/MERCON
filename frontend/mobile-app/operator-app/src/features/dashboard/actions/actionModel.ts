@@ -328,7 +328,8 @@ export function buildActions(src: ActionSources): ActionItem[] {
       urgency: 'today',
       group: 'trips',
       title: `${count} screenshot${count > 1 ? 's' : ''} · check stop times`,
-      detail: [trip?.ref_id ?? u?.trip?.ref_id, trip?.customer ?? u?.trip?.customer_name, trip?.plate ?? (u ? unitName(u) : null), route, when].filter(Boolean).join(' · ') || 'Driver uses the customer’s app',
+      // …and who drove it (TestFlight 1 Nov, Check stop times: "Show driver").
+      detail: [trip?.ref_id ?? u?.trip?.ref_id, trip?.customer ?? u?.trip?.customer_name, trip?.driver ?? u?.driver?.name ?? null, trip?.plate ?? (u ? unitName(u) : null), route, when].filter(Boolean).join(' · ') || 'Driver uses the customer’s app',
       at: null,
       tripId,
       primary: { label: 'Check', intent: { type: 'trip', tripId, tab: 'stops', times: true } },

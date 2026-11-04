@@ -5,6 +5,9 @@
  * then sit on that stop, so Check times and the stop's photos work as usual.
  * The work is in services/tripLogPlace.ts (the driver app uses it too).
  */
+import { autoCheckTrip } from '../services/tripLogAutoCheck';
+import { readTripLogDocument } from '../services/tripLogRead';
+import { env } from '../config/env';
 import { Request, Response } from 'express';
 import { DocStatus, Prisma } from '@prisma/client';
 import { prisma } from '../db';
@@ -139,5 +142,54 @@ export const moveTripPhoto = async (req: Request, res: Response) => {
   } catch (error) {
     logger.error({ err: error }, 'moveTripPhoto error:');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to move the photo' } });
+  }
+};
+
+/**
+ * POST /trips/:id/log/auto-check — "Fill from screenshots": read the customer-app
+ * screenshots (Gemini, only those not read yet) and save every sure stop time as
+ * checked; the rest stay for the office (services/tripLogAutoCheck).
+ */
+export const autoCheckTripLog = async (req: Request, res: Response) => {
+  try {
+    const raw = req.params.id as string;
+    const tripId = isUuid(raw) ? raw : await resolveTripId(raw);
+    if (!tripId) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
+    const userId = isUuid((req as any).user?.id) ? (req as any).user.id : null;
+    const result = await autoCheckTrip(tripId, userId);
+    if (!result) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
+    void logAuditEvent({ req, action: 'TRIP_LOG_AUTO_CHECKED', entityType: 'Trip', entityId: tripId, metadata: { read: result.read, checked: result.checked, left: result.left } });
+    res.json({ success: true, data: result });
+  } catch (error) {
+    logger.error({ err: error }, 'autoCheckTripLog error:');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not fill the times from the screenshots' } });
+  }
+};
+
+/**
+ * POST /trips/:id/log/:entry/read — read ONE send's screenshots with Gemini now
+ * (the ✨ Read link in the operator app's check sheet). Reads again even if it was
+ * read on upload, and returns what each screenshot says; nothing is saved to the
+ * stop — the office confirms with Correct.
+ */
+export const readTripLogEntry = async (req: Request, res: Response) => {
+  try {
+    if (!env.GEMINI_API_KEY) {
+      return res.status(503).json({ success: false, error: { code: 'READER_OFF', message: 'Screenshot reading isn’t set up on this server.' } });
+    }
+    const raw = req.params.id as string;
+    const entry = req.params.entry as string;
+    const tripId = isUuid(raw) ? raw : await resolveTripId(raw);
+    if (!tripId) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
+    const where = { entity_type: 'Trip', entity_id: tripId, deletedAt: null, ai_extracted_json: { path: ['log_entry'], equals: entry } };
+    const docs = await prisma.document.findMany({ where, select: { id: true, mime_type: true } });
+    if (!docs.length) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'That screenshot is not on this trip' } });
+    for (const d of docs.filter((x) => x.mime_type?.startsWith('image/'))) await readTripLogDocument(d.id);
+    const fresh = await prisma.document.findMany({ where, select: { id: true, ai_extracted_json: true } });
+    void logAuditEvent({ req, action: 'TRIP_LOG_ENTRY_READ', entityType: 'Trip', entityId: tripId, metadata: { entry, documents: docs.length } });
+    res.json({ success: true, data: { docs: fresh.map((d) => ({ id: d.id, read: (d.ai_extracted_json as { read?: unknown } | null)?.read ?? null })) } });
+  } catch (error) {
+    logger.error({ err: error }, 'readTripLogEntry error:');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not read the screenshot' } });
   }
 };

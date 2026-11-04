@@ -214,3 +214,90 @@ export function suggestForEntry(
     needs_check: confidence < TRIP_LOG_READ_SURE,
   };
 }
+
+/**
+ * The read's times for a send already on a stop (the driver placed it): the line
+ * naming that stop, else the line with times. null when the screenshot wasn't read
+ * or shows no time. Confidence drops when no line names the stop.
+ */
+export function readForStop(
+  docs: readonly TripLogDoc[],
+  stop: { location_name: string | null },
+): { arrive_at: string | null; depart_at: string | null; confidence: number; line: string | null } | null {
+  const read = entryRead(docs);
+  if (!read) return null;
+  const timed = read.stops.filter((s) => s.arrive_at || s.depart_at);
+  if (!timed.length) return null;
+  const name = stop.location_name ?? '';
+  let best: { s: TripLogReadStop; score: number } | null = null;
+  for (const s of timed) {
+    const score = name ? placeSimilarity(s.name, name) : 0;
+    if (score >= 0.5 && (!best || score > best.score)) best = { s, score };
+  }
+  const line = best?.s ?? timed[0];
+  const confidence = read.confidence * (best ? 1 : timed.length === 1 ? 0.85 : 0.6);
+  return { arrive_at: line.arrive_at ?? null, depart_at: line.depart_at ?? null, confidence, line: line.name || null };
+}
+
+/** One send and what "Fill from screenshots" would do with it. */
+export interface AutoCheckStep {
+  entry: string;
+  /** confirm: times onto the stop it is on · attach: onto another stop · new: a stop made for it. */
+  action: 'confirm' | 'attach' | 'new';
+  stop_id: string | null;
+  stop_type: 'Pickup' | 'Dropoff';
+  name: string;
+  arrive_at: string;
+  depart_at: string | null;
+  confidence: number;
+  /** Sure enough to save as checked without the office looking. */
+  sure: boolean;
+}
+
+/**
+ * What one tap of "Fill from screenshots" does, send by send (oldest first), for
+ * sends not checked yet. A duty (10 / 12 hours) has no stop list: every send is a
+ * new Load / Offload stop, alternating from the one before. Sends the reads say
+ * nothing about are left out (the office checks those by hand).
+ */
+export function planAutoCheck(
+  entries: readonly (TripLogEntry & { checked: boolean })[],
+  stops: readonly (SuggestStop & { actual_departure?: string | null })[],
+  opts: { duty: boolean; place?: string | null } = { duty: false },
+): AutoCheckStep[] {
+  const out: AutoCheckStep[] = [];
+  const taken = new Set<string>(entries.filter((e) => e.checked && e.stop_id).map((e) => e.stop_id!));
+  let lastKind: 'Pickup' | 'Dropoff' | null = null;
+  const dutyCount = { Pickup: stops.filter((s) => isPickup(s.stop_type)).length, Dropoff: stops.filter((s) => !isPickup(s.stop_type)).length };
+  entries.forEach((e, i) => {
+    const onStop = e.stop_id ? stops.find((s) => s.id === e.stop_id) : undefined;
+    if (e.checked) { if (onStop) lastKind = isPickup(onStop.stop_type) ? 'Pickup' : 'Dropoff'; return; }
+    if (onStop && !opts.duty) {
+      const r = readForStop(e.docs, onStop);
+      if (!r?.arrive_at && !r?.depart_at) return;
+      const kind: 'Pickup' | 'Dropoff' = isPickup(onStop.stop_type) ? 'Pickup' : 'Dropoff';
+      out.push({ entry: e.id, action: 'confirm', stop_id: onStop.id, stop_type: kind, name: onStop.location_name ?? 'Stop',
+        arrive_at: (r.arrive_at ?? r.depart_at)!, depart_at: kind === 'Pickup' ? r.depart_at : null, confidence: r.confidence, sure: r.confidence >= TRIP_LOG_READ_SURE });
+      taken.add(onStop.id);
+      return;
+    }
+    const read = entryRead(e.docs);
+    const line = read?.stops.find((s) => s.arrive_at || s.depart_at);
+    if (!read || !line) return;
+    if (opts.duty) {
+      const kind: 'Pickup' | 'Dropoff' = lastKind === 'Pickup' ? 'Dropoff' : 'Pickup';
+      lastKind = kind;
+      dutyCount[kind] += 1;
+      const city = e.place ?? opts.place ?? 'Stop';
+      out.push({ entry: e.id, action: 'new', stop_id: null, stop_type: kind, name: `${city} ${kind === 'Pickup' ? 'load' : 'offload'} ${dutyCount[kind]}`,
+        arrive_at: (line.arrive_at ?? line.depart_at)!, depart_at: kind === 'Pickup' ? line.depart_at ?? null : null, confidence: read.confidence, sure: read.confidence >= TRIP_LOG_READ_SURE });
+      return;
+    }
+    const sg = suggestForEntry({ ...e, stop_id: null }, stops, { taken, openIndex: i });
+    if (!sg || !sg.arrive_at) return;
+    if (sg.stop_id) taken.add(sg.stop_id);
+    out.push({ entry: e.id, action: sg.action, stop_id: sg.stop_id, stop_type: sg.stop_type, name: sg.name,
+      arrive_at: sg.arrive_at, depart_at: sg.stop_type === 'Pickup' ? sg.depart_at : null, confidence: sg.confidence, sure: !sg.needs_check && sg.action === 'attach' });
+  });
+  return out;
+}

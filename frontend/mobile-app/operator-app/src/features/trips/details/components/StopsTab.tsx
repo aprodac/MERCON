@@ -58,6 +58,7 @@ export const needsPin = (st: Stop) =>
 
 export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, onCheckTimes, onSetPin, focusStopId, onStopLayout, onStepBack, onRestorePhotos, onUndoStepBack, onAddMedia }: Props) {
   const stops = sortedStops(trip);
+  const oneFlow = trip.driver_workflow === 'EXTERNAL_APP';
   // Round trip: a heading over each leg — "Leg 1 · Riyadh → Jeddah", "Leg 2 · Jeddah → Riyadh".
   const legs = tripLegsOf(trip);
   const legTitle = (part: Stop[], n: 1 | 2) =>
@@ -160,7 +161,8 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
         const check = docs.find((d) => pendingTimeCheck(d) && d.ai_extracted_json?.stop_id === st.id);
         // Is this stop's time read off the customer's screenshot yet? (TestFlight: "show whether the time is confirmed or needs to confirm")
         const stopShots = shots.filter((d) => d.ai_extracted_json?.stop_id === st.id);
-        const timeState: TimeState = check ? 'pending' : stopShots.length ? 'confirmed' : null;
+        // Customer-app trips check screenshots in the Driver's screenshots card above — not again per stop (owner 4 Nov: simpler).
+        const timeState: TimeState = oneFlow ? null : check ? 'pending' : stopShots.length ? 'confirmed' : null;
         // Time on the road to the next stop, like the customer's app shows it (TestFlight: "show taken transit time").
         const nextSt = stops[i + 1];
         const leftAt = isDropoff(st) ? st.actual_departure ?? st.actual_arrival : st.actual_departure;
@@ -261,7 +263,7 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                       </Text>
                     </TouchableOpacity>
                   ) : null}
-                  {check && sets.length === 0 ? (
+                  {check && sets.length === 0 && !oneFlow ? (
                     <TouchableOpacity style={[s.hint, s.hintAct]} activeOpacity={0.8} onPress={() => onCheckTimes(st.id)} accessibilityRole="button">
                       <Clock3 size={12} color={ACT} />
                       <Text style={[s.hintText, { color: ACT }]}>Check time</Text>
