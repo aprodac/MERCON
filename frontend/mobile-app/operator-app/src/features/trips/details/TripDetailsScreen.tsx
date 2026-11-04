@@ -395,7 +395,8 @@ export default function TripDetailsScreen() {
     }, 300);
   };
   const checkTimes = (stopId: string | null | undefined) => {
-    if (externalApp) { setReviewAsk({ stop: stopId ?? null, at: Date.now() }); return; }
+    // A stop's link → its screenshot in the one-by-one check; "Edit times" (no stop) → every stop's times, by hand.
+    if (externalApp && stopId) { setReviewAsk({ stop: stopId, at: Date.now() }); return; }
     setTimesStop(stopId ?? null);
     setCheckingTimes(true);
   };

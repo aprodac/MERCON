@@ -23,7 +23,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, Alert } from 'react-native';
-import { Check, ChevronLeft, ChevronRight, CircleCheck, Clock3, Copy, MapPin, Plus, ScanText, Sparkles, Trash2 } from 'lucide-react-native';
+import { Check, ChevronRight, CircleCheck, Clock3, MapPin, ScanText, Sparkles } from 'lucide-react-native';
 import { TRIP_LOG_READ_SURE, isoToWall, readForStop, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
@@ -190,19 +190,19 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
             <Text style={[s.count, { color: todo.length ? TODO : GREEN }]}>{todo.length ? `${todo.length} to check` : 'All checked'}</Text>
           </View>
           {todo.length ? (
-            <TouchableOpacity style={s.checkAll} onPress={() => startReview()} activeOpacity={0.85} accessibilityRole="button">
-              <Clock3 size={17} color="#fff" />
-              <Text style={s.checkAllText}>Check {todo.length} screenshot{todo.length === 1 ? '' : 's'}</Text>
-              <ChevronRight size={17} color="#fff" />
-            </TouchableOpacity>
-          ) : null}
-          {todo.length ? (
-            <TouchableOpacity style={[s.fillBtn, filling && { opacity: 0.6 }]} disabled={filling} onPress={() => { void fill(); }} activeOpacity={0.85} accessibilityRole="button"
-              accessibilityLabel="Fill every time from the screenshots">
-              <Sparkles size={16} color={AI} />
-              <Text style={s.fillText}>{filling ? 'Reading the screenshots…' : 'Fill from screenshots'}</Text>
-              <Text style={s.fillSub}>AI</Text>
-            </TouchableOpacity>
+            <View style={s.actions}>
+              <TouchableOpacity style={s.checkAll} onPress={() => startReview()} activeOpacity={0.85} accessibilityRole="button">
+                <Clock3 size={17} color="#fff" />
+                <Text style={s.checkAllText}>Check {todo.length}</Text>
+                <ChevronRight size={17} color="#fff" />
+              </TouchableOpacity>
+              {/* AI: every sure time in one tap (POST /trips/:id/log/auto-check). */}
+              <TouchableOpacity style={[s.fillBtn, filling && { opacity: 0.6 }]} disabled={filling} onPress={() => { void fill(); }} activeOpacity={0.85} accessibilityRole="button"
+                accessibilityLabel="Auto-fill every time from the screenshots">
+                <Sparkles size={16} color={AI} />
+                <Text style={s.fillText}>{filling ? 'Reading…' : 'Auto-fill'}</Text>
+              </TouchableOpacity>
+            </View>
           ) : null}
           {filled ? <Text style={s.filled}>{filled}</Text> : null}
 
@@ -213,10 +213,9 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
                 accessibilityRole="button" accessibilityLabel={r.checked ? `${kindWord(r.kind!)} at ${f.time(r.arrive)}, checked. Open to recheck` : `Screenshot ${r.n}, not checked. Check it`}>
                 <View>
                   <Image source={{ uri: resolveMediaUrl(r.e.docs[0]?.file_url) ?? undefined }} style={s.thumb} />
-                  {r.e.docs.length > 1 ? <View style={s.more}><Text style={s.moreText}>+{r.e.docs.length - 1}</Text></View> : null}
+                  <View style={s.numTag}><Text style={s.moreText}>{r.n}</Text></View>
                 </View>
                 <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Text style={s.num}>#{r.n}</Text>
                   {r.checked && r.kind ? (
                     <>
                       <View style={s.kindRow}>
@@ -239,7 +238,7 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
                       <Text style={s.times}>Sent {f.time(r.e.at)}</Text>
                     </>
                   )}
-                  {r.e.place ? (
+                  {r.e.place && (duty || !r.place) ? (
                     <View style={s.placeRow}><MapPin size={11} color={MUTED} /><Text style={s.place} numberOfLines={1}>near {r.e.place}</Text></View>
                   ) : null}
                 </View>
@@ -297,7 +296,9 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
   const [target, setTarget] = useState<string>('new');
   const [arrive, setArrive] = useState<string | null>(null);
   const [depart, setDepart] = useState<string | null>(null);
-  const [editing, setEditing] = useState<'arrive' | 'depart'>('arrive');
+  // The wheel shows only after a time is tapped: most screenshots just need a look and Save.
+  const [editing, setEditing] = useState<'arrive' | 'depart' | null>(null);
+  const [pickStop, setPickStop] = useState(false);
   const [saving, setSaving] = useState(false);
   const [shotW, setShotW] = useState(0);
   const [shownFor, setShownFor] = useState<string | null>(null);
@@ -313,7 +314,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
   if (id !== shownFor) {
     setShownFor(id);
     setRemoving(false);
-    setEditing('arrive');
+    setEditing(null);
     if (row) {
       // Load / offload: its stop's, else the read's, else the opposite of the one before it.
       const before = rows.slice(0, rows.indexOf(row)).reverse().find((r) => r.kind);
@@ -323,6 +324,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
       const usedStops = new Set(rows.filter((r) => r.checked && r.stop).map((r) => r.stop!.id));
       const t = duty ? 'new' : row.stop?.id ?? sg?.stop_id ?? stops.find((st) => !usedStops.has(st.id))?.id ?? 'new';
       setTarget(t);
+      setPickStop(t === 'new');
       const onStop = !duty && t !== 'new' ? stops.find((st) => st.id === t) : undefined;
       const r = onStop ? readForStop(row.e.docs, onStop) : null;
       // Not checked yet: a sure read fills the times; else the driver's tapped time, else when it was sent.
@@ -334,8 +336,6 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
   if (!row) return null;
 
   const pos = rows.indexOf(row) + 1;
-  const prevRow = idx > 0 ? rows[idx - 1] : null;
-  const nextRow = idx < rows.length - 1 ? rows[idx + 1] : null;
   // The send this one probably repeats: the nearest earlier one already checked (and not itself a repeat).
   const repeats = rows.slice(0, idx).reverse().find((r) => r.checked && r.stop && !r.sameAs) ?? null;
   const looksSame = !!repeats && sameRead(repeats.e, row.e);
@@ -368,7 +368,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
   const source = row.checked ? 'Checked earlier'
     : rd?.arrive_at && clock(rd.arrive_at) === clock(arrive) ? 'Read off the screenshot'
       : row.arrive && clock(row.arrive) === clock(arrive) ? 'As the driver tapped' : clock(row.e.at) === clock(arrive) ? 'When it was sent' : 'Set by you';
-  const read = editing === 'arrive' ? readArrive : readDepart;
+  const read = editing === 'depart' ? readDepart : editing === 'arrive' ? readArrive : null;
   const rest = (queue ?? []).slice(1);
 
   /** "Riyadh load 3": the place, the kind, and how many of that kind came before. */
@@ -460,23 +460,19 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
     }
   };
 
+  const stopIdx = chosen ? stops.indexOf(chosen) : -1;
+  const kc = effKind === 'Pickup' ? LOAD_C : OFF_C;
+  const timeBox = (which: 'arrive' | 'depart', label: string, value: string | null) => (
+    <TouchableOpacity style={[s.timeTab, editing === which && s.timeTabOn]} onPress={() => { tap(); if (which === 'depart' && !depart && arrive) setDepart(arrive); setEditing(editing === which ? null : which); }} accessibilityRole="button" accessibilityLabel={`${label}, tap to change`}>
+      <Text style={s.timeTabLabel}>{label}</Text>
+      <Text style={[s.timeTabValue, !value && { color: MUTED }]}>{value ? clock(value) : 'Add'}</Text>
+    </TouchableOpacity>
+  );
+
   return (
     <AppModal visible onClose={onClose} type="bottom-sheet" title={`Screenshot ${pos} of ${rows.length}`} maxHeight="96%">
       <ScrollView keyboardShouldPersistTaps="handled">
-        {/* Swipe the screenshot, or use the arrows, to move between every send of the duty. */}
-        <View style={s.nav}>
-          <TouchableOpacity style={[s.navBtn, !prevRow && s.navOff]} disabled={!prevRow} onPress={() => { tap(); if (prevRow) onJump(prevRow.e.id); }} accessibilityRole="button" accessibilityLabel="Previous screenshot">
-            <ChevronLeft size={20} color={prevRow ? INK : '#C4C4CC'} />
-          </TouchableOpacity>
-          <View style={s.dots}>
-            {rows.map((r) => (
-              <View key={r.e.id} style={[s.dot, r.checked && s.dotDone, r.e.id === id && s.dotOn]} />
-            ))}
-          </View>
-          <TouchableOpacity style={[s.navBtn, !nextRow && s.navOff]} disabled={!nextRow} onPress={() => { tap(); if (nextRow) onJump(nextRow.e.id); }} accessibilityRole="button" accessibilityLabel="Next screenshot">
-            <ChevronRight size={20} color={nextRow ? INK : '#C4C4CC'} />
-          </TouchableOpacity>
-        </View>
+        {/* The screenshot. Swipe for the next one. */}
         <View onLayout={(ev) => setShotW(ev.nativeEvent.layout.width)}>
           {shotW > 0 ? (
             <ScrollView ref={pager} horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={32}
@@ -484,117 +480,89 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
               {rows.map((r) => (
                 <View key={r.e.id} style={{ width: shotW }}>
                   <ZoomableImage uri={resolveMediaUrl(r.e.docs[0]?.file_url)} style={[s.shot, { width: shotW }]} />
-                  {r.e.docs.length > 1 ? <View style={s.shotMore}><Text style={s.moreText}>+{r.e.docs.length - 1} more in this send</Text></View> : null}
-                  <View style={[s.shotTag, r.checked ? s.shotTagDone : null]}>
-                    <Text style={[s.shotTagText, r.checked ? { color: GREEN } : null]}>{r.checked ? (r.sameAs ? `Same as #${r.sameAs}` : 'Checked') : 'Not checked'}</Text>
-                  </View>
+                  {r.e.docs.length > 1 ? <View style={s.shotMore}><Text style={s.moreText}>+{r.e.docs.length - 1}</Text></View> : null}
                 </View>
               ))}
             </ScrollView>
           ) : null}
-          <Text style={s.shotHint}>
-            #{pos} · sent {f.smart(row.e.at)}{row.e.place ? ` · near ${row.e.place}` : ''} · swipe for next · pinch to zoom
-          </Text>
+          <View style={s.underShot}>
+            <Text style={s.shotHint} numberOfLines={1}>Sent {f.smart(row.e.at)}{row.e.place ? ` · near ${row.e.place}` : ''}</Text>
+            {repeats ? (
+              <Text style={[s.link, looksSame && { color: '#B54708' }]} onPress={() => { tap(); void markSame(); }} accessibilityRole="button">
+                {looksSame ? `Looks like #${repeats.n} · ` : ''}Same as #{repeats.n}
+              </Text>
+            ) : null}
+            <Text style={[s.link, { color: RED }]} onPress={() => { tap(); void remove(); }} accessibilityRole="button">{removing ? 'Tap again' : 'Remove'}</Text>
+          </View>
         </View>
 
-        {/* The driver sent the same screenshot again, or one that shouldn't count (TestFlight 3 Nov). */}
-        {looksSame ? (
-          <View style={s.dupe}>
-            <Copy size={15} color="#B54708" />
-            <Text style={s.dupeText}>Looks the same as #{repeats!.n} ({kindWord(repeats!.kind!)} {f.time(repeats!.arrive)})</Text>
+        {/* What it is: the stop (normal trip) or Load / Offload (duty). */}
+        {!duty && !pickStop && chosen ? (
+          <TouchableOpacity style={s.stopLine} onPress={() => { tap(); setPickStop(true); }} accessibilityRole="button" accessibilityLabel="Change the stop">
+            <View style={[s.kind, { backgroundColor: kc.bg }]}><Text style={[s.kindText, { color: kc.fg }]}>{kindWord(effKind)}</Text></View>
+            <Text style={s.stopLineName} numberOfLines={1}>{stopIdx + 1} · {stopName(chosen, stopIdx)}{(chosen.leg_index ?? 0) === 1 ? ' (return)' : ''}</Text>
+            <Text style={s.link}>Change</Text>
+          </TouchableOpacity>
+        ) : !duty ? (
+          <View style={s.stopChips}>
+            {stops.map((st, i) => {
+              const on = target === st.id;
+              const k: Kind = /pick|load/i.test(st.stop_type ?? '') ? 'Pickup' : 'Dropoff';
+              const c = k === 'Pickup' ? LOAD_C : OFF_C;
+              return (
+                <TouchableOpacity key={st.id} style={[s.stopChip, on && { borderColor: c.fg, backgroundColor: c.bg }]} onPress={() => { tap(); setTarget(st.id); setPickStop(false); }}
+                  accessibilityRole="radio" accessibilityState={{ selected: on }}>
+                  <Text style={[s.stopName, on && { color: c.fg }]} numberOfLines={1}>{i + 1} · {stopName(st, i)}</Text>
+                  <Text style={s.stopKind} numberOfLines={1}>{kindWord(k)}{(st.leg_index ?? 0) === 1 ? ' · return' : ''}{usedStops.has(st.id) ? ' · ✓' : ''}</Text>
+                </TouchableOpacity>
+              );
+            })}
+            <TouchableOpacity style={[s.stopChip, target === 'new' && { borderColor: INK, backgroundColor: '#F4F4F5' }]} onPress={() => { tap(); setTarget('new'); }} accessibilityRole="radio" accessibilityState={{ selected: target === 'new' }}>
+              <Text style={s.stopName}>+ New stop</Text>
+            </TouchableOpacity>
           </View>
         ) : null}
-        <View style={s.extra}>
-          {repeats ? (
-            <TouchableOpacity style={[s.extraBtn, looksSame && s.extraBtnHint]} disabled={saving} onPress={() => { tap(); void markSame(); }} accessibilityRole="button">
-              <Copy size={15} color={INK} />
-              <Text style={s.extraText} numberOfLines={1}>Same as #{repeats.n}</Text>
-            </TouchableOpacity>
-          ) : null}
-          <TouchableOpacity style={[s.extraBtn, removing && s.removeOn]} disabled={saving} onPress={() => { tap(); void remove(); }} accessibilityRole="button">
-            <Trash2 size={15} color={removing ? '#fff' : RED} />
-            <Text style={[s.extraText, { color: removing ? '#fff' : RED }]} numberOfLines={1}>{removing ? 'Tap again to remove' : 'Remove'}</Text>
-          </TouchableOpacity>
-        </View>
-
-        {!duty ? (
-          <>
-            <Text style={s.pickLabel}>Which stop is this?</Text>
-            <View style={s.stopChips}>
-              {stops.map((st, i) => {
-                const on = target === st.id;
-                const k: Kind = /pick|load/i.test(st.stop_type ?? '') ? 'Pickup' : 'Dropoff';
-                const c = k === 'Pickup' ? LOAD_C : OFF_C;
-                const done = usedStops.has(st.id);
-                return (
-                  <TouchableOpacity key={st.id} style={[s.stopChip, on && { borderColor: c.fg, backgroundColor: c.bg }]} onPress={() => { tap(); setTarget(st.id); setEditing('arrive'); }}
-                    accessibilityRole="radio" accessibilityState={{ selected: on }}>
-                    <Text style={[s.stopNum, on && { color: c.fg }]}>{i + 1}</Text>
-                    <View style={{ flexShrink: 1 }}>
-                      <Text style={[s.stopName, on && { color: c.fg }]} numberOfLines={1}>{stopName(st, i)}</Text>
-                      <Text style={s.stopKind} numberOfLines={1}>{kindWord(k)}{(st.leg_index ?? 0) === 1 ? ' · return' : ''}{done ? ' · ✓' : ''}</Text>
-                    </View>
-                  </TouchableOpacity>
-                );
-              })}
-              <TouchableOpacity style={[s.stopChip, target === 'new' && { borderColor: INK, backgroundColor: '#F4F4F5' }]} onPress={() => { tap(); setTarget('new'); }} accessibilityRole="radio" accessibilityState={{ selected: target === 'new' }}>
-                <Plus size={15} color={INK} />
-                <Text style={s.stopName}>New stop</Text>
-              </TouchableOpacity>
-            </View>
-          </>
-        ) : null}
         {duty || target === 'new' ? (
-        <View style={s.seg}>
-          {(['Pickup', 'Dropoff'] as const).map((k) => {
-            const on = kind === k;
-            const c = k === 'Pickup' ? LOAD_C : OFF_C;
-            return (
-              <TouchableOpacity key={k} style={[s.segBtn, on && { backgroundColor: c.bg, borderColor: c.fg }]} onPress={() => { tap(); setKind(k); if (k === 'Dropoff') setEditing('arrive'); }} accessibilityRole="radio" accessibilityState={{ selected: on }}>
-                <Text style={[s.segText, on && { color: c.fg }]}>{kindWord(k)}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+          <View style={s.seg}>
+            {(['Pickup', 'Dropoff'] as const).map((k) => {
+              const on = kind === k;
+              const c = k === 'Pickup' ? LOAD_C : OFF_C;
+              return (
+                <TouchableOpacity key={k} style={[s.segBtn, on && { backgroundColor: c.bg, borderColor: c.fg }]} onPress={() => { tap(); setKind(k); if (k === 'Dropoff' && editing === 'depart') setEditing(null); }} accessibilityRole="radio" accessibilityState={{ selected: on }}>
+                  <Text style={[s.segText, on && { color: c.fg }]}>{kindWord(k)}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         ) : null}
 
+        {/* The times — tap one to change it. */}
         <View style={s.timeTabs}>
-          <TouchableOpacity style={[s.timeTab, editing === 'arrive' && s.timeTabOn]} onPress={() => setEditing('arrive')} accessibilityRole="tab">
-            <Text style={s.timeTabLabel}>ARRIVED</Text>
-            <Text style={s.timeTabValue}>{clock(arrive)}</Text>
-          </TouchableOpacity>
-          {loading ? (
-            <TouchableOpacity style={[s.timeTab, editing === 'depart' && s.timeTabOn]} onPress={() => { setEditing('depart'); if (!depart && arrive) setDepart(arrive); }} accessibilityRole="tab">
-              <Text style={s.timeTabLabel}>LEFT</Text>
-              <Text style={[s.timeTabValue, !depart && { color: MUTED }]}>{depart ? clock(depart) : 'Add'}</Text>
-            </TouchableOpacity>
-          ) : null}
+          {timeBox('arrive', 'ARRIVED', arrive)}
+          {loading ? timeBox('depart', 'LEFT', depart) : null}
         </View>
-        <Text style={s.source}>{source}</Text>
+        {!editing ? <Text style={s.source}>{source === 'Read off the screenshot' ? '✓ Read off the screenshot' : source} · tap a time to change it</Text> : null}
         {read ? (
           <TouchableOpacity style={s.readChip} activeOpacity={0.75} onPress={() => (editing === 'arrive' ? setArrive(read) : setDepart(read))} accessibilityRole="button">
             <ScanText size={14} color="#1D4ED8" />
-            <Text style={s.readText}>Screenshot reads <Text style={{ fontWeight: '800' }}>{clock(read)}</Text></Text>
+            <Text style={s.readText}>Screenshot says <Text style={{ fontWeight: '800' }}>{clock(read)}</Text></Text>
             <Text style={s.readUse}>Use</Text>
           </TouchableOpacity>
         ) : null}
-        {editing === 'arrive' || depart ? (
+        {editing ? (
           <TimeWheel compact key={`${row.e.id}-${editing}`} value={clock(editing === 'arrive' ? arrive : depart) === '—' ? clock(row.e.at) : clock(editing === 'arrive' ? arrive : depart)}
             onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c)) : setDepart(withClock(c)))} />
         ) : null}
         {departBad ? <Text style={s.error}>Left is before arrived — fix one of the two.</Text> : null}
-
       </ScrollView>
-      {/* Always in reach: Skip / Save stay under the scrolling part (stop chips pushed them off screen). */}
+
       <View style={s.footer}>
         {rest.length ? (
           <TouchableOpacity style={s.skip} onPress={() => onNext(rest)} accessibilityRole="button"><Text style={s.skipText}>Skip</Text></TouchableOpacity>
         ) : null}
         <TouchableOpacity style={[s.save, (saving || departBad) && { opacity: 0.5 }]} disabled={saving || departBad} onPress={() => { tap(); void save(); }} accessibilityRole="button">
           <Check size={17} color="#fff" strokeWidth={3} />
-          <Text style={s.saveText} numberOfLines={1}>
-            {saving ? 'Saving…' : `${chosen ? stopName(chosen, stops.indexOf(chosen)) : kindWord(effKind)} ${clock(arrive).slice(0, 5)}${loading && depart ? `–${clock(depart).slice(0, 5)}` : ''} · ${rest.length ? 'save & next' : 'save'}`}
-          </Text>
+          <Text style={s.saveText} numberOfLines={1}>{saving ? 'Saving…' : rest.length ? 'Correct · next' : 'Correct · done'}</Text>
         </TouchableOpacity>
       </View>
     </AppModal>
@@ -615,7 +583,7 @@ const s = StyleSheet.create({
   listHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   listTitle: { fontSize: 15, fontWeight: '800', color: INK },
   count: { fontSize: 12.5, fontWeight: '800' },
-  checkAll: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: INK, borderRadius: 12, paddingVertical: 13, marginTop: 10, marginBottom: 4 },
+  checkAll: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: INK, borderRadius: 12, paddingVertical: 13 },
   checkAllText: { color: '#fff', fontSize: 15, fontWeight: '800' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
   rowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E4E4E7' },
@@ -634,40 +602,25 @@ const s = StyleSheet.create({
   checkBtn: { borderWidth: 1, borderColor: INK, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8 },
   checkBtnText: { fontSize: 13.5, fontWeight: '800', color: INK },
   // Fill from screenshots (AI)
-  fillBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderWidth: 1.5, borderColor: '#C7D2FE', backgroundColor: '#EEF2FF', borderRadius: 12, paddingVertical: 11, marginTop: 8, marginBottom: 4 },
+  actions: { flexDirection: 'row', gap: 8, marginTop: 10, marginBottom: 4 },
+  numTag: { position: 'absolute', left: 3, top: 3, backgroundColor: 'rgba(62,60,61,0.75)', borderRadius: 6, paddingHorizontal: 5 },
+  fillBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1.5, borderColor: '#C7D2FE', backgroundColor: '#EEF2FF', borderRadius: 12, paddingHorizontal: 14 },
   fillText: { fontSize: 14.5, fontWeight: '800', color: AI },
-  fillSub: { fontSize: 10.5, fontWeight: '800', color: '#fff', backgroundColor: AI, borderRadius: 5, paddingHorizontal: 5, paddingVertical: 1, overflow: 'hidden' },
   filled: { fontSize: 12.5, fontWeight: '700', color: AI, textAlign: 'center', marginTop: 4, marginBottom: 4 },
   rowPlace: { fontSize: 13, fontWeight: '700', color: INK, flexShrink: 1 },
-  pickLabel: { fontSize: 12, fontWeight: '800', color: MUTED, letterSpacing: 0.3, marginBottom: 6 },
   stopChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
-  stopChip: { flexDirection: 'row', alignItems: 'center', gap: 7, borderWidth: 1.5, borderColor: '#E4E4E7', borderRadius: 12, paddingHorizontal: 10, paddingVertical: 7, maxWidth: '48%', flexGrow: 1 },
-  stopNum: { fontSize: 13, fontWeight: '800', color: MUTED, width: 14, textAlign: 'center' },
+  stopChip: { gap: 1, borderWidth: 1.5, borderColor: '#E4E4E7', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, width: '48.5%', justifyContent: 'center' },
   stopName: { fontSize: 14, fontWeight: '800', color: INK },
   stopKind: { fontSize: 11.5, fontWeight: '600', color: MUTED },
-  source: { fontSize: 11.5, fontWeight: '700', color: MUTED, marginBottom: 6, marginTop: -2 },
+  source: { fontSize: 12, fontWeight: '600', color: MUTED, marginBottom: 6, marginTop: -2 },
+  underShot: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6, marginBottom: 12 },
+  link: { fontSize: 13, fontWeight: '800', color: '#2563EB' },
+  stopLine: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: '#E4E4E7', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, marginBottom: 10 },
+  stopLineName: { flex: 1, fontSize: 16, fontWeight: '800', color: INK },
   // Review
-  num: { fontSize: 11.5, fontWeight: '800', color: '#9A9AA5' },
-  nav: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
-  navBtn: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, borderColor: '#E4E4E7', alignItems: 'center', justifyContent: 'center' },
-  navOff: { opacity: 0.5 },
-  dots: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 5 },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#F5C9A8' },
-  dotDone: { backgroundColor: '#A7D7B8' },
-  dotOn: { width: 20, backgroundColor: INK },
   shotMore: { position: 'absolute', left: 10, bottom: 10, backgroundColor: 'rgba(62,60,61,0.8)', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
-  shotTag: { position: 'absolute', right: 10, top: 10, backgroundColor: '#FEF0E7', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
-  shotTagDone: { backgroundColor: '#E8F5EE' },
-  shotTagText: { fontSize: 12, fontWeight: '800', color: TODO },
-  dupe: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#FFF6ED', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, marginBottom: 8 },
-  dupeText: { flex: 1, fontSize: 13, fontWeight: '700', color: '#B54708' },
-  extra: { flexDirection: 'row', gap: 8, marginBottom: 12 },
-  extraBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderColor: '#E4E4E7', borderRadius: 12, paddingVertical: 10 },
-  extraBtnHint: { borderColor: '#F79009', backgroundColor: '#FFFAF5' },
-  removeOn: { backgroundColor: RED, borderColor: RED },
-  extraText: { fontSize: 14, fontWeight: '800', color: INK },
   shot: { height: 250, borderRadius: 12, backgroundColor: '#F1F3F7' },
-  shotHint: { fontSize: 11.5, color: MUTED, textAlign: 'center', marginTop: 5, marginBottom: 12 },
+  shotHint: { flex: 1, fontSize: 12.5, color: MUTED },
   seg: { flexDirection: 'row', gap: 8, marginBottom: 10 },
   segBtn: { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 12, borderWidth: 1.5, borderColor: '#E4E4E7' },
   segText: { fontSize: 16, fontWeight: '800', color: MUTED },
