@@ -42,6 +42,11 @@ export function useActionInbox() {
     queryKey: ['dashboard', 'actions', 'live-map'],
     queryFn: () => operatorService.liveMap(),
     refetchInterval: LIVE_REFRESH_MS,
+    // A network blip (phone waking up, switching to 4G, a deploy restarting the API) used to
+    // leave Home on "Couldn't load live trips" with every count at 0 (TestFlight 6 Nov). Try a
+    // few more times, a bit apart, before saying so.
+    retry: 4,
+    retryDelay: (n) => Math.min(1000 * 2 ** n, 15_000),
   });
   const unassigned = useQuery({
     queryKey: ['dashboard', 'actions', 'upcoming-trips'],
@@ -129,7 +134,8 @@ export function useActionInbox() {
     loading: live.isLoading,
     /** When the live data last arrived (ms), for "Updated 2 min ago". */
     updatedAt: live.dataUpdatedAt || null,
-    liveError: live.isError,
+    // Only when there is nothing to show: a failed refresh keeps the last live data on screen.
+    liveError: live.isError && !live.data,
     retry: () => live.refetch(),
   };
 }

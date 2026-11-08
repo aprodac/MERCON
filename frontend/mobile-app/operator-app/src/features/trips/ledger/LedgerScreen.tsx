@@ -21,7 +21,7 @@ export default function LedgerScreen() {
   const tz = useQuery({ queryKey: ['trips', 'tz'], queryFn: () => operatorService.deploymentTimezone(), staleTime: Infinity }).data ?? 'Asia/Riyadh';
   const f = useMemo(() => makeTime(tz), [tz]);
   const todayKey = f.dayKey(now);
-  const [customer, setCustomer] = useState<{ id: string; name: string } | null>(null);
+  const [customers, setCustomers] = useState<{ id: string; name: string }[]>([]);
   const [pickingCustomer, setPickingCustomer] = useState(false);
 
   return (
@@ -31,17 +31,18 @@ export default function LedgerScreen() {
         <TripLedger
           f={f}
           todayKey={todayKey}
-          scope={customer ? { customer_id: customer.id } : undefined}
-          customer={customer?.name ?? null}
+          scope={customers.length ? { customer_id: customers.map((c) => c.id).join(',') } : undefined}
+          customer={customers.length === 0 ? null : customers.length === 1 ? customers[0].name : `${customers[0].name} + ${customers.length - 1} more`}
           onPickCustomer={() => setPickingCustomer(true)}
-          onClearCustomer={() => setCustomer(null)}
+          onClearCustomer={() => setCustomers([])}
           onOpen={(t: OperatorTrip) => router.push({ pathname: '/trip-details', params: { id: t.id } })}
         />
       </View>
       <CompanyFilterSheet
         visible={pickingCustomer}
         onClose={() => setPickingCustomer(false)}
-        onPick={(c) => { setPickingCustomer(false); setCustomer(c); }}
+        selected={customers}
+        onApply={(cs) => { setPickingCustomer(false); setCustomers(cs); }}
       />
     </SafeAreaView>
   );

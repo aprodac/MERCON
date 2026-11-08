@@ -23,7 +23,7 @@
  * Photos uploaded after step k can move onto the step being redone (loading
  * photos that went in as delivery POD), be removed from the trip, or stay.
  */
-import { DocType, TripStatus, type Prisma, type TripStop } from '@prisma/client';
+import { DocStatus, DocType, TripStatus, type Prisma, type TripStop } from '@prisma/client';
 import { getLegEndpoints, isRoundTrip } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { markOnTrip, releaseDriversIfFree, releaseVehiclesIfFree } from './tripLifecycle';
@@ -210,7 +210,7 @@ function blockedReason(trip: TripRow, current: number): string | null {
 async function tripPhotos(db: Prisma.TransactionClient | typeof prisma, tripId: string) {
   return db.document.findMany({
     where: { entity_type: 'Trip', entity_id: tripId, deletedAt: null, doc_type: { in: [DocType.POD, DocType.Waybill] } },
-    select: { id: true, createdAt: true, doc_type: true, ai_extracted_json: true },
+    select: { id: true, createdAt: true, doc_type: true, status: true, ai_extracted_json: true },
   });
 }
 
@@ -279,7 +279,7 @@ export interface StepBackUndo {
   stops: { stopId: string; field: StopField; value: string }[];
   trip: { status: TripStatus; driver_workflow_state: string | null; actual_start: string | null; actual_end: string | null; is_post_trip_settled: boolean };
   /** Photos moved onto the redone step: their type and tags before the move. */
-  moved: { id: string; doc_type: DocType | null; ai_extracted_json: unknown }[];
+  moved: { id: string; doc_type: DocType | null; ai_extracted_json: unknown; status?: DocStatus }[];
   removed_at: string | null;
 }
 
@@ -350,12 +350,18 @@ export async function stepBackTrip(tripId: string, toIndex: number, photoChoice:
       const operation = redo.role === 'delivery' ? 'delivery' : redo.role === 'stop' ? 'intermediate' : redo.leg === 1 ? 'return_loading' : 'pickup';
       for (const p of photos) {
         const meta = (p.ai_extracted_json ?? {}) as Record<string, unknown>;
-        moved.push({ id: p.id, doc_type: p.doc_type, ai_extracted_json: p.ai_extracted_json ?? null });
+        moved.push({ id: p.id, doc_type: p.doc_type, ai_extracted_json: p.ai_extracted_json ?? null, status: p.status });
+        // A driver's screenshot (trip log) stays a screenshot: keeping operation 'log' keeps it in
+        // "Driver's screenshots" so the office can check it on its new stop (TestFlight 8 Nov:
+        // "photo moved to other step, but checking only able to in first one"). Its time was for
+        // the old step, so it needs checking again.
+        const isLog = meta.operation === 'log' && typeof meta.log_entry === 'string';
         await tx.document.update({
           where: { id: p.id },
           data: {
-            doc_type: docType,
-            ai_extracted_json: { ...meta, stop_id: redo.stopId, leg_index: redo.leg, operation, moved_by_step_back: { from_stop_id: meta.stop_id ?? null, at: new Date().toISOString() } } as Prisma.InputJsonValue,
+            doc_type: isLog ? p.doc_type ?? docType : docType,
+            ...(isLog ? { status: DocStatus.PendingReview } : {}),
+            ai_extracted_json: { ...meta, stop_id: redo.stopId, leg_index: redo.leg, operation: isLog ? 'log' : operation, moved_by_step_back: { from_stop_id: meta.stop_id ?? null, at: new Date().toISOString() } } as Prisma.InputJsonValue,
             updated_by: userId ?? undefined,
           },
         });
@@ -440,7 +446,7 @@ export async function undoStepBack(tripId: string, undo: StepBackUndo, toIndex: 
     for (const p of undo.moved) {
       await tx.document.updateMany({
         where: { id: p.id, entity_id: tripId },
-        data: { doc_type: p.doc_type ?? undefined, ai_extracted_json: (p.ai_extracted_json ?? undefined) as Prisma.InputJsonValue | undefined, updated_by: userId ?? undefined },
+        data: { doc_type: p.doc_type ?? undefined, ...(p.status ? { status: p.status } : {}), ai_extracted_json: (p.ai_extracted_json ?? undefined) as Prisma.InputJsonValue | undefined, updated_by: userId ?? undefined },
       });
     }
     if (undo.removed_at) {

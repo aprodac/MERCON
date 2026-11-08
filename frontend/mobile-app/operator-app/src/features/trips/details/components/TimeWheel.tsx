@@ -1,9 +1,10 @@
 /**
- * Hour / minute / second scroll wheels (iOS-style), pure JS so it ships without
+ * Hour / minute scroll wheels (iOS-style), pure JS so it ships without
  * a native build. Value in and out is "HH:MM:SS"; each wheel snaps to one row,
  * and tapping a row jumps to it. The wheels go round: 00 follows 59 (and 23),
  * so a time just past midnight rolls back to 23:59 (TestFlight: "editing time
- * to back is not possible").
+ * to back is not possible"). No seconds wheel (TestFlight 7 Nov: "remove seconds, only
+ * minutes and hours needed"): the value still reads "HH:MM:SS" and always comes out ":00".
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
@@ -107,16 +108,14 @@ function Wheel({ count, value, onChange, label, visible }: { count: number; valu
 /** `compact` shows 3 rows instead of 5, for screens that also need room for a list above. */
 export function TimeWheel({ value, onChange, compact = false }: { value: string; onChange: (clock: string) => void; compact?: boolean }) {
   const visible = compact ? 3 : VISIBLE;
-  const [h = 0, m = 0, sec = 0] = value.split(':').map((x) => Number(x) || 0);
-  const emit = (nh: number, nm: number, ns: number) => onChange(`${p2(nh)}:${p2(nm)}:${p2(ns)}`);
+  const [h = 0, m = 0] = value.split(':').map((x) => Number(x) || 0);
+  const emit = (nh: number, nm: number) => onChange(`${p2(nh)}:${p2(nm)}:00`);
   return (
     <View style={[s.wrap, { height: ROW * visible }]}>
       <View style={[s.band, { top: padFor(visible) }]} pointerEvents="none" />
-      <Wheel visible={visible} label="Hour" count={24} value={h} onChange={(v) => emit(v, m, sec)} />
+      <Wheel visible={visible} label="Hour" count={24} value={h} onChange={(v) => emit(v, m)} />
       <Text style={s.colon}>:</Text>
-      <Wheel visible={visible} label="Minute" count={60} value={m} onChange={(v) => emit(h, v, sec)} />
-      <Text style={s.colon}>:</Text>
-      <Wheel visible={visible} label="Second" count={60} value={sec} onChange={(v) => emit(h, m, v)} />
+      <Wheel visible={visible} label="Minute" count={60} value={m} onChange={(v) => emit(h, v)} />
     </View>
   );
 }

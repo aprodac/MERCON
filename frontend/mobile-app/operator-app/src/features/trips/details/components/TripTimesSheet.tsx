@@ -390,7 +390,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
                         accessibilityLabel={`${stopName(st, i)} ${FIELD_LABEL[field]}`}
                         style={[s.input, !t.changed && !t.error && !!recorded && checked(st) && s.inputChecked, t.changed && s.inputChanged, !!t.error && s.inputError, active === idx && s.inputActive]}
                       >
-                        <Text style={[s.inputText, !value && s.inputEmpty, !typed[st.id]?.[field] && !!value && s.inputTapped]}>{value ?? 'set'}</Text>
+                        <Text style={[s.inputText, !value && s.inputEmpty, !typed[st.id]?.[field] && !!value && s.inputTapped]}>{value ? value.slice(0, 5) : 'set'}</Text>
                       </TouchableOpacity>
                       {!t.error && t.changed ? (
                         <Text style={s.note} numberOfLines={1}>
@@ -445,7 +445,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
               const iso = readTime(st, field);
               if (!iso) return null;
               const wall = isoToWall(iso, tz);
-              const same = shown(active) === wall.clock && (dayFor(active) ?? wall.date) === wall.date;
+              const same = shown(active)?.slice(0, 5) === wall.clock.slice(0, 5) && (dayFor(active) ?? wall.date) === wall.date;
               return same ? (
                 <View style={[s.readChip, s.readSame]}>
                   <Check size={13} color="#067647" strokeWidth={3} />
@@ -456,7 +456,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
                   style={s.readChip}
                   activeOpacity={0.75}
                   accessibilityRole="button"
-                  accessibilityLabel={`Use ${wall.clock} read from the screenshot`}
+                  accessibilityLabel={`Use ${wall.clock.slice(0, 5)} read from the screenshot`}
                   onPress={() => {
                     set(st.id, field, wall.clock);
                     // Only pin the day when the screenshot's differs from the one shown.
@@ -465,7 +465,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
                 >
                   <ScanText size={14} color="#1D4ED8" strokeWidth={2.4} />
                   <Text style={s.readText} numberOfLines={1}>
-                    Screenshot reads <Text style={s.readTime}>{wall.clock}</Text>{dayFor(active) && dayFor(active) !== wall.date ? ` on ${dayOf(iso)}` : ''}
+                    Screenshot reads <Text style={s.readTime}>{wall.clock.slice(0, 5)}</Text>{dayFor(active) && dayFor(active) !== wall.date ? ` on ${dayOf(iso)}` : ''}
                   </Text>
                   <Text style={s.readUse}>Use</Text>
                 </TouchableOpacity>

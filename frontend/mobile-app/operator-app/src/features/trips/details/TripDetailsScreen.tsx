@@ -37,7 +37,9 @@ import { MediaViewer, type ViewerItem } from './components/MediaViewer';
 import { DriverLog, LogStopSheet, driverLogOf, type LogEntry } from './components/DriverLog';
 import { DutyTimeline, dutyOf } from './components/DutyTimeline';
 import { EndTimeSheet } from './components/EndTimeSheet';
-import { TripTimesSheet } from './components/TripTimesSheet';
+import { TransitMeter } from './components/TransitMeter';
+import { TripTimesSheet, pendingTimeCheck } from './components/TripTimesSheet';
+import { tripLogEntryId } from '@mercon/shared-types';
 import { PinSheet } from './components/PinSheet';
 import { ActivitySheet, ChargesSheet, MoreSheet, UploadSheet } from './components/Sheets';
 import { StepBackSheet } from './components/StepBackSheet';
@@ -95,7 +97,13 @@ export default function TripDetailsScreen() {
     if (params.share === 'delay' || params.share === 'status' || params.share === 'assignment') setShare({ type: 'quick', kind: params.share });
     // Customer-app trips (duty or not) check their screenshots one by one (DutyTimeline), owner 4 Nov.
     if (params.times === '1') {
-      if (dutyOf(trip) || trip.driver_workflow === 'EXTERNAL_APP') setDutyReview(true);
+      // A screenshot to check that isn't one of the driver's sends (an older build's step photos)
+      // has no place in the one-by-one flow — it opened on nothing (TestFlight 8 Nov: "showing as
+      // notifications but inside not able to check"). Those are checked stop by stop instead.
+      const logTodo = driverLogOf(trip).some((e) => !e.stop_id || e.docs.some((d) => d.status !== 'Verified'));
+      const looseTodo = (trip.documents ?? []).some((d) => pendingTimeCheck(d) && !tripLogEntryId(d));
+      if ((dutyOf(trip) || trip.driver_workflow === 'EXTERNAL_APP') && (logTodo || !looseTodo)) setDutyReview(true);
+      else if (looseTodo) setCheckingTimes(true);
       else if (!driverLogOf(trip).some((e) => !e.stop_id)) setCheckingTimes(true);
     }
   }
@@ -599,6 +607,7 @@ export default function TripDetailsScreen() {
             </>
           ) : tab === 'stops' && externalApp ? (
             <>
+            <TransitMeter trip={trip} phase={phase} f={f} />
             <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} reviewAsk={reviewAsk} />
             <StopsTab
               trip={trip}
@@ -619,6 +628,7 @@ export default function TripDetailsScreen() {
             </>
           ) : tab === 'stops' ? (
             <>
+            <TransitMeter trip={trip} phase={phase} f={f} />
             <DriverLog
               trip={trip}
               f={f}
