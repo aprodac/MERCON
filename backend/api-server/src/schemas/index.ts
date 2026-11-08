@@ -179,7 +179,11 @@ export const listQuery = z.object({
   status: z.string().trim().optional(),
   license_status: z.enum(['All', 'Valid', 'Expired']).optional(),
   license_filter: z.enum(['All', 'Valid', 'Expired']).optional(),
-  customer_id: z.string().uuid().optional(),
+  // One customer, or several comma-separated (GET /trips: "select 2 companies", TestFlight 8 Nov).
+  customer_id: z.string().trim().refine(
+    (v) => v.split(',').every((x) => z.string().uuid().safeParse(x.trim()).success),
+    'Invalid UUID',
+  ).optional(),
 }).passthrough();
 
 /* ─── Auth ───────────────────────────────────────────────────────────────── */
