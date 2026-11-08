@@ -201,7 +201,16 @@ export async function checkTripsForDelay(now: Date = new Date()): Promise<number
       // arrival and departure, so it is judged like any trip (owner 30 Oct). A 10 / 12 hours
       // duty on the road has no route to be late on: only its start is checked.
       const duty = isDutyCategory(trip.rate_category) || isDutyCategory(trip.quotation?.line_type);
-      if (trip.driver_workflow_state === TRIP_LOG_STATE && duty) continue;
+      if (trip.driver_workflow_state === TRIP_LOG_STATE && duty) {
+        // Late to start, then started: it is on duty now, not "Starting late" any more. Left Delayed
+        // it read "Not started · 3 h 58 min past start" in the list while its page said "Running"
+        // (TestFlight 6 Nov, TRP-0169). Over its hours is shown by the apps from actual_start.
+        if (trip.status === TripStatus.Delayed) {
+          await prisma.trip.update({ where: { id: trip.id }, data: { status: TripStatus.InTransit } });
+          logger.info({ tripId: trip.id, refId: trip.ref_id }, '[TripDelayMonitor] Duty started: no longer late to start');
+        }
+        continue;
+      }
       const alreadyDelayed = trip.status === TripStatus.Delayed;
       // A Delayed trip is judged like the stage it is really at.
       const firstPickup = trip.stops.find((s) => s.stop_type === StopType.Pickup) || trip.stops[0];

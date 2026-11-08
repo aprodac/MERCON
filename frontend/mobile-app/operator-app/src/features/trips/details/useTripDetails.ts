@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { autoTrackingUrl, operatorService, type DriverUpdate, type OperatorTripDetail, type TrackingLinkInfo, type TripOverview } from '../../../lib/operator';
 import { legDestinationStop, phaseOf, remainingTo, stopName, type Remaining } from './tripDetailsModel';
@@ -27,6 +28,7 @@ export function useTripDetails(id: string | undefined) {
   // The trip was deleted (not a network hiccup): no Retry.
   const [deleted, setDeleted] = useState(false);
   const inFlight = useRef(false);
+  const queryClient = useQueryClient();
 
   const load = useCallback(async (mode: 'initial' | 'pull' | 'silent') => {
     if (!id || inFlight.current) return;
@@ -158,6 +160,11 @@ export function useTripDetails(id: string | undefined) {
     error,
     deleted,
     refresh: () => { setTrackingTick((n) => n + 1); return load('pull'); },
-    reload: () => load('silent'),
+    // A check / save on the trip also refreshes Home's and Notifications' "to do" counts
+    // (TestFlight 7 Nov: "saved time for 2, still showing 6").
+    reload: () => {
+      void queryClient.invalidateQueries({ queryKey: ['dashboard', 'actions'] });
+      return load('silent');
+    },
   };
 }
