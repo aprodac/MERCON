@@ -747,7 +747,7 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ## 3. 🔜 What's next (remaining work)
 
-### TestFlight feedback 6–8 Nov (operator build 147; driver app: none) — 🔄 built 2026-11-08 (branch `ilan`)
+### TestFlight feedback 6–8 Nov (operator build 147; driver app: none) — 🔄 built 2026-11-08 (branch `ilan`), released 2026-11-08 (PR #356, #358, #359 → dev, #357 → main; migration `20261108090000_step_back_log_photos` applied on production), on TestFlight: operator build 148; not yet tried on a phone
 Checked: tsc 0 errors (api, operator), API unit tests 48/48, the data-repair migration run on a scratch DB (fixes only moved driver screenshots), and each screen clicked through on the operator web build against a local API + scratch DB with before/after screenshots. The delay-monitor change was seen flipping a started, Delayed duty trip to InTransit within a minute. Not tried on a phone.
 - 🔄 8 Nov, TRP-0182 "steps taken back and photo moved to other step, but checking only able in first one": step-back "move photos" overwrote a driver screenshot's `operation: 'log'`, so it left Driver's screenshots. `tripStepBack` now keeps `'log'` (and marks it PendingReview on its new stop; undo restores status). Migration `20261108090000_step_back_log_photos` repairs screenshots already moved (data only, no schema change).
 - 🔄 8 Nov "showing as notifications but inside not able to check": Check from Check stop times opens the stop-by-stop times sheet when the pending screenshots aren't driver sends (it opened an empty one-by-one check before).
