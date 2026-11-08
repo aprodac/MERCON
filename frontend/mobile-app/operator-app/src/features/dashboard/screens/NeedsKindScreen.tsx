@@ -20,7 +20,8 @@ import { TILE_LABEL } from '../home/needsTiles';
 
 const SECTIONS: { urgency: Urgency; title: string }[] = [
   { urgency: 'now', title: 'Urgent' },
-  { urgency: 'today', title: 'Today' },
+  // Not "Today": the items aren't from today, they need doing soon (TestFlight 7 Nov).
+  { urgency: 'today', title: 'To do' },
   { urgency: 'watch', title: 'Can wait' },
 ];
 

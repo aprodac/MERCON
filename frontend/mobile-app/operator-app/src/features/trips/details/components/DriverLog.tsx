@@ -274,7 +274,7 @@ export function LogStopSheet({ trip, entry, f, tz, onClose, onDone }: {
 
   const chosen = target && target !== 'new' ? stops.find((st) => st.id === target) : null;
   const isLoading = target === 'new' ? type === 'Pickup' : chosen?.stop_type === 'Pickup';
-  const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock : '—');
+  const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock.slice(0, 5) : '—');
 
   /**
    * The wheel turns the clock only. The day is the send's: a stop is reached

@@ -64,7 +64,7 @@ export function EndTimeSheet({ visible, trip, tz, f, mode, dutyHours, onClose, o
   // "Another time": a day (as any instant on it) and a clock.
   const seed = mode === 'edit' && trip.actual_end ? trip.actual_end : last?.at ?? now;
   const [day, setDay] = useState(seed);
-  const [clock, setClock] = useState(() => isoToWall(seed, tz).clock);
+  const [clock, setClock] = useState(() => `${isoToWall(seed, tz).clock.slice(0, 5)}:00`);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

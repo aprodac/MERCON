@@ -48,6 +48,7 @@ export { dutyOf } from '../tripDetailsModel';
 
 const isChecked = (e: LogEntry) => !!e.stop_id && e.docs.every((d) => d.status === 'Verified');
 const kindWord = (k: Kind) => (k === 'Pickup' ? 'Load' : 'Offload');
+const kindOfStop = (st: { stop_type?: string | null }): Kind => (/pick|load/i.test(st.stop_type ?? '') ? 'Pickup' : 'Dropoff');
 const span = (min: number) => {
   const m = Math.max(0, Math.round(min));
   const h = Math.floor(m / 60);
@@ -220,6 +221,7 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
                 <View>
                   <Image source={{ uri: resolveMediaUrl(r.e.docs[0]?.file_url) ?? undefined }} style={s.thumb} />
                   <View style={s.numTag}><Text style={s.moreText}>{r.n}</Text></View>
+                  {r.e.docs.length > 1 ? <View style={s.more}><Text style={s.moreText}>+{r.e.docs.length - 1}</Text></View> : null}
                 </View>
                 <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                   {r.checked && r.kind ? (
@@ -313,6 +315,8 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
   const [shownFor, setShownFor] = useState<string | null>(null);
   // Remove asks twice in the sheet itself (no pop-up over the screenshot).
   const [removing, setRemoving] = useState(false);
+  /** Which of this send's screenshots is big (a send can carry several: "+1"). */
+  const [docIdx, setDocIdx] = useState(0);
   const pager = useRef<ScrollView>(null);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idx = rows.findIndex((r) => r.e.id === id);
@@ -323,6 +327,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
   if (id !== shownFor) {
     setShownFor(id);
     setRemoving(false);
+    setDocIdx(0);
     setEditing(null);
     setAiNote(null);
     if (row) {
@@ -335,6 +340,9 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
       const t = duty ? 'new' : row.stop?.id ?? sg?.stop_id ?? stops.find((st) => !onOther.has(st.id))?.id ?? 'new';
       setTarget(t);
       setPickStop(t === 'new');
+      // A normal trip starts on its stop's kind; the operator can still say Load / Offload.
+      const tStop = !duty && t !== 'new' ? stops.find((st) => st.id === t) : undefined;
+      if (tStop) setKind(kindOfStop(tStop));
       const onStop = !duty && t !== 'new' ? stops.find((st) => st.id === t) : undefined;
       const r = onStop ? readForStop(row.e.docs, onStop) : null;
       // Not checked yet: a sure read fills the times; else the driver's tapped time, else when it was sent.
@@ -356,7 +364,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
       if (to && to.e.id !== id) { tap(); onJump(to.e.id); }
     }, 140);
   };
-  const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock : '—');
+  const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock.slice(0, 5) : '—');
   /** The wheel turns the clock; the day is the send's (a clock well after the send is the day before). */
   const withClock = (c: string) => {
     const sent = new Date(row.e.at).getTime();
@@ -365,7 +373,12 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
     return new Date(ms).toISOString();
   };
   const chosen = !duty && target !== 'new' ? stops.find((st) => st.id === target) ?? null : null;
-  const effKind: Kind = chosen ? (/pick|load/i.test(chosen.stop_type ?? '') ? 'Pickup' : 'Dropoff') : kind;
+  // Load / Offload is the operator's to say on every trip (TestFlight 7 Nov: "in other trips there
+  // should be an option to select offload or load by operator"). Saying the other one than the
+  // planned stop's kind saves it as a new stop of that kind at that place.
+  const chosenKind: Kind | null = chosen ? kindOfStop(chosen) : null;
+  const effKind: Kind = kind;
+  const kindSwapped = !!chosen && chosenKind !== kind;
   const loading = effKind === 'Pickup';
   // What the screenshot says for the chosen stop (normal trip), else the send's own read.
   const stopRead = chosen ? readForStop(row.e.docs, chosen) : null;
@@ -401,7 +414,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
       if (!duty && !row.stop) {
         const onOther = new Set(rows.filter((r) => r.stop && r.e.id !== row.e.id).map((r) => r.stop!.id));
         const sgNow = suggestForEntry({ docs, place: row.e.place, stop_id: null }, stops, { taken: onOther });
-        if (sgNow?.stop_id) { stop = stops.find((x) => x.id === sgNow.stop_id) ?? stop; setTarget(sgNow.stop_id); setPickStop(false); }
+        if (sgNow?.stop_id) { stop = stops.find((x) => x.id === sgNow.stop_id) ?? stop; setTarget(sgNow.stop_id); if (stop) setKind(kindOfStop(stop)); setPickStop(false); }
       }
       const t = stop ? readForStop(docs, stop) : (() => { const line = entryRead(docs)?.stops.find((x) => x.arrive_at || x.depart_at); return line ? { arrive_at: line.arrive_at ?? null, depart_at: line.depart_at ?? null, confidence: entryRead(docs)!.confidence } : null; })();
       if (t?.arrive_at || t?.depart_at) {
@@ -461,7 +474,10 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
     try {
       const times = { arrive_at: arrive, ...(loading && depart ? { depart_at: depart } : {}), needs_check: false };
       if (!duty) {
-        if (chosen && row.stop?.id === chosen.id) {
+        if (chosen && kindSwapped) {
+          if (row.stop) await operatorService.logEntryOffStop(trip.id, row.e.id);
+          await operatorService.logEntryToStop(trip.id, row.e.id, { action: 'new', name: stopName(chosen, stops.indexOf(chosen)), stop_type: kind, ...times });
+        } else if (chosen && row.stop?.id === chosen.id) {
           // On the right stop: its times, and the screenshots checked.
           const docs = row.checked ? row.e.docs.slice(0, 1) : row.e.docs.filter((d) => d.status !== 'Verified');
           for (const [k, d] of docs.entries()) {
@@ -519,9 +535,23 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
               {rows.map((r) => (
                 <View key={r.e.id} style={{ width: shotW }}>
                   {/* Changing a time: the screenshot gets smaller so the wheel has room (owner 4 Nov: "too cramped"). */}
-                  <ZoomableImage uri={resolveMediaUrl(r.e.docs[0]?.file_url)} style={[s.shot, { width: shotW, height: editing ? 150 : 250 }]} />
-                  {r.e.docs.length > 1 ? <View style={s.shotMore}><Text style={s.moreText}>+{r.e.docs.length - 1}</Text></View> : null}
+                  <ZoomableImage uri={resolveMediaUrl(r.e.docs[r.e.id === id ? Math.min(docIdx, r.e.docs.length - 1) : 0]?.file_url)} style={[s.shot, { width: shotW, height: editing ? 150 : 250 }]} />
+                  {r.e.docs.length > 1 ? (
+                    <View style={s.shotMore}><Text style={s.moreText}>{r.e.id === id ? `${Math.min(docIdx, r.e.docs.length - 1) + 1} of ${r.e.docs.length}` : `+${r.e.docs.length - 1}`}</Text></View>
+                  ) : null}
                 </View>
+              ))}
+            </ScrollView>
+          ) : null}
+          {/* A send with several screenshots: every one of them, tap to see it big
+              (TestFlight 8 Nov: "it shows +1, but not able to see that photo"). */}
+          {row.e.docs.length > 1 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.docStrip}>
+              {row.e.docs.map((d, k) => (
+                <TouchableOpacity key={d.id} onPress={() => { tap(); setDocIdx(k); }} activeOpacity={0.8}
+                  accessibilityRole="button" accessibilityLabel={`Screenshot ${k + 1} of ${row.e.docs.length} in this send`} accessibilityState={{ selected: k === docIdx }}>
+                  <Image source={{ uri: resolveMediaUrl(d.file_url) ?? undefined }} style={[s.docThumb, k === docIdx && s.docThumbOn]} />
+                </TouchableOpacity>
               ))}
             </ScrollView>
           ) : null}
@@ -557,7 +587,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
               const k: Kind = /pick|load/i.test(st.stop_type ?? '') ? 'Pickup' : 'Dropoff';
               const c = k === 'Pickup' ? LOAD_C : OFF_C;
               return (
-                <TouchableOpacity key={st.id} style={[s.stopChip, on && { borderColor: c.fg, backgroundColor: c.bg }]} onPress={() => { tap(); setTarget(st.id); setPickStop(false); }}
+                <TouchableOpacity key={st.id} style={[s.stopChip, on && { borderColor: c.fg, backgroundColor: c.bg }]} onPress={() => { tap(); setTarget(st.id); setKind(k); setPickStop(false); }}
                   accessibilityRole="radio" accessibilityState={{ selected: on }}>
                   <Text style={[s.stopName, on && { color: c.fg }]} numberOfLines={1}>{i + 1} · {stopName(st, i)}</Text>
                   <Text style={s.stopKind} numberOfLines={1}>{kindWord(k)}{(st.leg_index ?? 0) === 1 ? ' · return' : ''}{usedStops.has(st.id) ? ' · ✓' : ''}</Text>
@@ -569,8 +599,10 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
             </TouchableOpacity>
           </View>
         ) : null}
-        {duty || target === 'new' ? (
-          <View style={s.seg}>
+        {kindSwapped && chosen ? (
+          <Text style={s.swapNote}>{`Planned as ${kindWord(chosenKind!)} — saved as a new ${kindWord(kind)} stop at ${stopName(chosen, stopIdx)}`}</Text>
+        ) : null}
+        <View style={s.seg}>
             {(['Pickup', 'Dropoff'] as const).map((k) => {
               const on = kind === k;
               const c = k === 'Pickup' ? LOAD_C : OFF_C;
@@ -580,8 +612,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
                 </TouchableOpacity>
               );
             })}
-          </View>
-        ) : null}
+        </View>
 
         {/* The times — tap one to change it. */}
         <View style={s.timeTabs}>
@@ -666,9 +697,13 @@ const s = StyleSheet.create({
   stopLineName: { flex: 1, fontSize: 16, fontWeight: '800', color: INK },
   // Review
   shotMore: { position: 'absolute', left: 10, bottom: 10, backgroundColor: 'rgba(62,60,61,0.8)', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
+  docStrip: { gap: 8, paddingTop: 8 },
+  docThumb: { width: 44, height: 60, borderRadius: 8, backgroundColor: '#F1F3F7', borderWidth: 2, borderColor: 'transparent' },
+  docThumbOn: { borderColor: INK },
   shot: { height: 250, borderRadius: 12, backgroundColor: '#F1F3F7' },
   shotHint: { flex: 1, fontSize: 12.5, color: MUTED },
   seg: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  swapNote: { fontSize: 12, fontWeight: '700', color: '#B54708', marginBottom: 6, marginTop: -4 },
   segBtn: { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 12, borderWidth: 1.5, borderColor: '#E4E4E7' },
   segText: { fontSize: 16, fontWeight: '800', color: MUTED },
   timeTabs: { flexDirection: 'row', gap: 8, marginBottom: 8 },

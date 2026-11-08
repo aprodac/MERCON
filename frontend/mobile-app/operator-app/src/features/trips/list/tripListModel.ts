@@ -3,7 +3,7 @@
  * it (the warning pills), a one-line route, stop progress, and day buckets in
  * the deployment's timezone.
  */
-import { isLateToStart as sharedIsLateToStart } from '@mercon/shared-types';
+import { dutyHours, isDutyCategory, isLateToStart as sharedIsLateToStart } from '@mercon/shared-types';
 import type { OperatorTrip } from '../../../lib/operator';
 import { liveLegOf, splitLegs } from '../tripLegs';
 
@@ -158,7 +158,15 @@ export function flagsOf(t: OperatorTrip, now = Date.now()): Flag[] {
   if (phase === 'planned' && start != null && now - start > 15 * 60000) {
     flags.push({ key: 'late', label: `Not started · ${shortDuration(minutes(now - start))} late`, tone: 'red' });
   }
-  if (phase === 'running' || phase === 'delayed') {
+  const duty = isDutyCategory(t.rate_category) ? dutyHours(t.rate_category) ?? 12 : null;
+  if ((phase === 'running' || phase === 'delayed') && duty) {
+    // A 10 / 12 hours duty has no stop to be "late to": the truck works at the place for its
+    // hours (TestFlight 7 Nov: started 19:43 for 22:00, still "Late to Riyadh 2h 21m").
+    // What matters is running past its hours, counted from when it really started.
+    const from = Date.parse(t.actual_start ?? t.planned_start ?? '');
+    const over = Number.isFinite(from) ? now - (from + duty * 3600_000) : NaN;
+    if (over > 5 * 60000) flags.push({ key: 'overdue', label: `Over ${duty} h duty · ${shortDuration(minutes(over))}`, tone: 'amber' });
+  } else if (phase === 'running' || phase === 'delayed') {
     const next = st.find((s) => !s.actual_arrival);
     if (next?.planned_arrival && now > new Date(next.planned_arrival).getTime() + 5 * 60000) {
       flags.push({ key: 'overdue', label: `Late to ${placeName(next)} · ${shortDuration(minutes(now - new Date(next.planned_arrival).getTime()))}`, tone: 'amber' });
@@ -189,6 +197,14 @@ export function lateFor(min: number): string {
 export function lateLineOf(t: OperatorTrip, now: number, time: (iso: string) => string): string | null {
   if (phaseOf(t.status) !== 'delayed') return null;
   if (isLateToStart(t)) {
+    // The driver did start; only the first stop isn't reached / checked yet — "Not started" was
+    // wrong for those (TestFlight 6 Nov: "Showing not started" while the trip page said Running).
+    if (t.actual_start) {
+      const first = stopsOf(t)[0];
+      const due = first?.planned_arrival ? Date.parse(first.planned_arrival) : NaN;
+      const late = Number.isFinite(due) && due < now ? ` · ${lateFor((now - due) / 60000)} late to ${placeName(first)}` : '';
+      return `Started ${time(t.actual_start)}${late}`;
+    }
     const start = t.planned_start ? Date.parse(t.planned_start) : NaN;
     return Number.isFinite(start) && start < now ? `Not started · ${lateFor((now - start) / 60000)} past start` : 'Not started';
   }

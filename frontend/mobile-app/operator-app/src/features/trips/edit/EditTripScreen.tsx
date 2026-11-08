@@ -28,7 +28,7 @@ import { Field, FormHeader, SaveBar, Section, formStyles } from '@/features/user
 import { PickerSheet, ValueTile, fmtDay, niceName, tap } from '../create/components/ui';
 import { WhenSheet, type WhenValue } from '../create/components/WhenSheet';
 import { TransitSheet, transitText } from '../create/components/TransitSheet';
-import { deltaText, moveTrips, tripsMadeWith } from './movePlan';
+import { askPriceForAll, deltaText, moveTrips, tripsMadeWith, tripsMadeWithForPrice } from './movePlan';
 import { ExtraStopSheet, type ExtraStopSheetValue } from './ExtraStopSheet';
 import { MovePlanSheet } from './MovePlanSheet';
 import { isMonthly, sortedStops, stopName } from '../details/tripDetailsModel';
@@ -326,10 +326,22 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
         }
       }
       if (billingChanged || payoutChanged) {
-        await operatorService.updateTripPrice(trip.id, {
+        const price = {
           ...(billingChanged ? { billing_amount: parseFloat(billing) } : {}),
           ...(payoutChanged ? { driver_payout: parseFloat(payout) } : {}),
-        });
+        };
+        // Trips created together (a week / month plan): the same price on all of them, in one go.
+        const madeWith = await tripsMadeWithForPrice(trip).catch(() => []);
+        const what = billingChanged && payoutChanged ? 'the price and driver pay' : billingChanged ? 'the trip charge' : 'the driver pay';
+        const alsoIds = await askPriceForAll(madeWith, what);
+        await operatorService.updateTripPrice(trip.id, price);
+        const failed: string[] = [];
+        for (const id of alsoIds) {
+          try { await operatorService.updateTripPrice(id, price); } catch (e) {
+            failed.push(`${madeWith.find((t) => t.id === id)?.ref_id ?? 'A trip'}: ${getApiErrorMessage(e)}`);
+          }
+        }
+        if (failed.length) Alert.alert(`Changed ${alsoIds.length - failed.length + 1} of ${alsoIds.length + 1} trips`, failed.join('\n'));
       }
       refreshLists();
       if (routeSaved && added > 0 && status !== 'Draft') {

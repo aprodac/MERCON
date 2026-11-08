@@ -304,7 +304,12 @@ export const getTrips = async (req: Request, res: Response) => {
     if (driver_id) whereClause.driverId = driver_id as string;
     if (vehicle_id) whereClause.vehicleId = vehicle_id as string;
     const customerFilter = (customer_id || req.query.customerId) as string | undefined;
-    if (customerFilter) whereClause.customerId = customerFilter;
+    // One customer, or several comma-separated (operator app: "select 2 companies and see
+    // combined trips", TestFlight 8 Nov).
+    if (customerFilter) {
+      const ids = String(customerFilter).split(',').map((x) => x.trim()).filter(Boolean);
+      whereClause.customerId = ids.length > 1 ? { in: ids } : ids[0];
+    }
     if (rate_card_id || req.query.pricing_rule_id || req.query.quotation_id) whereClause.quotationId = ((req.query.quotation_id || req.query.pricing_rule_id || rate_card_id) as string);
     const searchAnd = buildSearchAnd(search, TRIP_SEARCH_FIELDS) as Prisma.TripWhereInput[];
 

@@ -54,11 +54,14 @@ export default function TripsScreen() {
   const router = useRouter();
   // Opened from a truck's or a customer's details: their trips only, until the chip is cleared.
   const params = useLocalSearchParams<{ vehicleId?: string; plate?: string; customerId?: string; customerName?: string; view?: string }>();
-  const [scope, setScope] = useState<{ kind: 'truck' | 'customer'; filter: Record<string, string>; label: string } | null>(
+  const [scope, setScope] = useState<{ kind: 'truck' | 'customer'; filter: Record<string, string>; label: string; companies?: { id: string; name: string }[] } | null>(
     params.vehicleId
       ? { kind: 'truck', filter: { vehicle_id: String(params.vehicleId) }, label: String(params.plate ?? 'This truck') }
       : params.customerId
-        ? { kind: 'customer', filter: { customer_id: String(params.customerId) }, label: String(params.customerName ?? 'This customer') }
+        ? {
+          kind: 'customer', filter: { customer_id: String(params.customerId) }, label: String(params.customerName ?? 'This customer'),
+          companies: String(params.customerId).includes(',') ? undefined : [{ id: String(params.customerId), name: String(params.customerName ?? 'This customer') }],
+        }
         : null,
   );
   const [view, setView] = useState<ListView>(
@@ -188,7 +191,12 @@ export default function TripsScreen() {
     const last = historyLatest[0] && historyLatest[0] > todayKey ? historyLatest[0] : todayKey;
     return dayRange(todayKey, HISTORY_DAYS, daysBetween(todayKey, last));
   }, [historyLatest, todayKey]);
-  const historyAll = useMemo(() => tripsOn(data.history, f, historyDayIso, historySelected, true), [data.history, f, historySelected]);
+  // A trip deleted since History loaded never stays under Delivered (TestFlight 8 Nov: a test trip
+  // deleted from Check stop times "still showing in done category").
+  const historyAll = useMemo(() => {
+    const gone = new Set(data.deleted.map((d) => d.id));
+    return tripsOn(data.history.filter((t) => !gone.has(t.id)), f, historyDayIso, historySelected, true);
+  }, [data.history, data.deleted, f, historySelected]);
   // Filter (TestFlight: "add filter, deleted and completed"): delivered / cancelled / deleted that day.
   const deletedOnDay = useMemo(
     () => data.deleted.filter((d) => f.dayKey(d.deletedAt) === historySelected).sort((a, b) => b.deletedAt.localeCompare(a.deletedAt)),
@@ -380,10 +388,19 @@ export default function TripsScreen() {
       <CompanyFilterSheet
         visible={companyOpen}
         onClose={() => setCompanyOpen(false)}
-        onPick={(c) => {
+        selected={scope?.kind === 'customer' ? scope.companies ?? [] : []}
+        onApply={(cs) => {
           setCompanyOpen(false);
-          setScope({ kind: 'customer', filter: { customer_id: c.id }, label: c.name });
-          router.setParams({ vehicleId: undefined, plate: undefined, customerId: c.id, customerName: c.name });
+          if (!cs.length) {
+            setScope(null);
+            router.setParams({ vehicleId: undefined, plate: undefined, customerId: undefined, customerName: undefined });
+            return;
+          }
+          // Several companies: their trips together (customer_id=a,b — the API takes a list).
+          const ids = cs.map((c) => c.id).join(',');
+          const label = cs.length === 1 ? cs[0].name : cs.length === 2 ? `${cs[0].name} + ${cs[1].name}` : `${cs[0].name} + ${cs.length - 1} more`;
+          setScope({ kind: 'customer', filter: { customer_id: ids }, label, companies: cs });
+          router.setParams({ vehicleId: undefined, plate: undefined, customerId: ids, customerName: label });
         }}
       />
 
