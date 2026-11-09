@@ -369,6 +369,11 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
   const [submitting, setSubmitting] = useState(false);
 
   const isMonthly = billingType === 'Monthly';
+  // An extra trip can be booked on several days too (TestFlight 8–9 Nov: "extra trips also being
+  // able to schedule"): it then picks days on the calendar like a monthly contract, priced per trip.
+  const [extraDays, setExtraDays] = useState(false);
+  /** Booked on calendar days (a monthly contract, or an extra trip on several days). */
+  const daysMode = isMonthly || extraDays;
 
   const isRoundTrip = isRoundTripCategory(rateCategory);
   const routeReady = Boolean(rawSlot.origin.trim() && rawSlot.destination.trim());
@@ -429,8 +434,8 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
    */
   const slot = useMemo<TripSlotDraft>(() => {
     const base: TripSlotDraft = slotScheduleFor(
-      { ...rawSlot, saveAsQuotation: false, ...(isMonthly ? { dropoffDate: '' } : {}) },
-      isMonthly,
+      { ...rawSlot, saveAsQuotation: false, ...(daysMode ? { dropoffDate: '' } : {}) },
+      daysMode,
       isRoundTrip,
     );
     const toMin = (t: string) => {
@@ -440,13 +445,13 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     const hhmm = (total: number) => `${String(Math.floor((total % 1440) / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 
     let out = base;
-    if (!dropoffTouched && rawSlot.pickupTime && (isMonthly || rawSlot.date)) {
+    if (!dropoffTouched && rawSlot.pickupTime && (daysMode || rawSlot.date)) {
       // A time saved by hand for this route (Transit times) wins over the duty length and the estimate.
       const total = toMin(rawSlot.pickupTime) + Math.ceil((savedOutbound ?? dutyMinutes ?? outboundMinutes ?? 240) / 15) * 15;
       out = {
         ...out,
         dropoffTime: hhmm(total),
-        ...(isMonthly
+        ...(daysMode
           ? { dropoffDay: isRoundTrip ? Math.floor(total / 1440) : undefined }
           : { dropoffDate: rawSlot.date ? addDaysToDateStr(rawSlot.date, Math.floor(total / 1440)) : rawSlot.date }),
       };
@@ -458,13 +463,13 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
       out = {
         ...out,
         returnDropoffTime: hhmm(total),
-        ...(isMonthly
+        ...(daysMode
           ? { returnDropoffDay: loadDay + Math.floor(total / 1440) }
           : { returnDropoffDate: out.returnPickupDate ? addDaysToDateStr(out.returnPickupDate, Math.floor(total / 1440)) : '' }),
       };
     }
     return out;
-  }, [rawSlot, dropoffTouched, returnDropoffTouched, outboundMinutes, returnMinutes, isMonthly, isRoundTrip, dutyMinutes, savedOutbound]);
+  }, [rawSlot, dropoffTouched, returnDropoffTouched, outboundMinutes, returnMinutes, daysMode, isRoundTrip, dutyMinutes, savedOutbound]);
   const isRound = isRoundTripCategory(rateCategory);
   const toUtcIso = useCallback((date: string, time: string) => zonedWallTimeToUtcIso(date, time, tz), [tz]);
 
@@ -1054,12 +1059,12 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
    * contract's first operating day) at pickup, to the final drop-off.
    */
   const recWindow = useMemo(() => {
-    const day = (isMonthly ? [...selectedDates].sort()[0] : slot.date) || today;
+    const day = (daysMode ? [...selectedDates].sort()[0] : slot.date) || today;
     if (!slot.pickupTime) return { start: undefined as string | undefined, end: undefined as string | undefined };
     try {
       const start = toUtcIso(day, slot.pickupTime);
       const endTime = slot.returnDropoffTime || slot.dropoffTime;
-      const endDay = isMonthly
+      const endDay = daysMode
         ? addDaysToDateStr(day, endTime && endTime < slot.pickupTime ? 1 : 0)
         : slot.returnDropoffTime
         ? slot.returnDropoffDate || slot.dropoffDate || day
@@ -1069,7 +1074,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     } catch {
       return { start: undefined, end: undefined };
     }
-  }, [isMonthly, selectedDates, slot.date, slot.pickupTime, slot.dropoffDate, slot.dropoffTime, slot.returnDropoffDate, slot.returnDropoffTime, today, toUtcIso]);
+  }, [daysMode, selectedDates, slot.date, slot.pickupTime, slot.dropoffDate, slot.dropoffTime, slot.returnDropoffDate, slot.returnDropoffTime, today, toUtcIso]);
 
   // Ranked on the server with the whole trip — route, saved places, customer and window — the web's request.
   const recRequest = useMemo(
@@ -1091,7 +1096,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
   // before Create (the server refuses a double booking; TestFlight feedback).
   const [truckClashes, setTruckClashes] = useState<Map<string, { ref: string | null; start: string }>>(new Map());
   useEffect(() => {
-    if (step !== 3 || assignmentType !== 'own' || isMonthly || !recWindow.start) return;
+    if (step !== 3 || assignmentType !== 'own' || daysMode || !recWindow.start) return;
     const HOUR = 3_600_000;
     const start = Date.parse(recWindow.start);
     const end = recWindow.end ? Date.parse(recWindow.end) : start + 4 * HOUR;
@@ -1110,7 +1115,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
       })
       .catch(() => {});
     return () => { alive = false; };
-  }, [step, assignmentType, isMonthly, recWindow.start, recWindow.end]);
+  }, [step, assignmentType, daysMode, recWindow.start, recWindow.end]);
   useEffect(() => {
     if (step !== 3 || assignmentType !== 'own') return;
     let alive = true;
@@ -1182,7 +1187,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
   const dayAssignments = useMemo<Record<string, DayAssignmentInput>>(() => {
     // An edited co-driver split reaches the saved rows through the slot's assignment (and each changed day), as on the web.
     const split: Record<string, DayAssignmentInput> = splitSet && assignmentType === 'own' ? { [rawSlot.id]: { driverId: '', vehicleId: '', ...coDriverSplit } } : {};
-    if (!isMonthly || assignmentType !== 'own' || monthlyMode === 'single') return split;
+    if (!daysMode || assignmentType !== 'own' || monthlyMode === 'single') return split;
     if (monthlyMode === 'per_day') {
       if (!splitSet) return dayOverrides;
       return { ...split, ...Object.fromEntries(Object.entries(dayOverrides).map(([d, a]) => [d, { ...coDriverSplit, ...a }])) };
@@ -1201,7 +1206,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
       rotationVehicles: active.map((d) => driverTruckId(d) || ''),
     });
     return Object.fromEntries(Object.entries(computed).map(([date, a]) => [date, { driverId: a.driverId, vehicleId: a.vehicleId }]));
-  }, [isMonthly, assignmentType, monthlyMode, dayOverrides, rotationDrivers, selectedDates, driverTruckId, splitSet, coDriverSplit, rawSlot.id]);
+  }, [daysMode, assignmentType, monthlyMode, dayOverrides, rotationDrivers, selectedDates, driverTruckId, splitSet, coDriverSplit, rawSlot.id]);
 
   const setDayOverride = useCallback(
     (date: string, id: string | null) => {
@@ -1225,7 +1230,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     // Until a payout / partner cost is entered the margin isn't known — don't show 100%.
     const costKnown = cost > 0;
     const margin = billing - cost;
-    const trips = isMonthly ? Math.max(selectedDates.length, 0) : 1;
+    const trips = daysMode ? Math.max(selectedDates.length, 0) : 1;
     return {
       rate: num(slot.billingAmount),
       perTrip,
@@ -1237,10 +1242,10 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
       marginPct: billing > 0 ? (margin / billing) * 100 : 0,
       trips,
     };
-  }, [slot, billingType, charges, assignmentType, thirdPartyCost, isMonthly, selectedDates.length]);
+  }, [slot, billingType, charges, assignmentType, thirdPartyCost, daysMode, selectedDates.length]);
 
   /* ── Checks ── */
-  const rotationActive = isMonthly && assignmentType === 'own' && monthlyMode === 'rotation';
+  const rotationActive = daysMode && assignmentType === 'own' && monthlyMode === 'rotation';
 
   const allIssues = useMemo(
     () =>
@@ -1258,9 +1263,10 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
         thirdPartyCost,
         thirdPartyVehiclePlate,
         selectedDates,
+        scheduleDays: daysMode,
         toUtcIso,
       }),
-    [customerId, slot, billingType, rateCategory, assignmentType, driverId, vehicleId, thirdPartyProviderId, thirdPartyDriverName, thirdPartyCost, thirdPartyVehiclePlate, selectedDates, toUtcIso, rotationActive, rotationDrivers],
+    [customerId, slot, billingType, rateCategory, assignmentType, driverId, vehicleId, thirdPartyProviderId, thirdPartyDriverName, thirdPartyCost, thirdPartyVehiclePlate, selectedDates, toUtcIso, rotationActive, rotationDrivers, daysMode],
   );
 
   const stepIssues = useCallback(
@@ -1274,7 +1280,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     (rateCardId?: string) =>
       buildTripRows({
         customerId,
-        slots: [{ ...slot, ...(isMonthly ? { dropoffDate: '' } : {}), ...(rateCardId ? { rateCardId } : {}) }],
+        slots: [{ ...slot, ...(daysMode ? { dropoffDate: '' } : {}), ...(rateCardId ? { rateCardId } : {}) }],
         vehicleType,
         rateCategory,
         billingType,
@@ -1289,12 +1295,13 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
         thirdPartyCost,
         awbNumber,
         dayAssignments,
-        selectedDates: isMonthly ? [...selectedDates].sort() : [],
+        selectedDates: daysMode ? [...selectedDates].sort() : [],
+        scheduleDays: daysMode,
         charges,
         toUtcIso,
         todayStr: today,
       }),
-    [customerId, slot, vehicleType, rateCategory, billingType, assignmentType, driverId, coDriverId, vehicleId, thirdPartyProviderId, thirdPartyDriverName, thirdPartyDriverPhone, thirdPartyVehiclePlate, thirdPartyCost, awbNumber, dayAssignments, isMonthly, selectedDates, charges, toUtcIso, today],
+    [customerId, slot, vehicleType, rateCategory, billingType, assignmentType, driverId, coDriverId, vehicleId, thirdPartyProviderId, thirdPartyDriverName, thirdPartyDriverPhone, thirdPartyVehiclePlate, thirdPartyCost, awbNumber, dayAssignments, daysMode, selectedDates, charges, toUtcIso, today],
   );
 
   /**
@@ -1303,7 +1310,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
    * (a 32-hour round trip booked every day with one crew).
    */
   const runCheck = useMemo(() => {
-    if (!isMonthly || selectedDates.length === 0 || !slot.pickupTime) return { minutes: null as number | null, clashDates: [] as string[] };
+    if (!daysMode || selectedDates.length === 0 || !slot.pickupTime) return { minutes: null as number | null, clashDates: [] as string[] };
     try {
       const rows = buildRows();
       const first = rows[0];
@@ -1315,7 +1322,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     } catch {
       return { minutes: null, clashDates: [] };
     }
-  }, [isMonthly, selectedDates.length, slot.pickupTime, buildRows, assignmentType, tz]);
+  }, [daysMode, selectedDates.length, slot.pickupTime, buildRows, assignmentType, tz]);
 
   const pastTripCount = useMemo(() => {
     if (allIssues.length > 0) return 0;
@@ -1488,6 +1495,10 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     vehicleType,
     setVehicleType,
     isMonthly,
+    /** Booked on calendar days: a monthly contract, or an extra trip on several days. */
+    daysMode,
+    extraDays,
+    setExtraDays: (v: boolean) => { setExtraDays(v); if (!v) setSelectedDates([]); },
     isRound,
     applyQuotation,
     clearQuotation,
