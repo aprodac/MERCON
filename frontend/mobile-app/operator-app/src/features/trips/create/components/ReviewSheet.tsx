@@ -55,7 +55,7 @@ export function ReviewSheet({
   const warning = sameDay?.length ? sameDayWarning(sameDay, form.tz) : null;
   const { slot, money } = form;
   const trips = money.trips;
-  const multi = form.isMonthly && trips > 1;
+  const multi = form.daysMode && trips > 1;
   const createLabel = asCompleted ? 'Create as completed (driver not notified)' : trips > 1 ? `Create ${trips} trips` : 'Create trip';
   const stopFees = [...(slot.intermediateStopFees || []), ...(slot.returnIntermediateStopFees || [])].reduce((a, f) => a + (Number(f) || 0), 0);
 
@@ -89,13 +89,13 @@ export function ReviewSheet({
   };
   const dayNo = (d?: string) => (d ? Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)) / 86400000 : 0);
   const ret = returnLegDayOffsets(slot);
-  const outTT = form.isMonthly
+  const outTT = form.daysMode
     ? span(0, slot.pickupTime, dropoffDayOffset(slot), slot.dropoffTime)
     : span(dayNo(slot.date), slot.pickupTime, dayNo(slot.dropoffDate || slot.date), slot.dropoffTime);
   const retLoadDate = slot.returnPickupDate || slot.dropoffDate || slot.date;
   const backTT = !form.isRoundTrip
     ? null
-    : form.isMonthly
+    : form.daysMode
       ? span(ret.pickup ?? 0, slot.returnPickupTime, ret.arrival ?? ret.pickup ?? 0, slot.returnDropoffTime)
       : span(dayNo(retLoadDate), slot.returnPickupTime, dayNo(slot.returnDropoffDate || retLoadDate), slot.returnDropoffTime);
   const marginKnown = money.billing > 0 && money.costKnown;
@@ -132,8 +132,8 @@ export function ReviewSheet({
         </View>
 
         {/* When */}
-        <Block icon={CalendarDays} tint="#E6F1FB" fg="#185FA5" title={form.isMonthly ? `${trips} days` : 'Schedule'}>
-          {form.isMonthly ? (
+        <Block icon={CalendarDays} tint="#E6F1FB" fg="#185FA5" title={form.daysMode ? `${trips} days` : 'Schedule'}>
+          {form.daysMode ? (
             <>
               <View style={styles.dayStrip}>
                 {days.slice(0, 10).map((d) => {
@@ -187,7 +187,7 @@ export function ReviewSheet({
               </View>
             </View>
           )}
-          {!form.isMonthly && form.isRoundTrip && slot.returnPickupTime ? (
+          {!form.daysMode && form.isRoundTrip && slot.returnPickupTime ? (
             <Text style={styles.muted}>
               {`Way back: loads ${fmtDay(slot.returnPickupDate || slot.dropoffDate || slot.date)} ${slot.returnPickupTime}`}
               {slot.returnDropoffTime ? ` → home ${fmtDay(slot.returnDropoffDate || slot.returnPickupDate || slot.date)} ${slot.returnDropoffTime}` : ''}
@@ -326,7 +326,7 @@ function WhoBlock({ form }: { form: CreateTripForm }) {
     );
   }
 
-  if (form.isMonthly && form.monthlyMode === 'rotation') {
+  if (form.daysMode && form.monthlyMode === 'rotation') {
     const people = form.rotationDrivers.map((id) => form.drivers.find((d) => d.id === id)).filter(Boolean) as OperatorDriverOption[];
     return (
       <Block icon={Users} tint="#EEEDFE" fg="#534AB7" title={`Rotating ${people.length} drivers`}>
@@ -358,7 +358,7 @@ function WhoBlock({ form }: { form: CreateTripForm }) {
 
   const d = form.selectedDriver;
   const truck = form.vehicleId === UNASSIGNED ? null : form.selectedVehicle;
-  const changedDays = form.isMonthly && form.monthlyMode === 'per_day' ? Object.keys(form.dayOverrides).length : 0;
+  const changedDays = form.daysMode && form.monthlyMode === 'per_day' ? Object.keys(form.dayOverrides).length : 0;
   return (
     <Block icon={Truck} tint="#EEEDFE" fg="#534AB7" title="Driver and truck">
       <View style={styles.person}>

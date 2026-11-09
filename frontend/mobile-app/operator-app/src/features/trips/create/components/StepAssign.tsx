@@ -138,7 +138,7 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
 
   const own = form.assignmentType === 'own';
   const later = form.driverId === UNASSIGNED;
-  const rotation = form.isMonthly && form.monthlyMode === 'rotation';
+  const rotation = form.daysMode && form.monthlyMode === 'rotation';
   const { picks: top, best: topIsBest } = topPicks(choices);
 
   return (
@@ -216,8 +216,8 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
         </Section>
       ) : (
         <>
-          {form.isMonthly ? (
-            <Section icon={CalendarDays} tone="blue" title="Month plan">
+          {form.daysMode ? (
+            <Section icon={CalendarDays} tone="blue" title={form.isMonthly ? 'Month plan' : 'Days plan'}>
               <Segmented
                 options={[
                   { value: 'single', label: 'Same driver' },
@@ -243,7 +243,7 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
             <Section
               icon={User}
               tone="violet"
-              title={form.isMonthly && form.monthlyMode === 'per_day' ? 'Default driver' : 'Assigned'}
+              title={form.daysMode && form.monthlyMode === 'per_day' ? 'Default driver' : 'Assigned'}
               action={{ label: 'Change', onPress: () => setDriverTarget({ kind: 'master' }) }}
             >
               <AssignedBody
@@ -303,7 +303,7 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
             </Section>
           )}
 
-          {form.isMonthly && form.monthlyMode === 'per_day' ? (
+          {form.daysMode && form.monthlyMode === 'per_day' ? (
             <Section icon={CalendarDays} tone="blue" title="Per day">
               <DayTiles form={form} onPick={(date) => setDriverTarget({ kind: 'day', date })} />
             </Section>

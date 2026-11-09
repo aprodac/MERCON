@@ -747,7 +747,7 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ## 3. 🔜 What's next (remaining work)
 
-### TestFlight feedback 6–8 Nov (operator build 147; driver app: none) — 🔄 built 2026-11-08 (branch `ilan`)
+### TestFlight feedback 6–8 Nov (operator build 147; driver app: none) — 🔄 built 2026-11-08 (branch `ilan`), released 2026-11-08 (PR #356, #358, #359 → dev, #357 → main; migration `20261108090000_step_back_log_photos` applied on production), on TestFlight: operator build 148; not yet tried on a phone
 Checked: tsc 0 errors (api, operator), API unit tests 48/48, the data-repair migration run on a scratch DB (fixes only moved driver screenshots), and each screen clicked through on the operator web build against a local API + scratch DB with before/after screenshots. The delay-monitor change was seen flipping a started, Delayed duty trip to InTransit within a minute. Not tried on a phone.
 - 🔄 8 Nov, TRP-0182 "steps taken back and photo moved to other step, but checking only able in first one": step-back "move photos" overwrote a driver screenshot's `operation: 'log'`, so it left Driver's screenshots. `tripStepBack` now keeps `'log'` (and marks it PendingReview on its new stop; undo restores status). Migration `20261108090000_step_back_log_photos` repairs screenshots already moved (data only, no schema change).
 - 🔄 8 Nov "showing as notifications but inside not able to check": Check from Check stop times opens the stop-by-stop times sheet when the pending screenshots aren't driver sends (it opened an empty one-by-one check before).
@@ -762,6 +762,7 @@ Checked: tsc 0 errors (api, operator), API unit tests 48/48, the data-repair mig
 - 🔄 7 Nov "showing Today but other-dated screenshots… saved 2, still showing 6": the section is "To do" (not "Today"); saving on a trip refreshes Home / Notifications counts.
 - 🔄 7 Nov "remove seconds": the time wheels are hours : minutes; times show HH:MM.
 - 🔄 7 Nov "?? (10 digits starting with 1 or 2)" / "licence and Iqama number same, expiry different — which expiry?": the error says what's wrong ("It has 9 digits…"), a live "9 of 10 digits" hint; the date is "Driving licence expiry" with a hint that the Iqama's goes on its document.
+- 🔄 9 Nov (owner) "extra trips also being able to schedule": Create trip › When has One day / Several days for an extra trip. Several days uses the monthly calendar, daily timing, crew plan (same driver / rotate / per day) and clash check, and makes one trip per day priced per trip (`buildTripRows` / `validateTripDraft` take `scheduleDays`; the web is unchanged). Checked: shared-types build, tsc (api, operator, web), 3 days → 3 trips at the full per-trip price, operator web build on a scratch API.
 - 🔄 6 Nov Home "Couldn't load live trips": live data retries 4× with backoff and the error shows only when there is nothing to show.
 
 
