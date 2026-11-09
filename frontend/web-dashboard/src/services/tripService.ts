@@ -409,6 +409,7 @@ export interface MonthlyBoardTrip {
   actual_end: string | null;
   /** Finer driver state (e.g. RETURN_LOADING) — for the Daily sets chip. */
   driver_workflow_state?: string | null;
+  stops?: { done: number; total: number } | null;
   /** The day came from createdAt because the trip was never scheduled. */
   date_is_inferred: boolean;
   driver: { id: string; ref_id: string | null; name: string; phone_primary: string | null; avatar_url?: string | null } | null;
