@@ -3414,6 +3414,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         planned_end: true,
         actual_start: true,
         actual_end: true,
+        driver_workflow_state: true,
         createdAt: true,
         customerId: true,
         vehicle_type: true,
@@ -3458,6 +3459,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         planned_end: trip.planned_end,
         actual_start: trip.actual_start,
         actual_end: trip.actual_end,
+        driver_workflow_state: trip.driver_workflow_state ?? null,
         date_is_inferred: trip.planned_start === null,
         driver: trip.driver
           ? {
