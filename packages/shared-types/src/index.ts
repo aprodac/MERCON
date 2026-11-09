@@ -1257,6 +1257,8 @@ export interface CreateLearningResourceDTO {
 export * from './quotationMatching';
 export * from './quotationSearch';
 export * from './monthlyRotation';
+export * from './monthlySet';
+export * from './monthlySetBoard';
 export * from './tripRoute';
 export * from './tripLegs';
 export * from './truckAssignment';

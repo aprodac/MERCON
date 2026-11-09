@@ -3414,6 +3414,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         planned_end: true,
         actual_start: true,
         actual_end: true,
+        driver_workflow_state: true,
         createdAt: true,
         customerId: true,
         vehicle_type: true,
@@ -3435,7 +3436,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
           where: { deletedAt: null },
           orderBy: { stop_sequence: 'asc' },
           select: {
-            stop_sequence: true, stop_type: true, location_name: true,
+            stop_sequence: true, stop_type: true, location_name: true, actual_arrival: true,
             location: { select: { id: true, name: true, code: true } },
           },
         },
@@ -3458,6 +3459,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         planned_end: trip.planned_end,
         actual_start: trip.actual_start,
         actual_end: trip.actual_end,
+        driver_workflow_state: trip.driver_workflow_state ?? null,
         date_is_inferred: trip.planned_start === null,
         driver: trip.driver
           ? {
@@ -3465,8 +3467,10 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
               ref_id: trip.driver.ref_id,
               name: `${trip.driver.first_name} ${trip.driver.last_name}`.trim(),
               phone_primary: trip.driver.phone_primary,
+              avatar_url: trip.driver.avatar_url ?? null,
             }
           : null,
+        stops: { done: trip.stops.filter((s) => s.actual_arrival).length, total: trip.stops.length },
         vehicle: trip.vehicle,
         vehicle_type: trip.vehicle_type ?? trip.quotation?.source_vehicle_label ?? trip.quotation?.vehicle_class ?? null,
         rate_category: trip.rate_category ?? trip.quotation?.line_type ?? null,

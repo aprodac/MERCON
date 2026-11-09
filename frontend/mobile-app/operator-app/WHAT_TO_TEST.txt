@@ -1,3 +1,11 @@
+NEW: MONTHLY SETS (9 Nov)
+1. Trips > calendar button in the top bar > "Monthly sets". (Trips still has Now / Schedule / History only.)
+2. Pick the customer (top right; it remembers your pick). Use ‹ › to change the day: "Sun 9 Nov · 10 trucks" + the loading span.
+3. A truck loading 00:00-05:59 the next morning is in the SAME set, under "After midnight · still Sun's set", with "+1 day" in its status. 06:00 starts the next day's set.
+4. The ring and "x done · y running · z scheduled" match the cards. Started cards show stop dots and call / WhatsApp buttons for the driver.
+5. Tap a card = trip details. Long-press = call / WhatsApp / open. Pull down to refresh. If the previous set has unfinished trips a banner takes you to it.
+6. "Send set on WhatsApp" opens WhatsApp with one message for exactly the trips in this set.
+
 NEW: TESTFLIGHT ROUND 5 (29 Oct)
 1. Create trip > pick a customer: "Recent routes · Last 30 days" above Quotations. Tap one: its quotation (or route) is filled in.
 2. Quotations: cards show every place on the way (Jeddah → At Ta'if → Makkah); "To Ta'if" finds it. New size chips: All sizes / 3-4 TON / 5 TON …
