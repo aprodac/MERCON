@@ -519,8 +519,14 @@ export interface TripRowsInput {
   awbNumber: string;
   /** Keyed by date, by `${date}::${slotId}` (several slots), or by slot id. */
   dayAssignments: Record<string, DayAssignmentInput>;
-  /** Monthly operating dates (YYYY-MM-DD). */
+  /** Monthly operating dates (YYYY-MM-DD) — or an extra trip's days when `scheduleDays`. */
   selectedDates: string[];
+  /**
+   * An extra trip booked on several days (operator app, TestFlight 8–9 Nov: "extra trips also
+   * being able to schedule"): one trip per selected date, each priced per trip. Monthly
+   * contracts always use the dates.
+   */
+  scheduleDays?: boolean;
   /** Extra charges added to every trip created (kept apart from billing_amount). */
   charges?: TripChargeInput[];
   /** Local date + time → UTC ISO string in the deployment timezone. */
@@ -748,7 +754,7 @@ export function buildTripRows(input: TripRowsInput): TripImportRow[] {
     .map((c) => ({ charge_type: c.charge_type.trim(), rate: Number(c.amount), quantity: 1, amount: Number(c.amount) }));
 
   const rows: TripImportRow[] = [];
-  const isMonthlyMode = billingType === 'Monthly' && selectedDates.length > 0;
+  const isMonthlyMode = (billingType === 'Monthly' || input.scheduleDays === true) && selectedDates.length > 0;
   const datesToSchedule: Array<string | null> = isMonthlyMode ? selectedDates : [null];
   const isRound = isRoundTripCategory(rateCategory);
 
@@ -941,6 +947,8 @@ export interface TripValidationInput {
   /** Optional: when given, must be a Saudi plate (or empty / "Assign Later"). */
   thirdPartyVehiclePlate?: string;
   selectedDates: string[];
+  /** An extra trip booked on several days: the dates stand in for the slot's own date. */
+  scheduleDays?: boolean;
   toUtcIso: (date: string, time: string) => string;
 }
 
@@ -970,7 +978,9 @@ function tidyPlate(v: string): string | undefined {
  */
 export function validateTripDraft(input: TripValidationInput): TripValidationIssue[] {
   const issues: TripValidationIssue[] = [];
-  const isMonthly = (input.billingType || '').toLowerCase() === 'monthly';
+  // Booked on operating days (a monthly contract, or an extra trip on several days): the dates
+  // stand in for the slot's own date.
+  const isMonthly = (input.billingType || '').toLowerCase() === 'monthly' || input.scheduleDays === true;
   const is3PL = input.assignmentType === 'third_party' || input.assignmentType === '3pl';
 
   if (!input.customerId) issues.push({ section: 'customer', field: 'customer', message: 'Customer is required' });
@@ -1042,7 +1052,7 @@ export function validateTripDraft(input: TripValidationInput): TripValidationIss
   }
 
   if (isMonthly && input.selectedDates.length === 0) {
-    issues.push({ section: 'schedule', field: 'selectedDates', message: 'Select at least 1 operating date on the calendar' });
+    issues.push({ section: 'schedule', field: 'selectedDates', message: input.scheduleDays && (input.billingType || '').toLowerCase() !== 'monthly' ? 'Select at least 1 day on the calendar' : 'Select at least 1 operating date on the calendar' });
   }
 
   if (is3PL) {
