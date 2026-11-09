@@ -5,7 +5,7 @@ import type { MonthlyBoardCompany, MonthlyBoardTrip } from '@/services/tripServi
 
 /** A monthly-billed trip (the board's billing_type carries "Monthly"). */
 export const isMonthlyTrip = (t: Pick<MonthlyBoardTrip, 'billing_type'>): boolean =>
-  /month/i.test(t.billing_type ?? '');
+  /^\s*monthly\s*$/i.test(t.billing_type ?? '');
 
 /** A trip with no planned start sits on the board by its (inferred) calendar day. */
 export function setDayOf(t: MonthlyBoardTrip, tz: string): string {
@@ -30,7 +30,7 @@ export function tripsInSet(
       }
     }
   }
-  return out.sort((a, b) => (a.planned_start ?? '').localeCompare(b.planned_start ?? '') || a.id.localeCompare(b.id));
+  return out.sort((a, b) => (a.planned_start ? Date.parse(a.planned_start) : 0) - (b.planned_start ? Date.parse(b.planned_start) : 0) || a.id.localeCompare(b.id));
 }
 
 const DONE = new Set(['Completed', 'Invoiced']);

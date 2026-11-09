@@ -14,8 +14,6 @@
  */
 export const MONTHLY_SET_CUTOFF_HOUR = 6;
 
-const HOUR_MS = 3_600_000;
-
 /** YYYY-MM-DD of an instant in a time zone. */
 export function dayInZone(instant: Date | string, tz: string): string {
   const d = instant instanceof Date ? instant : new Date(instant);
@@ -33,7 +31,10 @@ export function monthlySetDay(
   cutoffHour: number = MONTHLY_SET_CUTOFF_HOUR,
 ): string {
   const d = plannedStart instanceof Date ? plannedStart : new Date(plannedStart);
-  return dayInZone(new Date(d.getTime() - cutoffHour * HOUR_MS), tz);
+  // Wall-clock hour in the zone (not "minus N absolute hours"), so DST days stay correct.
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(d));
+  const day = dayInZone(d, tz);
+  return hour < cutoffHour ? shiftDay(day, -1) : day;
 }
 
 /** Shift a YYYY-MM-DD by whole days (calendar arithmetic, no zone involved). */
