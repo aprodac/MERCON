@@ -1,3 +1,10 @@
+NEW: HOME MONTHLY | EXTRA + CLEANER MONTHLY SETS (11 Nov, round 3)
+1. Home: the top (greeting + Today ring) is unchanged, no coloured wash behind it. Right under it: "Today by billing · <day>" with Monthly | Extra (remembers your choice).
+2. Monthly: one row per customer with a monthly roster in today's set: done/total, a colour bar, "x running · y to start · z after midnight". Tap = that customer's set. Yesterday's set with trucks still out shows as an orange row.
+3. Extra: Done / On the road / To start for today's extra trips (calendar day) + "See today's N extra trips".
+4. Monthly sets screen: plain top bar (no gradient), Monthly | Extra switch, customer box, ‹ day ›, ring + Done / Running / To start. Cards: driver + loading time, the whole route on its own line (a round trip says RIYADH>>>HOFUF, not RIYADH>>>RIYADH (LOCAL)), plate + state pill, stop dots + call / WhatsApp.
+5. Extra tab: every customer's extra trips of the day (or pick one customer), each card says its customer. "Send these trips on WhatsApp".
+
 NEW: ONE STOPS SECTION + TESTFLIGHT 9-11 NOV (11 Nov, round 2)
 1. Customer-app or duty trip > Stops: ONE card. On top "To check" (only screenshots not checked yet) with "Check all" and "Fill with AI". Under it every stop in order, each with its screenshot(s), "Send update" (green, says "Sent" after) and "Recheck time". No separate "Stop details, photos & driver steps" link any more.
 2. "Undo driver's step" and "Edit times" are proper buttons at the top of the stop list. Undo can take a trip started by mistake back to "Not started".

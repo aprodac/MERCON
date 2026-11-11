@@ -2,7 +2,7 @@ import { logAuditEvent } from '../services/auditService';
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
-import { DISPATCH_RULES, normalizeAssistantConfig, planStopsEdit } from '@mercon/shared-types';
+import { DISPATCH_RULES, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
@@ -3436,7 +3436,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
           where: { deletedAt: null },
           orderBy: { stop_sequence: 'asc' },
           select: {
-            stop_sequence: true, stop_type: true, location_name: true, actual_arrival: true,
+            stop_sequence: true, stop_type: true, location_name: true, actual_arrival: true, leg_index: true,
             location: { select: { id: true, name: true, code: true } },
           },
         },
@@ -3446,8 +3446,11 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
     type BoardTrip = ReturnType<typeof toBoardTrip>;
 
     function toBoardTrip(trip: (typeof trips)[number]) {
-      const pickup = trip.stops.find((s) => s.stop_type === StopType.Pickup) ?? trip.stops[0] ?? null;
-      const dropoff = [...trip.stops].reverse().find((s) => s.stop_type === StopType.Dropoff) ?? null;
+      // A round trip's destination is where it turns back, not the last drop-off back home
+      // (Monthly sets showed "RIYADH>>>RIYADH (LOCAL)" for Riyadh → Hofuf → Riyadh) — shared-types tripEnds.
+      const ends = tripEnds(trip.stops, trip.rate_category ?? trip.quotation?.line_type ?? null);
+      const pickup = ends.from ?? trip.stops.find((s) => s.stop_type === StopType.Pickup) ?? trip.stops[0] ?? null;
+      const dropoff = ends.to ?? [...trip.stops].reverse().find((s) => s.stop_type === StopType.Dropoff) ?? null;
       const day = trip.planned_start ?? trip.createdAt;
 
       return {
