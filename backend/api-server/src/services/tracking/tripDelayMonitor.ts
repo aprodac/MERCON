@@ -193,6 +193,7 @@ export async function checkTripsForDelay(now: Date = new Date()): Promise<number
           orderBy: { stop_sequence: 'asc' },
         },
         quotation: { select: { line_type: true } },
+        financials: { select: { quotation_line_type: true } },
       },
     });
 
@@ -200,7 +201,8 @@ export async function checkTripsForDelay(now: Date = new Date()): Promise<number
       // Every trip runs as a trip log now, with Arrived and the send stamping each stop's
       // arrival and departure, so it is judged like any trip (owner 30 Oct). A 10 / 12 hours
       // duty on the road has no route to be late on: only its start is checked.
-      const duty = isDutyCategory(trip.rate_category) || isDutyCategory(trip.quotation?.line_type);
+      // The line type is also kept on the trip's financials (a trip made without a quotation link).
+      const duty = isDutyCategory(trip.rate_category) || isDutyCategory(trip.quotation?.line_type) || isDutyCategory(trip.financials?.quotation_line_type);
       if (trip.driver_workflow_state === TRIP_LOG_STATE && duty) {
         // Late to start, then started: it is on duty now, not "Starting late" any more. Left Delayed
         // it read "Not started · 3 h 58 min past start" in the list while its page said "Running"
@@ -323,8 +325,12 @@ export async function checkTripsForDelay(now: Date = new Date()): Promise<number
       // late stop, or the plan was moved) is back on time: it returns to its stage.
       // A trip that hasn't started stays Delayed until it does.
       if (alreadyDelayed && !isDelayed && (stage === TripStatus.InTransit || stage === TripStatus.Loading)) {
-        await prisma.trip.update({ where: { id: trip.id }, data: { status: stage } });
-        logger.info({ tripId: trip.id, refId: trip.ref_id, status: stage }, '[TripDelayMonitor] Trip back on time');
+        // A started trip log is on the road the whole time (the driver sends screenshots, there is no
+        // "loading" step): back on time it is In transit. Put back to Loading, its driver's Finish
+        // was refused (Umair's 12 h duty, 9–11 Nov).
+        const back = trip.driver_workflow_state === TRIP_LOG_STATE ? TripStatus.InTransit : stage;
+        await prisma.trip.update({ where: { id: trip.id }, data: { status: back } });
+        logger.info({ tripId: trip.id, refId: trip.ref_id, status: back }, '[TripDelayMonitor] Trip back on time');
         continue;
       }
 

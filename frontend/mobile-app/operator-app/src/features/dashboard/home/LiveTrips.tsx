@@ -228,7 +228,7 @@ function TripCard({ row, now, time, width, onOpen, onTrack }: {
         {duty ? null : <TripStepBar stops={t.stops} late={kind === 'late'} showRoute={false} caption={false} />}
         <View style={s.next}>
           {duty ? (
-            time(t.planned_end) ? <Text style={s.meta}>Duty ends <Text style={s.metaStrong}>{time(t.planned_end)}</Text></Text> : null
+            time(t.duty_ends_at ?? t.planned_end) ? <Text style={s.meta}>Duty ends <Text style={s.metaStrong}>{time(t.duty_ends_at ?? t.planned_end)}</Text></Text> : null
           ) : nextName ? (
             <>
               <Text style={s.meta} numberOfLines={1}>Next <Text style={s.metaStrong}>{nextName}</Text></Text>

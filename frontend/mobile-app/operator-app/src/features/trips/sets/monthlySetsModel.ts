@@ -5,7 +5,7 @@
  * @mercon/shared-types (monthlySetBoard), the same code the web "Daily sets" tab uses.
  */
 import {
-  busiestMonthlyCustomer, dayInZone, firstAfterMidnightIndex, fmtClock, loadingSpan, previousSetBanner, setCounts,
+  busiestMonthlyCustomer, customerOfTrip, dayInZone, extraTripsOn, firstAfterMidnightIndex, fmtClock, loadingSpan, previousSetBanner, setCounts,
   setHeadline, setKindCounts, setStatusChip, setStatusKind, shiftDay, tripsInSet,
   type MonthlyBoardCompany, type MonthlyBoardTrip, type SetChipTone, type SetStatusKind,
 } from '@mercon/shared-types';
@@ -32,7 +32,12 @@ export interface SetRow {
   stopsTotal: number;
   /** Show the "After midnight · still <day>'s set" divider above this row. */
   dividerBefore: boolean;
+  /** The trip's customer (shown on "All customers" lists). */
+  customerName: string | null;
 }
+
+/** Monthly: one customer's set (06:00 cut-off). Extra: the day's extra trips by calendar day. */
+export type SetMode = 'monthly' | 'extra';
 
 export interface SetView {
   customerId: string;
@@ -60,11 +65,16 @@ function statusLineOf(t: MonthlyBoardTrip, kind: SetStatusKind, afterMidnight: b
   return afterMidnight ? `+1 day · ${when}` : when;
 }
 
-export function buildSetView(companies: MonthlyBoardCompany[], customerId: string, day: string, tz: string, now: number): SetView {
-  const trips = tripsInSet(companies, customerId, day, tz);
-  const split = firstAfterMidnightIndex(trips, day, tz);
+export function buildSetView(
+  companies: MonthlyBoardCompany[], customerId: string | null, day: string, tz: string, now: number, mode: SetMode = 'monthly',
+): SetView {
+  const extra = mode === 'extra';
+  // Extra trips sit on their own calendar day: no 06:00 shift, no after-midnight divider (Lazin, 9 Nov).
+  const trips = extra ? extraTripsOn(companies, day, tz, customerId) : customerId ? tripsInSet(companies, customerId, day, tz) : [];
+  const split = extra ? -1 : firstAfterMidnightIndex(trips, day, tz);
+  const owner = customerOfTrip(companies);
   const rows: SetRow[] = trips.map((t, i) => {
-    const afterMidnight = !!t.planned_start && dayInZone(t.planned_start, tz) !== day;
+    const afterMidnight = !extra && !!t.planned_start && dayInZone(t.planned_start, tz) !== day;
     const kind = setStatusKind(t);
     return {
       trip: t,
@@ -82,12 +92,13 @@ export function buildSetView(companies: MonthlyBoardCompany[], customerId: strin
       stopsDone: t.stops?.done ?? 0,
       stopsTotal: t.stops?.total ?? 0,
       dividerBefore: split >= 0 && i === split,
+      customerName: owner.get(t.id)?.name ?? null,
     };
   });
   return {
-    customerId, day, rows, tripIds: trips.map((t) => t.id),
+    customerId: customerId ?? '', day, rows, tripIds: trips.map((t) => t.id),
     counts: setCounts(trips), kinds: setKindCounts(trips), span: loadingSpan(trips, day, tz),
-    banner: previousSetBanner(companies, customerId, day, tz),
+    banner: extra || !customerId ? null : previousSetBanner(companies, customerId, day, tz),
   };
 }
 

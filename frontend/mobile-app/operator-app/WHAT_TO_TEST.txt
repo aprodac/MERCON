@@ -1,3 +1,26 @@
+NEW: HOME MONTHLY | EXTRA + CLEANER MONTHLY SETS (11 Nov, round 3)
+1. Home: the top (greeting + Today ring) is unchanged, no coloured wash behind it. Right under it: "Today by billing · <day>" with Monthly | Extra (remembers your choice).
+2. Monthly: one row per customer with a monthly roster in today's set: done/total, a colour bar, "x running · y to start · z after midnight". Tap = that customer's set. Yesterday's set with trucks still out shows as an orange row.
+3. Extra: Done / On the road / To start for today's extra trips (calendar day) + "See today's N extra trips".
+4. Monthly sets screen: plain top bar (no gradient), Monthly | Extra switch, customer box, ‹ day ›, ring + Done / Running / To start. Cards: driver + loading time, the whole route on its own line (a round trip says RIYADH>>>HOFUF, not RIYADH>>>RIYADH (LOCAL)), plate + state pill, stop dots + call / WhatsApp.
+5. Extra tab: every customer's extra trips of the day (or pick one customer), each card says its customer. "Send these trips on WhatsApp".
+
+NEW: ONE STOPS SECTION + TESTFLIGHT 9-11 NOV (11 Nov, round 2)
+1. Customer-app or duty trip > Stops: ONE card. On top "To check" (only screenshots not checked yet) with "Check all" and "Fill with AI". Under it every stop in order, each with its screenshot(s), "Send update" (green, says "Sent" after) and "Recheck time". No separate "Stop details, photos & driver steps" link any more.
+2. "Undo driver's step" and "Edit times" are proper buttons at the top of the stop list. Undo can take a trip started by mistake back to "Not started".
+3. Check sheet: under the screenshot, real buttons "Read times (AI)" and "Remove" (tap twice). "Same as #N" no longer shows on every screenshot: only a yellow note "Looks like a repeat of #N" with "Mark as repeat" when it really reads the same.
+4. Times in the check sheet show their day (e.g. 9 Nov / 10 Nov). While changing a time, ‹ › moves it one day.
+5. A started 10/12 h duty: the trip page says "On duty · ends <start + 10/12 h>", same on Home live trips and the Details tab.
+6. A driver whose duty started early (e.g. planned 17:30, started 06:00, 10 h): a new trip for him at 21:00 is no longer refused as booked.
+7. A driver who sends screenshots on a trip that wasn't started: the trip shows On duty / In transit, not Scheduled.
+
+NEW: SEND RIGHT AFTER CHECKING (11 Nov)
+1. A customer-app or 10/12 h duty trip > Stops > "Loading & offloading": a checked screenshot has a green "Send" button (and "Recheck" under it).
+2. Tap Send: the send sheet opens for that screenshot. After sharing, the row says "Sent".
+3. Check a screenshot (Check N > Load/Offload > time): under "Correct · next" there is a green "Save & send to <customer>". Tap it: the times are saved and the send sheet opens for that screenshot. No trip to Notifications needed.
+4. The message to the customer now starts "*TRP-xxxx · Loaded at Riyadh*" (or "Offloaded at …"), not "Customer-app screenshots · Stop 2 · Riyadh load 2 · Loading". The Route line shows cities only ("Riyadh").
+5. Driver sign-in explanation on Edit driver says "Iqama (licence) number".
+
 NEW: MONTHLY SETS (9 Nov)
 1. Trips > calendar button in the top bar > "Monthly sets". (Trips still has Now / Schedule / History only.)
 2. Pick the customer (top right; it remembers your pick). Use ‹ › to change the day: "Sun 9 Nov · 10 trucks" + the loading span.

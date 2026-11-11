@@ -349,6 +349,8 @@ export interface LiveUnit {
     customer_logo_url?: string | null;
     /** 10 / 12 for a 10 / 12 hours duty; absent from servers older than 2026-11-02. */
     duty_hours?: 10 | 12 | null;
+    /** A duty's end from its real start (servers from 11 Nov); else planned_end. */
+    duty_ends_at?: string | null;
     planned_start: string | null;
     planned_end: string | null;
     stops: { id: string; sequence: number; type: string; name: string | null; address: string | null; lat: number | null; lng: number | null; planned_arrival: string | null; actual_arrival: string | null; actual_departure: string | null }[];

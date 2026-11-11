@@ -38,6 +38,8 @@ interface Props {
   onUndoStepBack?: () => void;
   /** Add a photo / screenshot / video at this stop from the office. */
   onAddMedia?: (st: Stop) => void;
+  /** Inside another card (the customer-app trip's one section): no card of its own. */
+  embedded?: boolean;
 }
 
 /**
@@ -56,7 +58,8 @@ const shortDuration = (min: number) => (min < 60 ? `${Math.round(min)}m` : `${(m
 export const needsPin = (st: Stop) =>
   st.location_coordinate_precision !== 'EXACT' || !Number.isFinite(st.location_lat) || !(st.location_lat || st.location_lng);
 
-export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, onCheckTimes, onSetPin, focusStopId, onStopLayout, onStepBack, onRestorePhotos, onUndoStepBack, onAddMedia }: Props) {
+export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, onCheckTimes, onSetPin, focusStopId, onStopLayout, onStepBack, onRestorePhotos, onUndoStepBack, onAddMedia, embedded }: Props) {
+  const Wrap = embedded ? View : Card;
   const stops = sortedStops(trip);
   const oneFlow = trip.driver_workflow === 'EXTERNAL_APP';
   // Round trip: a heading over each leg — "Leg 1 · Riyadh → Jeddah", "Leg 2 · Jeddah → Riyadh".
@@ -87,7 +90,7 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
   const pendingShots = shots.filter(pendingTimeCheck).length;
 
   return (
-    <Card style={{ paddingVertical: 8 }}>
+    <Wrap style={{ paddingVertical: 8 }}>
       {extraStopNote(trip) ? (
         <Text style={{ fontSize: 12, fontWeight: '600', color: '#B54708', paddingHorizontal: 12, paddingVertical: 6 }}>{extraStopNote(trip)}</Text>
       ) : null}
@@ -129,9 +132,10 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
       {onStepBack || stops.some((st) => st.actual_arrival) || shots.length > 0 ? (
         <View style={s.tools}>
           {onStepBack ? (
-            <TouchableOpacity style={s.tool} activeOpacity={0.75} onPress={onStepBack} accessibilityRole="button" accessibilityLabel="Driver's steps: undo or mark done">
+            <TouchableOpacity style={s.tool} activeOpacity={0.75} onPress={onStepBack} accessibilityRole="button" accessibilityLabel="Undo the driver's step, or start: take the trip back to an earlier step">
               <Undo2 size={15} color={INK} />
-              <Text style={s.toolText} numberOfLines={1}>{"Driver's steps"}</Text>
+              {/* Says what it does (TestFlight 9 Nov: "driver started by mistake, how to undo"). */}
+              <Text style={s.toolText} numberOfLines={1}>{"Undo driver's step"}</Text>
             </TouchableOpacity>
           ) : null}
           {stops.some((st) => st.actual_arrival) || shots.length > 0 ? (
@@ -253,9 +257,10 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
               ) : null}
 
               {/* Small chips on one line instead of stacked banners. */}
-              {pinNeeded || (needsPin(st) && gpsPhotos > 0) || (check && sets.length === 0) ? (
+              {/* A customer-app trip's done stop doesn't need a pin any more: no chip (owner, 11 Nov: clutter). */}
+              {pinNeeded || (needsPin(st) && gpsPhotos > 0 && !(oneFlow && st.actual_arrival)) || (check && sets.length === 0) ? (
                 <View style={s.hints}>
-                  {pinNeeded || (needsPin(st) && gpsPhotos > 0) ? (
+                  {pinNeeded || (needsPin(st) && gpsPhotos > 0 && !(oneFlow && st.actual_arrival)) ? (
                     <TouchableOpacity style={s.hint} activeOpacity={0.8} onPress={() => onSetPin(st)} accessibilityRole="button">
                       {gpsPhotos > 0 ? <Crosshair size={12} color={MUTED} /> : <MapPin size={12} color={MUTED} />}
                       <Text style={s.hintText}>
@@ -274,7 +279,7 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
 
               {sets.map((u, k) => (
                 <PhotoSet key={u.key} u={u} f={f} onOpen={(i) => onOpenPhotos(u, i)} onSend={() => onSendUpdate(u)}
-                  timeState={k === 0 ? timeState : null} onCheckTime={() => onCheckTimes(st.id)} />
+                  timeState={k === 0 ? timeState : null} onCheckTime={() => onCheckTimes(st.id)} compact={oneFlow} />
               ))}
 
               <View style={s.links}>
@@ -296,7 +301,7 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
           </React.Fragment>
         );
       })}
-    </Card>
+    </Wrap>
   );
 }
 
@@ -319,11 +324,18 @@ const isVideo = (m: LiveMediaItem) => m.kind === 'video' || !!m.mime?.startsWith
 type TimeState = 'confirmed' | 'pending' | null;
 
 /** One photo set at a stop: the pictures themselves, each marked sent or not, and whether the customer has them. */
-function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime }: {
+function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime, compact }: {
   u: DriverUpdate; f: Formatters; onOpen: (index: number) => void; onSend: () => void;
   /** Whether the stop's time has been checked against the customer-app screenshot. */
   timeState?: TimeState; onCheckTime?: () => void;
+  /**
+   * Customer-app trip (one section with the screenshots to check): one short line, the
+   * pictures, then Send and Recheck side by side — no "Customer-app screenshots" title,
+   * no upload / geotag line unless something is off (owner, 11 Nov: "very confusing").
+   */
+  compact?: boolean;
 }) {
+  if (compact) return <CompactSet u={u} f={f} onOpen={onOpen} onSend={onSend} onRecheck={onCheckTime} />;
   const status = sendStatus(u);
   // One photo sent is enough: the set is done, the unsent photos keep their "not sent" mark.
   const sent = status.state !== 'unsent';
@@ -399,7 +411,73 @@ function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime }: {
   );
 }
 
+function CompactSet({ u, f, onOpen, onSend, onRecheck }: {
+  u: DriverUpdate; f: Formatters; onOpen: (index: number) => void; onSend: () => void; onRecheck?: () => void;
+}) {
+  const status = sendStatus(u);
+  const sent = status.state !== 'unsent';
+  const shown = u.items.slice(0, THUMBS);
+  const extra = u.items.length - shown.length;
+  const taken = u.items.map((m) => m.captured_at).sort();
+  const uploaded = u.items.map((m) => m.uploaded_at).filter((x): x is string => !!x).sort();
+  // Only what needs attention: a late upload (phone offline) or no GPS.
+  const lateUpload = uploaded.length && taken.length && Date.parse(uploaded[uploaded.length - 1]) - Date.parse(taken[0]) > 15 * 60_000;
+  const noGps = u.items.every((m) => !m.gps);
+  const n = u.items.length;
+  const kind = u.stage === 'log' && u.screenshots !== false ? 'screenshot' : 'photo';
+  return (
+    <View style={s.cset}>
+      <Text style={s.csetMeta} numberOfLines={1}>
+        {n} {kind}{n === 1 ? '' : 's'} · {f.time(taken[0])}
+        {lateUpload ? <Text style={{ color: '#B54708' }}>{` · uploaded ${f.time(uploaded[uploaded.length - 1])}`}</Text> : null}
+        {noGps ? <Text style={{ color: '#B54708' }}> · no GPS</Text> : null}
+      </Text>
+      <View style={s.thumbs}>
+        {shown.map((m, i) => {
+          const uri = isVideo(m) ? null : resolveMediaUrl(m.url);
+          const mSent = u.sent_ids.includes(m.id);
+          return (
+            <TouchableOpacity key={m.id} style={s.thumb} activeOpacity={0.85} onPress={() => { tap(); onOpen(i); }}
+              accessibilityRole="imagebutton" accessibilityLabel={`${kind} ${i + 1}, ${mSent ? 'sent' : 'not sent'}`}>
+              {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} /> : (
+                <View style={[StyleSheet.absoluteFill, s.thumbEmpty, isVideo(m) && { backgroundColor: INK }]}>
+                  {isVideo(m) ? <Play size={16} color={Colors.white} fill={Colors.white} /> : <ImageOff size={16} color="#A1A1AA" />}
+                </View>
+              )}
+              {mSent ? <View style={[s.tick, { backgroundColor: WA }]}><CheckCheck size={10} color={Colors.white} strokeWidth={3} /></View> : null}
+              {i === shown.length - 1 && extra > 0 ? <View style={s.more}><Text style={s.moreText}>+{extra}</Text></View> : null}
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+      <View style={s.csetFoot}>
+        <TouchableOpacity style={[s.csetSend, sent && s.csetSendDone]} onPress={() => { tap(); onSend(); }} activeOpacity={0.85}
+          accessibilityRole="button" accessibilityLabel={sent ? 'Sent to the customer. Send again on WhatsApp' : 'Send to the customer on WhatsApp'}>
+          {sent ? <CheckCheck size={15} color={WA_INK} strokeWidth={2.6} /> : <MessageCircle size={15} color={Colors.white} strokeWidth={2.4} />}
+          <Text style={[s.csetSendText, sent && { color: WA_INK }]} numberOfLines={1}>{sent ? 'Sent' : 'Send update'}</Text>
+        </TouchableOpacity>
+        {onRecheck ? (
+          <TouchableOpacity style={s.csetRecheck} onPress={() => { tap(); onRecheck(); }} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Recheck the time on this screenshot">
+            <Clock3 size={15} color={INK} />
+            <Text style={s.csetRecheckText}>Recheck time</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+      {sent ? <Text style={s.csetStatus} numberOfLines={1}>{status.text}</Text> : null}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  cset: { marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#ECECEF' },
+  csetMeta: { fontSize: 12.5, fontWeight: '600', color: MUTED, marginBottom: 8 },
+  csetFoot: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  csetSend: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 40, borderRadius: 12, backgroundColor: WA },
+  csetSendDone: { backgroundColor: WA_LIGHT },
+  csetSendText: { flexShrink: 1, fontSize: 14, fontWeight: '800', color: Colors.white },
+  csetRecheck: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1.5, borderColor: '#D4D4D8', backgroundColor: Colors.white },
+  csetRecheckText: { fontSize: 14, fontWeight: '800', color: INK },
+  csetStatus: { fontSize: 11.5, color: WA_INK, marginTop: 6 },
   kind: { fontWeight: '800' },
   kindLoad: { color: '#1D4ED8' },
   kindOff: { color: '#B54708' },
@@ -442,7 +520,7 @@ const s = StyleSheet.create({
   link: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   linkText: { fontSize: 12, fontWeight: '700', color: '#2449A8' },
   tools: { flexDirection: 'row', gap: 8, marginTop: 4, marginBottom: 8 },
-  tool: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 12, backgroundColor: '#F1F3F7' },
+  tool: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 12, backgroundColor: Colors.white, borderWidth: 1.5, borderColor: '#D4D4D8' },
   toolText: { fontSize: 13.5, fontWeight: '700', color: INK },
   timesBar: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4, marginBottom: 6, backgroundColor: ACT_BG, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: ACT_LINE },
   timesText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: ACT },

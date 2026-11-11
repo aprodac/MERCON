@@ -1,4 +1,5 @@
 import { dayInZone, monthlySetDay, shiftDay } from './monthlySet';
+import { customerPlaceName } from './updateHeadline';
 import { formatFleetStatusMessage, statusHeadline, type StatusTrip } from './statusMessage';
 
 /**
@@ -129,7 +130,8 @@ const placeCode = (s: string | null) => {
   if (!s) return null;
   const str = s.replace(/🔁\s*/g, '').trim();
   const [code, name] = str.includes(' — ') ? str.split(' — ') : [null, str];
-  return (code || name || '').split(',')[0].trim() || null;
+  // "Riyadh load 1" → "Riyadh": a duty's stops are numbered for the office only.
+  return customerPlaceName((code || name || '').split(',')[0].trim()) || null;
 };
 
 /** One-line route headline for a row (same wording as the WhatsApp message). */
@@ -193,4 +195,59 @@ export function setKindCounts(trips: Pick<MonthlyBoardTrip, 'status' | 'driver_w
 /** Index in `trips` (loading-time order) of the first trip loading after midnight, or -1. */
 export function firstAfterMidnightIndex(trips: MonthlyBoardTrip[], day: string, tz: string): number {
   return trips.findIndex((t) => !!t.planned_start && dayInZone(t.planned_start, tz) !== day);
+}
+
+/**
+ * Extra (not monthly) trips that load on a calendar day — no 06:00 shift: Lazin (9 Nov,
+ * #8954) "Extra is one category, Monthly another"; extra trips are few, by their own date.
+ * One customer's, or everyone's when `customerId` is null.
+ */
+export function extraTripsOn(
+  companies: MonthlyBoardCompany[], day: string, tz: string, customerId: string | null = null,
+): MonthlyBoardTrip[] {
+  const out: MonthlyBoardTrip[] = [];
+  const seen = new Set<string>();
+  for (const c of companies) {
+    if (customerId && c.customer.id !== customerId) continue;
+    for (const d of c.days) {
+      for (const t of d.trips) {
+        if (seen.has(t.id) || t.status === 'Cancelled' || isMonthlyTrip(t)) continue;
+        if ((t.planned_start ? dayInZone(t.planned_start, tz) : t.date) !== day) continue;
+        seen.add(t.id);
+        out.push(t);
+      }
+    }
+  }
+  return out.sort((a, b) => (a.planned_start ? Date.parse(a.planned_start) : 0) - (b.planned_start ? Date.parse(b.planned_start) : 0) || a.id.localeCompare(b.id));
+}
+
+/** The customer each trip belongs to (for "All customers" lists). */
+export function customerOfTrip(companies: MonthlyBoardCompany[]): Map<string, { id: string; name: string }> {
+  const m = new Map<string, { id: string; name: string }>();
+  for (const c of companies) for (const d of c.days) for (const t of d.trips) m.set(t.id, c.customer);
+  return m;
+}
+
+export interface MonthlySetSummary {
+  customer: { id: string; name: string };
+  day: string;
+  counts: SetCounts;
+  kinds: Record<SetStatusKind, number>;
+  /** Trucks of this set loading after midnight. */
+  afterMidnight: number;
+}
+
+/** Home's Monthly list: every customer with a monthly set on `day`, most trucks first. */
+export function monthlySetSummaries(companies: MonthlyBoardCompany[], day: string, tz: string): MonthlySetSummary[] {
+  return companies
+    .map((c) => {
+      const trips = tripsInSet(companies, c.customer.id, day, tz);
+      return {
+        customer: c.customer, day,
+        counts: setCounts(trips), kinds: setKindCounts(trips),
+        afterMidnight: trips.filter((t) => !!t.planned_start && dayInZone(t.planned_start, tz) !== day).length,
+      };
+    })
+    .filter((s) => s.counts.total > 0)
+    .sort((a, b) => b.counts.total - a.counts.total || a.customer.name.localeCompare(b.customer.name));
 }
