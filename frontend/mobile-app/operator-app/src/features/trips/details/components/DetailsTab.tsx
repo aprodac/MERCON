@@ -10,6 +10,7 @@ import {
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
+import { dutyEndsAt } from '@mercon/shared-types';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { DriverAvatar } from '../../../drivers/components/DriverAvatar';
 import { PhoneActivityRow } from '../../../drivers/phone/PhoneActivityRow';
@@ -50,7 +51,7 @@ function scheduleRows(trip: OperatorTripDetail, f: Formatters): { label: string;
   if (duty) {
     return [
       { label: trip.actual_start ? 'Started' : 'Starts', value: (trip.actual_start || trip.planned_start) ? f.dayTime(trip.actual_start || trip.planned_start!) : '—' },
-      ...(trip.planned_end ? [{ label: 'Duty ends', value: f.dayTime(trip.planned_end) }] : []),
+      ...(dutyEndsAt(trip, duty) ? [{ label: trip.actual_start ? 'Duty ends' : 'Duty ends (planned)', value: f.dayTime(dutyEndsAt(trip, duty)!) }] : []),
       { label: 'Duty', value: `${duty} hours` },
     ];
   }

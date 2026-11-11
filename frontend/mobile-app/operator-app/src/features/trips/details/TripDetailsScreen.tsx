@@ -97,7 +97,6 @@ export default function TripDetailsScreen() {
   const [timesStop, setTimesStop] = useState<string | null>(null);
   const [logEntry, setLogEntry] = useState<LogEntry | null>(null);
   // A 10 / 12 hours duty shows its timeline; its stop list (made from the screenshots) folds away.
-  const [dutyStops, setDutyStops] = useState(false);
   const [dutyReview, setDutyReview] = useState(false);
   // Customer-app trips check their screenshots in one flow (DutyTimeline) — "Check times" from a stop or photo opens it there.
   const [reviewAsk, setReviewAsk] = useState<{ stop: string | null; at: number } | null>(null);
@@ -143,6 +142,8 @@ export default function TripDetailsScreen() {
   // `stop=<id>`: scroll the Stops tab to that stop and tint it for a few seconds.
   const scrollRef = useRef<ScrollView>(null);
   const tabBodyY = useRef(0);
+  /** Customer-app trips: where the stop list sits inside the tab (it is inside the one Stops card). */
+  const stopsBaseY = useRef(0);
   const [focusStop, setFocusStop] = useState<string | null>(params.stop ?? null);
   const scrolledToStop = useRef(false);
   const onStopLayout = useCallback((stopId: string, y: number) => {
@@ -150,7 +151,7 @@ export default function TripDetailsScreen() {
     scrolledToStop.current = true;
     // After this frame, so the tab body's own position is known too.
     setTimeout(() => {
-      scrollRef.current?.scrollTo({ y: Math.max(0, tabBodyY.current + y - insets.top - 80), animated: true });
+      scrollRef.current?.scrollTo({ y: Math.max(0, tabBodyY.current + stopsBaseY.current + y - insets.top - 80), animated: true });
     }, 150);
     setTimeout(() => setFocusStop(null), 4000);
   }, [params.stop, insets.top]);
@@ -603,51 +604,31 @@ export default function TripDetailsScreen() {
 
         {/* 2 · tab body */}
         <View style={{ paddingHorizontal: 16 }} onLayout={(e) => { tabBodyY.current = e.nativeEvent.layout.y; }}>
-          {tab === 'stops' && trip && dutyOf(trip) ? (
+          {tab === 'stops' && trip && (dutyOf(trip) || externalApp) ? (
             <>
-            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} onEditEnd={() => setEndSheet('edit')} reviewAsk={reviewAsk} updates={updates} onSendEntry={sendLogEntry} />
-            <TouchableOpacity onPress={() => setDutyStops((v) => !v)} style={{ alignSelf: 'center', paddingVertical: 8, marginBottom: 8 }} accessibilityRole="button">
-              <Text style={{ fontSize: 13, fontWeight: '700', color: '#2563EB' }}>{dutyStops ? 'Hide stop details' : 'Stop details, photos & driver steps'}</Text>
-            </TouchableOpacity>
-            {dutyStops ? (
-            <StopsTab
-              trip={trip}
-              phase={phase}
-              updates={updates}
-              f={f}
-              onOpenPhotos={openPhotos}
-              onSendUpdate={(u) => setShare({ type: 'update', update: u })}
-              onCheckTimes={checkTimes}
-              onSetPin={(st) => openPin(st)}
-              focusStopId={focusStop}
-              onStopLayout={params.stop ? onStopLayout : undefined}
-              onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
-              onRestorePhotos={restorePhotos}
-              onUndoStepBack={undoStepBack}
-              onAddMedia={uploadAtStop}
-            />
-            ) : null}
-            </>
-          ) : tab === 'stops' && externalApp ? (
-            <>
-            <TransitMeter trip={trip} phase={phase} f={f} />
-            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} reviewAsk={reviewAsk} updates={updates} onSendEntry={sendLogEntry} />
-            <StopsTab
-              trip={trip}
-              phase={phase}
-              updates={updates}
-              f={f}
-              onOpenPhotos={openPhotos}
-              onSendUpdate={(u) => setShare({ type: 'update', update: u })}
-              onCheckTimes={checkTimes}
-              onSetPin={(st) => openPin(st)}
-              focusStopId={focusStop}
-              onStopLayout={params.stop ? onStopLayout : undefined}
-              onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
-              onRestorePhotos={restorePhotos}
-              onUndoStepBack={undoStepBack}
-              onAddMedia={uploadAtStop}
-            />
+            {/* One section (owner, 11 Nov): the screenshots to check and every stop with its
+                screenshots, times, Send and Recheck — no separate "Stop details" list. */}
+            {dutyOf(trip) ? null : <TransitMeter trip={trip} phase={phase} f={f} />}
+            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} onEditEnd={dutyOf(trip) ? () => setEndSheet('edit') : undefined}
+              reviewAsk={reviewAsk} updates={updates} onSendEntry={sendLogEntry} onTimelineLayout={(y) => { stopsBaseY.current = y; }}>
+              <StopsTab
+                embedded
+                trip={trip}
+                phase={phase}
+                updates={updates}
+                f={f}
+                onOpenPhotos={openPhotos}
+                onSendUpdate={(u) => setShare({ type: 'update', update: u })}
+                onCheckTimes={checkTimes}
+                onSetPin={(st) => openPin(st)}
+                focusStopId={focusStop}
+                onStopLayout={params.stop ? onStopLayout : undefined}
+                onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
+                onRestorePhotos={restorePhotos}
+                onUndoStepBack={undoStepBack}
+                onAddMedia={uploadAtStop}
+              />
+            </DutyTimeline>
             </>
           ) : tab === 'stops' ? (
             <>

@@ -1,3 +1,12 @@
+NEW: ONE STOPS SECTION + TESTFLIGHT 9-11 NOV (11 Nov, round 2)
+1. Customer-app or duty trip > Stops: ONE card. On top "To check" (only screenshots not checked yet) with "Check all" and "Fill with AI". Under it every stop in order, each with its screenshot(s), "Send update" (green, says "Sent" after) and "Recheck time". No separate "Stop details, photos & driver steps" link any more.
+2. "Undo driver's step" and "Edit times" are proper buttons at the top of the stop list. Undo can take a trip started by mistake back to "Not started".
+3. Check sheet: under the screenshot, real buttons "Read times (AI)" and "Remove" (tap twice). "Same as #N" no longer shows on every screenshot: only a yellow note "Looks like a repeat of #N" with "Mark as repeat" when it really reads the same.
+4. Times in the check sheet show their day (e.g. 9 Nov / 10 Nov). While changing a time, ‹ › moves it one day.
+5. A started 10/12 h duty: the trip page says "On duty · ends <start + 10/12 h>", same on Home live trips and the Details tab.
+6. A driver whose duty started early (e.g. planned 17:30, started 06:00, 10 h): a new trip for him at 21:00 is no longer refused as booked.
+7. A driver who sends screenshots on a trip that wasn't started: the trip shows On duty / In transit, not Scheduled.
+
 NEW: SEND RIGHT AFTER CHECKING (11 Nov)
 1. A customer-app or 10/12 h duty trip > Stops > "Loading & offloading": a checked screenshot has a green "Send" button (and "Recheck" under it).
 2. Tap Send: the send sheet opens for that screenshot. After sharing, the row says "Sent".

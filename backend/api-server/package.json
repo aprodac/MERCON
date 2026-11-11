@@ -26,6 +26,7 @@
     "test:server-snapshot": "node -r ts-node/register --test src/services/hostinger/vpsSnapshot.test.ts",
     "test:trip-financials": "node -r ts-node/register --test src/services/tripFinancials.test.ts",
     "test:vehicle-pnl": "node -r ts-node/register --test src/services/vehicleFinancials/engine.test.ts",
+    "test:trip-window": "node -r ts-node/register --test src/tests/tripWindow.test.ts",
     "test:update-headline": "node -r ts-node/register --test src/tests/updateHeadline.test.ts",
     "test:trip-board": "node -r ts-node/register --test src/services/tripBoard.test.ts",
     "test:invoice-query": "node -r ts-node/register --test src/tests/invoiceQuery.test.ts",
