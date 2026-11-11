@@ -26,7 +26,7 @@ import {
 } from '../../../lib/operator';
 import { PickerSheet, niceName } from '../create/components/ui';
 import { useTripDetails } from './useTripDetails';
-import { ago, digits, distanceFromStop, hoursText, makeFormatters, mapsLink, metersText, minutesText, nextActionFor, photoPinsForStop, sendStatus, sortedStops, stopName, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
+import { ago, digits, distanceFromStop, hoursText, makeFormatters, mapsLink, metersText, minutesText, nextActionFor, photoPinsForStop, sendStatus, sortedStops, stopName, updateForLogEntry, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
 import { needsPin } from './components/StopsTab';
 import { TripMap } from './components/TripMap';
 import { TripHeader } from './components/TripHeader';
@@ -69,6 +69,29 @@ export default function TripDetailsScreen() {
   const [tab, setTab] = useState<Tab>(params.tab === 'stops' || params.stop || params.photo ? 'stops' : 'details');
   const [busy, setBusy] = useState(false);
   const [share, setShare] = useState<ShareTarget | null>(null);
+  /**
+   * "Send" on a just-checked screenshot: wait for the trip to reload so the message names
+   * the stop it was put on ("Loaded at Riyadh"), then open the send sheet for it.
+   */
+  const [sendEntry, setSendEntry] = useState<{ entry: LogEntry; at: number } | null>(null);
+  useEffect(() => {
+    if (!sendEntry) return;
+    const u = updateForLogEntry(updates, sendEntry.entry);
+    // The checked one is on its stop now; a set that never got one opens after a short wait anyway.
+    const ready = !!u && (!!u.stop || Date.now() - sendEntry.at > 4000);
+    if (!ready && Date.now() - sendEntry.at <= 8000) return;
+    // Out of the effect body: the sheet opens once the check sheet has closed.
+    const t = setTimeout(() => {
+      setSendEntry(null);
+      if (u && ready) setShare({ type: 'update', update: u });
+    }, 250);
+    return () => clearTimeout(t);
+  }, [sendEntry, updates]);
+  const sendLogEntry = (entry: LogEntry) => {
+    setSendEntry({ entry, at: Date.now() });
+    reload();
+  };
+
   const [viewer, setViewer] = useState<{ items: ViewerItem[]; index: number; title: string; update?: DriverUpdate } | null>(null);
   const [checkingTimes, setCheckingTimes] = useState(false);
   const [timesStop, setTimesStop] = useState<string | null>(null);
@@ -582,7 +605,7 @@ export default function TripDetailsScreen() {
         <View style={{ paddingHorizontal: 16 }} onLayout={(e) => { tabBodyY.current = e.nativeEvent.layout.y; }}>
           {tab === 'stops' && trip && dutyOf(trip) ? (
             <>
-            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} onEditEnd={() => setEndSheet('edit')} reviewAsk={reviewAsk} />
+            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} onEditEnd={() => setEndSheet('edit')} reviewAsk={reviewAsk} updates={updates} onSendEntry={sendLogEntry} />
             <TouchableOpacity onPress={() => setDutyStops((v) => !v)} style={{ alignSelf: 'center', paddingVertical: 8, marginBottom: 8 }} accessibilityRole="button">
               <Text style={{ fontSize: 13, fontWeight: '700', color: '#2563EB' }}>{dutyStops ? 'Hide stop details' : 'Stop details, photos & driver steps'}</Text>
             </TouchableOpacity>
@@ -608,7 +631,7 @@ export default function TripDetailsScreen() {
           ) : tab === 'stops' && externalApp ? (
             <>
             <TransitMeter trip={trip} phase={phase} f={f} />
-            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} reviewAsk={reviewAsk} />
+            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} reviewAsk={reviewAsk} updates={updates} onSendEntry={sendLogEntry} />
             <StopsTab
               trip={trip}
               phase={phase}

@@ -23,16 +23,16 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, Alert } from 'react-native';
-import { Check, ChevronRight, CircleCheck, Clock3, MapPin, ScanText, Sparkles } from 'lucide-react-native';
+import { Check, ChevronRight, CircleCheck, Clock3, MapPin, MessageCircle, ScanText, Sparkles } from 'lucide-react-native';
 import { TRIP_LOG_READ_SURE, entryRead, isoToWall, readForStop, suggestForEntry, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
-import { operatorService, type OperatorTripDetail, type TripPhase } from '../../../../lib/operator';
+import { operatorService, type DriverUpdate, type OperatorTripDetail, type TripPhase } from '../../../../lib/operator';
 import { ZoomableImage } from '../../../../components/ZoomableImage';
-import { dutyOf, sortedStops, stopName, type Formatters, type Stop } from '../tripDetailsModel';
+import { dutyOf, sendStatus, sortedStops, stopName, updateForLogEntry, type Formatters, type Stop } from '../tripDetailsModel';
 import { driverLogOf, logSuggestions, type LogEntry } from './DriverLog';
-import { Card, INK, MUTED, tap } from './parts';
+import { Card, INK, MUTED, WA, WA_INK, WA_LIGHT, tap } from './parts';
 import { TimeWheel } from './TimeWheel';
 
 const GREEN = '#15803D';
@@ -93,8 +93,15 @@ function dutyClock(trip: OperatorTripDetail, stops: Stop[], rows: Row[], phase: 
   return { start, end, ended, minutes: (end - start) / 60_000 };
 }
 
-export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, onEditEnd, reviewAsk }: {
+export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, onEditEnd, reviewAsk, updates = [], onSendEntry }: {
   trip: OperatorTripDetail;
+  /** The trip's photo sets: which screenshots already reached the customer. */
+  updates?: DriverUpdate[];
+  /**
+   * Send a checked screenshot to the customer, right where it was checked (Lazin, 11 Nov #9164:
+   * "check the time, then go to Notifications to send it — two jobs; send it from here").
+   */
+  onSendEntry?: (entry: LogEntry) => void;
   phase: TripPhase;
   f: Formatters;
   tz: string;
@@ -250,7 +257,9 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
                     <View style={s.placeRow}><MapPin size={11} color={MUTED} /><Text style={s.place} numberOfLines={1}>near {r.e.place}</Text></View>
                   ) : null}
                 </View>
-                {r.checked ? <Text style={s.recheck}>Recheck</Text> : <View style={s.checkBtn}><Text style={s.checkBtnText}>Check</Text></View>}
+                {r.checked ? (
+                  <RowSend u={updateForLogEntry(updates, r.e)} canSend={!!onSendEntry} onSend={() => { tap(); onSendEntry?.(r.e); }} />
+                ) : <View style={s.checkBtn}><Text style={s.checkBtnText}>Check</Text></View>}
               </TouchableOpacity>
             );
           })}
@@ -259,7 +268,8 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
         <Card style={{ marginBottom: 12 }}><Text style={s.meterSub}>No screenshots from the driver yet.</Text></Card>
       )}
 
-      <DutyReview trip={trip} rows={rows} stops={stops} queue={queue} f={f} tz={tz} duty={!!duty}
+      <DutyReview trip={trip} rows={rows} stops={stops} queue={queue} f={f} tz={tz} duty={!!duty} updates={updates}
+        onSend={onSendEntry ? (e) => { setQueue(null); onSendEntry(e); } : undefined}
         onClose={() => setQueue(null)} onNext={(rest) => setQueue(rest.length ? rest : null)} onDone={onDone}
         onJump={(jid) => {
           // The one swiped to, then every unchecked one after it, then the ones before it.
@@ -268,6 +278,27 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
           setQueue([jid, ...rows.slice(at + 1).filter(open).map((r) => r.e.id), ...rows.slice(0, at).filter(open).map((r) => r.e.id)]);
         }} />
     </>
+  );
+}
+
+/**
+ * A checked screenshot's way to the customer: Send (WhatsApp green) until it went,
+ * then "Sent" — Recheck stays under it (the whole row opens the check too).
+ */
+function RowSend({ u, canSend, onSend }: { u: DriverUpdate | null; canSend: boolean; onSend: () => void }) {
+  const st = u ? sendStatus(u) : null;
+  const sent = st?.state === 'sent' || !!u?.marked_read;
+  return (
+    <View style={s.rowSide}>
+      {canSend && u ? (
+        <TouchableOpacity style={[s.sendPill, sent && s.sendPillDone]} onPress={onSend} hitSlop={6} activeOpacity={0.85}
+          accessibilityRole="button" accessibilityLabel={sent ? 'Sent to the customer. Send again' : 'Send to the customer on WhatsApp'}>
+          {sent ? <Check size={14} color={WA_INK} strokeWidth={3} /> : <MessageCircle size={14} color="#fff" strokeWidth={2.4} />}
+          <Text style={[s.sendPillText, sent && { color: WA_INK }]}>{sent ? 'Sent' : 'Send'}</Text>
+        </TouchableOpacity>
+      ) : null}
+      <Text style={s.recheck}>Recheck</Text>
+    </View>
   );
 }
 
@@ -288,8 +319,11 @@ const secsOf = (c: string) => { const [h = 0, m = 0, sec = 0] = c.split(':').map
  * Pre-filled from the screenshot read when there is one, else from the order
  * (a load is followed by an offload) and the time it was sent.
  */
-function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, onDone, onJump }: {
+function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, onClose, onNext, onDone, onJump }: {
   trip: OperatorTripDetail; rows: Row[]; stops: Stop[]; queue: string[] | null; f: Formatters; tz: string;
+  updates: DriverUpdate[];
+  /** Save, then send this screenshot to the customer (closes the check). */
+  onSend?: (entry: LogEntry) => void;
   /** A 10 / 12 hours duty: Load / Offload. Otherwise: which of the trip's stops. */
   duty: boolean;
   onClose: () => void; onNext: (rest: string[]) => void; onDone: () => void;
@@ -468,8 +502,8 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
     }
   };
 
-  const save = async () => {
-    if (!arrive || departBad) return;
+  const save = async (): Promise<boolean> => {
+    if (!arrive || departBad) return false;
     setSaving(true);
     try {
       const times = { arrive_at: arrive, ...(loading && depart ? { depart_at: depart } : {}), needs_check: false };
@@ -491,7 +525,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
         }
         onDone();
         onNext(rest);
-        return;
+        return true;
       }
       const changed = !row.stop || row.kind !== kind || clock(row.arrive) !== clock(arrive) || clock(row.depart) !== clock(loading ? depart : null);
       if (!row.stop) {
@@ -508,12 +542,22 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
       }
       onDone();
       onNext(rest);
+      return true;
     } catch (err) {
       Alert.alert('Could not save', getApiErrorMessage(err));
+      return false;
     } finally {
       setSaving(false);
     }
   };
+  /** Save & send: the times, then this screenshot to the customer — one step (Lazin, 11 Nov). */
+  const saveAndSend = async () => {
+    const entry = row.e;
+    if (await save()) onSend?.(entry);
+  };
+  const upd = updateForLogEntry(updates, row.e);
+  const alreadySent = !!upd && (sendStatus(upd).state === 'sent' || !!upd.marked_read);
+  const customer = trip.customer?.name?.trim() || 'the customer';
 
   const stopIdx = chosen ? stops.indexOf(chosen) : -1;
   const kc = effKind === 'Pickup' ? LOAD_C : OFF_C;
@@ -643,6 +687,17 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
           <Text style={s.saveText} numberOfLines={1}>{saving ? 'Saving…' : rest.length ? 'Correct · next' : 'Correct · done'}</Text>
         </TouchableOpacity>
       </View>
+      {/* Check and send in one go, so the office doesn't go to Notifications for it (Lazin, 11 Nov #9164). */}
+      {onSend && upd ? (
+        <TouchableOpacity style={[s.saveSend, alreadySent && s.saveSendDone, (saving || departBad) && { opacity: 0.5 }]} disabled={saving || departBad}
+          onPress={() => { tap(); void saveAndSend(); }} accessibilityRole="button"
+          accessibilityLabel={`Save the times and send this screenshot to ${customer} on WhatsApp`}>
+          <MessageCircle size={17} color={alreadySent ? WA_INK : '#fff'} strokeWidth={2.4} />
+          <Text style={[s.saveSendText, alreadySent && { color: WA_INK }]} numberOfLines={1}>
+            {alreadySent ? `Save & send again to ${customer}` : `Save & send to ${customer}`}
+          </Text>
+        </TouchableOpacity>
+      ) : null}
     </AppModal>
   );
 }
@@ -715,6 +770,13 @@ const s = StyleSheet.create({
   readText: { flex: 1, fontSize: 13, color: '#1D4ED8', fontWeight: '600' },
   readUse: { fontSize: 13, fontWeight: '800', color: '#1D4ED8' },
   error: { fontSize: 12.5, fontWeight: '700', color: RED, textAlign: 'center', marginTop: 6 },
+  rowSide: { alignItems: 'flex-end', gap: 8 },
+  sendPill: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 32, paddingHorizontal: 12, borderRadius: 10, backgroundColor: WA },
+  sendPillDone: { backgroundColor: WA_LIGHT },
+  sendPillText: { fontSize: 13.5, fontWeight: '800', color: '#fff' },
+  saveSend: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: WA, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 12, marginBottom: 10 },
+  saveSendDone: { backgroundColor: WA_LIGHT },
+  saveSendText: { flexShrink: 1, color: '#fff', fontSize: 15, fontWeight: '800' },
   footer: { flexDirection: 'row', gap: 10, paddingTop: 10, marginBottom: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E4E4E7' },
   skip: { paddingHorizontal: 18, justifyContent: 'center', borderRadius: 14, borderWidth: 1, borderColor: '#D4D4D8' },
   skipText: { fontSize: 15, fontWeight: '800', color: INK },

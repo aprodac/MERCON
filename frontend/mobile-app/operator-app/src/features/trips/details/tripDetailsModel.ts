@@ -386,6 +386,15 @@ export function sendStatus(u: DriverUpdate): { state: SendState; text: string } 
     : { state, text: `${u.sent_ids.length} of ${u.items.length} sent ${to} · ${u.unsent_count} not sent` };
 }
 
+/**
+ * The photo set (DriverUpdate) for one screenshot send of a customer-app trip: the
+ * server keys a send's set `log:<entry>`; an older set is found by its photos.
+ */
+export function updateForLogEntry(updates: DriverUpdate[], entry: { id: string; docs: { id: string }[] }): DriverUpdate | null {
+  const ids = new Set(entry.docs.map((d) => d.id));
+  return updates.find((u) => u.key === `log:${entry.id}`) ?? updates.find((u) => u.items.some((m) => ids.has(m.id))) ?? null;
+}
+
 // ── WhatsApp texts ────────────────────────────────────────────────────────────
 
 export const digits = (p?: string | null) => (p ?? '').replace(/[^0-9]/g, '');

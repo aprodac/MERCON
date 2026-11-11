@@ -157,7 +157,7 @@ export default function ProfileScreen() {
   const confirmSignOut = () => {
     Alert.alert(
       t('title_sign_out_confirm', 'Sign out?'),
-      t('msg_sign_out_confirm', 'You will need your password or licence number to sign in again.'),
+      t('msg_sign_out_confirm', 'You will need your password or Iqama number to sign in again.'),
       [
         { text: t('action_cancel', 'Cancel'), style: 'cancel' },
         {

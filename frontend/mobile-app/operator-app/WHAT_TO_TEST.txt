@@ -1,3 +1,10 @@
+NEW: SEND RIGHT AFTER CHECKING (11 Nov)
+1. A customer-app or 10/12 h duty trip > Stops > "Loading & offloading": a checked screenshot has a green "Send" button (and "Recheck" under it).
+2. Tap Send: the send sheet opens for that screenshot. After sharing, the row says "Sent".
+3. Check a screenshot (Check N > Load/Offload > time): under "Correct · next" there is a green "Save & send to <customer>". Tap it: the times are saved and the send sheet opens for that screenshot. No trip to Notifications needed.
+4. The message to the customer now starts "*TRP-xxxx · Loaded at Riyadh*" (or "Offloaded at …"), not "Customer-app screenshots · Stop 2 · Riyadh load 2 · Loading". The Route line shows cities only ("Riyadh").
+5. Driver sign-in explanation on Edit driver says "Iqama (licence) number".
+
 NEW: MONTHLY SETS (9 Nov)
 1. Trips > calendar button in the top bar > "Monthly sets". (Trips still has Now / Schedule / History only.)
 2. Pick the customer (top right; it remembers your pick). Use ‹ › to change the day: "Sun 9 Nov · 10 trucks" + the loading span.
