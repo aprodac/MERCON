@@ -24,7 +24,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, Camera, Check, ChevronRight, Flag, ImagePlus, LocateFixed, MapPin, Navigation, Plus, RotateCcw, X } from 'lucide-react-native';
-import { canUndoTripLogEntry, dutyHours, isDutyCategory, tripLogEntries, TRIP_LOG_OPERATION } from '@mercon/shared-types';
+import { canUndoTripLogEntry, dutyHours, isDutyCategory, tripLogEntries, TRIP_LOG_OPERATION, TRIP_LOG_STATE } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { tripService, stopLabel, type MobileTrip, type TripStop } from '@mercon/mobile-shared/lib/trips';
 import { getDeviceLocationTag, pickFromGallery, pickManyFromGallery, takePhoto, type CapturedPhoto, type LocationTag } from '@mercon/mobile-shared/lib/camera';
@@ -123,6 +123,19 @@ function useExternalTrip() {
     setSending(label);
     setFailed(null);
     try {
+      // Not started yet (opened from a notification or an old link): start it first, so the
+      // screenshots don't land on a trip that isn't on the road and Finish then fails
+      // (TRP-0222, 10–11 Nov). If an earlier trip is still open the server says which one.
+      if (trip.driver_workflow_state !== TRIP_LOG_STATE && f.sent === 0) {
+        try {
+          setTrip(await tripService.startTripLog(trip.id, { confirmEarly: true }));
+        } catch (e) {
+          // Kept, so one tap sends it once the earlier trip is finished.
+          setFailed(f);
+          showToast(getApiErrorMessage(e), 'error');
+          return false;
+        }
+      }
       for (; f.sent < f.photos.length; f.sent++) {
         const photo = f.photos[f.sent];
         const place = photo.location?.city ?? null;

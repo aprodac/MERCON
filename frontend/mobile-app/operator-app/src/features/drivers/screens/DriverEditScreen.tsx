@@ -330,7 +330,7 @@ export function SignInMethods({ phone, license, hasPassword }: { phone: string; 
       <View style={signIn.row}>
         <CheckCircle2 size={16} color="#15803D" />
         <Text style={signIn.text}>
-          Mobile <Text style={signIn.mono}>{phone || '—'}</Text> + licence number <Text style={signIn.mono}>{license || '—'}</Text>
+          Mobile <Text style={signIn.mono}>{phone || '—'}</Text> + Iqama (licence) number <Text style={signIn.mono}>{license || '—'}</Text>
           <Text style={signIn.muted}> — always works</Text>
         </Text>
       </View>
@@ -338,7 +338,7 @@ export function SignInMethods({ phone, license, hasPassword }: { phone: string; 
         {hasPassword ? <CheckCircle2 size={16} color="#15803D" /> : <CircleDashed size={16} color="#9898A4" />}
         <Text style={signIn.text}>
           {hasPassword ? 'Mobile + app password — set' : 'App password — not set'}
-          <Text style={signIn.muted}>{hasPassword ? ' (hidden for safety; type a new one below to change it)' : ' — only the licence number works for now'}</Text>
+          <Text style={signIn.muted}>{hasPassword ? ' (hidden for safety; type a new one below to change it)' : ' — only the Iqama (licence) number works for now'}</Text>
         </Text>
       </View>
     </View>

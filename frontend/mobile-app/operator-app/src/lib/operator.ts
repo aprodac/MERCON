@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import type { AssignmentPreview, DriverGroup, DriverReason, SameDayConflict } from '@mercon/shared-types';
+import type { MonthlyBoardCompany, AssignmentPreview, DriverGroup, DriverReason, SameDayConflict } from '@mercon/shared-types';
 
 export interface Kpi { value: number; delta: number | null }
 
@@ -349,6 +349,8 @@ export interface LiveUnit {
     customer_logo_url?: string | null;
     /** 10 / 12 for a 10 / 12 hours duty; absent from servers older than 2026-11-02. */
     duty_hours?: 10 | 12 | null;
+    /** A duty's end from its real start (servers from 11 Nov); else planned_end. */
+    duty_ends_at?: string | null;
     planned_start: string | null;
     planned_end: string | null;
     stops: { id: string; sequence: number; type: string; name: string | null; address: string | null; lat: number | null; lng: number | null; planned_arrival: string | null; actual_arrival: string | null; actual_departure: string | null }[];
@@ -877,6 +879,12 @@ export const operatorService = {
   async trips(): Promise<OperatorTrip[]> {
     const { data } = await api.get('/trips', { params: { per_page: 100 } });
     return (data.data ?? []) as OperatorTrip[];
+  },
+
+  /** GET /trips/monthly for several months at once (a set can span a month end), merged. */
+  async monthlyBoards(months: string[]): Promise<MonthlyBoardCompany[]> {
+    const boards = await Promise.all(months.map((month) => api.get('/trips/monthly', { params: { month } }).then(({ data }) => (data?.data?.companies ?? []) as MonthlyBoardCompany[])));
+    return boards.flat();
   },
 
   async drivers(): Promise<OperatorDriver[]> {

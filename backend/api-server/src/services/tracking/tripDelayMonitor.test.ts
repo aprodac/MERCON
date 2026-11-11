@@ -526,3 +526,51 @@ describe('tripDelayMonitor: a way-back stop with no planned time is not late (Te
     assert.deepEqual(updates, [{ status: TripStatus.InTransit }]);
   });
 });
+
+describe('tripDelayMonitor: a started trip log back on time is In transit, never Loading (Umair, 9–11 Nov)', () => {
+  const now = new Date('2026-11-10T08:00:00Z');
+  const stop = (id: string, seq: number, type: StopType, planned: string, arr: string | null, dep: string | null) => ({
+    id, stop_sequence: seq, leg_index: 0, stop_type: type, planned_arrival: new Date(planned), actual_arrival: arr ? new Date(arr) : null,
+    planned_departure: null, actual_departure: dep ? new Date(dep) : null, location_name: id,
+  });
+  // The first stop was reached (Arrived / a checked screenshot), not left yet, and the next stop is not due:
+  // judged "back on time" at the Loading stage. Its driver's Finish was refused from Loading.
+  const trip = (workflow: string | null) => ({
+    id: 'trip-222', ref_id: 'TRP-0222', status: TripStatus.Delayed, driver_workflow_state: workflow, rate_category: 'Local',
+    quotation: null, financials: null,
+    planned_start: new Date('2026-11-10T06:00:00Z'), planned_end: new Date('2026-11-10T20:00:00Z'), actual_start: new Date('2026-11-10T06:10:00Z'),
+    stops: [
+      stop('load-1', 1, StopType.Pickup, '2026-11-10T07:00:00Z', '2026-11-10T07:05:00Z', null),
+      stop('drop-1', 2, StopType.Dropoff, '2026-11-10T20:00:00Z', null, null),
+    ],
+  });
+  const run = async (t: any) => {
+    const orig = { findMany: prisma.trip.findMany, update: prisma.trip.update, notif: prisma.notification.findFirst, users: prisma.user.findMany };
+    const updates: any[] = [];
+    prisma.trip.findMany = (async () => [t]) as any;
+    prisma.trip.update = (async ({ where, data }: any) => { updates.push(data); return { id: where.id, ...data }; }) as any;
+    prisma.notification.findFirst = (async () => null) as any;
+    prisma.user.findMany = (async () => []) as any;
+    try {
+      return { count: await checkTripsForDelay(now), updates };
+    } finally {
+      prisma.trip.findMany = orig.findMany; prisma.trip.update = orig.update; prisma.notification.findFirst = orig.notif; prisma.user.findMany = orig.users;
+    }
+  };
+
+  it('a step-by-step trip goes back to Loading, as before', async () => {
+    const { updates } = await run(trip('ARRIVED_AT_PICKUP'));
+    assert.deepEqual(updates, [{ status: TripStatus.Loading }]);
+  });
+
+  it('a started trip log goes back to In transit, so its driver can still Finish', async () => {
+    const { updates } = await run(trip('TRIP_LOG'));
+    assert.deepEqual(updates, [{ status: TripStatus.InTransit }]);
+  });
+
+  it('a duty known only from its financials line type is treated as a duty', async () => {
+    const t = { ...trip('TRIP_LOG'), financials: { quotation_line_type: '12 Hours Duty' } };
+    const { updates } = await run(t);
+    assert.deepEqual(updates, [{ status: TripStatus.InTransit }]);
+  });
+});

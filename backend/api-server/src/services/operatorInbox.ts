@@ -1,3 +1,4 @@
+import { customerRoute, updateHeadline as sharedUpdateHeadline } from '@mercon/shared-types';
 /**
  * The operator inbox beside the dashboard map.
  *
@@ -228,19 +229,9 @@ export function buildDriverUpdates(
     .slice(0, MAX_UPDATES);
 }
 
-const STAGE_PHRASE: Record<LiveMediaStage, string> = {
-  loaded: 'Loaded at',
-  arrived: 'Arrived at',
-  stop: 'Stop at',
-  delivered: 'Delivered at',
-  delay: 'Delay on the way to',
-  log: 'Trip update at',
-  other: 'Photos from',
-};
-
+/** The message's first line, in the customer's words (shared-types updateHeadline, same as the operator app's caption). */
 export function updateHeadline(u: Pick<DriverUpdate, 'stage' | 'stop' | 'place'>): string {
-  if (u.stage === 'log' && !u.stop) return u.place ? `Trip update near ${u.place}` : 'Trip update';
-  return u.stop ? `${STAGE_PHRASE[u.stage]} ${u.stop.name}` : u.stage === 'delay' ? 'Delay reported' : 'Trip photos';
+  return sharedUpdateHeadline(u);
 }
 
 /** The WhatsApp message. Kept short — operators forward many of these a day. */
@@ -253,7 +244,7 @@ export function buildShareMessage(u: DriverUpdate, items: LiveMediaItem[], share
   // One fact per labelled line — run together, they wrapped into a jumble on a phone (TestFlight).
   const lines = [`*${[u.trip.ref_id, updateHeadline(u)].filter(Boolean).join(' · ')}*`];
   if (u.customer?.name) lines.push(`Customer: ${u.customer.name}`);
-  if (u.trip.route) lines.push(`Route: ${u.trip.route}`);
+  if (u.trip.route) lines.push(`Route: ${customerRoute(u.trip.route)}`);
   if (u.vehicle_plate) lines.push(`Truck: ${u.vehicle_plate}`);
   if (u.driver?.name) lines.push(`Driver: ${u.driver.name}`);
   if (u.delay_note) lines.push(`Reason: ${u.delay_note}`);

@@ -23,16 +23,16 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, Alert } from 'react-native';
-import { Check, ChevronRight, CircleCheck, Clock3, MapPin, ScanText, Sparkles } from 'lucide-react-native';
+import { Check, ChevronRight, CircleCheck, Clock3, Copy, MessageCircle, ScanText, Sparkles, Trash2 } from 'lucide-react-native';
 import { TRIP_LOG_READ_SURE, entryRead, isoToWall, readForStop, suggestForEntry, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
-import { operatorService, type OperatorTripDetail, type TripPhase } from '../../../../lib/operator';
+import { operatorService, type DriverUpdate, type OperatorTripDetail, type TripPhase } from '../../../../lib/operator';
 import { ZoomableImage } from '../../../../components/ZoomableImage';
-import { dutyOf, sortedStops, stopName, type Formatters, type Stop } from '../tripDetailsModel';
+import { dutyOf, sendStatus, sortedStops, stopName, updateForLogEntry, type Formatters, type Stop } from '../tripDetailsModel';
 import { driverLogOf, logSuggestions, type LogEntry } from './DriverLog';
-import { Card, INK, MUTED, tap } from './parts';
+import { Card, INK, MUTED, WA, WA_INK, WA_LIGHT, tap } from './parts';
 import { TimeWheel } from './TimeWheel';
 
 const GREEN = '#15803D';
@@ -93,8 +93,19 @@ function dutyClock(trip: OperatorTripDetail, stops: Stop[], rows: Row[], phase: 
   return { start, end, ended, minutes: (end - start) / 60_000 };
 }
 
-export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, onEditEnd, reviewAsk }: {
+export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, onEditEnd, reviewAsk, updates = [], onSendEntry, children, onTimelineLayout }: {
   trip: OperatorTripDetail;
+  /** The stop list (StopsTab, embedded): shown in the same card, under the screenshots to check. */
+  children?: React.ReactNode;
+  /** Where the stop list sits inside this card (for scrolling to a stop). */
+  onTimelineLayout?: (y: number) => void;
+  /** The trip's photo sets: which screenshots already reached the customer. */
+  updates?: DriverUpdate[];
+  /**
+   * Send a checked screenshot to the customer, right where it was checked (Lazin, 11 Nov #9164:
+   * "check the time, then go to Notifications to send it — two jobs; send it from here").
+   */
+  onSendEntry?: (entry: LogEntry) => void;
   phase: TripPhase;
   f: Formatters;
   tz: string;
@@ -112,6 +123,8 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
   const rows = useMemo(() => rowsOf(trip, stops), [trip, stops]);
   const clock = dutyClock(trip, stops, rows, phase);
   const todo = rows.filter((r) => !r.checked);
+  const cardY = useRef(0);
+  const sentCount = rows.filter((r) => { const u = updateForLogEntry(updates, r.e); return !!u && sendStatus(u).state !== 'unsent'; }).length;
   // The review queue: the tapped one first, then every unchecked one after it in time.
   const [queue, setQueue] = useState<string[] | null>(() => {
     const ids = todo.map((r) => r.e.id);
@@ -190,76 +203,68 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
       </Card>
       ) : null}
 
-      {rows.length ? (
-        <Card style={{ paddingVertical: 12, marginBottom: 12 }}>
-          <View style={s.listHead}>
-            <Text style={s.listTitle}>{duty ? 'Loading & offloading' : 'Driver’s screenshots'}</Text>
-            <Text style={[s.count, { color: todo.length ? TODO : GREEN }]}>{todo.length ? `${todo.length} to check` : 'All checked'}</Text>
-          </View>
-          {todo.length ? (
-            <View style={s.actions}>
-              <TouchableOpacity style={s.checkAll} onPress={() => startReview()} activeOpacity={0.85} accessibilityRole="button">
-                <Clock3 size={17} color="#fff" />
-                <Text style={s.checkAllText}>Check {todo.length}</Text>
-                <ChevronRight size={17} color="#fff" />
-              </TouchableOpacity>
-              {/* AI: every sure time in one tap (POST /trips/:id/log/auto-check). */}
-              <TouchableOpacity style={[s.fillBtn, filling && { opacity: 0.6 }]} disabled={filling} onPress={() => { void fill(); }} activeOpacity={0.85} accessibilityRole="button"
-                accessibilityLabel="Auto-fill every time from the screenshots">
-                <Sparkles size={16} color={AI} />
-                <Text style={s.fillText}>{filling ? 'Reading…' : 'Auto-fill'}</Text>
-              </TouchableOpacity>
+      {/* ONE section for the whole trip (owner, 11 Nov: "why two separate sections?"): the
+          screenshots still to check on top, then every stop in order with its screenshots,
+          times, Send and Recheck — the stop list is passed in as `children`. */}
+      <View onLayout={(ev) => { cardY.current = ev.nativeEvent.layout.y; }}>
+      <Card style={{ paddingVertical: 12, marginBottom: 12 }}>
+        <View style={s.listHead}>
+          <Text style={s.listTitle}>{duty ? 'Loading & offloading' : 'Stops'}</Text>
+          {rows.length ? (
+            <View style={[s.countPill, { backgroundColor: todo.length ? '#FEF0E7' : '#E8F5EC' }]}>
+              {todo.length ? <Clock3 size={13} color={TODO} /> : <CircleCheck size={13} color={GREEN} />}
+              <Text style={[s.count, { color: todo.length ? TODO : GREEN }]}>{todo.length ? `${todo.length} to check` : 'All checked'}</Text>
             </View>
           ) : null}
-          {filled ? <Text style={s.filled}>{filled}</Text> : null}
+        </View>
+        {rows.length ? (
+          <Text style={s.listSub}>
+            {rows.length} screenshot{rows.length === 1 ? '' : 's'} from the driver{sentCount ? ` · ${sentCount} sent to the customer` : ''}
+          </Text>
+        ) : <Text style={s.listSub}>No screenshots from the driver yet.</Text>}
 
-          {rows.map((r, i) => {
-            const c = r.kind === 'Pickup' ? LOAD_C : OFF_C;
-            return (
-              <TouchableOpacity key={r.e.id} style={[s.row, i > 0 && s.rowLine]} onPress={() => startReview(r.e.id)} activeOpacity={0.8}
-                accessibilityRole="button" accessibilityLabel={r.checked ? `${kindWord(r.kind!)} at ${f.time(r.arrive)}, checked. Open to recheck` : `Screenshot ${r.n}, not checked. Check it`}>
+        {todo.length ? (
+          <View style={s.todoBox}>
+            <Text style={s.todoBoxTitle}>To check</Text>
+            <Text style={s.todoBoxHint}>Say Load or Offload and confirm the time. Then it goes on the stop below.</Text>
+            {todo.map((r) => (
+              <TouchableOpacity key={r.e.id} style={s.todoRow} onPress={() => startReview(r.e.id)} activeOpacity={0.8}
+                accessibilityRole="button" accessibilityLabel={`Screenshot ${r.n}, sent ${f.time(r.e.at)}, not checked. Check it`}>
                 <View>
                   <Image source={{ uri: resolveMediaUrl(r.e.docs[0]?.file_url) ?? undefined }} style={s.thumb} />
                   <View style={s.numTag}><Text style={s.moreText}>{r.n}</Text></View>
                   {r.e.docs.length > 1 ? <View style={s.more}><Text style={s.moreText}>+{r.e.docs.length - 1}</Text></View> : null}
                 </View>
-                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  {r.checked && r.kind ? (
-                    <>
-                      <View style={s.kindRow}>
-                        {r.sameAs ? (
-                          <View style={[s.kind, { backgroundColor: '#F1F1F3' }]}><Text style={[s.kindText, { color: MUTED }]}>{`Same as #${r.sameAs}`}</Text></View>
-                        ) : (
-                          <View style={[s.kind, { backgroundColor: c.bg }]}><Text style={[s.kindText, { color: c.fg }]}>{kindWord(r.kind)}</Text></View>
-                        )}
-                        {!duty && r.place ? <Text style={s.rowPlace} numberOfLines={1}>{r.place}</Text> : null}
-                        <CircleCheck size={15} color={GREEN} />
-                      </View>
-                      <Text style={[s.times, r.sameAs ? { color: MUTED, fontSize: 14 } : null]}>
-                        {r.sameAs ? `${kindWord(r.kind)} ` : ''}{f.time(r.arrive)}{r.depart ? ` → ${f.time(r.depart)}` : ''}
-                        {r.depart && r.arrive ? <Text style={s.dwell}>  · {span((Date.parse(r.depart) - Date.parse(r.arrive)) / 60_000)}</Text> : null}
-                      </Text>
-                    </>
-                  ) : (
-                    <>
-                      <Text style={[s.todo]}>{!duty && r.place ? `${r.place} · not checked` : 'Not checked yet'}</Text>
-                      <Text style={s.times}>Sent {f.time(r.e.at)}</Text>
-                    </>
-                  )}
-                  {r.e.place && (duty || !r.place) ? (
-                    <View style={s.placeRow}><MapPin size={11} color={MUTED} /><Text style={s.place} numberOfLines={1}>near {r.e.place}</Text></View>
-                  ) : null}
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <Text style={s.times}>Sent {f.time(r.e.at)}</Text>
+                  <Text style={s.place} numberOfLines={1}>{[!duty && r.place ? r.place : null, r.e.place ? `near ${r.e.place}` : null].filter(Boolean).join(' · ') || 'Not checked yet'}</Text>
                 </View>
-                {r.checked ? <Text style={s.recheck}>Recheck</Text> : <View style={s.checkBtn}><Text style={s.checkBtnText}>Check</Text></View>}
+                <View style={s.checkBtn}><Text style={s.checkBtnText}>Check</Text></View>
               </TouchableOpacity>
-            );
-          })}
-        </Card>
-      ) : (
-        <Card style={{ marginBottom: 12 }}><Text style={s.meterSub}>No screenshots from the driver yet.</Text></Card>
-      )}
+            ))}
+            <View style={s.actions}>
+              <TouchableOpacity style={s.checkAll} onPress={() => startReview()} activeOpacity={0.85} accessibilityRole="button">
+                <Clock3 size={17} color="#fff" />
+                <Text style={s.checkAllText}>{todo.length > 1 ? `Check all ${todo.length}` : 'Check it'}</Text>
+                <ChevronRight size={17} color="#fff" />
+              </TouchableOpacity>
+              {/* AI: every sure time in one tap (POST /trips/:id/log/auto-check). */}
+              <TouchableOpacity style={[s.fillBtn, filling && { opacity: 0.6 }]} disabled={filling} onPress={() => { void fill(); }} activeOpacity={0.85} accessibilityRole="button"
+                accessibilityLabel="Fill every time from the screenshots with AI">
+                <Sparkles size={16} color={AI} />
+                <Text style={s.fillText}>{filling ? 'Reading…' : 'Fill with AI'}</Text>
+              </TouchableOpacity>
+            </View>
+            {filled ? <Text style={s.filled}>{filled}</Text> : null}
+          </View>
+        ) : filled ? <Text style={s.filled}>{filled}</Text> : null}
 
-      <DutyReview trip={trip} rows={rows} stops={stops} queue={queue} f={f} tz={tz} duty={!!duty}
+        {children ? <View style={s.timeline} onLayout={(ev) => onTimelineLayout?.(cardY.current + ev.nativeEvent.layout.y)}>{children}</View> : null}
+      </Card>
+      </View>
+
+      <DutyReview trip={trip} rows={rows} stops={stops} queue={queue} f={f} tz={tz} duty={!!duty} updates={updates}
+        onSend={onSendEntry ? (e) => { setQueue(null); onSendEntry(e); } : undefined}
         onClose={() => setQueue(null)} onNext={(rest) => setQueue(rest.length ? rest : null)} onDone={onDone}
         onJump={(jid) => {
           // The one swiped to, then every unchecked one after it, then the ones before it.
@@ -288,8 +293,11 @@ const secsOf = (c: string) => { const [h = 0, m = 0, sec = 0] = c.split(':').map
  * Pre-filled from the screenshot read when there is one, else from the order
  * (a load is followed by an offload) and the time it was sent.
  */
-function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, onDone, onJump }: {
+function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, onClose, onNext, onDone, onJump }: {
   trip: OperatorTripDetail; rows: Row[]; stops: Stop[]; queue: string[] | null; f: Formatters; tz: string;
+  updates: DriverUpdate[];
+  /** Save, then send this screenshot to the customer (closes the check). */
+  onSend?: (entry: LogEntry) => void;
   /** A 10 / 12 hours duty: Load / Offload. Otherwise: which of the trip's stops. */
   duty: boolean;
   onClose: () => void; onNext: (rest: string[]) => void; onDone: () => void;
@@ -366,7 +374,12 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
   };
   const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock.slice(0, 5) : '—');
   /** The wheel turns the clock; the day is the send's (a clock well after the send is the day before). */
-  const withClock = (c: string) => {
+  const withClock = (c: string, current?: string | null) => {
+    // A time that already has its day (set, or moved a day with ‹ ›) keeps that day.
+    if (current) {
+      const base = Date.parse(current);
+      return new Date(base + (secsOf(c) - secsOf(isoToWall(current, tz).clock)) * 1000).toISOString();
+    }
     const sent = new Date(row.e.at).getTime();
     let ms = sent + (secsOf(c) - secsOf(isoToWall(row.e.at, tz).clock)) * 1000;
     if (ms - sent > 3 * 3600_000) ms -= 24 * 3600_000;
@@ -468,8 +481,8 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
     }
   };
 
-  const save = async () => {
-    if (!arrive || departBad) return;
+  const save = async (): Promise<boolean> => {
+    if (!arrive || departBad) return false;
     setSaving(true);
     try {
       const times = { arrive_at: arrive, ...(loading && depart ? { depart_at: depart } : {}), needs_check: false };
@@ -491,7 +504,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
         }
         onDone();
         onNext(rest);
-        return;
+        return true;
       }
       const changed = !row.stop || row.kind !== kind || clock(row.arrive) !== clock(arrive) || clock(row.depart) !== clock(loading ? depart : null);
       if (!row.stop) {
@@ -508,21 +521,41 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
       }
       onDone();
       onNext(rest);
+      return true;
     } catch (err) {
       Alert.alert('Could not save', getApiErrorMessage(err));
+      return false;
     } finally {
       setSaving(false);
     }
   };
+  /** Save & send: the times, then this screenshot to the customer — one step (Lazin, 11 Nov). */
+  const saveAndSend = async () => {
+    const entry = row.e;
+    if (await save()) onSend?.(entry);
+  };
+  const upd = updateForLogEntry(updates, row.e);
+  const alreadySent = !!upd && (sendStatus(upd).state === 'sent' || !!upd.marked_read);
+  const customer = trip.customer?.name?.trim() || 'the customer';
 
   const stopIdx = chosen ? stops.indexOf(chosen) : -1;
   const kc = effKind === 'Pickup' ? LOAD_C : OFF_C;
+  /** "Sun 9 Nov": every time says its day (TestFlight 9 Nov: "arrived 9 Nov 23:00, left 10 Nov 01:00"). */
+  const dayOf = (iso: string | null) => (iso ? f.dayMonth(iso) : '');
   const timeBox = (which: 'arrive' | 'depart', label: string, value: string | null) => (
-    <TouchableOpacity style={[s.timeTab, editing === which && s.timeTabOn]} onPress={() => { tap(); if (which === 'depart' && !depart && arrive) setDepart(arrive); setEditing(editing === which ? null : which); }} accessibilityRole="button" accessibilityLabel={`${label}, tap to change`}>
+    <TouchableOpacity style={[s.timeTab, editing === which && s.timeTabOn]} onPress={() => { tap(); if (which === 'depart' && !depart && arrive) setDepart(arrive); setEditing(editing === which ? null : which); }} accessibilityRole="button" accessibilityLabel={`${label} ${value ? `${dayOf(value)} ${clock(value)}` : 'not set'}, tap to change`}>
       <Text style={s.timeTabLabel}>{label}</Text>
       <Text style={[s.timeTabValue, !value && { color: MUTED }]}>{value ? clock(value) : 'Add'}</Text>
+      {value ? <Text style={s.timeTabDay}>{dayOf(value)}</Text> : null}
     </TouchableOpacity>
   );
+  /** Move the time being edited a day back or forward (a time past midnight). */
+  const shiftDay = (days: number) => {
+    const move = (iso: string | null) => (iso ? new Date(Date.parse(iso) + days * 86_400_000).toISOString() : iso);
+    if (editing === 'arrive') setArrive(move(arrive));
+    else if (editing === 'depart') setDepart(move(depart));
+  };
+  const editingValue = editing === 'arrive' ? arrive : editing === 'depart' ? depart : null;
 
   return (
     <AppModal visible onClose={onClose} type="bottom-sheet" title={`Screenshot ${pos} of ${rows.length}`} maxHeight="96%">
@@ -555,22 +588,38 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
               ))}
             </ScrollView>
           ) : null}
-          <View style={s.underShot}>
-            <Text style={s.shotHint} numberOfLines={1}>Sent {f.smart(row.e.at)}{row.e.place ? ` · near ${row.e.place}` : ''}</Text>
-            {!editing ? (
-              <Text style={[s.link, { color: AI }, aiBusy && { opacity: 0.5 }]} onPress={aiBusy ? undefined : () => { tap(); void aiRead(); }} accessibilityRole="button" accessibilityLabel="Read this screenshot with AI">
-                {aiBusy ? 'Reading…' : '✨ Read'}
-              </Text>
-            ) : null}
-            {!editing && repeats ? (
-              <Text style={[s.link, looksSame && { color: '#B54708' }]} onPress={() => { tap(); void markSame(); }} accessibilityRole="button">
-                {looksSame ? `Looks like #${repeats.n} · ` : ''}Same as #{repeats.n}
-              </Text>
-            ) : null}
-            {editing ? (
-              <Text style={s.link} onPress={() => { tap(); setEditing(null); }} accessibilityRole="button">Done</Text>
-            ) : <Text style={[s.link, { color: RED }]} onPress={() => { tap(); void remove(); }} accessibilityRole="button">{removing ? 'Tap again' : 'Remove'}</Text>}
-          </View>
+          <Text style={s.shotHint} numberOfLines={1}>Sent {f.smart(row.e.at)}{row.e.place ? ` · near ${row.e.place}` : ''}</Text>
+          {/* The driver sent the same screen again: say so plainly, with what to do (owner, 11 Nov:
+              "Same as #1" as a bare link was confusing). Only when the screenshots read the same. */}
+          {!editing && looksSame && repeats ? (
+            <View style={s.repeatNote}>
+              <Copy size={15} color="#B54708" />
+              <Text style={s.repeatText}>Looks like a repeat of #{repeats.n} ({kindWord(repeats.kind!)} {f.time(repeats.arrive)}).</Text>
+              <TouchableOpacity style={s.repeatBtn} onPress={() => { tap(); void markSame(); }} accessibilityRole="button" accessibilityLabel={`Mark as a repeat of screenshot ${repeats.n}`}>
+                <Text style={s.repeatBtnText}>Mark as repeat</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+          {/* Tools as real buttons, each saying what it does. */}
+          {!editing ? (
+            <View style={s.toolRow}>
+              <TouchableOpacity style={[s.toolBtn, s.toolAi, aiBusy && { opacity: 0.5 }]} disabled={aiBusy} onPress={() => { tap(); void aiRead(); }}
+                accessibilityRole="button" accessibilityLabel="Read the times off this screenshot with AI">
+                <Sparkles size={14} color={AI} />
+                <Text style={[s.toolBtnText, { color: AI }]}>{aiBusy ? 'Reading…' : 'Read times (AI)'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={[s.toolBtn, removing && s.toolDanger]} onPress={() => { tap(); void remove(); }} accessibilityRole="button"
+                accessibilityLabel={removing ? 'Tap again to remove this screenshot' : 'Remove this screenshot'}>
+                <Trash2 size={14} color={removing ? '#fff' : RED} />
+                <Text style={[s.toolBtnText, { color: removing ? '#fff' : RED }]}>{removing ? 'Tap again to remove' : 'Remove'}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <TouchableOpacity style={[s.toolBtn, { alignSelf: 'flex-end', marginTop: 8, marginBottom: 10 }]} onPress={() => { tap(); setEditing(null); }} accessibilityRole="button">
+              <Check size={14} color={INK} />
+              <Text style={s.toolBtnText}>Done changing time</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* What it is: the stop (normal trip) or Load / Offload (duty). */}
@@ -627,9 +676,16 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
             <Text style={s.readUse}>Use</Text>
           </TouchableOpacity>
         ) : null}
+        {editing && editingValue ? (
+          <View style={s.dayRow}>
+            <TouchableOpacity style={s.dayBtn} onPress={() => { tap(); shiftDay(-1); }} accessibilityRole="button" accessibilityLabel="One day earlier"><Text style={s.dayBtnText}>‹</Text></TouchableOpacity>
+            <Text style={s.dayText}>{dayOf(editingValue)}</Text>
+            <TouchableOpacity style={s.dayBtn} onPress={() => { tap(); shiftDay(1); }} accessibilityRole="button" accessibilityLabel="One day later"><Text style={s.dayBtnText}>›</Text></TouchableOpacity>
+          </View>
+        ) : null}
         {editing ? (
           <TimeWheel key={`${row.e.id}-${editing}`} value={clock(editing === 'arrive' ? arrive : depart) === '—' ? clock(row.e.at) : clock(editing === 'arrive' ? arrive : depart)}
-            onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c)) : setDepart(withClock(c)))} />
+            onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c, arrive)) : setDepart(withClock(c, depart)))} />
         ) : null}
         {departBad ? <Text style={s.error}>Left is before arrived — fix one of the two.</Text> : null}
       </ScrollView>
@@ -643,6 +699,17 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, onClose, onNext, on
           <Text style={s.saveText} numberOfLines={1}>{saving ? 'Saving…' : rest.length ? 'Correct · next' : 'Correct · done'}</Text>
         </TouchableOpacity>
       </View>
+      {/* Check and send in one go, so the office doesn't go to Notifications for it (Lazin, 11 Nov #9164). */}
+      {onSend && upd ? (
+        <TouchableOpacity style={[s.saveSend, alreadySent && s.saveSendDone, (saving || departBad) && { opacity: 0.5 }]} disabled={saving || departBad}
+          onPress={() => { tap(); void saveAndSend(); }} accessibilityRole="button"
+          accessibilityLabel={`Save the times and send this screenshot to ${customer} on WhatsApp`}>
+          <MessageCircle size={17} color={alreadySent ? WA_INK : '#fff'} strokeWidth={2.4} />
+          <Text style={[s.saveSendText, alreadySent && { color: WA_INK }]} numberOfLines={1}>
+            {alreadySent ? `Save & send again to ${customer}` : `Save & send to ${customer}`}
+          </Text>
+        </TouchableOpacity>
+      ) : null}
     </AppModal>
   );
 }
@@ -660,6 +727,13 @@ const s = StyleSheet.create({
   change: { fontWeight: '800', color: '#2563EB' },
   listHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   listTitle: { fontSize: 15, fontWeight: '800', color: INK },
+  listSub: { fontSize: 12.5, color: MUTED, marginTop: 2 },
+  countPill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4 },
+  todoBox: { marginTop: 12, borderRadius: 14, backgroundColor: '#FFF8F3', borderWidth: 1, borderColor: '#FAD9C2', paddingHorizontal: 12, paddingTop: 10, paddingBottom: 12 },
+  todoBoxTitle: { fontSize: 13, fontWeight: '800', color: TODO, letterSpacing: 0.2 },
+  todoBoxHint: { fontSize: 12, color: MUTED, marginTop: 2, marginBottom: 4 },
+  todoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#F3D9C6' },
+  timeline: { marginTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E4E4E7', paddingTop: 4 },
   count: { fontSize: 12.5, fontWeight: '800' },
   checkAll: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: INK, borderRadius: 12, paddingVertical: 13 },
   checkAllText: { color: '#fff', fontSize: 15, fontWeight: '800' },
@@ -677,7 +751,7 @@ const s = StyleSheet.create({
   placeRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   place: { fontSize: 12, color: MUTED, fontWeight: '600', flexShrink: 1 },
   recheck: { fontSize: 12.5, fontWeight: '700', color: '#2563EB' },
-  checkBtn: { borderWidth: 1, borderColor: INK, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8 },
+  checkBtn: { borderWidth: 1.5, borderColor: INK, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8, backgroundColor: '#fff' },
   checkBtnText: { fontSize: 13.5, fontWeight: '800', color: INK },
   // Fill from screenshots (AI)
   actions: { flexDirection: 'row', gap: 8, marginTop: 10, marginBottom: 4 },
@@ -701,7 +775,16 @@ const s = StyleSheet.create({
   docThumb: { width: 44, height: 60, borderRadius: 8, backgroundColor: '#F1F3F7', borderWidth: 2, borderColor: 'transparent' },
   docThumbOn: { borderColor: INK },
   shot: { height: 250, borderRadius: 12, backgroundColor: '#F1F3F7' },
-  shotHint: { flex: 1, fontSize: 12.5, color: MUTED },
+  shotHint: { fontSize: 12.5, color: MUTED, marginTop: 8 },
+  repeatNote: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 8, padding: 10, borderRadius: 12, backgroundColor: '#FFFAEB', borderWidth: 1, borderColor: '#FEDF89' },
+  repeatText: { flex: 1, minWidth: 160, fontSize: 13, fontWeight: '600', color: '#7A2E0E' },
+  repeatBtn: { borderRadius: 10, backgroundColor: '#B54708', paddingHorizontal: 12, paddingVertical: 7 },
+  repeatBtnText: { fontSize: 13, fontWeight: '800', color: '#fff' },
+  toolRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10, marginBottom: 12 },
+  toolBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1.5, borderColor: '#E4E4E7', backgroundColor: '#fff' },
+  toolBtnText: { fontSize: 13, fontWeight: '800', color: INK },
+  toolAi: { borderColor: '#C7D2FE', backgroundColor: '#EEF2FF' },
+  toolDanger: { backgroundColor: RED, borderColor: RED },
   seg: { flexDirection: 'row', gap: 8, marginBottom: 10 },
   swapNote: { fontSize: 12, fontWeight: '700', color: '#B54708', marginBottom: 6, marginTop: -4 },
   segBtn: { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 12, borderWidth: 1.5, borderColor: '#E4E4E7' },
@@ -711,10 +794,22 @@ const s = StyleSheet.create({
   timeTabOn: { borderColor: INK, borderWidth: 1.5 },
   timeTabLabel: { fontSize: 10.5, fontWeight: '800', color: '#8A8A96', letterSpacing: 0.5 },
   timeTabValue: { fontSize: 18, fontWeight: '800', color: INK, fontVariant: ['tabular-nums'], marginTop: 1 },
+  timeTabDay: { fontSize: 11.5, fontWeight: '700', color: MUTED, marginTop: 1 },
+  dayRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 14, marginBottom: 4 },
+  dayBtn: { width: 36, height: 32, borderRadius: 10, borderWidth: 1.5, borderColor: '#E4E4E7', alignItems: 'center', justifyContent: 'center' },
+  dayBtnText: { fontSize: 18, fontWeight: '800', color: INK, marginTop: -2 },
+  dayText: { fontSize: 14, fontWeight: '800', color: INK, minWidth: 90, textAlign: 'center' },
   readChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#EFF4FF', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 8, marginBottom: 6 },
   readText: { flex: 1, fontSize: 13, color: '#1D4ED8', fontWeight: '600' },
   readUse: { fontSize: 13, fontWeight: '800', color: '#1D4ED8' },
   error: { fontSize: 12.5, fontWeight: '700', color: RED, textAlign: 'center', marginTop: 6 },
+  rowSide: { alignItems: 'flex-end', gap: 8 },
+  sendPill: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 32, paddingHorizontal: 12, borderRadius: 10, backgroundColor: WA },
+  sendPillDone: { backgroundColor: WA_LIGHT },
+  sendPillText: { fontSize: 13.5, fontWeight: '800', color: '#fff' },
+  saveSend: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: WA, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 12, marginBottom: 10 },
+  saveSendDone: { backgroundColor: WA_LIGHT },
+  saveSendText: { flexShrink: 1, color: '#fff', fontSize: 15, fontWeight: '800' },
   footer: { flexDirection: 'row', gap: 10, paddingTop: 10, marginBottom: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E4E4E7' },
   skip: { paddingHorizontal: 18, justifyContent: 'center', borderRadius: 14, borderWidth: 1, borderColor: '#D4D4D8' },
   skipText: { fontSize: 15, fontWeight: '800', color: INK },

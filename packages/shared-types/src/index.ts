@@ -1257,6 +1257,8 @@ export interface CreateLearningResourceDTO {
 export * from './quotationMatching';
 export * from './quotationSearch';
 export * from './monthlyRotation';
+export * from './monthlySet';
+export * from './monthlySetBoard';
 export * from './tripRoute';
 export * from './tripLegs';
 export * from './truckAssignment';
@@ -1283,3 +1285,4 @@ export * from './driverNotificationText';
 export * from './tripLog';
 export * from './tripLogRead';
 export * from './stopDue';
+export * from './updateHeadline';

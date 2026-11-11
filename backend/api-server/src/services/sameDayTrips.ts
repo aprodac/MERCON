@@ -116,6 +116,20 @@ export function tripLogFinishProblem(
   return null;
 }
 
+/**
+ * A driver's Finish on a trip log that was started (workflow TRIP_LOG) is a real
+ * end of the trip, whatever status the trip has drifted to since. The status
+ * machine only lets In transit / Delayed go to Completed, but a started trip log
+ * can sit at Loading or Scheduled: the delay monitor puts a late trip "back on
+ * time" at the stage its stops show (Loading when the first stop was reached and
+ * not left), and the office can move the status by hand. Finish was then refused
+ * with "That status change is not allowed" and the office had to close the trip
+ * (driver Umair, 12 h duty, 9–11 Nov). A trip never started stays refused.
+ */
+export function tripLogFinishAllowed(trip: { status: string; driver_workflow_state: string | null }): boolean {
+  return trip.driver_workflow_state === 'TRIP_LOG' && ['Draft', 'Scheduled', 'Loading', 'InTransit', 'Delayed'].includes(trip.status);
+}
+
 export interface SameDayCheckItem {
   driverIds: string[];
   plannedStart: string;

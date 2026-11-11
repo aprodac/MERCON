@@ -6,7 +6,7 @@
  */
 import { stageTitle } from '../../dashboard/actions/actionModel';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import { dutyHours, isDutyCategory, formatTripStatusMessage, haltActivityLabel, insertByTime, stopDueAt, stopMinutesLate, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
+import { dutyEndsAt, dutyHours, isDutyCategory, formatTripStatusMessage, haltActivityLabel, insertByTime, stopDueAt, stopMinutesLate, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
 import { niceName } from '../create/components/ui';
 import { legLabel, liveLegOf, splitLegs } from '../tripLegs';
@@ -263,7 +263,10 @@ export function statePhrase(t: OperatorTripDetail, phase: TripPhase, f: Formatte
     return ms > 0 ? `Starts in ${formatDuration(ms / 1000)}` : 'Start time has passed';
   }
   // A duty has hours, not a next stop.
-  if (phase === 'active' && dutyOf(t)) return `On duty${t.planned_end ? ` · ends ${f.smart(t.planned_end)}` : ''}`;
+  if (phase === 'active' && dutyOf(t)) {
+    const ends = dutyEndsAt(t, dutyOf(t));
+    return `On duty${ends ? ` · ends ${f.smart(ends)}` : ''}`;
+  }
   if (phase === 'active') {
     const i = tripStopProgress(t).next;
     if (i < 0) return 'At the last stop';
@@ -384,6 +387,15 @@ export function sendStatus(u: DriverUpdate): { state: SendState; text: string } 
   return state === 'sent'
     ? { state, text: `Sent ${to}` }
     : { state, text: `${u.sent_ids.length} of ${u.items.length} sent ${to} · ${u.unsent_count} not sent` };
+}
+
+/**
+ * The photo set (DriverUpdate) for one screenshot send of a customer-app trip: the
+ * server keys a send's set `log:<entry>`; an older set is found by its photos.
+ */
+export function updateForLogEntry(updates: DriverUpdate[], entry: { id: string; docs: { id: string }[] }): DriverUpdate | null {
+  const ids = new Set(entry.docs.map((d) => d.id));
+  return updates.find((u) => u.key === `log:${entry.id}`) ?? updates.find((u) => u.items.some((m) => ids.has(m.id))) ?? null;
 }
 
 // ── WhatsApp texts ────────────────────────────────────────────────────────────

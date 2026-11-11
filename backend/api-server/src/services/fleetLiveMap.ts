@@ -17,7 +17,7 @@
  * pin on a city centre.
  */
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { dutyHours, isDelayedNotStarted } from '@mercon/shared-types';
+import { dutyEndsAt, dutyHours, isDelayedNotStarted } from '@mercon/shared-types';
 
 interface LatestTripFix {
   tripId: string;
@@ -107,6 +107,8 @@ export interface LiveUnit {
     customer_logo_url: string | null;
     /** 10 / 12 for a 10 / 12 hours duty ("local"): no route to show, only hours. */
     duty_hours: 10 | 12 | null;
+    /** A duty's end: its real start + its hours once started (shared-types dutyEndsAt). */
+    duty_ends_at: string | null;
     planned_start: string | null;
     planned_end: string | null;
     stops: LiveStop[];
@@ -301,6 +303,7 @@ export function tripOut(t: LiveTripRow | undefined): LiveUnit['trip'] {
     customer_name: t.customer?.name ?? null,
     customer_logo_url: t.customer?.logo_url ?? null,
     duty_hours: dutyHours(t.rate_category ?? null),
+    duty_ends_at: dutyHours(t.rate_category ?? null) ? dutyEndsAt(t, dutyHours(t.rate_category ?? null)) : null,
     planned_start: iso(t.planned_start),
     planned_end: iso(t.planned_end),
     stops,

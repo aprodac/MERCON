@@ -18,6 +18,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { currentMonthKey, monthLabel, shiftMonth, formatMoney } from '@/components/trips/monthly/monthlyBoardUtils';
 import { computeMonthlyTripSearchRelevance } from '@/components/trips/monthly/monthlySearch';
 import { buildBookings, buildGroups, CELL_STYLES, OVERDUE_CELL, localDay, totalsOf, type CellState } from '@/components/trips/monthly/monthlyGrid';
+import DailySetsPanel from '@/components/trips/monthly/DailySetsPanel';
 import { useAssignmentLookups } from '@/components/trips/monthly/useAssignmentLookups';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
 import {
@@ -98,6 +99,7 @@ export default function MonthlyTripsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const [tab, setTab] = useState<'grid' | 'sets'>('grid');
   const [month, setMonth] = useState(currentMonthKey());
   const [search, setSearch] = useState('');
   const [companyId, setCompanyId] = useState('All');
@@ -378,6 +380,25 @@ export default function MonthlyTripsPage() {
     <DashboardLayout active="Trips" title="Monthly Trips">
       <div className="px-4 sm:px-6 pb-6 w-full flex flex-col animate-fade-in gap-3">
 
+        {/* ── Tabs: the month grid, or one day's set (loads after midnight stay with their day) ── */}
+        <div role="tablist" className="flex gap-1 border-b border-slate-200 dark:border-slate-800 shrink-0">
+          {([['grid', 'Month grid'], ['sets', 'Daily sets']] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => setTab(key)}
+              className={`px-3 py-2 text-xs font-semibold border-b-2 -mb-px ${tab === key ? 'border-charcoal text-slate-900 dark:text-white' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'sets' && <DailySetsPanel />}
+
+        <div className={tab === 'grid' ? 'contents' : 'hidden'}>
         {/* ── Toolbar: month, search, export, new trip ── */}
         <div className="flex flex-wrap items-center justify-between gap-3 shrink-0 py-1">
           <div className="flex items-center flex-wrap gap-2.5 min-w-0">
@@ -659,6 +680,7 @@ export default function MonthlyTripsPage() {
             </div>
           </>
         )}
+        </div>
       </div>
 
       {/* Floating Selection & Bulk Action Bar */}

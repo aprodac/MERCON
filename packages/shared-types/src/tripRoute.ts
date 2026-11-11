@@ -256,6 +256,44 @@ export function isDutyCategory(category?: string | null): boolean {
   return /\b1[02]\s*(h|hr|hrs|hours?)\b/.test(c) || /\bduty\b/.test(c);
 }
 
+/**
+ * When a 10 / 12 hours duty ends: its real start + its hours once started (TestFlight 9 Nov:
+ * "Kashif started at 20:01, 10 hours duty, it should end at 06:01 but shows 08:00" — the
+ * planned end was shown). Not started yet: the planned start + its hours, else the planned end.
+ */
+export function dutyEndsAt(
+  trip: { actual_start?: string | Date | null; planned_start?: string | Date | null; planned_end?: string | Date | null },
+  hours: number | null | undefined,
+): string | null {
+  const at = (d: string | Date | null | undefined) => (d ? new Date(d).getTime() : NaN);
+  const plus = (ms: number) => new Date(ms + (hours ?? 0) * 3_600_000).toISOString();
+  if (hours && Number.isFinite(at(trip.actual_start))) return plus(at(trip.actual_start));
+  if (hours && Number.isFinite(at(trip.planned_start))) return plus(at(trip.planned_start));
+  return trip.planned_end ? new Date(trip.planned_end).toISOString() : null;
+}
+
+/**
+ * The hours a trip really takes up, for "is the driver free then?": from its real start
+ * (else the planned one) to its real end, else — once started — a duty's start + hours or
+ * the planned end moved by as much as the start moved. TestFlight 10 Nov: Safiullah's 10 h
+ * duty planned 17:30 started at 06:00 (ends 16:00), yet a 21:00 trip was refused as
+ * "booked at 17:30". Times are epoch ms; null without any start.
+ */
+export function tripWindow(
+  t: { planned_start?: string | Date | null; planned_end?: string | Date | null; actual_start?: string | Date | null; actual_end?: string | Date | null; rate_category?: string | null },
+  fallbackHours = 8,
+): { start: number; end: number } | null {
+  const ms = (d: string | Date | null | undefined) => (d ? new Date(d).getTime() : NaN);
+  const ps = ms(t.planned_start); const pe = ms(t.planned_end); const as = ms(t.actual_start); const ae = ms(t.actual_end);
+  const start = Number.isFinite(as) ? as : ps;
+  if (!Number.isFinite(start)) return null;
+  if (Number.isFinite(ae)) return { start, end: ae };
+  const hours = dutyHours(t.rate_category);
+  if (hours) return { start, end: start + hours * 3_600_000 };
+  if (Number.isFinite(pe)) return { start, end: Number.isFinite(as) && Number.isFinite(ps) ? pe + (as - ps) : pe };
+  return { start, end: start + fallbackHours * 3_600_000 };
+}
+
 /** Hours of a duty trip (10 or 12), else null. */
 export function dutyHours(category?: string | null): 10 | 12 | null {
   if (!isDutyCategory(category)) return null;

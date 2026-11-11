@@ -1,6 +1,6 @@
 import { prisma } from '../db';
 import { AssignmentType, AssignmentEntityType } from '@prisma/client';
-import { DISPATCH_RULES, rankDrivers, type DriverFacts, type DriverGroup, type DriverReason } from '@mercon/shared-types';
+import { tripWindow, DISPATCH_RULES, rankDrivers, type DriverFacts, type DriverGroup, type DriverReason } from '@mercon/shared-types';
 import { isUuid } from '../utils/uuid';
 
 export interface DriverRecommendation {
@@ -151,7 +151,7 @@ export async function getRecommendedDriversForTrip(params: {
           },
         ],
       },
-      select: { id: true, driverId: true, co_driver_id: true, planned_start: true, planned_end: true },
+      select: { id: true, driverId: true, co_driver_id: true, planned_start: true, planned_end: true, actual_start: true, actual_end: true, rate_category: true },
     }),
     // Each driver's previous trip before this pickup: when and where it ends.
     prisma.trip.findMany({
@@ -206,8 +206,11 @@ export async function getRecommendedDriversForTrip(params: {
   const facts: DriverFacts[] = drivers.map((d) => {
     const truck = truckOf(d);
     const bookings = nearTrips
-      .filter((t) => (t.driverId === d.id || t.co_driver_id === d.id) && t.planned_start)
-      .map((t) => ({ tripId: t.id, start: t.planned_start as Date, end: t.planned_end }));
+      .filter((t) => (t.driverId === d.id || t.co_driver_id === d.id) && (t.planned_start || t.actual_start))
+      // The hours it really takes (a duty started early ends early — TestFlight 10 Nov, Safiullah).
+      .map((t) => ({ t, w: tripWindow(t) }))
+      .filter((x): x is { t: typeof x.t; w: { start: number; end: number } } => !!x.w)
+      .map(({ t, w }) => ({ tripId: t.id, start: new Date(w.start), end: new Date(w.end) }));
     const prev = previousByDriver.get(d.id);
     const prevEnd = prev ? prev.actual_end || prev.planned_end || prev.planned_start : null;
     const prevStop = prev?.stops[0];
