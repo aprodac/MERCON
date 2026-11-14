@@ -240,6 +240,19 @@ export function quotationRouteLegs(q: { stops?: QuotationStopLike[] | null }): R
   return ret.length > 0 ? [out, ret] : [out];
 }
 
+/**
+ * Load / Offload of each leg's stops in between, in the order quotationRouteLegs gives them:
+ * [way out's stops in between, way back's]. 'Pickup' only where the quotation says so (#8135).
+ */
+export function quotationStopKinds(q: { stops?: (QuotationStopLike & { stop_type?: string | null })[] | null }): [Array<'Pickup' | 'Dropoff'>, Array<'Pickup' | 'Dropoff'>] {
+  const stops = [...(q.stops ?? [])].sort(
+    (a, b) => (a.leg_index ?? 0) - (b.leg_index ?? 0) || (a.sequence ?? a.stop_sequence ?? 0) - (b.sequence ?? b.stop_sequence ?? 0),
+  );
+  const kindsOf = (leg: number) =>
+    stops.filter((s) => (s.leg_index ?? 0) === leg).slice(1, -1).map((s) => (s.stop_type === 'Pickup' ? 'Pickup' as const : 'Dropoff' as const));
+  return [kindsOf(0), kindsOf(1)];
+}
+
 /** Trip stops (DB rows or request payload) as legs, in order. */
 export function tripRouteLegs(stops: QuotationStopLike[] | null | undefined): RouteLegs {
   return quotationRouteLegs({ stops: stops ?? [] });

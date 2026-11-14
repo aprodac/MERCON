@@ -1,11 +1,11 @@
 /** Step 1 — customer, their quotations, route and price. */
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, TextInput, StyleSheet, FlatList } from 'react-native';
-import { ArrowRight, Building2, CheckCircle2, Clock, FileText, GripVertical, MapPin, Pencil, Repeat, RotateCcw, Route, Search, X, Receipt, Plus, ChevronDown, Timer, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, ArrowRight, Building2, CheckCircle2, Clock, FileText, GripVertical, MapPin, Pencil, Repeat, RotateCcw, Route, Search, X, Receipt, Plus, ChevronDown, Timer, type LucideIcon } from 'lucide-react-native';
 import { DragReorder, type DragHandle } from '@/components/DragReorder';
 import { Colors, Spacing, Radius } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
-import { TRUCK_CLASSES, lineTypeLabel, filterQuotationsBySearch, normalizeLineTypeToken, pricingFromQuotation } from '@mercon/shared-types';
+import { TRUCK_CLASSES, lineTypeLabel, filterQuotationsBySearch, normalizeLineTypeToken, pricingFromQuotation, stopKindAt, type StopKind } from '@mercon/shared-types';
 import { PriceHistory } from './PriceHistory';
 import { RecentTripPicker } from './RecentTripPicker';
 import { PinPickerSheet, type PickedPin } from '../../details/components/PinSheet';
@@ -599,7 +599,7 @@ function RouteTimeline({
         keyOf={(x) => `o-${x.i}`}
         onMove={(from, to) => form.moveStop(0, from, to)}
         renderRow={({ name }, i, handle) => (
-          <Stop dot="stop" value={niceName(name)} onPin={onStopPin(0, i)} fee={fees[i] ?? ''} onFee={(v) => form.setStopFee(0, i, fee(v))} onRemove={() => form.removeStop(0, i)}
+          <Stop dot="stop" value={niceName(name)} kind={stopKindAt(slot.intermediateStopTypes, i)} onKind={(k) => form.setStopKind(0, i, k)} onPin={onStopPin(0, i)} fee={fees[i] ?? ''} onFee={(v) => form.setStopFee(0, i, fee(v))} onRemove={() => form.removeStop(0, i)}
             grip={slot.intermediateLocations.length > 1 ? handle : undefined} />
         )}
       />
@@ -622,7 +622,7 @@ function RouteTimeline({
             keyOf={(x) => `r-${x.i}`}
             onMove={(from, to) => form.moveStop(1, from, to)}
             renderRow={({ name }, i, handle) => (
-              <Stop dot="stop" muted value={niceName(name)} onPin={onStopPin(1, i)} fee={returnFees[i] ?? ''} onFee={(v) => form.setStopFee(1, i, fee(v))} onRemove={() => form.removeStop(1, i)}
+              <Stop dot="stop" muted value={niceName(name)} kind={stopKindAt(slot.returnIntermediateStopTypes, i)} onKind={(k) => form.setStopKind(1, i, k)} onPin={onStopPin(1, i)} fee={returnFees[i] ?? ''} onFee={(v) => form.setStopFee(1, i, fee(v))} onRemove={() => form.removeStop(1, i)}
                 grip={(slot.returnIntermediateLocations || []).length > 1 ? handle : undefined} />
             )}
           />
@@ -656,6 +656,8 @@ function Stop({
   onFee,
   onPin,
   grip,
+  kind,
+  onKind,
 }: {
   dot: 'start' | 'stop' | 'end';
   value: string;
@@ -672,6 +674,9 @@ function Stop({
   onPin?: EndpointPin;
   /** Drag handle: hold and drag to move this stop among the stops in between. */
   grip?: DragHandle;
+  /** A stop in between: Load or Offload there; tap to switch (WhatsApp 5 Nov #8135). */
+  kind?: StopKind;
+  onKind?: (k: StopKind) => void;
 }) {
   const color = dot === 'start' ? Colors.success : dot === 'end' ? Colors.primary : Colors.gray400;
   return (
@@ -691,6 +696,18 @@ function Stop({
             <Text style={tl.address} numberOfLines={1}>
               {onPin.address}
             </Text>
+          ) : null}
+          {kind && onKind ? (
+            <TouchableOpacity
+              onPress={() => onKind(kind === 'Pickup' ? 'Dropoff' : 'Pickup')}
+              hitSlop={6}
+              style={[tl.kind, kind === 'Pickup' ? tl.kindLoad : tl.kindOffload]}
+              accessibilityRole="button"
+              accessibilityLabel={`${kind === 'Pickup' ? 'Load' : 'Offload'} here. Tap to switch to ${kind === 'Pickup' ? 'Offload' : 'Load'}`}
+            >
+              <ArrowLeftRight size={11} color={kind === 'Pickup' ? '#1D4ED8' : '#B45309'} strokeWidth={2.4} />
+              <Text style={[tl.kindText, { color: kind === 'Pickup' ? '#1D4ED8' : '#B45309' }]}>{kind === 'Pickup' ? 'Load' : 'Offload'}</Text>
+            </TouchableOpacity>
           ) : null}
         </View>
         {tag ? <Text style={tl.tag}>{tag}</Text> : null}
@@ -1180,6 +1197,10 @@ const tl = StyleSheet.create({
   pinExact: { backgroundColor: Colors.successLight },
   address: { fontSize: 11, color: Colors.gray500, marginTop: 1 },
   fee: { flexDirection: 'row', alignItems: 'center', gap: 3, width: 82, height: 30, paddingHorizontal: 7, borderRadius: 8, backgroundColor: Colors.white, borderWidth: 1, borderColor: Colors.gray200 },
+  kind: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, borderWidth: 1 },
+  kindLoad: { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' },
+  kindOffload: { backgroundColor: '#FFF7ED', borderColor: '#FED7AA' },
+  kindText: { fontSize: 11, fontWeight: '700' },
   feePrefix: { fontSize: 10, color: Colors.gray500, fontWeight: '600' },
   feeInput: { flex: 1, fontSize: 13, color: Colors.charcoal, paddingVertical: 0 },
 });

@@ -1,6 +1,6 @@
 import React from 'react';
 import { StopRoleDot, StopRoleBadge, stopRoleStyle } from '@/components/trips/StopRole';
-import { Plus, Trash2, Calendar, Clock, RotateCcw, AlertCircle, Lock, ArrowDown, Route as RouteIcon } from 'lucide-react';
+import { ArrowLeftRight, Plus, Trash2, Calendar, Clock, RotateCcw, AlertCircle, Lock, ArrowDown, Route as RouteIcon } from 'lucide-react';
 import { SortableList, DragGrip } from '@/components/ui/SortableList';
 import { Button } from '@/components/ui/button';
 import LocationCombobox from '@/components/quotations/LocationCombobox';
@@ -13,7 +13,7 @@ import { isDateTimeInPast } from '@/utils/pastDateTripUtils';
 import { useDeploymentTimezone } from '@/lib/datetime';
 import { dutyShiftMinutes } from '@/services/travelTimeService';
 import { cn, isUuid } from '@/lib/utils';
-import { addDaysToDateStr, daysBetween, dropoffDayOffset, formatQuotationRef, returnLegDayOffsets, STOP_ROLE_COLORS } from '@mercon/shared-types';
+import { addDaysToDateStr, daysBetween, dropoffDayOffset, formatQuotationRef, returnLegDayOffsets, STOP_ROLE_COLORS, stopKindAt, type StopKind } from '@mercon/shared-types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { locationService, type Location } from '@/services/locationService';
 import PinChip, { isExactPin } from '@/components/locations/PinChip';
@@ -60,6 +60,30 @@ interface RouteWorkspaceProps {
   lastLaneTime?: { date: string; time: string; label: string } | null;
   /** Monthly: the first operating day picked on step 2 — the run's days are then shown as real dates. */
   firstOperatingDay?: string;
+}
+
+/** Load or Offload at a stop in between; click to switch (WhatsApp 5 Nov #8135). */
+function StopKindToggle({ kind, disabled, onChange }: { kind: StopKind; disabled?: boolean; onChange: (k: StopKind) => void }) {
+  const load = kind === 'Pickup';
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => onChange(load ? 'Dropoff' : 'Pickup')}
+      title={`${load ? 'Load' : 'Offload'} here — click to switch to ${load ? 'Offload' : 'Load'}`}
+      aria-label={`${load ? 'Load' : 'Offload'} here. Click to switch to ${load ? 'Offload' : 'Load'}`}
+      className={cn(
+        'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-2 text-[10px] font-bold',
+        load
+          ? 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300'
+          : 'border-orange-200 bg-orange-50 text-amber-700 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-300',
+        disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:brightness-95',
+      )}
+    >
+      <ArrowLeftRight className="h-3 w-3" />
+      {load ? 'Load' : 'Offload'}
+    </button>
+  );
 }
 
 /** "Fri 9 Oct" for a YYYY-MM-DD (calendar date — no timezone involved). */
@@ -547,6 +571,15 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                   <StopRoleBadge role="stop">
                     Stop #{idx + 1}
                   </StopRoleBadge>
+                  <StopKindToggle
+                    kind={stopKindAt(slot.intermediateStopTypes, idx)}
+                    disabled={outLocked(idx)}
+                    onChange={(k) => {
+                      const kinds = Array.from({ length: slot.intermediateLocations.length }, (_, i) => stopKindAt(slot.intermediateStopTypes, i));
+                      kinds[idx] = k;
+                      handleUpdateTripSlot(slot.id, { intermediateStopTypes: kinds });
+                    }}
+                  />
                   <div className="flex-1">
                     <LocationCombobox
                       customerId={contractCustomer}
@@ -733,6 +766,16 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                     <StopRoleBadge role="stop">
                       Return Stop #{rIdx + 1}
                     </StopRoleBadge>
+                    <StopKindToggle
+                      kind={stopKindAt(slot.returnIntermediateStopTypes, rIdx)}
+                      disabled={retLocked(rIdx)}
+                      onChange={(k) => {
+                        const n = (slot.returnIntermediateLocations || []).length;
+                        const kinds = Array.from({ length: n }, (_, i) => stopKindAt(slot.returnIntermediateStopTypes, i));
+                        kinds[rIdx] = k;
+                        handleUpdateTripSlot(slot.id, { returnIntermediateStopTypes: kinds });
+                      }}
+                    />
                     <div className="flex-1">
                       <LocationCombobox
                         customerId={contractCustomer}
