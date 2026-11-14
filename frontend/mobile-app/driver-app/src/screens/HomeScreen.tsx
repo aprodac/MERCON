@@ -16,6 +16,7 @@ import { Colors, Spacing, Radius, Typography, Shadows } from '@mercon/mobile-sha
 import { Badge } from '@mercon/mobile-shared/components/Badge';
 import { DelayReportModal } from '../components/DelayReportModal';
 import { DriverChargePill } from '../components/DriverChargePill';
+import { CustomerLogo } from '../components/CustomerLogo';
 import { NotificationBell } from '../components/NotificationBell';
 import { showToast } from '../components/AppToast';
 import { BilingualText } from '@mercon/mobile-shared/components/BilingualText';
@@ -668,7 +669,9 @@ const HomeScreen = () => {
                   <View style={styles.tripFactsRow}>
                     {company ? (
                       <View style={styles.tripFact}>
-                        <Building2 size={13} color="#64748B" strokeWidth={2.2} />
+                        {displayTrip.customer?.logo_url
+                          ? <CustomerLogo name={company} logoUrl={displayTrip.customer.logo_url} size={22} />
+                          : <Building2 size={13} color="#64748B" strokeWidth={2.2} />}
                         <Text style={styles.tripFactCompany} numberOfLines={1}>{company}</Text>
                       </View>
                     ) : null}
@@ -978,9 +981,7 @@ const HomeScreen = () => {
               return (
                 <View key={st.id} style={styles.scheduledCard}>
                   <View style={styles.scheduledCardHeader}>
-                    <View style={styles.customerLogoBadge}>
-                      <Text style={styles.customerLogoLetter}>{(st.customer?.name || 'M')[0]}</Text>
-                    </View>
+                    <CustomerLogo name={st.customer?.name} logoUrl={st.customer?.logo_url} size={36} />
                     <View style={styles.customerMetaCol}>
                       <Text style={styles.scheduledCustomerName} numberOfLines={1}>
                         {st.customer?.name || 'MERCON Customer'}
@@ -1678,19 +1679,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     marginBottom: 12,
-  },
-  customerLogoBadge: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#1D4ED8',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  customerLogoLetter: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '800',
   },
   customerMetaCol: {
     flex: 1,
