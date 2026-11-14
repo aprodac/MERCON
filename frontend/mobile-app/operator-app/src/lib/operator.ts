@@ -72,6 +72,16 @@ export interface OperatorTripStop {
   delay_logged_at?: string | null;
 }
 
+/** A third-party trip's driver link (backend services/partnerLink.ts). */
+export interface PartnerLink {
+  token: string;
+  url: string;
+  expires_at: string;
+  created: boolean;
+  open_count: number;
+  last_opened_at: string | null;
+}
+
 export interface OperatorTripDocument {
   id: string;
   doc_type: string | null;
@@ -1411,6 +1421,46 @@ export const operatorService = {
    */
   async logEntryOffStop(tripId: string, entry: string, opts: { keepStop?: boolean } = {}): Promise<{ stop_removed: boolean }> {
     const { data } = await api.delete(`/trips/${tripId}/log/${encodeURIComponent(entry)}/stop`, opts.keepStop ? { params: { keep_stop: 1 } } : undefined);
+    return data.data;
+  },
+
+  /** Third-party trip: the partner driver's one-trip link, if one is live. */
+  async partnerLink(tripId: string): Promise<PartnerLink | null> {
+    const { data } = await api.get(`/trips/${tripId}/partner-link`);
+    return data.data;
+  },
+
+  /** The link to send (made on first ask). `renew` turns off the old one first. */
+  async makePartnerLink(tripId: string, renew = false): Promise<PartnerLink> {
+    const { data } = await api.post(`/trips/${tripId}/partner-link`, renew ? { renew: true } : {});
+    return data.data;
+  },
+
+  async revokePartnerLink(tripId: string): Promise<void> {
+    await api.delete(`/trips/${tripId}/partner-link`);
+  },
+
+  /**
+   * "Add their update": what the partner sent on WhatsApp, recorded at a stop at
+   * the time it happened — the same as their link (Arrived / Left + photo).
+   */
+  async addPartnerStep(
+    tripId: string,
+    body: { stop_id: string; step: 'arrived' | 'left'; at: string; note?: string },
+    file?: { uri: string; name?: string; mimeType?: string | null } | null,
+  ): Promise<{ time_set: boolean; status: string; all_done: boolean }> {
+    const form = new FormData();
+    form.append('stop_id', body.stop_id);
+    form.append('step', body.step);
+    form.append('at', body.at);
+    if (body.note) form.append('note', body.note);
+    if (file) {
+      const name = file.name || file.uri.split('/').pop() || 'photo.jpg';
+      const ext = (/\.(\w+)$/.exec(name)?.[1] || 'jpg').toLowerCase();
+      const type = file.mimeType || (/^(mp4|mov|webm|3gp)$/.test(ext) ? `video/${ext === 'mov' ? 'quicktime' : ext}` : `image/${ext === 'jpg' ? 'jpeg' : ext}`);
+      form.append('file', { uri: file.uri, name, type } as any);
+    }
+    const { data } = await api.post(`/trips/${tripId}/partner-step`, form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return data.data;
   },
 

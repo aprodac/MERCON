@@ -72,7 +72,8 @@
     "test:repeat-trips-db": "node -r ts-node/register --test src/tests/repeatTripsDb.test.ts",
     "test:quotation-payout-clear": "node -r ts-node/register --test src/tests/quotationPayoutClear.test.ts",
     "test:duty-stop-names": "node -r ts-node/register --test src/tests/dutyStopNames.test.ts",
-    "test:trip-log-place-db": "node -r ts-node/register --test src/tests/tripLogPlaceDb.test.ts"
+    "test:trip-log-place-db": "node -r ts-node/register --test src/tests/tripLogPlaceDb.test.ts",
+    "test:partner-link-db": "node -r ts-node/register --test src/tests/partnerLinkDb.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

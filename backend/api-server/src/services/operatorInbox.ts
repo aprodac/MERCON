@@ -89,6 +89,8 @@ interface TripRowForUpdates {
   } | null;
   vehicle: { plate_number: string } | null;
   driver: { first_name: string; last_name: string; phone_primary: string | null } | null;
+  /** A third-party trip's partner driver (no MERCON driver account). */
+  subcontract?: { driverName: string | null; driverPhone: string | null } | null;
   stops: Array<TripMediaStopRow & { stop_type: string; location_name: string | null; location_address: string | null; leg_index?: number | null }>;
 }
 
@@ -165,7 +167,11 @@ export function buildDriverUpdates(
       trip: { id: t.id, ref_id: t.ref_id, status: t.status, route: routeOf(t.stops) },
       customer,
       vehicle_plate: t.vehicle?.plate_number ?? null,
-      driver: t.driver ? { name: `${t.driver.first_name} ${t.driver.last_name}`.trim(), phone: t.driver.phone_primary } : null,
+      driver: t.driver
+        ? { name: `${t.driver.first_name} ${t.driver.last_name}`.trim(), phone: t.driver.phone_primary }
+        : t.subcontract?.driverName || t.subcontract?.driverPhone
+          ? { name: `${t.subcontract.driverName?.trim() || 'Partner driver'} (3PL)`, phone: t.subcontract.driverPhone ?? null }
+          : null,
     };
 
     const batches: Array<{ stopId: string | null; delayNote: string | null; items: LiveMediaItem[] }> = [
@@ -305,6 +311,7 @@ async function loadUpdatesWhere(
         },
         vehicle: { select: { plate_number: true } },
         driver: { select: { first_name: true, last_name: true, phone_primary: true } },
+        subcontract: { select: { driverName: true, driverPhone: true } },
         stops: {
           where: { deletedAt: null },
           select: {

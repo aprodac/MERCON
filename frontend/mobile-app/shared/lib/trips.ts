@@ -300,6 +300,36 @@ export function plannedRouteText(trip: Pick<MobileTrip, 'stops'> | null | undefi
   return names.filter((n, i) => n !== names[i - 1]).join(' → ') || '—';
 }
 
+/**
+ * The planned drive from loading to the first offload, in minutes (Lazin, 14 Nov
+ * #9572: "just give a small transit time"): the first loading stop's planned time
+ * (else the trip's planned start) to the next offload's planned arrival, way there
+ * only. Null when either time is missing — a 10 / 12 hours duty has none.
+ */
+export function plannedTransitMinutes(
+  trip: Pick<MobileTrip, 'stops' | 'planned_start'> | null | undefined,
+): number | null {
+  const stops = [...(trip?.stops ?? [])]
+    .filter((s) => (s.leg_index ?? 0) === 0)
+    .sort((a, b) => a.stop_sequence - b.stop_sequence);
+  const load = stops.findIndex((s) => s.stop_type === 'Pickup');
+  if (load === -1) return null;
+  const drop = stops.slice(load + 1).find((s) => s.stop_type === 'Dropoff');
+  const from = Date.parse(stops[load].planned_arrival ?? trip?.planned_start ?? '');
+  const to = Date.parse(drop?.planned_arrival ?? '');
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  const min = Math.round((to - from) / 60000);
+  return min > 0 ? min : null;
+}
+
+/** "45 min", "2 h", "2 h 30 min" — a transit time, short. */
+export function transitText(min: number, ur = false): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (ur) return h ? `${h} گھنٹے${m ? ` ${m} منٹ` : ''}` : `${m} منٹ`;
+  return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`;
+}
+
 /** A road route to the trip's next stop, as MERCON returns it. */
 export interface TripRoute {
   /** [lng, lat] pairs, GeoJSON order. */

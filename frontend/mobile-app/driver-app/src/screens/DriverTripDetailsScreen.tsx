@@ -11,7 +11,7 @@ import {
   House, Package, UserCheck, ChevronDown,
 } from 'lucide-react-native';
 import { Colors, Spacing, Radius, Typography, Shadows } from '@mercon/mobile-shared/theme/tokens';
-import { tripService, statusLabel, stopLabel, stopAddress, getTripChargeValue, getLegEndpoints, type MobileTrip, type TripStatus } from '@mercon/mobile-shared/lib/trips';
+import { tripService, statusLabel, stopLabel, stopAddress, getTripChargeValue, getLegEndpoints, plannedTransitMinutes, transitText, type MobileTrip, type TripStatus } from '@mercon/mobile-shared/lib/trips';
 import { BilingualText } from '@mercon/mobile-shared/components/BilingualText';
 import { useLanguage, formatCurrency, getLocalizedStatus } from '@mercon/mobile-shared/lib/language-context';
 import { API_URL } from '@mercon/mobile-shared/lib/api';
@@ -163,6 +163,11 @@ export default function DriverTripDetailsScreen() {
                   {trip.customer?.name ?? 'Mercon Logistics'}
                 </Text>
                 <Text style={[styles.tripRefId, { writingDirection: 'ltr' }]}>{trip.ref_id ?? `TRP-${trip.id.slice(0, 8)}`}</Text>
+                {plannedTransitMinutes(trip) ? (
+                  <Text style={styles.tripRefId}>
+                    {language === 'ur' ? `سفر ${transitText(plannedTransitMinutes(trip)!, true)}` : `Transit ${transitText(plannedTransitMinutes(trip)!)}`}
+                  </Text>
+                ) : null}
               </View>
 
               {/* Status Badge */}
