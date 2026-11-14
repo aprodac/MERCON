@@ -1390,7 +1390,7 @@ export const operatorService = {
   async logEntryToStop(
     tripId: string,
     entry: string,
-    body: ({ action: 'new'; name: string; stop_type: 'Pickup' | 'Dropoff' } | { action: 'attach'; stop_id: string })
+    body: ({ action: 'new'; name: string; stop_type: 'Pickup' | 'Dropoff'; after_stop_id?: string } | { action: 'attach'; stop_id: string })
       & { arrive_at?: string; depart_at?: string; needs_check?: boolean },
   ): Promise<{ stop_id: string }> {
     const { data } = await api.post(`/trips/${tripId}/log/${encodeURIComponent(entry)}/stop`, body);
@@ -1405,9 +1405,12 @@ export const operatorService = {
     await api.patch(`/trips/${tripId}/stops/${stopId}/confirm-time`, { document_id: documentId, ...times });
   },
 
-  /** "Undo" of Make stop / Add to a stop: the send comes off its stop (a stop made for it goes). */
-  async logEntryOffStop(tripId: string, entry: string): Promise<{ stop_removed: boolean }> {
-    const { data } = await api.delete(`/trips/${tripId}/log/${encodeURIComponent(entry)}/stop`);
+  /**
+   * "Undo" of Make stop / Add to a stop: the send comes off its stop (a stop made for it goes).
+   * `keepStop`: the screenshot is being removed — the stop stays (Lazin, 14 Nov #9579).
+   */
+  async logEntryOffStop(tripId: string, entry: string, opts: { keepStop?: boolean } = {}): Promise<{ stop_removed: boolean }> {
+    const { data } = await api.delete(`/trips/${tripId}/log/${encodeURIComponent(entry)}/stop`, opts.keepStop ? { params: { keep_stop: 1 } } : undefined);
     return data.data;
   },
 
