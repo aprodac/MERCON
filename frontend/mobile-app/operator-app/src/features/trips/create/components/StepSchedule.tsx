@@ -347,7 +347,7 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
               <Text style={styles.hint}>Set the pickup first — the drop-off is then suggested from the {form.dutyMinutes ? 'duty length' : 'drive time'}.</Text>
             ) : !form.dropoffTouched ? (
               <Text style={styles.hint}>
-                {form.dutyMinutes ? 'Filled in from the duty length' : 'Filled in from the drive-only time — no rest included'}. Tap to plan the real arrival.
+                {form.dutyMinutes ? 'Filled in from the duty length' : form.savedOutbound != null ? 'Filled in from the Given TT for this route' : form.historyTT.out ? `Filled in from how long your last ${form.historyTT.out.trips} trips took` : 'Filled in from the drive-only time — no rest included'}. Tap to plan the real arrival.
               </Text>
             ) : null}
           </Section>
