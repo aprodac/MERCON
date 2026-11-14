@@ -187,6 +187,30 @@ export interface OperatorTripDetail {
   third_party_cost?: number | null;
 }
 
+type TripSubcontract = {
+  driverName?: string | null; driverPhone?: string | null; vehiclePlate?: string | null; vehicleType?: string | null;
+  cost?: number | string | null; provider?: { name?: string | null } | null;
+};
+
+/**
+ * GET /trips/:id sends a third-party trip's driver, phone and truck in `subcontract`, but the
+ * trip page, header, share sheet and partner card read the flat `third_party_*` fields — so a 3PL
+ * trip showed "Third-party driver —" and "No phone", and the partner link had no number to go to.
+ */
+function withThirdPartyFields(raw: OperatorTripDetail & { subcontract?: TripSubcontract | null }): OperatorTripDetail {
+  const sc = raw?.subcontract;
+  if (!sc) return raw;
+  const cost = sc.cost == null ? null : Number(sc.cost);
+  return {
+    ...raw,
+    third_party_driver_name: raw.third_party_driver_name ?? sc.driverName ?? null,
+    third_party_driver_phone: raw.third_party_driver_phone ?? sc.driverPhone ?? null,
+    third_party_vehicle_plate: raw.third_party_vehicle_plate ?? sc.vehiclePlate ?? null,
+    third_party_vehicle_type: raw.third_party_vehicle_type ?? sc.vehicleType ?? null,
+    third_party_cost: raw.third_party_cost ?? (Number.isFinite(cost) ? cost : null),
+  };
+}
+
 export interface OperatorTripCharge {
   id?: string;
   surchargeRuleId?: string | null;
@@ -915,7 +939,7 @@ export const operatorService = {
   /** GET /trips/:id already carries every document on the trip and its stops. */
   async tripById(id: string): Promise<OperatorTripDetail> {
     const { data } = await api.get(`/trips/${id}`);
-    return data.data as OperatorTripDetail;
+    return withThirdPartyFields(data.data);
   },
 
 
