@@ -31,6 +31,8 @@ export type ActionIntent =
   | { type: 'whatsapp'; phone: string | null; text: string }
   | { type: 'trip'; tripId: string; tab?: 'details' | 'updates' | 'stops'; share?: 'status' | 'delay'; assign?: 'driver' | 'truck'; times?: boolean }
   | { type: 'handled'; notificationId: string }
+  /** Admin only: mark a trip's stuck screenshots checked (TestFlight 14 Nov). */
+  | { type: 'dismissScreens'; tripId: string; ref: string | null }
   | { type: 'driver'; id: string }
   | { type: 'vehicle'; id: string }
   | { type: 'documents'; kind: 'Driver' | 'Vehicle'; owner: string }
@@ -104,6 +106,8 @@ export interface ActionSources {
   partners?: PartnerWatch[];
   expiries: ExpiryItem[];
   reviews: (OperatorTripDocument & { entity_id?: string; trip?: ReviewTrip | null })[];
+  /** The signed-in user is an Admin: offers "Mark checked" on screenshots stuck to check. */
+  isAdmin?: boolean;
   invoices: OperatorInvoice[];
   notifications: AppNotification[];
   now?: number;
@@ -386,6 +390,9 @@ export function buildActions(src: ActionSources): ActionItem[] {
       at: null,
       tripId,
       primary: { label: 'Check', intent: { type: 'trip', tripId, tab: 'stops', times: true } },
+      // A screenshot the check sheet can't reach stays here for days (TRP-0213 / 0182): an Admin can clear it
+      // (Lazin, TestFlight 14 Nov: "delete option only for admin").
+      secondary: src.isAdmin ? { label: 'Mark checked', intent: { type: 'dismissScreens', tripId, ref: trip?.ref_id ?? u?.trip?.ref_id ?? null } } : undefined,
     });
   }
 

@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import Svg, { Circle } from 'react-native-svg';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, MessageCircle, Moon, Phone, Send, Zap } from 'lucide-react-native';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, MessageCircle, Moon, Phone, Plus, Send, Zap } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
@@ -67,7 +67,7 @@ function Ring({ kinds, total, size = 64 }: { kinds: Record<SetStatusKind, number
   );
 }
 
-function Card({ row, onOpen, onActions, showCustomer }: { row: SetRow; onOpen: () => void; onActions: () => void; showCustomer?: boolean }) {
+function Card({ row, onOpen, onCheck, onActions, showCustomer }: { row: SetRow; onOpen: () => void; onCheck: () => void; onActions: () => void; showCustomer?: boolean }) {
   const started = row.kind !== 'scheduled';
   const dots = Array.from({ length: row.stopsTotal }, (_, i) => (i < row.stopsDone ? 'done' : i === row.stopsDone && started && row.kind !== 'done' ? 'current' : 'todo'));
   const phone = row.driverPhone;
@@ -97,6 +97,13 @@ function Card({ row, onOpen, onActions, showCustomer }: { row: SetRow; onOpen: (
           <View style={[s.stateDot, { backgroundColor: k.color }]} />
           <Text style={[s.stateText, { color: k.color }]} numberOfLines={1}>{row.statusLine}</Text>
         </View>
+        {/* Screenshots waiting for their time (TestFlight 14 Nov: "show if any time stamp should be confirmed"). */}
+        {row.trip.to_check ? (
+          <TouchableOpacity style={[s.statePill, { backgroundColor: '#FDF0D5' }]} onPress={() => { tap(); onCheck(); }} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${row.trip.to_check} to confirm, check them`}>
+            <Clock3 size={12} color="#9A5B05" />
+            <Text style={[s.stateText, { color: '#9A5B05' }]} numberOfLines={1}>{row.trip.to_check} to confirm</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
       {started && (dots.length > 0 || phone) ? (
         <View style={s.cardBottom}>
@@ -234,14 +241,24 @@ export default function MonthlySetsScreen() {
               <Text style={s.bannerText}>{`${dayTitle(view.banner.day)}’s set still`} has {view.banner.unfinished.length} unfinished trip{view.banner.unfinished.length === 1 ? '' : 's'} — tap to open</Text>
             </TouchableOpacity>
           ) : null}
-          {view && view.rows.length === 0 ? <Text style={s.empty}>{extra ? 'No extra trips this day.' : 'No monthly trips in this set.'}</Text> : null}
+          {view && view.rows.length === 0 ? (
+            <>
+              <Text style={s.empty}>{extra ? 'No extra trips this day.' : 'No monthly trips in this set.'}</Text>
+              {/* Create from here (TestFlight 14 Nov, an empty JDL set: "Create option needed"). */}
+              <TouchableOpacity style={s.createBtn} onPress={() => { tap(); router.push({ pathname: '/create-trip', params: { ...(customerId ? { customerId } : {}), billingType: extra ? 'Extra' : 'Monthly' } }); }} accessibilityRole="button">
+                <Plus size={16} color="#fff" />
+                <Text style={s.createText}>{extra ? 'Create an extra trip' : 'Create monthly trips'}</Text>
+              </TouchableOpacity>
+            </>
+          ) : null}
           {!extra && !customerId && !q.isLoading ? <Text style={s.empty}>No monthly trips yet.</Text> : null}
           {view?.rows.map((r) => (
             <React.Fragment key={r.trip.id}>
               {r.dividerBefore ? (
                 <View style={s.divider}><Moon size={13} color={MUTED} /><Text style={s.dividerText}>{`After midnight · still ${dayTitle(day)}’s set`}</Text></View>
               ) : null}
-              <Card row={r} showCustomer={extra && !extraCustomer} onOpen={() => router.push({ pathname: '/trip-details', params: { id: r.trip.id } })} onActions={() => setActionsFor(r)} />
+              <Card row={r} showCustomer={extra && !extraCustomer} onOpen={() => router.push({ pathname: '/trip-details', params: { id: r.trip.id } })}
+                onCheck={() => router.push({ pathname: '/trip-details', params: { id: r.trip.id, tab: 'stops', times: '1' } })} onActions={() => setActionsFor(r)} />
             </React.Fragment>
           ))}
         </ScrollView>
@@ -284,6 +301,8 @@ export default function MonthlySetsScreen() {
 }
 
 const s = StyleSheet.create({
+  createBtn: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 14, backgroundColor: INK, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 12 },
+  createText: { color: '#fff', fontWeight: '800', fontSize: 14.5 },
   safe: { flex: 1, backgroundColor: '#F4F5F8' },
   controls: { backgroundColor: '#fff', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: '#ECECEF', gap: 12 },
   seg: { flexDirection: 'row', backgroundColor: '#F1F1F4', borderRadius: 12, padding: 3, gap: 3 },

@@ -7,6 +7,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@mercon/mobile-shared/lib/api';
+import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { useNotifications } from '@/features/notifications/hooks/useNotifications';
 import { isLateToStart, isOnRoad, operatorService } from '../../../lib/operator';
 import { buildActions, type ActionItem, type ActionSources, type PartnerWatch } from './actionModel';
@@ -99,6 +100,8 @@ export function useActionInbox() {
   });
 
   const units = useMemo(() => live.data ?? [], [live.data]);
+  const { role } = useAuth();
+  const isAdmin = role === 'Admin';
 
   const items = useMemo<ActionItem[]>(
     () =>
@@ -111,8 +114,9 @@ export function useActionInbox() {
         reviews: reviews.data ?? [],
         invoices: invoices.data ?? [],
         notifications: notifications.data ?? [],
+        isAdmin,
       }),
-    [units, unassigned.data, updates.data, partners.data, expiries.data, reviews.data, invoices.data, notifications.data],
+    [isAdmin, units, unassigned.data, updates.data, partners.data, expiries.data, reviews.data, invoices.data, notifications.data],
   );
 
 

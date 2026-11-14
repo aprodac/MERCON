@@ -4,7 +4,9 @@
  * Notifications "To do" tab so both behave the same.
  */
 import { useCallback, useState } from 'react';
-import { Linking } from 'react-native';
+import { Alert, Linking } from 'react-native';
+import { useQueryClient } from '@tanstack/react-query';
+import { operatorService } from '../../../lib/operator';
 import { useRouter } from 'expo-router';
 import { useMarkNotificationsRead } from '@/features/notifications/hooks/useNotifications';
 import type { ActionIntent } from './actionModel';
@@ -14,6 +16,7 @@ export type ActionToast = { message: string; type: 'success' | 'error' } | null;
 export function useActionIntent() {
   const router = useRouter();
   const { markRead } = useMarkNotificationsRead();
+  const queryClient = useQueryClient();
   // Only for actions that finish right here — never for ones that just open
   // another screen or app, which hasn't done anything yet.
   const [toast, setToast] = useState<ActionToast>(null);
@@ -42,6 +45,27 @@ export function useActionIntent() {
           openTrip(intent.tripId, extra);
           return;
         }
+        case 'dismissScreens':
+          Alert.alert(
+            `Mark ${intent.ref ?? 'this trip'}'s screenshots checked?`,
+            'They leave Check stop times without any time saved. Use it only for screenshots that can\'t be checked.',
+            [
+              { text: 'Cancel', style: 'cancel' },
+              {
+                text: 'Mark checked',
+                style: 'destructive',
+                onPress: () => {
+                  operatorService.dismissTripScreenshots(intent.tripId)
+                    .then((n) => {
+                      setToast({ message: `${n} screenshot${n === 1 ? '' : 's'} marked checked`, type: 'success' });
+                      void queryClient.invalidateQueries({ queryKey: ['dashboard', 'actions', 'reviews'] });
+                    })
+                    .catch(() => setToast({ message: "Couldn't mark them checked", type: 'error' }));
+                },
+              },
+            ],
+          );
+          return;
         case 'handled':
           markRead(intent.notificationId);
           setToast({ message: 'Marked as handled', type: 'success' });
@@ -62,7 +86,7 @@ export function useActionIntent() {
           router.push('/invoices');
       }
     },
-    [router, markRead, openTrip],
+    [router, markRead, openTrip, queryClient],
   );
 
   return { onIntent, openTrip, toast, setToast };

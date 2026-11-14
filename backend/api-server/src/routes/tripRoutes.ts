@@ -3,7 +3,7 @@ import {
   getTrips, getTripById, createTrip, updateTripStatus, updateTripEndTime,
   dispatchTrip, replaceDriver, pickupArrive, pickupVerify, deliveryVerify,
   bulkDeleteTrips, bulkUpdateTripStatus, bulkAssignTrips, getUnsettledCompletedTrips, updateTripFinancials, reviewTripCharges,
-  logStopDelay, confirmEvidenceTime, confirmTripTimes, bulkImportTrips, updateTripStop, pinStop, updateTripStopsRoute, addExtraStopCharge, getMonthlyTripBoard, shareTripMediaToWhatsApp, sameDayCheck
+  logStopDelay, confirmEvidenceTime, confirmTripTimes, dismissTripScreenshots, bulkImportTrips, updateTripStop, pinStop, updateTripStopsRoute, addExtraStopCharge, getMonthlyTripBoard, shareTripMediaToWhatsApp, sameDayCheck
 } from '../controllers/tripController';
 import { exportTrips } from '../controllers/tripExportController';
 import { getTripTrackingLink, getTripTrackingLinks, trackingLinkBody, trackingLinksBody } from '../controllers/trackingController';
@@ -83,6 +83,8 @@ router.patch('/:id/stops/:stopId/delay', validate({ body: logStopDelayBody }), l
 router.patch('/:id/stops/:stopId/confirm-time', validate({ body: confirmEvidenceTimeBody }), confirmEvidenceTime);
 // Same, for every stop of the trip at once (customer apps show all stops on one screen).
 router.patch('/:id/confirm-times', validate({ body: confirmTripTimesBody }), confirmTripTimes);
+// Admin only: clear a trip's screenshots stuck "to check" (TestFlight 14 Nov).
+router.post('/:id/screenshots/dismiss', authorizeRoles('Admin'), dismissTripScreenshots);
 
 // Third-party trips: the partner driver's one-trip link, and the office adding their update by hand.
 router.get('/:id/partner-link', validate({ params: idParam }), getPartnerLink);

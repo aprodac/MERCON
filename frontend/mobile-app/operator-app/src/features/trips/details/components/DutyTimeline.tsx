@@ -115,7 +115,7 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
   /** Change when a finished duty ended. */
   onEditEnd?: () => void;
   /** "Check times" asked from elsewhere (a stop, a photo): open on that stop's first send. */
-  reviewAsk?: { stop: string | null; at: number } | null;
+  reviewAsk?: { stop: string | null; doc?: string | null; at: number } | null;
 }) {
   const duty = dutyOf(trip);
   const hours = duty ?? 12;
@@ -138,7 +138,8 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
   const [askSeen, setAskSeen] = useState<number | null>(null);
   if (reviewAsk && reviewAsk.at !== askSeen) {
     setAskSeen(reviewAsk.at);
-    const first = rows.find((r) => r.stop?.id === reviewAsk.stop && !r.checked) ?? rows.find((r) => r.stop?.id === reviewAsk.stop) ?? todo[0] ?? rows[0];
+    const first = (reviewAsk.doc ? rows.find((r) => r.e.docs.some((d) => d.id === reviewAsk.doc)) : undefined)
+      ?? rows.find((r) => r.stop?.id === reviewAsk.stop && !r.checked) ?? rows.find((r) => r.stop?.id === reviewAsk.stop) ?? todo[0] ?? rows[0];
     if (first) setQueue([first.e.id, ...todo.map((r) => r.e.id).filter((x) => x !== first.e.id)]);
   }
 
@@ -328,10 +329,19 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
   const pager = useRef<ScrollView>(null);
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idx = rows.findIndex((r) => r.e.id === id);
-  // Keep the pager on the screenshot being checked (after Save & next, the arrows, or opening one).
+  // One page per photo, not per send: a send with 2 photos swipes to its 2nd, then on to the next send
+  // (TestFlight 11 Nov: "there are 2 photos, not able to swipe to the next").
+  const pages = useMemo(() => rows.flatMap((r) => (r.e.docs.length ? r.e.docs : [null]).map((_, k) => ({ r, k }))), [rows]);
+  const firstPage = useMemo(() => {
+    const m = new Map<string, number>();
+    pages.forEach((p, i) => { if (!m.has(p.r.e.id)) m.set(p.r.e.id, i); });
+    return m;
+  }, [pages]);
+  // Keep the pager on the screenshot being checked (after Save & next, the arrows, a thumbnail, or opening one).
   useEffect(() => {
-    if (shotW > 0 && idx >= 0) pager.current?.scrollTo({ x: idx * shotW, animated: false });
-  }, [idx, shotW]);
+    const at = id ? firstPage.get(id) : undefined;
+    if (shotW > 0 && at != null) pager.current?.scrollTo({ x: (at + docIdx) * shotW, animated: false });
+  }, [id, docIdx, firstPage, shotW]);
   if (id !== shownFor) {
     setShownFor(id);
     setRemoving(false);
@@ -368,8 +378,10 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
   const onPagerScroll = (x: number) => {
     if (settle.current) clearTimeout(settle.current);
     settle.current = setTimeout(() => {
-      const to = rows[Math.round(x / Math.max(1, shotW))];
-      if (to && to.e.id !== id) { tap(); onJump(to.e.id); }
+      const page = pages[Math.round(x / Math.max(1, shotW))];
+      if (!page) return;
+      if (page.r.e.id !== id) { tap(); onJump(page.r.e.id); }
+      else if (page.k !== docIdx) setDocIdx(page.k);
     }, 140);
   };
   const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock.slice(0, 5) : '—');
@@ -385,6 +397,17 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
     if (ms - sent > 3 * 3600_000) ms -= 24 * 3600_000;
     return new Date(ms).toISOString();
   };
+  /**
+   * Left set on the wheel earlier than Arrived means it is past midnight: it moves to the next day
+   * (TestFlight 11 Nov: "arrived 6 Nov 22:18, left 7 Nov 00:10, can't confirm, shows before arrived").
+   * ‹ › still moves it back by hand.
+   */
+  const pastArrival = (iso: string) => {
+    if (!arrive) return iso;
+    const a = Math.floor(Date.parse(arrive) / 60_000);
+    const d = Math.floor(Date.parse(iso) / 60_000);
+    return d < a && a - d < 24 * 60 ? new Date(Date.parse(iso) + 86_400_000).toISOString() : iso;
+  };
   const chosen = !duty && target !== 'new' ? stops.find((st) => st.id === target) ?? null : null;
   // Load / Offload is the operator's to say on every trip (TestFlight 7 Nov: "in other trips there
   // should be an option to select offload or load by operator"). Saying the other one than the
@@ -397,7 +420,8 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
   const stopRead = chosen ? readForStop(row.e.docs, chosen) : null;
   const rd = stopRead ?? (sg ? { arrive_at: sg.arrive_at, depart_at: sg.depart_at } : null);
   const usedStops = new Set(rows.filter((r) => r.checked && r.stop && r.e.id !== row.e.id).map((r) => r.stop!.id));
-  const departBad = !!(loading && arrive && depart && Date.parse(depart) < Date.parse(arrive));
+  // Minutes only: the wheel has no seconds, so 14:39:00 vs 14:39:25 is not "before" (TestFlight 12 Nov).
+  const departBad = !!(loading && arrive && depart && Math.floor(Date.parse(depart) / 60_000) < Math.floor(Date.parse(arrive) / 60_000));
   const readArrive = rd?.arrive_at && clock(rd.arrive_at) !== clock(arrive) ? rd.arrive_at : null;
   const readDepart = loading && rd?.depart_at && clock(rd.depart_at) !== clock(depart) ? rd.depart_at : null;
   /** Where the times shown came from, so the office knows what it's confirming. */
@@ -570,12 +594,12 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
           {shotW > 0 ? (
             <ScrollView ref={pager} horizontal pagingEnabled showsHorizontalScrollIndicator={false} scrollEventThrottle={32}
               onScroll={(ev) => onPagerScroll(ev.nativeEvent.contentOffset.x)}>
-              {rows.map((r) => (
-                <View key={r.e.id} style={{ width: shotW }}>
+              {pages.map(({ r, k }) => (
+                <View key={`${r.e.id}-${k}`} style={{ width: shotW }}>
                   {/* Changing a time: the screenshot gets smaller so the wheel has room (owner 4 Nov: "too cramped"). */}
-                  <ZoomableImage uri={resolveMediaUrl(r.e.docs[r.e.id === id ? Math.min(docIdx, r.e.docs.length - 1) : 0]?.file_url)} style={[s.shot, { width: shotW, height: editing ? 150 : 250 }]} />
+                  <ZoomableImage uri={resolveMediaUrl(r.e.docs[k]?.file_url)} style={[s.shot, { width: shotW, height: editing ? 150 : 250 }]} />
                   {r.e.docs.length > 1 ? (
-                    <View style={s.shotMore}><Text style={s.moreText}>{r.e.id === id ? `${Math.min(docIdx, r.e.docs.length - 1) + 1} of ${r.e.docs.length}` : `+${r.e.docs.length - 1}`}</Text></View>
+                    <View style={s.shotMore}><Text style={s.moreText}>{`${k + 1} of ${r.e.docs.length}`}</Text></View>
                   ) : null}
                 </View>
               ))}
@@ -690,7 +714,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
         ) : null}
         {editing ? (
           <TimeWheel key={`${row.e.id}-${editing}`} value={clock(editing === 'arrive' ? arrive : depart) === '—' ? clock(row.e.at) : clock(editing === 'arrive' ? arrive : depart)}
-            onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c, arrive)) : setDepart(withClock(c, depart)))} />
+            onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c, arrive)) : setDepart(pastArrival(withClock(c, depart))))} />
         ) : null}
         {departBad ? <Text style={s.error}>Left is before arrived — fix one of the two.</Text> : null}
       </ScrollView>

@@ -32,6 +32,7 @@ export interface TripDriverRecommendationItem {
   reasons?: DriverReason[];
   truckFit?: 'exact' | 'bigger' | 'smaller' | 'none';
   clashStart?: string;
+  clashRef?: string | null;
   /**
    * Trips this driver is still running (Loading / In transit / Delayed), whatever
    * their date — a trip stuck "Delayed" since last month doesn't clash by date but
@@ -151,7 +152,7 @@ export async function getRecommendedDriversForTrip(params: {
           },
         ],
       },
-      select: { id: true, driverId: true, co_driver_id: true, planned_start: true, planned_end: true, actual_start: true, actual_end: true, rate_category: true },
+      select: { id: true, ref_id: true, driverId: true, co_driver_id: true, planned_start: true, planned_end: true, actual_start: true, actual_end: true, rate_category: true },
     }),
     // Each driver's previous trip before this pickup: when and where it ends.
     prisma.trip.findMany({
@@ -210,7 +211,7 @@ export async function getRecommendedDriversForTrip(params: {
       // The hours it really takes (a duty started early ends early — TestFlight 10 Nov, Safiullah).
       .map((t) => ({ t, w: tripWindow(t) }))
       .filter((x): x is { t: typeof x.t; w: { start: number; end: number } } => !!x.w)
-      .map(({ t, w }) => ({ tripId: t.id, start: new Date(w.start), end: new Date(w.end) }));
+      .map(({ t, w }) => ({ tripId: t.id, ref: t.ref_id, start: new Date(w.start), end: new Date(w.end) }));
     const prev = previousByDriver.get(d.id);
     const prevEnd = prev ? prev.actual_end || prev.planned_end || prev.planned_start : null;
     const prevStop = prev?.stops[0];
@@ -296,6 +297,7 @@ export async function getRecommendedDriversForTrip(params: {
       reasons: r.reasons,
       truckFit: r.truckFit,
       clashStart: r.clashStart,
+      clashRef: r.clashRef ?? null,
       openTrips: openTripsOf(r.driverId),
     };
   });

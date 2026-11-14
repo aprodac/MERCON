@@ -6,7 +6,7 @@ import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import type { DriverUpdate, LiveMediaItem, OperatorTripDetail, TripPhase } from '../../../../lib/operator';
 import { ON_TIME_GRACE_MIN, TONE, delayText, mapsLink, minutesText, photoPinsForStop, sendStatus, sortedStops, stopDueIso, stopName, stopTiming, tripStopProgress, tripLegsOf, updateTitle, type Formatters, type Stop } from '../tripDetailsModel';
-import { extraStopNote } from '@mercon/shared-types';
+import { extraStopNote, isDutyCategory } from '@mercon/shared-types';
 import { liveLegOf } from '../../tripLegs';
 import { Card, Chip, INK, MUTED, WA, WA_INK, WA_LIGHT, tap } from './parts';
 import { isAppScreenshot, isDropoff, pendingTimeCheck } from './TripTimesSheet';
@@ -38,6 +38,10 @@ interface Props {
   onUndoStepBack?: () => void;
   /** Add a photo / screenshot / video at this stop from the office. */
   onAddMedia?: (st: Stop) => void;
+  /** Type a stop's times by hand: a stop passed with no time (TestFlight 14 Nov: "8 stops, the driver sent 3 — add a time after Confirm delivery"). */
+  onSetStopTime?: (stopId: string) => void;
+  /** The office logs why a reached stop was late (TestFlight 14 Nov). */
+  onDelayReason?: (st: Stop) => void;
   /** Inside another card (the customer-app trip's one section): no card of its own. */
   embedded?: boolean;
 }
@@ -58,9 +62,17 @@ const shortDuration = (min: number) => (min < 60 ? `${Math.round(min)}m` : `${(m
 export const needsPin = (st: Stop) =>
   st.location_coordinate_precision !== 'EXACT' || !Number.isFinite(st.location_lat) || !(st.location_lat || st.location_lng);
 
-export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, onCheckTimes, onSetPin, focusStopId, onStopLayout, onStepBack, onRestorePhotos, onUndoStepBack, onAddMedia, embedded }: Props) {
+export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, onCheckTimes, onSetPin, focusStopId, onStopLayout, onStepBack, onRestorePhotos, onUndoStepBack, onAddMedia, onSetStopTime, onDelayReason, embedded }: Props) {
   const Wrap = embedded ? View : Card;
-  const stops = sortedStops(trip);
+  const allStops = sortedStops(trip);
+  // A 10 / 12 h duty: the stops booked at Create ("riyadh" Load) are replaced by the driver's sends
+  // ("Riyadh load 1", "load 2"). One left with no time and nothing sent on it is just the plan — it
+  // read "riyadh · Load · passed · no time yet" between load 1 and load 2 (TestFlight 14 Nov, TRP-0252: "?").
+  const dutyTrip = isDutyCategory(trip.rate_category);
+  const sentOn = new Set((trip.documents ?? []).map((d) => d.ai_extracted_json?.stop_id).filter(Boolean));
+  const stops = dutyTrip && allStops.some((x) => x.actual_arrival)
+    ? allStops.filter((x) => x.actual_arrival || x.actual_departure || sentOn.has(x.id))
+    : allStops;
   const oneFlow = trip.driver_workflow === 'EXTERNAL_APP';
   // Round trip: a heading over each leg — "Leg 1 · Riyadh → Jeddah", "Leg 2 · Jeddah → Riyadh".
   const legs = tripLegsOf(trip);
@@ -155,9 +167,11 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
         </TouchableOpacity>
       ) : null}
       {stops.map((st, i) => {
-        const done = phase === 'done' || !!st.actual_arrival || (phase === 'active' && i <= progress.last);
+        // progress counts every stop; i is this (maybe shorter) list's.
+        const at = allStops.indexOf(st);
+        const done = phase === 'done' || !!st.actual_arrival || (phase === 'active' && at <= progress.last);
         const logged = progress.fromLog.get(st.id);
-        const isNext = i === nextIdx;
+        const isNext = at === nextIdx;
         const last = i === stops.length - 1;
         const late = stopTiming(stops, i).late;
         const delay = delayText(st);
@@ -287,6 +301,18 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                   <TouchableOpacity style={s.link} onPress={() => Linking.openURL(mapsLink(st.location_lat, st.location_lng)).catch(() => {})} hitSlop={6}>
                     <Navigation size={13} color="#2449A8" />
                     <Text style={s.linkText}>Directions</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {onDelayReason && st.actual_arrival && phase !== 'cancelled' && ((late != null && late > ON_TIME_GRACE_MIN) || delay || tripDelayed) ? (
+                  <TouchableOpacity style={s.link} onPress={() => onDelayReason(st)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Why ${stopName(st, i)} was late`}>
+                    <TriangleAlert size={13} color="#B42318" />
+                    <Text style={[s.linkText, { color: '#B42318' }]}>{delay ? 'Delay reason' : 'Add delay reason'}</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {onSetStopTime && !st.actual_arrival && done && phase !== 'cancelled' ? (
+                  <TouchableOpacity style={s.link} onPress={() => onSetStopTime(st.id)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Add the time at ${stopName(st, i)}`}>
+                    <Clock3 size={13} color="#2449A8" />
+                    <Text style={s.linkText}>Add time</Text>
                   </TouchableOpacity>
                 ) : null}
                 {onAddMedia && (phase === 'active' || phase === 'done') ? (

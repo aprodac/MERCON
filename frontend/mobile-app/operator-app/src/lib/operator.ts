@@ -664,6 +664,8 @@ export interface RecommendedDriver {
   reasons?: DriverReason[];
   truckFit?: 'exact' | 'bigger' | 'smaller' | 'none';
   clashStart?: string;
+  /** The trip it clashes with (TestFlight 14 Nov: "deleted Rizwan's trips, still Booked" — say which). */
+  clashRef?: string | null;
   /** Other trips this driver is still running (any date) — warn, don't block. */
   openTrips?: Array<{ ref: string | null; status: string }>;
 }
@@ -1700,6 +1702,17 @@ export const operatorService = {
   },
 
   /** Trip documents waiting for review (external-app screenshots whose time must be confirmed). */
+  /** The office's reason a stop ran late (and a note). */
+  async logStopDelay(tripId: string, stopId: string, reason: DelayReasonCode, note?: string): Promise<void> {
+    await api.patch(`/trips/${tripId}/stops/${stopId}/delay`, { delay_reason: reason, ...(note?.trim() ? { delay_note: note.trim() } : {}) });
+  },
+
+  /** Admin only: mark a trip's screenshots stuck "to check" as checked. Returns how many. */
+  async dismissTripScreenshots(tripId: string): Promise<number> {
+    const { data } = await api.post(`/trips/${tripId}/screenshots/dismiss`);
+    return Number(data?.data?.dismissed ?? 0);
+  },
+
   async tripDocumentsToReview(): Promise<(OperatorTripDocument & { entity_id?: string })[]> {
     const { data } = await api.get('/documents', { params: { entity_type: 'Trip', status: 'PendingReview', per_page: 100 } });
     return (data.data ?? []) as (OperatorTripDocument & { entity_id?: string })[];
@@ -1888,6 +1901,9 @@ export const operatorService = {
     return (data.data ?? []) as OperatorDocument[];
   },
 };
+
+/** Mirrors the Prisma DelayReason enum (PATCH /trips/:id/stops/:stopId/delay). */
+export type DelayReasonCode = 'Traffic' | 'VehicleBreakdown' | 'CustomerNotReady' | 'SlowLoadingUnloading' | 'Weather' | 'Documentation' | 'RouteBlocked' | 'Other';
 
 export interface OperatorPaymentAccount {
   accountId: string;

@@ -89,6 +89,15 @@ export default function CreateTripScreen() {
     setPayoutOpen(false);
   };
 
+  // Opened a step from Review's "Change": Next goes straight back to Review (TestFlight 12 Nov:
+  // "in Review we should be able to edit vehicle type, route type, driver — now I go back to step 1").
+  const [fromReview, setFromReview] = useState(false);
+  const editFromReview = (s: CreateTripStep) => {
+    setReviewOpen(false);
+    setFromReview(true);
+    setTimeout(() => goTo(s), 250);
+  };
+
   const goTo = (s: CreateTripStep) => {
     form.setStep(s);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
@@ -101,7 +110,7 @@ export default function CreateTripScreen() {
       setToast({ message: issues[0].message, type: 'error' });
       return;
     }
-    if (form.step < 3) goTo((form.step + 1) as CreateTripStep);
+    if (form.step < 3 && !fromReview) goTo((form.step + 1) as CreateTripStep);
     else if (form.payoutMissing) setPayoutOpen(true);
     else {
       // Everything, including what earlier steps leave for the end (driver payout).
@@ -113,6 +122,7 @@ export default function CreateTripScreen() {
         if (owner !== 3) goTo(owner as CreateTripStep);
         return;
       }
+      setFromReview(false);
       setReviewOpen(true);
     }
   };
@@ -238,13 +248,13 @@ export default function CreateTripScreen() {
               </View>
             </View>
             <TouchableOpacity style={styles.next} onPress={next} activeOpacity={0.85}>
-              <Text style={styles.nextText}>{STEPS[form.step].next}</Text>
+              <Text style={styles.nextText}>{fromReview ? 'Back to review' : STEPS[form.step].next}</Text>
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
       )}
 
-      <ReviewSheet form={form} visible={reviewOpen} onClose={closeReview} onConfirm={confirm} sameDay={sameDay} checking={checking} />
+      <ReviewSheet form={form} visible={reviewOpen} onClose={closeReview} onConfirm={confirm} sameDay={sameDay} checking={checking} onEdit={editFromReview} />
       <PayoutMissingSheet
         visible={payoutOpen}
         quotationLabel={payoutLabel}
