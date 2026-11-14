@@ -70,8 +70,10 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
   // read "riyadh · Load · passed · no time yet" between load 1 and load 2 (TestFlight 14 Nov, TRP-0252: "?").
   const dutyTrip = isDutyCategory(trip.rate_category);
   const sentOn = new Set((trip.documents ?? []).map((d) => d.ai_extracted_json?.stop_id).filter(Boolean));
-  const stops = dutyTrip && allStops.some((x) => x.actual_arrival)
-    ? allStops.filter((x) => x.actual_arrival || x.actual_departure || sentOn.has(x.id))
+  // Only the ones already passed (before the last stop with a time); the plan ahead stays.
+  const lastTimed = allStops.reduce((m, x, k) => (x.actual_arrival || x.actual_departure ? k : m), -1);
+  const stops = dutyTrip && lastTimed > 0
+    ? allStops.filter((x, k) => k >= lastTimed || x.actual_arrival || x.actual_departure || sentOn.has(x.id))
     : allStops;
   const oneFlow = trip.driver_workflow === 'EXTERNAL_APP';
   // Round trip: a heading over each leg — "Leg 1 · Riyadh → Jeddah", "Leg 2 · Jeddah → Riyadh".

@@ -99,6 +99,9 @@ export default function TripDetailsScreen() {
   const [timesStop, setTimesStop] = useState<string | null>(null);
   /** The stop whose delay reason the office is writing. */
   const [delayStop, setDelayStop] = useState<Stop | null>(null);
+  // One upload at a time: a second tap while the picker / upload is busy sent the same photo twice
+  // (TestFlight 12 Nov: "I uploaded 1 picture from my gallery, it came as two").
+  const uploadBusy = useRef(false);
   const [logEntry, setLogEntry] = useState<LogEntry | null>(null);
   // A 10 / 12 hours duty shows its timeline; its stop list (made from the screenshots) folds away.
   const [dutyReview, setDutyReview] = useState(false);
@@ -333,9 +336,6 @@ export default function TripDetailsScreen() {
 
   // A photo, screenshot or video the office adds at one stop (TestFlight 19 Oct: "option to add photo,
   // screenshot and video by the operator") — filed under that stop like the driver's own.
-  // One upload at a time: a second tap while the picker / upload is busy sent the same photo twice
-  // (TestFlight 12 Nov: "I uploaded 1 picture from my gallery, it came as two").
-  const uploadBusy = useRef(false);
   const uploadAtStop = async (st: { id: string; stop_type: string; leg_index?: number | null }) => {
     if (uploadBusy.current) return;
     uploadBusy.current = true;
