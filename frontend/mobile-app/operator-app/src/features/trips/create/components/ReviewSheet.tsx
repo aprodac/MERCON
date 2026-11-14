@@ -4,7 +4,7 @@ import { View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator
 import { CalendarDays, Clock3, TriangleAlert, FileText, Handshake, Receipt, Truck, Users } from 'lucide-react-native';
 import { Colors, Spacing, Radius } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
-import { addDaysToDateStr, dropoffDayOffset, lineTypeLabel, returnLegDayOffsets, sameDayWarning, truckClassOfVehicle, type SameDayConflict } from '@mercon/shared-types';
+import { addDaysToDateStr, dropoffDayOffset, lineTypeLabel, returnLegDayOffsets, sameDayWarning, stopKindAt, truckClassOfVehicle, type SameDayConflict } from '@mercon/shared-types';
 import { DriverAvatar } from '../../../drivers/components/DriverAvatar';
 import { UNASSIGNED, type CreateTripForm } from '../useCreateTrip';
 import type { OperatorDriverOption } from '../../../../lib/operator';
@@ -61,13 +61,13 @@ export function ReviewSheet({
 
   const outbound = [
     { name: slot.origin, kind: 'start' as const },
-    ...slot.intermediateLocations.map((n) => ({ name: n, kind: 'stop' as const })),
+    ...slot.intermediateLocations.map((n, i) => ({ name: n, kind: 'stop' as const, load: stopKindAt(slot.intermediateStopTypes, i) === 'Pickup' })),
     { name: slot.destination, kind: 'end' as const },
   ];
   const back = form.isRound
     ? [
         { name: slot.returnOrigin || slot.destination, kind: 'start' as const },
-        ...(slot.returnIntermediateLocations || []).map((n) => ({ name: n, kind: 'stop' as const })),
+        ...(slot.returnIntermediateLocations || []).map((n, i) => ({ name: n, kind: 'stop' as const, load: stopKindAt(slot.returnIntermediateStopTypes, i) === 'Pickup' })),
         { name: slot.returnDestination || slot.origin, kind: 'end' as const },
       ]
     : [];
@@ -122,11 +122,11 @@ export function ReviewSheet({
           <View style={styles.route}>
             <View style={styles.rail} />
             {outbound.map((p, i) => (
-              <RouteLine key={`o${i}`} name={p.name} kind={p.kind} />
+              <RouteLine key={`o${i}`} name={p.name} kind={p.kind} load={'load' in p ? p.load : undefined} />
             ))}
             {back.length ? <Text style={styles.returnLabel}>Return</Text> : null}
             {back.map((p, i) => (
-              <RouteLine key={`r${i}`} name={p.name} kind={p.kind} muted />
+              <RouteLine key={`r${i}`} name={p.name} kind={p.kind} load={'load' in p ? p.load : undefined} muted />
             ))}
           </View>
         </View>
@@ -399,13 +399,14 @@ function splitText(form: CreateTripForm): string {
   return `driver SAR ${fmtSar(driverPay)} · co-driver SAR ${fmtSar(coPay)}`;
 }
 
-function RouteLine({ name, kind, muted }: { name: string; kind: 'start' | 'stop' | 'end'; muted?: boolean }) {
+function RouteLine({ name, kind, muted, load }: { name: string; kind: 'start' | 'stop' | 'end'; muted?: boolean; load?: boolean }) {
   const color = kind === 'start' ? Colors.success : kind === 'end' ? Colors.primary : Colors.gray400;
   return (
     <View style={styles.routeRow}>
       <View style={[styles.routeDot, { backgroundColor: color }, kind === 'stop' && styles.routeDotSmall, muted && { opacity: 0.5 }]} />
       <Text style={[styles.routeName, kind === 'stop' && styles.routeStop, muted && { color: Colors.gray500 }]} numberOfLines={1}>
         {niceName(name)}
+        {kind === 'stop' ? <Text style={{ color: load ? '#1D4ED8' : '#B45309', fontWeight: '600' }}>{load ? ' · Load' : ' · Offload'}</Text> : null}
       </Text>
     </View>
   );

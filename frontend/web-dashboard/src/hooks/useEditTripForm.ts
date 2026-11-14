@@ -276,12 +276,15 @@ export function useEditTripForm() {
       returnDestinationLng: returnDropoffStop?.location_lng ?? null,
       intermediateLocations: intermediates.map((s) => s.location_name || s.location_address || ''),
       intermediateLocationIds: intermediates.map((s) => (s as any)?.location_id || (s as any)?.locationId || null),
+      // Keep a Load stop in between a Load when the route is saved again (#8135; Check stop times adds them too).
+      intermediateStopTypes: intermediates.map((s) => ((s as any)?.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff')),
       returnOrigin: returnPickupStop?.location_name || returnPickupStop?.location_address || '',
       returnOriginLocationId: (returnPickupStop as any)?.location_id || (returnPickupStop as any)?.locationId || null,
       returnDestination: returnDropoffStop?.location_name || returnDropoffStop?.location_address || '',
       returnDestinationLocationId: (returnDropoffStop as any)?.location_id || (returnDropoffStop as any)?.locationId || null,
       returnIntermediateLocations: returnIntermediates.map((s) => s.location_name || s.location_address || ''),
       returnIntermediateLocationIds: returnIntermediates.map((s) => (s as any)?.location_id || (s as any)?.locationId || null),
+      returnIntermediateStopTypes: returnIntermediates.map((s) => ((s as any)?.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff')),
       billingAmount: tripData.billing_amount !== undefined && tripData.billing_amount !== null ? String(tripData.billing_amount) : '',
       tripCharges: driverPayoutVal,
       driverPayout: driverPayoutVal,
@@ -401,13 +404,17 @@ export function useEditTripForm() {
               const dbName = (dbS.location_name || dbS.location?.name || '').trim().toLowerCase();
               const propName = (propS.location_name || '').trim().toLowerCase();
 
-              // No stop_type comparison: roles are positional, and older trips
-              // store intermediate stops as 'Rest' where the builder emits
-              // 'Dropoff' — comparing it would rewrite them on every save.
+              // Only Load vs not-Load is compared, and only for a stop in between (its kind can be
+              // switched, #8135): ends are positional, and older trips store stops in between as
+              // 'Rest' where the builder emits 'Dropoff' — comparing that would rewrite them on every save.
+              const sameLeg = (j: number) => (proposedStops[j]?.leg_index ?? -1) === propS.leg_index;
+              const inBetween = i > 0 && i < proposedStops.length - 1 && sameLeg(i - 1) && sameLeg(i + 1);
+              const loadChanged = inBetween && ((dbS as any).stop_type === 'Pickup') !== (propS.stop_type === 'Pickup');
               if (
                 (dbS.leg_index ?? 0) !== propS.leg_index ||
                 dbLocId !== propLocId ||
-                dbName !== propName
+                dbName !== propName ||
+                loadChanged
               ) {
                 routeOrScheduleChanged = true;
                 break;

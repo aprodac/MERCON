@@ -321,12 +321,15 @@ export function isRoundTrip(trip?: Partial<TripLike> | null): boolean {
   if (trip.destination?.includes('[RETURN:')) return true;
   if (trip.stops?.some((s) => (s.location_name || '').includes('[RETURN:'))) return true;
 
-  const hasSecondPickup = (trip.stops ?? []).some((s, idx) => idx > 0 && s.stop_type === 'Pickup');
-  if (hasSecondPickup) return true;
-
-  // Circular round trip: first and last stop are the same place (LEGACY ONLY for trips with no explicit leg_index).
+  // A later Load meant "the way back starts here" only on old trips saved without legs. With legs
+  // (every trip since), a Load in between is just a stop where the truck loads more (#8135, and
+  // Check stop times' Load stops) — a one-way trip must not turn into a round trip because of it.
   const stops = trip.stops ?? [];
   const hasStructuredLegs = stops.some((s) => s.leg_index !== undefined && s.leg_index !== null);
+  const hasSecondPickup = stops.some((s, idx) => idx > 0 && s.stop_type === 'Pickup');
+  if (hasSecondPickup && !hasStructuredLegs) return true;
+
+  // Circular round trip: first and last stop are the same place (LEGACY ONLY for trips with no explicit leg_index).
   if (!hasStructuredLegs && stops.length >= 3) {
     const first = (stops[0].location_name || stops[0].location?.name || '').toLowerCase().trim();
     const last = (stops[stops.length - 1].location_name || stops[stops.length - 1].location?.name || '').toLowerCase().trim();
@@ -1039,6 +1042,12 @@ export interface BuildTripStopLocationInput {
   update_canonical_location?: boolean | null;
   planned_arrival?: Date | string | null;
   notes?: string | null;
+  /**
+   * A stop in between: Load or Offload there (WhatsApp 5 Nov #8135: "offload and pick-up
+   * selecting for location add"). Unset = Offload, as every stop in between was before.
+   * Ignored for the start / end of a leg, whose kind is fixed.
+   */
+  stop_type?: 'Pickup' | 'Dropoff' | null;
 }
 
 export interface BuildTripStopsInput {
@@ -1119,7 +1128,7 @@ export function buildTripStops(input: BuildTripStopsInput): BuiltTripStop[] {
   if (Array.isArray(input.intermediates)) {
     for (const inter of input.intermediates) {
       if (sanitizeName(inter) || inter.location_id) {
-        result.push(makeStop(inter, 0, 'Dropoff'));
+        result.push(makeStop(inter, 0, inter.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff'));
       }
     }
   }
@@ -1145,7 +1154,7 @@ export function buildTripStops(input: BuildTripStopsInput): BuiltTripStop[] {
     if (Array.isArray(input.returnIntermediates)) {
       for (const inter of input.returnIntermediates) {
         if (sanitizeName(inter) || inter.location_id) {
-          result.push(makeStop(inter, 1, 'Dropoff'));
+          result.push(makeStop(inter, 1, inter.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff'));
         }
       }
     }
