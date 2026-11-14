@@ -9,7 +9,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@mercon/mobile-shared/lib/api';
 import { useNotifications } from '@/features/notifications/hooks/useNotifications';
 import { isLateToStart, isOnRoad, operatorService } from '../../../lib/operator';
-import { buildActions, type ActionItem, type ActionSources } from './actionModel';
+import { buildActions, type ActionItem, type ActionSources, type PartnerWatch } from './actionModel';
 import { makeTime } from '../../trips/list/tripListModel';
 
 const LIVE_REFRESH_MS = 30_000;
@@ -56,6 +56,14 @@ export function useActionInbox() {
     }, []),
     refetchInterval: SLOW_REFRESH_MS,
   });
+  const partners = useQuery({
+    queryKey: ['dashboard', 'actions', 'partner-watch'],
+    queryFn: safe(async () => {
+      const { data } = await api.get('/trips/partner-watch');
+      return (data.data ?? []) as PartnerWatch[];
+    }, []),
+    refetchInterval: SLOW_REFRESH_MS,
+  });
   const updates = useQuery({
     queryKey: ['dashboard', 'actions', 'driver-updates'],
     queryFn: safe(async () => (await operatorService.driverUpdates()).updates ?? [], []),
@@ -98,12 +106,13 @@ export function useActionInbox() {
         units,
         unassigned: unassigned.data ?? [],
         updates: updates.data ?? [],
+        partners: partners.data ?? [],
         expiries: expiries.data ?? [],
         reviews: reviews.data ?? [],
         invoices: invoices.data ?? [],
         notifications: notifications.data ?? [],
       }),
-    [units, unassigned.data, updates.data, expiries.data, reviews.data, invoices.data, notifications.data],
+    [units, unassigned.data, updates.data, partners.data, expiries.data, reviews.data, invoices.data, notifications.data],
   );
 
 

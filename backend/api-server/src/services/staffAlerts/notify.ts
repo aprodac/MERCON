@@ -162,3 +162,42 @@ export async function notifyStaffOfTripAcknowledged(driverId: string, tripId: st
     logger.error({ err: error, tripId, driverId }, '[StaffAlerts] Failed to alert staff of a trip acknowledgement');
   }
 }
+
+/**
+ * A step a third-party driver reported on their one-trip link (services/partnerLink):
+ * the same alert a company driver's step makes, from "<their name> (3PL)".
+ */
+export async function notifyStaffOfPartnerStep(
+  tripId: string,
+  step: { stopId: string; step: 'arrived' | 'left'; photo: boolean; allDone: boolean },
+): Promise<void> {
+  try {
+    const trip = await prisma.trip.findUnique({
+      where: { id: tripId },
+      select: {
+        ref_id: true,
+        subcontract: { select: { driverName: true, vehiclePlate: true, provider: { select: { name: true } } } },
+        stops: { where: { id: step.stopId }, select: { stop_type: true, location_name: true, location_address: true, location: { select: { name: true } } } },
+      },
+    });
+    const stop = trip?.stops[0];
+    if (!trip || !stop) return;
+    const who = trip.subcontract?.driverName?.trim() || trip.subcontract?.provider?.name || 'Third-party driver';
+    const place = stop.location_name || stop.location?.name || stop.location_address || 'a stop';
+    const did = step.step === 'arrived'
+      ? `arrived at ${place}`
+      : stop.stop_type === 'Pickup' ? `loaded and left ${place}` : stop.stop_type === 'Dropoff' ? `offloaded and left ${place}` : `left ${place}`;
+    const tail = `${step.photo ? ' · photo' : ''}${step.allDone ? ' · last stop done — finish the trip' : ''}`;
+    const name = tripName(trip.ref_id, trip.subcontract?.vehiclePlate);
+    await notifyAllStaff(
+      'TripUpdate',
+      tripId,
+      { title: `${name} (3PL)`, message: `${who} ${did}${tail}`, pushBody: `${name}: ${did}${tail}`, stopId: step.stopId },
+      { id: tripId, name: `${who} (3PL)`, image: null },
+      undefined,
+      { tab: 'stops', stopId: step.stopId },
+    );
+  } catch (error) {
+    logger.error({ err: error, tripId }, '[StaffAlerts] Failed to alert staff of a partner step');
+  }
+}

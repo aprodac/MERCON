@@ -21,6 +21,7 @@ import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { chooseMedia } from '@mercon/mobile-shared/lib/camera';
+import { PartnerCard } from './components/PartnerCard';
 import {
   invalidateOperatorTrips, operatorService, type DriverUpdate, type OperatorDriver, type OperatorTripDocument, type OperatorVehicle, type TripDocKind,
 } from '../../../lib/operator';
@@ -604,6 +605,7 @@ export default function TripDetailsScreen() {
 
         {/* 2 · tab body */}
         <View style={{ paddingHorizontal: 16 }} onLayout={(e) => { tabBodyY.current = e.nativeEvent.layout.y; }}>
+          {tab === 'stops' && trip?.is_third_party ? <PartnerCard trip={trip} f={f} tz={tz} onSaved={reload} /> : null}
           {tab === 'stops' && trip && (dutyOf(trip) || externalApp) ? (
             <>
             {/* One section (owner, 11 Nov): the screenshots to check and every stop with its

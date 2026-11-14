@@ -18,6 +18,7 @@ export type ActionKind =
   | 'late-start'
   | 'unassigned'
   | 'gps-quiet'
+  | 'partner-quiet'
   | 'gps-mismatch'
   | 'photos'
   | 'time-check'
@@ -69,6 +70,20 @@ export interface ReviewTrip {
   planned_start: string | null;
 }
 
+export interface PartnerWatch {
+  id: string;
+  ref_id: string | null;
+  status: string;
+  customer: string | null;
+  driver_name: string | null;
+  driver_phone: string | null;
+  plate: string | null;
+  planned_start: string | null;
+  last_heard_at: string | null;
+  link_sent: boolean;
+  link_opened: boolean;
+}
+
 export interface ActionSources {
   units: LiveUnit[];
   unassigned: {
@@ -85,6 +100,8 @@ export interface ActionSources {
     stops?: { location_lat?: number | null; location_lng?: number | null; location?: { lat?: number | null; lng?: number | null } | null }[] | null;
   }[];
   updates: DriverUpdate[];
+  /** Third-party trips on the road / due, with when the partner was last heard from (GET /trips/partner-watch). */
+  partners?: PartnerWatch[];
   expiries: ExpiryItem[];
   reviews: (OperatorTripDocument & { entity_id?: string; trip?: ReviewTrip | null })[];
   invoices: OperatorInvoice[];
@@ -94,6 +111,8 @@ export interface ActionSources {
 
 /** GPS silence on a running trip worth flagging (same as the web). */
 export const QUIET_MINUTES = 30;
+/** A third-party trip with nothing from the partner (no step, photo or position) this long is flagged. */
+export const PARTNER_QUIET_MINUTES = 120;
 /** Unassigned trips starting within this window show up. */
 const UNASSIGNED_WINDOW_H = 48;
 /** A scheduled trip this late to start is flagged. */
@@ -104,7 +123,16 @@ const EXPIRY_DAYS = 7;
 export const URGENCY_RANK: Record<Urgency, number> = { now: 0, today: 1, watch: 2 };
 /** Within one urgency level: the most serious kind first. */
 export const KIND_RANK: Record<ActionKind, number> = {
-  emergency: 0, delayed: 1, 'late-start': 2, 'gps-quiet': 3, unassigned: 4, photos: 5, 'time-check': 6, expiry: 7, 'gps-mismatch': 8, 'overdue-invoice': 9,
+  emergency: 0, delayed: 1, 'late-start': 2, 'gps-quiet': 3, 'partner-quiet': 3, unassigned: 4, photos: 5, 'time-check': 6, expiry: 7, 'gps-mismatch': 8, 'overdue-invoice': 9,
+};
+
+/** 05XXXXXXXX → 9665XXXXXXXX, the form wa.me needs; other numbers as typed. */
+const saWhatsApp = (p: string | null) => {
+  const d = (p ?? '').replace(/[^0-9]/g, '');
+  if (!d) return null;
+  if (d.startsWith('966')) return d;
+  if (d.startsWith('0')) return `966${d.slice(1)}`;
+  return d.length === 9 ? `966${d}` : d;
 };
 
 const minutesSince = (iso: string | null | undefined, now: number) =>
@@ -266,6 +294,31 @@ export function buildActions(src: ActionSources): ActionItem[] {
         primary: phone ? { label: 'Call', intent: { type: 'call', phone } } : { label: 'Open', intent: { type: 'trip', tripId: t.id } },
       });
     }
+  }
+
+  // 5b · Third-party trip gone quiet: no step, photo or position from the partner for 2 h
+  // (since its start when nothing came yet). Their link or "Add their update" clears it.
+  for (const t of src.partners ?? []) {
+    const since = t.last_heard_at ?? t.planned_start;
+    const quiet = minutesSince(since, now);
+    if (!since || quiet < PARTNER_QUIET_MINUTES) continue;
+    const ask = `Salam${t.driver_name ? ` ${t.driver_name}` : ''}, MERCON here about trip ${t.ref_id ?? ''}. Where is the truck now? Please send a photo${t.link_sent ? ' on the trip link' : ''}.`;
+    out.push({
+      key: `partner-quiet-${t.id}`,
+      kind: 'partner-quiet',
+      urgency: 'now',
+      group: 'trips',
+      title: `${t.ref_id ?? 'Trip'} (3PL): nothing for ${durationText(quiet)}`,
+      detail: [
+        t.last_heard_at ? null : 'no update yet',
+        t.link_sent ? (t.link_opened ? 'link opened' : 'link not opened') : 'no driver link sent',
+        t.driver_name, t.plate, t.customer,
+      ].filter(Boolean).join(' · '),
+      at: since,
+      tripId: t.id,
+      primary: { label: 'WhatsApp', intent: { type: 'whatsapp', phone: saWhatsApp(t.driver_phone), text: ask } },
+      secondary: { label: 'Add update', intent: { type: 'trip', tripId: t.id, tab: 'stops' } },
+    });
   }
 
   // 4 · Starting soon with no driver or truck.

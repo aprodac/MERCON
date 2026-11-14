@@ -46,6 +46,7 @@ const TripEvidencePublicGalleryPage = lazyWithRetry(() => import('@/pages/public
 const SharedUpdatePage = lazyWithRetry(() => import('@/pages/public/SharedUpdatePage'));
 const TrackingPage = lazyWithRetry(() => import('@/pages/public/TrackingPage'));
 const FleetTrackingPage = lazyWithRetry(() => import('@/pages/public/FleetTrackingPage'));
+const PartnerPage = lazyWithRetry(() => import('@/pages/public/PartnerPage'));
 const ThirdPartyListPage      = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyListPage'));
 const ThirdPartyDetailsPage   = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyDetailsPage'));
 
@@ -199,6 +200,7 @@ function TrackingHostRouter() {
           <Route path="/t/:token" element={page(<TrackingPage />)} />
           <Route path="/c/:token" element={page(<FleetTrackingPage />)} />
           <Route path="/s/:token" element={page(<SharedUpdatePage />)} />
+          <Route path="/p/:token" element={page(<PartnerPage />)} />
           <Route path="*" element={<LinkNotFound />} />
         </Routes>
       </ErrorBoundary>
@@ -253,6 +255,15 @@ export default function AppRouter() {
             element={
               <Suspense fallback={<FullPageSpinner />}>
                 <SharedUpdatePage />
+              </Suspense>
+            }
+          />
+          {/* A third-party driver's one-trip page: Arrived / Left with a photo (sent by the office on WhatsApp). */}
+          <Route
+            path="/p/:token"
+            element={
+              <Suspense fallback={<FullPageSpinner />}>
+                <PartnerPage />
               </Suspense>
             }
           />
