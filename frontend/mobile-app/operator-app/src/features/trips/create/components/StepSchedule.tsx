@@ -159,7 +159,11 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
       hitSlop={8}
     >
       <Text style={styles.transitLink}>
-        {form.savedOutbound != null && !form.dropoffTouched ? `Given TT ${transitText(form.savedOutbound)} for this route · ` : ''}See transit times
+        {form.savedOutbound != null && !form.dropoffTouched
+          ? `Given TT ${transitText(form.savedOutbound)} for this route · `
+          : form.historyTT.out && !form.dropoffTouched
+            ? `Suggested ${transitText(form.historyTT.out.minutes)} · from your last ${form.historyTT.out.trips} trips · `
+            : ''}See transit times
       </Text>
     </TouchableOpacity>
   ) : null;

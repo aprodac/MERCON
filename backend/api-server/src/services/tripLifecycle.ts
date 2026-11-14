@@ -1,5 +1,5 @@
 import { Prisma, TripStatus, DriverStatus, AssetStatus, StopType } from '@prisma/client';
-import { getLegEndpoints, isRoundTrip, resolveAuthoritativeActiveStop, type AuthoritativeActiveStop } from '@mercon/shared-types';
+import { TRANSIT_GRACE_MIN, getLegEndpoints, isRoundTrip, resolveAuthoritativeActiveStop, routeStops, stopVerdict, type AuthoritativeActiveStop } from '@mercon/shared-types';
 
 export { resolveAuthoritativeActiveStop, type AuthoritativeActiveStop };
 
@@ -41,7 +41,8 @@ const STOP_MARK_BY_STATUS: Partial<
  * Below this it is ordinary variance, and flagging it would only train
  * operators to ignore the alert.
  */
-export const DELAY_THRESHOLD_MINUTES = 30;
+// One grace for every "late" (owner, 15 Nov): the same TRANSIT_GRACE_MIN the apps and reports use.
+export const DELAY_THRESHOLD_MINUTES = TRANSIT_GRACE_MIN;
 
 /** A late arrival nobody has explained yet. */
 export interface DelayDetection {
@@ -120,12 +121,25 @@ export async function stampStopTransition(
   });
 
   if (mark.field !== 'actual_arrival') return null;
-  if (!targetStop.planned_arrival) return null;
 
-  const delayMinutes = Math.round((now.getTime() - targetStop.planned_arrival.getTime()) / 60000);
-  if (delayMinutes < DELAY_THRESHOLD_MINUTES) return null;
+  // Judged by the transit time (shared-types tripTransit): the loading by its booked time, the
+  // leg's last stop by leaving the loading + the TT, a stop in between not at all (pace only).
+  const trip = await tx.trip.findUnique({
+    where: { id: tripId },
+    select: {
+      ref_id: true, rate_category: true, planned_start: true, actual_start: true,
+      stops: { where: { deletedAt: null }, select: { id: true, stop_sequence: true, stop_type: true, leg_index: true, planned_arrival: true, actual_arrival: true, actual_departure: true, location_lat: true, location_lng: true } },
+    },
+  });
+  if (!trip) return null;
+  const ordered = routeStops(trip.stops);
+  const idx = ordered.findIndex((s) => s.id === targetStop!.id);
+  if (idx < 0) return null;
+  const v = stopVerdict(trip, idx, now.getTime());
+  if (v.role === 'pace' || v.state !== 'late' || v.minutes == null) return null;
+  const delayMinutes = v.minutes;
+  if (delayMinutes <= TRANSIT_GRACE_MIN) return null;
 
-  const trip = await tx.trip.findUnique({ where: { id: tripId }, select: { ref_id: true } });
   return {
     tripId,
     tripRefId: trip?.ref_id ?? null,

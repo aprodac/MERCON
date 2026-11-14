@@ -58,7 +58,7 @@ import {
   type VehicleCompatibilityRule,
 } from '../../../lib/operator';
 import { estimateRoute, routeKeyOf, routePoints, type RouteEstimate } from './routeEstimate';
-import { savedTransitMinutes } from '../../transit/transitModel';
+import { placeKey, savedTransitMinutes } from '../../transit/transitModel';
 
 export type CreateTripStep = 1 | 2 | 3;
 export type AssignmentType = 'own' | 'third_party';
@@ -405,27 +405,53 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     [savedTransits, isRoundTrip, rawSlot.returnOrigin, rawSlot.returnDestination, rawSlot.destination, rawSlot.origin, vehicleType],
   );
 
+  // What your trucks really took on this route lately (Transit times, last 90 days): with 3 trips or
+  // more, its average — rounded up to 15 min — is the suggestion before the map's estimate, which is
+  // wrong for a truck (owner, 15 Nov: "the manual TT is because the other is not accurate").
+  const historyQuery = useQuery({
+    queryKey: ['transit', customerId, 'history', 90],
+    queryFn: () => operatorService.transitTimes(customerId, { days: 90 }),
+    enabled: !!customerId,
+    staleTime: 10 * 60_000,
+  });
+  const historyTT = useMemo(() => {
+    const rows = historyQuery.data?.routes ?? [];
+    const pick = (leg: 'out' | 'return', from?: string | null, to?: string | null) => {
+      const a = placeKey(from); const b = placeKey(to);
+      if (!a || !b) return null;
+      const on = rows.filter((r) => r.leg === leg && placeKey(r.from) === a && placeKey(r.to) === b && r.trips >= 3 && r.actualAvgMin != null);
+      const row = on.find((r) => r.size === vehicleType) ?? on.sort((x, y) => y.trips - x.trips)[0];
+      return row ? { minutes: Math.ceil(row.actualAvgMin! / 15) * 15, trips: row.trips } : null;
+    };
+    return {
+      out: pick('out', rawSlot.origin, rawSlot.destination),
+      back: isRoundTrip ? pick('return', rawSlot.returnOrigin?.trim() || rawSlot.destination, rawSlot.returnDestination?.trim() || rawSlot.origin) : null,
+    };
+  }, [historyQuery.data, rawSlot.origin, rawSlot.destination, rawSlot.returnOrigin, rawSlot.returnDestination, isRoundTrip, vehicleType]);
+
   /** Minutes from leaving pickup to reaching the drop-off — not the whole round trip. */
   const outboundMinutes = useMemo(() => {
     if (savedOutbound != null) return savedOutbound;
+    if (historyTT.out) return historyTT.out.minutes;
     if (!eta) return null;
     const end = eta.points.findIndex((p) => p.kind === 'dropoff');
     if (end < 0) return eta.totalMinutes;
     let t = 0;
     for (let i = 0; i < end; i++) t += eta.dwell[i] + eta.legs[i].minutes;
     return t;
-  }, [eta, savedOutbound]);
+  }, [eta, savedOutbound, historyTT.out]);
 
   /** Round trip: minutes from loading for the way back to arriving home. */
   const returnMinutes = useMemo(() => {
     if (savedReturn != null) return savedReturn;
+    if (historyTT.back) return historyTT.back.minutes;
     if (!eta || !isRoundTrip) return null;
     const start = eta.points.findIndex((p) => p.kind === 'returnPickup' || p.alsoReturnPickup);
     if (start < 0) return null;
     let t = 0;
     for (let i = start; i < eta.legs.length; i++) t += (i === start ? 0 : eta.dwell[i]) + eta.legs[i].minutes;
     return t;
-  }, [eta, isRoundTrip, savedReturn]);
+  }, [eta, isRoundTrip, savedReturn, historyTT.back]);
 
   /** A duty trip's length (10 / 12 hours), or null for a trip that runs as long as the drive. */
   const dutyMinutes = useMemo(() => {
@@ -1504,6 +1530,8 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     refreshFleet,
     recentRoutes,
     savedOutbound,
+    /** The TT suggested from this route's past trips, when there is no saved one: minutes and how many trips. */
+    historyTT,
     /** The saved Given TT of a route's way out for a truck size (its own, else every size), or null. */
     givenTT: (from: string, to: string, size: string | null) => savedTransitMinutes(savedTransits, 'out', from, to, size || vehicleType),
     savedReturn,

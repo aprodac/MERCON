@@ -61,8 +61,8 @@ describe('tripDelayMonitor and Trip Lifecycle Regression Suite', () => {
     }
   });
 
-  it('2. Scheduled trip that is still within the 30-minute threshold does not become Delayed', async () => {
-    const onTimeTime = new Date('2026-09-05T11:45:00Z'); // only 15 min late (< 30 min)
+  it('2. Scheduled trip that is still within the 15-minute grace does not become Delayed', async () => {
+    const onTimeTime = new Date('2026-09-05T11:50:00Z'); // only 10 min late (< the 15 min grace)
 
     const mockTrips = [
       {

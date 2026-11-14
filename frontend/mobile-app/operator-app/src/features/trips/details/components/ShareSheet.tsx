@@ -114,7 +114,7 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
   const stops = sortedStops(trip);
   const nextIdx = stops.findIndex((s) => !s.actual_arrival);
   const nextLine = phase === 'active' && nextIdx >= 0
-    ? `Next: ${stopName(stops[nextIdx], nextIdx)}${stopDueIso(stops, nextIdx) ? ` · due ${f.smart(stopDueIso(stops, nextIdx)!)}` : ''}`
+    ? `Next: ${stopName(stops[nextIdx], nextIdx)}${stopDueIso(trip, stops[nextIdx]) ? ` · due ${f.smart(stopDueIso(trip, stops[nextIdx])!)}` : ''}`
     : null;
 
   // The last message written for the operator — declared before the reset

@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { api } from './api';
 import {
   isRoundTrip,
+  plannedTTMin,
   getLegIntermediateDbStops,
   getEffectiveWorkflowState,
   isReturnLoadingPhase,
@@ -301,25 +302,15 @@ export function plannedRouteText(trip: Pick<MobileTrip, 'stops'> | null | undefi
 }
 
 /**
- * The planned drive from loading to the first offload, in minutes (Lazin, 14 Nov
- * #9572: "just give a small transit time"): the first loading stop's planned time
- * (else the trip's planned start) to the next offload's planned arrival, way there
- * only. Null when either time is missing — a 10 / 12 hours duty has none.
+ * The way out's transit time in minutes (Lazin, 14 Nov #9572: "just give a small transit time"),
+ * by the one rule every screen uses (shared-types tripTransit): the loading's planned time (else the
+ * trip's planned start) to the leg's last stop. Null when not planned — a 10 / 12 hours duty has none.
  */
 export function plannedTransitMinutes(
-  trip: Pick<MobileTrip, 'stops' | 'planned_start'> | null | undefined,
+  trip: (Pick<MobileTrip, 'stops' | 'planned_start'> & { rate_category?: string | null }) | null | undefined,
 ): number | null {
-  const stops = [...(trip?.stops ?? [])]
-    .filter((s) => (s.leg_index ?? 0) === 0)
-    .sort((a, b) => a.stop_sequence - b.stop_sequence);
-  const load = stops.findIndex((s) => s.stop_type === 'Pickup');
-  if (load === -1) return null;
-  const drop = stops.slice(load + 1).find((s) => s.stop_type === 'Dropoff');
-  const from = Date.parse(stops[load].planned_arrival ?? trip?.planned_start ?? '');
-  const to = Date.parse(drop?.planned_arrival ?? '');
-  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
-  const min = Math.round((to - from) / 60000);
-  return min > 0 ? min : null;
+  if (!trip) return null;
+  return plannedTTMin({ stops: trip.stops ?? [], planned_start: trip.planned_start ?? null, rate_category: trip.rate_category ?? null });
 }
 
 /** "45 min", "2 h", "2 h 30 min" — a transit time, short. */

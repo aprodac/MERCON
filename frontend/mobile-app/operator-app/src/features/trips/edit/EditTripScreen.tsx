@@ -462,13 +462,15 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
                       {!edge ? (
                         <TouchableOpacity
                           style={[s.stopTime, !st.planned_arrival && s.stopTimeMissing]}
-                          onPress={() => routeOpen && setStopWhen(st.key)}
-                          activeOpacity={routeOpen ? 0.7 : 1}
+                          // A stop not reached yet takes a time on a running trip too — the way back's loading time is
+                          // often known only later (TestFlight 14 Nov, TRP-0260: "now I want to set the time of leg 2").
+                          onPress={() => timesOpen && !st.reached && setStopWhen(st.key)}
+                          activeOpacity={timesOpen && !st.reached ? 0.7 : 1}
                           accessibilityLabel={`Time at ${stopLabel(i)}`}
                         >
                           <Clock size={13} color={st.planned_arrival ? Colors.gray500 : '#B54708'} />
                           <Text style={[s.stopTimeText, !st.planned_arrival && { color: '#B54708' }]} numberOfLines={1}>
-                            {st.planned_arrival ? `${st.stop_type === 'Pickup' ? 'Pickup' : 'Arrive'} ${whenText(wallOf(st.planned_arrival, tz))}` : routeOpen ? 'Set the time' : 'No time set'}
+                            {st.planned_arrival ? `${st.stop_type === 'Pickup' ? 'Pickup' : 'Arrive'} ${whenText(wallOf(st.planned_arrival, tz))}` : timesOpen && !st.reached ? 'Set the time' : 'No time set'}
                           </Text>
                         </TouchableOpacity>
                       ) : null}

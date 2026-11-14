@@ -1,3 +1,4 @@
+import { routeStops, stopVerdict } from '@mercon/shared-types';
 import { DELAY_THRESHOLD_MINUTES } from './tripLifecycle';
 
 /**
@@ -14,23 +15,31 @@ export type Punctuality = 'on_time' | 'late';
 export interface StopTimes {
   stop_sequence: number;
   stop_type: string;
+  leg_index?: number | null;
   planned_arrival: Date | string | null;
   actual_arrival: Date | string | null;
+  actual_departure?: Date | string | null;
   deletedAt?: Date | string | null;
 }
 
 /**
- * On time when the final drop-off was reached no later than its planned
- * arrival plus the delay threshold the office already uses for delay alerts.
- * null when either time is missing — such a trip is not counted either way.
+ * On time when the trip's last stop was reached within its deadline by the transit time
+ * (shared-types tripTransit: leaving the loading + the TT, never earlier than booked) plus the
+ * one grace. Without a TT to judge by, against the last drop-off's booked time. null when the
+ * times needed are missing — such a trip is not counted either way.
  */
 export function deliveryPunctuality(
   stops: StopTimes[] | null | undefined,
   thresholdMinutes: number = DELAY_THRESHOLD_MINUTES,
+  trip: { rate_category?: string | null; planned_start?: Date | string | null; actual_start?: Date | string | null } = {},
 ): Punctuality | null {
-  const drops = (stops ?? [])
-    .filter((s) => s.stop_type === 'Dropoff' && !s.deletedAt)
-    .sort((a, b) => a.stop_sequence - b.stop_sequence);
+  const live = routeStops((stops ?? []).filter((s) => !s.deletedAt));
+  const lastIdx = live.length - 1;
+  if (lastIdx >= 1 && live[lastIdx].actual_arrival) {
+    const v = stopVerdict({ ...trip, stops: live }, lastIdx);
+    if (v.role === 'deadline' && v.minutes != null) return v.minutes <= thresholdMinutes ? 'on_time' : 'late';
+  }
+  const drops = live.filter((s) => s.stop_type === 'Dropoff');
   const last = drops[drops.length - 1];
   if (!last?.planned_arrival || !last.actual_arrival) return null;
   const lateMs = new Date(last.actual_arrival).getTime() - new Date(last.planned_arrival).getTime();

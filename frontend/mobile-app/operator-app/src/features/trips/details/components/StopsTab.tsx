@@ -5,7 +5,7 @@ import { Camera, Check, CheckCheck, Clock3, Image as ImageIcon, ImageOff, MapPin
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import type { DriverUpdate, LiveMediaItem, OperatorTripDetail, TripPhase } from '../../../../lib/operator';
-import { ON_TIME_GRACE_MIN, TONE, delayText, mapsLink, minutesText, photoPinsForStop, sendStatus, sortedStops, stopDueIso, stopName, stopTiming, tripStopProgress, tripLegsOf, updateTitle, type Formatters, type Stop } from '../tripDetailsModel';
+import { ON_TIME_GRACE_MIN, TONE, delayText, mapsLink, minutesText, photoPinsForStop, sendStatus, sortedStops, stopDueIso, stopName, stopProjection, stopTiming, tripStopProgress, tripLegsOf, updateTitle, type Formatters, type Stop } from '../tripDetailsModel';
 import { extraStopNote, isDutyCategory } from '@mercon/shared-types';
 import { liveLegOf } from '../../tripLegs';
 import { Card, Chip, INK, MUTED, WA, WA_INK, WA_LIGHT, tap } from './parts';
@@ -175,7 +175,10 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
         const logged = progress.fromLog.get(st.id);
         const isNext = at === nextIdx;
         const last = i === stops.length - 1;
-        const late = stopTiming(stops, i).late;
+        const timing = stopTiming(trip, st);
+        const late = timing.late;
+        const behind = timing.behind;
+        const projection = stopProjection(trip, st);
         const delay = delayText(st);
         const sets = updates.filter((u) => u.stop?.id === st.id);
         const check = docs.find((d) => pendingTimeCheck(d) && d.ai_extracted_json?.stop_id === st.id);
@@ -200,7 +203,8 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
           ? `arrived ${f.smart(st.actual_arrival)}${st.actual_departure ? ` · left ${f.time(st.actual_departure)}` : ''}`
           : logged ? `screenshot sent here ${f.smart(logged.at)}`
           : done ? 'passed · no time yet'
-          : st.planned_arrival ? `due ${f.smart(stopDueIso(stops, i) ?? st.planned_arrival)}` : 'no time planned';
+          // A stop in between is expected on pace from the TT; only the leg's last stop has a deadline.
+          : timing.due ? `${timing.role === 'pace' ? 'expected about' : 'due'} ${f.smart(timing.due)}` : st.planned_arrival ? `planned ${f.smart(st.planned_arrival)}` : 'no time planned';
 
         return (
           <React.Fragment key={st.id}>
@@ -239,6 +243,9 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                     a delay the driver reported here, or the trip flagged Delayed on its way to this stop. */}
                 {isNext ? <Chip label={tripDelayed ? 'Next · delayed' : 'Next'} tone={tripDelayed ? 'red' : 'blue'} solid /> : late != null ? (
                   <Chip label={late > ON_TIME_GRACE_MIN ? `${late} min late` : delay ? 'Delayed' : 'On time'} tone={late > ON_TIME_GRACE_MIN || delay ? 'red' : 'green'} />
+                ) : behind != null ? (
+                  // A stop in between is never "late": behind pace is a warning (owner, 15 Nov).
+                  <Chip label={behind > ON_TIME_GRACE_MIN ? `${minutesText(behind)} behind pace` : delay ? 'Delayed' : 'On pace'} tone={behind > ON_TIME_GRACE_MIN ? 'amber' : delay ? 'red' : 'green'} />
                 ) : delay ? <Chip label="Delayed" tone="red" /> : null}
               </View>
               {/* What happens here, at a glance (Lazin 21 Oct: "can't tell what happened where"). */}
@@ -246,20 +253,29 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                 <Text style={[s.kind, isDropoff(st) ? s.kindOff : s.kindLoad]}>{isDropoff(st) ? 'Offload' : st.stop_type === 'Pickup' ? 'Load' : st.stop_type}</Text>
                 {leg}{st.actual_arrival ? '' : ` · ${times}`}
               </Text>
+              {/* The leg's last stop, going on as it is (owner, 15 Nov): the warning while there is time to act. */}
+              {projection ? (
+                <Text style={[s.timeNote, { color: projection.lateMin > ON_TIME_GRACE_MIN ? '#B42318' : '#15803D', fontWeight: '700' }]}>
+                  {`Projected ${f.smart(projection.projected)} · ${projection.lateMin > ON_TIME_GRACE_MIN ? `${minutesText(projection.lateMin)} late` : 'on time'}`}
+                </Text>
+              ) : null}
               {st.actual_arrival ? (() => {
-                const { late: lateMin, dwell, movedDue } = stopTiming(stops, i);
+                const { late: lateMin, behind: behindMin, role, due, dwell, movedDue } = timing;
+                const pace = role === 'pace';
                 return (
                   <>
-                    {/* Planned vs real, side by side */}
+                    {/* Planned vs real, side by side. A stop in between shows when it was expected on pace. */}
                     <View style={s.timeGrid}>
-                      <TimeCell label="PLANNED" f={f} iso={st.planned_arrival} />
-                      <TimeCell label="ARRIVED" f={f} iso={st.actual_arrival} tone={(lateMin != null && lateMin > ON_TIME_GRACE_MIN) || delay ? 'red' : lateMin != null ? 'green' : undefined} />
+                      <TimeCell label={pace && due ? 'EXPECTED' : 'PLANNED'} f={f} iso={pace ? due ?? st.planned_arrival : st.planned_arrival} />
+                      <TimeCell label="ARRIVED" f={f} iso={st.actual_arrival} tone={(lateMin != null && lateMin > ON_TIME_GRACE_MIN) || delay ? 'red' : behindMin != null && behindMin > ON_TIME_GRACE_MIN ? undefined : lateMin != null || behindMin != null ? 'green' : undefined} />
                       {isDropoff(st) ? null : <TimeCell label="LEFT" f={f} iso={st.actual_departure} empty={phase === 'active' ? 'Still there' : '—'} />}
                     </View>
                     <Text style={s.timeNote}>
-                      {lateMin == null ? 'No planned time' : lateMin > ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} late` : delay ? 'Delay reported' : lateMin < -ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} early` : 'On time'}
+                      {pace
+                        ? behindMin == null ? 'No transit time to pace by' : behindMin > ON_TIME_GRACE_MIN ? `${minutesText(behindMin)} behind pace` : delay ? 'Delay reported' : behindMin < -ON_TIME_GRACE_MIN ? `${minutesText(behindMin)} ahead of pace` : 'On pace'
+                        : lateMin == null ? 'No planned time' : lateMin > ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} late` : delay ? 'Delay reported' : lateMin < -ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} early` : 'On time'}
                       {dwell != null && !isDropoff(st) ? ` · ${minutesText(dwell)} at the stop` : ''}
-                      {movedDue ? ` · due ${f.time(movedDue)} by transit time` : ''}
+                      {!pace && movedDue ? ` · due ${f.time(movedDue)} by transit time` : ''}
                     </Text>
                   </>
                 );
@@ -305,7 +321,7 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                     <Text style={s.linkText}>Directions</Text>
                   </TouchableOpacity>
                 ) : null}
-                {onDelayReason && st.actual_arrival && phase !== 'cancelled' && ((late != null && late > ON_TIME_GRACE_MIN) || delay || tripDelayed) ? (
+                {onDelayReason && st.actual_arrival && phase !== 'cancelled' && ((late != null && late > ON_TIME_GRACE_MIN) || (behind != null && behind > ON_TIME_GRACE_MIN) || delay || tripDelayed) ? (
                   <TouchableOpacity style={s.link} onPress={() => onDelayReason(st)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Why ${stopName(st, i)} was late`}>
                     <TriangleAlert size={13} color="#B42318" />
                     <Text style={[s.linkText, { color: '#B42318' }]}>{delay ? 'Delay reason' : 'Add delay reason'}</Text>

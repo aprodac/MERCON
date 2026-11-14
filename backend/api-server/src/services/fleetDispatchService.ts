@@ -1,6 +1,6 @@
 import { prisma } from '../db';
 import { AssignmentType, AssignmentEntityType } from '@prisma/client';
-import { tripWindow, DISPATCH_RULES, rankDrivers, type DriverFacts, type DriverGroup, type DriverReason } from '@mercon/shared-types';
+import { transitPlan, stopVerdict, tripWindow, DISPATCH_RULES, rankDrivers, type DriverFacts, type DriverGroup, type DriverReason } from '@mercon/shared-types';
 import { isUuid } from '../utils/uuid';
 
 export interface DriverRecommendation {
@@ -180,10 +180,15 @@ export async function getRecommendedDriversForTrip(params: {
         customerId: true,
         status: true,
         planned_start: true,
+        actual_start: true,
+        rate_category: true,
         stops: {
           where: { deletedAt: null, leg_index: 0 },
           orderBy: { stop_sequence: 'asc' },
-          select: { locationId: true, location_name: true, planned_arrival: true, actual_arrival: true, delay_reason: true },
+          select: {
+            locationId: true, location_name: true, planned_arrival: true, actual_arrival: true, delay_reason: true,
+            stop_sequence: true, stop_type: true, leg_index: true, actual_departure: true, location_lat: true, location_lng: true,
+          },
         },
       },
     }),
@@ -239,11 +244,16 @@ export async function getRecommendedDriversForTrip(params: {
           else laneTripsBooked++;
         }
       }
-      for (const st of t.stops) {
-        if (!st.actual_arrival || !st.planned_arrival) continue;
+      // Late by the transit time (shared-types tripTransit): the loading and the leg's last stop;
+      // a stop in between is only a pace, so it doesn't count against the driver.
+      const plan = transitPlan(t);
+      t.stops.forEach((st, i) => {
+        if (!st.actual_arrival || plan[i]?.role === 'pace') return;
+        const v = stopVerdict(t, i, Date.now(), plan);
+        if (v.minutes == null) return;
         stopsTimed++;
-        if (st.delay_reason || st.actual_arrival.getTime() > st.planned_arrival.getTime() + 30 * 60_000) stopsLate++;
-      }
+        if (st.delay_reason || v.state === 'late') stopsLate++;
+      });
     }
 
     return {

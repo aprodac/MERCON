@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
 import type { MonthlyBoardCompany, AssignmentPreview, DriverGroup, DriverReason, SameDayConflict } from '@mercon/shared-types';
+import { transitPlan } from '@mercon/shared-types';
 
 export interface Kpi { value: number; delta: number | null }
 
@@ -364,6 +365,21 @@ export interface ShareResult {
 }
 
 /** A truck / driver on the live map with its running trip (backend services/fleetLiveMap.ts). */
+/**
+ * When a live trip's stop is expected, by the transit time (shared-types tripTransit): the loading at
+ * its booked time, a leg's last stop at leaving the loading + the TT ("due"), a stop in between on
+ * pace ("expected", never late on its own). Null with nothing planned.
+ */
+export function liveStopDue(trip: NonNullable<LiveUnit['trip']>, stopId: string): { due: string; pace: boolean } | null {
+  const plan = transitPlan({
+    rate_category: trip.rate_category ?? null, planned_start: trip.planned_start, actual_start: trip.actual_start ?? null,
+    stops: trip.stops.map((s) => ({ id: s.id, stop_sequence: s.sequence, stop_type: s.type, leg_index: s.leg_index ?? null, planned_arrival: s.planned_arrival, actual_arrival: s.actual_arrival, actual_departure: s.actual_departure, location_lat: s.lat, location_lng: s.lng })),
+  });
+  const i = [...trip.stops].sort((a, b) => a.sequence - b.sequence).findIndex((s) => s.id === stopId);
+  const p = i >= 0 ? plan[i] : null;
+  return p?.due ? { due: p.due.toISOString(), pace: p.role === 'pace' } : null;
+}
+
 export interface LiveUnit {
   key: string;
   vehicle: { id: string; ref_id: string | null; plate_number: string; asset_type: string; status: string; image_url: string | null; has_tracker: boolean } | null;
@@ -387,7 +403,10 @@ export interface LiveUnit {
     duty_ends_at?: string | null;
     planned_start: string | null;
     planned_end: string | null;
-    stops: { id: string; sequence: number; type: string; name: string | null; address: string | null; lat: number | null; lng: number | null; planned_arrival: string | null; actual_arrival: string | null; actual_departure: string | null }[];
+    /** What the transit time is judged by (servers from 15 Nov; absent before). */
+    actual_start?: string | null;
+    rate_category?: string | null;
+    stops: { id: string; sequence: number; type: string; name: string | null; address: string | null; lat: number | null; lng: number | null; planned_arrival: string | null; actual_arrival: string | null; actual_departure: string | null; leg_index?: number | null }[];
     next_stop_index: number | null;
   } | null;
   vehicle_gps: LiveGpsFix | null;

@@ -9,14 +9,17 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { RotateCcw, UserRound } from 'lucide-react-native';
 import { CompanyAvatar, niceName } from '../../create/components/ui';
 import type { OperatorTripDetail, TripPhase } from '../../../../lib/operator';
-import { TONE, delayText, sortedStops, statusChip, stopName, tripLegsOf, tripStopProgress, type Formatters, type Tone, statePhrase, dutyOf } from '../tripDetailsModel';
+import { TONE, delayText, minutesText, sortedStops, statusChip, tripOverTT, stopName, tripLegsOf, tripStopProgress, type Formatters, type Tone, statePhrase, dutyOf } from '../tripDetailsModel';
 import { Card, Chip, INK, MUTED } from './parts';
 
 const PHASE_TONE: Record<TripPhase, Tone> = { planned: 'violet', active: 'blue', done: 'green', cancelled: 'gray' };
 
 export function TripHeader({ trip, phase, f, children, onEditEnd }: { trip: OperatorTripDetail; phase: TripPhase; f: Formatters; children?: React.ReactNode; /** A finished trip: change when it ended. */ onEditEnd?: () => void }) {
   const stops = sortedStops(trip);
-  const chip = statusChip(trip.status);
+  const base = statusChip(trip.status);
+  // Finished over its TT: "Completed · 1 h over TT", not a green "Completed" (TestFlight 11 Nov, TRP-0214).
+  const overTT = trip.status === 'Completed' || trip.status === 'Invoiced' ? tripOverTT(trip) : null;
+  const chip = overTT?.delayed ? { label: `${base.label} · ${minutesText(overTT.overMin)} over TT`, tone: 'red' as Tone } : base;
   const phrase = statePhrase(trip, phase, f);
   const delayed = trip.status === 'Delayed' || trip.status === 'Emergency';
   const tone = TONE[delayed ? 'red' : PHASE_TONE[phase]];

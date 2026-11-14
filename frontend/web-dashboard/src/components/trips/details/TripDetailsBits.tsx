@@ -1,3 +1,4 @@
+import { TRANSIT_GRACE_MIN } from '@mercon/shared-types';
 import { useState } from 'react';
 import { AlarmClock, CalendarCheck, Check, CircleAlert, Coffee, FileText, ListOrdered, Phone, PlayCircle, Plus, Receipt, Route, Smartphone, Timer, Truck, UploadCloud, UserRound, X } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -10,9 +11,10 @@ import { resolveFileUrl } from '@/lib/documents';
 import { formatDuration, formatKm, timeAgo } from '@/lib/fleetLive';
 import type { LiveGpsFix, TripOverview } from '@/services/fleetLiveService';
 import type { Trip } from '@/services/tripService';
-import { minutesLate } from './stopEvidence';
+import { stopTransitTiming } from './stopEvidence';
 
-const ON_TIME_GRACE_MIN = 5;
+// The one grace for "late" everywhere (shared-types tripTransit).
+const ON_TIME_GRACE_MIN = TRANSIT_GRACE_MIN;
 
 // ── Planned: pre-trip checks ─────────────────────────────────────────────────
 
@@ -94,7 +96,8 @@ function SummaryTile({ icon, iconClass, tileClass, label, value, valueClass }: {
  */
 export function TripSummary({ trip, overview, formatDateTime }: { trip: Trip; overview: TripOverview | undefined; formatDateTime: (iso: string) => string }) {
   const stops = trip.stops ?? [];
-  const judged = stops.map((s) => minutesLate(s.planned_arrival, s.actual_arrival)).filter((m): m is number => m != null);
+  // Judged where there is a deadline (the loading, a leg's last stop); a stop in between is a pace only.
+  const judged = stops.map((s) => stopTransitTiming(trip as any, s.id).late).filter((m): m is number => m != null);
   const onTime = judged.filter((m) => m <= ON_TIME_GRACE_MIN).length;
   const allOnTime = judged.length > 0 && onTime === judged.length;
   const start = trip.actual_start;
