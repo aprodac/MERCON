@@ -37,15 +37,17 @@ export const logEntryToStop = async (req: Request, res: Response) => {
   }
 };
 
-/** DELETE /trips/:id/log/:entry/stop — "Undo" of Make stop / Add to a stop (see unplaceLogEntry). */
+/** DELETE /trips/:id/log/:entry/stop[?keep_stop=1] — "Undo" of Make stop / Add to a stop (see unplaceLogEntry). */
 export const logEntryOffStop = async (req: Request, res: Response) => {
   try {
     const raw = req.params.id as string;
     const entry = req.params.entry as string;
     const tripId = isUuid(raw) ? raw : await resolveTripId(raw);
     if (!tripId) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
-    const result = await unplaceLogEntry(tripId, entry);
-    void logAuditEvent({ req, action: 'TRIP_LOG_ENTRY_UNPLACED', entityType: 'Trip', entityId: tripId, metadata: { entry, ...result } });
+    // ?keep_stop=1: only the screenshot comes off (it is being removed); the stop and its times stay.
+    const keepStop = req.query.keep_stop === '1' || req.query.keep_stop === 'true';
+    const result = await unplaceLogEntry(tripId, entry, { keepStop });
+    void logAuditEvent({ req, action: 'TRIP_LOG_ENTRY_UNPLACED', entityType: 'Trip', entityId: tripId, metadata: { entry, keepStop, ...result } });
     res.json({ success: true, data: result });
   } catch (error: any) {
     if (error instanceof PlaceLogError) {

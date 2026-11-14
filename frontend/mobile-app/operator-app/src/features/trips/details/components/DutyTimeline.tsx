@@ -464,12 +464,16 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
     }
   };
 
-  /** Remove: the send's screenshots go to Recently deleted (restorable there). */
+  /**
+   * Remove: the send's screenshots go to Recently deleted (restorable there). On a normal trip the
+   * stop stays — only the wrong screenshot goes (Lazin, 14 Nov #9579: removing it took the Muhayil
+   * stop away). A duty's load / offload stop exists only for its screenshot, so it goes with it.
+   */
   const remove = async () => {
     if (!removing) { setRemoving(true); return; }
     setSaving(true);
     try {
-      if (row.stop) await operatorService.logEntryOffStop(trip.id, row.e.id);
+      if (row.stop) await operatorService.logEntryOffStop(trip.id, row.e.id, { keepStop: !duty });
       for (const d of row.e.docs) await operatorService.deleteTripPhoto(trip.id, d.id);
       onDone();
       onNext(rest);
@@ -489,7 +493,8 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
       if (!duty) {
         if (chosen && kindSwapped) {
           if (row.stop) await operatorService.logEntryOffStop(trip.id, row.e.id);
-          await operatorService.logEntryToStop(trip.id, row.e.id, { action: 'new', name: stopName(chosen, stops.indexOf(chosen)), stop_type: kind, ...times });
+          // Right after the planned stop, not by time — by time it landed last (Lazin, 14 Nov #9579: "6th stop").
+          await operatorService.logEntryToStop(trip.id, row.e.id, { action: 'new', name: stopName(chosen, stops.indexOf(chosen)), stop_type: kind, after_stop_id: chosen.id, ...times });
         } else if (chosen && row.stop?.id === chosen.id) {
           // On the right stop: its times, and the screenshots checked.
           const docs = row.checked ? row.e.docs.slice(0, 1) : row.e.docs.filter((d) => d.status !== 'Verified');

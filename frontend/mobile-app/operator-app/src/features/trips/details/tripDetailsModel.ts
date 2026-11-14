@@ -6,7 +6,7 @@
  */
 import { stageTitle } from '../../dashboard/actions/actionModel';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import { dutyEndsAt, dutyHours, isDutyCategory, formatTripStatusMessage, haltActivityLabel, insertByTime, stopDueAt, stopMinutesLate, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
+import { dutyEndsAt, dutyHours, isDutyCategory, formatTripStatusMessage, haltActivityLabel, insertByTime, renumberDutyStops, stopDueAt, stopMinutesLate, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
 import { niceName } from '../create/components/ui';
 import { legLabel, liveLegOf, splitLegs } from '../tripLegs';
@@ -105,8 +105,16 @@ export function stopName(s: Stop | undefined, i: number): string {
   return `Stop ${i + 1}`;
 }
 
-export const sortedStops = (t: OperatorTripDetail): Stop[] =>
-  [...(t.stops ?? [])].sort((a, b) => a.stop_sequence - b.stop_sequence);
+/**
+ * The trip's stops in order. A duty's "<place> load N" / "offload N" names are recounted in that
+ * order (shared-types dutyStopNames), so trips saved before the server kept them in step read
+ * "load 1, offload 1, load 2…" too (Lazin, 14 Nov #9581).
+ */
+export const sortedStops = (t: OperatorTripDetail): Stop[] => {
+  const stops = [...(t.stops ?? [])].sort((a, b) => a.stop_sequence - b.stop_sequence);
+  const names = renumberDutyStops(stops);
+  return names.size ? stops.map((st) => (names.has(st.id) ? { ...st, location_name: names.get(st.id)! } : st)) : stops;
+};
 
 /** A round trip's way out and way back (see tripLegs); a one-way trip is all `outbound`. */
 export const tripLegsOf = (t: OperatorTripDetail) => splitLegs(sortedStops(t), t.rate_category || t.rateCard?.rate_category);
