@@ -11,7 +11,6 @@ import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { useNotifications } from '@/features/notifications/hooks/useNotifications';
 import { isLateToStart, isOnRoad, operatorService } from '../../../lib/operator';
 import { buildActions, type ActionItem, type ActionSources, type PartnerWatch } from './actionModel';
-import { makeTime } from '../../trips/list/tripListModel';
 
 const LIVE_REFRESH_MS = 30_000;
 const SLOW_REFRESH_MS = 120_000;
@@ -23,20 +22,6 @@ const safe = <T,>(fn: () => Promise<T>, fallback: T) => async () => {
     return fallback;
   }
 };
-
-/**
- * Trips that ended today in `tz`. The server counts them (`ended_since` +
- * the list's total), so only one light row comes back — it used to download
- * 100 full finished trips just to count them.
- */
-async function countFinishedToday(tz: string): Promise<number> {
-  const f = makeTime(tz);
-  const since = f.startOfDay(f.dayKey(Date.now()));
-  const { data } = await api.get('/trips', {
-    params: { status: 'Completed,Invoiced', ended_since: since.toISOString(), per_page: 1, lite: true },
-  });
-  return Number(data.meta?.total ?? 0);
-}
 
 export function useActionInbox() {
   const live = useQuery({
@@ -90,14 +75,6 @@ export function useActionInbox() {
   const tzQuery = useQuery({ queryKey: ['dashboard', 'tz'], queryFn: () => operatorService.deploymentTimezone(), staleTime: Infinity });
   const tz = tzQuery.data ?? 'Asia/Riyadh';
 
-  // Trips finished today, for Home's progress ring. "Today" is worked out
-  // when the query runs (every 2 min), so the count rolls over at midnight.
-  const finished = useQuery({
-    queryKey: ['dashboard', 'actions', 'finished-today', tz],
-    queryFn: safe(() => countFinishedToday(tz), 0),
-    enabled: tzQuery.isSuccess,
-    refetchInterval: SLOW_REFRESH_MS,
-  });
 
   const units = useMemo(() => live.data ?? [], [live.data]);
   const { role } = useAuth();
@@ -132,8 +109,6 @@ export function useActionInbox() {
     expiries: expiries.data ?? [],
     /** Driver photo sets, newest first on Home's "From drivers" strip. */
     updates: updates.data ?? [],
-    /** Trips finished today; null until known. */
-    finishedToday: finished.isSuccess ? finished.data : null,
     units,
     tz,
     counts: {

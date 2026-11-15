@@ -8,9 +8,9 @@ Everything Lazin asked for in the customer WhatsApp group (“Mercon Software di
 
 | Status | Count | Meaning |
 |---|---|---|
-| ✅ Done | 39 | Built. “Merged into dev” means not on production or phones yet |
+| ✅ Done | 40 | Built. “Merged into dev” means not on production or phones yet |
 | 🟡 Partly / not confirmed | 13 | Partly built, or built but never confirmed live |
-| 🔴 Open | 9 | Not built yet |
+| 🔴 Open | 8 | Not built yet |
 | ❓ Waiting on us | 5 | Needs an answer or decision from us |
 
 ### Done this week (merged into `dev`, waiting for release)
@@ -31,7 +31,7 @@ Everything Lazin asked for in the customer WhatsApp group (“Mercon Software di
 3. **B10** Share to WhatsApp sends only the photo — need Lazin’s phone and build.
 4. **C4** JD-style report export.
 5. **A17** Location “Always” — decision.
-6. **C2** Extra view / dashboard sections, **D3** on-time from actual loading, **C5** iMile tracking link, **B5** seconds wheel, **A8** add-stop position.
+6. **D3** on-time from actual loading, **C5** iMile tracking link, **B5** seconds wheel, **A8** add-stop position.
 
 Questions waiting on us: **E7** testers, **C3** monthly expenses split, **C6** monthly-extra type, **E3** Farman Ali.
 
@@ -703,7 +703,7 @@ Questions waiting on us: **E7** testers, **C3** monthly expenses split, **C6** m
 | # | Request | Status |
 |---|---|---|
 | [C1](#c1) | Monthly page with daily sets | 🟡 Partly / not confirmed |
-| [C2](#c2) | Same view for Extra trips; Monthly and Extra sections on the dashboard | 🔴 Open |
+| [C2](#c2) | Same view for Extra trips; Monthly and Extra sections on the dashboard | ✅ Done |
 | [C3](#c3) | Monthly expenses in more detail | ❓ Waiting on us |
 | [C4](#c4) | Export reports like JD’s daily report | 🔴 Open |
 | [C5](#c5) | iMile live-trucks tracking link | 🔴 Open |
@@ -735,8 +735,8 @@ Questions waiting on us: **E7** testers, **C3** monthly expenses split, **C6** m
 
 ### C2
 
-**Same view for Extra trips; Monthly and Extra sections on the dashboard** — 🔴 Open  
-<sub>Messages: #8953–8955</sub>
+**Same view for Extra trips; Monthly and Extra sections on the dashboard** — ✅ Done  
+<sub>Messages: #8953–8955, #9642–9643</sub>
 
 **What he asked:** Keep the top of the dashboard, then Monthly and Extra sections below.
 
@@ -745,8 +745,13 @@ Questions waiting on us: **E7** testers, **C3** monthly expenses split, **C6** m
 > **Lazin** · 2026-11-09 · #8953: 🎤 “Similarly, if needed, we can provide this item for extra as well, right?”  
 > **Lazin** · 2026-11-09 · #8954: 🎤 “Extra is a different category, monthly is a different category.”  
 > **Lazin** · 2026-11-09 · #8955: 🎤 “Or else, keep the top part of the current dashboard as is and give this main priority as well. Otherwise, let the current one stay as it is. Then right below it, show monthly and this split separately. If the monthly expenses can be shown split in a bit more detail,”  
+> **Lazin** · 2026-11-15 · #9643: 🎤 “And on the dashboard, give more importance to the 'Monthly Extra' category than the first one, and set up a UI for it. Make it main, like at the top. Then above it, notifications should appear like non-started, GPS, photos sent, check stamps, timestamp, etc. Below that, the main UI should appear. The other one, 'Done on the road', isn't necessarily needed at the top again. It's enough to get pretty much this same thing.”  
 
-**Where it stands:** Plan 289, paused.
+**Screenshots he sent:**
+
+<p><img src="img/9642.jpg" width="230" alt="#9642 from Lazin, 2026-11-15"></p>
+
+**Where it stands:** Operator app Home redesign, built 15 Nov (not merged yet; needs an operator build): alerts on top, then Monthly | Extra as the main block with customer logos and drivers' photos; the done / on the road / to start ring is gone. Screenshots: `docs/screenshots/2026-11-15-operator-home/`.
 
 ### C3
 

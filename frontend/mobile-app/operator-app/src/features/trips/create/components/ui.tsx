@@ -390,6 +390,8 @@ export function PickerSheet({
 export function niceName(s?: string | null): string {
   const v = (s || '').trim();
   if (!v || (v !== v.toLowerCase() && v !== v.toUpperCase())) return v;
+  // A short one-word name in capitals is an acronym (JDL, DHL, KSA): "Jdl" reads wrong.
+  if (/^[A-Z0-9&]{2,4}$/.test(v)) return v;
   return v.toLowerCase().replace(/(^|[\s\-/(→'’])([a-zÀ-ɏ])/g, (_m, sep: string, ch: string) => sep + ch.toUpperCase());
 }
 

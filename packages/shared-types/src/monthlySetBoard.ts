@@ -33,7 +33,8 @@ export interface MonthlyBoardTrip {
 }
 
 export interface MonthlyBoardCompany {
-  customer: { id: string; name: string };
+  /** `logo_url`: the customer's logo (GET /trips/monthly sends it; inline data, so not repeated elsewhere). */
+  customer: { id: string; name: string; logo_url?: string | null };
   days: { date: string; trips: MonthlyBoardTrip[] }[];
 }
 
@@ -233,7 +234,8 @@ export function customerOfTrip(companies: MonthlyBoardCompany[]): Map<string, { 
 }
 
 export interface MonthlySetSummary {
-  customer: { id: string; name: string };
+  /** `logo_url`: the customer's logo (GET /trips/monthly sends it; inline data, so not repeated elsewhere). */
+  customer: { id: string; name: string; logo_url?: string | null };
   day: string;
   counts: SetCounts;
   kinds: Record<SetStatusKind, number>;
