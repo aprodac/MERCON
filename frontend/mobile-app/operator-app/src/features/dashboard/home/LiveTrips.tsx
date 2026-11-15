@@ -74,7 +74,8 @@ function statusOf(row: Row, now: number): { text: string; color: string; dot: st
   return { text: 'On time', color: GREEN, dot: '#16A34A' };
 }
 
-const FEED: Record<string, string> = { both: 'Truck + phone', vehicle: 'Truck GPS', driver: 'Phone GPS', none: 'No GPS' };
+// Short enough to fit beside the status pill on a 250 pt card.
+const FEED: Record<string, string> = { both: 'Truck+phone', vehicle: 'Truck GPS', driver: 'Phone GPS', none: 'No GPS' };
 
 /** What the driver's doing, from the live position: "Moving · 64 km/h" / "Stopped 20m" / "No signal". */
 function motionOf(u: LiveUnit, now: number): string | null {
@@ -88,8 +89,10 @@ function motionOf(u: LiveUnit, now: number): string | null {
   return null;
 }
 
-export function LiveTrips({ units, tz, now, onOpenTrip, onTrack, onAll, onMap }: {
+export function LiveTrips({ units, loading = false, tz, now, onOpenTrip, onTrack, onAll, onMap }: {
   units: LiveUnit[];
+  /** First load still running: grey cards, not "No trucks on the road". */
+  loading?: boolean;
   tz: string;
   now: number;
   onOpenTrip: (id: string) => void;
@@ -132,7 +135,11 @@ export function LiveTrips({ units, tz, now, onOpenTrip, onTrack, onAll, onMap }:
       <SectionHead title="Live trips" count={rows.length} link={rows.length ? 'All on the road' : undefined} onLink={onAll}
         action={{ label: 'Map', icon: MapIcon, onPress: onMap }} />
 
-      {rows.length === 0 ? (
+      {rows.length === 0 && loading ? (
+        <View style={{ flexDirection: 'row', gap: 10, overflow: 'hidden' }}>
+          {[0, 1].map((i) => <View key={i} style={[s.card, s.skelCard, { width: CARD_W }]} />)}
+        </View>
+      ) : rows.length === 0 ? (
         <View style={s.empty}>
           <Navigation size={20} color="#A1A1AA" strokeWidth={2} />
           <Text style={s.emptyText}>No trucks on the road right now</Text>
@@ -317,16 +324,17 @@ const s = StyleSheet.create({
   emptyText: { fontSize: 14, color: MUTED },
 
   strip: { gap: 10, paddingHorizontal: 16 },
+  skelCard: { height: 300, backgroundColor: '#ECECEF', borderColor: '#ECECEF' },
   card: { backgroundColor: Colors.white, borderRadius: 20, borderWidth: 1, borderColor: LINE, overflow: 'hidden' },
   map: { height: MAP_H, backgroundColor: '#EFEFF1' },
   noMap: { alignItems: 'center', justifyContent: 'center', gap: 6 },
   noMapText: { fontSize: 12, fontWeight: '600', color: '#A1A1AA' },
   pill: {
-    position: 'absolute', top: 10, left: 10, maxWidth: '55%', flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 10, paddingHorizontal: 9, paddingVertical: 5,
+    position: 'absolute', top: 10, left: 10, maxWidth: '52%', flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 10, paddingHorizontal: 9, paddingVertical: 5,
     backgroundColor: 'rgba(255,255,255,0.96)', shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2,
   },
   pillText: { fontSize: 12, fontWeight: '700' },
-  feed: { position: 'absolute', top: 10, right: 10, maxWidth: '42%', flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 5, backgroundColor: 'rgba(62,60,61,0.86)' },
+  feed: { position: 'absolute', top: 10, right: 10, maxWidth: '46%', flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 5, backgroundColor: 'rgba(62,60,61,0.86)' },
   feedText: { fontSize: 11, fontWeight: '600', color: Colors.white },
   dot: { width: 7, height: 7, borderRadius: 4 },
   expand: {

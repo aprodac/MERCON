@@ -5,8 +5,8 @@
  * top, then Monthly / Extra as the main thing; Done / On the road isn't needed
  * at the top"). Each kind is its own card (owner, 15 Nov: "split into separate
  * cards") in a two-column grid: icon, count, the kind, and which trip or truck
- * it is about ("TRP-0340 is delayed", "+2 more"). Red for urgent, amber for
- * today, quiet for later. Four cards, "Show N more" up to eight. A card opens
+ * it is about ("TRP-0340 is delayed", "+2 more"). White cards with a stripe:
+ * red for urgent, amber for today, grey for later. Four cards, "Show N more" up to eight. A card opens
  * that kind's page; "To do" opens Notifications → To do. Nothing pending → one
  * quiet "All clear" line.
  */
@@ -22,11 +22,11 @@ import { SectionHead } from './SectionHead';
 
 const FIRST = 4;
 const MOST = 8;
-/** A card's colour comes from its most urgent item: red now, amber today, quiet for later. */
-const TONE: Record<Urgency, { bg: string; border: string; icon: string; iconBg: string; label: string }> = {
-  now: { bg: '#FEF3F2', border: '#FECDCA', icon: '#D92D20', iconBg: '#FEE4E2', label: '#B42318' },
-  today: { bg: '#FFFAEB', border: '#FEDF89', icon: '#B54708', iconBg: '#FEF0C7', label: '#93370D' },
-  watch: { bg: Colors.white, border: LINE, icon: '#52525B', iconBg: '#F1F1F4', label: INK },
+/** A card's stripe, icon and count take its most urgent item's colour: red now, amber today, grey for later. */
+const TONE: Record<Urgency, { stripe: string; icon: string; iconBg: string; num: string }> = {
+  now: { stripe: '#F04438', icon: '#D92D20', iconBg: '#FEE4E2', num: '#D92D20' },
+  today: { stripe: '#F59E0B', icon: '#B54708', iconBg: '#FEF0C7', num: '#B54708' },
+  watch: { stripe: '#D4D4DA', icon: '#52525B', iconBg: '#F1F1F4', num: INK },
 };
 
 /** "TRP-0340 is delayed", or "TRP-0340 is delayed +2 more". */
@@ -48,7 +48,6 @@ export function NeedsCard({ needs, items, loading, onTodo, onKind }: {
 }) {
   const [open, setOpen] = useState(false);
   const total = needs.reduce((n, t) => n + t.count, 0);
-  const urgent = needs.reduce((n, t) => n + t.urgent, 0);
   const shown = needs.slice(0, open ? MOST : FIRST);
   const more = Math.min(needs.length, MOST) - FIRST;
   const toggle = () => {
@@ -77,7 +76,7 @@ export function NeedsCard({ needs, items, loading, onTodo, onKind }: {
 
   return (
     <View style={{ gap: 10 }}>
-      <SectionHead title={urgent ? `Needs you · ${urgent} urgent` : 'Needs you'} count={total} link="To do" onLink={onTodo} />
+      <SectionHead title="Needs you" count={total} link="To do" onLink={onTodo} />
       <View style={s.grid}>
         {shown.map((t) => {
           const tone = TONE[t.urgency];
@@ -86,17 +85,18 @@ export function NeedsCard({ needs, items, loading, onTodo, onKind }: {
           return (
             <TouchableOpacity
               key={t.kind}
-              style={[s.card, { backgroundColor: tone.bg, borderColor: tone.border }, shown.length === 1 && s.cardFull]}
+              style={[s.card, shown.length === 1 && s.cardFull]}
               onPress={() => { tap(); onKind(t.kind); }}
               activeOpacity={0.75}
               accessibilityRole="button"
               accessibilityLabel={`${t.count} ${TILE_LABEL[t.kind]}${about ? `: ${about}` : ''}`}
             >
+              <View style={[s.stripe, { backgroundColor: tone.stripe }]} />
               <View style={s.top}>
-                <View style={[s.icon, { backgroundColor: tone.iconBg }]}><Icon size={16} color={tone.icon} strokeWidth={2.3} /></View>
-                <Text style={s.num}>{t.count}</Text>
+                <View style={[s.icon, { backgroundColor: tone.iconBg }]}><Icon size={15} color={tone.icon} strokeWidth={2.4} /></View>
+                <Text style={[s.num, { color: tone.num }]}>{t.count}</Text>
               </View>
-              <Text style={[s.label, { color: tone.label }]} numberOfLines={1}>{TILE_LABEL[t.kind]}</Text>
+              <Text style={s.label} numberOfLines={1}>{TILE_LABEL[t.kind]}</Text>
               {about ? <Text style={s.about} numberOfLines={2}>{about}</Text> : null}
             </TouchableOpacity>
           );
@@ -117,13 +117,18 @@ export function NeedsCard({ needs, items, loading, onTodo, onKind }: {
 
 const s = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  card: { flexGrow: 1, flexBasis: '45%', minHeight: 112, borderRadius: 18, borderWidth: 1, padding: 12, gap: 4 },
+  card: {
+    flexGrow: 1, flexBasis: '45%', overflow: 'hidden', backgroundColor: Colors.white, borderRadius: 16, borderWidth: 1, borderColor: LINE,
+    paddingVertical: 12, paddingLeft: 15, paddingRight: 12, gap: 3, minHeight: 104,
+    shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 1,
+  },
   cardFull: { flexBasis: '100%' },
-  skel: { backgroundColor: '#ECECEF', borderColor: '#ECECEF' },
-  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 },
-  icon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  num: { fontSize: 24, fontWeight: '800', color: INK, fontVariant: ['tabular-nums'], letterSpacing: -0.5 },
-  label: { fontSize: 14, fontWeight: '800' },
+  stripe: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 4 },
+  skel: { height: 64, backgroundColor: '#ECECEF', borderColor: '#ECECEF' },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  icon: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  label: { fontSize: 14, fontWeight: '700', color: INK, letterSpacing: -0.1 },
+  num: { fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -0.4 },
   about: { fontSize: 12, fontWeight: '500', color: MUTED, lineHeight: 16 },
   more: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, height: 30 },
   moreText: { fontSize: 13, fontWeight: '700', color: MUTED },

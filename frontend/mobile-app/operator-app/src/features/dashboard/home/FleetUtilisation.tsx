@@ -1,9 +1,10 @@
 /**
  * "Fleet utilisation": how much of the fleet is working, in one card.
- *   Folded (default)  the share of trucks that ran a trip today as a big
- *                     figure, the fleet right now as one bar (on trip · free ·
- *                     maintenance · other) and its legend.
+ *   Folded (default)  one line: the share of trucks that ran a trip today
+ *                     (15 Nov: the "right now" bar repeated Live trips, so it
+ *                     moved into the open card).
  *   Open              the same card grows: Today / Week / Month for the share,
+ *                     the fleet right now as one bar (on trip · free · maintenance),
  *                     and one row per body type (Box, Reefer, …) with its own
  *                     bar and share.
  * The share falls back to "on a trip right now" when the company has the
@@ -141,19 +142,22 @@ export function FleetUtilisation({ onAll }: { onAll: () => void }) {
             </View>
           ) : null}
 
-          <View style={{ gap: 8 }}>
-            <Text style={s.caption}>Right now</Text>
-            <SplitBar parts={parts} height={10} />
-            <View style={s.legend}>
-              {parts.map((p) => (
-                <View key={p.label} style={s.legendItem}>
-                  <View style={[s.dot, { backgroundColor: p.color }]} />
-                  <Text style={s.legendText}>{p.label}</Text>
-                  <Text style={s.legendCount}>{p.count}</Text>
-                </View>
-              ))}
+          {/* Folded it's one line: Live trips already says what's on the road (15 Nov). */}
+          {expanded ? (
+            <View style={{ gap: 8 }}>
+              <Text style={s.caption}>Right now</Text>
+              <SplitBar parts={parts} height={10} />
+              <View style={s.legend}>
+                {parts.map((p) => (
+                  <View key={p.label} style={s.legendItem}>
+                    <View style={[s.dot, { backgroundColor: p.color }]} />
+                    <Text style={s.legendText}>{p.label}</Text>
+                    <Text style={s.legendCount}>{p.count}</Text>
+                  </View>
+                ))}
+              </View>
             </View>
-          </View>
+          ) : null}
 
           {expanded && data.categories.length > 1 ? (
             <View style={s.types}>

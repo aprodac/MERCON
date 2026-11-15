@@ -16,7 +16,7 @@
  * which already carries driver photos and customer logos.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, ChevronRight, Zap } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
@@ -30,7 +30,7 @@ import { operatorService } from '../../../lib/operator';
 import { defaultSetDay, dayTitle, monthsForDay } from '../../trips/sets/monthlySetsModel';
 import { DriverAvatar } from '../../drivers/components/DriverAvatar';
 import { CompanyLogo } from '../../quotations/components/CompanyLogo';
-import { initialsOf } from '../../trips/create/components/ui';
+import { initialsOf, niceName } from '../../trips/create/components/ui';
 import { INK, LINE, MUTED, tap } from '../../notifications/components/parts';
 import { SectionHead } from './SectionHead';
 
@@ -109,7 +109,7 @@ export function BillingSplitCard({ tz, now, onOpen, onOpenTrip }: {
           ))}
         </View>
 
-        {q.isLoading ? <ActivityIndicator style={{ marginVertical: 18 }} color={INK} /> : mode === 'monthly' ? (
+        {q.isLoading ? <Skeleton /> : mode === 'monthly' ? (
           <View>
             {sets.length === 0 && leftovers.length === 0 ? <Text style={s.empty}>No monthly trucks in {dayTitle(setDay)}’s set.</Text> : null}
             {sets.map((st, i) => {
@@ -118,12 +118,12 @@ export function BillingSplitCard({ tz, now, onOpen, onOpenTrip }: {
               return (
                 <TouchableOpacity key={st.customer.id} style={[s.row, i > 0 && s.rowLine]} activeOpacity={0.8}
                   onPress={() => { tap(); onOpen({ mode: 'monthly', customer: st.customer.id, day: setDay }); }}
-                  accessibilityRole="button" accessibilityLabel={`${st.customer.name}: ${total} trucks, ${st.counts.done} done, ${st.counts.running} running. Open the set`}>
+                  accessibilityRole="button" accessibilityLabel={`${niceName(st.customer.name)}: ${total} trucks, ${st.counts.done} done, ${st.counts.running} running. Open the set`}>
                   <View style={s.rowTop}>
                     <CompanyLogo name={st.customer.name} uri={logoOf(st.customer)} size={44} />
                     <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
                       <View style={s.rowHead}>
-                        <Text style={s.rowTitle} numberOfLines={1}>{st.customer.name}</Text>
+                        <Text style={s.rowTitle} numberOfLines={1}>{niceName(st.customer.name)}</Text>
                         <Text style={s.rowCount}>{st.counts.done}<Text style={s.rowOf}>/{total} done</Text></Text>
                       </View>
                       <View style={s.bar}>
@@ -137,14 +137,14 @@ export function BillingSplitCard({ tz, now, onOpen, onOpenTrip }: {
                     </View>
                     <ChevronRight size={18} color={MUTED} />
                   </View>
-                  <Faces trips={trips} />
+                  <Faces trips={trips} onOpenTrip={onOpenTrip} />
                 </TouchableOpacity>
               );
             })}
             {leftovers.map(({ c, b }) => (
               <TouchableOpacity key={`prev-${c.customer.id}`} style={s.leftover} activeOpacity={0.8}
                 onPress={() => { tap(); onOpen({ mode: 'monthly', customer: c.customer.id, day: shiftDay(setDay, -1) }); }} accessibilityRole="button">
-                <Text style={s.leftoverText} numberOfLines={1}>{dayTitle(b!.day)}’s set ({c.customer.name}) · {b!.unfinished.length} still running</Text>
+                <Text style={s.leftoverText} numberOfLines={1}>{dayTitle(b!.day)}’s set ({niceName(c.customer.name)}) · {b!.unfinished.length} still running</Text>
                 <ChevronRight size={16} color="#8A4B00" />
               </TouchableOpacity>
             ))}
@@ -168,19 +168,44 @@ export function BillingSplitCard({ tz, now, onOpen, onOpenTrip }: {
   );
 }
 
-/** The set's drivers, each ringed in its trip's status colour; trips without a driver show as a grey "?". */
-function Faces({ trips }: { trips: MonthlyBoardTrip[] }) {
+/**
+ * The set's drivers, each ringed in its trip's status colour; trips without a driver show
+ * as a grey "?". Tapping a face opens that trip (call / WhatsApp the driver from there).
+ */
+function Faces({ trips, onOpenTrip }: { trips: MonthlyBoardTrip[]; onOpenTrip: (id: string) => void }) {
   if (!trips.length) return null;
   const shown = trips.slice(0, FACES);
   const rest = trips.length - shown.length;
   return (
-    <View style={s.faces} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <View style={s.faces}>
       {shown.map((t, i) => (
-        <View key={t.id} style={[s.face, { borderColor: COLOR[setStatusKind(t)], marginLeft: i ? -8 : 0, zIndex: FACES - i }]}>
+        <TouchableOpacity key={t.id} onPress={() => { tap(); onOpenTrip(t.id); }} hitSlop={4} activeOpacity={0.7}
+          style={[s.face, { borderColor: COLOR[setStatusKind(t)], marginLeft: i ? -8 : 0, zIndex: FACES - i }]}
+          accessibilityRole="button" accessibilityLabel={`${t.driver?.name ?? 'No driver'}, ${t.vehicle?.plate_number ?? t.ref_id ?? 'trip'}. Open the trip`}>
           <DriverAvatar initials={t.driver ? initialsOf(t.driver.name) : '?'} avatarUrl={t.driver?.avatar_url ?? null} size={26} />
-        </View>
+        </TouchableOpacity>
       ))}
       {rest > 0 ? <View style={[s.face, s.faceMore, { marginLeft: -8 }]}><Text style={s.faceMoreText}>+{rest}</Text></View> : null}
+    </View>
+  );
+}
+
+/** Two grey rows shaped like the real ones while the sets load. */
+function Skeleton() {
+  return (
+    <View>
+      {[0, 1].map((i) => (
+        <View key={i} style={[s.row, i > 0 && s.rowLine]}>
+          <View style={s.rowTop}>
+            <View style={[s.skel, { width: 44, height: 44, borderRadius: 14 }]} />
+            <View style={{ flex: 1, gap: 8 }}>
+              <View style={[s.skel, { width: '55%', height: 14 }]} />
+              <View style={[s.skel, { width: '100%', height: 6 }]} />
+              <View style={[s.skel, { width: '40%', height: 10 }]} />
+            </View>
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
@@ -208,7 +233,7 @@ function ExtraRow({ t, tz, customer, line, onPress }: {
           {/* A tiny initial says nothing, so the small logo shows only when there is one. */}
           {customer && logoOf(customer) ? <CompanyLogo name={customer.name} uri={logoOf(customer)} size={16} /> : null}
           <Text style={s.xsub} numberOfLines={1}>
-            {[customer?.name, t.vehicle?.plate_number, t.driver?.name.split(/\s+/)[0]].filter(Boolean).join(' · ') || 'No driver or truck yet'}
+            {[niceName(customer?.name) || null, t.vehicle?.plate_number, t.driver?.name.split(/\s+/)[0]].filter(Boolean).join(' · ') || 'No driver or truck yet'}
           </Text>
         </View>
       </View>
@@ -242,6 +267,7 @@ const s = StyleSheet.create({
   faces: { flexDirection: 'row', alignItems: 'center', paddingLeft: 56 },
   face: { borderWidth: 2, borderRadius: 16, backgroundColor: Colors.white, padding: 1 },
   faceMore: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center', borderColor: Colors.white, backgroundColor: '#F1F1F4' },
+  skel: { backgroundColor: '#EEEEF1', borderRadius: 6 },
   faceMoreText: { fontSize: 11, fontWeight: '800', color: MUTED },
 
   leftover: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, padding: 10, borderRadius: 12, backgroundColor: '#FFF4E5', borderWidth: 1, borderColor: '#F6D9A8' },

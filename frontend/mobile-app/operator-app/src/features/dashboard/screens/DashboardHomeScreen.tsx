@@ -40,6 +40,14 @@ import { BillingSplitCard } from '../home/BillingSplitCard';
 import { dateLabel, greeting } from '../home/today';
 import { needTiles } from '../home/needsTiles';
 
+/** "Updated just now" / "Updated 3 min ago" / "Updated 2 h ago". */
+function updatedLabel(at: number, now: number): string {
+  const min = Math.floor(Math.max(0, now - at) / 60_000);
+  if (min < 1) return 'Live · updated just now';
+  if (min < 60) return `Live · updated ${min} min ago`;
+  return `Updated ${Math.floor(min / 60)} h ago — pull down to refresh`;
+}
+
 export default function DashboardHomeScreen() {
   const router = useRouter();
   // Ticks each minute so "in 20 min" / "2h late" stay current.
@@ -73,6 +81,13 @@ export default function DashboardHomeScreen() {
           <Text style={{ flex: 1, fontSize: 24, fontWeight: '700', color: '#3E3C3D', letterSpacing: -0.4 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} accessibilityRole="header">{hello}</Text>
           <Text style={{ fontSize: 13, fontWeight: '500', color: '#6B6B76' }}>{dateLabel(inbox.tz, now)}</Text>
         </View>
+        {/* How fresh the live data is, so nobody has to pull to refresh just to be sure. */}
+        {inbox.updatedAt ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -18, paddingHorizontal: 2 }}>
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: now - inbox.updatedAt > 5 * 60_000 ? '#F59E0B' : '#22C55E' }} />
+            <Text style={{ fontSize: 12, fontWeight: '500', color: '#6B6B76' }}>{updatedLabel(inbox.updatedAt, now)}</Text>
+          </View>
+        ) : null}
 
         <EmergencyStrip
           items={emergencies}
@@ -97,6 +112,7 @@ export default function DashboardHomeScreen() {
 
         <LiveTrips
           units={inbox.units}
+          loading={inbox.loading}
           tz={inbox.tz}
           now={now}
           onOpenTrip={(id) => openTrip(id)}
