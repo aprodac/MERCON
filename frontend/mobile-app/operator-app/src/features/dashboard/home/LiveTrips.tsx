@@ -2,15 +2,16 @@
  * "Live trips": the trips on the road as a sideways strip of cards, each with
  * its own small map (the truck, the line to its next stop, the numbered stops)
  * under a status pill (on time / late / no GPS / all stops done) and which GPS
- * is live. Below: truck and customer, the route with one segment per step, the
+ * is live. Below: the truck's photo, plate and customer (with logo), the route with one segment per step, the
  * next stop with its planned time, the driver with a call button, and Open
  * trip + Track (the Fleet map on that truck). Every stop reached but the trip
  * not closed → "Confirm delivery", which opens the trip. Late trips first,
- * then no GPS, then the rest; chips narrow it to one of those.
+ * then no GPS, then the rest; chips narrow it to one of those. The header's
+ * "Map" opens the Fleet map with every truck (15 Nov: replaced its own row).
  */
 import React, { useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Image, StyleSheet, Linking, useWindowDimensions } from 'react-native';
-import { MapPin, Maximize2, Navigation, Phone, UserX } from 'lucide-react-native';
+import { Map as MapIcon, MapPin, Maximize2, Navigation, Phone, Truck, UserX } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { isOnRoad, liveStopDue, type LiveUnit } from '../../../lib/operator';
@@ -87,7 +88,7 @@ function motionOf(u: LiveUnit, now: number): string | null {
   return null;
 }
 
-export function LiveTrips({ units, tz, now, onOpenTrip, onTrack, onAll }: {
+export function LiveTrips({ units, tz, now, onOpenTrip, onTrack, onAll, onMap }: {
   units: LiveUnit[];
   tz: string;
   now: number;
@@ -95,6 +96,8 @@ export function LiveTrips({ units, tz, now, onOpenTrip, onTrack, onAll }: {
   /** The Fleet map, on this trip's truck. */
   onTrack: (tripId: string) => void;
   onAll: () => void;
+  /** The Fleet map with every truck (was its own row under this section). */
+  onMap: () => void;
 }) {
   const rows = useMemo<Row[]>(
     () => units
@@ -126,7 +129,8 @@ export function LiveTrips({ units, tz, now, onOpenTrip, onTrack, onAll }: {
 
   return (
     <View style={{ gap: 10 }}>
-      <SectionHead title="Live trips" count={rows.length} link={rows.length ? 'All on the road' : undefined} onLink={onAll} />
+      <SectionHead title="Live trips" count={rows.length} link={rows.length ? 'All on the road' : undefined} onLink={onAll}
+        action={{ label: 'Map', icon: MapIcon, onPress: onMap }} />
 
       {rows.length === 0 ? (
         <View style={s.empty}>
@@ -176,6 +180,7 @@ function TripCard({ row, now, time, width, onOpen, onTrack }: {
   const st = statusOf(row, now);
   const driver = u.driver;
   const driverPhoto = driver?.avatar_url ? resolveMediaUrl(driver.avatar_url) : null;
+  const truckPhoto = u.vehicle?.image_url ? resolveMediaUrl(u.vehicle.image_url) : null;
   const logo = t.customer_logo_url ? resolveMediaUrl(t.customer_logo_url) : null;
   const tone = TONE[kind];
   const plate = u.vehicle?.plate_number ?? t.ref_id ?? 'Trip';
@@ -219,10 +224,18 @@ function TripCard({ row, now, time, width, onOpen, onTrack }: {
       </View>
 
       <View style={s.body}>
+        {/* Who and what first: the truck's photo, its plate, and the customer with their logo. */}
         <View style={s.top}>
-          {logo ? <Image source={{ uri: logo }} style={s.logo} resizeMode="contain" /> : null}
-          <Text style={s.plate} numberOfLines={1}>{plate}</Text>
-          <Text style={s.customer} numberOfLines={1}>· {niceName(t.customer_name) || t.ref_id}</Text>
+          {truckPhoto ? <Image source={{ uri: truckPhoto }} style={s.truck} resizeMode="cover" /> : (
+            <View style={[s.truck, s.truckEmpty]}><Truck size={18} color="#A1A1AA" strokeWidth={2} /></View>
+          )}
+          <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+            <Text style={s.plate} numberOfLines={1}>{plate}</Text>
+            <View style={s.custRow}>
+              {logo ? <Image source={{ uri: logo }} style={s.logo} resizeMode="contain" /> : null}
+              <Text style={s.customer} numberOfLines={1}>{niceName(t.customer_name) || t.ref_id}</Text>
+            </View>
+          </View>
         </View>
         {route ? <Text style={s.route} numberOfLines={1}>{route}</Text> : null}
         {duty ? null : <TripStepBar stops={t.stops} late={kind === 'late'} showRoute={false} caption={false} />}
@@ -322,8 +335,11 @@ const s = StyleSheet.create({
   },
 
   body: { paddingHorizontal: 12, paddingVertical: 10, gap: 5 },
-  top: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  logo: { width: 22, height: 22, borderRadius: 6, backgroundColor: '#F4F4F5' },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 2 },
+  truck: { width: 44, height: 44, borderRadius: 12, backgroundColor: '#F4F4F5' },
+  truckEmpty: { alignItems: 'center', justifyContent: 'center' },
+  custRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  logo: { width: 16, height: 16, borderRadius: 4, backgroundColor: '#F4F4F5' },
   plate: { fontSize: 16, fontWeight: '800', color: INK },
   customer: { flex: 1, fontSize: 13, color: MUTED },
   route: { fontSize: 13, fontWeight: '600', color: INK, marginBottom: 2 },
@@ -332,9 +348,9 @@ const s = StyleSheet.create({
   metaStrong: { color: INK, fontWeight: '600' },
 
   driver: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F1F3' },
-  avatar: { width: 28, height: 28, borderRadius: 14 },
+  avatar: { width: 34, height: 34, borderRadius: 17 },
   initials: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF0EB' },
-  initialsText: { fontSize: 11, fontWeight: '700', color: '#E8450F' },
+  initialsText: { fontSize: 12, fontWeight: '700', color: '#E8450F' },
   driverName: { fontSize: 13, fontWeight: '600', color: INK },
   call: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F0FDF4' },
 
