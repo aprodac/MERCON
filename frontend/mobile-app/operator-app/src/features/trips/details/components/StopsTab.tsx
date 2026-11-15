@@ -352,7 +352,8 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
 /** One time box: the time on its own line (it must never be cut off), the day under it when it isn't today. */
 function TimeCell({ label, f, iso, tone, empty = '—' }: { label: string; f: Formatters; iso?: string | null; tone?: 'red' | 'green'; empty?: string }) {
   const time = f.time(iso);
-  const day = time && f.dayKey(iso) !== f.dayKey(new Date().toISOString()) ? f.dayMonth(iso) : '';
+  // Every time says its day, today's too (TestFlight 15 Nov, TRP-0345: "show date similarly in other stops too").
+  const day = time ? f.dayMonth(iso) : '';
   return (
     <View style={s.timeCell}>
       <Text style={s.timeLabel}>{label}</Text>

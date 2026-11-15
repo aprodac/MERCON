@@ -26,7 +26,7 @@
  * documents, then the files themselves go through the phone's share sheet.
  */
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, Linking, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, Linking, Modal, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -542,6 +542,8 @@ function SlotSheet({ picked, onClose, onChanged }: { picked: { owner: Owner; slo
 
 function SlotActions({ owner, slot, onClose, onChanged }: { owner: Owner; slot: Slot; onClose: () => void; onChanged: () => void }) {
   const [photo, setPhoto] = useState<{ uri: string; fileName?: string | null; mimeType?: string | null } | null>(null);
+  /** The picked photo, big, before it replaces the current one (TestFlight 15 Nov: "view current uploaded photo"). */
+  const [viewing, setViewing] = useState(false);
   const [expiry, setExpiry] = useState('');
   const [issue, setIssue] = useState('');
   const [dateFor, setDateFor] = useState<'expiry' | 'issue' | null>(null);
@@ -634,11 +636,26 @@ function SlotActions({ owner, slot, onClose, onChanged }: { owner: Owner; slot: 
         </View>
       ) : null}
 
+      <Modal visible={viewing && !!photo} transparent animationType="fade" onRequestClose={() => setViewing(false)}>
+        <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.92)', justifyContent: 'center' }} activeOpacity={1} onPress={() => setViewing(false)} accessibilityRole="button" accessibilityLabel="Close the photo">
+          {photo ? <Image source={{ uri: photo.uri }} style={{ width: '100%', height: '80%' }} resizeMode="contain" /> : null}
+          <Text style={{ color: '#fff', textAlign: 'center', marginTop: 12, fontWeight: '600' }}>Tap to close</Text>
+        </TouchableOpacity>
+      </Modal>
       <Text style={s.sheetHead}>{slot.doc ? 'Replace with a new one' : 'Upload'}</Text>
       {photo ? (
         <View style={s.preview}>
-          {isPdf ? <View style={[s.thumb, { alignItems: 'center', justifyContent: 'center' }]}><FileText size={20} color={INK} /></View> : <Image source={{ uri: photo.uri }} style={s.thumb} />}
+          {isPdf ? <View style={[s.thumb, { alignItems: 'center', justifyContent: 'center' }]}><FileText size={20} color={INK} /></View> : (
+            <TouchableOpacity onPress={() => setViewing(true)} accessibilityRole="imagebutton" accessibilityLabel="View the picked photo">
+              <Image source={{ uri: photo.uri }} style={s.thumb} />
+            </TouchableOpacity>
+          )}
           <Text style={[s.actionText, { flex: 1 }]} numberOfLines={1}>{isPdf ? photo.fileName || 'File ready' : 'Photo ready'}</Text>
+          {isPdf ? (
+            <TouchableOpacity onPress={() => Linking.openURL(photo.uri).catch(() => {})} hitSlop={10}><Text style={{ color: '#2449A8', fontWeight: '700' }}>View</Text></TouchableOpacity>
+          ) : (
+            <TouchableOpacity onPress={() => setViewing(true)} hitSlop={10}><Text style={{ color: '#2449A8', fontWeight: '700' }}>View</Text></TouchableOpacity>
+          )}
           <TouchableOpacity onPress={() => setPhoto(null)} hitSlop={10} disabled={busy}><Text style={{ color: MUTED, fontWeight: '600' }}>Change</Text></TouchableOpacity>
         </View>
       ) : (
