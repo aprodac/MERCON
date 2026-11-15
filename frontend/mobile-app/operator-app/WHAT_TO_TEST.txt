@@ -1,3 +1,8 @@
+NEW: CHECK TIMES SHEET (15 Nov)
+1. Check times: set Arrived 22:46 on one day and Left 05:00 the next day, Save. It saves (no more "left is before arrived").
+2. If the server still refuses, the message now says both times with their day, e.g. "left 05:00 on 8 Nov is before arrived 22:46 on 8 Nov" — send a screenshot of it.
+3. While changing a time, the half-cut stop list is gone. The editor shows the stop name, "stop 2 of 5", and two tabs: Arrived and Left, each with its time and day. Tap a tab to switch. The screenshot above is bigger. "Done" brings the full list back.
+
 NEW: HOME MONTHLY | EXTRA + CLEANER MONTHLY SETS (11 Nov, round 3)
 1. Home: the top (greeting + Today ring) is unchanged, no coloured wash behind it. Right under it: "Today by billing · <day>" with Monthly | Extra (remembers your choice).
 2. Monthly: one row per customer with a monthly roster in today's set: done/total, a colour bar, "x running · y to start · z after midnight". Tap = that customer's set. Yesterday's set with trucks still out shows as an orange row.

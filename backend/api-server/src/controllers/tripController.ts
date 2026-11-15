@@ -2192,6 +2192,16 @@ export const dismissTripScreenshots = async (req: Request, res: Response) => {
   }
 };
 
+/** "05:00 on 8 Nov" in the deployment zone, for the Check-times error. */
+function stampForError(d: Date, tz: string): string {
+  try {
+    const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, ...o }).format(d);
+    return `${f({ hour: '2-digit', minute: '2-digit', hour12: false })} on ${f({ day: 'numeric', month: 'short' })}`;
+  } catch {
+    return d.toISOString();
+  }
+}
+
 /**
  * Confirm a whole EXTERNAL_APP trip's stop times at once. The customer's app
  * shows every stop's arrive/departure time on one screen, so the operator
@@ -2216,6 +2226,7 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
       select: { id: true, location_name: true, actual_arrival: true, actual_departure: true },
     });
     const byId = new Map(stops.map((s) => [s.id, s]));
+    const tz = (await prisma.settings.findFirst({ select: { timezone: true } }))?.timezone || 'Asia/Riyadh';
 
     const updates: { id: string; data: { actual_arrival?: Date; actual_departure?: Date } }[] = [];
     for (const row of input) {
@@ -2231,7 +2242,12 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
       if (arrival && departure && Math.floor(departure.getTime() / 60_000) < Math.floor(arrival.getTime() / 60_000)) {
         return res.status(400).json({
           success: false,
-          error: { code: 'DEPARTURE_BEFORE_ARRIVAL', message: `${stop.location_name || 'A stop'}: left is before arrived` },
+          // Say both times with their day, so the operator sees what was compared (owner 15 Nov:
+          // "the dates are different right? why is it not understanding that?").
+          error: {
+            code: 'DEPARTURE_BEFORE_ARRIVAL',
+            message: `${stop.location_name || 'A stop'}: left ${stampForError(departure, tz)} is before arrived ${stampForError(arrival, tz)}`,
+          },
         });
       }
       if (Object.keys(data).length) updates.push({ id: stop.id, data });
