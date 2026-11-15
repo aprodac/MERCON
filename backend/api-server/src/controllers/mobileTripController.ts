@@ -219,7 +219,7 @@ export const getTripHistory = async (req: Request, res: Response) => {
         .map((t: any) => ({
           ...formatMobileTrip(t),
           finished_at: finishedAt.get(t.id)!.toISOString(),
-          punctuality: t.status === TripStatus.Cancelled ? null : deliveryPunctuality(t.stops),
+          punctuality: t.status === TripStatus.Cancelled ? null : deliveryPunctuality(t.stops, undefined, t),
         })),
     });
   } catch (error) {

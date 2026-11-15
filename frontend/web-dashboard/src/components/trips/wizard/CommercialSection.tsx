@@ -11,7 +11,7 @@ import { DefineQuotationInlineForm } from './DefineQuotationInlineForm';
 import CustomerCardCarousel from './CustomerCardCarousel';
 import QuotationCardCarousel from './QuotationCardCarousel';
 import { getCardId } from './QuotationRateCard';
-import { quotationRouteLegs } from '@mercon/shared-types';
+import { quotationRouteLegs, quotationStopKinds } from '@mercon/shared-types';
 
 const CITY_ALIASES: Record<string, string[]> = {
   riyadh: ['ruh', 'ryd', 'riyad', 'الرياض', 'رياض'],
@@ -662,12 +662,14 @@ export const CommercialSection: React.FC<CommercialSectionProps> = ({
                         intermediateLocations: outMids.map((s) => s.name || ''),
                         intermediateLocationIds: outMids.map((s) => s.id || null),
                         intermediateStopFees: outMids.map(() => ''),
+                        intermediateStopTypes: outMids.map((_, i) => quotationStopKinds(rc)[0][i] ?? 'Dropoff'),
                         returnOrigin: qRet && qRet.length >= 2 ? qRet[0].name || '' : '',
                         returnOriginLocationId: qRet && qRet.length >= 2 ? qRet[0].id || null : null,
                         returnDestination: qRet && qRet.length >= 2 ? qRet[qRet.length - 1].name || '' : '',
                         returnDestinationLocationId: qRet && qRet.length >= 2 ? qRet[qRet.length - 1].id || null : null,
                         returnIntermediateLocations: retMids.map((s) => s.name || ''),
                         returnIntermediateLocationIds: retMids.map((s) => s.id || null),
+                        returnIntermediateStopTypes: retMids.map((_, i) => quotationStopKinds(rc)[1][i] ?? 'Dropoff'),
                       }
                     : {};
                   const originChanged = originId !== primarySlot.originLocationId;

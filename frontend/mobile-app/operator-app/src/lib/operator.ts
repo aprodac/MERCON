@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
 import type { MonthlyBoardCompany, AssignmentPreview, DriverGroup, DriverReason, SameDayConflict } from '@mercon/shared-types';
+import { transitPlan } from '@mercon/shared-types';
 
 export interface Kpi { value: number; delta: number | null }
 
@@ -70,6 +71,16 @@ export interface OperatorTripStop {
   delay_reason?: string | null;
   delay_note?: string | null;
   delay_logged_at?: string | null;
+}
+
+/** A third-party trip's driver link (backend services/partnerLink.ts). */
+export interface PartnerLink {
+  token: string;
+  url: string;
+  expires_at: string;
+  created: boolean;
+  open_count: number;
+  last_opened_at: string | null;
 }
 
 export interface OperatorTripDocument {
@@ -175,6 +186,30 @@ export interface OperatorTripDetail {
   third_party_vehicle_plate?: string | null;
   third_party_vehicle_type?: string | null;
   third_party_cost?: number | null;
+}
+
+type TripSubcontract = {
+  driverName?: string | null; driverPhone?: string | null; vehiclePlate?: string | null; vehicleType?: string | null;
+  cost?: number | string | null; provider?: { name?: string | null } | null;
+};
+
+/**
+ * GET /trips/:id sends a third-party trip's driver, phone and truck in `subcontract`, but the
+ * trip page, header, share sheet and partner card read the flat `third_party_*` fields — so a 3PL
+ * trip showed "Third-party driver —" and "No phone", and the partner link had no number to go to.
+ */
+function withThirdPartyFields(raw: OperatorTripDetail & { subcontract?: TripSubcontract | null }): OperatorTripDetail {
+  const sc = raw?.subcontract;
+  if (!sc) return raw;
+  const cost = sc.cost == null ? null : Number(sc.cost);
+  return {
+    ...raw,
+    third_party_driver_name: raw.third_party_driver_name ?? sc.driverName ?? null,
+    third_party_driver_phone: raw.third_party_driver_phone ?? sc.driverPhone ?? null,
+    third_party_vehicle_plate: raw.third_party_vehicle_plate ?? sc.vehiclePlate ?? null,
+    third_party_vehicle_type: raw.third_party_vehicle_type ?? sc.vehicleType ?? null,
+    third_party_cost: raw.third_party_cost ?? (Number.isFinite(cost) ? cost : null),
+  };
 }
 
 export interface OperatorTripCharge {
@@ -330,6 +365,21 @@ export interface ShareResult {
 }
 
 /** A truck / driver on the live map with its running trip (backend services/fleetLiveMap.ts). */
+/**
+ * When a live trip's stop is expected, by the transit time (shared-types tripTransit): the loading at
+ * its booked time, a leg's last stop at leaving the loading + the TT ("due"), a stop in between on
+ * pace ("expected", never late on its own). Null with nothing planned.
+ */
+export function liveStopDue(trip: NonNullable<LiveUnit['trip']>, stopId: string): { due: string; pace: boolean } | null {
+  const plan = transitPlan({
+    rate_category: trip.rate_category ?? null, planned_start: trip.planned_start, actual_start: trip.actual_start ?? null,
+    stops: trip.stops.map((s) => ({ id: s.id, stop_sequence: s.sequence, stop_type: s.type, leg_index: s.leg_index ?? null, planned_arrival: s.planned_arrival, actual_arrival: s.actual_arrival, actual_departure: s.actual_departure, location_lat: s.lat, location_lng: s.lng })),
+  });
+  const i = [...trip.stops].sort((a, b) => a.sequence - b.sequence).findIndex((s) => s.id === stopId);
+  const p = i >= 0 ? plan[i] : null;
+  return p?.due ? { due: p.due.toISOString(), pace: p.role === 'pace' } : null;
+}
+
 export interface LiveUnit {
   key: string;
   vehicle: { id: string; ref_id: string | null; plate_number: string; asset_type: string; status: string; image_url: string | null; has_tracker: boolean } | null;
@@ -353,7 +403,10 @@ export interface LiveUnit {
     duty_ends_at?: string | null;
     planned_start: string | null;
     planned_end: string | null;
-    stops: { id: string; sequence: number; type: string; name: string | null; address: string | null; lat: number | null; lng: number | null; planned_arrival: string | null; actual_arrival: string | null; actual_departure: string | null }[];
+    /** What the transit time is judged by (servers from 15 Nov; absent before). */
+    actual_start?: string | null;
+    rate_category?: string | null;
+    stops: { id: string; sequence: number; type: string; name: string | null; address: string | null; lat: number | null; lng: number | null; planned_arrival: string | null; actual_arrival: string | null; actual_departure: string | null; leg_index?: number | null }[];
     next_stop_index: number | null;
   } | null;
   vehicle_gps: LiveGpsFix | null;
@@ -630,6 +683,8 @@ export interface RecommendedDriver {
   reasons?: DriverReason[];
   truckFit?: 'exact' | 'bigger' | 'smaller' | 'none';
   clashStart?: string;
+  /** The trip it clashes with (TestFlight 14 Nov: "deleted Rizwan's trips, still Booked" — say which). */
+  clashRef?: string | null;
   /** Other trips this driver is still running (any date) — warn, don't block. */
   openTrips?: Array<{ ref: string | null; status: string }>;
 }
@@ -905,7 +960,7 @@ export const operatorService = {
   /** GET /trips/:id already carries every document on the trip and its stops. */
   async tripById(id: string): Promise<OperatorTripDetail> {
     const { data } = await api.get(`/trips/${id}`);
-    return data.data as OperatorTripDetail;
+    return withThirdPartyFields(data.data);
   },
 
 
@@ -1390,7 +1445,7 @@ export const operatorService = {
   async logEntryToStop(
     tripId: string,
     entry: string,
-    body: ({ action: 'new'; name: string; stop_type: 'Pickup' | 'Dropoff' } | { action: 'attach'; stop_id: string })
+    body: ({ action: 'new'; name: string; stop_type: 'Pickup' | 'Dropoff'; after_stop_id?: string } | { action: 'attach'; stop_id: string })
       & { arrive_at?: string; depart_at?: string; needs_check?: boolean },
   ): Promise<{ stop_id: string }> {
     const { data } = await api.post(`/trips/${tripId}/log/${encodeURIComponent(entry)}/stop`, body);
@@ -1405,9 +1460,52 @@ export const operatorService = {
     await api.patch(`/trips/${tripId}/stops/${stopId}/confirm-time`, { document_id: documentId, ...times });
   },
 
-  /** "Undo" of Make stop / Add to a stop: the send comes off its stop (a stop made for it goes). */
-  async logEntryOffStop(tripId: string, entry: string): Promise<{ stop_removed: boolean }> {
-    const { data } = await api.delete(`/trips/${tripId}/log/${encodeURIComponent(entry)}/stop`);
+  /**
+   * "Undo" of Make stop / Add to a stop: the send comes off its stop (a stop made for it goes).
+   * `keepStop`: the screenshot is being removed — the stop stays (Lazin, 14 Nov #9579).
+   */
+  async logEntryOffStop(tripId: string, entry: string, opts: { keepStop?: boolean } = {}): Promise<{ stop_removed: boolean }> {
+    const { data } = await api.delete(`/trips/${tripId}/log/${encodeURIComponent(entry)}/stop`, opts.keepStop ? { params: { keep_stop: 1 } } : undefined);
+    return data.data;
+  },
+
+  /** Third-party trip: the partner driver's one-trip link, if one is live. */
+  async partnerLink(tripId: string): Promise<PartnerLink | null> {
+    const { data } = await api.get(`/trips/${tripId}/partner-link`);
+    return data.data;
+  },
+
+  /** The link to send (made on first ask). `renew` turns off the old one first. */
+  async makePartnerLink(tripId: string, renew = false): Promise<PartnerLink> {
+    const { data } = await api.post(`/trips/${tripId}/partner-link`, renew ? { renew: true } : {});
+    return data.data;
+  },
+
+  async revokePartnerLink(tripId: string): Promise<void> {
+    await api.delete(`/trips/${tripId}/partner-link`);
+  },
+
+  /**
+   * "Add their update": what the partner sent on WhatsApp, recorded at a stop at
+   * the time it happened — the same as their link (Arrived / Left + photo).
+   */
+  async addPartnerStep(
+    tripId: string,
+    body: { stop_id: string; step: 'arrived' | 'left'; at: string; note?: string },
+    file?: { uri: string; name?: string; mimeType?: string | null } | null,
+  ): Promise<{ time_set: boolean; status: string; all_done: boolean }> {
+    const form = new FormData();
+    form.append('stop_id', body.stop_id);
+    form.append('step', body.step);
+    form.append('at', body.at);
+    if (body.note) form.append('note', body.note);
+    if (file) {
+      const name = file.name || file.uri.split('/').pop() || 'photo.jpg';
+      const ext = (/\.(\w+)$/.exec(name)?.[1] || 'jpg').toLowerCase();
+      const type = file.mimeType || (/^(mp4|mov|webm|3gp)$/.test(ext) ? `video/${ext === 'mov' ? 'quicktime' : ext}` : `image/${ext === 'jpg' ? 'jpeg' : ext}`);
+      form.append('file', { uri: file.uri, name, type } as any);
+    }
+    const { data } = await api.post(`/trips/${tripId}/partner-step`, form, { headers: { 'Content-Type': 'multipart/form-data' } });
     return data.data;
   },
 
@@ -1623,6 +1721,17 @@ export const operatorService = {
   },
 
   /** Trip documents waiting for review (external-app screenshots whose time must be confirmed). */
+  /** The office's reason a stop ran late (and a note). */
+  async logStopDelay(tripId: string, stopId: string, reason: DelayReasonCode, note?: string): Promise<void> {
+    await api.patch(`/trips/${tripId}/stops/${stopId}/delay`, { delay_reason: reason, ...(note?.trim() ? { delay_note: note.trim() } : {}) });
+  },
+
+  /** Admin only: mark a trip's screenshots stuck "to check" as checked. Returns how many. */
+  async dismissTripScreenshots(tripId: string): Promise<number> {
+    const { data } = await api.post(`/trips/${tripId}/screenshots/dismiss`);
+    return Number(data?.data?.dismissed ?? 0);
+  },
+
   async tripDocumentsToReview(): Promise<(OperatorTripDocument & { entity_id?: string })[]> {
     const { data } = await api.get('/documents', { params: { entity_type: 'Trip', status: 'PendingReview', per_page: 100 } });
     return (data.data ?? []) as (OperatorTripDocument & { entity_id?: string })[];
@@ -1811,6 +1920,9 @@ export const operatorService = {
     return (data.data ?? []) as OperatorDocument[];
   },
 };
+
+/** Mirrors the Prisma DelayReason enum (PATCH /trips/:id/stops/:stopId/delay). */
+export type DelayReasonCode = 'Traffic' | 'VehicleBreakdown' | 'CustomerNotReady' | 'SlowLoadingUnloading' | 'Weather' | 'Documentation' | 'RouteBlocked' | 'Other';
 
 export interface OperatorPaymentAccount {
   accountId: string;

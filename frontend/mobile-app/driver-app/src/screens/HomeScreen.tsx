@@ -11,7 +11,7 @@ import {
   MapPin, Globe, Clock, ChevronRight, ChevronDown, Building2, Navigation,
   Play, CheckCircle2, Wallet, MoreVertical, ArrowRight, ArrowLeft, Route, House, Camera, Settings, RotateCcw, Check,
 } from 'lucide-react-native';
-import { dutyHours, isDutyCategory, tripEnds, tripLogEntries, usesTripLog, TRIP_LOG_STATE } from '@mercon/shared-types';
+import { dutyHours, isDutyCategory, tripEnds, tripLogEntries, usesTripLog, TRIP_LOG_STATE, TRANSIT_GRACE_MIN } from '@mercon/shared-types';
 import { Colors, Spacing, Radius, Typography, Shadows } from '@mercon/mobile-shared/theme/tokens';
 import { Badge } from '@mercon/mobile-shared/components/Badge';
 import { DelayReportModal } from '../components/DelayReportModal';
@@ -23,7 +23,7 @@ import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { driverTimelineProgress, driverWorkflowState } from '../utils/driverWorkflow';
 import { useCurrentTrip } from '../hooks/use-current-trip';
 import { useScheduledTrips } from '../hooks/use-scheduled-trips';
-import { workflowStateStore, tripService, plannedRouteText, statusLabel, stopAddress, stopLabel, isRoundTrip, parseStopWorkflowState, getTripChargeValue, getMonthlyDriverPayout, DRIVER_WORKFLOW_STATES, type TripStatus, type MobileTrip } from '@mercon/mobile-shared/lib/trips';
+import { workflowStateStore, tripService, plannedRouteText, statusLabel, stopAddress, stopLabel, isRoundTrip, parseStopWorkflowState, getTripChargeValue, getMonthlyDriverPayout, plannedTransitMinutes, transitText, DRIVER_WORKFLOW_STATES, type TripStatus, type MobileTrip } from '@mercon/mobile-shared/lib/trips';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { useLanguage, getLocalizedStatus, bilingual, translate } from '@mercon/mobile-shared/lib/language-context';
 import { parseTripRouteNodes, getIntermediateStops, getOutboundIntermediateStops, getReturnIntermediateStops, targetFromWorkflowState, type TimelineStop } from '../utils/routeParser';
@@ -169,7 +169,8 @@ function minutesLate(trip: MobileTrip): number {
   const due = new Date(trip.planned_start).getTime();
   if (Number.isNaN(due)) return 0;
   const late = Math.floor((Date.now() - due) / 60000);
-  return late >= 5 ? late : 0;
+  // The one grace for "late" (shared-types tripTransit), the same as the office's.
+  return late > TRANSIT_GRACE_MIN ? late : 0;
 }
 
 function formatCharge(val?: number | string | null): string {
@@ -659,6 +660,31 @@ const HomeScreen = () => {
                 </Text>
               </View>
 
+              {/* Whose load and how long the drive is planned (Lazin, 14 Nov #9571 / #9572). */}
+              {(() => {
+                const company = displayTrip.customer?.name;
+                const transit = plannedTransitMinutes(displayTrip);
+                if (!company && !transit) return null;
+                return (
+                  <View style={styles.tripFactsRow}>
+                    {company ? (
+                      <View style={styles.tripFact}>
+                        <Building2 size={13} color="#64748B" strokeWidth={2.2} />
+                        <Text style={styles.tripFactCompany} numberOfLines={1}>{company}</Text>
+                      </View>
+                    ) : null}
+                    {transit ? (
+                      <View style={styles.tripFact}>
+                        <Clock size={13} color="#64748B" strokeWidth={2.2} />
+                        <Text style={styles.tripFactText} numberOfLines={1}>
+                          {L(`Transit ${transitText(transit)}`, `سفر ${transitText(transit, true)}`)}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })()}
+
               <View style={styles.cardDivider} />
 
               {/* Route: next stop highlighted, then every stop in a horizontal row */}
@@ -976,7 +1002,10 @@ const HomeScreen = () => {
                   <View style={styles.scheduledCardFooter}>
                     <View style={styles.footerTimeRow}>
                       <Clock size={13} color="#64748B" />
-                      <Text style={styles.footerTimeText}>{shortWhen(st.planned_start, 'Scheduled')}</Text>
+                      <Text style={styles.footerTimeText}>
+                        {shortWhen(st.planned_start, 'Scheduled')}
+                        {plannedTransitMinutes(st) ? ` · ${L(`Transit ${transitText(plannedTransitMinutes(st)!)}`, `سفر ${transitText(plannedTransitMinutes(st)!, true)}`)}` : ''}
+                      </Text>
                     </View>
                     {/* View, not Start: only the current trip (card above) can be started,
                         so a driver can no longer start the wrong trip from this list. */}
@@ -1341,6 +1370,30 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     color: '#3E3C3D',
+  },
+  tripFactsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 14,
+    marginTop: 8,
+  },
+  tripFact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    maxWidth: '100%',
+  },
+  tripFactCompany: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#3E3C3D',
+    flexShrink: 1,
+  },
+  tripFactText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#64748B',
   },
   cardDivider: {
     height: 1,

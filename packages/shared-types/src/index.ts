@@ -1285,4 +1285,6 @@ export * from './driverNotificationText';
 export * from './tripLog';
 export * from './tripLogRead';
 export * from './stopDue';
+export * from './tripTransit';
 export * from './updateHeadline';
+export * from './dutyStopNames';

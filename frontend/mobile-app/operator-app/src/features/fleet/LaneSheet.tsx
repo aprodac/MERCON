@@ -15,7 +15,8 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ArrowUpDown, Plus, X } from 'lucide-react-native';
-import type { LiveUnit } from '../../lib/operator';
+import { liveStopDue, type LiveUnit } from '../../lib/operator';
+import { TRANSIT_GRACE_MIN } from '@mercon/shared-types';
 import type { makeTime } from '../trips/list/tripListModel';
 import { niceName } from '../trips/create/components/ui';
 import { SheetFrame } from './FleetSheet';
@@ -155,8 +156,10 @@ function OnRoad({ runs, arrivals, from, to, f, onPickTruck }: LaneSheetProps) {
       {runs.map((r, i) => {
         const u: LiveUnit = r.unit;
         const at = arrivals.get(u.key) ?? null;
-        const lateMin = at && r.stop.planned_arrival ? Math.round((at.getTime() - new Date(r.stop.planned_arrival).getTime()) / 60000) : null;
-        const late = lateMin != null && lateMin > 5;
+        // Against when it is due by the transit time; a stop in between is never late on its own.
+        const d = u.trip ? liveStopDue(u.trip, r.stop.id) : null;
+        const lateMin = at && d && !d.pace ? Math.round((at.getTime() - new Date(d.due).getTime()) / 60000) : null;
+        const late = lateMin != null && lateMin > TRANSIT_GRACE_MIN;
         return (
           <TouchableOpacity key={u.key} style={[s.row, i > 0 && s.rule]} onPress={() => onPickTruck(u.key)} activeOpacity={0.6}>
             <View style={{ flex: 1, gap: 4 }}>

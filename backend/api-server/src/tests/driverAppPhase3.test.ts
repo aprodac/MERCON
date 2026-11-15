@@ -161,13 +161,17 @@ test('reset request with an unknown phone says so instead of "A user"', async (t
 const drop = (planned: string, actual: string | null, seq = 2) =>
   ({ stop_sequence: seq, stop_type: 'Dropoff', planned_arrival: planned, actual_arrival: actual });
 
-test('on time = final drop-off reached within 30 minutes of plan', () => {
+test('on time = last stop reached within its deadline by the transit time, plus 15 min', () => {
   assert.equal(deliveryPunctuality([drop('2026-10-04T05:13:00Z', '2026-10-04T00:13:00Z')]), 'on_time');
-  assert.equal(deliveryPunctuality([drop('2026-10-04T05:00:00Z', '2026-10-04T05:30:00Z')]), 'on_time', 'exactly 30 min late');
-  assert.equal(deliveryPunctuality([drop('2026-10-04T05:00:00Z', '2026-10-04T05:31:00Z')]), 'late');
+  assert.equal(deliveryPunctuality([drop('2026-10-04T05:00:00Z', '2026-10-04T05:15:00Z')]), 'on_time', 'exactly 15 min late');
+  assert.equal(deliveryPunctuality([drop('2026-10-04T05:00:00Z', '2026-10-04T05:16:00Z')]), 'late');
   assert.equal(deliveryPunctuality([drop('2026-10-04T05:00:00Z', null)]), null, 'no arrival time');
   // The last drop-off decides, not the first.
   assert.equal(deliveryPunctuality([drop('2026-10-04T05:00:00Z', '2026-10-04T09:00:00Z', 2), drop('2026-10-04T12:00:00Z', '2026-10-04T12:05:00Z', 4)]), 'on_time');
+  // Loaded 1 h late and drove the 5 h TT: on time by the transit time, though 1 h after the booked drop-off.
+  const load = { stop_sequence: 1, stop_type: 'Pickup', planned_arrival: '2026-10-04T00:00:00Z', actual_arrival: '2026-10-04T00:50:00Z', actual_departure: '2026-10-04T01:00:00Z' };
+  assert.equal(deliveryPunctuality([load, drop('2026-10-04T05:00:00Z', '2026-10-04T06:00:00Z')]), 'on_time');
+  assert.equal(deliveryPunctuality([load, drop('2026-10-04T05:00:00Z', '2026-10-04T06:20:00Z')]), 'late');
 });
 
 test('performance summary: completed trips counted, cancelled ignored, no data gives null', () => {

@@ -15,6 +15,12 @@ const ROLE: Record<RoutePoint['kind'], string> = {
   finalDrop: 'Final drop-off',
 };
 
+/** A stop in between says what happens there: Load or Offload (WhatsApp 5 Nov #8127 showed just "Stop"). */
+const roleOf = (p: RoutePoint) =>
+  p.kind === 'stop' ? (p.load ? 'Load' : 'Offload')
+    : p.kind === 'returnStop' ? (p.load ? 'Return load' : 'Return offload')
+      : ROLE[p.kind];
+
 const dur = (mins: number) => {
   const h = Math.floor(mins / 60);
   const m = Math.round(mins % 60);
@@ -138,7 +144,7 @@ export function RouteTiming({
                     {niceName(p.name)}
                   </Text>
                   <Text style={styles.role}>
-                    {ROLE[p.kind]}
+                    {roleOf(p)}
                     {p.alsoReturnPickup ? ' · load for return' : ''}
                     {!p.coords ? ' · not on the map' : ''}
                   </Text>

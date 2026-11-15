@@ -36,6 +36,8 @@ import {
   type TripChargeInput,
   type SlotStopPin,
   type TripSlotDraft,
+  type StopKind,
+  stopKindAt,
   type TripValidationIssue,
 } from '@mercon/shared-types';
 import {
@@ -56,7 +58,7 @@ import {
   type VehicleCompatibilityRule,
 } from '../../../lib/operator';
 import { estimateRoute, routeKeyOf, routePoints, type RouteEstimate } from './routeEstimate';
-import { savedTransitMinutes } from '../../transit/transitModel';
+import { placeKey, savedTransitMinutes } from '../../transit/transitModel';
 
 export type CreateTripStep = 1 | 2 | 3;
 export type AssignmentType = 'own' | 'third_party';
@@ -147,6 +149,8 @@ const stopPinOf = (pin: PickedStopPin): SlotStopPin => ({
 
 /** A stop-pin list as long as its stops; null = the stop uses its saved place's pin. */
 const padPins = (pins: (SlotStopPin | null)[] | undefined, n: number) => Array.from({ length: n }, (_, i) => pins?.[i] ?? null);
+/** Load / Offload of each stop in between, kept in step with the stops (unset = Offload). */
+const padKinds = (kinds: (StopKind | null)[] | undefined, n: number): StopKind[] => Array.from({ length: n }, (_, i) => stopKindAt(kinds, i));
 
 const num = (v?: string | number | null) => {
   const n = Number(v);
@@ -162,7 +166,8 @@ const NO_TRIP_PIN = {
 /** The route stored on a quotation, as slot fields. */
 function routeFromQuotation(q: OperatorQuotation): Partial<TripSlotDraft> {
   const stops = [...(q.stops || [])].sort((a: any, b: any) => (a.sequence ?? a.stop_sequence ?? 0) - (b.sequence ?? b.stop_sequence ?? 0));
-  const pick = (s: any): LocationPick => ({
+  const pick = (s: any): LocationPick & { kind: StopKind } => ({
+    kind: s?.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff',
     name: s?.source_label || s?.location_name || s?.location?.name || '',
     locationId: s?.location_id || s?.locationId || s?.location?.id || null,
     lat: s?.location?.lat ?? s?.lat ?? null,
@@ -193,6 +198,8 @@ function routeFromQuotation(q: OperatorQuotation): Partial<TripSlotDraft> {
     intermediateLocationIds: mids.map((m) => m.locationId ?? null),
     intermediateStopFees: mids.map(() => ''),
     intermediateStopPins: mids.map(() => null),
+    intermediateStopTypes: mids.map((m) => m.kind),
+    returnIntermediateStopTypes: retMids.map((m) => m.kind),
     returnIntermediateStopFees: retMids.map(() => ''),
     returnIntermediateStopPins: retMids.map(() => null),
     returnOrigin: ret.length ? ret[0].name : '',
@@ -398,27 +405,53 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     [savedTransits, isRoundTrip, rawSlot.returnOrigin, rawSlot.returnDestination, rawSlot.destination, rawSlot.origin, vehicleType],
   );
 
+  // What your trucks really took on this route lately (Transit times, last 90 days): with 3 trips or
+  // more, its average — rounded up to 15 min — is the suggestion before the map's estimate, which is
+  // wrong for a truck (owner, 15 Nov: "the manual TT is because the other is not accurate").
+  const historyQuery = useQuery({
+    queryKey: ['transit', customerId, 'history', 90],
+    queryFn: () => operatorService.transitTimes(customerId, { days: 90 }),
+    enabled: !!customerId,
+    staleTime: 10 * 60_000,
+  });
+  const historyTT = useMemo(() => {
+    const rows = historyQuery.data?.routes ?? [];
+    const pick = (leg: 'out' | 'return', from?: string | null, to?: string | null) => {
+      const a = placeKey(from); const b = placeKey(to);
+      if (!a || !b) return null;
+      const on = rows.filter((r) => r.leg === leg && placeKey(r.from) === a && placeKey(r.to) === b && r.trips >= 3 && r.actualAvgMin != null);
+      const row = on.find((r) => r.size === vehicleType) ?? on.sort((x, y) => y.trips - x.trips)[0];
+      return row ? { minutes: Math.ceil(row.actualAvgMin! / 15) * 15, trips: row.trips } : null;
+    };
+    return {
+      out: pick('out', rawSlot.origin, rawSlot.destination),
+      back: isRoundTrip ? pick('return', rawSlot.returnOrigin?.trim() || rawSlot.destination, rawSlot.returnDestination?.trim() || rawSlot.origin) : null,
+    };
+  }, [historyQuery.data, rawSlot.origin, rawSlot.destination, rawSlot.returnOrigin, rawSlot.returnDestination, isRoundTrip, vehicleType]);
+
   /** Minutes from leaving pickup to reaching the drop-off — not the whole round trip. */
   const outboundMinutes = useMemo(() => {
     if (savedOutbound != null) return savedOutbound;
+    if (historyTT.out) return historyTT.out.minutes;
     if (!eta) return null;
     const end = eta.points.findIndex((p) => p.kind === 'dropoff');
     if (end < 0) return eta.totalMinutes;
     let t = 0;
     for (let i = 0; i < end; i++) t += eta.dwell[i] + eta.legs[i].minutes;
     return t;
-  }, [eta, savedOutbound]);
+  }, [eta, savedOutbound, historyTT.out]);
 
   /** Round trip: minutes from loading for the way back to arriving home. */
   const returnMinutes = useMemo(() => {
     if (savedReturn != null) return savedReturn;
+    if (historyTT.back) return historyTT.back.minutes;
     if (!eta || !isRoundTrip) return null;
     const start = eta.points.findIndex((p) => p.kind === 'returnPickup' || p.alsoReturnPickup);
     if (start < 0) return null;
     let t = 0;
     for (let i = start; i < eta.legs.length; i++) t += (i === start ? 0 : eta.dwell[i]) + eta.legs[i].minutes;
     return t;
-  }, [eta, isRoundTrip, savedReturn]);
+  }, [eta, isRoundTrip, savedReturn, historyTT.back]);
 
   /** A duty trip's length (10 / 12 hours), or null for a trip that runs as long as the drive. */
   const dutyMinutes = useMemo(() => {
@@ -745,6 +778,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
             intermediateLocationIds: [...(s.intermediateLocationIds || []), loc.locationId ?? null],
             intermediateStopFees: [...padFees(s.intermediateStopFees, s.intermediateLocations.length), ''],
             intermediateStopPins: [...padPins(s.intermediateStopPins, s.intermediateLocations.length), null],
+            intermediateStopTypes: [...padKinds(s.intermediateStopTypes, s.intermediateLocations.length), 'Dropoff'],
           }
         : {
             ...s,
@@ -752,6 +786,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
             returnIntermediateLocationIds: [...(s.returnIntermediateLocationIds || []), loc.locationId ?? null],
             returnIntermediateStopFees: [...padFees(s.returnIntermediateStopFees, (s.returnIntermediateLocations || []).length), ''],
             returnIntermediateStopPins: [...padPins(s.returnIntermediateStopPins, (s.returnIntermediateLocations || []).length), null],
+            returnIntermediateStopTypes: [...padKinds(s.returnIntermediateStopTypes, (s.returnIntermediateLocations || []).length), 'Dropoff'],
           },
     );
   }, []);
@@ -765,6 +800,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
             intermediateLocationIds: (s.intermediateLocationIds || []).filter((_, i) => i !== index),
             intermediateStopFees: padFees(s.intermediateStopFees, s.intermediateLocations.length).filter((_, i) => i !== index),
             intermediateStopPins: padPins(s.intermediateStopPins, s.intermediateLocations.length).filter((_, i) => i !== index),
+            intermediateStopTypes: padKinds(s.intermediateStopTypes, s.intermediateLocations.length).filter((_, i) => i !== index),
           }
         : {
             ...s,
@@ -772,6 +808,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
             returnIntermediateLocationIds: (s.returnIntermediateLocationIds || []).filter((_, i) => i !== index),
             returnIntermediateStopFees: padFees(s.returnIntermediateStopFees, (s.returnIntermediateLocations || []).length).filter((_, i) => i !== index),
             returnIntermediateStopPins: padPins(s.returnIntermediateStopPins, (s.returnIntermediateLocations || []).length).filter((_, i) => i !== index),
+            returnIntermediateStopTypes: padKinds(s.returnIntermediateStopTypes, (s.returnIntermediateLocations || []).length).filter((_, i) => i !== index),
           },
     );
   }, []);
@@ -797,6 +834,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
             intermediateLocationIds: swap(ids),
             intermediateStopFees: swap(padFees(s.intermediateStopFees, n)),
             intermediateStopPins: swap(padPins(s.intermediateStopPins, n)),
+            intermediateStopTypes: swap(padKinds(s.intermediateStopTypes, n)),
           }
         : {
             ...s,
@@ -804,7 +842,22 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
             returnIntermediateLocationIds: swap(ids),
             returnIntermediateStopFees: swap(padFees(s.returnIntermediateStopFees, n)),
             returnIntermediateStopPins: swap(padPins(s.returnIntermediateStopPins, n)),
+            returnIntermediateStopTypes: swap(padKinds(s.returnIntermediateStopTypes, n)),
           };
+    });
+  }, []);
+
+  /** Load or Offload at a stop in between (WhatsApp 5 Nov #8135: "offload and pick-up selecting for location add"). */
+  const setStopKind = useCallback((leg: 0 | 1, index: number, kind: StopKind) => {
+    setSlot((s) => {
+      if (leg === 0) {
+        const kinds = padKinds(s.intermediateStopTypes, s.intermediateLocations.length);
+        kinds[index] = kind;
+        return { ...s, intermediateStopTypes: kinds };
+      }
+      const kinds = padKinds(s.returnIntermediateStopTypes, (s.returnIntermediateLocations || []).length);
+      kinds[index] = kind;
+      return { ...s, returnIntermediateStopTypes: kinds };
     });
   }, []);
 
@@ -1477,6 +1530,8 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     refreshFleet,
     recentRoutes,
     savedOutbound,
+    /** The TT suggested from this route's past trips, when there is no saved one: minutes and how many trips. */
+    historyTT,
     /** The saved Given TT of a route's way out for a truck size (its own, else every size), or null. */
     givenTT: (from: string, to: string, size: string | null) => savedTransitMinutes(savedTransits, 'out', from, to, size || vehicleType),
     savedReturn,
@@ -1523,6 +1578,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     setEndpointPin,
     setStopPin,
     setStopFee,
+    setStopKind,
     moveStop: (leg: 0 | 1, index: number, to: number) => { keepApplied(); moveStop(leg, index, to); },
     quotationKept,
     routeComplete,

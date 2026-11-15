@@ -74,10 +74,13 @@ export function useChargeReviewQueue(enabled = true) {
     });
   }, []);
 
+  // Put-off trips are left out on the server, so the page and the count are both the trips still to
+  // answer (TestFlight 15 Nov: the button said 53 and opened on "That's everything").
+  const snoozedIds = useMemo(() => Object.entries(snoozed).filter(([, until]) => until > Date.now()).map(([id]) => id).sort(), [snoozed]);
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: QUEUE_KEY,
+    queryKey: [...QUEUE_KEY, snoozedIds.join(',')],
     queryFn: async (): Promise<Queue> => {
-      const { data: res } = await api.get('/trips/unsettled');
+      const { data: res } = await api.get('/trips/unsettled', snoozedIds.length ? { params: { exclude: snoozedIds.join(',') } } : undefined);
       return { trips: res.data ?? [], count: res.count ?? (res.data ?? []).length, habits: res.habits ?? {} };
     },
     refetchInterval: 60_000,
@@ -90,7 +93,7 @@ export function useChargeReviewQueue(enabled = true) {
   const hidden = Math.max(0, (data?.count ?? 0) - (data?.trips.length ?? 0));
 
   const drop = useCallback((tripId: string) => {
-    qc.setQueryData<Queue>(QUEUE_KEY, (old) => (old ? { ...old, trips: old.trips.filter((t) => t.id !== tripId), count: Math.max(0, old.count - 1) } : old));
+    qc.setQueriesData<Queue>({ queryKey: QUEUE_KEY }, (old) => (old ? { ...old, trips: old.trips.filter((t) => t.id !== tripId), count: Math.max(0, old.count - 1) } : old));
   }, [qc]);
 
   const mutation = useMutation({

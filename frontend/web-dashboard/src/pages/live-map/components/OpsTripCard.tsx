@@ -12,6 +12,7 @@ import {
 } from '@/lib/liveOps';
 import TripStatusMenu from './TripStatusMenu';
 import { liveLegOf, splitLegs } from '@mercon/shared-types';
+import { stopTransitTiming } from '@/components/trips/details/stopEvidence';
 
 interface Props {
   trip: Trip;
@@ -61,7 +62,9 @@ const OpsTripCard = forwardRef<HTMLDivElement, Props>(function OpsTripCard(
   const liveLeg = active ? liveLegOf(legs, trip.status, trip as any) : null;
   const nextIdx = active ? nextStopIndex(stops) : null;
   const next = nextIdx == null ? null : stops[nextIdx];
-  const nextLate = next ? minutesPast(next.planned_arrival) : null;
+  // Due by the transit time; a stop in between is only expected, so it never reads "late".
+  const nextTiming = next ? stopTransitTiming(trip as any, next.id) : null;
+  const nextLate = next && nextTiming && !nextTiming.pace ? minutesPast(nextTiming.due ?? next.planned_arrival) : null;
   const startPast = minutesPast(trip.planned_start);
   const name = driverName(trip);
   const phone = driverPhone(trip);

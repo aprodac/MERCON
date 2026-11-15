@@ -18,7 +18,7 @@ import {
   optionsOf, placeName, routeLabel, type PublicTracking, type TrackingBrand, type TrackingCustomerSettings, type TrackingOptions, type TrackingTripMeta,
 } from './customerTracking';
 import { publicImage } from './publicImages';
-import { whatsAppGroupUrl } from '@mercon/shared-types';
+import { tripTransitVerdict, whatsAppGroupUrl } from '@mercon/shared-types';
 import { localDateToUtc } from '../../controllers/financeReportsController';
 import { logLinkOpen } from './linkOpens';
 
@@ -221,7 +221,10 @@ export async function loadMonthSummary(db: PrismaClient, customerId: string, tz:
 
   const trips = await db.trip.findMany({
     where: { customerId, deletedAt: null, status: { in: ['Completed', 'Invoiced'] as never[] }, actual_end: { gte: localDateToUtc(`${month}-01`, tz, false) } },
-    select: { stops: { where: { deletedAt: null }, select: { planned_arrival: true, actual_arrival: true, delay_reason: true } } },
+    select: {
+      rate_category: true, planned_start: true, actual_start: true,
+      stops: { where: { deletedAt: null }, select: { stop_sequence: true, stop_type: true, leg_index: true, planned_arrival: true, actual_arrival: true, actual_departure: true, delay_reason: true } },
+    },
     take: 5000,
   });
   const data = summarizeMonth(month, trips, options);
@@ -233,16 +236,27 @@ export async function loadMonthSummary(db: PrismaClient, customerId: string, tz:
 /** Pure part of loadMonthSummary, for tests. */
 export function summarizeMonth(
   month: string,
-  trips: Array<{ stops: Array<{ planned_arrival: Date | null; actual_arrival: Date | null; delay_reason: string | null }> }>,
+  trips: Array<{
+    rate_category?: string | null; planned_start?: Date | null; actual_start?: Date | null;
+    stops: Array<{ stop_sequence?: number; stop_type?: string; leg_index?: number | null; planned_arrival: Date | null; actual_arrival: Date | null; actual_departure?: Date | null; delay_reason: string | null }>;
+  }>,
   options: TrackingOptions,
 ): MonthSummary {
   let measured = 0, onTime = 0, delayed = 0;
   const reasons = new Map<string, number>();
   for (const t of trips) {
-    const timed = t.stops.filter((s) => s.planned_arrival && s.actual_arrival);
-    if (timed.length > 0) {
+    // On time by the transit time (shared-types tripTransit): every leg reached its last stop
+    // within its TT + the grace. A trip with no TT to judge by: every timed stop on its booked time.
+    const tt = tripTransitVerdict(t);
+    if (tt.legs.length > 0) {
       measured++;
-      if (timed.every((s) => (lateMinutes(s.actual_arrival, s.planned_arrival) ?? 0) === 0)) onTime++;
+      if (!tt.delayed) onTime++;
+    } else {
+      const timed = t.stops.filter((s) => s.planned_arrival && s.actual_arrival);
+      if (timed.length > 0) {
+        measured++;
+        if (timed.every((s) => (lateMinutes(s.actual_arrival, s.planned_arrival) ?? 0) === 0)) onTime++;
+      }
     }
     const tripReasons = t.stops.map((s) => s.delay_reason).filter((r): r is string => Boolean(r));
     if (tripReasons.length > 0) {

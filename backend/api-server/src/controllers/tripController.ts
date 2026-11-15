@@ -2,7 +2,7 @@ import { logAuditEvent } from '../services/auditService';
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
-import { DISPATCH_RULES, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
+import { DISPATCH_RULES, TRIP_LOG_OPERATION, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
@@ -2126,10 +2126,17 @@ export const confirmEvidenceTime = async (req: Request, res: Response) => {
     if (!document) {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Evidence document not found on this trip' } });
     }
-    if ((document.ai_extracted_json as any)?.source !== 'external_app_screenshot') {
-      return res.status(400).json({ success: false, error: { code: 'NOT_EXTERNAL_APP_EVIDENCE', message: 'This document is not an external-app evidence screenshot' } });
+    // A customer-app screenshot, or any photo the driver sent through the trip log — cargo photos of
+    // Shipa / Horizon / … trips get their time checked the same way (Lazin, 15 Nov #9630: "time of
+    // other company not saving", and #9344: one Check-timestamp flow for every company).
+    const meta = (document.ai_extracted_json ?? {}) as { source?: string; operation?: string };
+    if (meta.source !== 'external_app_screenshot' && meta.operation !== TRIP_LOG_OPERATION) {
+      return res.status(400).json({ success: false, error: { code: 'NOT_EXTERNAL_APP_EVIDENCE', message: 'This document is not a driver send to check' } });
     }
-    if (document.status !== DocStatus.PendingReview) {
+    // A checked screenshot can be checked again: its time is corrected (Recheck time). Refusing it
+    // left "Could not save · This evidence is already Verified" on every second correction
+    // (TestFlight 9–14 Nov, TRP-0214 / 0242 / 0197). Only a rejected one stays closed.
+    if (document.status !== DocStatus.PendingReview && document.status !== DocStatus.Verified) {
       return res.status(409).json({ success: false, error: { code: 'ALREADY_REVIEWED', message: `This evidence is already ${document.status}` } });
     }
 
@@ -2152,6 +2159,36 @@ export const confirmEvidenceTime = async (req: Request, res: Response) => {
   } catch (error) {
     logger.error({ err: error }, 'Failed to confirm evidence time');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to confirm evidence time' } });
+  }
+};
+
+/**
+ * Admin only: mark every screenshot still "to check" on a trip as checked, without times.
+ * The way out for a screenshot the check sheet can't reach (one sent before the trip log, or
+ * whose send is on no stop), which otherwise stays in Check stop times for days (TRP-0213 /
+ * TRP-0182, 12–14 Nov). Lazin, TestFlight 14 Nov: "delete only for the admin, because no
+ * timestamp should go unchecked". Audited.
+ */
+export const dismissTripScreenshots = async (req: Request, res: Response) => {
+  try {
+    const rawTripId = req.params.id as string;
+    const tripId = isUuid(rawTripId) ? rawTripId : (await resolveTripId(rawTripId));
+    if (!tripId) {
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
+    }
+    const verifiedBy = isUuid((req as any).user?.id) ? (req as any).user.id : null;
+    const r = await prisma.document.updateMany({
+      where: {
+        entity_type: 'Trip', entity_id: tripId, deletedAt: null, status: DocStatus.PendingReview,
+        ai_extracted_json: { path: ['source'], equals: 'external_app_screenshot' },
+      },
+      data: { status: DocStatus.Verified, verified_by: verifiedBy },
+    });
+    void logAuditEvent({ req, action: 'TRIP_SCREENSHOTS_DISMISSED', entityType: 'Trip', entityId: tripId, metadata: { count: r.count } });
+    res.json({ success: true, data: { dismissed: r.count } });
+  } catch (error) {
+    logger.error({ err: error }, 'Failed to dismiss trip screenshots');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to mark the screenshots checked' } });
   }
 };
 
@@ -2191,7 +2228,7 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
       if (row.actual_departure) data.actual_departure = new Date(row.actual_departure);
       const arrival = data.actual_arrival ?? stop.actual_arrival;
       const departure = data.actual_departure ?? stop.actual_departure;
-      if (arrival && departure && departure < arrival) {
+      if (arrival && departure && Math.floor(departure.getTime() / 60_000) < Math.floor(arrival.getTime() / 60_000)) {
         return res.status(400).json({
           success: false,
           error: { code: 'DEPARTURE_BEFORE_ARRIVAL', message: `${stop.location_name || 'A stop'}: left is before arrived` },
@@ -2206,12 +2243,17 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
     const verified = await prisma.$transaction(async (tx) => {
       for (const u of updates) await tx.tripStop.update({ where: { id: u.id }, data: u.data });
       if (updates.some((u) => u.data.actual_departure)) await alignTripStartToFirstDeparture(tx, tripId);
-      const where = {
+      // Customer-app screenshots and every other driver send on the trip log (cargo photos of the
+      // other companies — Lazin, 15 Nov #9630: "time of other company not saving").
+      const where: Prisma.DocumentWhereInput = {
         entity_type: 'Trip',
         entity_id: tripId,
         deletedAt: null,
         status: DocStatus.PendingReview,
-        ai_extracted_json: { path: ['source'], equals: 'external_app_screenshot' },
+        OR: [
+          { ai_extracted_json: { path: ['source'], equals: 'external_app_screenshot' } },
+          { ai_extracted_json: { path: ['operation'], equals: TRIP_LOG_OPERATION } },
+        ],
       };
       // Only screenshots on a stop: one not on any stop has no time row in this sheet, so the
       // operator never checked it. Marking those too made a 4th "screenshot to check" vanish
@@ -3001,11 +3043,16 @@ export const getUnsettledCompletedTrips = async (req: Request, res: Response) =>
     const settingsRow = await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { assistantConfig: true } });
     const { lookbackDays } = normalizeAssistantConfig(settingsRow?.assistantConfig).reports.extraCharges;
     const since = new Date(Date.now() - lookbackDays * 24 * 60 * 60 * 1000);
+    // Trips the office put off for later ("Later") on this phone are left out of the page and the
+    // count: with 100+ waiting, the first page could be all put-off trips, so the button read "53"
+    // and opened on "That's everything" (TestFlight 15 Nov).
+    const exclude = String(req.query.exclude ?? '').split(',').map((x) => x.trim()).filter((x) => isUuid(x)).slice(0, 500);
     const where: Prisma.TripWhereInput = {
       deletedAt: null,
       status: TripStatus.Completed,
       is_post_trip_settled: false,
       OR: [{ actual_end: { gte: since } }, { actual_end: null, planned_start: { gte: since } }],
+      ...(exclude.length ? { id: { notIn: exclude } } : {}),
     };
     const [trips, count] = await Promise.all([
       prisma.trip.findMany({
@@ -3443,6 +3490,20 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
       },
     });
 
+    // Screenshots still to check, per trip — shown on each Monthly sets card (TestFlight 14 Nov:
+    // "show if any time stamp should be confirmed").
+    const toCheckRows = trips.length
+      ? await prisma.document.findMany({
+          where: {
+            entity_type: 'Trip', entity_id: { in: trips.map((t) => t.id) }, deletedAt: null, status: DocStatus.PendingReview,
+            ai_extracted_json: { path: ['source'], equals: 'external_app_screenshot' },
+          },
+          select: { entity_id: true },
+        })
+      : [];
+    const toCheckByTrip = new Map<string, number>();
+    for (const d of toCheckRows) if (d.entity_id) toCheckByTrip.set(d.entity_id, (toCheckByTrip.get(d.entity_id) ?? 0) + 1);
+
     type BoardTrip = ReturnType<typeof toBoardTrip>;
 
     function toBoardTrip(trip: (typeof trips)[number]) {
@@ -3474,6 +3535,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
             }
           : null,
         stops: { done: trip.stops.filter((s) => s.actual_arrival).length, total: trip.stops.length },
+        to_check: toCheckByTrip.get(trip.id) ?? 0,
         vehicle: trip.vehicle,
         vehicle_type: trip.vehicle_type ?? trip.quotation?.source_vehicle_label ?? trip.quotation?.vehicle_class ?? null,
         rate_category: trip.rate_category ?? trip.quotation?.line_type ?? null,

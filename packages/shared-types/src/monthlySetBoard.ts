@@ -18,6 +18,8 @@ export interface MonthlyBoardTrip {
   actual_start: string | null;
   actual_end: string | null;
   driver_workflow_state?: string | null;
+  /** Driver screenshots still waiting for their time to be checked. */
+  to_check?: number;
   date_is_inferred: boolean;
   driver: { id: string; ref_id: string | null; name: string; phone_primary: string | null; avatar_url?: string | null } | null;
   vehicle: { id: string; ref_id: string | null; plate_number: string; asset_type: string } | null;
@@ -74,7 +76,9 @@ export function setCounts(trips: MonthlyBoardTrip[]): SetCounts {
   const c: SetCounts = { total: trips.length, done: 0, running: 0, scheduled: 0 };
   for (const t of trips) {
     if (DONE.has(t.status)) c.done += 1;
-    else if (RUNNING.has(t.status)) c.running += 1;
+    // Delayed but never started is late to start, not running (TestFlight 13 Nov: Safi Ullah's
+    // 20:00 duty, "not started yet but showing in Running" — 6 running, 0 to start).
+    else if (RUNNING.has(t.status) && !(t.status === 'Delayed' && !t.actual_start)) c.running += 1;
     else c.scheduled += 1;
   }
   return c;

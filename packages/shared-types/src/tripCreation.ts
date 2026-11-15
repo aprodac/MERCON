@@ -90,6 +90,8 @@ export interface TripSlotRoute {
   intermediateLocationIds?: (string | null)[];
   /** A stop's own pin for this trip (e.g. a warehouse in that city), by index; null = the place's pin. */
   intermediateStopPins?: (SlotStopPin | null)[];
+  /** Load or Offload at each stop in between, by index (WhatsApp 5 Nov #8135); missing = Offload. */
+  intermediateStopTypes?: (StopKind | null)[];
 
   returnOrigin?: string;
   returnOriginLocationId?: string | null;
@@ -104,7 +106,15 @@ export interface TripSlotRoute {
   returnIntermediateLocations?: string[];
   returnIntermediateLocationIds?: (string | null)[];
   returnIntermediateStopPins?: (SlotStopPin | null)[];
+  returnIntermediateStopTypes?: (StopKind | null)[];
 }
+
+/** What happens at a stop in between: Load (Pickup) or Offload (Dropoff). */
+export type StopKind = 'Pickup' | 'Dropoff';
+
+/** The kind of the stop in between at `index`; Offload unless it was set to Load. */
+export const stopKindAt = (types: (StopKind | null)[] | undefined, index: number): StopKind =>
+  types?.[index] === 'Pickup' ? 'Pickup' : 'Dropoff';
 
 /** The exact spot of one stop on this trip, set on the create form. */
 export interface SlotStopPin {
@@ -116,7 +126,12 @@ export interface SlotStopPin {
 }
 
 /** A leg's in-between stops as trip stops, each with its place and, when set, this trip's own pin. */
-function midStops(names: string[] | undefined, ids: (string | null)[] | undefined, pins: (SlotStopPin | null)[] | undefined) {
+function midStops(
+  names: string[] | undefined,
+  ids: (string | null)[] | undefined,
+  pins: (SlotStopPin | null)[] | undefined,
+  types?: (StopKind | null)[],
+) {
   return (names || [])
     .map((raw, idx) => {
       const name = (raw || '').trim();
@@ -124,6 +139,7 @@ function midStops(names: string[] | undefined, ids: (string | null)[] | undefine
       return {
         name,
         location_id: safeUuid(ids?.[idx]),
+        stop_type: stopKindAt(types, idx),
         ...(pin ? { lat: pin.lat, lng: pin.lng, coordinate_precision: pin.precision, ...(pin.address ? { address: pin.address } : {}) } : {}),
       };
     })
@@ -164,7 +180,7 @@ export function buildStopsFromSlot(slot: TripSlotRoute, isRound: boolean): Built
       coordinate_precision: slot.originPrecision || (slot.originLat != null ? 'APPROXIMATE' : 'UNKNOWN'),
       update_canonical_location: slot.updateCanonicalOrigin === true,
     },
-    intermediates: midStops(slot.intermediateLocations, slot.intermediateLocationIds, slot.intermediateStopPins),
+    intermediates: midStops(slot.intermediateLocations, slot.intermediateLocationIds, slot.intermediateStopPins, slot.intermediateStopTypes),
     destination: {
       name: slot.destinationName || destStr,
       address: slot.destinationAddress || null,
@@ -185,7 +201,7 @@ export function buildStopsFromSlot(slot: TripSlotRoute, isRound: boolean): Built
         }
       : undefined,
     returnIntermediates: isRound
-      ? midStops(slot.returnIntermediateLocations, slot.returnIntermediateLocationIds, slot.returnIntermediateStopPins)
+      ? midStops(slot.returnIntermediateLocations, slot.returnIntermediateLocationIds, slot.returnIntermediateStopPins, slot.returnIntermediateStopTypes)
       : undefined,
     returnDestination: isRound
       ? {
@@ -320,7 +336,7 @@ export function buildQuotationFromSlot(slot: QuotationSlotInput, ctx: InlineQuot
       sequence: idx + 2,
       location_id: locId || null,
       source_label: locVal || null,
-      stop_type: 'Dropoff',
+      stop_type: stopKindAt(slot.intermediateStopTypes, idx),
     };
   });
 
@@ -339,12 +355,13 @@ export function buildQuotationFromSlot(slot: QuotationSlotInput, ctx: InlineQuot
       .map((locVal: string, idx: number) => ({
         locVal: (locVal || '').trim(),
         locId: slot.returnIntermediateLocationIds?.[idx] || (isUuid(locVal) ? locVal : null),
+        kind: stopKindAt(slot.returnIntermediateStopTypes, idx),
       }))
       .filter((x) => x.locVal || x.locId);
     let seq = quotationStops.length + 1;
     quotationStops.push({ sequence: seq++, leg_index: 1, location_id: retStartId, source_label: retStartName || null, stop_type: 'Pickup' });
     retMids.forEach((m) =>
-      quotationStops.push({ sequence: seq++, leg_index: 1, location_id: m.locId || null, source_label: m.locVal || null, stop_type: 'Dropoff' }),
+      quotationStops.push({ sequence: seq++, leg_index: 1, location_id: m.locId || null, source_label: m.locVal || null, stop_type: m.kind }),
     );
     quotationStops.push({ sequence: seq++, leg_index: 1, location_id: retEndId, source_label: retEndName || null, stop_type: 'Dropoff' });
   }

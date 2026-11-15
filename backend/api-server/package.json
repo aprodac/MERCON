@@ -64,13 +64,18 @@
     "test:same-day-trips": "node -r ts-node/register --test src/tests/sameDayTrips.test.ts",
     "test:trip-log": "node -r ts-node/register --test src/tests/tripLog.test.ts src/tests/tripLogRead.test.ts src/tests/tripLogArrive.test.ts",
     "test:stop-due": "node -r ts-node/register --test src/tests/stopDue.test.ts",
+    "test:trip-transit": "node -r ts-node/register --test src/tests/tripTransit.test.ts",
     "test:completed-on-create": "node -r ts-node/register --test src/tests/completedOnCreate.test.ts",
     "test:stop-times": "node -r ts-node/register --test src/tests/stopTimes.test.ts",
     "test:transit-times": "node -r ts-node/register --test src/tests/transitTimes.test.ts src/tests/transitQuotations.test.ts",
     "test:trip-delete": "node -r ts-node/register --test src/tests/tripDeleteNotice.test.ts",
     "test:repeat-trips": "node -r ts-node/register --test src/tests/repeatTrips.test.ts",
     "test:repeat-trips-db": "node -r ts-node/register --test src/tests/repeatTripsDb.test.ts",
-    "test:quotation-payout-clear": "node -r ts-node/register --test src/tests/quotationPayoutClear.test.ts"
+    "test:quotation-payout-clear": "node -r ts-node/register --test src/tests/quotationPayoutClear.test.ts",
+    "test:duty-stop-names": "node -r ts-node/register --test src/tests/dutyStopNames.test.ts",
+    "test:stop-kinds": "node -r ts-node/register --test src/tests/stopKinds.test.ts",
+    "test:trip-log-place-db": "node -r ts-node/register --test src/tests/tripLogPlaceDb.test.ts",
+    "test:partner-link-db": "node -r ts-node/register --test src/tests/partnerLinkDb.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

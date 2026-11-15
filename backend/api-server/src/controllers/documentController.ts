@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
-import { tripEnds } from '@mercon/shared-types';
+import { TRIP_LOG_OPERATION, tripEnds, usesTripLog } from '@mercon/shared-types';
+import { randomUUID } from 'crypto';
 import { env } from '../config/env';
 import { prisma } from '../db';
 import { DOCUMENT_LIST_SELECT, DOCUMENT_FILES_SELECT } from '../utils/documentSelect';
@@ -237,15 +238,30 @@ export const uploadDocument = async (req: Request, res: Response) => {
 
     // A trip upload from the office can say which stop / step it belongs to, the
     // same tags the driver app writes, so it shows under that stop on the trip.
-    let tripMeta: Record<string, string> | null = null;
+    let tripMeta: Record<string, unknown> | null = null;
     if (entity_type === 'Trip' && (req.body.stop_id || req.body.operation)) {
       tripMeta = { source: 'office' };
+      let stop: { id: string; actual_arrival: Date | null; actual_departure: Date | null } | null = null;
       if (typeof req.body.stop_id === 'string' && req.body.stop_id) {
-        const stop = await prisma.tripStop.findFirst({ where: { id: req.body.stop_id, tripId: entity_id, deletedAt: null }, select: { id: true } });
+        stop = await prisma.tripStop.findFirst({ where: { id: req.body.stop_id, tripId: entity_id, deletedAt: null }, select: { id: true, actual_arrival: true, actual_departure: true } });
         if (!stop) return reject('That stop is not on this trip');
         tripMeta.stop_id = stop.id;
       }
       if (typeof req.body.operation === 'string' && /^[a-z_]{1,40}$/.test(req.body.operation)) tripMeta.operation = req.body.operation;
+      // A trip run as a trip log: the office's photo at a stop is one of its sends, already on that
+      // stop, so it shows in Check stop times with its own time to check — not the driver's
+      // (TestFlight 12 Nov: "the photo I added isn't in Check timestamp; Edit time opens the driver's").
+      const trip = stop ? await prisma.trip.findFirst({ where: { id: entity_id, deletedAt: null }, select: { driver_workflow: true, driver_workflow_state: true } }) : null;
+      if (stop && trip && usesTripLog(trip)) {
+        Object.assign(tripMeta, {
+          operation: TRIP_LOG_OPERATION,
+          log_entry: `office-${randomUUID()}`,
+          placed_by: 'office',
+          log_placed: { action: 'attach', stop_id: stop.id, prev_arrival: stop.actual_arrival?.toISOString() ?? null, prev_departure: stop.actual_departure?.toISOString() ?? null },
+          gps: { captured_at: new Date().toISOString() },
+          ...(trip.driver_workflow === 'EXTERNAL_APP' ? { source: 'external_app_screenshot', added_by_office: true } : {}),
+        });
+      }
     }
 
     const urlFor = (f: Express.Multer.File) => (env.BASE_URL ? `${env.BASE_URL}/uploads/${f.filename}` : `/uploads/${f.filename}`);
@@ -266,7 +282,7 @@ export const uploadDocument = async (req: Request, res: Response) => {
         issue_date: parsedIssue,
         expiry_date: parsedExpiry,
         is_confidential: is_confidential === 'true' || is_confidential === true,
-        ...(tripMeta ? { ai_extracted_json: tripMeta } : {}),
+        ...(tripMeta ? { ai_extracted_json: tripMeta as any } : {}),
         created_by: userId,
         files: {
           create: uploaded.map((f, i) => ({
