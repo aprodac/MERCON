@@ -1,3 +1,4 @@
+import { TRANSIT_GRACE_MIN } from '@mercon/shared-types';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -17,11 +18,12 @@ import { tripService, type Trip, type TripStop } from '@/services/tripService';
 import PinChip, { isExactPin } from '@/components/locations/PinChip';
 import SetPinDialog from '@/components/locations/SetPinDialog';
 import { FileThumb } from './TripDetailsBits';
-import { STAGE_LABEL, minutesLate, timeReviewOf, toLightboxItems } from './stopEvidence';
+import { STAGE_LABEL, stopTransitTiming, timeReviewOf, toLightboxItems } from './stopEvidence';
 import TripTimesReviewDialog, { isAppScreenshot, isPendingScreenshot } from './TripTimesReviewDialog';
 
 /** Arrival within this many minutes of the plan counts as on time. */
-const ON_TIME_GRACE_MIN = 5;
+// The one grace for "late" everywhere (shared-types tripTransit).
+const ON_TIME_GRACE_MIN = TRANSIT_GRACE_MIN;
 
 interface Props {
   trip: Trip;
@@ -190,7 +192,8 @@ export default function TripStopsPanel({ trip, phase, documents, tz, formatTime,
             const name = stopTitle(s, i);
             const done = !!s.actual_arrival;
             const isNext = i === nextIndex;
-            const late = minutesLate(s.planned_arrival, s.actual_arrival);
+            // By the transit time: a stop in between is only behind pace, never late on its own.
+            const late = stopTransitTiming(trip as any, s.id).late;
             const stopUpdates = updatesFor(s.id);
             const needsTimeCheck = stopUpdates.some((u) => u.items.some((m) => timeReviewOf(docsById.get(m.id), s)));
             const bubble =

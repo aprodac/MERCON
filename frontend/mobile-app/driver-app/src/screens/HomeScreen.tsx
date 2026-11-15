@@ -11,7 +11,7 @@ import {
   MapPin, Globe, Clock, ChevronRight, ChevronDown, Building2, Navigation,
   Play, CheckCircle2, Wallet, MoreVertical, ArrowRight, ArrowLeft, Route, House, Camera, Settings, RotateCcw, Check,
 } from 'lucide-react-native';
-import { dutyHours, isDutyCategory, tripEnds, tripLogEntries, usesTripLog, TRIP_LOG_STATE } from '@mercon/shared-types';
+import { dutyHours, isDutyCategory, tripEnds, tripLogEntries, usesTripLog, TRIP_LOG_STATE, TRANSIT_GRACE_MIN } from '@mercon/shared-types';
 import { Colors, Spacing, Radius, Typography, Shadows } from '@mercon/mobile-shared/theme/tokens';
 import { Badge } from '@mercon/mobile-shared/components/Badge';
 import { DelayReportModal } from '../components/DelayReportModal';
@@ -169,7 +169,8 @@ function minutesLate(trip: MobileTrip): number {
   const due = new Date(trip.planned_start).getTime();
   if (Number.isNaN(due)) return 0;
   const late = Math.floor((Date.now() - due) / 60000);
-  return late >= 5 ? late : 0;
+  // The one grace for "late" (shared-types tripTransit), the same as the office's.
+  return late > TRANSIT_GRACE_MIN ? late : 0;
 }
 
 function formatCharge(val?: number | string | null): string {

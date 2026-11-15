@@ -13,7 +13,7 @@ import { View, Text, TouchableOpacity, ScrollView, Image, StyleSheet, Linking, u
 import { MapPin, Maximize2, Navigation, Phone, UserX } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
-import { isOnRoad, type LiveUnit } from '../../../lib/operator';
+import { isOnRoad, liveStopDue, type LiveUnit } from '../../../lib/operator';
 import { FleetMap } from '../../fleet/FleetMap';
 import { isDelayed, isSilent } from '../../fleet/fleetModel';
 import { initialsOf, niceName, shortName } from '../../trips/create/components/ui';
@@ -232,7 +232,11 @@ function TripCard({ row, now, time, width, onOpen, onTrack }: {
           ) : nextName ? (
             <>
               <Text style={s.meta} numberOfLines={1}>Next <Text style={s.metaStrong}>{nextName}</Text></Text>
-              {time(next!.planned_arrival) ? <Text style={s.meta}>{kind === 'late' ? 'Due' : 'ETA'} {time(next!.planned_arrival)}</Text> : null}
+              {(() => {
+                // When it is expected by the transit time: the leg's last stop is due, a stop in between on pace.
+                const d = liveStopDue(t, next!.id);
+                return d && time(d.due) ? <Text style={s.meta}>{d.pace ? 'Expected' : kind === 'late' ? 'Due' : 'ETA'} {time(d.due)}</Text> : null;
+              })()}
             </>
           ) : kind === 'confirm' ? (
             <>

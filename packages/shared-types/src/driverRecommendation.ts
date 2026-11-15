@@ -39,7 +39,7 @@ export interface DriverFacts {
   /** The driver's usual truck. */
   truck?: { id: string; plate?: string | null; capacityKg?: number | null; assetType?: string | null; inMaintenance?: boolean } | null;
   /** Their other active trips near this one (as primary or co-driver). */
-  bookings: Array<{ tripId?: string; start: string | Date; end?: string | Date | null }>;
+  bookings: Array<{ tripId?: string; ref?: string | null; start: string | Date; end?: string | Date | null }>;
   /** Their previous trip before this pickup: when it ends and where. */
   lastTrip?: { end: string | Date; endPlace?: string | null; endLocationId?: string | null } | null;
   /** Finished (delivered) trips in the lookback window on this lane / for this customer. */
@@ -81,6 +81,8 @@ export interface RankedDriver {
   restHours: number | null;
   /** Start of the trip it clashes with, for the UI to show in local time. */
   clashStart?: string;
+  /** The trip it clashes with ("TRP-0251"), so the office can see which one is in the way. */
+  clashRef?: string | null;
 }
 
 export const DRIVER_GROUP_LABELS: Record<DriverGroup, string> = {
@@ -140,6 +142,7 @@ export function rankDrivers(
     /* ── Rule-outs ── */
     let blockedReason: string | undefined;
     let clashStart: string | undefined;
+    let clashRef: string | null | undefined;
     const status = (d.status || 'Available').replace(/\s+/g, '');
     if (d.isActive === false || status === 'Inactive') blockedReason = 'Inactive';
     else if (status === 'OffDuty') blockedReason = 'Off duty';
@@ -153,6 +156,7 @@ export function rankDrivers(
       });
       if (clash) {
         clashStart = new Date(ms(clash.start)).toISOString();
+        clashRef = clash.ref ?? null;
         blockedReason = `Already booked at that time (needs a ${rules.bufferHours} h gap between trips)`;
       } else if (restHours !== null && restHours < rules.minRestHours) {
         blockedReason = `Only ${restHours} h rest before pickup (needs ${rules.minRestHours} h)`;
@@ -224,7 +228,7 @@ export function rankDrivers(
       ? 'best'
       : 'other';
 
-    return { driverId: d.driverId, score: blockedReason ? 0 : Math.min(100, score), group, blockedReason, clashStart, truckFit, truckClass, reasons, restHours };
+    return { driverId: d.driverId, score: blockedReason ? 0 : Math.min(100, score), group, blockedReason, clashStart, clashRef, truckFit, truckClass, reasons, restHours };
   });
 
   const order: DriverGroup[] = ['best', 'other', 'bigger', 'smaller', 'unavailable'];

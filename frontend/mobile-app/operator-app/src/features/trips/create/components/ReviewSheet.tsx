@@ -17,14 +17,28 @@ function Avatar({ d, size }: { d?: OperatorDriverOption | null; size: number }) 
   return <DriverAvatar initials={initialsOf(fullName(d))} avatarUrl={d?.avatar_url || d?.photo_url} size={size} />;
 }
 
-function Block({ icon: Icon, tint, fg, title, children }: { icon: any; tint: string; fg: string; title: string; children: React.ReactNode }) {
+/** Review step: change one part without going back through every step (TestFlight 12 Nov). */
+const EditCtx = React.createContext<((step: 1 | 2 | 3) => void) | null>(null);
+
+function ChangeLink({ step }: { step: 1 | 2 | 3 }) {
+  const onEdit = React.useContext(EditCtx);
+  if (!onEdit) return null;
+  return (
+    <TouchableOpacity onPress={() => onEdit(step)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Change">
+      <Text style={styles.changeText}>Change</Text>
+    </TouchableOpacity>
+  );
+}
+
+function Block({ icon: Icon, tint, fg, title, children, step }: { icon: any; tint: string; fg: string; title: string; children: React.ReactNode; step?: 1 | 2 | 3 }) {
   return (
     <View style={styles.block}>
       <View style={styles.blockHead}>
         <View style={[styles.blockIcon, { backgroundColor: tint }]}>
           <Icon size={13} color={fg} strokeWidth={2.3} />
         </View>
-        <Text style={styles.blockTitle}>{title}</Text>
+        <Text style={[styles.blockTitle, step ? { flex: 1 } : null]}>{title}</Text>
+        {step ? <ChangeLink step={step} /> : null}
       </View>
       {children}
     </View>
@@ -38,10 +52,13 @@ export function ReviewSheet({
   onConfirm,
   sameDay,
   checking,
+  onEdit,
 }: {
   form: CreateTripForm;
   visible: boolean;
   onClose: () => void;
+  /** Jump to a step to change it (customer / route / truck size: 1, times: 2, driver: 3). */
+  onEdit?: (step: 1 | 2 | 3) => void;
   /** `anyway`: create although the driver already has a trip that day. */
   onConfirm: (pastChoice: 'Completed' | 'Incomplete', anyway?: boolean) => void;
   /** The driver's trips already on those days — shown as a warning in place of "Create". */
@@ -102,6 +119,7 @@ export function ReviewSheet({
   const tone = !marginKnown ? 'none' : money.marginPct >= 20 ? 'good' : money.marginPct >= 5 ? 'thin' : 'low';
 
   return (
+    <EditCtx.Provider value={onEdit ?? null}>
     <AppModal visible={visible} onClose={onClose} type="bottom-sheet" title="Review trip" maxHeight="94%">
       <ScrollView style={{ maxHeight: 600 }} contentContainerStyle={{ gap: 10, paddingBottom: 4 }} showsVerticalScrollIndicator={false}>
         {/* Customer + route */}
@@ -109,9 +127,12 @@ export function ReviewSheet({
           <View style={styles.heroTop}>
             <CompanyAvatar name={form.selectedCustomer?.name} url={form.selectedCustomer?.logo_url || form.selectedCustomer?.avatar_url} size={40} />
             <View style={{ flex: 1 }}>
-              <Text style={styles.heroName} numberOfLines={1}>
-                {niceName(form.selectedCustomer?.name)}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={[styles.heroName, { flex: 1 }]} numberOfLines={1}>
+                  {niceName(form.selectedCustomer?.name)}
+                </Text>
+                <ChangeLink step={1} />
+              </View>
               <View style={styles.chips}>
                 <Text style={styles.chip}>{lineTypeLabel(form.rateCategory)}</Text>
                 <Text style={[styles.chip, form.isMonthly ? styles.chipMonthly : styles.chipExtra]}>{form.isMonthly ? 'Monthly' : 'Extra'}</Text>
@@ -132,7 +153,7 @@ export function ReviewSheet({
         </View>
 
         {/* When */}
-        <Block icon={CalendarDays} tint="#E6F1FB" fg="#185FA5" title={form.daysMode ? `${trips} days` : 'Schedule'}>
+        <Block icon={CalendarDays} tint="#E6F1FB" fg="#185FA5" title={form.daysMode ? `${trips} days` : 'Schedule'} step={2}>
           {form.daysMode ? (
             <>
               <View style={styles.dayStrip}>
@@ -310,13 +331,14 @@ export function ReviewSheet({
         </>
       )}
     </AppModal>
+    </EditCtx.Provider>
   );
 }
 
 function WhoBlock({ form }: { form: CreateTripForm }) {
   if (form.assignmentType === 'third_party') {
     return (
-      <Block icon={Handshake} tint="#EEEDFE" fg="#534AB7" title="3PL partner">
+      <Block icon={Handshake} tint="#EEEDFE" fg="#534AB7" title="3PL partner" step={3}>
         <Text style={styles.personName}>{niceName(form.selectedProvider?.name) || 'Partner'}</Text>
         <Text style={styles.muted}>
           {[niceName(form.thirdPartyDriverName), form.thirdPartyDriverPhone, form.thirdPartyVehiclePlate].filter(Boolean).join(' · ') || 'Driver and truck not given'}
@@ -329,7 +351,7 @@ function WhoBlock({ form }: { form: CreateTripForm }) {
   if (form.daysMode && form.monthlyMode === 'rotation') {
     const people = form.rotationDrivers.map((id) => form.drivers.find((d) => d.id === id)).filter(Boolean) as OperatorDriverOption[];
     return (
-      <Block icon={Users} tint="#EEEDFE" fg="#534AB7" title={`Rotating ${people.length} drivers`}>
+      <Block icon={Users} tint="#EEEDFE" fg="#534AB7" title={`Rotating ${people.length} drivers`} step={3}>
         {people.map((d) => {
           const truck = form.vehicles.find((v) => v.id === form.driverTruckId(d.id));
           return (
@@ -349,7 +371,7 @@ function WhoBlock({ form }: { form: CreateTripForm }) {
 
   if (form.driverId === UNASSIGNED) {
     return (
-      <Block icon={Clock3} tint="#FAEEDA" fg="#854F0B" title="Driver and truck">
+      <Block icon={Clock3} tint="#FAEEDA" fg="#854F0B" title="Driver and truck" step={3}>
         <Text style={[styles.personName, { color: '#854F0B' }]}>Assigned later, before dispatch</Text>
         {form.awbNumber ? <Text style={styles.awb}>AWB {form.awbNumber}</Text> : null}
       </Block>
@@ -360,7 +382,7 @@ function WhoBlock({ form }: { form: CreateTripForm }) {
   const truck = form.vehicleId === UNASSIGNED ? null : form.selectedVehicle;
   const changedDays = form.daysMode && form.monthlyMode === 'per_day' ? Object.keys(form.dayOverrides).length : 0;
   return (
-    <Block icon={Truck} tint="#EEEDFE" fg="#534AB7" title="Driver and truck">
+    <Block icon={Truck} tint="#EEEDFE" fg="#534AB7" title="Driver and truck" step={3}>
       <View style={styles.person}>
         <Avatar d={d} size={46} />
         <View style={{ flex: 1 }}>
@@ -440,6 +462,7 @@ function durationText(d1: string, t1: string, d2: string, t2: string): string {
 }
 
 const styles = StyleSheet.create({
+  changeText: { fontSize: 13, fontWeight: '800', color: Colors.primary },
   ttRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.gray200 },
   ttCap: { fontSize: 12, fontWeight: '700', color: Colors.gray500 },
   ttValue: { fontSize: 14, fontWeight: '800', color: Colors.gray900 },

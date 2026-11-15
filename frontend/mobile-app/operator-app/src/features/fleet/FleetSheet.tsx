@@ -25,7 +25,7 @@ import {
   ActivityIndicator, Animated, LayoutAnimation, PanResponder, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions,
 } from 'react-native';
 import { Check, ChevronDown, Route, ChevronLeft, ChevronRight, ChevronUp, Maximize2, X, ZoomIn } from 'lucide-react-native';
-import type { LiveTripMedia, LiveUnit, TripHalt, TripTimeSplit } from '../../lib/operator';
+import { liveStopDue, type LiveTripMedia, type LiveUnit, type TripHalt, type TripTimeSplit } from '../../lib/operator';
 import { niceName } from '../trips/create/components/ui';
 import type { makeTime } from '../trips/list/tripListModel';
 import { SILENT_COLOR, STATE_STYLE, TONE, unitState, unitTone, type UnitTone } from './FleetMap';
@@ -79,11 +79,14 @@ export function UnitRow({ unit: u, now, km, onPress, onLongPress, selected, time
         <Text style={s.rowPlate}>{u.vehicle?.plate_number ?? 'No truck'}<Text style={s.rowDriver}>{u.driver ? `  ·  ${niceName(u.driver.name)}` : ''}</Text></Text>
         <Text style={s.rowSub} numberOfLines={2}>
           {u.trip ? [u.trip.ref_id, niceName(u.trip.customer_name), next?.name ? `→ ${niceName(next.name)}` : null].filter(Boolean).join(' · ') : 'No trip'}
-          {time && next?.planned_arrival && !next.actual_arrival ? (
-            new Date(next.planned_arrival).getTime() < now
-              ? <Text style={{ color: BRAND, fontWeight: '600' }}>{`  ·  was due ${time(next.planned_arrival)}`}</Text>
-              : <Text style={{ color: INK, fontWeight: '600' }}>{`  ·  due ${time(next.planned_arrival)}`}</Text>
-          ) : null}
+          {(() => {
+            // By the transit time (shared-types tripTransit): a stop in between is only expected, never "was due".
+            const d = time && u.trip && next && !next.actual_arrival ? liveStopDue(u.trip, next.id) : null;
+            if (!d || !time) return null;
+            return !d.pace && new Date(d.due).getTime() < now
+              ? <Text style={{ color: BRAND, fontWeight: '600' }}>{`  ·  was due ${time(d.due)}`}</Text>
+              : <Text style={{ color: INK, fontWeight: '600' }}>{`  ·  ${d.pace ? 'expected' : 'due'} ${time(d.due)}`}</Text>;
+          })()}
         </Text>
         <Text style={s.rowSeen}>
           {note ? <Text style={{ color: note.color ?? INK, fontWeight: '700' }}>{`${note.text} · `}</Text> : null}

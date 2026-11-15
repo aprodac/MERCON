@@ -223,6 +223,14 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
     ];
   });
   const removeStop = (key: string) => setStops((list) => list.filter((st) => st.key !== key));
+  /** Drop the way back: the trip ends at the way out's last stop. */
+  const dropReturn = () => {
+    tap();
+    Alert.alert('No return load?', 'The way back is taken off this trip, so it ends at the way-out drop-off. Change the trip charge below if it is less now.', [
+      { text: 'Keep it', style: 'cancel' },
+      { text: 'Make it one way', style: 'destructive', onPress: () => setStops((list) => list.filter((st) => st.leg_index === 0)) },
+    ]);
+  };
   /** A stop in between that the driver hasn't reached: its place can be dragged among the others like it. */
   const draggable = (i: number) => editable(i) && !legEdge(i) && !stops[i].reached;
   /**
@@ -292,7 +300,8 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
         const endDelta = endIso && trip.planned_end ? Date.parse(endIso) - Date.parse(trip.planned_end) : startDelta;
         const payload: UpdateTripRouteInput = {
           planned_start: startIso,
-          planned_end: endIso,
+          // Made one way here: it ends when the way out does.
+          planned_end: endIso ?? (oneWay && initialStops.some((st) => st.leg_index > 0) ? stops[stops.length - 1]?.planned_arrival ?? undefined : undefined),
           isRound: !oneWay,
           stops: stops.map((st, i) => ({
             stop_type: st.stop_type,
@@ -453,13 +462,15 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
                       {!edge ? (
                         <TouchableOpacity
                           style={[s.stopTime, !st.planned_arrival && s.stopTimeMissing]}
-                          onPress={() => routeOpen && setStopWhen(st.key)}
-                          activeOpacity={routeOpen ? 0.7 : 1}
+                          // A stop not reached yet takes a time on a running trip too — the way back's loading time is
+                          // often known only later (TestFlight 14 Nov, TRP-0260: "now I want to set the time of leg 2").
+                          onPress={() => timesOpen && !st.reached && setStopWhen(st.key)}
+                          activeOpacity={timesOpen && !st.reached ? 0.7 : 1}
                           accessibilityLabel={`Time at ${stopLabel(i)}`}
                         >
                           <Clock size={13} color={st.planned_arrival ? Colors.gray500 : '#B54708'} />
                           <Text style={[s.stopTimeText, !st.planned_arrival && { color: '#B54708' }]} numberOfLines={1}>
-                            {st.planned_arrival ? `${st.stop_type === 'Pickup' ? 'Pickup' : 'Arrive'} ${whenText(wallOf(st.planned_arrival, tz))}` : routeOpen ? 'Set the time' : 'No time set'}
+                            {st.planned_arrival ? `${st.stop_type === 'Pickup' ? 'Pickup' : 'Arrive'} ${whenText(wallOf(st.planned_arrival, tz))}` : timesOpen && !st.reached ? 'Set the time' : 'No time set'}
                           </Text>
                         </TouchableOpacity>
                       ) : null}
@@ -481,6 +492,14 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
             }}
           />
           {errors.route ? <Text style={s.error}>{errors.route}</Text> : null}
+          {/* A round trip with no load for the way back (TestFlight 10 / 12 Nov: "add option — no return load
+              in this trip, editable, and edit the price"): the way back goes, the price stays editable below. */}
+          {stopsOpen && !oneWay && !stops.some((st) => st.leg_index > 0 && st.reached) ? (
+            <TouchableOpacity style={s.addStop} activeOpacity={0.75} onPress={dropReturn} accessibilityRole="button">
+              <X size={15} color={Colors.charcoal} strokeWidth={2.4} />
+              <Text style={s.addStopText}>No return load · make it one way</Text>
+            </TouchableOpacity>
+          ) : null}
           {stopsOpen ? legs.filter((leg) => !legClosed(leg)).map((leg) => (
             <TouchableOpacity key={leg} style={s.addStop} activeOpacity={0.75} onPress={() => { tap(); addStop(leg); }}>
               <Plus size={15} color={Colors.charcoal} strokeWidth={2.4} />

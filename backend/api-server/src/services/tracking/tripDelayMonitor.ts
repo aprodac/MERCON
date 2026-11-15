@@ -2,8 +2,9 @@ import { TripStatus, StopType, Role } from '@prisma/client';
 import { prisma } from '../../db';
 import { logger } from '../../utils/logger';
 import { DELAY_THRESHOLD_MINUTES } from '../tripLifecycle';
+import { nextStopVerdict } from '@mercon/shared-types';
 import { notifyOperatorsOfDelay, createNotification, createDriverNotification } from '../../controllers/notificationController';
-import { TRIP_LOG_STATE, isDutyCategory, stopDueAt } from '@mercon/shared-types';
+import { TRIP_LOG_STATE, isDutyCategory } from '@mercon/shared-types';
 
 let monitorInterval: NodeJS.Timeout | null = null;
 /** Trips already marked Delayed still get the driver prompt only this long after the stop was due. */
@@ -295,28 +296,31 @@ export async function checkTripsForDelay(now: Date = new Date()): Promise<number
           }
         }
       } else if (stage === TripStatus.InTransit) {
-        // The stop after the furthest one reached — a stop the truck left counts as
-        // reached even without an arrival time (TestFlight 24 Oct: TRP-0013 loaded at
-        // Jeddah at 20:30 and left, but stayed "late · due 20:00 at Jeddah").
+        // Judged by the transit time (shared-types tripTransit, owner 15 Nov): the next stop not
+        // reached yet — the loading by its booked time, the leg's last stop by leaving the loading +
+        // the TT. A stop in between is a pace, not a deadline: the trip is late only when the leg's
+        // last stop is projected late (behind pace by as much). A stop the truck left counts as
+        // reached even without an arrival time (TestFlight 24 Oct, TRP-0013).
         let reached = -1;
         trip.stops.forEach((s, i) => { if (s.actual_arrival !== null || s.actual_departure !== null) reached = i; });
-        const pendingStop = trip.stops.slice(reached + 1).find((s) => s.actual_arrival === null);
-        // A way-back stop with no planned time has no deadline: the trip's planned end
-        // is the way out's, so it read "Delayed" the moment the truck turned back
-        // (TestFlight 25 Oct, TRP-0066: "leg 2 time not set, but it's showing delayed").
-        const unplannedReturn = !!pendingStop && !pendingStop.planned_arrival && (pendingStop.leg_index ?? 0) > 0;
-        // Due by the transit time: the departure from the stop before + the planned time between
-        // them, never earlier than booked (TestFlight 29 Oct; shared-types stopDue.ts).
-        const pendingDue = pendingStop ? stopDueAt(trip.stops, trip.stops.indexOf(pendingStop)) : null;
-        const plannedTime = pendingDue || (unplannedReturn ? null : trip.planned_end);
-
-        if (plannedTime) {
-          const diffMs = now.getTime() - plannedTime.getTime();
-          const diffMinutes = Math.round(diffMs / 60000);
+        const pendingStop = trip.stops.slice(reached + 1).find((s) => s.actual_arrival === null) ?? null;
+        const next = nextStopVerdict(trip, now.getTime());
+        if (next && next.verdict.state !== 'no_plan') {
+          const { verdict, projection } = next;
+          const minutes = verdict.role === 'pace' ? projection?.lateMin ?? null : verdict.state === 'late' ? verdict.minutes : null;
+          if (minutes != null && minutes >= DELAY_THRESHOLD_MINUTES) {
+            isDelayed = true;
+            delayMinutes = minutes;
+            targetStop = pendingStop;
+          }
+        } else if (pendingStop && (pendingStop.leg_index ?? 0) === 0 && trip.planned_end) {
+          // No plan for the stop at all: the trip's planned end is the last word, way out only
+          // (a way-back stop with no time has no deadline — TestFlight 25 Oct, TRP-0066).
+          const diffMinutes = Math.round((now.getTime() - trip.planned_end.getTime()) / 60000);
           if (diffMinutes >= DELAY_THRESHOLD_MINUTES) {
             isDelayed = true;
             delayMinutes = diffMinutes;
-            targetStop = pendingStop || null;
+            targetStop = pendingStop;
           }
         }
       }

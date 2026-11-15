@@ -17,7 +17,7 @@
  * one trip failing never stops the others, and nothing here throws.
  */
 import { Role } from '@prisma/client';
-import { computeEta, isSilent, LATE_ALERT_MIN, located, nextStop, onTrip, formatDriveTime } from '@mercon/shared-types';
+import { computeEta, isSilent, LATE_ALERT_MIN, located, nextStop, onTrip, formatDriveTime, transitPlan } from '@mercon/shared-types';
 import { prisma } from '../../db';
 import { logger } from '../../utils/logger';
 import { createNotification } from '../../controllers/notificationController';
@@ -56,7 +56,7 @@ export function lateAlertText(u: LiveUnit, stopName: string, arrival: Date, plan
   };
 }
 
-async function alertLate(u: LiveUnit, stop: LiveStop, arrival: Date, lateByMin: number, tz: string): Promise<boolean> {
+async function alertLate(u: LiveUnit, stop: LiveStop, arrival: Date, lateByMin: number, tz: string, due: Date): Promise<boolean> {
   if (alerted.has(stop.id)) return false;
   const tripId = u.trip!.id;
   const already = await prisma.notification.findFirst({
@@ -70,7 +70,7 @@ async function alertLate(u: LiveUnit, stop: LiveStop, arrival: Date, lateByMin: 
     where: { role: { in: [Role.Admin, Role.Operator] }, isActive: true, deletedAt: null },
     select: { id: true },
   });
-  const { title, message } = lateAlertText(u, stop.name || stop.address || `stop ${stop.sequence}`, arrival, new Date(stop.planned_arrival!), lateByMin, tz);
+  const { title, message } = lateAlertText(u, stop.name || stop.address || `stop ${stop.sequence}`, arrival, due, lateByMin, tz);
   await Promise.all(staff.map((s) => createNotification(s.id, title, message, ETA_LATE_TYPE, 'Trip', tripId, undefined, { tab: 'stops', stopId: stop.id })));
   return true;
 }
@@ -118,8 +118,17 @@ export async function runEtaWatch(now = Date.now()): Promise<{ recorded: number;
           recorded++;
         }
 
-        if (!eta.approx && u.trip.phase !== 'delayed' && stop.planned_arrival && eta.lateByMin != null && eta.lateByMin >= LATE_ALERT_MIN) {
-          if (await alertLate(u, stop, eta.arrival, eta.lateByMin, tz)) alerts++;
+        // Due by the transit time (shared-types tripTransit): the loading at its booked time, the leg's
+        // last stop at leaving the loading + the TT. A stop in between is a pace only: no alert.
+        const plan = transitPlan({
+          rate_category: u.trip.rate_category, planned_start: u.trip.planned_start, actual_start: u.trip.actual_start,
+          stops: u.trip.stops.map((s) => ({ stop_sequence: s.sequence, stop_type: s.type, leg_index: s.leg_index, planned_arrival: s.planned_arrival, actual_arrival: s.actual_arrival, actual_departure: s.actual_departure, location_lat: s.lat, location_lng: s.lng })),
+        });
+        const p = plan[u.trip.stops.findIndex((s) => s.id === stop.id)];
+        const due = p && p.role !== 'pace' ? p.due : null;
+        const lateBy = due ? Math.round((eta.arrival.getTime() - due.getTime()) / 60000) : null;
+        if (!eta.approx && u.trip.phase !== 'delayed' && due && lateBy != null && lateBy >= LATE_ALERT_MIN) {
+          if (await alertLate(u, stop, eta.arrival, lateBy, tz, due)) alerts++;
         }
       } catch (err) {
         logger.warn({ err, tripId: u.trip?.id }, '[EtaWatcher] trip skipped');

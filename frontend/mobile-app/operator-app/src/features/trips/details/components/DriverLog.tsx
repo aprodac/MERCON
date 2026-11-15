@@ -288,7 +288,15 @@ export function LogStopSheet({ trip, entry, f, tz, onClose, onDone }: {
     if (ms - sent > 3 * 3600_000) ms -= 24 * 3600_000;
     return new Date(ms).toISOString();
   };
-  const departBad = !!(arrive && depart && Date.parse(depart) < Date.parse(arrive));
+  // To the minute: the wheel sets no seconds (TestFlight 12 Nov).
+  /** Left earlier than Arrived on the wheel is past midnight: the next day (TestFlight 11 Nov). */
+  const pastArrival = (iso: string | null) => {
+    if (!iso || !arrive) return iso;
+    const a = Math.floor(Date.parse(arrive) / 60_000);
+    const d = Math.floor(Date.parse(iso) / 60_000);
+    return d < a && a - d < 24 * 60 ? new Date(Date.parse(iso) + 86_400_000).toISOString() : iso;
+  };
+  const departBad = !!(arrive && depart && Math.floor(Date.parse(depart) / 60_000) < Math.floor(Date.parse(arrive) / 60_000));
   const canSave = !!entry && !!target && !!arrive && !departBad && (target !== 'new' || !!name.trim()) && !saving;
 
   const save = async () => {
@@ -391,7 +399,7 @@ export function LogStopSheet({ trip, entry, f, tz, onClose, onDone }: {
           <TimeWheel
             key={`${entry.id}-${editing}`}
             value={clock(editing === 'arrive' ? arrive : depart) === '—' ? clock(entry.at) : clock(editing === 'arrive' ? arrive : depart)}
-            onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c)) : setDepart(withClock(c)))}
+            onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c)) : setDepart(pastArrival(withClock(c))))}
           />
         ) : null}
         {editing === 'depart' && depart ? (

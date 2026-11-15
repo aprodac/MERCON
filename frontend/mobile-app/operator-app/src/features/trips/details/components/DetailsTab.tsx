@@ -10,7 +10,7 @@ import {
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
-import { dutyEndsAt } from '@mercon/shared-types';
+import { dutyEndsAt, transitLegs } from '@mercon/shared-types';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { DriverAvatar } from '../../../drivers/components/DriverAvatar';
 import { PhoneActivityRow } from '../../../drivers/phone/PhoneActivityRow';
@@ -18,7 +18,7 @@ import { DocumentPackSheet, type PackOwnerKind } from '../../../documents/Docume
 import { initialsOf, niceName } from '../../create/components/ui';
 import { transitText } from '../../create/components/TransitSheet';
 import type { LiveGpsFix, OperatorTripDetail, OperatorTripDocument, TripOverview, TripPhase } from '../../../../lib/operator';
-import { ON_TIME_GRACE_MIN, TONE, type Tone, ago, billingLabel, canChangeAssignment, formatDuration, lineType, moneyOf, runTimes, sar, sortedStops, stopTiming, type Formatters, tripLegsOf, stopName, dutyOf } from '../tripDetailsModel';
+import { ON_TIME_GRACE_MIN, TONE, type Tone, ago, billingLabel, canChangeAssignment, formatDuration, lineType, moneyOf, runTimes, sar, sortedStops, stopTiming, transitTripOf, tripOverTT, type Formatters, tripLegsOf, stopName, dutyOf } from '../tripDetailsModel';
 import { Card, Chip, Divider, INK, InfoRow, MUTED, SectionHead } from './parts';
 
 interface Props {
@@ -67,12 +67,15 @@ function scheduleRows(trip: OperatorTripDetail, f: Formatters): { label: string;
   const out = legs.outbound;
   const back = legs.ret;
   const going = [out[0]?.planned_arrival || trip.planned_start, out[out.length - 1]?.planned_arrival] as const;
-  const returning = [back[0]?.planned_arrival, back[back.length - 1]?.planned_arrival || trip.planned_end] as const;
-  const ttGoing = tt(...going);
-  const ttBack = tt(...returning);
+  // The way back's own times only — it used to borrow the way out's end ("by Tue 10 Nov 23:00", TRP-0214).
+  const returning = [back[0]?.planned_arrival, back[back.length - 1]?.planned_arrival] as const;
+  const ttLegs = transitLegs(transitTripOf(trip));
+  const ttOf = (leg: 0 | 1) => { const m = ttLegs.find((L) => L.leg === leg)?.ttMin; return m ? transitText(m) : null; };
+  const ttGoing = ttOf(0) ?? tt(...going);
+  const ttBack = ttOf(1);
   return [
     { label: 'Leg 1 · going', value: span(...going) },
-    { label: 'Leg 2 · returning', value: span(...returning) },
+    { label: 'Leg 2 · returning', value: returning[0] || returning[1] ? span(...returning) : 'No time set · Edit trip to add it' },
     ...(ttGoing || ttBack ? [{ label: 'Transit time', value: [ttGoing ? `${ttGoing} going` : null, ttBack ? `${ttBack} back` : null].filter(Boolean).join(' · ') }] : []),
   ];
 }
@@ -195,7 +198,9 @@ function PreTripChecks({ checks, f }: { checks: NonNullable<TripOverview['checks
 /** How the finished trip actually ran: when, how long, how far, how punctual, and whether it's been invoiced. */
 function TripSummary({ trip, overview, f }: { trip: OperatorTripDetail; overview: TripOverview | null; f: Formatters }) {
   const stops = sortedStops(trip);
-  const judged = stops.map((_, i) => stopTiming(stops, i).late).filter((m): m is number => m != null);
+  // Judged where there is a deadline (the loading, a leg's last stop): a stop in between is a pace only.
+  const judged = stops.map((st) => stopTiming(trip, st).late).filter((m): m is number => m != null);
+  const tt = tripOverTT(trip);
   const onTime = judged.filter((m) => m <= ON_TIME_GRACE_MIN).length;
   const late = judged.length - onTime;
   const run = runTimes(trip);
@@ -213,6 +218,12 @@ function TripSummary({ trip, overview, f }: { trip: OperatorTripDetail; overview
       color: run.sec ? (run.sec <= run.allowed ? TONE.green.fg : TONE.red.fg) : undefined,
     }] : []),
     ...run.legs.map((l) => ({ label: l.label, value: `${formatDuration(l.sec)}${l.allowed ? ` · allowed ${formatDuration(l.allowed)}` : ''}` })),
+    // Against the transit time, said plainly (TestFlight 11 Nov: "TT 5 h, driver took 6 h, not evident he's late").
+    ...(tt.legs.length ? [{
+      label: 'Against TT',
+      value: tt.delayed ? `Completed with delay · ${formatDuration(tt.overMin * 60)} over` : 'Within the TT',
+      color: tt.delayed ? TONE.red.fg : TONE.green.fg,
+    }] : []),
     // Under 1 km means the truck's GPS never reported the drive, not that it didn't move.
     { label: 'Distance driven', value: meters >= 1000 ? `${Math.round(meters / 1000)} km` : 'No GPS record' },
     {

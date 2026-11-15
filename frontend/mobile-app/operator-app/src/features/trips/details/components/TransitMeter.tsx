@@ -12,7 +12,8 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import type { OperatorTripDetail, TripPhase } from '../../../../lib/operator';
-import { formatDuration, tripLegsOf, type Formatters, type Stop } from '../tripDetailsModel';
+import { transitLegs } from '@mercon/shared-types';
+import { formatDuration, transitTripOf, type Formatters } from '../tripDetailsModel';
 import { Card, INK, MUTED } from './parts';
 
 const GREEN = '#15803D';
@@ -22,33 +23,24 @@ const BLUE = '#1D4ED8';
 const ms = (iso: string | null | undefined) => (iso ? Date.parse(iso) : NaN);
 
 function legClock(trip: OperatorTripDetail, phase: TripPhase, now: number) {
-  const legs = tripLegsOf(trip);
-  const out = legs.outbound as Stop[];
-  const back = legs.round ? (legs.ret as Stop[]) : [];
-  const outDone = !!out[out.length - 1]?.actual_arrival;
-  // On the way back once the way out is done (its first stop is the way out's last).
-  const onBack = back.length > 0 && outDone;
-  const stops = onBack ? [out[out.length - 1], ...back] : out;
-  if (stops.length < 2) return null;
-  const first = stops[0];
-  const last = stops[stops.length - 1];
-  const planned = (ms(last.planned_arrival) - ms(onBack ? first.planned_arrival : first.planned_arrival)) / 60_000;
-  if (!Number.isFinite(planned) || planned <= 0) return null;
-  const startIso = onBack
-    ? first.actual_departure ?? first.actual_arrival ?? null
-    : first.actual_departure ?? first.actual_arrival ?? trip.actual_start ?? null;
-  const start = ms(startIso);
-  const arrived = ms(last.actual_arrival);
+  // The leg on the road and its TT, by the one rule (shared-types tripTransit): the way out until its
+  // last stop is reached, then the way back. TT = the loading's planned time → the last stop's.
+  const legs = transitLegs(transitTripOf(trip));
+  if (!legs.length) return null;
+  const L = legs.find((x) => !x.arrivedAt) ?? legs[legs.length - 1];
+  if (L.ttMin == null || L.ttMin <= 0) return null;
   const finished = phase === 'done' || phase === 'cancelled';
+  const start = L.startedAt?.getTime() ?? NaN;
+  const arrived = L.arrivedAt?.getTime() ?? NaN;
   const ended = Number.isFinite(arrived) || finished;
   const end = Number.isFinite(arrived) ? arrived : finished ? ms(trip.actual_end) : now;
   return {
-    label: back.length ? (onBack ? 'Way back' : 'Way out') : null,
-    planned,
-    startIso: Number.isFinite(start) ? startIso : null,
+    label: legs.length > 1 ? (L.leg === 1 ? 'Way back' : 'Way out') : null,
+    planned: L.ttMin,
+    startIso: Number.isFinite(start) ? new Date(start).toISOString() : null,
     used: Number.isFinite(start) && Number.isFinite(end) ? Math.max(0, (end - start) / 60_000) : null,
     ended,
-    dueIso: Number.isFinite(start) ? new Date(start + planned * 60_000).toISOString() : null,
+    dueIso: Number.isFinite(start) ? new Date(start + L.ttMin * 60_000).toISOString() : null,
   };
 }
 

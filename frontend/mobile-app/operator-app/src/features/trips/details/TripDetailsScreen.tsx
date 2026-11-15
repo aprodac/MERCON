@@ -21,6 +21,7 @@ import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { chooseMedia } from '@mercon/mobile-shared/lib/camera';
+import { DelaySheet } from './components/DelaySheet';
 import { PartnerCard } from './components/PartnerCard';
 import {
   invalidateOperatorTrips, operatorService, type DriverUpdate, type OperatorDriver, type OperatorTripDocument, type OperatorVehicle, type TripDocKind,
@@ -96,11 +97,16 @@ export default function TripDetailsScreen() {
   const [viewer, setViewer] = useState<{ items: ViewerItem[]; index: number; title: string; update?: DriverUpdate } | null>(null);
   const [checkingTimes, setCheckingTimes] = useState(false);
   const [timesStop, setTimesStop] = useState<string | null>(null);
+  /** The stop whose delay reason the office is writing. */
+  const [delayStop, setDelayStop] = useState<Stop | null>(null);
+  // One upload at a time: a second tap while the picker / upload is busy sent the same photo twice
+  // (TestFlight 12 Nov: "I uploaded 1 picture from my gallery, it came as two").
+  const uploadBusy = useRef(false);
   const [logEntry, setLogEntry] = useState<LogEntry | null>(null);
   // A 10 / 12 hours duty shows its timeline; its stop list (made from the screenshots) folds away.
   const [dutyReview, setDutyReview] = useState(false);
   // Customer-app trips check their screenshots in one flow (DutyTimeline) — "Check times" from a stop or photo opens it there.
-  const [reviewAsk, setReviewAsk] = useState<{ stop: string | null; at: number } | null>(null);
+  const [reviewAsk, setReviewAsk] = useState<{ stop: string | null; doc?: string | null; at: number } | null>(null);
   // Confirm delivery / change a finished trip's end: asks when it ended (TestFlight 4 Nov, TRP-0136).
   const [endSheet, setEndSheet] = useState<'confirm' | 'edit' | null>(null);
   /** A photo being moved to another stop (the stop picker is open). */
@@ -323,6 +329,7 @@ export default function TripDetailsScreen() {
       Alert.alert('Upload failed', getApiErrorMessage(e));
     } finally {
       setUploading(false);
+      uploadBusy.current = false;
     }
   };
 
@@ -330,6 +337,8 @@ export default function TripDetailsScreen() {
   // A photo, screenshot or video the office adds at one stop (TestFlight 19 Oct: "option to add photo,
   // screenshot and video by the operator") — filed under that stop like the driver's own.
   const uploadAtStop = async (st: { id: string; stop_type: string; leg_index?: number | null }) => {
+    if (uploadBusy.current) return;
+    uploadBusy.current = true;
     try {
       const media = await chooseMedia();
       if (!media) return;
@@ -419,10 +428,11 @@ export default function TripDetailsScreen() {
   const askMove = (docId: string, fromStopId: string | null) => { setViewer(null); setTimeout(() => setMoving({ docId, fromStopId }), 300); };
 
   const externalApp = trip.driver_workflow === 'EXTERNAL_APP';
-  const openTimes = (stopId: string | null) => {
+  /** `docId`: the photo the time was asked from — its own send opens, not the stop's first (TestFlight 12 Nov). */
+  const openTimes = (stopId: string | null, docId: string | null = null) => {
     setViewer(null);
     setTimeout(() => {
-      if (externalApp) { setTab('stops'); setReviewAsk({ stop: stopId, at: Date.now() }); return; }
+      if (externalApp) { setTab('stops'); setReviewAsk({ stop: stopId, doc: docId, at: Date.now() }); return; }
       setTimesStop(stopId);
       setCheckingTimes(true);
     }, 300);
@@ -462,8 +472,8 @@ export default function TripDetailsScreen() {
         timeAction: st && (st.actual_arrival || externalApp) ? {
           label: st.actual_arrival ? `Edit ${name}'s time` : `Set ${name}'s time`,
           short: st.actual_arrival ? 'Edit time' : 'Set time',
-          onPress: () => openTimes(st.id),
-        } : externalApp ? { label: 'Check times', onPress: () => openTimes(null) } : null,
+          onPress: () => openTimes(st.id, m.id),
+        } : externalApp ? { label: 'Check times', onPress: () => openTimes(null, m.id) } : null,
         deleteAction: { onPress: () => deletePhoto(m.id) },
         moveAction: stops.length > 1 ? { onPress: () => askMove(m.id, st?.id ?? null) } : null,
         pinAction: canPin ? {
@@ -629,6 +639,8 @@ export default function TripDetailsScreen() {
                 onRestorePhotos={restorePhotos}
                 onUndoStepBack={undoStepBack}
                 onAddMedia={uploadAtStop}
+                onSetStopTime={(id) => { setTimesStop(id); setCheckingTimes(true); }}
+                onDelayReason={(st) => setDelayStop(st)}
               />
             </DutyTimeline>
             </>
@@ -669,6 +681,8 @@ export default function TripDetailsScreen() {
               onRestorePhotos={restorePhotos}
               onUndoStepBack={undoStepBack}
               onAddMedia={uploadAtStop}
+                onSetStopTime={(id) => { setTimesStop(id); setCheckingTimes(true); }}
+                onDelayReason={(st) => setDelayStop(st)}
             />
             </>
           ) : (
@@ -749,6 +763,8 @@ export default function TripDetailsScreen() {
       />
       <PinSheet target={pinTarget} tripId={trip.id} timeOf={f.time} onClose={() => setPinTarget(null)} onSaved={reload} />
       <LogStopSheet trip={trip} entry={logEntry} f={f} tz={tz} onClose={() => setLogEntry(null)} onDone={reload} />
+      <DelaySheet tripId={trip.id} stop={delayStop ? { id: delayStop.id, name: stopName(delayStop, stops.indexOf(delayStop)), delay_reason: delayStop.delay_reason, delay_note: delayStop.delay_note } : null}
+        onClose={() => setDelayStop(null)} onSaved={reload} onAddVideo={() => { const st = delayStop; if (st) void uploadAtStop(st); }} />
       <TripTimesSheet visible={checkingTimes} trip={trip} tz={tz} stopId={timesStop} onClose={() => setCheckingTimes(false)} onDone={reload} />
       <MoreSheet
         visible={sheet === 'more'}

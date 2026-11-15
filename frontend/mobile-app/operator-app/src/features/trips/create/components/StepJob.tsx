@@ -14,7 +14,8 @@ import { quotationBilling, quotationClass, quotationLineType, type CreateTripFor
 import { Chip, CompanyAvatar, ErrorText, FieldButton, Label, LinkButton, PickerSheet, Section, SkeletonRows, TextField, fmtSar, niceName, tap, ui } from './ui';
 import { transitText } from './TransitSheet';
 
-const CHARGE_PRESETS = ['Waiting', 'Loading / unloading', 'Toll', 'Night stay', 'Extra stop'];
+// Jack trolley and Labour: TestFlight 12 Nov ("how to add extra charges of jack trolley, labour etc.?").
+const CHARGE_PRESETS = ['Labour', 'Jack trolley', 'Waiting', 'Loading / unloading', 'Toll', 'Night stay', 'Extra stop'];
 
 type LocationTarget =
   | { kind: 'origin' }
@@ -200,7 +201,7 @@ export function StepJob({ form, showErrors, onSetPayout }: {
           </TouchableOpacity>
         </View>
       ))}
-      <LinkButton label="+ Add charge" onPress={() => setSheet('charge')} />
+      <LinkButton label="+ Add extra charge (labour, jack trolley…)" onPress={() => setSheet('charge')} />
     </>
   );
 
