@@ -1,35 +1,47 @@
 /**
- * Home's top card: what needs you, as one tile per kind that has something in
- * it (never a 0 tile), most important first: Not started, No GPS, Photos to
+ * Home's top section: what needs you, one card per kind that has something in
+ * it (never a 0 card), most important first: Not started, No GPS, Photos to
  * send, Check stop times… (Lazin, 15 Nov #9642–#9643: "the notifications on
  * top, then Monthly / Extra as the main thing; Done / On the road isn't needed
- * at the top"). The old ring of done / on the road / to start is gone — those
- * counts live in Monthly | Extra and Live trips — and so are the split bar and
- * the folded chip row, which said the same thing a third and fourth way.
- * Three tiles, "Show N more" up to six. A tile opens that kind's own page; "To
- * do" opens Notifications → To do. Nothing pending → one quiet "All clear" line.
+ * at the top"). Each kind is its own card (owner, 15 Nov: "split into separate
+ * cards") in a two-column grid: icon, count, the kind, and which trip or truck
+ * it is about ("TRP-0340 is delayed", "+2 more"). Red for urgent, amber for
+ * today, quiet for later. Four cards, "Show N more" up to eight. A card opens
+ * that kind's page; "To do" opens Notifications → To do. Nothing pending → one
+ * quiet "All clear" line.
  */
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, LayoutAnimation } from 'react-native';
 import { ChevronDown, ChevronRight, CircleCheckBig } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
-import type { ActionKind, Urgency } from '../actions/actionModel';
+import type { ActionItem, ActionKind, Urgency } from '../actions/actionModel';
 import { KIND } from '../actions/NeedsAction';
 import { INK, LINE, MUTED, tap } from '../../notifications/components/parts';
 import { TILE_LABEL, type NeedTile } from './needsTiles';
+import { SectionHead } from './SectionHead';
 
-const FIRST = 3;
-const MOST = 6;
-/** A tile's colour comes from its most urgent item: red now, amber today, quiet for later. */
-const TILE: Record<Urgency, { bg: string; fg: string }> = {
-  now: { bg: 'rgba(217,45,32,0.30)', fg: '#FECACA' },
-  today: { bg: 'rgba(245,158,11,0.20)', fg: '#FDE68A' },
-  watch: { bg: 'rgba(255,255,255,0.08)', fg: 'rgba(255,255,255,0.72)' },
+const FIRST = 4;
+const MOST = 8;
+/** A card's colour comes from its most urgent item: red now, amber today, quiet for later. */
+const TONE: Record<Urgency, { bg: string; border: string; icon: string; iconBg: string; label: string }> = {
+  now: { bg: '#FEF3F2', border: '#FECDCA', icon: '#D92D20', iconBg: '#FEE4E2', label: '#B42318' },
+  today: { bg: '#FFFAEB', border: '#FEDF89', icon: '#B54708', iconBg: '#FEF0C7', label: '#93370D' },
+  watch: { bg: Colors.white, border: LINE, icon: '#52525B', iconBg: '#F1F1F4', label: INK },
 };
 
-export function NeedsCard({ needs, loading, onTodo, onKind }: {
+/** "TRP-0340 is delayed", or "TRP-0340 is delayed +2 more". */
+function aboutLine(t: NeedTile, items: ActionItem[]): string | null {
+  const mine = items.filter((i) => i.kind === t.kind);
+  const lead = mine.find((i) => i.urgency === t.urgency) ?? mine[0];
+  if (!lead) return null;
+  return t.count > 1 ? `${lead.title} +${t.count - 1} more` : lead.title;
+}
+
+export function NeedsCard({ needs, items, loading, onTodo, onKind }: {
   /** From needTiles(): only kinds with items, most important first. */
   needs: NeedTile[];
+  /** The items behind the cards, for the "which trip" line. */
+  items: ActionItem[];
   loading: boolean;
   onTodo: () => void;
   onKind: (kind: ActionKind) => void;
@@ -45,7 +57,13 @@ export function NeedsCard({ needs, loading, onTodo, onKind }: {
     setOpen((o) => !o);
   };
 
-  if (loading && !needs.length) return <View style={[s.card, { height: 132, opacity: 0.9 }]} />;
+  if (loading && !needs.length) {
+    return (
+      <View style={s.grid}>
+        {[0, 1].map((i) => <View key={i} style={[s.card, s.skel]} />)}
+      </View>
+    );
+  }
 
   if (!total) {
     return (
@@ -58,54 +76,38 @@ export function NeedsCard({ needs, loading, onTodo, onKind }: {
   }
 
   return (
-    <View style={s.card}>
-      <View style={s.head}>
-        <Text style={s.title} numberOfLines={1} accessibilityRole="header">
-          {total} {total === 1 ? 'thing needs' : 'things need'} you
-        </Text>
-        {urgent > 0 ? (
-          <View style={s.urgent}>
-            <View style={s.urgentDot} />
-            <Text style={s.urgentText}>{urgent} urgent</Text>
-          </View>
-        ) : null}
-        <View style={{ flex: 1 }} />
-        <TouchableOpacity style={s.todoBtn} onPress={() => { tap(); onTodo(); }} hitSlop={8} accessibilityRole="button" accessibilityLabel="Open To do">
-          <Text style={s.todo}>To do</Text>
-          <ChevronRight size={15} color="rgba(255,255,255,0.7)" />
-        </TouchableOpacity>
-      </View>
-
-      <View style={s.tiles}>
+    <View style={{ gap: 10 }}>
+      <SectionHead title={urgent ? `Needs you · ${urgent} urgent` : 'Needs you'} count={total} link="To do" onLink={onTodo} />
+      <View style={s.grid}>
         {shown.map((t) => {
-          const tone = TILE[t.urgency];
+          const tone = TONE[t.urgency];
           const Icon = KIND[t.kind].icon;
+          const about = aboutLine(t, items);
           return (
             <TouchableOpacity
               key={t.kind}
-              style={[s.tile, { backgroundColor: tone.bg }]}
+              style={[s.card, { backgroundColor: tone.bg, borderColor: tone.border }, shown.length === 1 && s.cardFull]}
               onPress={() => { tap(); onKind(t.kind); }}
-              activeOpacity={0.7}
+              activeOpacity={0.75}
               accessibilityRole="button"
-              accessibilityLabel={`${t.count} ${TILE_LABEL[t.kind]}`}
+              accessibilityLabel={`${t.count} ${TILE_LABEL[t.kind]}${about ? `: ${about}` : ''}`}
             >
-              <View style={s.tileTop}>
-                <Text style={s.tileNum}>{t.count}</Text>
-                <Icon size={15} color={tone.fg} strokeWidth={2.3} />
+              <View style={s.top}>
+                <View style={[s.icon, { backgroundColor: tone.iconBg }]}><Icon size={16} color={tone.icon} strokeWidth={2.3} /></View>
+                <Text style={s.num}>{t.count}</Text>
               </View>
-              <Text style={[s.tileLabel, { color: tone.fg }]} numberOfLines={2}>{TILE_LABEL[t.kind]}</Text>
+              <Text style={[s.label, { color: tone.label }]} numberOfLines={1}>{TILE_LABEL[t.kind]}</Text>
+              {about ? <Text style={s.about} numberOfLines={2}>{about}</Text> : null}
             </TouchableOpacity>
           );
         })}
-        {/* Keep a part-filled last row's tiles the same width as the rest. */}
-        {Array.from({ length: (3 - (shown.length % 3)) % 3 }, (_, i) => <View key={`pad${i}`} style={s.tilePad} />)}
       </View>
 
       {more > 0 ? (
         <TouchableOpacity style={s.more} onPress={toggle} activeOpacity={0.6} accessibilityRole="button" accessibilityState={{ expanded: open }}>
           <Text style={s.moreText}>{open ? 'Show less' : `Show ${more} more`}</Text>
           <View style={open ? { transform: [{ rotate: '180deg' }] } : undefined}>
-            <ChevronDown size={15} color="rgba(255,255,255,0.7)" />
+            <ChevronDown size={15} color={MUTED} />
           </View>
         </TouchableOpacity>
       ) : null}
@@ -114,23 +116,17 @@ export function NeedsCard({ needs, loading, onTodo, onKind }: {
 }
 
 const s = StyleSheet.create({
-  card: { backgroundColor: INK, borderRadius: 24, padding: 16, gap: 12 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 28 },
-  title: { flexShrink: 1, fontSize: 15, fontWeight: '700', color: Colors.white },
-  urgent: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  urgentDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#F04438' },
-  urgentText: { fontSize: 13, fontWeight: '600', color: '#FECACA' },
-  todoBtn: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  todo: { fontSize: 13, color: 'rgba(255,255,255,0.7)' },
-
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tile: { flexGrow: 1, flexBasis: '30%', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, gap: 2 },
-  tilePad: { flexGrow: 1, flexBasis: '30%' },
-  tileTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  tileNum: { fontSize: 20, fontWeight: '800', color: Colors.white, fontVariant: ['tabular-nums'] },
-  tileLabel: { fontSize: 12, fontWeight: '600', lineHeight: 16 },
-  more: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, height: 26 },
-  moreText: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.75)' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  card: { flexGrow: 1, flexBasis: '45%', minHeight: 112, borderRadius: 18, borderWidth: 1, padding: 12, gap: 4 },
+  cardFull: { flexBasis: '100%' },
+  skel: { backgroundColor: '#ECECEF', borderColor: '#ECECEF' },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 2 },
+  icon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  num: { fontSize: 24, fontWeight: '800', color: INK, fontVariant: ['tabular-nums'], letterSpacing: -0.5 },
+  label: { fontSize: 14, fontWeight: '800' },
+  about: { fontSize: 12, fontWeight: '500', color: MUTED, lineHeight: 16 },
+  more: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, height: 30 },
+  moreText: { fontSize: 13, fontWeight: '700', color: MUTED },
 
   clear: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: Colors.white, borderRadius: 18, borderWidth: 1, borderColor: LINE, paddingHorizontal: 14, paddingVertical: 14 },
   clearText: { flex: 1, fontSize: 14, fontWeight: '600', color: INK },

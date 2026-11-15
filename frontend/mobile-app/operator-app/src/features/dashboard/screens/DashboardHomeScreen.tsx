@@ -4,8 +4,8 @@
  * main block, then the rest; "Done / On the road" no longer repeats at the top.
  *   greeting          "Good afternoon, <name>" with today's date at the end of the line
  *   EmergencyStrip    only while a driver emergency is open
- *   NeedsCard         what needs you, a tile per kind (Not started, No GPS,
- *                     Photos to send, Check stop times…), most important first
+ *   NeedsCard         what needs you, a separate card per kind (Not started, No GPS,
+ *                     Photos to send, Check stop times…) naming its trip, most important first
  *   BillingSplitCard  Monthly | Extra: each customer's set with its logo, progress
  *                     and drivers' faces; today's extra trips one row each
  *   LiveTrips         a card per trip on the road (map, truck photo, customer
@@ -85,6 +85,7 @@ export default function DashboardHomeScreen() {
         {/* Alerts first, then Monthly | Extra as the main block (Lazin, 15 Nov #9642–#9643). */}
         <NeedsCard
           needs={needs}
+          items={inbox.items}
           loading={inbox.loading}
           onTodo={() => router.push({ pathname: '/notifications', params: { tab: 'todo' } })}
           onKind={(kind) => router.push({ pathname: '/needs-action', params: { kind } })}
