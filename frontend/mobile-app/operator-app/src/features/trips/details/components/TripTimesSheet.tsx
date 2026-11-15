@@ -6,7 +6,7 @@
  * hits "Next" to move on. An untouched time keeps the driver's tapped time.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView, FlatList } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView, FlatList, useWindowDimensions } from 'react-native';
 import { isoToWall, placeSimilarity, resolveStopTimes, type StopTimeRow, type TripLogRead } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
@@ -103,6 +103,12 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
   const rowsScroll = useRef<ScrollView>(null);
   const rowY = useRef<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
+  /**
+   * While editing, the screenshot takes what the sheet has left after the editor and Save
+   * (about 600 pt), so Save never drops off a shorter phone.
+   */
+  const { height: winH } = useWindowDimensions();
+  const editShotH = Math.max(120, Math.min(300, Math.round(winH * 0.94 - 600)));
   /** Which time the wheels are editing: index into stops × FIELDS. */
   const [active, setActive] = useState<number | null>(null);
 
@@ -322,7 +328,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
                       </Text>
                     </View>
                     {/* Pinch to zoom at either size, also while a time is being edited (TestFlight: "not able to zoom"). */}
-                    <ZoomableImage uri={resolveMediaUrl(item.file_url)} style={[s.shot, active !== null && !tall && s.shotEditing, tall && (active === null ? s.shotTall : s.shotTallEditing)]} />
+                    <ZoomableImage uri={resolveMediaUrl(item.file_url)} style={[s.shot, tall && s.shotTall, active !== null && { height: tall ? Math.min(editShotH + 80, 380) : editShotH }]} />
                     <View style={s.sizeBtn} pointerEvents="none">
                       {tall ? <Minimize2 size={14} color="#fff" strokeWidth={2.4} /> : <Maximize2 size={14} color="#fff" strokeWidth={2.4} />}
                     </View>
@@ -558,10 +564,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
 
 const s = StyleSheet.create({
   shot: { width: '100%', height: 200, borderRadius: 14, backgroundColor: '#F1F3F7' },
-  // While a time is being edited the picture shrinks so the rows above the wheel stay readable.
-  shotEditing: { height: 210 },
   shotTall: { height: 440 },
-  shotTallEditing: { height: 300 },
   shotNo: { position: 'absolute', top: 8, left: 8, zIndex: 2, backgroundColor: 'rgba(17,17,17,0.66)', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
   shotNoText: { color: '#fff', fontSize: 11, fontWeight: '700' },
   sizeBtn: { position: 'absolute', top: 8, right: 8, width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(17,17,17,0.55)', alignItems: 'center', justifyContent: 'center' },
