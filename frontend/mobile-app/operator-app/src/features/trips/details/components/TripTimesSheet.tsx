@@ -6,7 +6,7 @@
  * hits "Next" to move on. An untouched time keeps the driver's tapped time.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView, FlatList } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView, FlatList, useWindowDimensions } from 'react-native';
 import { isoToWall, placeSimilarity, resolveStopTimes, type StopTimeRow, type TripLogRead } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
@@ -103,6 +103,12 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
   const rowsScroll = useRef<ScrollView>(null);
   const rowY = useRef<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
+  /**
+   * While editing, the screenshot takes what the sheet has left after the editor and Save
+   * (about 600 pt), so Save never drops off a shorter phone.
+   */
+  const { height: winH } = useWindowDimensions();
+  const editShotH = Math.max(120, Math.min(300, Math.round(winH * 0.94 - 600)));
   /** Which time the wheels are editing: index into stops × FIELDS. */
   const [active, setActive] = useState<number | null>(null);
 
@@ -272,10 +278,14 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
     if (hasError) return;
     setSaving(true);
     try {
+      // A changed stop sends BOTH its times, as the sheet shows and checked them. Sending only the
+      // changed one let the server pair it with its own copy of the other — and when that copy
+      // differed, a correct 22:46 (7 Nov) → 05:00 (8 Nov) came back "left is before arrived"
+      // (owner 15 Nov, TRP-0182).
       await operatorService.confirmTripTimes(trip.id, (edited.length ? changes : []).map((c) => ({
         stop_id: c.stopId,
-        ...(c.arrival.changed && c.arrival.iso ? { actual_arrival: c.arrival.iso } : {}),
-        ...(c.departure.changed && c.departure.iso ? { actual_departure: c.departure.iso } : {}),
+        ...(c.arrival.iso ? { actual_arrival: c.arrival.iso } : {}),
+        ...(c.departure.iso ? { actual_departure: c.departure.iso } : {}),
       })), badStops);
       onDone();
       onClose();
@@ -318,7 +328,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
                       </Text>
                     </View>
                     {/* Pinch to zoom at either size, also while a time is being edited (TestFlight: "not able to zoom"). */}
-                    <ZoomableImage uri={resolveMediaUrl(item.file_url)} style={[s.shot, active !== null && !tall && s.shotEditing, tall && (active === null ? s.shotTall : s.shotTallEditing)]} />
+                    <ZoomableImage uri={resolveMediaUrl(item.file_url)} style={[s.shot, tall && s.shotTall, active !== null && { height: tall ? Math.min(editShotH + 80, 380) : editShotH }]} />
                     <View style={s.sizeBtn} pointerEvents="none">
                       {tall ? <Minimize2 size={14} color="#fff" strokeWidth={2.4} /> : <Maximize2 size={14} color="#fff" strokeWidth={2.4} />}
                     </View>
@@ -350,6 +360,10 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
         </View>
       ) : null}
 
+      {/* While a time is being edited the list steps aside: it was squeezed to a cut-off sliver
+          between the screenshot and the wheels (owner 15 Nov: "confusing and difficult in the
+          middle area"). The editor shows the stop's own Arrived / Left with their days instead. */}
+      {active === null ? (<>
       {/* Pinned above the list, so the columns stay named while scrolling. */}
       <View style={s.headRow}>
         <Text style={[s.cap, { flex: 1 }]}>STOP</Text>
@@ -406,6 +420,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
           );
         })}
       </ScrollView>
+      </>) : null}
 
       {active !== null && stops[Math.floor(active / 2)] ? (() => {
         const i = Math.floor(active / 2);
@@ -419,8 +434,13 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
           <View style={s.panel}>
             <View style={s.panelHead}>
               <View style={s.panelTitle}>
-                <View style={s.fieldChip}><Text style={s.fieldChipText}>{FIELD_LABEL[field]}</Text></View>
+                {checked(st) ? (
+                  <View style={s.tick} accessibilityLabel="Checked">
+                    <Check size={10} color="#fff" strokeWidth={3.4} />
+                  </View>
+                ) : null}
                 <Text style={[s.name, { flexShrink: 1 }]} numberOfLines={1}>{stopName(st, i)}</Text>
+                <Text style={s.hint}>· stop {i + 1} of {stops.length}</Text>
               </View>
               {picked ? (
                 <TouchableOpacity onPress={() => { set(st.id, field, ''); setTypedDate((t) => ({ ...t, [st.id]: { ...(t[st.id] ?? {}), [field]: undefined } })); }} hitSlop={8}>
@@ -428,6 +448,26 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
                 </TouchableOpacity>
               ) : null}
             </View>
+            {/* This stop's two times side by side, each with its day, so "22:46 on 7 Nov → 05:00 on
+                8 Nov" reads at a glance. Tap one to edit it. */}
+            <View style={s.tabs}>
+              {FIELDS.map((f, k) => {
+                const idx = i * 2 + k;
+                if (hidden(idx)) return null;
+                const iso = resolved[i][f].iso;
+                const v = shown(idx);
+                const on = idx === active;
+                const err = !!resolved[i][f].error;
+                return (
+                  <TouchableOpacity key={f} style={[s.tab, on && s.tabOn, err && !on && s.tabErr]} onPress={() => edit(idx, true)} accessibilityRole="button" accessibilityState={{ selected: on }}>
+                    <Text style={[s.tabLabel, on && s.tabLabelOn]}>{FIELD_LABEL[f]}</Text>
+                    <Text style={[s.tabTime, on && s.tabTimeOn, !v && s.inputEmpty]}>{v ? v.slice(0, 5) : 'not set'}</Text>
+                    {iso ? <Text style={[s.tabDay, on && s.tabDayOn]}>{longDay(isoToWall(iso, tz).date)}</Text> : null}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {problemOf(i) ? <Text style={s.problem}>{problemOf(i)}</Text> : null}
             {/* The day, with ‹ › to move it (TestFlight 24 Oct: "a date column … for any confusion"). */}
             <View style={s.dayRow}>
               <TouchableOpacity style={s.dayBtn} onPress={() => shiftDay(active, -1)} hitSlop={6} accessibilityLabel="Day before">
@@ -524,10 +564,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
 
 const s = StyleSheet.create({
   shot: { width: '100%', height: 200, borderRadius: 14, backgroundColor: '#F1F3F7' },
-  // While a time is being edited the picture shrinks so the rows above the wheel stay readable.
-  shotEditing: { height: 130 },
   shotTall: { height: 440 },
-  shotTallEditing: { height: 320 },
   shotNo: { position: 'absolute', top: 8, left: 8, zIndex: 2, backgroundColor: 'rgba(17,17,17,0.66)', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
   shotNoText: { color: '#fff', fontSize: 11, fontWeight: '700' },
   sizeBtn: { position: 'absolute', top: 8, right: 8, width: 26, height: 26, borderRadius: 13, backgroundColor: 'rgba(17,17,17,0.55)', alignItems: 'center', justifyContent: 'center' },
@@ -537,6 +574,16 @@ const s = StyleSheet.create({
   dotOn: { backgroundColor: INK, width: 16 },
   dotPending: { backgroundColor: '#F59E0B' },
   hint: { fontSize: 12, color: MUTED },
+  tabs: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  tab: { flex: 1, borderRadius: 12, borderWidth: 1, borderColor: '#E4E4E7', backgroundColor: '#FAFAFB', paddingVertical: 7, paddingHorizontal: 10 },
+  tabOn: { borderColor: INK, borderWidth: 2, backgroundColor: '#FFFFFF' },
+  tabErr: { borderColor: '#F04438', backgroundColor: '#FEF3F2' },
+  tabLabel: { fontSize: 10.5, fontWeight: '700', color: MUTED, letterSpacing: 0.4, textTransform: 'uppercase' },
+  tabLabelOn: { color: INK },
+  tabTime: { fontSize: 18, fontWeight: '700', color: '#52525B', fontVariant: ['tabular-nums'], marginTop: 1 },
+  tabTimeOn: { color: INK },
+  tabDay: { fontSize: 11.5, fontWeight: '600', color: MUTED },
+  tabDayOn: { color: INK },
   hintStrong: { fontWeight: '700', color: INK },
   cap: { fontSize: 10.5, fontWeight: '700', color: MUTED, letterSpacing: 0.6 },
   capCol: { textAlign: 'center' },
@@ -560,8 +607,6 @@ const s = StyleSheet.create({
   panel: { marginTop: 10, padding: 12, borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E4E4E7', gap: 6 },
   panelHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   panelTitle: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
-  fieldChip: { backgroundColor: INK, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
-  fieldChipText: { color: '#fff', fontSize: 11, fontWeight: '800' },
   link: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
   dayRow: { flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'center' },
   dayBtn: { width: 32, height: 28, borderRadius: 8, backgroundColor: '#FFFFFF', borderWidth: StyleSheet.hairlineWidth, borderColor: '#D4D4D8', alignItems: 'center', justifyContent: 'center' },
