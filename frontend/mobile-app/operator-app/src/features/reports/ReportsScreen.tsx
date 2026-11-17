@@ -1,19 +1,29 @@
 /**
- * Route: /reports — every report the operator app can show and download. View and download
- * only (#9849, #9857): the full table is the Excel file, shared to WhatsApp, Files or email.
+ * Route: /reports — the report library. Yesterday at a glance on top (trips, late, on-time
+ * bar), then each report as a document: its XLSX mark, what it answers, its sheets, and a live
+ * cue (late yesterday, on time this week, need a reason). View and download only (#9849, #9857).
  */
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, ChevronRight, FileSpreadsheet, ListChecks, ReceiptText, TimerReset, Users, type LucideIcon } from 'lucide-react-native';
+import { ChevronRight } from 'lucide-react-native';
 import { AppTopBar } from '@/components/AppTopBar';
-import { Card, INK, MUTED, PAGE, tap } from '../trips/details/components/parts';
+import { tap } from '../trips/details/components/parts';
 import { reportsApi } from './reportsApi';
-import { periodRange } from './reportModel';
+import { periodRange, rangeText } from './reportModel';
 
-interface Row { Icon: LucideIcon; title: string; sub: string; tone: string; bg: string; badge?: { text: string; fg: string; bg: string } | null; go: () => void }
+const short = (m: number | null | undefined) => (m == null ? '—' : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`);
+import { MONO, OnTimeBar, R, XlsxMark } from './reportUi';
+
+interface Doc {
+  title: string;
+  text: string;
+  sheets: string[];
+  cue?: { text: string; color: string; bg: string } | null;
+  go: () => void;
+}
 
 export default function ReportsScreen() {
   const router = useRouter();
@@ -22,75 +32,123 @@ export default function ReportsScreen() {
   const qy = useQuery({ queryKey: ['reports', 'transit', y], queryFn: () => reportsApi.transitDelays({ startDate: y.start, endDate: y.end }), staleTime: 5 * 60_000 });
   const qw = useQuery({ queryKey: ['reports', 'transit', w], queryFn: () => reportsApi.transitDelays({ startDate: w.start, endDate: w.end }), staleTime: 5 * 60_000 });
 
-  const late = qy.data?.summary.late;
+  const ys = qy.data?.summary;
+  const road = qy.data?.rows.filter((r) => r.status === 'no_times' && r.departed_at).length ?? 0;
   const pct = qw.data?.summary.pct_late;
   const needReason = qw.data?.rows.filter((r) => r.status === 'late' && !r.reason).length ?? 0;
+  const worstDriver = qw.data?.groups.driver.find((g) => g.late > 0);
 
-  const delays: Row[] = [
+  const delays: Doc[] = [
     {
-      Icon: TimerReset, title: 'Daily delay report', sub: 'Which truck was late, by how much, for which customer', tone: '#C2372B', bg: '#FDECEA',
-      badge: late == null ? null : late ? { text: `${late} late yesterday`, fg: '#C2372B', bg: '#FDECEA' } : { text: 'None late yesterday', fg: '#13804B', bg: '#E7F6EE' },
+      title: 'Daily delay report',
+      text: 'Which truck was late, by how much, and for which customer. Like the JDL report.',
+      sheets: ['Trips', 'By driver', 'By truck', 'By route'],
+      cue: ys == null ? null : ys.late ? { text: `${ys.late} late yesterday`, color: R.late, bg: R.lateSoft } : { text: 'None late yesterday', color: R.ok, bg: R.okSoft },
       go: () => router.push({ pathname: '/report-delays', params: { period: 'yesterday' } }),
     },
     {
-      Icon: Users, title: 'Drivers who are often late', sub: 'This month, per driver, the most late first', tone: '#B26A00', bg: '#FFF4E0',
-      badge: pct == null ? null : { text: `${Math.round(100 - pct)}% on time · 7 d`, fg: pct <= 10 ? '#13804B' : '#B26A00', bg: pct <= 10 ? '#E7F6EE' : '#FFF4E0' },
+      title: 'Drivers who are often late',
+      text: worstDriver ? `This week: ${worstDriver.label}, ${worstDriver.late} late of ${worstDriver.legs}.` : 'This month per driver, the most late first.',
+      sheets: ['By driver'],
+      cue: pct == null ? null : { text: `${Math.round(100 - pct)}% on time · 7 days`, color: pct <= 10 ? R.ok : pct <= 30 ? R.warn : R.late, bg: pct <= 10 ? R.okSoft : pct <= 30 ? R.warnSoft : R.lateSoft },
       go: () => router.push({ pathname: '/report-delays', params: { period: 'month', view: 'driver' } }),
     },
     {
-      Icon: ListChecks, title: 'Late trips with no reason', sub: 'Last 7 days, only late trips', tone: '#1F4FD1', bg: '#EEF1FB',
-      badge: needReason ? { text: `${needReason} need a reason`, fg: '#B26A00', bg: '#FFF4E0' } : null,
+      title: 'Late trips, no reason yet',
+      text: 'Last 7 days, only the late trips — add why on the trip.',
+      sheets: ['Trips'],
+      cue: needReason ? { text: `${needReason} need a reason`, color: R.warn, bg: R.warnSoft } : null,
       go: () => router.push({ pathname: '/report-delays', params: { period: 'week', late: '1' } }),
     },
   ];
-  const sheets: Row[] = [
-    { Icon: CalendarClock, title: 'Daily trip sheet', sub: "One customer, one day, in their own Excel layout", tone: '#1F4FD1', bg: '#EEF1FB', go: () => router.push({ pathname: '/report-sheets', params: { period: 'day' } }) },
-    { Icon: FileSpreadsheet, title: 'Monthly trip sheet', sub: 'The month you send the customer', tone: '#1F4FD1', bg: '#EEF1FB', go: () => router.push({ pathname: '/report-sheets', params: { period: 'last_month' } }) },
-    { Icon: ReceiptText, title: 'Statement of account', sub: 'Invoices, payments and balance', tone: '#1F4FD1', bg: '#EEF1FB', go: () => router.push({ pathname: '/report-sheets', params: { period: 'month', kind: 'statement' } }) },
+  const sheets: Doc[] = [
+    { title: 'Daily trip sheet', text: "One customer's trips for one day, in their own Excel layout.", sheets: ['Trips'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'day' } }) },
+    { title: 'Monthly trip sheet', text: 'The month you send the customer, the same layout.', sheets: ['Trips'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'last_month' } }) },
+    { title: 'Statement of account', text: 'Invoices, payments and the running balance.', sheets: ['Statement'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'month', kind: 'statement' } }) },
   ];
 
   return (
     <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Reports" />
       <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={qy.isRefetching} onRefresh={() => { qy.refetch(); qw.refetch(); }} />}>
-        <Text style={s.hint}>Open a report to see it, then Download Excel to send it.</Text>
-        <Group title="Delays" rows={delays} />
-        <Group title="Customer sheets" rows={sheets} />
+        <TouchableOpacity activeOpacity={0.9} onPress={() => { tap(); delays[0].go(); }} style={s.glance} accessibilityRole="button" accessibilityLabel="Open yesterday's delay report">
+          <View style={s.glanceHead}>
+            <Text style={s.glanceKicker}>YESTERDAY · {rangeText(y.start, y.end).toUpperCase()}</Text>
+            <ChevronRight size={16} color={R.faint} />
+          </View>
+          <View style={s.glanceRow}>
+            <Big label="Trips" value={ys ? String(ys.legs) : '—'} />
+            <Big label="Late" value={ys ? String(ys.late) : '—'} color={ys?.late ? R.late : R.ok} />
+            <Big label="Avg late" value={ys ? short(ys.avg_late_min) : '—'} />
+            <Big label="Worst" value={ys?.worst ? short(ys.worst.delay_min) : '—'} color={ys?.worst ? R.late : undefined} last />
+          </View>
+          {ys ? <OnTimeBar onTime={ys.on_time} late={ys.late} road={road} none={ys.legs - ys.measured - road} /> : <View style={s.barGhost} />}
+        </TouchableOpacity>
+
+        <Shelf title="Delay reports" docs={delays} />
+        <Shelf title="Customer sheets" docs={sheets} />
+        <Text style={s.foot}>Every report downloads as an .xlsx you can send on WhatsApp. Customer layouts are uploaded on the web, under Customer › Excel exports.</Text>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function Group({ title, rows }: { title: string; rows: Row[] }) {
+function Big({ label, value, color, last }: { label: string; value: string; color?: string; last?: boolean }) {
   return (
-    <View style={{ gap: 8 }}>
-      <Text style={s.group}>{title}</Text>
-      {rows.map((r) => (
-        <TouchableOpacity key={r.title} activeOpacity={0.85} onPress={() => { tap(); r.go(); }} accessibilityRole="button" accessibilityLabel={r.title}>
-          <Card style={s.row}>
-            <View style={[s.icon, { backgroundColor: r.bg }]}><r.Icon size={18} color={r.tone} strokeWidth={2.3} /></View>
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={s.title}>{r.title}</Text>
-              <Text style={s.sub} numberOfLines={2}>{r.sub}</Text>
-              {r.badge ? <View style={[s.badge, { backgroundColor: r.badge.bg }]}><Text style={[s.badgeText, { color: r.badge.fg }]}>{r.badge.text}</Text></View> : null}
+    <View style={[s.big, last && { borderRightWidth: 0 }]}>
+      <Text style={s.bigLabel}>{label}</Text>
+      <Text style={[s.bigValue, color ? { color } : null]} numberOfLines={1}>{value}</Text>
+    </View>
+  );
+}
+
+function Shelf({ title, docs }: { title: string; docs: Doc[] }) {
+  return (
+    <View style={{ gap: 0 }}>
+      <View style={s.shelfHead}><Text style={s.shelfTitle}>{title}</Text><View style={s.shelfRule} /></View>
+      <View style={s.shelf}>
+        {docs.map((d, i) => (
+          <TouchableOpacity key={d.title} activeOpacity={0.85} onPress={() => { tap(); d.go(); }} style={[s.doc, i === docs.length - 1 && { borderBottomWidth: 0 }]} accessibilityRole="button" accessibilityLabel={d.title}>
+            <XlsxMark size={34} />
+            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+              <Text style={s.docTitle}>{d.title}</Text>
+              <Text style={s.docText} numberOfLines={2}>{d.text}</Text>
+              <View style={s.docMeta}>
+                {d.sheets.map((t) => <View key={t} style={s.sheetTag}><Text style={s.sheetTagText}>{t}</Text></View>)}
+                {d.cue ? <View style={[s.cue, { backgroundColor: d.cue.bg }]}><View style={[s.cueDot, { backgroundColor: d.cue.color }]} /><Text style={[s.cueText, { color: d.cue.color }]}>{d.cue.text}</Text></View> : null}
+              </View>
             </View>
-            <ChevronRight size={18} color={MUTED} />
-          </Card>
-        </TouchableOpacity>
-      ))}
+            <ChevronRight size={18} color={R.faint} />
+          </TouchableOpacity>
+        ))}
+      </View>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: PAGE },
-  body: { paddingHorizontal: 16, paddingBottom: 40, gap: 16 },
-  hint: { fontSize: 12.5, color: MUTED },
-  group: { fontSize: 11, fontWeight: '800', color: MUTED, textTransform: 'uppercase', letterSpacing: 0.6 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
-  icon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 15, fontWeight: '800', color: INK },
-  sub: { fontSize: 12.5, color: MUTED, fontWeight: '600' },
-  badge: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 8, marginTop: 4 },
-  badgeText: { fontSize: 11.5, fontWeight: '800' },
+  page: { flex: 1, backgroundColor: R.page },
+  body: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 40, gap: 18 },
+  glance: { backgroundColor: R.paper, borderRadius: 4, borderWidth: 1, borderColor: R.gridStrong, borderTopWidth: 4, borderTopColor: R.coral, padding: 14, gap: 12 },
+  glanceHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  glanceKicker: { fontSize: 10.5, fontWeight: '900', letterSpacing: 1.1, color: R.sub },
+  glanceRow: { flexDirection: 'row' },
+  big: { flex: 1, paddingRight: 8, marginRight: 8, borderRightWidth: 1, borderRightColor: R.grid },
+  bigLabel: { fontSize: 9.5, fontWeight: '800', color: R.faint, letterSpacing: 0.9, textTransform: 'uppercase' },
+  bigValue: { fontSize: 16, fontWeight: '900', color: R.ink, ...MONO },
+  barGhost: { height: 12, borderRadius: 3, backgroundColor: R.none },
+  shelfHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
+  shelfTitle: { fontSize: 11, fontWeight: '900', color: R.ink, letterSpacing: 1.1, textTransform: 'uppercase' },
+  shelfRule: { flex: 1, height: 1, backgroundColor: R.gridStrong },
+  shelf: { backgroundColor: R.paper, borderRadius: 4, borderWidth: 1, borderColor: R.gridStrong },
+  doc: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderBottomWidth: 1, borderBottomColor: R.grid },
+  docTitle: { fontSize: 15.5, fontWeight: '900', color: R.ink },
+  docText: { fontSize: 12.5, color: R.sub, fontWeight: '600', lineHeight: 17 },
+  docMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5, marginTop: 2 },
+  sheetTag: { paddingHorizontal: 6, paddingVertical: 2, borderWidth: 1, borderColor: R.grid, backgroundColor: R.head, borderRadius: 3 },
+  sheetTagText: { fontSize: 10.5, fontWeight: '700', color: R.sub },
+  cue: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 3 },
+  cueDot: { width: 6, height: 6, borderRadius: 3 },
+  cueText: { fontSize: 11.5, fontWeight: '800' },
+  foot: { fontSize: 12, color: R.sub, lineHeight: 17 },
 });
