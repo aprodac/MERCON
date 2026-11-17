@@ -28,6 +28,7 @@ import { loadTripMedia, type LiveStop, type LiveTripMedia } from '../fleetLiveMa
 import { publicImage } from './publicImages';
 import { whatsAppGroupUrl, TRUCK_MAX_KPH, truckDriveSeconds, transitPlan, isDutyCategory, TRANSIT_GRACE_MIN } from '@mercon/shared-types';
 import { logLinkOpen } from './linkOpens';
+import { namesFor, placeKey } from '../geo/placeNames';
 
 export const TRACKING_UPDATE_KEY = 'tracking';
 export const TRACKING_CHANNEL = 'tracking_link';
@@ -139,6 +140,8 @@ export interface PublicTracking {
     recorded_at: string;
     fresh: boolean;
     moving: boolean;
+    /** The nearest town ("Al Quwayiyah"), once looked up — null until then. */
+    place?: string | null;
   } | null;
   /** Drive to the next stop (to the pickup for a trip that hasn't started). */
   eta: { stop_index: number; arrival: string; seconds: number; distance_m: number } | null;
@@ -333,6 +336,8 @@ export function buildPublicTracking(input: {
   all: RouteResult | null;
   media?: LiveTripMedia | null;
   customer?: { name: string; logo_url: string | null } | null;
+  /** The nearest town to the truck's position (see truckPlace). */
+  place?: string | null;
   now: Date;
 }): PublicTracking {
   const { overview, meta, ahead, all, now, options } = input;
@@ -447,6 +452,7 @@ export function buildPublicTracking(input: {
       recorded_at: pos.recorded_at,
       fresh: pos.fresh,
       moving: pos.fresh && (pos.speed_kph ?? 0) > 3,
+      place: input.place ?? null,
     } : null,
     eta,
     eta_gap,
@@ -609,6 +615,8 @@ export async function buildTripTracking(
     ahead = from == null ? null : await roadAhead(tripId, pos, overview.stops.slice(from), now);
   }
 
+  const place = pos && (overview.phase === 'active' || overview.phase === 'planned') ? await truckPlace(db, pos) : null;
+
   // Photos go out as links only — an inline (base64) image is moved to a file first.
   const [logo, avatar, truckPhoto] = await Promise.all([
     meta.customer?.id ? publicImage(db, { table: 'customer', field: 'logo_url' }, meta.customer.id, meta.customer.logo_url) : null,
@@ -627,9 +635,28 @@ export async function buildTripTracking(
     ask_group_url: whatsAppGroupUrl(meta.customer?.whatsapp_group_link),
     support_whatsapp: (await teamWhatsApp(db, meta.created_by)) ?? ctx.brand.support_whatsapp,
   };
-  const data = buildPublicTracking({ overview, meta: linkedMeta, brand, timezone: ctx.timezone, options, ahead, all, media, customer, now });
+  const data = buildPublicTracking({ overview, meta: linkedMeta, brand, timezone: ctx.timezone, options, ahead, all, media, customer, place, now });
   remember(payloadCache, cacheKey, { at: now.getTime(), data });
   return data;
+}
+
+/**
+ * The town the truck is near, for the customer page ("Near Al Quwayiyah ·
+ * 15:32"). Looked up per ~1 km (two decimals), so a moving truck asks for a
+ * new name at most once a kilometre; an unknown spot is named in the
+ * background and shows on the next refresh.
+ */
+async function truckPlace(db: PrismaClient, pos: { lat: number; lng: number }): Promise<string | null> {
+  const pt = { lat: Number(pos.lat.toFixed(2)), lng: Number(pos.lng.toFixed(2)) };
+  const names = await namesFor(db, [pt]);
+  return townOf(names.get(placeKey(pt.lat, pt.lng)) ?? null);
+}
+
+/** "Route 40, near Al Quwayiyah" → "Al Quwayiyah" — the customer sees the town, not the road. Exported for tests. */
+export function townOf(name: string | null): string | null {
+  if (!name) return null;
+  const near = /(?:^|,\s*)near\s+(.+)$/i.exec(name);
+  return (near ? near[1] : name).trim() || null;
 }
 
 export type TrackingLookup =

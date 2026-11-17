@@ -62,7 +62,7 @@ export function useActionInbox() {
   });
   const reviews = useQuery({
     queryKey: ['dashboard', 'actions', 'reviews'],
-    queryFn: safe(() => operatorService.tripDocumentsToReview(), []),
+    queryFn: safe(() => operatorService.timesToCheck(), []),
     refetchInterval: SLOW_REFRESH_MS,
   });
   const invoices = useQuery({

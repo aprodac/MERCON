@@ -137,6 +137,9 @@ const FleetPerformancePage        = lazyWithRetry(() => import('@/pages/reports/
 const RevenueReportsPage          = lazyWithRetry(() => import('@/pages/reports/RevenueReportsPage'));
 const CustomReportPage            = lazyWithRetry(() => import('@/pages/reports/CustomReportPage'));
 const DelayReportPage             = lazyWithRetry(() => import('@/pages/reports/DelayReportPage'));
+const ReportsHubPage              = lazyWithRetry(() => import('@/pages/reports/ReportsHubPage'));
+const DailyDelayReportPage        = lazyWithRetry(() => import('@/pages/reports/DailyDelayReportPage'));
+const CustomerSheetsPage          = lazyWithRetry(() => import('@/pages/reports/CustomerSheetsPage'));
 
 // Smart Report Builder
 const ReportBuilderLandingPage   = lazyWithRetry(() => import('@/pages/report-builder/ReportBuilderLandingPage'));
@@ -434,9 +437,12 @@ export default function AppRouter() {
             <Route path="/custom-report"            element={<RequireModule moduleKey="reports"><CustomReportPage /></RequireModule>} />
             <Route path="/reports/custom"          element={<RequireModule moduleKey="reports"><CustomReportPage /></RequireModule>} />
 
-            {/* Reports (legacy) -> Report builder */}
-            <Route path="/reports/*"                element={<Navigate to="/report-builder" replace />} />
-            <Route path="/reports"                  element={<Navigate to="/report-builder" replace />} />
+            {/* Reports: every report in one place; old /reports/* links land on the hub */}
+            <Route path="/reports"                  element={<RequireModule moduleKey="reports"><ReportsHubPage /></RequireModule>} />
+            <Route path="/reports/daily-delays"     element={<RequireModule moduleKey="reports"><DailyDelayReportPage /></RequireModule>} />
+            <Route path="/reports/stop-delays"      element={<RequireModule moduleKey="reports"><DelayReportPage /></RequireModule>} />
+            <Route path="/reports/customer-sheets"  element={<RequireModule moduleKey="reports"><CustomerSheetsPage /></RequireModule>} />
+            <Route path="/reports/*"                element={<Navigate to="/reports" replace />} />
 
             {/* Company Excel reports now live on the customer (Excel exports tab) and the invoice (Trip sheet button) */}
             <Route path="/company-reports"          element={<Navigate to="/customers" replace />} />
