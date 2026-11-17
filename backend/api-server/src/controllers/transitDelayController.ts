@@ -45,3 +45,19 @@ export const exportTransitDelayReport = async (req: Request, res: Response) => {
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to export the delay report' } });
   }
 };
+
+/**
+ * GET /reports/unpriced-trips?startDate&endDate — finished trips with no price: they show as
+ * zero revenue in every profit report until someone sets the price.
+ */
+export const getUnpricedTrips = async (req: Request, res: Response) => {
+  try {
+    const { loadTripProfitability } = await import('../services/tripProfitability/loader');
+    const s = (k: string) => (typeof req.query[k] === 'string' && req.query[k] ? String(req.query[k]) : undefined);
+    const data = await loadTripProfitability({ from: s('startDate'), to: s('endDate'), only: 'unpriced', group: 'trip', sort: 'date', dir: 'desc', per_page: '200' });
+    res.json({ success: true, data: { range: data.range, total: data.meta.total, rows: data.rows } });
+  } catch (error) {
+    logger.error({ err: error }, 'Failed to load unpriced trips');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to load trips with no price' } });
+  }
+};

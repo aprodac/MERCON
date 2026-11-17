@@ -20,6 +20,7 @@ import {
 export type { TransitRow, TransitSummary, TransitGroup, TransitGroupBy, TransitStatus, TransitQuery, TransitReport, FilterOption };
 import { prisma } from '../../db';
 import { deploymentTimezone } from '../sameDayTrips';
+import { inlineImageLink, type InlineImageKind } from '../inlineImages';
 
 /** Upper bound on trips pulled into memory for one report. */
 const MAX_TRIPS = 5000;
@@ -67,9 +68,24 @@ function placeName(s: StopIn): string {
   return 'Unpinned';
 }
 
+/**
+ * Pictures are often stored inline (base64, up to 2 MB): send a short signed link instead, made
+ * once per record (services/inlineImages). Paths and nulls pass through.
+ */
+function imageLinker() {
+  const memo = new Map<string, string | null>();
+  return (kind: InlineImageKind, id: string | null | undefined, value: string | null | undefined) => {
+    if (!value || !id) return value ?? null;
+    const k = `${kind}:${id}`;
+    if (!memo.has(k)) memo.set(k, inlineImageLink(kind, id, value));
+    return memo.get(k)!;
+  };
+}
+
 /** Every leg of the given trips as a row. `companyName` is the vendor for our own trucks. */
 export function buildTransitRows(trips: TripIn[], companyName: string): TransitRow[] {
   const rows: TransitRow[] = [];
+  const link = imageLinker();
   for (const t of trips) {
     const st = routeStops(t.stops);
     const sub = t.is_third_party ? t.subcontract : null;
@@ -103,9 +119,9 @@ export function buildTransitRows(trips: TripIn[], companyName: string): TransitR
         vehicle_id: sub ? null : t.vehicle?.id ?? null,
         vehicle,
         vehicle_type: vehicleType,
-        customer_logo: t.customer?.logo_url ?? null,
-        driver_avatar: sub ? null : t.driver?.avatar_url ?? null,
-        vehicle_image: sub ? null : t.vehicle?.image_url ?? null,
+        customer_logo: link('customer', t.customer?.id, t.customer?.logo_url),
+        driver_avatar: sub ? null : link('driver', t.driver?.id, t.driver?.avatar_url),
+        vehicle_image: sub ? null : link('vehicle', t.vehicle?.id, t.vehicle?.image_url),
         vendor,
         third_party: t.is_third_party,
         departed_at: iso(L.startedAt),

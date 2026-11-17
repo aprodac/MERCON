@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getSummary, getFleetPerformance, getDriverPerformance, getRevenueReport, getCustomReport } from '../controllers/reportsController';
 import { getDelayLog, getDelayGrid, getDelayAnalysis } from '../controllers/delayReportsController';
-import { getTransitDelayReport, exportTransitDelayReport } from '../controllers/transitDelayController';
+import { getTransitDelayReport, exportTransitDelayReport, getUnpricedTrips } from '../controllers/transitDelayController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 
@@ -39,5 +39,8 @@ router.get('/delays/analysis', getDelayAnalysis);
 // report), filterable per driver / vehicle / route, and the same as an Excel file.
 router.get('/delays/transit', getTransitDelayReport);
 router.get('/delays/transit/export', exportTransitDelayReport);
+
+// Finished trips with no price (zero revenue in every profit report until fixed).
+router.get('/unpriced-trips', getUnpricedTrips);
 
 export default router;

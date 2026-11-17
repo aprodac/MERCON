@@ -103,10 +103,12 @@ export function Who({ kind, name, image, strong, size = 22 }: { kind: FaceKind; 
 export interface Opt { value: string; label: string; hint?: string; image?: string | null }
 
 /** An Excel-style filter cell: label on top, the choice, ▾. Opens a sheet of options (with search when long). */
-export function Dropdown({ label, value, options, onChange, placeholder = 'All', wide, face }: {
+export function Dropdown({ label, value, options, onChange, placeholder = 'All', wide, face, form }: {
   label: string; value: string; options: Opt[]; onChange: (v: string) => void; placeholder?: string; wide?: boolean;
   /** Show each option's logo / photo / picture. */
   face?: FaceKind;
+  /** In an entry form: a chosen value is just a value, not a filter applied (no green). */
+  form?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -116,7 +118,8 @@ export function Dropdown({ label, value, options, onChange, placeholder = 'All',
     const t = q.trim().toLowerCase();
     return t ? options.filter((o) => o.label.toLowerCase().includes(t)) : options;
   }, [q, options]);
-  const set = picked && value !== '';
+  const chosen = !!picked && value !== '';
+  const set = chosen && !form;
 
   return (
     <>
@@ -128,8 +131,8 @@ export function Dropdown({ label, value, options, onChange, placeholder = 'All',
       >
         <Text style={[u.cellLabel, set && { color: R.xl }]}>{label}</Text>
         <View style={u.cellRow}>
-          {face && set && picked ? <Face kind={face} name={picked.label} image={picked.image} size={20} /> : null}
-          <Text style={[u.cellValue, !set && { color: R.sub }]} numberOfLines={1}>{picked?.label ?? placeholder}</Text>
+          {face && chosen && picked ? <Face kind={face} name={picked.label} image={picked.image} size={20} /> : null}
+          <Text style={[u.cellValue, !chosen && { color: R.sub }]} numberOfLines={1}>{picked?.label ?? placeholder}</Text>
           <View style={[u.caret, set && { backgroundColor: R.xl }]}><ChevronDown size={12} color={set ? '#fff' : R.sub} strokeWidth={2.8} /></View>
         </View>
       </TouchableOpacity>

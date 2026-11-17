@@ -8,7 +8,8 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight } from 'lucide-react-native';
+import { AlertTriangle, ChevronRight } from 'lucide-react-native';
+import { costsApi } from '../costs/costsApi';
 import { AppTopBar } from '@/components/AppTopBar';
 import { tap } from '../trips/details/components/parts';
 import { reportsApi } from './reportsApi';
@@ -69,6 +70,17 @@ export default function ReportsScreen() {
     { title: 'Statement of account', text: 'Invoices, payments and the running balance.', sheets: ['Statement'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'month', kind: 'statement' } }) },
   ];
 
+  // Data the profit reports need that is missing — each opens the place to fix it.
+  const m = periodRange('month');
+  const unpriced = useQuery({ queryKey: ['unpriced', m.start, m.end], queryFn: () => costsApi.unpriced({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000 });
+  const fuel = useQuery({ queryKey: ['fuel', 'overview', m.start, m.end], queryFn: () => costsApi.overview({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000 });
+  const fixes: Fix[] = [
+    ...(unpriced.data?.total ? [{ text: `${unpriced.data.total} finished trip${unpriced.data.total === 1 ? '' : 's'} with no price`, sub: 'They count as zero revenue in profit', go: () => router.push('/unpriced-trips') }] : []),
+    ...(fuel.data && fuel.data.price.price == null ? [{ text: 'No company diesel price set', sub: 'Set it in the fuel log', go: () => router.push('/fuel') }] : []),
+    ...(fuel.data && fuel.data.totals.fills === 0 ? [{ text: 'No fuel entered this month', sub: 'Copy the Petro app fills in', go: () => router.push('/fuel-add') }] : []),
+    ...(fuel.data?.totals.missing_odometer ? [{ text: `${fuel.data.totals.missing_odometer} fuel fill${fuel.data.totals.missing_odometer === 1 ? '' : 's'} with no odometer`, sub: 'Km per litre needs them', go: () => router.push('/fuel') }] : []),
+  ];
+
   return (
     <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Reports" />
@@ -90,6 +102,7 @@ export default function ReportsScreen() {
           {ys ? <OnTimeBar onTime={ys.on_time} late={ys.late} road={road} none={ys.legs - ys.measured - road} /> : <View style={s.barGhost} />}
         </TouchableOpacity>
 
+        {fixes.length ? <FixShelf items={fixes} /> : null}
         <Shelf title="Delay reports" docs={delays} />
         <Shelf title="Customer sheets" docs={sheets} />
         <Text style={s.foot}>Every report downloads as an .xlsx you can send on WhatsApp. Customer layouts are uploaded on the web, under Customer › Excel exports.</Text>
@@ -103,6 +116,28 @@ function Big({ label, value, color, last }: { label: string; value: string; colo
     <View style={[s.big, last && { borderRightWidth: 0 }]}>
       <Text style={s.bigLabel}>{label}</Text>
       <Text style={[s.bigValue, color ? { color } : null]} numberOfLines={1}>{value}</Text>
+    </View>
+  );
+}
+
+interface Fix { text: string; sub: string; go: () => void }
+
+function FixShelf({ items }: { items: Fix[] }) {
+  return (
+    <View>
+      <View style={s.shelfHead}><Text style={[s.shelfTitle, { color: R.warn }]}>To fix</Text><View style={[s.shelfRule, { backgroundColor: '#E9CF9E' }]} /></View>
+      <View style={[s.shelf, { borderColor: '#E9CF9E' }]}>
+        {items.map((f, i) => (
+          <TouchableOpacity key={f.text} activeOpacity={0.85} onPress={() => { tap(); f.go(); }} style={[s.fix, i === items.length - 1 && { borderBottomWidth: 0 }]} accessibilityRole="button" accessibilityLabel={f.text}>
+            <View style={s.fixMark}><AlertTriangle size={16} color={R.warn} /></View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={s.fixText}>{f.text}</Text>
+              <Text style={s.docText}>{f.sub}</Text>
+            </View>
+            <ChevronRight size={18} color={R.faint} />
+          </TouchableOpacity>
+        ))}
+      </View>
     </View>
   );
 }
@@ -160,5 +195,8 @@ const s = StyleSheet.create({
   cue: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 3 },
   cueDot: { width: 6, height: 6, borderRadius: 3 },
   cueText: { fontSize: 11.5, fontWeight: '800' },
+  fix: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderBottomWidth: 1, borderBottomColor: R.grid },
+  fixMark: { width: 34, height: 34, borderRadius: 6, backgroundColor: R.warnSoft, alignItems: 'center', justifyContent: 'center' },
+  fixText: { fontSize: 14.5, fontWeight: '900', color: R.ink },
   foot: { fontSize: 12, color: R.sub, lineHeight: 17 },
 });

@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
   Map as MapIcon,
-  Bell, BellRing, Building2, CreditCard, FileBarChart, FileText, FolderOpen, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wrench, X,
+  Bell, BellRing, Building2, CreditCard, FileBarChart, FileText, Fuel, Receipt, FolderOpen, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wrench, X,
   type LucideIcon,
   Trash2,
 } from 'lucide-react-native';
@@ -79,6 +79,7 @@ const GROUPS: MenuGroup[] = [
     tone: 'blue',
     items: [
       { Icon: MapIcon, label: 'Fleet map', route: '/fleet-map', badges: ['fleetMap'], keywords: 'live map trucks location gps tracking' },
+      { Icon: Fuel, label: 'Fuel log', route: '/fuel', keywords: 'fuel diesel petro app litres km per litre odometer station price' },
       { Icon: Timer, label: 'Transit times', route: '/transit', keywords: 'tt routes lanes given transit time planned actual late map quotations' },
       { Icon: Truck, label: 'Vehicles', route: '/vehicles', keywords: 'trucks trailers' },
       { Icon: Building2, label: '3rd party fleet', route: '/third-party', keywords: 'subcontractors providers 3pl' },
@@ -91,6 +92,7 @@ const GROUPS: MenuGroup[] = [
     tone: 'amber',
     items: [
       { Icon: Tag, label: 'Quotations', route: '/quotations', keywords: 'rates lanes' },
+      { Icon: Receipt, label: 'Costs', route: '/costs', keywords: 'expenses tolls parking tyres fees maintenance workshop receipts' },
       // { Icon: FileText, label: 'Invoices', route: '/invoices', badges: ['invoices'], keywords: 'billing payments' },
       // { Icon: CreditCard, label: 'Expenses', route: '/expenses', keywords: 'costs receipts' },
     ],
