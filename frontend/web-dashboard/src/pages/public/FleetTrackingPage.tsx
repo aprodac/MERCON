@@ -230,14 +230,13 @@ function TruckCard({ group, text, fleetToken }: { group: TruckGroup; text: Track
   const { t, clock, duration } = text;
   const x = group.current;
   const status = x.phase === 'planned' ? <Chip tone="violet">{t.scheduled}</Chip>
-    : quiet(x) ? <Chip tone="slate">{t.notReporting}</Chip>
     : x.position?.fresh && !x.position.moving ? <Chip tone="amber">{t.stopped}</Chip>
     : <Chip tone="blue">{t.onTheWay}</Chip>;
 
   let when: string;
   if (x.eta) when = `${x.phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} ${x.next_stop_name ?? ''} · ${clock(x.eta.arrival)}`;
   else if (x.phase === 'planned') when = x.planned_start ? `${t.startsAt} ${clock(x.planned_start)}` : t.soon;
-  else if (quiet(x) && x.position) when = `${t.lastSeen} ${text.ago(x.position.recorded_at)}`;
+  else if (quiet(x) && x.position) when = [x.next_stop_name && `${t.to} ${x.next_stop_name}`, t.updatedAtShort(clock(x.position.recorded_at))].filter(Boolean).join(' · ');
   else when = x.next_stop_name ? `${t.to} ${x.next_stop_name}` : t.onTheWay;
 
   return (
