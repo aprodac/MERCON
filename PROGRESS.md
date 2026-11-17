@@ -748,12 +748,13 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ## 3. 🔜 What's next (remaining work)
 
-### Customer tracking page — calm location wording + redesign (Lazin 17 Nov #9888–#9890) — ✅ built 2026-11-17, not yet released (web only; no server change)
+### Customer tracking page — calm location wording + redesign (Lazin 17 Nov #9888–#9890, #9896–#9899) — ✅ built 2026-11-17, not yet released (web only; no server change)
 
 - ✅ `/t/:token` (`TrackingPage.tsx`): the amber "The truck isn't sending its location" card is gone — customers read it as a fault (#9889). When the location isn't live, one small grey line inside the arrival panel says "Location last updated at 15:05" — no box, no extra explanation (owner 17 Nov: not highlighted, fewer descriptions). The top chip only shows when live ("Live · 40s ago"); it no longer says "Last seen 1h ago"
 - ✅ Arrival panel: one tinted panel with a label, one big value and a detail line — "Arrives at X 19:32 · in 3 h 5 min · Due …", "Trip starts at 21:00 · Loading: Riyadh" for a Scheduled trip (was "To Riyadh"), "Heading to At Ta'if" when there is no arrival time yet (no extra description line)
 - ✅ Phone map taller (36% of the screen, was 25%) and framed with padding sized to the map — the old fixed padding was taller than the map, so MapLibre left it off the trip (Lazin's screenshot showed Kuwait for Riyadh → Ta'if)
 - ✅ Stops list: "Stops · 1 of 2 done", Loading / Delivery badge on each stop, next stop highlighted; progress bar shows the %; the WhatsApp Ask button shows on every running / scheduled trip (was only inside the warning card when location was old)
+- ✅ No "… ago" for the truck's location anywhere (Lazin #9896: "2 hours ago" reads as a fault) — clock time only; the live chip just says "Live". No Ask button while the location is old (#9897: live location is an extra, customers mustn't feel owed minute-by-minute updates); the map still shows the last-known pin (#9899)
 - ✅ All-trucks page (`/c/`): a truck with an old location reads "On the way" with "To X · Updated 15:05" instead of a "Not reporting" chip
 - ✅ English + Arabic; `tsc -b`, `vite build`, public-page tests pass; checked on an iPhone-size screen with sample data
 

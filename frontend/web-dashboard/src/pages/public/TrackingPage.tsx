@@ -22,8 +22,8 @@ import { AskButton, BrandMark, Centered, Chip, LangToggle, Photo, PhotoViewer, T
  * ETA), what's done (stop timeline, with photos when the customer's settings
  * allow). Built for a phone first; on a wide screen the card floats over a
  * full-screen map. English / Arabic. A truck whose location is old is shown
- * with the time it was last updated — calmly, never as if it were live, and
- * never as an alarm (customers read "not sending its location" as a fault).
+ * with the clock time it was last updated — never "2h ago", never as an alarm
+ * (customers read those as a fault, Lazin #9889, #9896).
  */
 const LIVE_REFRESH_MS = 30_000;
 const IDLE_REFRESH_MS = 120_000;
@@ -104,7 +104,8 @@ export default function TrackingPage() {
         <ProofOfDelivery data={data} text={text} onOpen={setPhoto} />
         <DelayUpdates data={data} text={text} />
         <Timeline data={data} text={text} onPhoto={setPhoto} />
-        {(data.trip.phase === 'active' || data.trip.phase === 'planned') && (
+        {/* No Ask button while the location is old: live location is an extra, not a promise (Lazin #9896–#9897). */}
+        {(data.trip.phase === 'active' || data.trip.phase === 'planned') && data.eta_gap !== 'stale' && data.eta_gap !== 'no_position' && (
           <div className="mt-5"><AskButton brand={data.brand} text={text} about={about || text.t.trip} /></div>
         )}
         <Footer data={data} text={text} updatedAt={dataUpdatedAt} refreshing={isFetching} onRefresh={() => refetch()} />
@@ -311,7 +312,7 @@ function MapTopBar({ data, text, fleetToken }: { data: PublicTracking; text: Tra
               <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400 opacity-60" />
               <span className="relative size-2 rounded-full bg-emerald-500" />
             </span>
-            {text.t.live} · {text.ago(pos.recorded_at)}
+            {text.t.live}
           </span>
         )}
         <LangToggle text={text} />
