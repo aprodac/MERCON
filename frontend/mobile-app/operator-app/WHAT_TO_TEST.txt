@@ -1,3 +1,9 @@
+NEW: CUSTOMER SAVED PLACES + CHANGE PIN (17 Nov)
+1. Customers > a customer > Places: "Add place", type the name, Next, paste the location link the customer sent (or move the map), Save place. It shows with "Exact".
+2. Tap a place: Open in Maps / Change pin / Rename / Remove. Remove takes it off the list (old trips keep their stop). Create trip > route offers the places on the list.
+3. A trip not finished > Stops: a stop with an exact pin, not reached yet, has "Change pin". Change it and check Directions opens the new spot.
+4. Create trip > route: the green chip says "Exact · change"; tap it to change the pin.
+
 NEW: TESTFLIGHT 15-16 NOV FIXES (17 Nov)
 1. Check times: tap Left and spin the wheel past the Arrived time and back. Left stays on Arrived's day (no more "24 h 01 min at the stop"). Left earlier than Arrived (past midnight) still goes to the next day, and a note says "Left is N h after arrived - check the day".
 2. JDL / iMile trip > Stops: a screenshot not checked yet says "Check time" (red) and "Time not confirmed yet"; a checked one says "Recheck time" and "Time confirmed".

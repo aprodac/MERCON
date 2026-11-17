@@ -328,6 +328,14 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                     <Text style={s.linkText}>Directions</Text>
                   </TouchableOpacity>
                 ) : null}
+                {/* An exact pin can still be wrong (another gate, another warehouse): change it before
+                    the truck gets there (TestFlight 15 Nov, TRP-0344: "Add pin option" on Riyadh). */}
+                {(phase === 'planned' || phase === 'active') && !st.actual_arrival && !needsPin(st) ? (
+                  <TouchableOpacity style={s.link} onPress={() => onSetPin(st)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Change the pin of ${stopName(st, i)}`}>
+                    <MapPin size={13} color="#2449A8" />
+                    <Text style={s.linkText}>Change pin</Text>
+                  </TouchableOpacity>
+                ) : null}
                 {onDelayReason && st.actual_arrival && phase !== 'cancelled' && ((late != null && late > ON_TIME_GRACE_MIN) || (behind != null && behind > ON_TIME_GRACE_MIN) || delay || tripDelayed) ? (
                   <TouchableOpacity style={s.link} onPress={() => onDelayReason(st)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Why ${stopName(st, i)} was late`}>
                     <TriangleAlert size={13} color="#B42318" />
