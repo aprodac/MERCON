@@ -54,6 +54,8 @@ export interface ActionItem {
   /** When it happened / is due — for "12 min ago", "in 2 h". */
   at: string | null;
   tripId: string | null;
+  /** The driver it's about when there's no trip (a driver's expiring licence) — for their photo on the row. */
+  driverId?: string | null;
   primary: ActionButton;
   secondary?: ActionButton;
   /** Small thumbnails (driver photos). */
@@ -415,6 +417,7 @@ export function buildActions(src: ActionSources): ActionItem[] {
       detail: [when, e.on_trip_ref ? `on trip ${e.on_trip_ref}` : null].filter(Boolean).join(' · '),
       at: e.expiry_date,
       tripId: null,
+      driverId: e.entity_type === 'Driver' ? e.entity_id : null,
       primary: e.contact
         ? { label: 'Remind', intent: { type: 'whatsapp', phone: e.contact.phone, text: remind } }
         : e.entity_type === 'Vehicle' ? { label: 'Open', intent: { type: 'vehicle', id: e.entity_id } } : { label: 'Open', intent: { type: 'driver', id: e.entity_id } },
