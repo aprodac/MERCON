@@ -20,7 +20,7 @@ import { niceName } from '../trips/create/components/ui';
 import { reportsApi } from './reportsApi';
 import { shareReportGet } from './reportFiles';
 import { PERIODS, dayText, mins, periodRange, rangeText, type PeriodId } from './reportModel';
-import { DataBar, Dropdown, FilterGrid, MONO, OnTimeBar, R, ReportHeader, Sheet, SheetTabs, T, XlsxMark, type Col } from './reportUi';
+import { DataBar, Dropdown, Face, Ring, FilterGrid, MONO, OnTimeBar, R, ReportHeader, Sheet, SheetTabs, T, Who, XlsxMark, type Col, type FaceKind } from './reportUi';
 
 type Tab = 'trips' | TransitGroupBy;
 
@@ -32,6 +32,8 @@ const REASON: Record<string, string> = {
 /** Conditional formatting for a delay, the same steps as the web. */
 const delayFill = (r: TransitRow) =>
   r.status === 'late' ? (r.delay_min! >= 30 ? R.lateSoft : R.warnSoft) : r.status === 'on_time' ? R.okSoft : r.departed_at && r.status === 'no_times' ? R.roadSoft : undefined;
+/** On time: green when most are, amber, red when few are. */
+const okColor = (p: number | null) => (p == null ? R.faint : p >= 90 ? R.ok : p >= 70 ? R.warn : R.late);
 const pctColor = (p: number | null) => (p == null ? R.faint : p <= 10 ? R.ok : p <= 30 ? R.warn : R.late);
 
 export default function DelayReportScreen() {
@@ -65,8 +67,8 @@ export default function DelayReportScreen() {
   const rows = d?.rows ?? [];
   const road = rows.filter((r) => r.status === 'no_times' && r.departed_at).length;
 
-  const opts = (list: { id: string; label: string; count: number }[] | undefined, all: string, nice = false) =>
-    [{ value: '', label: all }, ...(list ?? []).map((o) => ({ value: o.id, label: nice ? niceName(o.label) : o.label, hint: `${o.count}` }))];
+  const opts = (list: { id: string; label: string; count: number; image?: string | null }[] | undefined, all: string, nice = false) =>
+    [{ value: '', label: all }, ...(list ?? []).map((o) => ({ value: o.id, label: nice ? niceName(o.label) : o.label, hint: `${o.count}`, image: o.image ?? null }))];
 
   const download = async () => {
     if (busy) return;
@@ -112,9 +114,9 @@ export default function DelayReportScreen() {
     },
     { key: 'date', title: 'Date', width: 62, render: (r) => <T>{dayText(r.date)}</T> },
     { key: 'trip', title: 'Trip', width: 84, render: (r) => <T dim={!r.trip_ref}>{r.trip_ref ?? '—'}</T> },
-    { key: 'truck', title: 'Truck', width: 84, render: (r) => <T>{r.vehicle}</T> },
-    { key: 'driver', title: 'Driver', width: 108, render: (r) => <T>{r.driver}</T> },
-    { key: 'cust', title: 'Customer', width: 78, render: (r) => <T>{niceName(r.customer)}</T> },
+    { key: 'truck', title: 'Truck', width: 118, render: (r) => <Who kind="truck" name={r.vehicle} image={r.vehicle_image} /> },
+    { key: 'driver', title: 'Driver', width: 140, render: (r) => <Who kind="driver" name={r.driver} image={r.driver_avatar} /> },
+    { key: 'cust', title: 'Customer', width: 110, render: (r) => <Who kind="customer" name={niceName(r.customer)} image={r.customer_logo} /> },
     { key: 'dep', title: 'Left', width: 52, align: 'right', render: (r) => <T dim={!r.departed_at}>{r.departed_at ? timeOf(r.departed_at) : '—'}</T> },
     { key: 'plan', title: 'Plan', width: 66, align: 'right', render: (r) => <T>{mins(r.plan_min)}</T> },
     { key: 'act', title: 'Actual', width: 66, align: 'right', render: (r) => <T dim={r.actual_min == null}>{mins(r.actual_min)}</T> },
@@ -124,15 +126,22 @@ export default function DelayReportScreen() {
   const groups = tab === 'trips' ? [] : d?.groups[tab] ?? [];
   const groupCols: Col<TransitGroup>[] = [
     {
-      key: 'label', title: tab === 'driver' ? 'Driver' : tab === 'vehicle' ? 'Truck' : tab === 'route' ? 'Route' : 'Customer', width: 150,
+      key: 'label', title: tab === 'driver' ? 'Driver' : tab === 'vehicle' ? 'Truck' : tab === 'route' ? 'Route' : 'Customer', width: 170,
       render: (g) => {
-        if (tab !== 'route') return <T strong>{g.label}</T>;
-        const [from, to] = g.label.split(' → ');
-        return <View><T strong>{from}</T><T small color={R.sub}>{to ? `→ ${to}` : ''}</T></View>;
+        if (tab === 'route') {
+          const [from, to] = g.label.split(' → ');
+          return <View style={s.whoRow}><Face kind="route" name={g.label} size={26} /><View style={{ flex: 1, minWidth: 0 }}><T strong>{from}</T><T small color={R.sub}>{to ? `→ ${to}` : ''}</T></View></View>;
+        }
+        const kind: FaceKind = tab === 'driver' ? 'driver' : tab === 'vehicle' ? 'truck' : 'customer';
+        return <Who kind={kind} name={tab === 'customer' ? niceName(g.label) : g.label} image={g.image} strong size={26} />;
       },
     },
     { key: 'legs', title: 'Trips', width: 52, align: 'right', render: (g) => <T>{g.legs}</T> },
     { key: 'late', title: 'Late', width: 50, align: 'right', render: (g) => <T strong={g.late > 0} dim={!g.late}>{g.late}</T> },
+    {
+      key: 'ok', title: 'On time', width: 100,
+      render: (g) => <DataBar share={(g.pct_on_time ?? 0) / 100} color={okColor(g.pct_on_time)}><T strong color={okColor(g.pct_on_time)}>{g.pct_on_time == null ? 'No times' : `${Math.round(g.pct_on_time)}%`}</T></DataBar>,
+    },
     {
       key: 'pct', title: '% late', width: 96,
       render: (g) => <DataBar share={(g.pct_late ?? 0) / 100} color={pctColor(g.pct_late)}><T strong color={pctColor(g.pct_late)}>{g.pct_late == null ? 'No times' : `${Math.round(g.pct_late)}%`}</T></DataBar>,
@@ -153,9 +162,9 @@ export default function DelayReportScreen() {
         <FilterGrid>
           <Dropdown label="Period" value={period} onChange={(v) => setPeriod(v as PeriodId)} options={PERIODS.map(([k, l]) => ({ value: k, label: l }))} />
           <Dropdown label="Show" value={show} onChange={setShow} options={[{ value: '', label: 'All trips' }, { value: 'late', label: 'Only late' }, { value: 'own', label: 'Own trucks' }, { value: 'hired', label: 'Hired trucks' }]} placeholder="All trips" />
-          <Dropdown label="Customer" value={customer} onChange={setCustomer} options={opts(d?.options.customers, 'All customers', true)} placeholder="All customers" />
-          <Dropdown label="Driver" value={driver} onChange={setDriver} options={opts(d?.options.drivers, 'All drivers')} placeholder="All drivers" />
-          <Dropdown label="Truck" value={truck} onChange={setTruck} options={opts(d?.options.vehicles, 'All trucks')} placeholder="All trucks" />
+          <Dropdown face="customer" label="Customer" value={customer} onChange={setCustomer} options={opts(d?.options.customers, 'All customers', true)} placeholder="All customers" />
+          <Dropdown face="driver" label="Driver" value={driver} onChange={setDriver} options={opts(d?.options.drivers, 'All drivers')} placeholder="All drivers" />
+          <Dropdown face="truck" label="Truck" value={truck} onChange={setTruck} options={opts(d?.options.vehicles, 'All trucks')} placeholder="All trucks" />
           <Dropdown label="Route" value={route} onChange={setRoute} options={opts(d?.options.routes, 'All routes')} placeholder="All routes" />
         </FilterGrid>
 
@@ -169,6 +178,14 @@ export default function DelayReportScreen() {
         ) : sum ? (
           <>
             <View style={s.summary}>
+              <View style={s.hero}>
+                <Ring pct={sum.pct_on_time} color={okColor(sum.pct_on_time)} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.heroLabel}>ON TIME</Text>
+                  <Text style={s.heroText}>{sum.measured ? `${sum.on_time} of ${sum.measured} finished trips reached on time` : 'No finished trips yet'}</Text>
+                  {road ? <Text style={s.heroSub}>{`${road} still on the road`}</Text> : null}
+                </View>
+              </View>
               <View style={s.figures}>
                 <Figure label="Trips" value={String(sum.legs)} />
                 <Figure label="Late" value={String(sum.late)} sub={sum.pct_late != null ? `${Math.round(sum.pct_late)}%` : undefined} color={sum.late ? R.late : R.ok} />
@@ -230,7 +247,12 @@ const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: R.page },
   body: { paddingHorizontal: 12, paddingTop: 4, gap: 12 },
   summary: { backgroundColor: R.paper, borderWidth: 1, borderColor: R.gridStrong, borderRadius: 4, padding: 12, gap: 12 },
-  figures: { flexDirection: 'row' },
+  figures: { flexDirection: 'row', paddingTop: 10, borderTopWidth: 1, borderTopColor: R.grid },
+  hero: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heroLabel: { fontSize: 10.5, fontWeight: '900', color: R.faint, letterSpacing: 1 },
+  heroText: { fontSize: 14, fontWeight: '700', color: R.ink, lineHeight: 19 },
+  heroSub: { fontSize: 12, fontWeight: '700', color: R.road },
+  whoRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   fig: { flex: 1, paddingHorizontal: 6, borderRightWidth: 1, borderRightColor: R.grid, gap: 1 },
   figLabel: { fontSize: 9.5, fontWeight: '800', color: R.faint, letterSpacing: 0.9, textTransform: 'uppercase' },
   figValue: { fontSize: 17, fontWeight: '900', color: R.ink, ...MONO },

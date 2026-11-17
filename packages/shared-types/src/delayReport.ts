@@ -22,6 +22,10 @@ export interface TransitRow {
   vehicle_id: string | null;
   vehicle: string;
   vehicle_type: string;
+  /** Pictures for the report's faces (relative media paths; null = initials). */
+  customer_logo?: string | null;
+  driver_avatar?: string | null;
+  vehicle_image?: string | null;
   vendor: string;
   third_party: boolean;
   departed_at: string | null;
@@ -42,6 +46,8 @@ export interface TransitSummary {
   on_time: number;
   /** Share of measured legs that were late, 0–100, null when none were measured. */
   pct_late: number | null;
+  /** Share of measured legs on time, 0–100, null when none were measured. */
+  pct_on_time: number | null;
   /** Average delay of the late legs, minutes. */
   avg_late_min: number | null;
   worst: { delay_min: number; trip_ref: string | null; date: string | null; route: string } | null;
@@ -51,17 +57,20 @@ export interface TransitSummary {
 export interface TransitGroup {
   key: string;
   label: string;
+  /** The customer's logo, driver's photo or truck's picture; null for a route or none. */
+  image?: string | null;
   legs: number;
   measured: number;
   late: number;
   pct_late: number | null;
+  pct_on_time: number | null;
   avg_late_min: number | null;
   worst_min: number | null;
   avg_plan_min: number | null;
   avg_actual_min: number | null;
 }
 
-export interface FilterOption { id: string; label: string; count: number }
+export interface FilterOption { id: string; label: string; count: number; image?: string | null }
 
 export interface TransitQuery {
   startDate?: string;

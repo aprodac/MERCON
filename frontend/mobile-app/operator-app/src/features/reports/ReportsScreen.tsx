@@ -15,9 +15,10 @@ import { reportsApi } from './reportsApi';
 import { periodRange, rangeText } from './reportModel';
 
 const short = (m: number | null | undefined) => (m == null ? '—' : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`);
-import { MONO, OnTimeBar, R, XlsxMark } from './reportUi';
+import { Face, MONO, OnTimeBar, R, XlsxMark } from './reportUi';
 
 interface Doc {
+  face?: { kind: 'driver'; name: string; image?: string | null } | null;
   title: string;
   text: string;
   sheets: string[];
@@ -47,6 +48,7 @@ export default function ReportsScreen() {
       go: () => router.push({ pathname: '/report-delays', params: { period: 'yesterday' } }),
     },
     {
+      face: worstDriver ? { kind: 'driver', name: worstDriver.label, image: worstDriver.image } : null,
       title: 'Drivers who are often late',
       text: worstDriver ? `This week: ${worstDriver.label}, ${worstDriver.late} late of ${worstDriver.legs}.` : 'This month per driver, the most late first.',
       sheets: ['By driver'],
@@ -74,7 +76,10 @@ export default function ReportsScreen() {
         <TouchableOpacity activeOpacity={0.9} onPress={() => { tap(); delays[0].go(); }} style={s.glance} accessibilityRole="button" accessibilityLabel="Open yesterday's delay report">
           <View style={s.glanceHead}>
             <Text style={s.glanceKicker}>YESTERDAY · {rangeText(y.start, y.end).toUpperCase()}</Text>
-            <ChevronRight size={16} color={R.faint} />
+            <View style={s.okPill}>
+              <Text style={[s.okText, { color: ys?.pct_on_time == null ? R.faint : ys.pct_on_time >= 90 ? R.ok : ys.pct_on_time >= 70 ? R.warn : R.late }]}>{ys?.pct_on_time == null ? '—' : `${Math.round(ys.pct_on_time)}% on time`}</Text>
+              <ChevronRight size={16} color={R.faint} />
+            </View>
           </View>
           <View style={s.glanceRow}>
             <Big label="Trips" value={ys ? String(ys.legs) : '—'} />
@@ -112,7 +117,9 @@ function Shelf({ title, docs }: { title: string; docs: Doc[] }) {
             <XlsxMark size={34} />
             <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
               <Text style={s.docTitle}>{d.title}</Text>
-              <Text style={s.docText} numberOfLines={2}>{d.text}</Text>
+              {d.face ? (
+                <View style={s.faceRow}><Face kind={d.face.kind} name={d.face.name} image={d.face.image} size={20} /><Text style={s.docText} numberOfLines={2}>{d.text}</Text></View>
+              ) : <Text style={s.docText} numberOfLines={2}>{d.text}</Text>}
               <View style={s.docMeta}>
                 {d.sheets.map((t) => <View key={t} style={s.sheetTag}><Text style={s.sheetTagText}>{t}</Text></View>)}
                 {d.cue ? <View style={[s.cue, { backgroundColor: d.cue.bg }]}><View style={[s.cueDot, { backgroundColor: d.cue.color }]} /><Text style={[s.cueText, { color: d.cue.color }]}>{d.cue.text}</Text></View> : null}
@@ -131,6 +138,8 @@ const s = StyleSheet.create({
   body: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 40, gap: 18 },
   glance: { backgroundColor: R.paper, borderRadius: 4, borderWidth: 1, borderColor: R.gridStrong, borderTopWidth: 4, borderTopColor: R.coral, padding: 14, gap: 12 },
   glanceHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  okPill: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  okText: { fontSize: 13, fontWeight: '900', ...MONO },
   glanceKicker: { fontSize: 10.5, fontWeight: '900', letterSpacing: 1.1, color: R.sub },
   glanceRow: { flexDirection: 'row' },
   big: { flex: 1, paddingRight: 8, marginRight: 8, borderRightWidth: 1, borderRightColor: R.grid },
@@ -143,6 +152,7 @@ const s = StyleSheet.create({
   shelf: { backgroundColor: R.paper, borderRadius: 4, borderWidth: 1, borderColor: R.gridStrong },
   doc: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderBottomWidth: 1, borderBottomColor: R.grid },
   docTitle: { fontSize: 15.5, fontWeight: '900', color: R.ink },
+  faceRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   docText: { fontSize: 12.5, color: R.sub, fontWeight: '600', lineHeight: 17 },
   docMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5, marginTop: 2 },
   sheetTag: { paddingHorizontal: 6, paddingVertical: 2, borderWidth: 1, borderColor: R.grid, backgroundColor: R.head, borderRadius: 3 },

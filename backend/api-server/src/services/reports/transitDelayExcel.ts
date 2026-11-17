@@ -118,6 +118,7 @@ function groupSheet(wb: ExcelJS.Workbook, by: TransitGroupBy, groups: TransitGro
     { header: 'Trips', key: 'legs', width: 8 },
     { header: 'With times', key: 'measured', width: 11 },
     { header: 'Late', key: 'late', width: 8 },
+    { header: '% on time', key: 'pct_ok', width: 11 },
     { header: '% late', key: 'pct', width: 9 },
     { header: 'Avg delay when late (min)', key: 'avg', width: 14 },
     { header: 'Worst delay (min)', key: 'worst', width: 12 },
@@ -130,6 +131,7 @@ function groupSheet(wb: ExcelJS.Workbook, by: TransitGroupBy, groups: TransitGro
       legs: g.legs,
       measured: g.measured,
       late: g.late,
+      pct_ok: g.pct_on_time == null ? null : g.pct_on_time / 100,
       pct: g.pct_late == null ? null : g.pct_late / 100,
       avg: g.avg_late_min,
       worst: g.worst_min,
@@ -138,6 +140,7 @@ function groupSheet(wb: ExcelJS.Workbook, by: TransitGroupBy, groups: TransitGro
     });
   }
   ws.getColumn('pct').numFmt = '0%';
+  ws.getColumn('pct_ok').numFmt = '0%';
   ws.getColumn('plan').numFmt = '0.00';
   ws.getColumn('actual').numFmt = '0.00';
   styleHeader(ws, ws.columns.length);

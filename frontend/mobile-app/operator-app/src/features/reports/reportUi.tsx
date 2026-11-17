@@ -5,9 +5,14 @@
  * "how late", sheet tabs along the bottom like a workbook, and the .xlsx it downloads as.
  */
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Modal, Pressable, ScrollView, TextInput } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Modal, Pressable, ScrollView, TextInput, Image } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, ChevronDown, Search, X } from 'lucide-react-native';
+import { Check, ChevronDown, Route as RouteIcon, Search, Truck, X } from 'lucide-react-native';
+import Svg, { Circle } from 'react-native-svg';
+import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
+import { DriverAvatar } from '../drivers/components/DriverAvatar';
+import { CompanyLogo } from '../quotations/components/CompanyLogo';
+import { initialsOf } from '../trips/create/components/ui';
 import { tap } from '../trips/details/components/parts';
 
 /** Report palette: Mercon ink and coral, Excel's green for the workbook parts, grid greys. */
@@ -64,13 +69,44 @@ export function ReportHeader({ kicker, title, period, note }: { kicker: string; 
   );
 }
 
+/* ── Faces: who and what a row is about ────────────────────────────────── */
+
+export type FaceKind = 'customer' | 'driver' | 'truck' | 'route';
+
+/** A customer's logo, a driver's photo, a truck's picture — initials or an icon when there is none. */
+export function Face({ kind, name, image, size = 26 }: { kind: FaceKind; name: string; image?: string | null; size?: number }) {
+  const uri = image ? resolveMediaUrl(image) : null;
+  if (kind === 'customer') return <CompanyLogo name={name} uri={uri} size={size} />;
+  if (kind === 'driver') return <DriverAvatar initials={initialsOf(name)} avatarUrl={image ?? null} size={size} />;
+  if (kind === 'truck') {
+    return uri ? (
+      <Image source={{ uri }} style={{ width: size * 1.25, height: size, borderRadius: 5, backgroundColor: R.none }} resizeMode="cover" accessibilityLabel={`${name} picture`} />
+    ) : (
+      <View style={[u.truck, { width: size * 1.25, height: size }]}><Truck size={size * 0.55} color={R.sub} strokeWidth={2.2} /></View>
+    );
+  }
+  return <View style={[u.truck, { width: size, height: size, borderRadius: size / 2 }]}><RouteIcon size={size * 0.52} color={R.sub} strokeWidth={2.2} /></View>;
+}
+
+/** Face + name in one line, for a sheet cell or a dropdown row. */
+export function Who({ kind, name, image, strong, size = 22 }: { kind: FaceKind; name: string; image?: string | null; strong?: boolean; size?: number }) {
+  return (
+    <View style={u.who}>
+      <Face kind={kind} name={name} image={image} size={size} />
+      <Text numberOfLines={1} style={[u.cellText, { flex: 1 }, strong && { fontWeight: '800' }]}>{name}</Text>
+    </View>
+  );
+}
+
 /* ── Dropdown filter cell ───────────────────────────────────────────────── */
 
-export interface Opt { value: string; label: string; hint?: string }
+export interface Opt { value: string; label: string; hint?: string; image?: string | null }
 
 /** An Excel-style filter cell: label on top, the choice, ▾. Opens a sheet of options (with search when long). */
-export function Dropdown({ label, value, options, onChange, placeholder = 'All', wide }: {
+export function Dropdown({ label, value, options, onChange, placeholder = 'All', wide, face }: {
   label: string; value: string; options: Opt[]; onChange: (v: string) => void; placeholder?: string; wide?: boolean;
+  /** Show each option's logo / photo / picture. */
+  face?: FaceKind;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -92,6 +128,7 @@ export function Dropdown({ label, value, options, onChange, placeholder = 'All',
       >
         <Text style={[u.cellLabel, set && { color: R.xl }]}>{label}</Text>
         <View style={u.cellRow}>
+          {face && set && picked ? <Face kind={face} name={picked.label} image={picked.image} size={20} /> : null}
           <Text style={[u.cellValue, !set && { color: R.sub }]} numberOfLines={1}>{picked?.label ?? placeholder}</Text>
           <View style={[u.caret, set && { backgroundColor: R.xl }]}><ChevronDown size={12} color={set ? '#fff' : R.sub} strokeWidth={2.8} /></View>
         </View>
@@ -116,6 +153,7 @@ export function Dropdown({ label, value, options, onChange, placeholder = 'All',
               const on = o.value === value;
               return (
                 <TouchableOpacity key={o.value || `opt-${i}`} style={[u.opt, on && u.optOn]} onPress={() => { tap(); onChange(o.value); setOpen(false); }} accessibilityRole="button" accessibilityState={{ selected: on }}>
+                  {face && o.value !== '' ? <Face kind={face} name={o.label} image={o.image} size={30} /> : null}
                   <Text style={[u.optText, on && { color: R.xl, fontWeight: '800' }]} numberOfLines={1}>{o.label}</Text>
                   {o.hint ? <Text style={u.optHint}>{o.hint}</Text> : null}
                   {on ? <Check size={17} color={R.xl} strokeWidth={2.8} /> : <View style={{ width: 17 }} />}
@@ -158,6 +196,23 @@ export function OnTimeBar({ onTime, late, road, none }: { onTime: number; late: 
           </View>
         ))}
       </View>
+    </View>
+  );
+}
+
+/** A ring filled to `pct` (0–100), the number in the middle. */
+export function Ring({ pct, color, size = 68, stroke = 7 }: { pct: number | null; color: string; size?: number; stroke?: number }) {
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const share = pct == null ? 0 : Math.max(0, Math.min(100, pct)) / 100;
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={size} height={size} style={{ position: 'absolute' }}>
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={R.none} strokeWidth={stroke} fill="none" />
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={color} strokeWidth={stroke} fill="none" strokeLinecap="round"
+          strokeDasharray={`${c * share} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />
+      </Svg>
+      <Text style={{ fontSize: size * 0.25, fontWeight: '900', color, fontVariant: ['tabular-nums'] }}>{pct == null ? '—' : `${Math.round(pct)}%`}</Text>
     </View>
   );
 }
@@ -317,6 +372,8 @@ const u = StyleSheet.create({
   dot: { width: 9, height: 9, borderRadius: 2 },
   legendText: { fontSize: 12, color: R.sub, ...MONO },
 
+  truck: { borderRadius: 5, backgroundColor: R.none, borderWidth: 1, borderColor: R.grid, alignItems: 'center', justifyContent: 'center' },
+  who: { flexDirection: 'row', alignItems: 'center', gap: 7, minWidth: 0 },
   barCell: { alignSelf: 'stretch', justifyContent: 'center', minHeight: 20 },
   barFill: { position: 'absolute', left: 0, top: 1, bottom: 1, borderRadius: 2, opacity: 0.22 },
 

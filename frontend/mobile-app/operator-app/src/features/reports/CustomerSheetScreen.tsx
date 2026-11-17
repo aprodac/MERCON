@@ -75,8 +75,8 @@ export default function CustomerSheetScreen() {
         <ReportHeader kicker="Customer sheet" title={kind === 'trips' ? (period === 'day' ? 'Daily trip sheet' : 'Monthly trip sheet') : 'Statement of account'} period={rangeText(range.start, range.end)} note={customer ? niceName(customer.name) : 'Pick a customer below.'} />
 
         <FilterGrid>
-          <Dropdown wide label="Customer" value={customerId} onChange={setCustomerId} placeholder={customers.isLoading ? 'Loading…' : 'Pick a customer'}
-            options={(customers.data ?? []).map((c: any) => ({ value: c.id, label: niceName(c.name) }))} />
+          <Dropdown wide face="customer" label="Customer" value={customerId} onChange={setCustomerId} placeholder={customers.isLoading ? 'Loading…' : 'Pick a customer'}
+            options={(customers.data ?? []).map((c: any) => ({ value: c.id, label: niceName(c.name), image: c.logo_url ?? null }))} />
           <Dropdown label="Sheet" value={kind} onChange={(v) => setKind(v as Kind)} options={KINDS} />
           <Dropdown label="Period" value={period} onChange={(v) => setPeriod(v as Period)} options={PERIODS} />
         </FilterGrid>

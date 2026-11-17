@@ -53,9 +53,9 @@ export interface TripIn extends TransitTrip {
   is_third_party: boolean;
   carrier_name: string | null;
   vehicle_type: string | null;
-  customer: { id: string; name: string } | null;
-  driver: { id: string; first_name: string; last_name: string } | null;
-  vehicle: { id: string; plate_number: string; capacity_kg: number | null } | null;
+  customer: { id: string; name: string; logo_url?: string | null } | null;
+  driver: { id: string; first_name: string; last_name: string; avatar_url?: string | null } | null;
+  vehicle: { id: string; plate_number: string; capacity_kg: number | null; image_url?: string | null } | null;
   subcontract: { driverName: string | null; vehiclePlate: string | null; vehicleType: string | null; provider: { name: string } | null } | null;
   stops: StopIn[];
 }
@@ -103,6 +103,9 @@ export function buildTransitRows(trips: TripIn[], companyName: string): TransitR
         vehicle_id: sub ? null : t.vehicle?.id ?? null,
         vehicle,
         vehicle_type: vehicleType,
+        customer_logo: t.customer?.logo_url ?? null,
+        driver_avatar: sub ? null : t.driver?.avatar_url ?? null,
+        vehicle_image: sub ? null : t.vehicle?.image_url ?? null,
         vendor,
         third_party: t.is_third_party,
         departed_at: iso(L.startedAt),
@@ -132,28 +135,29 @@ export function summarize(rows: TransitRow[]): TransitSummary {
     late: late.length,
     on_time: measured.length - late.length,
     pct_late: pct(late.length, measured.length),
+    pct_on_time: pct(measured.length - late.length, measured.length),
     avg_late_min: avg(late.map((r) => r.delay_min!)),
     worst: worst ? { delay_min: worst.delay_min!, trip_ref: worst.trip_ref, date: worst.date, route: worst.route } : null,
     grace_min: TRANSIT_GRACE_MIN,
   };
 }
 
-function keyOf(r: TransitRow, by: TransitGroupBy): { key: string; label: string } {
+function keyOf(r: TransitRow, by: TransitGroupBy): { key: string; label: string; image: string | null } {
   switch (by) {
-    case 'driver': return { key: r.driver_id ?? `name:${r.driver}`, label: r.driver };
-    case 'vehicle': return { key: r.vehicle_id ?? `plate:${r.vehicle}`, label: r.vehicle };
-    case 'customer': return { key: r.customer_id ?? 'unknown', label: r.customer };
+    case 'driver': return { key: r.driver_id ?? `name:${r.driver}`, label: r.driver, image: r.driver_avatar ?? null };
+    case 'vehicle': return { key: r.vehicle_id ?? `plate:${r.vehicle}`, label: r.vehicle, image: r.vehicle_image ?? null };
+    case 'customer': return { key: r.customer_id ?? 'unknown', label: r.customer, image: r.customer_logo ?? null };
     case 'route':
-    default: return { key: r.route.toLowerCase(), label: r.route };
+    default: return { key: r.route.toLowerCase(), label: r.route, image: null };
   }
 }
 
 /** Rows rolled up per driver / vehicle / route / customer, the worst (most late) first. */
 export function groupRows(rows: TransitRow[], by: TransitGroupBy): TransitGroup[] {
-  const map = new Map<string, { label: string; rows: TransitRow[] }>();
+  const map = new Map<string, { label: string; image: string | null; rows: TransitRow[] }>();
   for (const r of rows) {
-    const { key, label } = keyOf(r, by);
-    const g = map.get(key) ?? { label, rows: [] };
+    const { key, label, image } = keyOf(r, by);
+    const g = map.get(key) ?? { label, image, rows: [] };
     g.rows.push(r);
     map.set(key, g);
   }
@@ -164,10 +168,12 @@ export function groupRows(rows: TransitRow[], by: TransitGroupBy): TransitGroup[
       return {
         key,
         label: g.label,
+        image: g.image,
         legs: g.rows.length,
         measured: measured.length,
         late: late.length,
         pct_late: pct(late.length, measured.length),
+        pct_on_time: pct(measured.length - late.length, measured.length),
         avg_late_min: avg(late.map((r) => r.delay_min!)),
         worst_min: late.length ? Math.max(...late.map((r) => r.delay_min!)) : null,
         avg_plan_min: avg(g.rows.filter((r) => r.plan_min != null).map((r) => r.plan_min!)),
@@ -224,21 +230,21 @@ export function filterRows(rows: TransitRow[], q: TransitQuery): TransitRow[] {
 
 /** Who and what ran in the period, for the filter pickers: only choices that have trips. */
 export function filterOptions(rows: TransitRow[]): TransitReport['options'] {
-  const collect = (pick: (r: TransitRow) => { id: string | null; label: string }) => {
+  const collect = (pick: (r: TransitRow) => { id: string | null; label: string; image?: string | null }) => {
     const m = new Map<string, FilterOption>();
     for (const r of rows) {
-      const { id, label } = pick(r);
+      const { id, label, image } = pick(r);
       if (!id) continue;
-      const o = m.get(id) ?? { id, label, count: 0 };
+      const o = m.get(id) ?? { id, label, count: 0, image: image ?? null };
       o.count += 1;
       m.set(id, o);
     }
     return [...m.values()].sort((a, b) => a.label.localeCompare(b.label));
   };
   return {
-    customers: collect((r) => ({ id: r.customer_id, label: r.customer })),
-    drivers: collect((r) => ({ id: r.driver_id, label: r.driver })),
-    vehicles: collect((r) => ({ id: r.vehicle_id, label: r.vehicle })),
+    customers: collect((r) => ({ id: r.customer_id, label: r.customer, image: r.customer_logo })),
+    drivers: collect((r) => ({ id: r.driver_id, label: r.driver, image: r.driver_avatar })),
+    vehicles: collect((r) => ({ id: r.vehicle_id, label: r.vehicle, image: r.vehicle_image })),
     routes: collect((r) => ({ id: r.route, label: r.route })),
   };
 }
@@ -264,9 +270,9 @@ export async function loadTransitDelayReport(q: TransitQuery): Promise<TransitRe
     select: {
       id: true, ref_id: true, awb_number: true, rate_category: true, planned_start: true, actual_start: true,
       is_third_party: true, carrier_name: true, vehicle_type: true,
-      customer: { select: { id: true, name: true } },
-      driver: { select: { id: true, first_name: true, last_name: true } },
-      vehicle: { select: { id: true, plate_number: true, capacity_kg: true } },
+      customer: { select: { id: true, name: true, logo_url: true } },
+      driver: { select: { id: true, first_name: true, last_name: true, avatar_url: true } },
+      vehicle: { select: { id: true, plate_number: true, capacity_kg: true, image_url: true } },
       subcontract: { select: { driverName: true, vehiclePlate: true, vehicleType: true, provider: { select: { name: true } } } },
       stops: {
         where: { deletedAt: null },
