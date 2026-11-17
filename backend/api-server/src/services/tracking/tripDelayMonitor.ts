@@ -165,7 +165,7 @@ export async function checkTripsStartingSoon(now: Date = new Date()): Promise<nu
  * 4. InTransit Trips: Evaluates the next stop after the furthest one reached (arrived or left).
  *    If >= DELAY_THRESHOLD_MINUTES past planned arrival, transitions Trip.status to 'Delayed'.
  * 5. A Delayed trip on the road (InTransit / Loading stage) whose next stop is no longer late
- *    goes back to that stage.
+ *    goes back to that stage; one not started whose start was moved later is Scheduled again.
  */
 export async function checkTripsForDelay(now: Date = new Date()): Promise<number> {
   if (isChecking) {
@@ -325,9 +325,17 @@ export async function checkTripsForDelay(now: Date = new Date()): Promise<number
         }
       }
 
+      // A Delayed trip that hasn't started, whose start was moved later so it isn't late any more,
+      // is Scheduled again. It stayed "Delayed" after its 11:00 start was edited to 13:00, at 11:48
+      // (TestFlight 15 Nov, TRP-0346), and the boards counted it as running.
+      if (alreadyDelayed && !isDelayed && stage === TripStatus.Scheduled && !trip.actual_start) {
+        await prisma.trip.update({ where: { id: trip.id }, data: { status: TripStatus.Scheduled } });
+        logger.info({ tripId: trip.id, refId: trip.ref_id }, '[TripDelayMonitor] Start moved later: Scheduled again');
+        continue;
+      }
+
       // A Delayed trip on the road whose next stop isn't late any more (it left the
       // late stop, or the plan was moved) is back on time: it returns to its stage.
-      // A trip that hasn't started stays Delayed until it does.
       if (alreadyDelayed && !isDelayed && (stage === TripStatus.InTransit || stage === TripStatus.Loading)) {
         // A started trip log is on the road the whole time (the driver sends screenshots, there is no
         // "loading" step): back on time it is In transit. Put back to Loading, its driver's Finish

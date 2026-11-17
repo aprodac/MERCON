@@ -574,3 +574,40 @@ describe('tripDelayMonitor: a started trip log back on time is In transit, never
     assert.deepEqual(updates, [{ status: TripStatus.InTransit }]);
   });
 });
+
+describe('tripDelayMonitor: a Delayed trip whose start was moved later is Scheduled again (TestFlight 15 Nov, TRP-0346)', () => {
+  // Booked 11:00 (Riyadh time), marked Delayed at 11:30, then edited to 13:00; checked at 11:48.
+  const now = new Date('2026-11-15T08:48:00Z');
+  const trip = (plannedStart: string, actualStart: string | null = null) => ({
+    id: 'trip-346', ref_id: 'TRP-0346', status: TripStatus.Delayed, driver_workflow_state: 'ASSIGNED', rate_category: 'Trip',
+    quotation: null, financials: null,
+    planned_start: new Date(plannedStart), planned_end: null, actual_start: actualStart ? new Date(actualStart) : null,
+    stops: [
+      { id: 'hail', stop_sequence: 1, leg_index: 0, stop_type: StopType.Pickup, planned_arrival: new Date(plannedStart), actual_arrival: null, planned_departure: null, actual_departure: null, location_name: 'Hail' },
+      { id: 'qurayyat', stop_sequence: 2, leg_index: 0, stop_type: StopType.Dropoff, planned_arrival: new Date('2026-11-15T21:00:00Z'), actual_arrival: null, planned_departure: null, actual_departure: null, location_name: 'Qurayyat' },
+    ],
+  });
+  const run = async (t: any) => {
+    const orig = { findMany: prisma.trip.findMany, update: prisma.trip.update, notif: prisma.notification.findFirst, users: prisma.user.findMany };
+    const updates: any[] = [];
+    prisma.trip.findMany = (async () => [t]) as any;
+    prisma.trip.update = (async ({ where, data }: any) => { updates.push(data); return { id: where.id, ...data }; }) as any;
+    prisma.notification.findFirst = (async () => null) as any;
+    prisma.user.findMany = (async () => []) as any;
+    try {
+      return { count: await checkTripsForDelay(now), updates };
+    } finally {
+      prisma.trip.findMany = orig.findMany; prisma.trip.update = orig.update; prisma.notification.findFirst = orig.notif; prisma.user.findMany = orig.users;
+    }
+  };
+
+  it('goes back to Scheduled once its new start is not late', async () => {
+    const { updates } = await run(trip('2026-11-15T10:00:00Z'));
+    assert.deepEqual(updates, [{ status: TripStatus.Scheduled }]);
+  });
+
+  it('stays Delayed while its start is still past', async () => {
+    const { updates } = await run(trip('2026-11-15T08:00:00Z'));
+    assert.deepEqual(updates, []);
+  });
+});

@@ -6,6 +6,11 @@
  * Offload 2, Load 3, Offload 2" (Lazin, 14 Nov #9581). The number is now counted
  * from the stop order — the server rewrites the names after every change, and the
  * operator app shows them recounted, so older trips read right too.
+ *
+ * Counted over the whole duty, not per place: the place is whatever the screenshot was read as, so
+ * "Riyadh" and "الرياض" (same city) each had their own load 1, and the list read "Riyadh load 1,
+ * offload 1, load 1, Riyadh offload 1, Riyadh load 2, Riyadh load 3, offload 2…" (Lazin 16 Nov,
+ * #9778–#9779: "load 1, offload 1, load 2, offload 2, load 3, offload 3 — in that order").
  */
 
 const NUMBERED = /^(.*?)\s+(load|offload)\s+\d+$/i;
@@ -24,8 +29,9 @@ export function dutyStopName(name: string | null | undefined): { place: string; 
 
 /**
  * The names the numbered stops should have, in the order given (the trip's stop
- * order): each place's loads and offloads counted 1, 2, 3… Only stops whose name
- * changes are returned; stops with any other name are left alone.
+ * order): the duty's loads counted 1, 2, 3… and its offloads 1, 2, 3…, whatever the
+ * place. Only stops whose name changes are returned; stops with any other name are
+ * left alone.
  */
 export function renumberDutyStops(stops: NamedStop[]): Map<string, string> {
   const seen = new Map<string, number>();
@@ -33,7 +39,7 @@ export function renumberDutyStops(stops: NamedStop[]): Map<string, string> {
   for (const st of stops) {
     const p = dutyStopName(st.location_name);
     if (!p) continue;
-    const key = `${p.place.toLowerCase()}|${p.word}`;
+    const key = p.word;
     const n = (seen.get(key) ?? 0) + 1;
     seen.set(key, n);
     const name = `${p.place} ${p.word} ${n}`;

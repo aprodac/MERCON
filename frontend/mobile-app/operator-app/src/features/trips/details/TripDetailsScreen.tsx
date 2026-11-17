@@ -633,6 +633,7 @@ export default function TripDetailsScreen() {
                 onSendUpdate={(u) => setShare({ type: 'update', update: u })}
                 onCheckTimes={checkTimes}
                 onSetPin={(st) => openPin(st)}
+                onEditStops={() => router.push({ pathname: '/trip-edit', params: { id: trip.id } })}
                 focusStopId={focusStop}
                 onStopLayout={params.stop ? onStopLayout : undefined}
                 onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
@@ -675,6 +676,7 @@ export default function TripDetailsScreen() {
               onSendUpdate={(u) => setShare({ type: 'update', update: u })}
               onCheckTimes={checkTimes}
               onSetPin={(st) => openPin(st)}
+                onEditStops={() => router.push({ pathname: '/trip-edit', params: { id: trip.id } })}
               focusStopId={focusStop}
               onStopLayout={params.stop ? onStopLayout : undefined}
               onStepBack={canStepBack ? () => setSheet('stepback') : undefined}

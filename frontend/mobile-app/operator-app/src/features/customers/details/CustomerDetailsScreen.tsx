@@ -24,6 +24,7 @@ import { Card, Chip, INK, MUTED, PAGE, tap } from '../../trips/details/component
 import { fmtDay, fmtSar, niceName } from '../../trips/create/components/ui';
 import { daysOverdue, useCustomerDetail } from './useCustomerDetail';
 import { customerDetailApi, type CustomerTrip } from './customerDetailApi';
+import { PlacesTab } from './PlacesTab';
 
 type Tab = 'trips' | 'sharing' | 'invoices' | 'quotes' | 'places';
 
@@ -397,28 +398,7 @@ export default function CustomerDetailsScreen() {
       );
     }
 
-    return (
-      <Card style={s.listCard}>
-        {c.placesLoading ? <EmptyHint>Loading…</EmptyHint>
-          : c.places.length === 0 ? <EmptyHint>No saved places.</EmptyHint>
-          : c.places.slice(0, 60).map((p, i) => (
-            <TouchableOpacity
-              key={p.id}
-              style={[s.line, i > 0 && s.lineBorder]}
-              disabled={p.lat == null || p.lng == null}
-              activeOpacity={0.6}
-              onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`).catch(() => {})}
-            >
-              <Tile icon={MapPin} />
-              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                <Text style={s.rowTitle} numberOfLines={1}>{niceName(p.name)}</Text>
-                {p.city || p.address ? <Text style={s.sub} numberOfLines={1}>{[p.city, p.address].filter(Boolean).join('  ·  ')}</Text> : null}
-              </View>
-              {p.lat != null && p.lng != null ? <ChevronRight size={16} color="#C4C4CC" /> : null}
-            </TouchableOpacity>
-          ))}
-      </Card>
-    );
+    return <PlacesTab customerId={cid} places={c.places} loading={c.placesLoading} onChanged={c.refresh} />;
   };
 
   return (

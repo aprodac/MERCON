@@ -24,6 +24,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, Alert } from 'react-native';
 import { Check, ChevronRight, CircleCheck, Clock3, Copy, MessageCircle, ScanText, Sparkles, Trash2 } from 'lucide-react-native';
+import { leftOnClock, longStayMin, stayText } from './leftTime';
 import { TRIP_LOG_READ_SURE, entryRead, isoToWall, readForStop, suggestForEntry, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
@@ -399,15 +400,10 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
   };
   /**
    * Left set on the wheel earlier than Arrived means it is past midnight: it moves to the next day
-   * (TestFlight 11 Nov: "arrived 6 Nov 22:18, left 7 Nov 00:10, can't confirm, shows before arrived").
-   * ‹ › still moves it back by hand.
+   * (TestFlight 11 Nov). Worked out from Arrived on every wheel tick, so it no longer sticks on the
+   * next day after the wheel spun past Arrived (TestFlight 16 Nov, leftTime.ts). ‹ › still moves it.
    */
-  const pastArrival = (iso: string) => {
-    if (!arrive) return iso;
-    const a = Math.floor(Date.parse(arrive) / 60_000);
-    const d = Math.floor(Date.parse(iso) / 60_000);
-    return d < a && a - d < 24 * 60 ? new Date(Date.parse(iso) + 86_400_000).toISOString() : iso;
-  };
+  const leftFromWheel = (c: string) => (arrive ? leftOnClock(arrive, c, tz, depart) : withClock(c, depart));
   const chosen = !duty && target !== 'new' ? stops.find((st) => st.id === target) ?? null : null;
   // Load / Offload is the operator's to say on every trip (TestFlight 7 Nov: "in other trips there
   // should be an option to select offload or load by operator"). Saying the other one than the
@@ -584,6 +580,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
     if (editing === 'arrive') setArrive(move(arrive));
     else if (editing === 'depart') setDepart(move(depart));
   };
+  const longStay = loading ? longStayMin(arrive, depart) : null;
   const editingValue = editing === 'arrive' ? arrive : editing === 'depart' ? depart : null;
 
   return (
@@ -714,9 +711,10 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
         ) : null}
         {editing ? (
           <TimeWheel key={`${row.e.id}-${editing}`} value={clock(editing === 'arrive' ? arrive : depart) === '—' ? clock(row.e.at) : clock(editing === 'arrive' ? arrive : depart)}
-            onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c, arrive)) : setDepart(pastArrival(withClock(c, depart))))} />
+            onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c, arrive)) : setDepart(leftFromWheel(c)))} />
         ) : null}
         {departBad ? <Text style={s.error}>Left is before arrived — fix one of the two.</Text> : null}
+        {!departBad && longStay != null ? <Text style={s.warn}>Left is {stayText(longStay)} after arrived — check the day.</Text> : null}
       </ScrollView>
 
       <View style={s.footer}>
@@ -832,6 +830,7 @@ const s = StyleSheet.create({
   readText: { flex: 1, fontSize: 13, color: '#1D4ED8', fontWeight: '600' },
   readUse: { fontSize: 13, fontWeight: '800', color: '#1D4ED8' },
   error: { fontSize: 12.5, fontWeight: '700', color: RED, textAlign: 'center', marginTop: 6 },
+  warn: { fontSize: 12.5, fontWeight: '700', color: '#B54708', textAlign: 'center', marginTop: 6 },
   rowSide: { alignItems: 'flex-end', gap: 8 },
   sendPill: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 32, paddingHorizontal: 12, borderRadius: 10, backgroundColor: WA },
   sendPillDone: { backgroundColor: WA_LIGHT },
