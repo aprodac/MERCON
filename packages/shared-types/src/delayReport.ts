@@ -1,0 +1,84 @@
+/**
+ * Daily delay report (per trip leg, transit time planned vs taken) — the shapes the API returns
+ * (GET /reports/delays/transit) and the web dashboard and operator app read. Built in
+ * backend services/reports/transitDelayReport.ts.
+ */
+
+export type TransitStatus = 'late' | 'on_time' | 'no_times' | 'no_plan';
+export type TransitGroupBy = 'driver' | 'vehicle' | 'route' | 'customer';
+
+export interface TransitRow {
+  trip_id: string;
+  trip_ref: string | null;
+  shipment_no: string | null;
+  leg: 'out' | 'return';
+  /** Day the leg started (else its planned start), ISO. */
+  date: string | null;
+  route: string;
+  customer_id: string | null;
+  customer: string;
+  driver_id: string | null;
+  driver: string;
+  vehicle_id: string | null;
+  vehicle: string;
+  vehicle_type: string;
+  vendor: string;
+  third_party: boolean;
+  departed_at: string | null;
+  arrived_at: string | null;
+  plan_min: number | null;
+  actual_min: number | null;
+  /** actual − plan, minutes (negative = faster than planned); null without both. */
+  delay_min: number | null;
+  status: TransitStatus;
+  reason: string | null;
+  reason_note: string | null;
+}
+
+export interface TransitSummary {
+  legs: number;
+  measured: number;
+  late: number;
+  on_time: number;
+  /** Share of measured legs that were late, 0–100, null when none were measured. */
+  pct_late: number | null;
+  /** Average delay of the late legs, minutes. */
+  avg_late_min: number | null;
+  worst: { delay_min: number; trip_ref: string | null; date: string | null; route: string } | null;
+  grace_min: number;
+}
+
+export interface TransitGroup {
+  key: string;
+  label: string;
+  legs: number;
+  measured: number;
+  late: number;
+  pct_late: number | null;
+  avg_late_min: number | null;
+  worst_min: number | null;
+  avg_plan_min: number | null;
+  avg_actual_min: number | null;
+}
+
+export interface FilterOption { id: string; label: string; count: number }
+
+export interface TransitQuery {
+  startDate?: string;
+  endDate?: string;
+  customer_id?: string;
+  driver_id?: string;
+  vehicle_id?: string;
+  route?: string;
+  only_late?: string | boolean;
+  third_party?: string; // 'own' | 'hired'
+}
+
+export interface TransitReport {
+  rows: TransitRow[];
+  summary: TransitSummary;
+  groups: Record<TransitGroupBy, TransitGroup[]>;
+  options: { customers: FilterOption[]; drivers: FilterOption[]; vehicles: FilterOption[]; routes: FilterOption[] };
+  range: { start: string; end: string; timezone: string };
+  truncated: boolean;
+}

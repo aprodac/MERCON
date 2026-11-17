@@ -1,0 +1,47 @@
+/**
+ * Daily delay report (per trip leg, TT vs actual): GET /reports/delays/transit returns the rows,
+ * the summary and the roll-ups; GET /reports/delays/transit/export returns the same as .xlsx.
+ * Both take startDate, endDate (yyyy-mm-dd, deployment zone), customer_id, driver_id,
+ * vehicle_id, route (text), only_late, third_party ('own' | 'hired').
+ */
+import { Request, Response } from 'express';
+import { logger } from '../utils/logger';
+import { loadTransitDelayReport, type TransitQuery } from '../services/reports/transitDelayReport';
+import { transitDelayFilename, transitDelayWorkbook } from '../services/reports/transitDelayExcel';
+
+const asQuery = (q: Request['query']): TransitQuery => {
+  const s = (k: string) => (typeof q[k] === 'string' && q[k] ? String(q[k]) : undefined);
+  return {
+    startDate: s('startDate'),
+    endDate: s('endDate'),
+    customer_id: s('customer_id'),
+    driver_id: s('driver_id'),
+    vehicle_id: s('vehicle_id'),
+    route: s('route'),
+    only_late: s('only_late'),
+    third_party: s('third_party'),
+  };
+};
+
+export const getTransitDelayReport = async (req: Request, res: Response) => {
+  try {
+    const report = await loadTransitDelayReport(asQuery(req.query));
+    res.json({ success: true, data: report });
+  } catch (error) {
+    logger.error({ err: error }, 'Failed to build daily delay report');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to build the delay report' } });
+  }
+};
+
+export const exportTransitDelayReport = async (req: Request, res: Response) => {
+  try {
+    const report = await loadTransitDelayReport(asQuery(req.query));
+    const buffer = await transitDelayWorkbook(report);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="${transitDelayFilename(report)}"`);
+    res.send(buffer);
+  } catch (error) {
+    logger.error({ err: error }, 'Failed to export daily delay report');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to export the delay report' } });
+  }
+};

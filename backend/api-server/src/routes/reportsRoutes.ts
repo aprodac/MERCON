@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { getSummary, getFleetPerformance, getDriverPerformance, getRevenueReport, getCustomReport } from '../controllers/reportsController';
 import { getDelayLog, getDelayGrid, getDelayAnalysis } from '../controllers/delayReportsController';
+import { getTransitDelayReport, exportTransitDelayReport } from '../controllers/transitDelayController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 
@@ -33,5 +34,10 @@ router.get('/custom', getCustomReport);
 router.get('/delays', getDelayLog);
 router.get('/delays/grid', getDelayGrid);
 router.get('/delays/analysis', getDelayAnalysis);
+
+// Daily delay report: one row per trip leg, transit time planned vs taken (like the JDL
+// report), filterable per driver / vehicle / route, and the same as an Excel file.
+router.get('/delays/transit', getTransitDelayReport);
+router.get('/delays/transit/export', exportTransitDelayReport);
 
 export default router;

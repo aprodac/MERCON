@@ -75,7 +75,8 @@
     "test:duty-stop-names": "node -r ts-node/register --test src/tests/dutyStopNames.test.ts",
     "test:stop-kinds": "node -r ts-node/register --test src/tests/stopKinds.test.ts",
     "test:trip-log-place-db": "node -r ts-node/register --test src/tests/tripLogPlaceDb.test.ts",
-    "test:partner-link-db": "node -r ts-node/register --test src/tests/partnerLinkDb.test.ts"
+    "test:partner-link-db": "node -r ts-node/register --test src/tests/partnerLinkDb.test.ts",
+    "test:transit-delay-report": "node -r ts-node/register --test src/services/reports/transitDelayReport.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

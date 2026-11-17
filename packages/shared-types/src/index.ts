@@ -1286,5 +1286,6 @@ export * from './tripLog';
 export * from './tripLogRead';
 export * from './stopDue';
 export * from './tripTransit';
+export * from './delayReport';
 export * from './updateHeadline';
 export * from './dutyStopNames';

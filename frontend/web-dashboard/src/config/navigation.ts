@@ -197,6 +197,11 @@ export const NAV_PAGES: NavPage[] = [
   },
 
   // Workspace
+  {
+    id: 'reports', label: 'Reports', path: '/reports', icon: FileBarChart, section: 'workspace', moduleKey: 'reports', permissionKey: 'reports.view',
+    keywords: ['delay report', 'daily delay', 'late trucks', 'on time', 'transit time', 'daily sheet', 'monthly sheet', 'excel export', 'trip sheet'],
+    match: (p) => p === '/reports' || (p.startsWith('/reports/') && p !== '/reports/custom'),
+  },
   { id: 'report-builder', label: 'Report builder', path: '/report-builder', icon: SlidersHorizontal, section: 'workspace', moduleKey: 'report-builder', permissionKey: 'reports.view', keywords: ['quick report', 'advanced builder', 'custom report'] },
   {
     id: 'documents', label: 'Documents', path: '/documents', icon: Files, section: 'workspace', moduleKey: 'documents', keywords: ['files', 'expiry'],
