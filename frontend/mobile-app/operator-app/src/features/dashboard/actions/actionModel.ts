@@ -7,7 +7,7 @@
  */
 import type { AppNotification } from '@mercon/mobile-shared/lib/notifications';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
-import { needsSending, type DriverUpdate, type ExpiryItem, type LiveUnit, type OperatorInvoice, type OperatorTripDocument } from '../../../lib/operator';
+import { needsSending, type DriverUpdate, type ExpiryItem, type LiveUnit, type OperatorInvoice, type OperatorTripDocument, type TimeToCheck } from '../../../lib/operator';
 
 export type Urgency = 'now' | 'today' | 'watch';
 export type ActionGroup = 'trips' | 'whatsapp' | 'documents' | 'money';
@@ -105,7 +105,8 @@ export interface ActionSources {
   /** Third-party trips on the road / due, with when the partner was last heard from (GET /trips/partner-watch). */
   partners?: PartnerWatch[];
   expiries: ExpiryItem[];
-  reviews: (OperatorTripDocument & { entity_id?: string; trip?: ReviewTrip | null })[];
+  /** Driver sends whose stop time the office checks — screenshots and our customers' photos (GET /trips/times-to-check). */
+  reviews: TimeToCheck[];
   /** The signed-in user is an Admin: offers "Mark checked" on screenshots stuck to check. */
   isAdmin?: boolean;
   invoices: OperatorInvoice[];
@@ -366,14 +367,15 @@ export function buildActions(src: ActionSources): ActionItem[] {
     });
   }
 
-  // 7 · External-app screenshots whose time must be confirmed.
-  const reviewsByTrip = new Map<string, { count: number; trip: ReviewTrip | null }>();
+  // 7 · Driver sends whose stop time must be confirmed — customer-app screenshots (JD, iMile) and our own
+  // customers' photos (Shipa, Horizon…): one Check-timestamp flow for every company (Lazin #9344 / #9848).
+  const reviewsByTrip = new Map<string, { count: number; photos: boolean; trip: ReviewTrip | null }>();
   for (const d of src.reviews) {
-    if (d.ai_extracted_json?.source !== 'external_app_screenshot' || !d.entity_id) continue;
+    if (!d.entity_id) continue;
     const r = reviewsByTrip.get(d.entity_id);
-    reviewsByTrip.set(d.entity_id, { count: (r?.count ?? 0) + 1, trip: r?.trip ?? d.trip ?? null });
+    reviewsByTrip.set(d.entity_id, { count: (r?.count ?? 0) + 1, photos: (r?.photos ?? false) || d.kind === 'photo', trip: r?.trip ?? d.trip ?? null });
   }
-  for (const [tripId, { count, trip }] of reviewsByTrip) {
+  for (const [tripId, { count, photos, trip }] of reviewsByTrip) {
     const u = unitByTrip.get(tripId);
     // Which trip: ref · customer · truck, then the route and start (TestFlight 21 Oct:
     // "show vehicle, company, route, time" — finished trips had only "Driver uses the customer's app").
@@ -384,9 +386,9 @@ export function buildActions(src: ActionSources): ActionItem[] {
       kind: 'time-check',
       urgency: 'today',
       group: 'trips',
-      title: `${count} screenshot${count > 1 ? 's' : ''} · check stop times`,
+      title: `${count} ${photos ? 'photo' : 'screenshot'}${count > 1 ? 's' : ''} · check stop times`,
       // …and who drove it (TestFlight 1 Nov, Check stop times: "Show driver").
-      detail: [trip?.ref_id ?? u?.trip?.ref_id, trip?.customer ?? u?.trip?.customer_name, trip?.driver ?? u?.driver?.name ?? null, trip?.plate ?? (u ? unitName(u) : null), route, when].filter(Boolean).join(' · ') || 'Driver uses the customer’s app',
+      detail: [trip?.ref_id ?? u?.trip?.ref_id, trip?.customer ?? u?.trip?.customer_name, trip?.driver ?? u?.driver?.name ?? null, trip?.plate ?? (u ? unitName(u) : null), route, when].filter(Boolean).join(' · ') || (photos ? 'Driver sent photos' : 'Driver uses the customer’s app'),
       at: null,
       tripId,
       primary: { label: 'Check', intent: { type: 'trip', tripId, tab: 'stops', times: true } },

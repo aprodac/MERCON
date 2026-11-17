@@ -47,6 +47,10 @@ type Kind = 'Pickup' | 'Dropoff';
 
 export { dutyOf } from '../tripDetailsModel';
 
+/** Customer-app trips send screenshots; our own customers' trips send photos (Lazin #9848: one check flow for both). */
+const nounOf = (t: { driver_workflow?: string | null }) => (t.driver_workflow === 'EXTERNAL_APP' ? 'screenshot' : 'photo');
+const capital = (w: string) => w[0].toUpperCase() + w.slice(1);
+
 const isChecked = (e: LogEntry) => !!e.stop_id && e.docs.every((d) => d.status === 'Verified');
 const kindWord = (k: Kind) => (k === 'Pickup' ? 'Load' : 'Offload');
 const kindOfStop = (st: { stop_type?: string | null }): Kind => (/pick|load/i.test(st.stop_type ?? '') ? 'Pickup' : 'Dropoff');
@@ -118,6 +122,8 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
   /** "Check times" asked from elsewhere (a stop, a photo): open on that stop's first send. */
   reviewAsk?: { stop: string | null; doc?: string | null; at: number } | null;
 }) {
+  const noun = nounOf(trip);
+  const shots = noun === 'screenshot';
   const duty = dutyOf(trip);
   const hours = duty ?? 12;
   const stops = useMemo(() => sortedStops(trip), [trip]);
@@ -221,9 +227,9 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
         </View>
         {rows.length ? (
           <Text style={s.listSub}>
-            {rows.length} screenshot{rows.length === 1 ? '' : 's'} from the driver{sentCount ? ` · ${sentCount} sent to the customer` : ''}
+            {rows.length} {noun}{rows.length === 1 ? '' : 's'} from the driver{sentCount ? ` · ${sentCount} sent to the customer` : ''}
           </Text>
-        ) : <Text style={s.listSub}>No screenshots from the driver yet.</Text>}
+        ) : <Text style={s.listSub}>{`No ${noun}s from the driver yet.`}</Text>}
 
         {todo.length ? (
           <View style={s.todoBox}>
@@ -231,7 +237,7 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
             <Text style={s.todoBoxHint}>Say Load or Offload and confirm the time. Then it goes on the stop below.</Text>
             {todo.map((r) => (
               <TouchableOpacity key={r.e.id} style={s.todoRow} onPress={() => startReview(r.e.id)} activeOpacity={0.8}
-                accessibilityRole="button" accessibilityLabel={`Screenshot ${r.n}, sent ${f.time(r.e.at)}, not checked. Check it`}>
+                accessibilityRole="button" accessibilityLabel={`${capital(noun)} ${r.n}, sent ${f.time(r.e.at)}, not checked. Check it`}>
                 <View>
                   <Image source={{ uri: resolveMediaUrl(r.e.docs[0]?.file_url) ?? undefined }} style={s.thumb} />
                   <View style={s.numTag}><Text style={s.moreText}>{r.n}</Text></View>
@@ -250,12 +256,12 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
                 <Text style={s.checkAllText}>{todo.length > 1 ? `Check all ${todo.length}` : 'Check it'}</Text>
                 <ChevronRight size={17} color="#fff" />
               </TouchableOpacity>
-              {/* AI: every sure time in one tap (POST /trips/:id/log/auto-check). */}
-              <TouchableOpacity style={[s.fillBtn, filling && { opacity: 0.6 }]} disabled={filling} onPress={() => { void fill(); }} activeOpacity={0.85} accessibilityRole="button"
+              {/* AI: every sure time in one tap (POST /trips/:id/log/auto-check) — screenshots only. */}
+              {shots ? <TouchableOpacity style={[s.fillBtn, filling && { opacity: 0.6 }]} disabled={filling} onPress={() => { void fill(); }} activeOpacity={0.85} accessibilityRole="button"
                 accessibilityLabel="Fill every time from the screenshots with AI">
                 <Sparkles size={16} color={AI} />
                 <Text style={s.fillText}>{filling ? 'Reading…' : 'Fill with AI'}</Text>
-              </TouchableOpacity>
+              </TouchableOpacity> : null}
             </View>
             {filled ? <Text style={s.filled}>{filled}</Text> : null}
           </View>
@@ -306,6 +312,8 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
   /** Swiped / arrowed to another screenshot (TestFlight 3 Nov: "swipe to next screenshot"). */
   onJump: (id: string) => void;
 }) {
+  const noun = nounOf(trip);
+  const shots = noun === 'screenshot';
   const id = queue?.[0] ?? null;
   const row = rows.find((r) => r.e.id === id) ?? null;
   const sg: TripLogSuggestion | undefined = useMemo(() => (row ? logSuggestions(rows.map((r) => r.e), stops).get(row.e.id) : undefined), [row, rows, stops]);
@@ -584,7 +592,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
   const editingValue = editing === 'arrive' ? arrive : editing === 'depart' ? depart : null;
 
   return (
-    <AppModal visible onClose={onClose} type="bottom-sheet" title={`Screenshot ${pos} of ${rows.length}`} maxHeight="96%">
+    <AppModal visible onClose={onClose} type="bottom-sheet" title={`${capital(noun)} ${pos} of ${rows.length}`} maxHeight="96%">
       <ScrollView keyboardShouldPersistTaps="handled">
         {/* The screenshot. Swipe for the next one. */}
         <View onLayout={(ev) => setShotW(ev.nativeEvent.layout.width)}>
@@ -608,7 +616,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.docStrip}>
               {row.e.docs.map((d, k) => (
                 <TouchableOpacity key={d.id} onPress={() => { tap(); setDocIdx(k); }} activeOpacity={0.8}
-                  accessibilityRole="button" accessibilityLabel={`Screenshot ${k + 1} of ${row.e.docs.length} in this send`} accessibilityState={{ selected: k === docIdx }}>
+                  accessibilityRole="button" accessibilityLabel={`${capital(noun)} ${k + 1} of ${row.e.docs.length} in this send`} accessibilityState={{ selected: k === docIdx }}>
                   <Image source={{ uri: resolveMediaUrl(d.file_url) ?? undefined }} style={[s.docThumb, k === docIdx && s.docThumbOn]} />
                 </TouchableOpacity>
               ))}
@@ -621,7 +629,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
             <View style={s.repeatNote}>
               <Copy size={15} color="#B54708" />
               <Text style={s.repeatText}>Looks like a repeat of #{repeats.n} ({kindWord(repeats.kind!)} {f.time(repeats.arrive)}).</Text>
-              <TouchableOpacity style={s.repeatBtn} onPress={() => { tap(); void markSame(); }} accessibilityRole="button" accessibilityLabel={`Mark as a repeat of screenshot ${repeats.n}`}>
+              <TouchableOpacity style={s.repeatBtn} onPress={() => { tap(); void markSame(); }} accessibilityRole="button" accessibilityLabel={`Mark as a repeat of ${noun} ${repeats.n}`}>
                 <Text style={s.repeatBtnText}>Mark as repeat</Text>
               </TouchableOpacity>
             </View>
@@ -629,13 +637,15 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
           {/* Tools as real buttons, each saying what it does. */}
           {!editing ? (
             <View style={s.toolRow}>
+{shots ? (
               <TouchableOpacity style={[s.toolBtn, s.toolAi, aiBusy && { opacity: 0.5 }]} disabled={aiBusy} onPress={() => { tap(); void aiRead(); }}
                 accessibilityRole="button" accessibilityLabel="Read the times off this screenshot with AI">
                 <Sparkles size={14} color={AI} />
                 <Text style={[s.toolBtnText, { color: AI }]}>{aiBusy ? 'Reading…' : 'Read times (AI)'}</Text>
               </TouchableOpacity>
+              ) : null}
               <TouchableOpacity style={[s.toolBtn, removing && s.toolDanger]} onPress={() => { tap(); void remove(); }} accessibilityRole="button"
-                accessibilityLabel={removing ? 'Tap again to remove this screenshot' : 'Remove this screenshot'}>
+                accessibilityLabel={removing ? `Tap again to remove this ${noun}` : `Remove this ${noun}`}>
                 <Trash2 size={14} color={removing ? '#fff' : RED} />
                 <Text style={[s.toolBtnText, { color: removing ? '#fff' : RED }]}>{removing ? 'Tap again to remove' : 'Remove'}</Text>
               </TouchableOpacity>
@@ -730,7 +740,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
       {onSend && upd ? (
         <TouchableOpacity style={[s.saveSend, alreadySent && s.saveSendDone, (saving || departBad) && { opacity: 0.5 }]} disabled={saving || departBad}
           onPress={() => { tap(); void saveAndSend(); }} accessibilityRole="button"
-          accessibilityLabel={`Save the times and send this screenshot to ${customer} on WhatsApp`}>
+          accessibilityLabel={`Save the times and send this ${noun} to ${customer} on WhatsApp`}>
           <MessageCircle size={17} color={alreadySent ? WA_INK : '#fff'} strokeWidth={2.4} />
           <Text style={[s.saveSendText, alreadySent && { color: WA_INK }]} numberOfLines={1}>
             {alreadySent ? `Save & send again to ${customer}` : `Save & send to ${customer}`}

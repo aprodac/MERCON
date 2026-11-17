@@ -19,6 +19,7 @@ import { repeatTrips, repeatTripsBody } from '../controllers/tripRepeatControlle
 import { getProgressSteps, restoreStepBackPhotosHandler, undoStepBackHandler, stepBack, stepForward } from '../controllers/tripStepBackController';
 
 import { getDriverRecommendations, getVehicleRecommendations } from '../controllers/fleetDispatchController';
+import { getTimesToCheck } from '../controllers/documentController';
 
 const router = Router();
 
@@ -27,6 +28,8 @@ router.use(authorizeRoles('Admin', 'Operator'));
 router.get('/recommendations/drivers', getDriverRecommendations);
 router.get('/recommendations/vehicles', getVehicleRecommendations);
 router.get('/unsettled', getUnsettledCompletedTrips);
+// Every driver send still to check (screenshots + our customers' photos) — the Check stop times to-do.
+router.get('/times-to-check', getTimesToCheck);
 // Third-party trips on the road and when the partner was last heard from (operator to-do).
 router.get('/partner-watch', getPartnerWatch);
 // Literal paths first — `/:id` would otherwise capture "monthly" as a trip id.
