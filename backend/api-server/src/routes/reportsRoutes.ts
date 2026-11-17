@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { getSummary, getFleetPerformance, getDriverPerformance, getRevenueReport, getCustomReport } from '../controllers/reportsController';
 import { getDelayLog, getDelayGrid, getDelayAnalysis } from '../controllers/delayReportsController';
 import { getTransitDelayReport, exportTransitDelayReport, getUnpricedTrips } from '../controllers/transitDelayController';
+import { getProfitReport, exportProfitReport } from '../controllers/profitReportsController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 
@@ -42,5 +43,9 @@ router.get('/delays/transit/export', exportTransitDelayReport);
 
 // Finished trips with no price (zero revenue in every profit report until fixed).
 router.get('/unpriced-trips', getUnpricedTrips);
+
+// Profit per customer / truck / route (+ on-time) — the finance figures, so the finance module too.
+router.get('/profit/:kind', requireModuleEnabled('finance'), getProfitReport);
+router.get('/profit/:kind/export', requireModuleEnabled('finance'), exportProfitReport);
 
 export default router;

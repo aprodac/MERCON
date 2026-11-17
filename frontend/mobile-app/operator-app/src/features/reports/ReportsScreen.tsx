@@ -10,6 +10,7 @@ import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ChevronRight } from 'lucide-react-native';
 import { costsApi } from '../costs/costsApi';
+import { profitApi } from './profitApi';
 import { AppTopBar } from '@/components/AppTopBar';
 import { tap } from '../trips/details/components/parts';
 import { reportsApi } from './reportsApi';
@@ -19,7 +20,7 @@ const short = (m: number | null | undefined) => (m == null ? '—' : m < 60 ? `$
 import { Face, MONO, OnTimeBar, R, XlsxMark } from './reportUi';
 
 interface Doc {
-  face?: { kind: 'driver'; name: string; image?: string | null } | null;
+  face?: { kind: 'driver' | 'customer'; name: string; image?: string | null } | null;
   title: string;
   text: string;
   sheets: string[];
@@ -64,6 +65,20 @@ export default function ReportsScreen() {
       go: () => router.push({ pathname: '/report-delays', params: { period: 'week', late: '1' } }),
     },
   ];
+  const pm = periodRange('month');
+  const pq = useQuery({ queryKey: ['profit', 'customers', pm.start, pm.end], queryFn: () => profitApi.customers({ startDate: pm.start, endDate: pm.end }), staleTime: 5 * 60_000, retry: false });
+  const pmc = pq.data?.summary;
+  const topCustomer = pq.data?.customers[0];
+  const profit: Doc[] = [
+    {
+      title: 'Profit by customer', text: topCustomer ? `This month: ${topCustomer.name} brings the most, SAR ${Math.round(topCustomer.margin).toLocaleString()}.` : 'What each customer earns us after driver pay, fuel and costs.',
+      sheets: ['By customer'], face: topCustomer ? { kind: 'customer', name: topCustomer.name, image: topCustomer.logo } : null,
+      cue: pmc ? { text: `${pmc.margin_pct ?? 0}% margin this month`, color: (pmc.margin_pct ?? 0) >= 15 ? R.ok : R.warn, bg: (pmc.margin_pct ?? 0) >= 15 ? R.okSoft : R.warnSoft } : null,
+      go: () => router.push({ pathname: '/profit', params: { kind: 'customers' } }),
+    },
+    { title: 'Profit by truck', text: 'Which truck earns and which loses, after fuel, maintenance and fixed costs.', sheets: ['By truck'], go: () => router.push({ pathname: '/profit', params: { kind: 'trucks' } }) },
+    { title: 'Route profit and on-time', text: 'Routes that earn and run on time — and the ones to re-price or re-plan.', sheets: ['By route'], go: () => router.push({ pathname: '/profit', params: { kind: 'routes' } }) },
+  ];
   const sheets: Doc[] = [
     { title: 'Daily trip sheet', text: "One customer's trips for one day, in their own Excel layout.", sheets: ['Trips'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'day' } }) },
     { title: 'Monthly trip sheet', text: 'The month you send the customer, the same layout.', sheets: ['Trips'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'last_month' } }) },
@@ -103,6 +118,7 @@ export default function ReportsScreen() {
         </TouchableOpacity>
 
         {fixes.length ? <FixShelf items={fixes} /> : null}
+        <Shelf title="Profit" docs={profit} />
         <Shelf title="Delay reports" docs={delays} />
         <Shelf title="Customer sheets" docs={sheets} />
         <Text style={s.foot}>Every report downloads as an .xlsx you can send on WhatsApp. Customer layouts are uploaded on the web, under Customer › Excel exports.</Text>

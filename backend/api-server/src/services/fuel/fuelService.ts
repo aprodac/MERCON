@@ -112,7 +112,7 @@ export async function listFuel(q: { startDate?: string; endDate?: string; vehicl
 }
 
 /** km driven by a set of trips, from their GPS paths: the truck tracker when it sent, else the phone. */
-async function tripsKm(tripIds: string[]): Promise<Map<string, number>> {
+export async function tripsKm(tripIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   if (!tripIds.length) return out;
   const points = await prisma.tripLocation.findMany({
