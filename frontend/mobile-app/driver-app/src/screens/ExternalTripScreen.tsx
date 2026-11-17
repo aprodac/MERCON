@@ -433,7 +433,9 @@ function NextStopView({ m, newStop, onCancelNew, onAdd }: { m: Model; newStop: N
               onPress={() => void m.arrive(r.stop.id)}
             >
               {m.arriving === r.stop.id ? <ActivityIndicator color="#fff" /> : null}
-              <Text style={s.arriveText}>
+              {/* One line, shrunk to fit: on Android a second line was measured away, so "Arrived at At Ta'if"
+                  read "Arrived at At" (Lazin 15 Nov, #9743). */}
+              <Text style={s.arriveText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
                 {r.arrivedAt ? `✓ ${t('ext_arrived_time', 'Arrived')} ${formatTime(r.arrivedAt)}` : `📍 ${t('ext_arrived_at', 'Arrived at')} ${r.name}`}
               </Text>
             </TouchableOpacity>

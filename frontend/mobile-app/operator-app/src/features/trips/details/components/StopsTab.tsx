@@ -70,10 +70,12 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
   // read "riyadh · Load · passed · no time yet" between load 1 and load 2 (TestFlight 14 Nov, TRP-0252: "?").
   const dutyTrip = isDutyCategory(trip.rate_category);
   const sentOn = new Set((trip.documents ?? []).map((d) => d.ai_extracted_json?.stop_id).filter(Boolean));
-  // Only the ones already passed (before the last stop with a time); the plan ahead stays.
-  const lastTimed = allStops.reduce((m, x, k) => (x.actual_arrival || x.actual_departure ? k : m), -1);
-  const stops = dutyTrip && lastTimed > 0
-    ? allStops.filter((x, k) => k >= lastTimed || x.actual_arrival || x.actual_departure || sentOn.has(x.id))
+  // Once the driver's sends have times, the plan is only noise, ahead too: the booked "Riyadh · Offload"
+  // still showed under offload 3 (Lazin 16 Nov, #9778–#9779: "avoid those extra showing stops").
+  // Before the first send the plan is all there is, so it stays.
+  const anyTimed = allStops.some((x) => x.actual_arrival || x.actual_departure);
+  const stops = dutyTrip && anyTimed
+    ? allStops.filter((x) => x.actual_arrival || x.actual_departure || sentOn.has(x.id))
     : allStops;
   const oneFlow = trip.driver_workflow === 'EXTERNAL_APP';
   // Round trip: a heading over each leg — "Leg 1 · Riyadh → Jeddah", "Leg 2 · Jeddah → Riyadh".
@@ -102,6 +104,11 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
   const purged = trip.media_purged;
   const shots = docs.filter(isAppScreenshot);
   const pendingShots = shots.filter(pendingTimeCheck).length;
+  // A send's screenshots by document id: still to check, or checked (the compact card says which).
+  const pendingShotIds = new Set(shots.filter(pendingTimeCheck).map((d) => d.id));
+  const shotIds = new Set(shots.map((d) => d.id));
+  const setTimeState = (u: DriverUpdate): TimeState =>
+    u.items.some((m) => pendingShotIds.has(m.id)) ? 'pending' : u.items.some((m) => shotIds.has(m.id)) ? 'confirmed' : null;
 
   return (
     <Wrap style={{ paddingVertical: 8 }}>
@@ -311,7 +318,7 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
 
               {sets.map((u, k) => (
                 <PhotoSet key={u.key} u={u} f={f} onOpen={(i) => onOpenPhotos(u, i)} onSend={() => onSendUpdate(u)}
-                  timeState={k === 0 ? timeState : null} onCheckTime={() => onCheckTimes(st.id)} compact={oneFlow} />
+                  timeState={oneFlow ? setTimeState(u) : k === 0 ? timeState : null} onCheckTime={() => onCheckTimes(st.id)} compact={oneFlow} />
               ))}
 
               <View style={s.links}>
@@ -380,7 +387,7 @@ function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime, compact }: {
    */
   compact?: boolean;
 }) {
-  if (compact) return <CompactSet u={u} f={f} onOpen={onOpen} onSend={onSend} onRecheck={onCheckTime} />;
+  if (compact) return <CompactSet u={u} f={f} onOpen={onOpen} onSend={onSend} onRecheck={onCheckTime} timeState={timeState} />;
   const status = sendStatus(u);
   // One photo sent is enough: the set is done, the unsent photos keep their "not sent" mark.
   const sent = status.state !== 'unsent';
@@ -456,9 +463,12 @@ function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime, compact }: {
   );
 }
 
-function CompactSet({ u, f, onOpen, onSend, onRecheck }: {
+function CompactSet({ u, f, onOpen, onSend, onRecheck, timeState }: {
   u: DriverUpdate; f: Formatters; onOpen: (index: number) => void; onSend: () => void; onRecheck?: () => void;
+  /** Checked or still to check — the button says which (TestFlight 16 Nov, TRP-0347: both read "Recheck time"). */
+  timeState?: TimeState;
 }) {
+  const toCheck = timeState === 'pending';
   const status = sendStatus(u);
   const sent = status.state !== 'unsent';
   const shown = u.items.slice(0, THUMBS);
@@ -502,12 +512,19 @@ function CompactSet({ u, f, onOpen, onSend, onRecheck }: {
           <Text style={[s.csetSendText, sent && { color: WA_INK }]} numberOfLines={1}>{sent ? 'Sent' : 'Send update'}</Text>
         </TouchableOpacity>
         {onRecheck ? (
-          <TouchableOpacity style={s.csetRecheck} onPress={() => { tap(); onRecheck(); }} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Recheck the time on this screenshot">
-            <Clock3 size={15} color={INK} />
-            <Text style={s.csetRecheckText}>Recheck time</Text>
+          <TouchableOpacity style={[s.csetRecheck, toCheck && s.csetCheck]} onPress={() => { tap(); onRecheck(); }} activeOpacity={0.85} accessibilityRole="button"
+            accessibilityLabel={toCheck ? 'Time not confirmed yet. Check the time on this screenshot' : 'Time confirmed. Recheck the time on this screenshot'}>
+            <Clock3 size={15} color={toCheck ? ACT : INK} />
+            <Text style={[s.csetRecheckText, toCheck && { color: ACT }]}>{toCheck ? 'Check time' : 'Recheck time'}</Text>
           </TouchableOpacity>
         ) : null}
       </View>
+      {timeState ? (
+        <View style={s.csetTime}>
+          {toCheck ? <Clock3 size={13} color={ACT} /> : <CircleCheck size={13} color="#15803D" />}
+          <Text style={[s.csetTimeText, { color: toCheck ? ACT : '#15803D' }]}>{toCheck ? 'Time not confirmed yet' : 'Time confirmed'}</Text>
+        </View>
+      ) : null}
       {sent ? <Text style={s.csetStatus} numberOfLines={1}>{status.text}</Text> : null}
     </View>
   );
@@ -522,6 +539,9 @@ const s = StyleSheet.create({
   csetSendText: { flexShrink: 1, fontSize: 14, fontWeight: '800', color: Colors.white },
   csetRecheck: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1.5, borderColor: '#D4D4D8', backgroundColor: Colors.white },
   csetRecheckText: { fontSize: 14, fontWeight: '800', color: INK },
+  csetCheck: { borderColor: ACT_LINE, backgroundColor: ACT_BG },
+  csetTime: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
+  csetTimeText: { fontSize: 12, fontWeight: '700' },
   csetStatus: { fontSize: 11.5, color: WA_INK, marginTop: 6 },
   kind: { fontWeight: '800' },
   kindLoad: { color: '#1D4ED8' },

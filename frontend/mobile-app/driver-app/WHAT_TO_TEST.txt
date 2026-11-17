@@ -1,3 +1,6 @@
+FIX: ARRIVED BUTTON (17 Nov)
+1. A trip with a long stop name (e.g. "At Ta'if"): the green button says the whole "Arrived at At Ta'if" on one line.
+
 FIX: FINISH DUTY REFUSED (11 Nov)
 1. Sign in: the field says "Password or Iqama number" (Urdu: اقامہ نمبر). The Iqama number works like the licence number did.
 2. Leave yesterday's trip unfinished, then open today's duty and send a screenshot: it says "Finish TRP-xxxx first" and keeps the screenshot (tap to try again after finishing the other one). Nothing lands on today's trip by mistake.

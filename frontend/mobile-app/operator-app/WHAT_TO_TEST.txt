@@ -1,3 +1,9 @@
+NEW: TESTFLIGHT 15-16 NOV FIXES (17 Nov)
+1. Check times: tap Left and spin the wheel past the Arrived time and back. Left stays on Arrived's day (no more "24 h 01 min at the stop"). Left earlier than Arrived (past midnight) still goes to the next day, and a note says "Left is N h after arrived - check the day".
+2. JDL / iMile trip > Stops: a screenshot not checked yet says "Check time" (red) and "Time not confirmed yet"; a checked one says "Recheck time" and "Time confirmed".
+3. A trip marked Delayed before it started: edit its start to later. Within a few minutes it is back to Scheduled / To start, not Delayed.
+4. 10 / 12 h duty > Stops: load 1, offload 1, load 2, offload 2... in order, even when some screenshots read the place in Arabic. The booked plan stop with no time (e.g. "Riyadh · Offload" at the end) is gone once the driver has sent.
+
 NEW: CHECK TIMES SHEET (15 Nov)
 1. Check times: set Arrived 22:46 on one day and Left 05:00 the next day, Save. It saves (no more "left is before arrived").
 2. If the server still refuses, the message now says both times with their day, e.g. "left 05:00 on 8 Nov is before arrived 22:46 on 8 Nov" — send a screenshot of it.
