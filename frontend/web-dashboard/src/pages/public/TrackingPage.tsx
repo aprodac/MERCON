@@ -305,19 +305,13 @@ function MapTopBar({ data, text, fleetToken }: { data: PublicTracking; text: Tra
         </span>
       )}
       <div className="flex items-center gap-2">
-        {running && pos && (
+        {running && pos?.fresh && (
           <span className="pointer-events-auto flex h-9 items-center gap-2 rounded-xl border border-black/5 bg-white/90 px-3 text-xs font-medium whitespace-nowrap text-slate-700 shadow-sm backdrop-blur">
-            {pos.fresh ? (
-              <>
-                <span className="relative flex size-2">
-                  <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400 opacity-60" />
-                  <span className="relative size-2 rounded-full bg-emerald-500" />
-                </span>
-                {text.t.live} · {text.ago(pos.recorded_at)}
-              </>
-            ) : (
-              <><Clock className="size-3.5 text-slate-400" /> {text.t.updatedAtShort(text.clock(pos.recorded_at))}</>
-            )}
+            <span className="relative flex size-2">
+              <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400 opacity-60" />
+              <span className="relative size-2 rounded-full bg-emerald-500" />
+            </span>
+            {text.t.live} · {text.ago(pos.recorded_at)}
           </span>
         )}
         <LangToggle text={text} />
@@ -394,7 +388,6 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
     label = next ? t.headingTo : null;
     big = next ? next.name : t.onTheWay;
     bigIsTime = false;
-    details.push(data.eta_gap === 'no_route' ? t.noRouteSub : t.etaWithNextUpdate);
   }
 
   const tone = phase === 'done' ? 'from-emerald-50 ring-emerald-100'
@@ -419,37 +412,21 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
           {big}
         </p>
         {details.length > 0 && <p className="mt-2 text-sm leading-snug text-slate-500">{details.join(' · ')}</p>}
+        <LocationLine data={data} text={text} />
       </div>
-      <LocationNote data={data} text={text} />
     </header>
   );
 }
 
-/**
- * When the location on the map isn't live: the time it was last updated, and
- * how location works — said plainly, as information, not as a warning.
- */
-function LocationNote({ data, text }: { data: PublicTracking; text: TrackingText }) {
-  const { t, clock, ago } = text;
+/** When the location isn't live: one quiet line with the time it was last updated. */
+function LocationLine({ data, text }: { data: PublicTracking; text: TrackingText }) {
   const { phase } = data.trip;
   const pos = data.position;
-  if ((phase !== 'active' && phase !== 'planned') || data.options.show_position === false) return null;
-  if (pos?.fresh) return null;
-  const hint = phase === 'planned' ? t.locationAfterStart : pos ? t.locationInterval : t.locationSoon;
+  if ((phase !== 'active' && phase !== 'planned') || data.options.show_position === false || !pos || pos.fresh) return null;
   return (
-    <div className="mt-3 flex items-start gap-3 rounded-2xl bg-slate-50 px-3.5 py-3">
-      <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-white text-slate-500 shadow-sm ring-1 ring-black/5">
-        <MapPin className="size-4" />
-      </span>
-      <div className="min-w-0">
-        {pos && (
-          <p className="text-sm font-medium text-slate-800">
-            {t.locationUpdatedAt(clock(pos.recorded_at))} <span className="font-normal text-slate-400">· {ago(pos.recorded_at)}</span>
-          </p>
-        )}
-        <p className={cn('text-sm leading-snug', pos ? 'mt-0.5 text-slate-500' : 'text-slate-700')}>{hint}</p>
-      </div>
-    </div>
+    <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-400">
+      <MapPin className="size-3.5 shrink-0" /> {text.t.locationUpdatedAt(text.clock(pos.recorded_at))}
+    </p>
   );
 }
 
