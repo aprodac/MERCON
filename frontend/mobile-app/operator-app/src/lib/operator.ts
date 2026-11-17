@@ -1043,6 +1043,19 @@ export const operatorService = {
     return data.data as OperatorLocation;
   },
 
+  /** Rename a saved place (Customer › Places). */
+  async renameLocation(id: string, name: string): Promise<void> {
+    await api.patch(`/locations/${id}`, { name });
+  },
+
+  /**
+   * Take a saved place off the customer's list. It is deactivated, not deleted: trips and
+   * quotations that used it keep their stop (Customer › Places, Lazin 15 Nov #9741).
+   */
+  async removeLocation(id: string): Promise<void> {
+    await api.patch(`/locations/${id}`, { is_active: false });
+  },
+
   async thirdPartyProviders(): Promise<OperatorThirdPartyProvider[]> {
     const { data } = await api.get('/third-party-providers', { params: { per_page: 100 } });
     return (data.data ?? []) as OperatorThirdPartyProvider[];
@@ -1732,6 +1745,15 @@ export const operatorService = {
     return Number(data?.data?.dismissed ?? 0);
   },
 
+  /**
+   * Every driver send still to check — customer-app screenshots and our own customers' trip-log
+   * photos (Lazin #9848: every company) — one row per send with its trip. Feeds Check stop times.
+   */
+  async timesToCheck(): Promise<TimeToCheck[]> {
+    const { data } = await api.get('/trips/times-to-check');
+    return (data?.data ?? []) as TimeToCheck[];
+  },
+
   async tripDocumentsToReview(): Promise<(OperatorTripDocument & { entity_id?: string })[]> {
     const { data } = await api.get('/documents', { params: { entity_type: 'Trip', status: 'PendingReview', per_page: 100 } });
     return (data.data ?? []) as (OperatorTripDocument & { entity_id?: string })[];
@@ -1944,6 +1966,14 @@ export interface OperatorInvoice {
   customerId?: string | null;
   customer?: { name: string } | null;
   trip?: { ref_id: string | null } | null;
+}
+
+export interface TimeToCheck {
+  id: string;
+  entity_id: string;
+  kind: 'screenshot' | 'photo';
+  created_at: string;
+  trip: { ref_id: string | null; customer: string | null; plate: string | null; driver: string | null; from: string | null; to: string | null; round: boolean; planned_start: string | null; customer_app: boolean };
 }
 
 export interface OperatorVehicle {

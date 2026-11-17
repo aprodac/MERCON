@@ -41,7 +41,7 @@ import { DutyTimeline, dutyOf } from './components/DutyTimeline';
 import { EndTimeSheet } from './components/EndTimeSheet';
 import { TransitMeter } from './components/TransitMeter';
 import { TripTimesSheet, pendingTimeCheck } from './components/TripTimesSheet';
-import { tripLogEntryId } from '@mercon/shared-types';
+import { tripLogEntryId, usesTripLog } from '@mercon/shared-types';
 import { PinSheet } from './components/PinSheet';
 import { ActivitySheet, ChargesSheet, MoreSheet, UploadSheet } from './components/Sheets';
 import { StepBackSheet } from './components/StepBackSheet';
@@ -427,19 +427,21 @@ export default function TripDetailsScreen() {
   };
   const askMove = (docId: string, fromStopId: string | null) => { setViewer(null); setTimeout(() => setMoving({ docId, fromStopId }), 300); };
 
-  const externalApp = trip.driver_workflow === 'EXTERNAL_APP';
+  // Every trip on the trip log checks its sends in one flow — customer-app screenshots (JD, iMile) and our
+  // own customers' photos (Shipa, Horizon…) alike, with Save & send (Lazin #9344 / #9848, 17 Nov).
+  const checkFlow = trip.driver_workflow === 'EXTERNAL_APP' || usesTripLog(trip);
   /** `docId`: the photo the time was asked from — its own send opens, not the stop's first (TestFlight 12 Nov). */
   const openTimes = (stopId: string | null, docId: string | null = null) => {
     setViewer(null);
     setTimeout(() => {
-      if (externalApp) { setTab('stops'); setReviewAsk({ stop: stopId, doc: docId, at: Date.now() }); return; }
+      if (checkFlow) { setTab('stops'); setReviewAsk({ stop: stopId, doc: docId, at: Date.now() }); return; }
       setTimesStop(stopId);
       setCheckingTimes(true);
     }, 300);
   };
   const checkTimes = (stopId: string | null | undefined) => {
     // A stop's link → its screenshot in the one-by-one check; "Edit times" (no stop) → every stop's times, by hand.
-    if (externalApp && stopId) { setReviewAsk({ stop: stopId, at: Date.now() }); return; }
+    if (checkFlow && stopId) { setReviewAsk({ stop: stopId, at: Date.now() }); return; }
     setTimesStop(stopId ?? null);
     setCheckingTimes(true);
   };
@@ -469,11 +471,11 @@ export default function TripDetailsScreen() {
         info: facts,
         // Times are edited from the photo itself (TestFlight 25 Oct): a stop's own times,
         // or — on a customer-app trip — Check times for the whole trip.
-        timeAction: st && (st.actual_arrival || externalApp) ? {
+        timeAction: st && (st.actual_arrival || checkFlow) ? {
           label: st.actual_arrival ? `Edit ${name}'s time` : `Set ${name}'s time`,
           short: st.actual_arrival ? 'Edit time' : 'Set time',
           onPress: () => openTimes(st.id, m.id),
-        } : externalApp ? { label: 'Check times', onPress: () => openTimes(null, m.id) } : null,
+        } : checkFlow ? { label: 'Check times', onPress: () => openTimes(null, m.id) } : null,
         deleteAction: { onPress: () => deletePhoto(m.id) },
         moveAction: stops.length > 1 ? { onPress: () => askMove(m.id, st?.id ?? null) } : null,
         pinAction: canPin ? {
@@ -616,7 +618,7 @@ export default function TripDetailsScreen() {
         {/* 2 · tab body */}
         <View style={{ paddingHorizontal: 16 }} onLayout={(e) => { tabBodyY.current = e.nativeEvent.layout.y; }}>
           {tab === 'stops' && trip?.is_third_party ? <PartnerCard trip={trip} f={f} tz={tz} onSaved={reload} /> : null}
-          {tab === 'stops' && trip && (dutyOf(trip) || externalApp) ? (
+          {tab === 'stops' && trip && (dutyOf(trip) || checkFlow) ? (
             <>
             {/* One section (owner, 11 Nov): the screenshots to check and every stop with its
                 screenshots, times, Send and Recheck — no separate "Stop details" list. */}
@@ -633,6 +635,7 @@ export default function TripDetailsScreen() {
                 onSendUpdate={(u) => setShare({ type: 'update', update: u })}
                 onCheckTimes={checkTimes}
                 onSetPin={(st) => openPin(st)}
+                onEditStops={() => router.push({ pathname: '/trip-edit', params: { id: trip.id } })}
                 focusStopId={focusStop}
                 onStopLayout={params.stop ? onStopLayout : undefined}
                 onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
@@ -675,6 +678,7 @@ export default function TripDetailsScreen() {
               onSendUpdate={(u) => setShare({ type: 'update', update: u })}
               onCheckTimes={checkTimes}
               onSetPin={(st) => openPin(st)}
+                onEditStops={() => router.push({ pathname: '/trip-edit', params: { id: trip.id } })}
               focusStopId={focusStop}
               onStopLayout={params.stop ? onStopLayout : undefined}
               onStepBack={canStepBack ? () => setSheet('stepback') : undefined}

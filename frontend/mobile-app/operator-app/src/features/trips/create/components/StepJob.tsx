@@ -751,7 +751,8 @@ interface EndpointPin {
 
 function PinChip({ pin }: { pin: EndpointPin }) {
   const exact = pin.state === 'exact';
-  const label = pin.state === 'none' ? 'Set pin' : exact ? 'Exact' : 'Set exact';
+  // "Exact · change": the exact pin can be changed too (TestFlight 16 Nov: it read like a done badge).
+  const label = pin.state === 'none' ? 'Set pin' : exact ? 'Exact · change' : 'Set exact';
   return (
     <TouchableOpacity
       onPress={pin.open}

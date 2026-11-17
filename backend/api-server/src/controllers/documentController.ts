@@ -3,6 +3,7 @@ import { TRIP_LOG_OPERATION, tripEnds, usesTripLog } from '@mercon/shared-types'
 import { randomUUID } from 'crypto';
 import { env } from '../config/env';
 import { prisma } from '../db';
+import { logger } from '../utils/logger';
 import { DOCUMENT_LIST_SELECT, DOCUMENT_FILES_SELECT } from '../utils/documentSelect';
 import { DocType, DocStatus, DocOwnerType } from '@prisma/client';
 import path from 'path';
@@ -13,6 +14,7 @@ import { computeDocumentStatus } from '../services/documentStatusService';
 import { compressUploadedImage } from '../services/imageCompressor';
 import { logAuditEvent } from '../services/auditService';
 import { TRASHED_ACTION, TRASH_RETENTION_DAYS, TRIP_MEDIA_ENTITY_TYPES } from '../services/documentTrash';
+import { PENDING_SEND_WHERE, isScreenshot, recentTripWhere } from '../services/timesToCheck';
 
 /* ─── List documents ──────────────────────────────────────────────────────── */
 export const getDocuments = async (req: Request, res: Response) => {
@@ -698,5 +700,54 @@ export const deleteDocumentFile = async (req: Request, res: Response) => {
     res.json({ success: true, data: { message: 'File permanently removed successfully' } });
   } catch (error) {
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to remove file' } });
+  }
+};
+
+
+/**
+ * GET /trips/times-to-check — every driver send still to check, with its trip (ref, customer,
+ * truck, driver, route, start): customer-app screenshots on any trip, and our own customers'
+ * trip-log photos on trips running or finished in the last two days (services/timesToCheck).
+ * Feeds the operator app's "Check stop times" to-do. One row per send: `kind` says which.
+ */
+export const getTimesToCheck = async (_req: Request, res: Response) => {
+  try {
+    const docs = await prisma.document.findMany({
+      where: PENDING_SEND_WHERE,
+      select: { id: true, entity_id: true, ai_extracted_json: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: 2000,
+    });
+    const ids = [...new Set(docs.map((d) => d.entity_id).filter((x): x is string => !!x))];
+    const recent = new Set((await prisma.trip.findMany({ where: { id: { in: ids }, ...recentTripWhere() }, select: { id: true } })).map((t) => t.id));
+    const keep = docs.filter((d) => d.entity_id && (isScreenshot(d.ai_extracted_json) || recent.has(d.entity_id)));
+    const tripIds = [...new Set(keep.map((d) => d.entity_id!))];
+    const trips = await prisma.trip.findMany({
+      where: { id: { in: tripIds }, deletedAt: null },
+      select: {
+        id: true, ref_id: true, planned_start: true, rate_category: true, driver_workflow: true,
+        customer: { select: { name: true } },
+        vehicle: { select: { plate_number: true } },
+        driver: { select: { first_name: true, last_name: true } },
+        stops: { where: { deletedAt: null }, select: { stop_sequence: true, stop_type: true, leg_index: true, location_name: true }, orderBy: { stop_sequence: 'asc' } },
+      },
+    });
+    const place = (st: { location_name: string | null } | null) => (st?.location_name || '').replace(/\[RETURN:.*?\]/gi, '').split(',')[0].trim() || null;
+    const byId = new Map(trips.map((t) => {
+      const ends = tripEnds(t.stops, t.rate_category);
+      return [t.id, {
+        ref_id: t.ref_id, customer: t.customer?.name ?? null, plate: t.vehicle?.plate_number ?? null,
+        driver: t.driver ? `${t.driver.first_name} ${t.driver.last_name}`.trim() : null,
+        from: place(ends.from), to: place(ends.to), round: ends.round, planned_start: t.planned_start,
+        customer_app: t.driver_workflow === 'EXTERNAL_APP',
+      }];
+    }));
+    const data = keep
+      .filter((d) => byId.has(d.entity_id!))
+      .map((d) => ({ id: d.id, entity_id: d.entity_id, kind: isScreenshot(d.ai_extracted_json) ? 'screenshot' : 'photo', created_at: d.createdAt, trip: byId.get(d.entity_id!) }));
+    res.json({ success: true, data });
+  } catch (error) {
+    logger.error({ err: error }, 'Failed to load times to check');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to load the times to check' } });
   }
 };

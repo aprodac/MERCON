@@ -1,3 +1,12 @@
+NEW: TRIP SCREEN REDESIGN (17 Nov)
+1. Open a trip: the red header is one short row (customer, TRP, "1 of 4 stops done"), no big empty space.
+2. The stop card shows "Planned 09:00 · 16 Nov" and a Directions button on the card.
+3. "Trip progress": finished stops show "Arrived 20:44 · Left 20:45 · 15 Nov" and their screenshots; the next stop is highlighted; the ones ahead show their planned time.
+4. "Not at ...? Add the place you are at" is at the bottom now and still works.
+
+FIX: ARRIVED BUTTON (17 Nov)
+1. A trip with a long stop name (e.g. "At Ta'if"): the green button says the whole "Arrived at At Ta'if" on one line.
+
 FIX: FINISH DUTY REFUSED (11 Nov)
 1. Sign in: the field says "Password or Iqama number" (Urdu: اقامہ نمبر). The Iqama number works like the licence number did.
 2. Leave yesterday's trip unfinished, then open today's duty and send a screenshot: it says "Finish TRP-xxxx first" and keeps the screenshot (tap to try again after finishing the other one). Nothing lands on today's trip by mistake.

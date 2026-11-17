@@ -20,9 +20,17 @@ describe('duty stop names', () => {
     assert.deepEqual([...out], [['d', 'Riyadh load 2'], ['e', 'Riyadh offload 3']]);
   });
 
-  it('counts each place on its own and leaves other names alone', () => {
+  it('counts over the whole duty, whatever the place is called, and leaves other names alone', () => {
     const out = renumberDutyStops([st('a', 'Riyadh load 4'), st('b', 'Jeddah'), st('c', 'Kharj load 7'), st('d', 'Riyadh load 9'), st('e', null)]);
-    assert.deepEqual([...out], [['a', 'Riyadh load 1'], ['c', 'Kharj load 1'], ['d', 'Riyadh load 2']]);
+    assert.deepEqual([...out], [['a', 'Riyadh load 1'], ['c', 'Kharj load 2'], ['d', 'Riyadh load 3']]);
+  });
+
+  // Lazin 16 Nov (#9778, TRP-0293): screenshots read as "Riyadh" and as "الرياض" each started at 1.
+  it('counts "Riyadh" and "الرياض" as one run of numbers', () => {
+    const out = renumberDutyStops([
+      st('a', 'Riyadh load 1'), st('b', 'الرياض offload 1'), st('c', 'الرياض load 1'), st('d', 'Riyadh offload 1'), st('e', 'Riyadh load 2'),
+    ]);
+    assert.deepEqual([...out], [['c', 'الرياض load 2'], ['d', 'Riyadh offload 2'], ['e', 'Riyadh load 3']]);
   });
 
   it('returns nothing when the names are already right', () => {

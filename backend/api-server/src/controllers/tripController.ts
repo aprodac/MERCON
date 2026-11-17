@@ -30,6 +30,7 @@ import { whatsappService } from '../services/whatsappService';
 import { getTripMediaPurge } from '../services/media/tripMediaRetention';
 import { findSameDayTrips } from '../services/sameDayTrips';
 import { blocksTripDelete, notifyCompletedTripsDeleted } from '../services/tripDeleteNotice';
+import { PENDING_SEND_WHERE } from '../services/timesToCheck';
 
 /** Fields the trip ledger search bar looks at. */
 const TRIP_SEARCH_FIELDS = [
@@ -2178,10 +2179,8 @@ export const dismissTripScreenshots = async (req: Request, res: Response) => {
     }
     const verifiedBy = isUuid((req as any).user?.id) ? (req as any).user.id : null;
     const r = await prisma.document.updateMany({
-      where: {
-        entity_type: 'Trip', entity_id: tripId, deletedAt: null, status: DocStatus.PendingReview,
-        ai_extracted_json: { path: ['source'], equals: 'external_app_screenshot' },
-      },
+      // Screenshots and our own customers' trip-log photos alike (Lazin #9848: every company).
+      where: { ...PENDING_SEND_WHERE, entity_id: tripId },
       data: { status: DocStatus.Verified, verified_by: verifiedBy },
     });
     void logAuditEvent({ req, action: 'TRIP_SCREENSHOTS_DISMISSED', entityType: 'Trip', entityId: tripId, metadata: { count: r.count } });
@@ -3510,10 +3509,9 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
     // "show if any time stamp should be confirmed").
     const toCheckRows = trips.length
       ? await prisma.document.findMany({
-          where: {
-            entity_type: 'Trip', entity_id: { in: trips.map((t) => t.id) }, deletedAt: null, status: DocStatus.PendingReview,
-            ai_extracted_json: { path: ['source'], equals: 'external_app_screenshot' },
-          },
+          // Screenshots and trip-log photos (every company, Lazin #9848); these are this board's
+          // trips (today's sets), so no age limit is needed.
+          where: { ...PENDING_SEND_WHERE, entity_id: { in: trips.map((t) => t.id) } },
           select: { entity_id: true },
         })
       : [];

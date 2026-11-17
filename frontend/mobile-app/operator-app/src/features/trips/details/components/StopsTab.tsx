@@ -26,6 +26,8 @@ interface Props {
   onCheckTimes: (stopId?: string) => void;
   /** Open "Set pin" for a stop still on a guessed location. */
   onSetPin: (stop: Stop) => void;
+  /** Add, move or remove the stops not reached yet (Edit trip); a running trip too. */
+  onEditStops?: () => void;
   /** A stop to highlight — the one a tapped notification is about. */
   focusStopId?: string | null;
   /** Where each stop's row sits inside the tab, so the page can scroll to it. */
@@ -62,7 +64,7 @@ const shortDuration = (min: number) => (min < 60 ? `${Math.round(min)}m` : `${(m
 export const needsPin = (st: Stop) =>
   st.location_coordinate_precision !== 'EXACT' || !Number.isFinite(st.location_lat) || !(st.location_lat || st.location_lng);
 
-export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, onCheckTimes, onSetPin, focusStopId, onStopLayout, onStepBack, onRestorePhotos, onUndoStepBack, onAddMedia, onSetStopTime, onDelayReason, embedded }: Props) {
+export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, onCheckTimes, onSetPin, onEditStops, focusStopId, onStopLayout, onStepBack, onRestorePhotos, onUndoStepBack, onAddMedia, onSetStopTime, onDelayReason, embedded }: Props) {
   const Wrap = embedded ? View : Card;
   const allStops = sortedStops(trip);
   // A 10 / 12 h duty: the stops booked at Create ("riyadh" Load) are replaced by the driver's sends
@@ -70,12 +72,16 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
   // read "riyadh · Load · passed · no time yet" between load 1 and load 2 (TestFlight 14 Nov, TRP-0252: "?").
   const dutyTrip = isDutyCategory(trip.rate_category);
   const sentOn = new Set((trip.documents ?? []).map((d) => d.ai_extracted_json?.stop_id).filter(Boolean));
-  // Only the ones already passed (before the last stop with a time); the plan ahead stays.
-  const lastTimed = allStops.reduce((m, x, k) => (x.actual_arrival || x.actual_departure ? k : m), -1);
-  const stops = dutyTrip && lastTimed > 0
-    ? allStops.filter((x, k) => k >= lastTimed || x.actual_arrival || x.actual_departure || sentOn.has(x.id))
+  // Once the driver's sends have times, the plan is only noise, ahead too: the booked "Riyadh · Offload"
+  // still showed under offload 3 (Lazin 16 Nov, #9778–#9779: "avoid those extra showing stops").
+  // Before the first send the plan is all there is, so it stays.
+  const anyTimed = allStops.some((x) => x.actual_arrival || x.actual_departure);
+  const stops = dutyTrip && anyTimed
+    ? allStops.filter((x) => x.actual_arrival || x.actual_departure || sentOn.has(x.id))
     : allStops;
   const oneFlow = trip.driver_workflow === 'EXTERNAL_APP';
+  // A duty has no route to edit; a finished or cancelled trip's route is locked.
+  const editStops = onEditStops && !dutyTrip && (phase === 'planned' || phase === 'active') ? onEditStops : undefined;
   // Round trip: a heading over each leg — "Leg 1 · Riyadh → Jeddah", "Leg 2 · Jeddah → Riyadh".
   const legs = tripLegsOf(trip);
   const legTitle = (part: Stop[], n: 1 | 2) =>
@@ -102,6 +108,11 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
   const purged = trip.media_purged;
   const shots = docs.filter(isAppScreenshot);
   const pendingShots = shots.filter(pendingTimeCheck).length;
+  // A send's screenshots by document id: still to check, or checked (the compact card says which).
+  const pendingShotIds = new Set(shots.filter(pendingTimeCheck).map((d) => d.id));
+  const shotIds = new Set(shots.map((d) => d.id));
+  const setTimeState = (u: DriverUpdate): TimeState =>
+    u.items.some((m) => pendingShotIds.has(m.id)) ? 'pending' : u.items.some((m) => shotIds.has(m.id)) ? 'confirmed' : null;
 
   return (
     <Wrap style={{ paddingVertical: 8 }}>
@@ -143,7 +154,9 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
         </View>
       ) : null}
       {/* One row of tools instead of stacked bars: fix the driver's steps, or the stop times. */}
-      {onStepBack || stops.some((st) => st.actual_arrival) || shots.length > 0 ? (
+      {/* Stops are added and changed by the office: the driver's "Not at …? Add a stop" is the exception
+          (owner 17 Nov; Lazin 15 Nov #9749: "Riyadh Taif Mecca … can we edit it in between?"). */}
+      {editStops || onStepBack || stops.some((st) => st.actual_arrival) || shots.length > 0 ? (
         <View style={s.tools}>
           {onStepBack ? (
             <TouchableOpacity style={s.tool} activeOpacity={0.75} onPress={onStepBack} accessibilityRole="button" accessibilityLabel="Undo the driver's step, or start: take the trip back to an earlier step">
@@ -156,6 +169,12 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
             <TouchableOpacity style={s.tool} activeOpacity={0.75} onPress={() => onCheckTimes()} accessibilityRole="button" accessibilityLabel="Edit stop times">
               <Clock3 size={15} color={INK} />
               <Text style={s.toolText} numberOfLines={1}>Edit times</Text>
+            </TouchableOpacity>
+          ) : null}
+          {editStops ? (
+            <TouchableOpacity style={s.tool} activeOpacity={0.75} onPress={editStops} accessibilityRole="button" accessibilityLabel="Add, move or remove stops not reached yet">
+              <MapPin size={15} color={INK} />
+              <Text style={s.toolText} numberOfLines={1}>Edit stops</Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -311,7 +330,7 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
 
               {sets.map((u, k) => (
                 <PhotoSet key={u.key} u={u} f={f} onOpen={(i) => onOpenPhotos(u, i)} onSend={() => onSendUpdate(u)}
-                  timeState={k === 0 ? timeState : null} onCheckTime={() => onCheckTimes(st.id)} compact={oneFlow} />
+                  timeState={oneFlow ? setTimeState(u) : k === 0 ? timeState : null} onCheckTime={() => onCheckTimes(st.id)} compact={oneFlow} />
               ))}
 
               <View style={s.links}>
@@ -319,6 +338,14 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                   <TouchableOpacity style={s.link} onPress={() => Linking.openURL(mapsLink(st.location_lat, st.location_lng)).catch(() => {})} hitSlop={6}>
                     <Navigation size={13} color="#2449A8" />
                     <Text style={s.linkText}>Directions</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {/* An exact pin can still be wrong (another gate, another warehouse): change it before
+                    the truck gets there (TestFlight 15 Nov, TRP-0344: "Add pin option" on Riyadh). */}
+                {(phase === 'planned' || phase === 'active') && !st.actual_arrival && !needsPin(st) ? (
+                  <TouchableOpacity style={s.link} onPress={() => onSetPin(st)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Change the pin of ${stopName(st, i)}`}>
+                    <MapPin size={13} color="#2449A8" />
+                    <Text style={s.linkText}>Change pin</Text>
                   </TouchableOpacity>
                 ) : null}
                 {onDelayReason && st.actual_arrival && phase !== 'cancelled' && ((late != null && late > ON_TIME_GRACE_MIN) || (behind != null && behind > ON_TIME_GRACE_MIN) || delay || tripDelayed) ? (
@@ -380,7 +407,7 @@ function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime, compact }: {
    */
   compact?: boolean;
 }) {
-  if (compact) return <CompactSet u={u} f={f} onOpen={onOpen} onSend={onSend} onRecheck={onCheckTime} />;
+  if (compact) return <CompactSet u={u} f={f} onOpen={onOpen} onSend={onSend} onRecheck={onCheckTime} timeState={timeState} />;
   const status = sendStatus(u);
   // One photo sent is enough: the set is done, the unsent photos keep their "not sent" mark.
   const sent = status.state !== 'unsent';
@@ -456,9 +483,12 @@ function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime, compact }: {
   );
 }
 
-function CompactSet({ u, f, onOpen, onSend, onRecheck }: {
+function CompactSet({ u, f, onOpen, onSend, onRecheck, timeState }: {
   u: DriverUpdate; f: Formatters; onOpen: (index: number) => void; onSend: () => void; onRecheck?: () => void;
+  /** Checked or still to check — the button says which (TestFlight 16 Nov, TRP-0347: both read "Recheck time"). */
+  timeState?: TimeState;
 }) {
+  const toCheck = timeState === 'pending';
   const status = sendStatus(u);
   const sent = status.state !== 'unsent';
   const shown = u.items.slice(0, THUMBS);
@@ -502,12 +532,19 @@ function CompactSet({ u, f, onOpen, onSend, onRecheck }: {
           <Text style={[s.csetSendText, sent && { color: WA_INK }]} numberOfLines={1}>{sent ? 'Sent' : 'Send update'}</Text>
         </TouchableOpacity>
         {onRecheck ? (
-          <TouchableOpacity style={s.csetRecheck} onPress={() => { tap(); onRecheck(); }} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Recheck the time on this screenshot">
-            <Clock3 size={15} color={INK} />
-            <Text style={s.csetRecheckText}>Recheck time</Text>
+          <TouchableOpacity style={[s.csetRecheck, toCheck && s.csetCheck]} onPress={() => { tap(); onRecheck(); }} activeOpacity={0.85} accessibilityRole="button"
+            accessibilityLabel={toCheck ? 'Time not confirmed yet. Check the time on this screenshot' : 'Time confirmed. Recheck the time on this screenshot'}>
+            <Clock3 size={15} color={toCheck ? ACT : INK} />
+            <Text style={[s.csetRecheckText, toCheck && { color: ACT }]}>{toCheck ? 'Check time' : 'Recheck time'}</Text>
           </TouchableOpacity>
         ) : null}
       </View>
+      {timeState ? (
+        <View style={s.csetTime}>
+          {toCheck ? <Clock3 size={13} color={ACT} /> : <CircleCheck size={13} color="#15803D" />}
+          <Text style={[s.csetTimeText, { color: toCheck ? ACT : '#15803D' }]}>{toCheck ? 'Time not confirmed yet' : 'Time confirmed'}</Text>
+        </View>
+      ) : null}
       {sent ? <Text style={s.csetStatus} numberOfLines={1}>{status.text}</Text> : null}
     </View>
   );
@@ -522,6 +559,9 @@ const s = StyleSheet.create({
   csetSendText: { flexShrink: 1, fontSize: 14, fontWeight: '800', color: Colors.white },
   csetRecheck: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1.5, borderColor: '#D4D4D8', backgroundColor: Colors.white },
   csetRecheckText: { fontSize: 14, fontWeight: '800', color: INK },
+  csetCheck: { borderColor: ACT_LINE, backgroundColor: ACT_BG },
+  csetTime: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
+  csetTimeText: { fontSize: 12, fontWeight: '700' },
   csetStatus: { fontSize: 11.5, color: WA_INK, marginTop: 6 },
   kind: { fontWeight: '800' },
   kindLoad: { color: '#1D4ED8' },
@@ -564,8 +604,9 @@ const s = StyleSheet.create({
   links: { flexDirection: 'row', gap: 16, marginTop: 7 },
   link: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   linkText: { fontSize: 12, fontWeight: '700', color: '#2449A8' },
-  tools: { flexDirection: 'row', gap: 8, marginTop: 4, marginBottom: 8 },
-  tool: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 12, backgroundColor: Colors.white, borderWidth: 1.5, borderColor: '#D4D4D8' },
+  // Wraps: with Edit stops there are three, and "Undo driver's step" was cut off.
+  tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4, marginBottom: 8 },
+  tool: { flexGrow: 1, flexBasis: 140, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 12, backgroundColor: Colors.white, borderWidth: 1.5, borderColor: '#D4D4D8' },
   toolText: { fontSize: 13.5, fontWeight: '700', color: INK },
   timesBar: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4, marginBottom: 6, backgroundColor: ACT_BG, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: ACT_LINE },
   timesText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: ACT },

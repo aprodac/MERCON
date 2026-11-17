@@ -57,7 +57,7 @@ export function PinSheet({ target, tripId, timeOf, onClose, onSaved }: Props) {
   return (
     <PinPickerSheet
       visible={!!target}
-      title={`Set pin · ${target?.label ?? ''}`}
+      title={`${target && target.stop.location_coordinate_precision === 'EXACT' && hasPin(target.stop) ? 'Change pin' : 'Set pin'} · ${target?.label ?? ''}`}
       start={target && hasPin(target.stop) ? { lat: target.stop.location_lat, lng: target.stop.location_lng } : null}
       photoPins={target?.photoPins}
       preselectPhotoId={target?.preselect ?? null}
