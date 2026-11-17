@@ -236,7 +236,7 @@ function TruckCard({ group, text, fleetToken }: { group: TruckGroup; text: Track
   let when: string;
   if (x.eta) when = `${x.phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} ${x.next_stop_name ?? ''} · ${clock(x.eta.arrival)}`;
   else if (x.phase === 'planned') when = x.planned_start ? `${t.startsAt} ${clock(x.planned_start)}` : t.soon;
-  else if (quiet(x) && x.position) when = [x.next_stop_name && `${t.to} ${x.next_stop_name}`, t.updatedAtShort(clock(x.position.recorded_at))].filter(Boolean).join(' · ');
+  else if (quiet(x) && x.position) when = [x.next_stop_name && `${t.to} ${x.next_stop_name}`, x.position.place ? t.nearAt(x.position.place, clock(x.position.recorded_at)) : t.updatedAtShort(clock(x.position.recorded_at))].filter(Boolean).join(' · ');
   else when = x.next_stop_name ? `${t.to} ${x.next_stop_name}` : t.onTheWay;
 
   return (

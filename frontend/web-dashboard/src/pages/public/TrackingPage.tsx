@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Layer, Marker, Source, type MapRef } from 'react-map-gl/maplibre';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { AlertTriangle, BadgeCheck, Check, ChevronLeft, Clock, Clock3, Focus, Hash, Loader2, MapPin, MapPinOff, Play, RefreshCw, Truck } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, Check, ChevronLeft, Clock, Clock3, ExternalLink, Focus, Hash, Loader2, MapPin, MapPinOff, Play, RefreshCw, Truck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveFileUrl } from '@/lib/documents';
 import { mergeNearbyStops, type StopGroup } from '@/lib/fleetLive';
@@ -212,6 +212,10 @@ function TrackingMap({ data, text }: { data: PublicTracking; text: TrackingText 
 
   const eta = data.eta;
 
+  // The truck's card: where it is (town · time) and a link to open the spot in Google Maps.
+  const [truckOpen, setTruckOpen] = useState(false);
+  const truckTapAt = useRef(0);
+
   return (
     <PublicMap
       ref={mapRef}
@@ -221,6 +225,7 @@ function TrackingMap({ data, text }: { data: PublicTracking; text: TrackingText 
       onDragStart={() => { userMoved.current = true; }}
       onZoomStart={(e) => { if (e.originalEvent) userMoved.current = true; }}
       onZoomEnd={() => remerge()}
+      onClick={() => { if (Date.now() - truckTapAt.current > 300) setTruckOpen(false); }}
       controls={
         <button
           type="button"
@@ -267,12 +272,50 @@ function TrackingMap({ data, text }: { data: PublicTracking; text: TrackingText 
       ))}
 
       {pos && (
-        <Marker longitude={pos.lng} latitude={pos.lat} anchor="center" style={{ zIndex: 20 }}>
+        <Marker
+          longitude={pos.lng}
+          latitude={pos.lat}
+          anchor="center"
+          style={{ zIndex: 20, cursor: 'pointer' }}
+          onClick={(e) => {
+            e.originalEvent.stopPropagation();
+            truckTapAt.current = Date.now();
+            if (truckOpen) return setTruckOpen(false);
+            setTruckOpen(true);
+            // Close enough to see the towns and roads around the truck.
+            const map = mapRef.current?.getMap();
+            if (map) {
+              userMoved.current = true;
+              map.flyTo({ center: [pos.lng, pos.lat], zoom: Math.max(map.getZoom(), 10), duration: 800 });
+            }
+          }}
+        >
           <TruckPuck heading={pos.moving ? pos.heading_deg : null} live={pos.fresh} />
+        </Marker>
+      )}
+      {pos && truckOpen && (
+        <Marker longitude={pos.lng} latitude={pos.lat} anchor="bottom" offset={[0, -26]} style={{ zIndex: 30 }}>
+          <div dir={text.rtl ? 'rtl' : 'ltr'} className="w-max max-w-[240px] rounded-xl bg-white px-3 py-2.5 text-xs shadow-lg ring-1 ring-black/5">
+            <p className="font-semibold text-slate-900">{wherePos(pos, text)}</p>
+            <a
+              href={`https://www.google.com/maps?q=${pos.lat},${pos.lng}`}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-1.5 inline-flex items-center gap-1 font-semibold text-blue-600"
+            >
+              <ExternalLink className="size-3.5" /> {text.t.openInMaps}
+            </a>
+          </div>
         </Marker>
       )}
     </PublicMap>
   );
+}
+
+/** "Near Al Quwayiyah · 15:32" — the town once the server has named it, else just the time. */
+function wherePos(pos: NonNullable<PublicTracking['position']>, text: TrackingText): string {
+  const at = text.clock(pos.recorded_at);
+  return pos.place ? text.t.nearAt(pos.place, at) : text.t.locationAt(at);
 }
 
 /** The all-trucks page token from `?c=` — only a well-formed token, so the back link can only lead to a /c/ page. */
@@ -426,7 +469,7 @@ function LocationLine({ data, text }: { data: PublicTracking; text: TrackingText
   if ((phase !== 'active' && phase !== 'planned') || data.options.show_position === false || !pos || pos.fresh) return null;
   return (
     <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-400">
-      <MapPin className="size-3.5 shrink-0" /> {text.t.locationUpdatedAt(text.clock(pos.recorded_at))}
+      <MapPin className="size-3.5 shrink-0" /> {wherePos(pos, text)}
     </p>
   );
 }
