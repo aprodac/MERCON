@@ -7,16 +7,31 @@
  * under "Sent". "Mark read" takes a set out of "To send" for everyone without
  * sending it (new photos in the set bring it back). Tapping a card or a photo
  * opens the photos themselves (each marked sent or not) with Send and Open trip.
+ * Each set leads with the driver's photo and the customer's logo, the kind of
+ * set as a coloured tag, and the trip's tags (no., date, round trip / one-way,
+ * plate, route) — components/RowCard.
  */
 import React, { useMemo } from 'react';
 import { View, Text, ScrollView, RefreshControl, TouchableOpacity, Image, StyleSheet } from 'react-native';
-import { Check, CheckCheck, ImageOff, MessageCircle, Play, TriangleAlert, Camera } from 'lucide-react-native';
+import { Check, CheckCheck, CircleCheckBig, ImageOff, MessageCircle, Play, TriangleAlert, Camera, type LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { needsSending, type DriverUpdate, type LiveMediaItem } from '../../../lib/operator';
 import { stageTitle, durationText, photoSetWhere } from '../../dashboard/actions/actionModel';
 import { niceName } from '../../trips/create/components/ui';
 import { EmptyState, SectionLabel, SkeletonCard, INK, LINE, MUTED, p, tap } from './parts';
+import { Faces, KindPill, People, RouteLine, TripTags, type PillTone } from './RowCard';
+import { useCards } from '../hooks/useCards';
+import type { TripCard } from '../api/notificationsApi';
+
+/** The kind of photo set at a glance: delay red, delivery green, loading blue. */
+function stageLook(u: DriverUpdate): { icon: LucideIcon; tone: PillTone } {
+  if (u.stage === 'delay') return { icon: TriangleAlert, tone: 'red' };
+  const title = stageTitle(u);
+  if (u.stage === 'delivered' || title === 'Proof of delivery') return { icon: CircleCheckBig, tone: 'green' };
+  if (u.stage === 'loaded' || title === 'Loading photos') return { icon: Camera, tone: 'blue' };
+  return { icon: Camera, tone: 'gray' };
+}
 
 const WA = '#16A34A';
 const THUMBS = 4;
@@ -49,6 +64,9 @@ export function DriversTab({ updates, loading, now, refreshing, onRefresh, onSen
     // One photo sent is enough — a set with any photo sent moves to Sent (the rest show as not sent on the trip).
     return { toSend: newest.filter(needsSending), sent: newest.filter((u) => !needsSending(u)) };
   }, [updates]);
+
+  const tripIds = useMemo(() => updates.map((u) => u.trip.id), [updates]);
+  const cards = useCards(tripIds);
 
   const ago = (iso: string) => {
     const min = (now - new Date(iso).getTime()) / 60000;
@@ -83,7 +101,7 @@ export function DriversTab({ updates, loading, now, refreshing, onRefresh, onSen
                 ) : null}
               />
               <View style={{ gap: 10 }}>
-                {toSend.map((u) => <UpdateCard key={`${u.trip.id}:${u.key}`} u={u} when={ago(u.latest_at)} onSend={onSend} onView={onView} onMarkRead={onMarkRead} />)}
+                {toSend.map((u) => <UpdateCard key={`${u.trip.id}:${u.key}`} u={u} card={cards.trip(u.trip.id)} now={now} when={ago(u.latest_at)} onSend={onSend} onView={onView} onMarkRead={onMarkRead} />)}
               </View>
             </View>
           )}
@@ -92,7 +110,7 @@ export function DriversTab({ updates, loading, now, refreshing, onRefresh, onSen
             <View>
               <SectionLabel title="Sent or read" count={sent.length} />
               <View style={p.card}>
-                {sent.map((u, i) => <SentRow key={`${u.trip.id}:${u.key}`} u={u} first={i === 0} when={ago(u.latest_at)} onView={onView} />)}
+                {sent.map((u, i) => <SentRow key={`${u.trip.id}:${u.key}`} u={u} card={cards.trip(u.trip.id)} first={i === 0} when={ago(u.latest_at)} onView={onView} />)}
               </View>
             </View>
           ) : null}
@@ -116,8 +134,8 @@ function Thumb({ m, size, more }: { m: LiveMediaItem; size: number; more?: numbe
   );
 }
 
-function UpdateCard({ u, when, onSend, onView, onMarkRead }: {
-  u: DriverUpdate; when: string; onSend: (u: DriverUpdate) => void; onView: (u: DriverUpdate, index: number) => void; onMarkRead: (us: DriverUpdate[]) => void;
+function UpdateCard({ u, card, now, when, onSend, onView, onMarkRead }: {
+  u: DriverUpdate; card?: TripCard; now: number; when: string; onSend: (u: DriverUpdate) => void; onView: (u: DriverUpdate, index: number) => void; onMarkRead: (us: DriverUpdate[]) => void;
 }) {
   const unsent = u.items.filter((m) => !u.sent_ids.includes(m.id));
   const shown = unsent.slice(0, THUMBS);
@@ -127,22 +145,38 @@ function UpdateCard({ u, when, onSend, onView, onMarkRead }: {
   const crew = [u.vehicle_plate, u.driver ? niceName(u.driver.name) : null].filter(Boolean).join(' · ');
   const to = u.customer?.group_name || niceName(u.customer?.name) || 'customer';
   const partSent = u.sent_ids.length > 0;
+  const look = stageLook(u);
 
   return (
     <TouchableOpacity style={[p.card, s.card]} onPress={() => { tap(); onView(u, Math.max(0, u.items.indexOf(unsent[0]))); }} activeOpacity={0.85}
       accessibilityRole="button" accessibilityLabel={`${title}, ${u.trip.ref_id ?? ''}, ${countLabel(unsent)} to send`}>
-      <View style={s.head}>
-        <View style={[s.stage, u.stage === 'delay' && { backgroundColor: '#FEF3F2' }]}>
-          {u.stage === 'delay' ? <TriangleAlert size={16} color="#D92D20" strokeWidth={2.3} /> : <Camera size={16} color={INK} strokeWidth={2.2} />}
+      {card ? (
+        <View style={s.head}>
+          <Faces driver={card.driver} customer={card.customer} icon={look.icon} tone={look.tone} size={46} />
+          <View style={{ flex: 1, gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <View style={{ flex: 1 }}><KindPill icon={look.icon} label={title} tone={look.tone} /></View>
+              <Text style={s.when}>{when}</Text>
+            </View>
+            {where ? <Text style={s.where} numberOfLines={1}>{where}</Text> : null}
+            <TripTags card={card} now={now} />
+            <RouteLine card={card} />
+          </View>
         </View>
-        <View style={{ flex: 1, gap: 1 }}>
-          <Text style={s.title} numberOfLines={1}>{title}</Text>
-          {where ? <Text style={s.where} numberOfLines={1}>{where}</Text> : null}
-          <Text style={s.meta} numberOfLines={1}>{[u.trip.ref_id, niceName(u.customer?.name)].filter(Boolean).join(' · ')}</Text>
-          {u.trip.route ? <Text style={s.route} numberOfLines={1}>{u.trip.route}</Text> : null}
+      ) : (
+        <View style={s.head}>
+          <View style={[s.stage, u.stage === 'delay' && { backgroundColor: '#FEF3F2' }]}>
+            {u.stage === 'delay' ? <TriangleAlert size={16} color="#D92D20" strokeWidth={2.3} /> : <Camera size={16} color={INK} strokeWidth={2.2} />}
+          </View>
+          <View style={{ flex: 1, gap: 1 }}>
+            <Text style={s.title} numberOfLines={1}>{title}</Text>
+            {where ? <Text style={s.where} numberOfLines={1}>{where}</Text> : null}
+            <Text style={s.meta} numberOfLines={1}>{[u.trip.ref_id, niceName(u.customer?.name)].filter(Boolean).join(' · ')}</Text>
+            {u.trip.route ? <Text style={s.route} numberOfLines={1}>{u.trip.route}</Text> : null}
+          </View>
+          <Text style={s.when}>{when}</Text>
         </View>
-        <Text style={s.when}>{when}</Text>
-      </View>
+      )}
 
       <View style={s.thumbs}>
         {shown.map((m, i) => (
@@ -157,7 +191,7 @@ function UpdateCard({ u, when, onSend, onView, onMarkRead }: {
       <View style={s.foot}>
         <View style={{ flex: 1 }}>
           <Text style={s.count}>{countLabel(unsent)} new{partSent ? ` · ${u.sent_ids.length} sent before` : ''}</Text>
-          {crew ? <Text style={s.meta} numberOfLines={1}>{crew}</Text> : null}
+          {card ? <People card={card} /> : crew ? <Text style={s.meta} numberOfLines={1}>{crew}</Text> : null}
         </View>
         <TouchableOpacity style={s.read} onPress={() => { tap(); onMarkRead([u]); }} hitSlop={6} accessibilityLabel="Mark as read without sending">
           <Check size={15} color={INK} strokeWidth={2.4} />
@@ -172,7 +206,7 @@ function UpdateCard({ u, when, onSend, onView, onMarkRead }: {
   );
 }
 
-function SentRow({ u, first, when, onView }: { u: DriverUpdate; first: boolean; when: string; onView: (u: DriverUpdate, index: number) => void }) {
+function SentRow({ u, card, first, when, onView }: { u: DriverUpdate; card?: TripCard; first: boolean; when: string; onView: (u: DriverUpdate, index: number) => void }) {
   const last = [...u.shares].sort((a, b) => new Date(b.shared_at).getTime() - new Date(a.shared_at).getTime())[0];
   const cover = u.items[0];
   // Marked read without sending: say so, never "sent to the customer".
@@ -188,6 +222,7 @@ function SentRow({ u, first, when, onView }: { u: DriverUpdate; first: boolean; 
           {last ? ` · to ${RECIPIENT[last.recipient] ?? 'customer'}${last.shared_by ? ` by ${niceName(last.shared_by)}` : ''}` : ''}
           {readOnly ? ` · read, not sent${u.marked_read?.by ? ` · ${niceName(u.marked_read.by)}` : ''}` : ''}
         </Text>
+        {card ? <People card={card} /> : null}
       </View>
       <View style={{ alignItems: 'flex-end', gap: 2 }}>
         {readOnly ? <Check size={16} color={MUTED} strokeWidth={2.4} /> : <CheckCheck size={16} color={WA} strokeWidth={2.4} />}
@@ -202,7 +237,7 @@ const s = StyleSheet.create({
   doneText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#15803D' },
 
   card: { padding: 14, gap: 12 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  head: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   stage: { width: 34, height: 34, borderRadius: 10, backgroundColor: '#F4F4F5', alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 15, fontWeight: '700', color: INK },
   where: { fontSize: 12, fontWeight: '700', color: '#C4432F' },

@@ -17,6 +17,8 @@ import * as Haptics from 'expo-haptics';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { whenLabel, type ActionIntent, type ActionItem, type ActionKind } from './actionModel';
+import type { CardLookup } from '../../notifications/hooks/useCards';
+import { FaceStack, Faces, KindPill, People, RouteLine, TripTags, stripKnown, stripRef, type PillTone } from '../../notifications/components/RowCard';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
@@ -26,7 +28,9 @@ const RED = '#D92D20';
 const tap = () => Haptics.selectionAsync().catch(() => {});
 
 const NEUTRAL = '#F4F4F5';
+const PILL_BG: Record<PillTone, string> = { red: '#FEE4E2', amber: '#FEF0C7', green: '#DCFAE6', blue: '#E0EAFF', gray: NEUTRAL };
 const SEV = { red: '#D92D20', amber: '#B54708', gray: '#52525B' };
+const TONE_OF: Record<string, PillTone> = { [SEV.red]: 'red', [SEV.amber]: 'amber', [SEV.gray]: 'gray' };
 export const KIND: Record<ActionKind, { icon: LucideIcon; fg: string }> = {
   emergency: { icon: Siren, fg: SEV.red },
   delayed: { icon: Clock3, fg: SEV.red },
@@ -89,8 +93,10 @@ function tidy(text: string): string {
 // ── 2 · Needs action ──────────────────────────────────────────────────────────
 
 /** Every item of one kind, worst first, in a bottom sheet. Actions close the sheet first so the next screen isn't hidden behind it. */
-export function KindSheet({ kind, items, now, onClose, onIntent, onOpenTrip, onMarkRead }: {
+export function KindSheet({ kind, items, now, cards, onClose, onIntent, onOpenTrip, onMarkRead }: {
   kind: ActionKind | null;
+  /** Faces and tags per row (Notifications → To do); without it rows show their icon and text. */
+  cards?: CardLookup;
   onMarkRead?: (item: ActionItem) => void;
   items: ActionItem[];
   now: number;
@@ -113,7 +119,7 @@ export function KindSheet({ kind, items, now, onClose, onIntent, onOpenTrip, onM
       <GestureHandlerRootView style={{ flex: 0 }}>
         <ScrollView style={{ maxHeight: height * 0.65 }} showsVerticalScrollIndicator={false}>
           {sheetItems.map((item, i) => (
-            <ActionRow key={item.key} item={item} first={i === 0} now={now} flat onIntent={fromSheet(onIntent)} onOpenTrip={fromSheet(onOpenTrip)} onMarkRead={onMarkRead} />
+            <ActionRow key={item.key} item={item} first={i === 0} now={now} cards={cards} flat onIntent={fromSheet(onIntent)} onOpenTrip={fromSheet(onOpenTrip)} onMarkRead={onMarkRead} />
           ))}
         </ScrollView>
       </GestureHandlerRootView>
@@ -122,17 +128,25 @@ export function KindSheet({ kind, items, now, onClose, onIntent, onOpenTrip, onM
 }
 
 /** Several items of one kind as a single row: "9 trips delayed · worst TRP-0267, 3d late". */
-export function GroupRow({ kind, items, first, now, onPress }: { kind: ActionKind; items: ActionItem[]; first: boolean; now: number; onPress: () => void }) {
+export function GroupRow({ kind, items, first, now, cards, onPress }: { kind: ActionKind; items: ActionItem[]; first: boolean; now: number; cards?: CardLookup; onPress: () => void }) {
   const k = KIND[kind];
   const Icon = k.icon;
   const worst = items[0];
   const when = whenLabel(worst, now);
-  const ref = worst.title.split(' ')[0];
+  const ref = cards?.trip(worst.tripId)?.ref_id ?? worst.title.split(' ')[0];
+  // Whose trips these are, as faces (one per driver).
+  const people = cards
+    ? [...new Map(items
+      .map((i) => cards.trip(i.tripId)?.driver ?? cards.driver(i.driverId))
+      .filter((d): d is NonNullable<typeof d> => !!d)
+      .map((d) => [d.id, d])).values()]
+    : [];
   return (
     <TouchableOpacity style={[s.row, !first && s.rowBorder]} onPress={onPress} activeOpacity={0.6} accessibilityRole="button">
-      <View style={s.icon}><Icon size={18} color={k.fg} strokeWidth={2.2} /></View>
-      <View style={{ flex: 1, gap: 2 }}>
+      <View style={[s.icon, cards && { backgroundColor: PILL_BG[TONE_OF[k.fg] ?? 'gray'] }]}><Icon size={18} color={k.fg} strokeWidth={2.2} /></View>
+      <View style={{ flex: 1, gap: cards ? 5 : 2 }}>
         <Text style={s.title}>{items.length} {GROUP_NOUN[kind][1]}</Text>
+        {people.length ? <FaceStack people={people} size={26} /> : null}
         {when ? (
           <Text style={s.detail}>
             Worst: {ref} · <Text style={when.hot ? { color: RED, fontWeight: '600' } : undefined}>{when.text}</Text>
@@ -145,7 +159,9 @@ export function GroupRow({ kind, items, first, now, onPress }: { kind: ActionKin
 }
 
 type RowProps = {
-  item: ActionItem; first: boolean; now: number; flat?: boolean; onIntent: (i: ActionIntent) => void; onOpenTrip: (id: string) => void;
+  item: ActionItem; first: boolean; now: number; flat?: boolean;
+  /** Faces and tags (Notifications → To do): driver photo, customer logo, trip no., date, route. */
+  cards?: CardLookup; onIntent: (i: ActionIntent) => void; onOpenTrip: (id: string) => void;
   /** "Read" on just this row (TestFlight: "each document separate read option"); emergencies never. */
   onMarkRead?: (item: ActionItem) => void;
 };
@@ -187,9 +203,16 @@ export function ActionRow(props: RowProps) {
   );
 }
 
-function ActionRowBody({ item, first, now, flat, onIntent, onOpenTrip, onMarkRead }: RowProps) {
+function ActionRowBody({ item, first, now, flat, cards, onIntent, onOpenTrip, onMarkRead }: RowProps) {
   const k = KIND[item.kind];
   const Icon = k.icon;
+  const card = cards?.trip(item.tripId);
+  const driver = !card ? cards?.driver(item.driverId) : undefined;
+  const visual = !!(card || driver);
+  const tone = TONE_OF[k.fg] ?? 'gray';
+  // With the faces and tags on the row, the sentence keeps only what they don't show.
+  const detail = visual ? stripKnown(tidy(item.detail), card, driver) : tidy(item.detail);
+  const title = visual ? stripRef(item.title, card, driver).replace(/^·\s*/, '') : item.title;
   // Expiries and unassigned trips already say when in their detail ("expired 71 days ago",
   // "starts in 13 h") — the short time under it only repeated it.
   const when = item.kind === 'expiry' || (item.kind === 'unassigned' && item.detail.includes('starts in')) ? null : whenLabel(item, now);
@@ -201,10 +224,21 @@ function ActionRowBody({ item, first, now, flat, onIntent, onOpenTrip, onMarkRea
   // "Read" is a quiet link by the title (it was squeezing rows to 5-6 lines).
   return (
     <TouchableOpacity style={[s.row, !first && s.rowBorder, flat && { paddingHorizontal: 0 }]} onPress={openRow} activeOpacity={0.6}>
-      <View style={s.icon}><Icon size={18} color={k.fg} strokeWidth={2.2} /></View>
-      <View style={{ flex: 1, gap: 2 }}>
+      {visual ? (
+        <Faces driver={card?.driver ?? driver} customer={card?.customer} icon={Icon} tone={tone} size={44} />
+      ) : (
+        <View style={s.icon}><Icon size={18} color={k.fg} strokeWidth={2.2} /></View>
+      )}
+      <View style={{ flex: 1, gap: visual ? 5 : 2 }}>
         <View style={s.titleRow}>
-          <Text style={[s.title, { flex: 1 }]}>{item.title}</Text>
+          {visual ? (
+            <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              <KindPill icon={Icon} label={title} tone={tone} />
+              {when ? <Text style={[s.when, { marginTop: 0 }, when.hot && { color: RED }]}>{when.text}</Text> : null}
+            </View>
+          ) : (
+            <Text style={[s.title, { flex: 1 }]}>{item.title}</Text>
+          )}
           {onMarkRead && item.kind !== 'emergency' ? (
             <TouchableOpacity style={s.read} onPress={() => { tap(); onMarkRead(item); }} hitSlop={8} accessibilityRole="button" accessibilityLabel="Mark read">
               <Check size={13} color={MUTED} strokeWidth={2.4} />
@@ -212,8 +246,15 @@ function ActionRowBody({ item, first, now, flat, onIntent, onOpenTrip, onMarkRea
             </TouchableOpacity>
           ) : null}
         </View>
-        {item.detail ? <Text style={s.detail} numberOfLines={3}>{tidy(item.detail)}</Text> : null}
-        {when ? <Text style={[s.when, when.hot && { color: RED }]}>{when.text}</Text> : null}
+        {detail ? <Text style={[s.detail, visual && { color: INK, fontWeight: '500' }]} numberOfLines={3}>{detail}</Text> : null}
+        {when && !visual ? <Text style={[s.when, when.hot && { color: RED }]}>{when.text}</Text> : null}
+        {card ? (
+          <>
+            <TripTags card={card} now={now} />
+            <RouteLine card={card} />
+            <People card={card} />
+          </>
+        ) : driver ? <People driver={driver} /> : null}
         {item.media?.length ? (
           <View style={s.thumbs}>
             {item.media.map((m) => {
