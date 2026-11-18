@@ -1,6 +1,7 @@
+import { postedExpenseIds } from './expenseLedger';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db';
-import { AccountingError, postJournalEntryTx, voidJournalEntryTx } from './accountingEngine';
+import { AccountingError, assertMoneyAccountTx, postJournalEntryTx, voidJournalEntryTx } from './accountingEngine';
 import { nextJournalEntryRefId } from './refId';
 
 /**
@@ -72,6 +73,22 @@ export async function approveBill(billId: string, userId: string) {
             400,
           );
         }
+      }
+    }
+
+    // An expense that already posted itself (Expenses → ledger) would be counted twice if this
+    // bill posted it again. Draft creation checks this too, but lines can also arrive via edits.
+    const expenseSourceIds = bill.lines
+      .filter((l: any) => l.source_type === 'Expense' && l.source_id)
+      .map((l: any) => l.source_id as string);
+    if (expenseSourceIds.length > 0) {
+      const alreadyPosted = await postedExpenseIds(expenseSourceIds);
+      if (alreadyPosted.size > 0) {
+        throw new AccountingError(
+          `${alreadyPosted.size === 1 ? 'An expense on this bill is' : `${alreadyPosted.size} expenses on this bill are`} already in the ledger from Expenses; remove ${alreadyPosted.size === 1 ? 'it' : 'them'} from the bill so the cost isn't counted twice.`,
+          'EXPENSE_ALREADY_POSTED',
+          400,
+        );
       }
     }
 
@@ -296,14 +313,7 @@ export async function recordBillPayment(
     }
 
     // Verify cash/bank account
-    const bankAccount = await tx.account.findUnique({ where: { id: payload.accountId } });
-    if (!bankAccount || !bankAccount.isActive || bankAccount.deletedAt !== null || !bankAccount.is_postable) {
-      throw new AccountingError(
-        'Payment account is inactive, deleted, or non-postable',
-        'INVALID_ACCOUNT',
-        400,
-      );
-    }
+    const bankAccount = await assertMoneyAccountTx(tx, payload.accountId);
 
     // Fetch default payable account from Settings
     const settings = await tx.settings.findUnique({ where: { id: 'singleton' } });

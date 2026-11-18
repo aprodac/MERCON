@@ -64,9 +64,21 @@ export default function BillsPage() {
     queryFn: () => financeService.getAccounts({ include_inactive: false }),
   });
 
+  // KPI cards describe every bill, whatever the status filter or page shows
+  const { data: allBillsRes } = useQuery({
+    queryKey: ['bills', 'kpis'],
+    queryFn: () => financeService.getBills({ status: 'all', page: 1, per_page: 1000 }),
+  });
+
   const bills: Bill[] = billsRes?.data || [];
-  const pagination = billsRes?.pagination || { page: 1, per_page: perPage, total: bills.length, total_pages: 1 };
+  // The API returns paging as `meta`
+  const pagination = billsRes?.meta || billsRes?.pagination || { page: 1, per_page: perPage, total: bills.length, total_pages: 1 };
+  const allBills: Bill[] = allBillsRes?.data || [];
   const postableAccounts: Account[] = (accountsRes?.data || []).filter((a: Account) => a.is_postable);
+  // A bill is paid from a bank or cash account (the API refuses anything else)
+  const { data: bankAccountsRes } = useQuery({ queryKey: ['bank-accounts', 'list'], queryFn: () => financeService.getBankAccounts() });
+  const bankGlIds = new Set(((bankAccountsRes?.data as any[]) || []).filter((b) => b.isActive !== false).map((b) => b.accountId));
+  const moneyAccounts: Account[] = postableAccounts.filter((a) => (bankGlIds.size ? bankGlIds.has(a.id) : a.account_type === 'Asset'));
 
   const approveMutation = useMutation({
     mutationFn: financeService.approveBill,
@@ -134,12 +146,12 @@ export default function BillsPage() {
   };
 
   const kpis = {
-    total: pagination.total,
-    outstanding: bills
+    total: allBillsRes?.meta?.total ?? allBills.length,
+    outstanding: allBills
       .filter((b) => b.status === 'Approved' || b.status === 'PartiallyPaid')
       .reduce((sum, b) => sum + Number(b.balance_due), 0),
-    paid: bills.filter((b) => b.status === 'Paid').length,
-    drafts: bills.filter((b) => b.status === 'Draft').length,
+    paid: allBills.filter((b) => b.status === 'Paid').length,
+    drafts: allBills.filter((b) => b.status === 'Draft').length,
   };
 
   const columns: Column<Bill>[] = [
@@ -212,7 +224,7 @@ export default function BillsPage() {
           setSelectedStatus('all');
           setPage(1);
         }}
-        className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${selectedStatus === 'all' ? 'bg-card text-foreground border border-border text-white' : 'bg-muted text-muted-foreground hover:bg-muted'}`}
+        className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${selectedStatus === 'all' ? 'bg-[#FA634E] text-white' : 'bg-muted text-muted-foreground hover:bg-muted'}`}
       >
         All Statuses
       </button>
@@ -255,7 +267,7 @@ export default function BillsPage() {
             icon={AlertTriangle}
             description="Approved or partially paid"
           />
-          <KpiCard title="PAID" value={kpis.paid} variant="emerald" icon={CheckCircle2} description="This page — fully settled" />
+          <KpiCard title="PAID" value={kpis.paid} variant="emerald" icon={CheckCircle2} description="Fully settled" />
           <KpiCard title="DRAFTS" value={kpis.drafts} variant="brand" icon={FileText} description="Not yet approved" />
         </div>
 
@@ -408,7 +420,7 @@ export default function BillsPage() {
                     <SelectValue placeholder="Select bank/cash account" />
                   </SelectTrigger>
                   <SelectContent>
-                    {postableAccounts.map((acc) => (
+                    {moneyAccounts.map((acc) => (
                       <SelectItem key={acc.id} value={acc.id}>{acc.account_code} - {acc.name}</SelectItem>
                     ))}
                   </SelectContent>

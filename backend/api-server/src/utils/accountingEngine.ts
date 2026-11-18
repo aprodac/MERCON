@@ -14,6 +14,25 @@ export class AccountingError extends Error {
   }
 }
 
+/**
+ * The account money moves through on a receipt or payment must be a bank/cash-type account:
+ * active, postable and an Asset. Stops a payment being "paid from" e.g. a revenue or expense account.
+ */
+export async function assertMoneyAccountTx(tx: Prisma.TransactionClient, accountId: string) {
+  const a = await tx.account.findUnique({ where: { id: accountId } });
+  if (!a || !a.isActive || a.deletedAt !== null || !a.is_postable) {
+    throw new AccountingError('Payment account is inactive, deleted, or non-postable', 'INVALID_ACCOUNT', 400);
+  }
+  if (a.account_type !== 'Asset') {
+    throw new AccountingError(
+      `Payments must go through a bank or cash account; ${a.account_code} ${a.name} is a ${a.account_type} account.`,
+      'INVALID_PAYMENT_ACCOUNT',
+      400,
+    );
+  }
+  return a;
+}
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const toUuidOrNull = (id?: string | null): string | null => (id && UUID_REGEX.test(id) ? id : null);
 

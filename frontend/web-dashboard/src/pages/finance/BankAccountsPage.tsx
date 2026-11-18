@@ -449,17 +449,20 @@ export default function BankAccountsPage() {
           items={[
             {
               label: 'Total cash & bank',
-              value: formatMoney(summaryMetrics.totalBook, { currency: 'SAR' }),
+              value: summaryMetrics.totalBook,
+              currency: 'SAR',
               sub: `${counts.all} active accounts`,
             },
             {
               label: 'Money in this month',
-              value: formatMoney(summaryMetrics.totalIn, { currency: 'SAR' }),
+              value: summaryMetrics.totalIn,
+              currency: 'SAR',
               tone: 'positive',
             },
             {
               label: 'Money out this month',
-              value: formatMoney(summaryMetrics.totalOut, { currency: 'SAR' }),
+              value: summaryMetrics.totalOut,
+              currency: 'SAR',
               tone: 'negative',
             },
             {

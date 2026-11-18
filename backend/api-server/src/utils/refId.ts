@@ -78,6 +78,14 @@ export async function nextJournalEntryRefId(client: any): Promise<string> {
   );
 }
 
+export async function nextAdvanceRefId(client: any): Promise<string> {
+  return generateRefId(
+    'ADV',
+    () => client.advance.findMany({ select: { ref_id: true } }),
+    { padLength: 4 },
+  );
+}
+
 export async function nextBillRefId(client: any): Promise<string> {
   return generateRefId(
     'BIL',

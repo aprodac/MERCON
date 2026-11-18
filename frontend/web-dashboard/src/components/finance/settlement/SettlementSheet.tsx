@@ -132,6 +132,7 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
         .sort((a, b) => dueOn(a).localeCompare(dueOn(b))),
     [mode, documents, partyId, amounts],
   );
+  const postingCount = workingDocs.filter((d) => (amounts.get(d.id) ?? 0) > 0).length;
 
   // Reset whenever the sheet opens
   useEffect(() => {
@@ -459,7 +460,7 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
           <AlertDialogHeader>
             <AlertDialogTitle>{cfg.confirm}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This posts {workingDocs.filter((d) => (amounts.get(d.id) ?? 0) > 0).length} {cfg.documentNoun === 'bills' ? 'payments' : 'receipts'} totalling SAR{' '}
+              This posts {postingCount} {cfg.documentNoun === 'bills' ? (postingCount === 1 ? 'payment' : 'payments') : postingCount === 1 ? 'receipt' : 'receipts'} totalling SAR{' '}
               {formatMoney(total)} {mode === 'pay' ? 'from' : 'into'} {bank?.bank_name || 'the selected account'} on {formatDate(date)}.
             </AlertDialogDescription>
           </AlertDialogHeader>

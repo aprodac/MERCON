@@ -14,7 +14,10 @@ const queryClient = new QueryClient({
     queries: {
       // Reuse fresh data for 30 seconds to prevent immediate refetching on every route change
       staleTime: 30000,
-      refetchOnMount: false,
+      // Only stale queries refetch on mount, so data younger than staleTime is still reused across
+      // route changes — but a list invalidated by a create/edit screen refreshes when you return to it.
+      // (false here left lists showing pre-save data after navigating back.)
+      refetchOnMount: true,
       retry: 2,
       refetchOnWindowFocus: false,
     },

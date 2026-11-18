@@ -71,7 +71,12 @@ export default function BillCreatePage() {
   const vehicles = vehiclesRes?.data || [];
 
   const providers = providersRes?.data?.data || [];
-  const unbilledExpenses = useMemo(() => unbilledExpensesRes?.data || [], [unbilledExpensesRes]);
+  // Only expenses not yet in the ledger: one already posted from Expenses (or already on a bill)
+  // would be counted twice, and the API refuses it.
+  const unbilledExpenses = useMemo(
+    () => (unbilledExpensesRes?.data || []).filter((e: any) => !e.ledger_posted),
+    [unbilledExpensesRes],
+  );
   const postableAccounts: Account[] = (accountsRes?.data || []).filter((a: Account) => a.is_postable);
   const expenseAccounts = postableAccounts.filter((a) => a.account_type === 'Expense');
 

@@ -538,12 +538,14 @@ export const financeService = {
 
   createDraftJournalEntry: async (data: CreateJournalEntryDTO) => {
     const response = await api.post('/journal-entries', data);
-    return response.data;
+    // The API wraps the entry as { success, data }; callers use the entry itself (id, ref_id).
+    return response.data?.data ?? response.data;
   },
 
   updateDraftJournalEntry: async (id: string, data: Partial<CreateJournalEntryDTO>) => {
     const response = await api.patch(`/journal-entries/${id}`, data);
-    return response.data;
+    // The API wraps the entry as { success, data }; callers use the entry itself (id, ref_id).
+    return response.data?.data ?? response.data;
   },
 
   deleteDraftJournalEntry: async (id: string) => {
@@ -553,12 +555,14 @@ export const financeService = {
 
   postJournalEntry: async (id: string) => {
     const response = await api.post(`/journal-entries/${id}/post`);
-    return response.data;
+    // The API wraps the entry as { success, data }; callers use the entry itself (id, ref_id).
+    return response.data?.data ?? response.data;
   },
 
   voidJournalEntry: async (id: string, memo?: string) => {
     const response = await api.post(`/journal-entries/${id}/void`, { memo });
-    return response.data;
+    // The API wraps the entry as { success, data }; callers use the entry itself (id, ref_id).
+    return response.data?.data ?? response.data;
   },
 
   getJournalEntryActivity: async (id: string) => {

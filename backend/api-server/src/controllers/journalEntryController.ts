@@ -59,7 +59,11 @@ export const getJournalEntries = async (req: Request, res: Response) => {
     if (date_from || date_to) {
       whereClause.entry_date = {};
       if (date_from) whereClause.entry_date.gte = new Date(date_from as string);
-      if (date_to) whereClause.entry_date.lte = new Date(date_to as string);
+      if (date_to) {
+        // A bare date (YYYY-MM-DD) means the whole day: entries posted later that day must be included
+        const raw = String(date_to);
+        whereClause.entry_date.lte = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T23:59:59.999Z`) : new Date(raw);
+      }
     }
 
     if (search) {

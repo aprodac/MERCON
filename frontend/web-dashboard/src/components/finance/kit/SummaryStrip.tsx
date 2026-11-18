@@ -64,6 +64,17 @@ export function SummaryStrip({
 
                 {isLoading ? (
                   <Skeleton className="h-7 w-28 my-1" />
+                ) : typeof item.value === 'string' && item.value.trim() !== '' && !Number.isFinite(Number(item.value)) ? (
+                  // Non-numeric values (e.g. "2 accounts") are shown as written;
+                  // MoneyText would parse them into a misleading amount.
+                  <span
+                    className={cn(
+                      'text-[15px] font-semibold',
+                      item.tone === 'negative' ? 'text-rose-600 dark:text-rose-400' : item.tone === 'positive' ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground',
+                    )}
+                  >
+                    {item.value}
+                  </span>
                 ) : (
                   <MoneyText
                     value={item.value}

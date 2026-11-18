@@ -499,9 +499,14 @@ export default function ExpenseEditorPage() {
                     <div className="space-y-2.5">
                       {forChoices.length > 1 ? (
                         <SegmentedControl aria-label="What it's for" value={forNow} onChange={chooseFor} options={forChoices.map((k) => ({ value: k, label: FOR_LABEL[k] }))} />
-                      ) : (
+                      ) : forNow === 'company' ? (
                         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                           <Building2 className="size-3.5" /> Company overhead: {form.category.toLowerCase()} isn&apos;t charged to a trip, truck or driver.
+                        </p>
+                      ) : (
+                        // One possible link (e.g. maintenance → a truck): say so, rather than calling it overhead.
+                        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                          {forNow === 'driver' ? <User className="size-3.5" /> : <Truck className="size-3.5" />} {form.category} is charged to {FOR_LABEL[forNow].toLowerCase()}.
                         </p>
                       )}
                       {forNow === 'trip' && (

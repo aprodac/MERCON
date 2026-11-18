@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { invoiceTotals } from './invoiceMath';
 import { prisma } from '../db';
-import { postJournalEntryTx, voidJournalEntry, voidJournalEntryTx, AccountingError } from './accountingEngine';
+import { postJournalEntryTx, voidJournalEntry, voidJournalEntryTx, AccountingError, assertMoneyAccountTx } from './accountingEngine';
 import { nextJournalEntryRefId } from './refId';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -304,6 +304,8 @@ export async function recordInvoicePayment(invoiceId: string, userId: string, pa
         400,
       );
     }
+
+    await assertMoneyAccountTx(tx, payload.accountId);
 
     const creatorUuid = toUuidOrNull(userId);
 

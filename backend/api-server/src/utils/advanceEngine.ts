@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { AccountingError, postJournalEntryTx, voidJournalEntryTx } from './accountingEngine';
-import { nextJournalEntryRefId } from './refId';
+import { nextAdvanceRefId, nextJournalEntryRefId } from './refId';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const toUuidOrNull = (id?: string | null): string | null => (id && UUID_REGEX.test(id) ? id : null);
@@ -127,7 +127,7 @@ export async function recordAdvance(payload: RecordAdvancePayload, userId?: stri
           account: { connect: { id: advanceAccountId } },
           debit: 0,
           credit: advanceAmount,
-          description: `Customer advance liability (${payload.party_id || 'General'})`,
+          description: payload.party_id ? 'Customer advance liability' : 'Customer advance liability (general)',
         },
       ];
     } else {
@@ -136,7 +136,7 @@ export async function recordAdvance(payload: RecordAdvancePayload, userId?: stri
           account: { connect: { id: advanceAccountId } },
           debit: advanceAmount,
           credit: 0,
-          description: `${payload.party_type} advance asset (${payload.party_id || 'General'})`,
+          description: payload.party_id ? `${payload.party_type} advance asset` : `${payload.party_type} advance asset (general)`,
         },
         {
           account: { connect: { id: payload.accountId } },
@@ -167,9 +167,10 @@ export async function recordAdvance(payload: RecordAdvancePayload, userId?: stri
     const postedEntry = await postJournalEntryTx(tx, draft.id, userId);
 
     // 7. Create Advance record
+    // The advance has its own number (ADV-0001); refId is its journal entry's number
     const advance = await tx.advance.create({
       data: {
-        ref_id: refId,
+        ref_id: await nextAdvanceRefId(tx),
         party_type: payload.party_type,
         party_id: toUuidOrNull(payload.party_id),
         direction: payload.direction,

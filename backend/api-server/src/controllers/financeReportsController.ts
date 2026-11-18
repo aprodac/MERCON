@@ -318,6 +318,11 @@ export const getCashFlow = async (req: Request, res: Response) => {
     if (fromDate) entryDateFilter.gte = fromDate;
     if (toDate) entryDateFilter.lte = toDate;
 
+    // Indirect method: start from net income, then adjust for movements in balance-sheet accounts.
+    // The bank/cash accounts are the cash being explained, so they are never an adjustment, and
+    // revenue/expense accounts are already inside net income.
+    const cashAccountIds = (await prisma.bankAccount.findMany({ select: { accountId: true } })).map((b) => b.accountId);
+
     const lines = await prisma.journalLine.findMany({
       where: {
         journalEntry: {
@@ -326,6 +331,8 @@ export const getCashFlow = async (req: Request, res: Response) => {
         },
         account: {
           cash_flow_category: { in: ['Operating', 'Investing', 'Financing'] },
+          account_type: { in: ['Asset', 'Liability', 'Equity'] },
+          id: { notIn: cashAccountIds },
         },
       },
       include: { account: true },
@@ -343,7 +350,8 @@ export const getCashFlow = async (req: Request, res: Response) => {
       const acc = l.account;
       const debit = new Prisma.Decimal(l.debit || 0);
       const credit = new Prisma.Decimal(l.credit || 0);
-      const netActivity = debit.minus(credit);
+      // Cash effect: an asset going up (debit) uses cash; a liability or equity going up (credit) brings it in.
+      const netActivity = credit.minus(debit);
 
       if (acc.cash_flow_category === 'Operating') {
         const cur = operatingMap.get(acc.id) || { account_id: acc.id, account_code: acc.account_code, name: acc.name, amount: new Prisma.Decimal(0) };
