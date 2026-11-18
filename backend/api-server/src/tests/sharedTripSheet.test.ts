@@ -1,3 +1,4 @@
+/// <reference types="multer" />
 /**
  * Needs a database (DATABASE_URL). One shared trip-sheet format (no customer) must fill for any
  * one customer's day, and for every customer's day at once — the operator app's daily sheet.
