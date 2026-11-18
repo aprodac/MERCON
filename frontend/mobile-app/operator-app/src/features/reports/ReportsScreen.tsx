@@ -1,218 +1,239 @@
 /**
- * Route: /reports — the report library. Yesterday at a glance on top (trips, late, on-time
- * bar), then each report as a document: its XLSX mark, what it answers, its sheets, and a live
- * cue (late yesterday, on time this week, need a reason). View and download only (#9849, #9857).
+ * Route: /reports — every report, in the app's own look (owner, 18 Nov: "a full redesign is
+ * pending, even the reports hub" — like Costs and Create trip, not a spreadsheet). On top,
+ * yesterday at a glance with the two files sent every morning — the trip sheet for all customers
+ * and the delay report — each opening its preview, then Download. Then what needs fixing, and
+ * the reports grouped: trip sheets, delays, profit. View and download only.
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ChevronRight } from 'lucide-react-native';
-import { costsApi } from '../costs/costsApi';
-import { profitApi } from './profitApi';
+import { AlertTriangle, BarChart3, ChevronRight, Clock3, FileSpreadsheet, Layers, Timer, TrendingUp, Truck, Users, Route as RouteIcon, type LucideIcon } from 'lucide-react-native';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppTopBar } from '@/components/AppTopBar';
-import { tap } from '../trips/details/components/parts';
+import { costsApi } from '../costs/costsApi';
+import { Section, TONES, type Tone } from '../costs/formUi';
+import { tap } from '../trips/create/components/ui';
+import { profitApi } from './profitApi';
 import { reportsApi } from './reportsApi';
+import { shareReportGet } from './reportFiles';
 import { periodRange, rangeText } from './reportModel';
+import { ReportPreview } from './ReportPreview';
+import { useSheetChoices } from './tripSheets';
 
+const MONO = { fontVariant: ['tabular-nums'] as ('tabular-nums')[] };
 const short = (m: number | null | undefined) => (m == null ? '—' : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`);
-import { Face, MONO, OnTimeBar, R, XlsxMark } from './reportUi';
 
-interface Doc {
-  face?: { kind: 'driver' | 'customer'; name: string; image?: string | null } | null;
-  title: string;
-  text: string;
-  sheets: string[];
-  cue?: { text: string; color: string; bg: string } | null;
-  go: () => void;
-}
+type CueTone = 'good' | 'warn' | 'bad';
+interface Item { icon: LucideIcon; tone: Tone; title: string; sub: string; cue?: { text: string; tone: CueTone } | null; go: () => void }
+type Quick = 'sheet' | 'delays' | null;
 
 export default function ReportsScreen() {
   const router = useRouter();
   const y = periodRange('yesterday');
   const w = periodRange('week');
+  const m = periodRange('month');
+  const [quick, setQuick] = useState<Quick>(null);
+
   const qy = useQuery({ queryKey: ['reports', 'transit', y], queryFn: () => reportsApi.transitDelays({ startDate: y.start, endDate: y.end }), staleTime: 5 * 60_000 });
   const qw = useQuery({ queryKey: ['reports', 'transit', w], queryFn: () => reportsApi.transitDelays({ startDate: w.start, endDate: w.end }), staleTime: 5 * 60_000 });
+  const pq = useQuery({ queryKey: ['profit', 'customers', m.start, m.end], queryFn: () => profitApi.customers({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000, retry: false });
+  const unpriced = useQuery({ queryKey: ['unpriced', m.start, m.end], queryFn: () => costsApi.unpriced({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000 });
+  const fuel = useQuery({ queryKey: ['fuel', 'overview', m.start, m.end], queryFn: () => costsApi.overview({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000 });
+
+  // Yesterday's trip sheet for every customer — the shared layout, else the standard sheet.
+  const sheet = useSheetChoices({ customerId: '', kind: 'trips', start: y.start, end: y.end });
+  const sheetChoice = sheet.choices[0];
 
   const ys = qy.data?.summary;
   const road = qy.data?.rows.filter((r) => r.status === 'no_times' && r.departed_at).length ?? 0;
   const pct = qw.data?.summary.pct_late;
   const needReason = qw.data?.rows.filter((r) => r.status === 'late' && !r.reason).length ?? 0;
   const worstDriver = qw.data?.groups.driver.find((g) => g.late > 0);
-
-  const delays: Doc[] = [
-    {
-      title: 'Daily delay report',
-      text: 'Which truck was late, by how much, and for which customer. Like the JDL report.',
-      sheets: ['Trips', 'By driver', 'By truck', 'By route'],
-      cue: ys == null ? null : ys.late ? { text: `${ys.late} late yesterday`, color: R.late, bg: R.lateSoft } : { text: 'None late yesterday', color: R.ok, bg: R.okSoft },
-      go: () => router.push({ pathname: '/report-delays', params: { period: 'yesterday' } }),
-    },
-    {
-      face: worstDriver ? { kind: 'driver', name: worstDriver.label, image: worstDriver.image } : null,
-      title: 'Drivers who are often late',
-      text: worstDriver ? `This week: ${worstDriver.label}, ${worstDriver.late} late of ${worstDriver.legs}.` : 'This month per driver, the most late first.',
-      sheets: ['By driver'],
-      cue: pct == null ? null : { text: `${Math.round(100 - pct)}% on time · 7 days`, color: pct <= 10 ? R.ok : pct <= 30 ? R.warn : R.late, bg: pct <= 10 ? R.okSoft : pct <= 30 ? R.warnSoft : R.lateSoft },
-      go: () => router.push({ pathname: '/report-delays', params: { period: 'month', view: 'driver' } }),
-    },
-    {
-      title: 'Late trips, no reason yet',
-      text: 'Last 7 days, only the late trips — add why on the trip.',
-      sheets: ['Trips'],
-      cue: needReason ? { text: `${needReason} need a reason`, color: R.warn, bg: R.warnSoft } : null,
-      go: () => router.push({ pathname: '/report-delays', params: { period: 'week', late: '1' } }),
-    },
-  ];
-  const pm = periodRange('month');
-  const pq = useQuery({ queryKey: ['profit', 'customers', pm.start, pm.end], queryFn: () => profitApi.customers({ startDate: pm.start, endDate: pm.end }), staleTime: 5 * 60_000, retry: false });
   const pmc = pq.data?.summary;
   const topCustomer = pq.data?.customers[0];
-  const profit: Doc[] = [
-    {
-      title: 'Profit by customer', text: topCustomer ? `This month: ${topCustomer.name} brings the most, SAR ${Math.round(topCustomer.margin).toLocaleString()}.` : 'What each customer earns us after driver pay, fuel and costs.',
-      sheets: ['By customer'], face: topCustomer ? { kind: 'customer', name: topCustomer.name, image: topCustomer.logo } : null,
-      cue: pmc ? { text: `${pmc.margin_pct ?? 0}% margin this month`, color: (pmc.margin_pct ?? 0) >= 15 ? R.ok : R.warn, bg: (pmc.margin_pct ?? 0) >= 15 ? R.okSoft : R.warnSoft } : null,
-      go: () => router.push({ pathname: '/profit', params: { kind: 'customers' } }),
-    },
-    { title: 'Profit by truck', text: 'Which truck earns and which loses, after fuel, maintenance and fixed costs.', sheets: ['By truck'], go: () => router.push({ pathname: '/profit', params: { kind: 'trucks' } }) },
-    { title: 'Route profit and on-time', text: 'Routes that earn and run on time — and the ones to re-price or re-plan.', sheets: ['By route'], go: () => router.push({ pathname: '/profit', params: { kind: 'routes' } }) },
+
+  const sheets: Item[] = [
+    { icon: FileSpreadsheet, tone: 'green', title: 'Daily trip sheet', sub: 'One day — all customers, or just one', go: () => router.push({ pathname: '/report-sheets', params: { period: 'yesterday' } }) },
+    { icon: FileSpreadsheet, tone: 'green', title: 'Monthly trip sheet', sub: 'The whole month, same layout', go: () => router.push({ pathname: '/report-sheets', params: { period: 'last_month' } }) },
+    { icon: Layers, tone: 'violet', title: 'Statement of account', sub: "A customer's invoices, payments and balance", go: () => router.push({ pathname: '/report-sheets', params: { period: 'month', kind: 'statement' } }) },
   ];
-  const sheets: Doc[] = [
-    { title: 'Daily trip sheet', text: 'Every trip of one day — all customers, or just one.', sheets: ['Trips'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'yesterday' } }) },
-    { title: 'Monthly trip sheet', text: 'The whole month, all customers or one — the same layout.', sheets: ['Trips'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'last_month' } }) },
-    { title: 'Statement of account', text: "One customer's invoices, payments and running balance.", sheets: ['Statement'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'month', kind: 'statement' } }) },
+  const delays: Item[] = [
+    { icon: Timer, tone: 'coral', title: 'Daily delay report', sub: 'Which truck was late, by how much, for whom',
+      cue: ys == null ? null : ys.late ? { text: `${ys.late} late`, tone: 'bad' } : { text: 'None late', tone: 'good' },
+      go: () => router.push({ pathname: '/report-delays', params: { period: 'yesterday' } }) },
+    { icon: Users, tone: 'amber', title: 'Drivers often late', sub: worstDriver ? `This week: ${worstDriver.label}, ${worstDriver.late} of ${worstDriver.legs}` : 'This month per driver, most late first',
+      cue: pct == null ? null : { text: `${Math.round(100 - pct)}% on time`, tone: pct <= 10 ? 'good' : pct <= 30 ? 'warn' : 'bad' },
+      go: () => router.push({ pathname: '/report-delays', params: { period: 'month', view: 'driver' } }) },
+    { icon: Clock3, tone: 'gray', title: 'Late, no reason yet', sub: 'Last 7 days — add why on the trip',
+      cue: needReason ? { text: `${needReason} to explain`, tone: 'warn' } : null,
+      go: () => router.push({ pathname: '/report-delays', params: { period: 'week', late: '1' } }) },
+  ];
+  const profit: Item[] = [
+    { icon: TrendingUp, tone: 'blue', title: 'Profit by customer', sub: topCustomer ? `Top this month: ${topCustomer.name}` : 'What each customer earns after costs',
+      cue: pmc ? { text: `${pmc.margin_pct ?? 0}% margin`, tone: (pmc.margin_pct ?? 0) >= 15 ? 'good' : 'warn' } : null,
+      go: () => router.push({ pathname: '/profit', params: { kind: 'customers' } }) },
+    { icon: Truck, tone: 'blue', title: 'Profit by truck', sub: 'Which truck earns, which loses', go: () => router.push({ pathname: '/profit', params: { kind: 'trucks' } }) },
+    { icon: RouteIcon, tone: 'blue', title: 'Route profit and on-time', sub: 'Lanes to re-price or re-plan', go: () => router.push({ pathname: '/profit', params: { kind: 'routes' } }) },
   ];
 
-  // Data the profit reports need that is missing — each opens the place to fix it.
-  const m = periodRange('month');
-  const unpriced = useQuery({ queryKey: ['unpriced', m.start, m.end], queryFn: () => costsApi.unpriced({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000 });
-  const fuel = useQuery({ queryKey: ['fuel', 'overview', m.start, m.end], queryFn: () => costsApi.overview({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000 });
-  const fixes: Fix[] = [
-    ...(unpriced.data?.total ? [{ text: `${unpriced.data.total} finished trip${unpriced.data.total === 1 ? '' : 's'} with no price`, sub: 'They count as zero revenue in profit', go: () => router.push('/unpriced-trips') }] : []),
-    ...(fuel.data && fuel.data.price.price == null ? [{ text: 'No company diesel price set', sub: 'Set it in the fuel log', go: () => router.push('/fuel') }] : []),
-    ...(fuel.data && fuel.data.totals.fills === 0 ? [{ text: 'No fuel entered this month', sub: 'Copy the Petro app fills in', go: () => router.push('/fuel-add') }] : []),
-    ...(fuel.data?.totals.missing_odometer ? [{ text: `${fuel.data.totals.missing_odometer} fuel fill${fuel.data.totals.missing_odometer === 1 ? '' : 's'} with no odometer`, sub: 'Km per litre needs them', go: () => router.push('/fuel') }] : []),
+  const fixes = [
+    ...(unpriced.data?.total ? [{ text: `${unpriced.data.total} finished trip${unpriced.data.total === 1 ? '' : 's'} with no price`, go: () => router.push('/unpriced-trips') }] : []),
+    ...(fuel.data && fuel.data.price.price == null ? [{ text: 'No company diesel price set', go: () => router.push('/fuel') }] : []),
+    ...(fuel.data && fuel.data.totals.fills === 0 ? [{ text: 'No fuel entered this month', go: () => router.push('/fuel-add') }] : []),
+    ...(fuel.data?.totals.missing_odometer ? [{ text: `${fuel.data.totals.missing_odometer} fuel fill${fuel.data.totals.missing_odometer === 1 ? '' : 's'} with no odometer`, go: () => router.push('/fuel') }] : []),
   ];
+
+  const parts = ys ? [
+    { n: ys.on_time, c: '#4CC38A' },
+    { n: ys.late, c: '#F2765F' },
+    { n: road, c: '#7EA2FF' },
+    { n: Math.max(0, ys.legs - ys.measured - road), c: 'rgba(255,255,255,0.22)' },
+  ].filter((p) => p.n > 0) : [];
+  const total = parts.reduce((a, p) => a + p.n, 0) || 1;
 
   return (
-    <SafeAreaView style={s.page} edges={['top']}>
+    <SafeAreaView style={s.safe} edges={['top']}>
       <AppTopBar title="Reports" />
-      <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={qy.isRefetching} onRefresh={() => { qy.refetch(); qw.refetch(); }} />}>
-        <TouchableOpacity activeOpacity={0.9} onPress={() => { tap(); delays[0].go(); }} style={s.glance} accessibilityRole="button" accessibilityLabel="Open yesterday's delay report">
-          <View style={s.glanceHead}>
-            <Text style={s.glanceKicker}>YESTERDAY · {rangeText(y.start, y.end).toUpperCase()}</Text>
-            <View style={s.okPill}>
-              <Text style={[s.okText, { color: ys?.pct_on_time == null ? R.faint : ys.pct_on_time >= 90 ? R.ok : ys.pct_on_time >= 70 ? R.warn : R.late }]}>{ys?.pct_on_time == null ? '—' : `${Math.round(ys.pct_on_time)}% on time`}</Text>
-              <ChevronRight size={16} color={R.faint} />
+      <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={qy.isRefetching} onRefresh={() => { qy.refetch(); qw.refetch(); pq.refetch(); }} />}>
+        <View style={s.hero}>
+          <TouchableOpacity activeOpacity={0.85} onPress={() => { tap(); router.push({ pathname: '/report-delays', params: { period: 'yesterday' } }); }} accessibilityRole="button" accessibilityLabel="Open yesterday's delay report">
+            <View style={s.heroHead}>
+              <Text style={s.heroKicker}>{`Yesterday · ${rangeText(y.start, y.end)}`}</Text>
+              <ChevronRight size={16} color="rgba(255,255,255,0.55)" />
             </View>
+            <View style={s.heroMain}>
+              <Text style={[s.heroBig, MONO]}>{ys ? ys.legs : '—'}</Text>
+              <Text style={s.heroBigLabel}>{`trip${ys?.legs === 1 ? '' : 's'}`}</Text>
+              <Text style={[s.heroPct, MONO, { color: ys?.pct_on_time == null ? 'rgba(255,255,255,0.5)' : ys.pct_on_time >= 90 ? '#4CC38A' : ys.pct_on_time >= 70 ? '#F5B85A' : '#F2765F' }]}>
+                {ys?.pct_on_time == null ? '' : `${Math.round(ys.pct_on_time)}% on time`}
+              </Text>
+            </View>
+            <View style={s.bar}>{parts.map((p, i) => <View key={i} style={{ flex: p.n / total, backgroundColor: p.c }} />)}</View>
+            <View style={s.heroStats}>
+              <Stat label="Late" value={ys ? String(ys.late) : '—'} />
+              <Stat label="Avg late" value={ys ? short(ys.avg_late_min) : '—'} />
+              <Stat label="Worst" value={ys?.worst ? short(ys.worst.delay_min) : '—'} />
+            </View>
+          </TouchableOpacity>
+          <View style={s.quickRow}>
+            <QuickButton icon={FileSpreadsheet} title="Trip sheet" sub="All customers" disabled={!sheetChoice} onPress={() => setQuick('sheet')} />
+            <QuickButton icon={BarChart3} title="Delay report" sub="Yesterday" onPress={() => setQuick('delays')} />
           </View>
-          <View style={s.glanceRow}>
-            <Big label="Trips" value={ys ? String(ys.legs) : '—'} />
-            <Big label="Late" value={ys ? String(ys.late) : '—'} color={ys?.late ? R.late : R.ok} />
-            <Big label="Avg late" value={ys ? short(ys.avg_late_min) : '—'} />
-            <Big label="Worst" value={ys?.worst ? short(ys.worst.delay_min) : '—'} color={ys?.worst ? R.late : undefined} last />
-          </View>
-          {ys ? <OnTimeBar onTime={ys.on_time} late={ys.late} road={road} none={ys.legs - ys.measured - road} /> : <View style={s.barGhost} />}
-        </TouchableOpacity>
+        </View>
 
-        {fixes.length ? <FixShelf items={fixes} /> : null}
-        <Shelf title="Trip sheets" docs={sheets} />
-        <Shelf title="Delay reports" docs={delays} />
-        <Shelf title="Profit" docs={profit} />
-        <Text style={s.foot}>Every report downloads as an .xlsx you can send on WhatsApp.</Text>
+        {fixes.length ? (
+          <View style={s.fixes}>
+            {fixes.map((x, i) => (
+              <TouchableOpacity key={x.text} onPress={() => { tap(); x.go(); }} style={[s.fix, i > 0 && s.fixLine]} accessibilityRole="button" accessibilityLabel={x.text}>
+                <AlertTriangle size={16} color="#B26A00" />
+                <Text style={s.fixText} numberOfLines={1}>{x.text}</Text>
+                <ChevronRight size={16} color="#C99A4E" />
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : null}
+
+        <Group icon={FileSpreadsheet} tone="green" title="Trip sheets" items={sheets} />
+        <Group icon={Timer} tone="coral" title="Delays" items={delays} />
+        <Group icon={TrendingUp} tone="blue" title="Profit" items={profit} />
+        <Text style={s.foot}>Every report opens a preview first, then downloads as Excel you can send on WhatsApp.</Text>
       </ScrollView>
+
+      {sheetChoice ? (
+        <ReportPreview visible={quick === 'sheet'} title="Trip sheet · All customers" sub={rangeText(y.start, y.end)}
+          queryKey={['sheet', sheetChoice.key, '', 'trips', y.start, y.end]} load={sheetChoice.preview} onDownload={sheetChoice.download} onClose={() => setQuick(null)} />
+      ) : null}
+      <ReportPreview visible={quick === 'delays'} title="Delay report" sub={rangeText(y.start, y.end)}
+        queryKey={['export', '/reports/delays/transit/export', { startDate: y.start, endDate: y.end }]}
+        load={() => reportsApi.exportPreview('/reports/delays/transit/export', { startDate: y.start, endDate: y.end })}
+        onDownload={() => shareReportGet('/reports/delays/transit/export', { startDate: y.start, endDate: y.end }, `delay-report-${y.start}`)}
+        onClose={() => setQuick(null)} />
     </SafeAreaView>
   );
 }
 
-function Big({ label, value, color, last }: { label: string; value: string; color?: string; last?: boolean }) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <View style={[s.big, last && { borderRightWidth: 0 }]}>
-      <Text style={s.bigLabel}>{label}</Text>
-      <Text style={[s.bigValue, color ? { color } : null]} numberOfLines={1}>{value}</Text>
+    <View style={{ flex: 1 }}>
+      <Text style={s.statLabel}>{label}</Text>
+      <Text style={[s.statValue, MONO]}>{value}</Text>
     </View>
   );
 }
 
-interface Fix { text: string; sub: string; go: () => void }
-
-function FixShelf({ items }: { items: Fix[] }) {
+function QuickButton({ icon: Icon, title, sub, onPress, disabled }: { icon: LucideIcon; title: string; sub: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <View>
-      <View style={s.shelfHead}><Text style={[s.shelfTitle, { color: R.warn }]}>To fix</Text><View style={[s.shelfRule, { backgroundColor: '#E9CF9E' }]} /></View>
-      <View style={[s.shelf, { borderColor: '#E9CF9E' }]}>
-        {items.map((f, i) => (
-          <TouchableOpacity key={f.text} activeOpacity={0.85} onPress={() => { tap(); f.go(); }} style={[s.fix, i === items.length - 1 && { borderBottomWidth: 0 }]} accessibilityRole="button" accessibilityLabel={f.text}>
-            <View style={s.fixMark}><AlertTriangle size={16} color={R.warn} /></View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={s.fixText}>{f.text}</Text>
-              <Text style={s.docText}>{f.sub}</Text>
-            </View>
-            <ChevronRight size={18} color={R.faint} />
-          </TouchableOpacity>
-        ))}
+    <TouchableOpacity style={[s.quick, disabled && { opacity: 0.5 }]} disabled={disabled} onPress={() => { tap(); onPress(); }} accessibilityRole="button" accessibilityLabel={`${title}, ${sub}: preview and download`}>
+      <View style={s.quickIcon}><Icon size={17} color="#fff" /></View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={s.quickTitle} numberOfLines={1}>{title}</Text>
+        <Text style={s.quickSub} numberOfLines={1}>{sub}</Text>
       </View>
-    </View>
+    </TouchableOpacity>
   );
 }
 
-function Shelf({ title, docs }: { title: string; docs: Doc[] }) {
+const CUE: Record<CueTone, { bg: string; fg: string }> = {
+  good: { bg: '#EAF3DE', fg: '#27500A' },
+  warn: { bg: '#FAEEDA', fg: '#854F0B' },
+  bad: { bg: '#FCEBEB', fg: '#A32D2D' },
+};
+
+function Group({ icon, tone, title, items }: { icon: LucideIcon; tone: Tone; title: string; items: Item[] }) {
   return (
-    <View style={{ gap: 0 }}>
-      <View style={s.shelfHead}><Text style={s.shelfTitle}>{title}</Text><View style={s.shelfRule} /></View>
-      <View style={s.shelf}>
-        {docs.map((d, i) => (
-          <TouchableOpacity key={d.title} activeOpacity={0.85} onPress={() => { tap(); d.go(); }} style={[s.doc, i === docs.length - 1 && { borderBottomWidth: 0 }]} accessibilityRole="button" accessibilityLabel={d.title}>
-            <XlsxMark size={34} />
-            <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-              <Text style={s.docTitle}>{d.title}</Text>
-              {d.face ? (
-                <View style={s.faceRow}><Face kind={d.face.kind} name={d.face.name} image={d.face.image} size={20} /><Text style={s.docText} numberOfLines={2}>{d.text}</Text></View>
-              ) : <Text style={s.docText} numberOfLines={2}>{d.text}</Text>}
-              <View style={s.docMeta}>
-                {d.sheets.map((t) => <View key={t} style={s.sheetTag}><Text style={s.sheetTagText}>{t}</Text></View>)}
-                {d.cue ? <View style={[s.cue, { backgroundColor: d.cue.bg }]}><View style={[s.cueDot, { backgroundColor: d.cue.color }]} /><Text style={[s.cueText, { color: d.cue.color }]}>{d.cue.text}</Text></View> : null}
+    <Section icon={icon} tone={tone} title={title}>
+      <View>
+        {items.map((it, i) => {
+          const t = TONES[it.tone];
+          return (
+            <TouchableOpacity key={it.title} onPress={() => { tap(); it.go(); }} style={[s.item, i > 0 && s.itemLine]} accessibilityRole="button" accessibilityLabel={it.title}>
+              <View style={[s.itemIcon, { backgroundColor: t.bg }]}><it.icon size={17} color={t.fg} strokeWidth={2.2} /></View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={s.itemTitle} numberOfLines={1}>{it.title}</Text>
+                <Text style={s.itemSub} numberOfLines={1}>{it.sub}</Text>
               </View>
-            </View>
-            <ChevronRight size={18} color={R.faint} />
-          </TouchableOpacity>
-        ))}
+              {it.cue ? <View style={[s.cue, { backgroundColor: CUE[it.cue.tone].bg }]}><Text style={[s.cueText, { color: CUE[it.cue.tone].fg }]} numberOfLines={1}>{it.cue.text}</Text></View> : null}
+              <ChevronRight size={17} color={Colors.gray400} />
+            </TouchableOpacity>
+          );
+        })}
       </View>
-    </View>
+    </Section>
   );
 }
 
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: R.page },
-  body: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 40, gap: 18 },
-  glance: { backgroundColor: R.paper, borderRadius: 4, borderWidth: 1, borderColor: R.gridStrong, borderTopWidth: 4, borderTopColor: R.coral, padding: 14, gap: 12 },
-  glanceHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  okPill: { flexDirection: 'row', alignItems: 'center', gap: 2 },
-  okText: { fontSize: 13, fontWeight: '900', ...MONO },
-  glanceKicker: { fontSize: 10.5, fontWeight: '900', letterSpacing: 1.1, color: R.sub },
-  glanceRow: { flexDirection: 'row' },
-  big: { flex: 1, paddingRight: 8, marginRight: 8, borderRightWidth: 1, borderRightColor: R.grid },
-  bigLabel: { fontSize: 9.5, fontWeight: '800', color: R.faint, letterSpacing: 0.9, textTransform: 'uppercase' },
-  bigValue: { fontSize: 16, fontWeight: '900', color: R.ink, ...MONO },
-  barGhost: { height: 12, borderRadius: 3, backgroundColor: R.none },
-  shelfHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 },
-  shelfTitle: { fontSize: 11, fontWeight: '900', color: R.ink, letterSpacing: 1.1, textTransform: 'uppercase' },
-  shelfRule: { flex: 1, height: 1, backgroundColor: R.gridStrong },
-  shelf: { backgroundColor: R.paper, borderRadius: 4, borderWidth: 1, borderColor: R.gridStrong },
-  doc: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderBottomWidth: 1, borderBottomColor: R.grid },
-  docTitle: { fontSize: 15.5, fontWeight: '900', color: R.ink },
-  faceRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  docText: { fontSize: 12.5, color: R.sub, fontWeight: '600', lineHeight: 17 },
-  docMeta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5, marginTop: 2 },
-  sheetTag: { paddingHorizontal: 6, paddingVertical: 2, borderWidth: 1, borderColor: R.grid, backgroundColor: R.head, borderRadius: 3 },
-  sheetTagText: { fontSize: 10.5, fontWeight: '700', color: R.sub },
-  cue: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 3 },
-  cueDot: { width: 6, height: 6, borderRadius: 3 },
-  cueText: { fontSize: 11.5, fontWeight: '800' },
-  fix: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderBottomWidth: 1, borderBottomColor: R.grid },
-  fixMark: { width: 34, height: 34, borderRadius: 6, backgroundColor: R.warnSoft, alignItems: 'center', justifyContent: 'center' },
-  fixText: { fontSize: 14.5, fontWeight: '900', color: R.ink },
-  foot: { fontSize: 12, color: R.sub, lineHeight: 17 },
+  safe: { flex: 1, backgroundColor: Colors.coolGray },
+  body: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 120, gap: 10 },
+  hero: { backgroundColor: Colors.charcoal, borderRadius: 24, padding: 16, gap: 14 },
+  heroHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroKicker: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.65)' },
+  heroMain: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: 6 },
+  heroBig: { fontSize: 38, fontWeight: '900', color: '#fff', letterSpacing: -0.5 },
+  heroBigLabel: { fontSize: 15, fontWeight: '700', color: 'rgba(255,255,255,0.75)' },
+  heroPct: { marginLeft: 'auto', fontSize: 15, fontWeight: '800' },
+  bar: { flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.12)', marginTop: 10, gap: 2 },
+  heroStats: { flexDirection: 'row', marginTop: 12 },
+  statLabel: { fontSize: 11.5, color: 'rgba(255,255,255,0.55)', fontWeight: '600' },
+  statValue: { fontSize: 16, fontWeight: '800', color: '#fff', marginTop: 2 },
+  quickRow: { flexDirection: 'row', gap: 8 },
+  quick: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.1)' },
+  quickIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
+  quickTitle: { fontSize: 14, fontWeight: '700', color: '#fff' },
+  quickSub: { fontSize: 12, color: 'rgba(255,255,255,0.6)', marginTop: 1 },
+  fixes: { backgroundColor: '#FFF8E8', borderRadius: 16, paddingHorizontal: 12 },
+  fix: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
+  fixLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#EED9A8' },
+  fixText: { flex: 1, fontSize: 14, fontWeight: '700', color: '#8A5300' },
+  item: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
+  itemLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.gray200 },
+  itemIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  itemTitle: { fontSize: 15, fontWeight: '700', color: Colors.charcoal },
+  itemSub: { fontSize: 12.5, color: Colors.gray500, marginTop: 1 },
+  cue: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, maxWidth: 120 },
+  cueText: { fontSize: 12, fontWeight: '700' },
+  foot: { fontSize: 12, color: Colors.gray500, textAlign: 'center', marginTop: 4 },
 });

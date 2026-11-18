@@ -1,13 +1,14 @@
 /**
- * Entry forms for fuel, costs and maintenance — the operator app's own modern look (the same
- * family as Create trip: white rounded sections with a coloured icon tile, filled inputs, pill
- * chips, bottom-sheet pickers, one coral call to action). The reports keep their paper-and-grid
- * look; entering data should feel like the app, not like a spreadsheet (owner, 17 Nov).
+ * Entry forms for fuel, costs and maintenance, built to Create trip's measurements (owner,
+ * 18 Nov: "UI that matches the other screens like create new trip"): the white header with a
+ * back chevron and a subtitle, white 16-radius sections on cool grey with a 28 px icon tile,
+ * grey filled fields, dropdowns that open a searchable sheet, and a bottom bar with a money
+ * summary over one coral button. Compact on purpose — less scrolling.
  */
 import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Image, ActivityIndicator, Modal, Pressable, Platform, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Camera, CalendarDays, Check, ChevronDown, Clock, ImagePlus, X, type LucideIcon } from 'lucide-react-native';
+import { Camera, CalendarDays, Check, ChevronDown, ChevronLeft, Clock, ImagePlus, X, type LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { DatePickerModal, TimePickerModal } from '@mercon/mobile-shared/components/common/DateTimePickerModal';
 import { choosePhoto, type CapturedPhoto } from '@mercon/mobile-shared/lib/camera';
@@ -15,9 +16,9 @@ import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { PickerSheet, tap, type PickerOption } from '../trips/create/components/ui';
 
 export const C = {
-  page: '#F4F4F6',
+  page: Colors.coolGray,
   card: '#FFFFFF',
-  ink: '#1F1D1E',
+  ink: Colors.charcoal,
   text: Colors.charcoal,
   sub: Colors.gray500,
   faint: Colors.gray400,
@@ -49,16 +50,32 @@ const MONO = { fontVariant: ['tabular-nums'] as ('tabular-nums')[] };
 /** The field shows its own focus ring; the browser's outline (web build) would double it. */
 export const NO_OUTLINE = (Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) as object;
 
+/** Create trip's header: back chevron, title, a grey line under it. White, over the grey form. */
+export function FormHeader({ title, sub, onBack, right }: { title: string; sub?: string | null; onBack: () => void; right?: React.ReactNode }) {
+  return (
+    <View style={f.header}>
+      <TouchableOpacity onPress={() => { tap(); onBack(); }} hitSlop={10} style={f.back} accessibilityRole="button" accessibilityLabel="Back">
+        <ChevronLeft size={24} color={C.ink} />
+      </TouchableOpacity>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={f.headerTitle} numberOfLines={1}>{title}</Text>
+        {sub ? <Text style={f.headerSub} numberOfLines={1}>{sub}</Text> : null}
+      </View>
+      {right}
+    </View>
+  );
+}
+
 export function Section({ icon: Icon, tone, title, right, children }: { icon: LucideIcon; tone: Tone; title: string; right?: React.ReactNode; children: React.ReactNode }) {
   const t = TONES[tone];
   return (
     <View style={f.section}>
       <View style={f.sectionHead}>
-        <View style={[f.iconTile, { backgroundColor: t.bg }]}><Icon size={16} color={t.fg} strokeWidth={2.3} /></View>
+        <View style={[f.iconTile, { backgroundColor: t.bg }]}><Icon size={15} color={t.fg} strokeWidth={2.2} /></View>
         <Text style={f.sectionTitle}>{title}</Text>
         {right ? <View style={{ marginLeft: 'auto' }}>{right}</View> : null}
       </View>
-      <View style={{ gap: 14 }}>{children}</View>
+      <View style={{ gap: 12 }}>{children}</View>
     </View>
   );
 }
@@ -168,14 +185,16 @@ export function TileChoice<T extends string>({ value, onChange, options, columns
 }
 
 /** A tappable field that opens a searchable bottom sheet (with pictures when given). */
-export function PickField({ label, value, options, onChange, placeholder, leading, title }: {
-  label: string; value: string; options: PickerOption[]; onChange: (v: string) => void; placeholder: string; leading?: React.ReactNode; title?: string;
+/** A dropdown (owner, 18 Nov: "maximum dropdowns instead of chips"): the field shows the choice, a
+ * tap opens the sheet — with search only when the list is long. */
+export function PickField({ label, value, options, onChange, placeholder = 'Choose', leading, title, style }: {
+  label: string; value: string; options: PickerOption[]; onChange: (v: string) => void; placeholder?: string; leading?: React.ReactNode; title?: string; style?: object;
 }) {
   const [open, setOpen] = useState(false);
   const picked = options.find((o) => o.value === value);
   return (
-    <View>
-      <Label>{label}</Label>
+    <View style={style}>
+      {label ? <Label>{label}</Label> : null}
       <TouchableOpacity activeOpacity={0.75} onPress={() => { tap(); setOpen(true); }} style={[f.field, f.pick]} accessibilityRole="button" accessibilityLabel={`${label}: ${picked?.label ?? placeholder}`}>
         {picked ? leading ?? picked.leading : null}
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -184,9 +203,22 @@ export function PickField({ label, value, options, onChange, placeholder, leadin
         </View>
         <ChevronDown size={18} color={C.faint} />
       </TouchableOpacity>
-      <PickerSheet visible={open} title={title ?? label} options={options} value={value} onSelect={(v) => { onChange(v); setOpen(false); }} onClose={() => setOpen(false)} />
+      <PickerSheet visible={open} title={title ?? label} options={options} value={value} onSelect={(v) => { onChange(v); setOpen(false); }} onClose={() => setOpen(false)} searchable={options.length > 8} />
     </View>
   );
+}
+
+/** Dropdown options from a fixed list with icons (cost types, payment methods). */
+export function iconOptions(list: { value: string; label: string; icon?: LucideIcon; tone?: Tone; sub?: string }[]): PickerOption[] {
+  return list.map((o) => {
+    const t = TONES[o.tone ?? 'gray'];
+    return {
+      value: o.value,
+      label: o.label,
+      sub: o.sub,
+      leading: o.icon ? <View style={[f.optIcon, { backgroundColor: t.bg }]}><o.icon size={16} color={t.fg} strokeWidth={2.2} /></View> : undefined,
+    };
+  });
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -198,10 +230,13 @@ export function riyadhParts(d: Date) {
 /** A Riyadh wall time (UTC+3, no DST) as an instant. */
 export const fromRiyadh = (y: number, m: number, d: number, h: number, min: number) => new Date(Date.UTC(y, m - 1, d, h - 3, min));
 
+const riyadhDay = (d: Date) => d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Riyadh' });
+
 /** Today / Yesterday / pick a day, and the time — in Riyadh time. */
-export function WhenField({ value, onChange, label = 'When' }: { value: Date; onChange: (d: Date) => void; label?: string }) {
+export function WhenField({ value, onChange, label = 'When', compact }: { value: Date; onChange: (d: Date) => void; label?: string; compact?: boolean }) {
   const [dateOpen, setDateOpen] = useState(false);
   const [timeOpen, setTimeOpen] = useState(false);
+  const [dayOpen, setDayOpen] = useState(false);
   const p = riyadhParts(value);
   const today = riyadhParts(new Date());
   const y = riyadhParts(new Date(Date.now() - 86_400_000));
@@ -209,6 +244,48 @@ export function WhenField({ value, onChange, label = 'When' }: { value: Date; on
   const isYesterday = p.y === y.y && p.m === y.m && p.d === y.d;
   const dayText = value.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Riyadh' });
   const setDay = (yy: number, mm: number, dd: number) => onChange(fromRiyadh(yy, mm, dd, p.h, p.min));
+  const pickers = (
+    <>
+      <DatePickerModal visible={dateOpen} onClose={() => setDateOpen(false)} selectedDate={`${pad(p.d)}/${pad(p.m)}/${p.y}`}
+        onSelectDate={(s) => { const [dd, mm, yy] = s.split('/').map(Number); setDay(yy, mm, dd); setDateOpen(false); }} title={label} showPresets />
+      <TimePickerModal visible={timeOpen} onClose={() => setTimeOpen(false)} selectedTime={`${pad(p.h)}:${pad(p.min)}`}
+        onSelectTime={(t) => { const [hh, mi] = t.split(':').map(Number); onChange(fromRiyadh(p.y, p.m, p.d, hh, mi)); setTimeOpen(false); }} />
+    </>
+  );
+  if (compact) {
+    // Two dropdown fields side by side: the day (Today / Yesterday / pick one) and the time.
+    const dayOpts: PickerOption[] = [
+      { value: 'today', label: 'Today', sub: riyadhDay(new Date()) },
+      { value: 'yesterday', label: 'Yesterday', sub: riyadhDay(new Date(Date.now() - 86_400_000)) },
+      { value: 'pick', label: !isToday && !isYesterday ? dayText : 'Pick a day…', sub: 'From the calendar', leading: <CalendarDays size={18} color={C.sub} /> },
+    ];
+    return (
+      <View>
+        <Row>
+          <View style={{ flex: 1.4, minWidth: 0 }}>
+            <Label>{label}</Label>
+            <TouchableOpacity activeOpacity={0.75} onPress={() => { tap(); setDayOpen(true); }} style={[f.field, f.pick]} accessibilityRole="button" accessibilityLabel={`${label}: ${isToday ? 'Today' : isYesterday ? 'Yesterday' : dayText}`}>
+              <CalendarDays size={17} color={C.sub} />
+              <Text style={[f.pickText, { flex: 1 }]} numberOfLines={1}>{isToday ? 'Today' : isYesterday ? 'Yesterday' : dayText}</Text>
+              <ChevronDown size={16} color={C.faint} />
+            </TouchableOpacity>
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Label>Time</Label>
+            <TouchableOpacity activeOpacity={0.75} onPress={() => { tap(); setTimeOpen(true); }} style={[f.field, f.pick]} accessibilityRole="button" accessibilityLabel={`Time ${pad(p.h)}:${pad(p.min)}, change`}>
+              <Clock size={17} color={C.sub} />
+              <Text style={[f.pickText, MONO, { flex: 1 }]}>{`${pad(p.h)}:${pad(p.min)}`}</Text>
+              <ChevronDown size={16} color={C.faint} />
+            </TouchableOpacity>
+          </View>
+        </Row>
+        <PickerSheet visible={dayOpen} title={label} options={dayOpts} value={isToday ? 'today' : isYesterday ? 'yesterday' : 'pick'} searchable={false}
+          onSelect={(v) => { setDayOpen(false); if (v === 'today') setDay(today.y, today.m, today.d); else if (v === 'yesterday') setDay(y.y, y.m, y.d); else setDateOpen(true); }}
+          onClose={() => setDayOpen(false)} />
+        {pickers}
+      </View>
+    );
+  }
   return (
     <View>
       <Label>{label}</Label>
@@ -223,23 +300,28 @@ export function WhenField({ value, onChange, label = 'When' }: { value: Date; on
         <Text style={[f.timeValue, MONO]}>{`${pad(p.h)}:${pad(p.min)}`}</Text>
         <Text style={f.timeEdit}>Change time</Text>
       </TouchableOpacity>
-      <DatePickerModal visible={dateOpen} onClose={() => setDateOpen(false)} selectedDate={`${pad(p.d)}/${pad(p.m)}/${p.y}`}
-        onSelectDate={(s) => { const [dd, mm, yy] = s.split('/').map(Number); setDay(yy, mm, dd); setDateOpen(false); }} title={label} showPresets />
-      <TimePickerModal visible={timeOpen} onClose={() => setTimeOpen(false)} selectedTime={`${pad(p.h)}:${pad(p.min)}`}
-        onSelectTime={(t) => { const [hh, mi] = t.split(':').map(Number); onChange(fromRiyadh(p.y, p.m, p.d, hh, mi)); setTimeOpen(false); }} />
+      {pickers}
     </View>
   );
 }
 
 /** Receipt: a photo, or a screenshot of the Petro app transaction. */
-export function ReceiptField({ photo, onPick, onClear, uploading, label = 'Receipt' }: {
-  photo: CapturedPhoto | null; onPick: (p: CapturedPhoto) => void; onClear: () => void; uploading?: boolean; label?: string;
+export function ReceiptField({ photo, onPick, onClear, uploading, label = 'Receipt', compact }: {
+  photo: CapturedPhoto | null; onPick: (p: CapturedPhoto) => void; onClear: () => void; uploading?: boolean; label?: string; compact?: boolean;
 }) {
   const uri = photo?.uri ? (photo.uri.startsWith('/') && !photo.uri.startsWith('//') ? resolveMediaUrl(photo.uri) : photo.uri) : null;
   const pick = async () => { tap(); const p = await choosePhoto().catch(() => null); if (p) onPick(p); };
+  if (compact && !uri) {
+    return (
+      <TouchableOpacity style={f.receiptChip} onPress={pick} accessibilityRole="button" accessibilityLabel="Add receipt photo">
+        <Camera size={15} color={C.brand} />
+        <Text style={f.link}>Receipt photo</Text>
+      </TouchableOpacity>
+    );
+  }
   return (
     <View>
-      <Label>{label}</Label>
+      {compact ? null : <Label>{label}</Label>}
       {uri ? (
         <View style={f.receipt}>
           <Image source={{ uri }} style={f.receiptImg} resizeMode="cover" accessibilityLabel="Receipt" />
@@ -265,16 +347,32 @@ export function ReceiptField({ photo, onPick, onClear, uploading, label = 'Recei
   );
 }
 
-export function SaveBar({ primary, onPrimary, secondary, onSecondary, busy, disabled, note }: {
+export interface BarFigure { label: string; value: string }
+export type BarPillTone = 'none' | 'good' | 'warn' | 'bad';
+
+/** Create trip's bottom bar: the money summary (and a status pill), then the call to action. */
+export function SaveBar({ primary, onPrimary, secondary, onSecondary, busy, disabled, note, figures, pill }: {
   primary: string; onPrimary: () => void; secondary?: string; onSecondary?: () => void; busy?: boolean; disabled?: boolean; note?: string | null;
+  figures?: BarFigure[]; pill?: { text: string; tone: BarPillTone } | null;
 }) {
   const insets = useSafeAreaInsets();
   return (
-    <View style={[f.bar, { paddingBottom: 12 + insets.bottom }]}>
+    <View style={[f.bar, { paddingBottom: 10 + insets.bottom }]}>
+      {figures?.length ? (
+        <View style={f.figures}>
+          {figures.map((x) => (
+            <View key={x.label} style={{ minWidth: 0, flexShrink: 1 }}>
+              <Text style={f.figureLabel}>{x.label}</Text>
+              <Text style={[f.figureValue, MONO]} numberOfLines={1}>{x.value}</Text>
+            </View>
+          ))}
+          {pill ? <View style={[f.barPill, PILL[pill.tone].box]}><Text style={[f.barPillText, PILL[pill.tone].text]} numberOfLines={1}>{pill.text}</Text></View> : null}
+        </View>
+      ) : null}
       {note ? <Text style={f.barNote} numberOfLines={2}>{note}</Text> : null}
       <View style={f.row}>
         {secondary && onSecondary ? (
-          <TouchableOpacity style={[f.btn, f.btnGhost, (disabled || busy) && { opacity: 0.45 }]} disabled={disabled || busy} onPress={() => { tap(); onSecondary(); }} accessibilityRole="button">
+          <TouchableOpacity style={[f.btn, f.btnGhost, { flex: 0.75 }, (disabled || busy) && { opacity: 0.45 }]} disabled={disabled || busy} onPress={() => { tap(); onSecondary(); }} accessibilityRole="button">
             <Text style={f.btnGhostText}>{secondary}</Text>
           </TouchableOpacity>
         ) : null}
@@ -307,42 +405,53 @@ export function ConfirmSheet({ visible, title, text, yes, no = 'Go back', onYes,
   );
 }
 
+const PILL: Record<BarPillTone, { box: object; text: object }> = {
+  none: { box: { backgroundColor: Colors.gray100 }, text: { color: Colors.gray500 } },
+  good: { box: { backgroundColor: '#EAF3DE' }, text: { color: '#27500A' } },
+  warn: { box: { backgroundColor: '#FAEEDA' }, text: { color: '#854F0B' } },
+  bad: { box: { backgroundColor: '#FCEBEB' }, text: { color: '#A32D2D' } },
+};
+
 export const sar = (n: number | null | undefined, digits = 2) =>
   n == null ? '—' : n.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
-const shadow = { shadowColor: '#1F1D1E', shadowOpacity: 0.05, shadowRadius: 12, shadowOffset: { width: 0, height: 3 }, elevation: 1 };
-
 export const f = StyleSheet.create({
-  section: { backgroundColor: C.card, borderRadius: 20, padding: 16, gap: 14, ...shadow },
-  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  iconTile: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  sectionTitle: { fontSize: 16, fontWeight: '800', color: C.ink },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#fff', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 },
+  back: { marginLeft: -4, padding: 2 },
+  headerTitle: { fontSize: 19, fontWeight: '700', color: C.ink },
+  headerSub: { fontSize: 12, color: Colors.gray500, marginTop: 1 },
+  section: { backgroundColor: C.card, borderRadius: 16, padding: 14, gap: 12 },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  iconTile: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  sectionTitle: { fontSize: 15, fontWeight: '700', color: C.ink },
   row: { flexDirection: 'row', gap: 10 },
-  label: { fontSize: 12.5, fontWeight: '600', color: C.sub, marginBottom: 7 },
-  field: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52, paddingHorizontal: 14, borderRadius: 14, backgroundColor: C.field, borderWidth: 1.5, borderColor: 'transparent' },
-  fieldBig: { minHeight: 62 },
+  label: { fontSize: 12, fontWeight: '600', color: C.sub, marginBottom: 6 },
+  field: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, paddingHorizontal: 12, borderRadius: 12, backgroundColor: C.field, borderWidth: 1, borderColor: 'transparent' },
+  fieldBig: { minHeight: 54 },
   fieldFocus: { borderColor: C.brand, backgroundColor: '#fff' },
   fieldWarn: { borderColor: C.bad, backgroundColor: C.badSoft },
-  input: { flex: 1, minWidth: 0, fontSize: 17, fontWeight: '700', color: C.ink, paddingVertical: 12 },
-  inputBig: { fontSize: 26, fontWeight: '800' },
+  input: { flex: 1, minWidth: 0, fontSize: 15, fontWeight: '600', color: C.ink, paddingVertical: 10 },
+  inputBig: { fontSize: 22, fontWeight: '800' },
   affix: { fontSize: 14, fontWeight: '700', color: C.sub },
-  hint: { fontSize: 12.5, color: C.sub, fontWeight: '500', marginTop: 6 },
-  warn: { fontSize: 12.5, color: C.bad, fontWeight: '700', marginTop: 6 },
+  hint: { fontSize: 12, color: C.sub, fontWeight: '500', marginTop: 5 },
+  warn: { fontSize: 12, color: C.bad, fontWeight: '700', marginTop: 5 },
   pills: { flexDirection: 'row', gap: 8 },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 15, paddingVertical: 9, borderRadius: 999, backgroundColor: C.field },
-  pillSmall: { paddingHorizontal: 12, paddingVertical: 7 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: C.field },
+  pillSmall: { paddingHorizontal: 11, paddingVertical: 7 },
   pillOn: { backgroundColor: C.ink },
-  pillText: { fontSize: 14, fontWeight: '700', color: C.text },
+  pillText: { fontSize: 13.5, fontWeight: '600', color: C.text },
   pillTextOn: { color: '#fff' },
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  tile: { alignItems: 'center', gap: 8, paddingVertical: 14, paddingHorizontal: 6, borderRadius: 16, backgroundColor: C.field, borderWidth: 1.5, borderColor: 'transparent' },
+  tile: { alignItems: 'center', gap: 6, paddingVertical: 11, paddingHorizontal: 6, borderRadius: 12, backgroundColor: C.field, borderWidth: 1, borderColor: 'transparent' },
   tileOn: { backgroundColor: C.brandSoft, borderColor: C.brand },
-  tileIcon: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  tileIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
   tileText: { fontSize: 12.5, fontWeight: '700', color: C.text, textAlign: 'center' },
   tileCheck: { position: 'absolute', top: 8, right: 8, width: 18, height: 18, borderRadius: 9, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center' },
-  pick: { minHeight: 58, gap: 12 },
-  pickText: { fontSize: 16, fontWeight: '700', color: C.ink },
-  timeRow: { marginTop: 10, gap: 10 },
+  pick: { minHeight: 52, gap: 10 },
+  pickText: { fontSize: 15, fontWeight: '700', color: C.ink },
+  timeRow: { marginTop: 8, gap: 10 },
+  optIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  receiptChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 4 },
   timeDay: { fontSize: 15, fontWeight: '600', color: C.text },
   timeValue: { fontSize: 18, fontWeight: '800', color: C.ink },
   timeEdit: { marginLeft: 'auto', fontSize: 13, fontWeight: '700', color: C.brand },
@@ -354,14 +463,19 @@ export const f = StyleSheet.create({
   addReceipt: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#F5B5A8', backgroundColor: '#FFF8F6', padding: 12 },
   addIcon: { width: 42, height: 42, borderRadius: 12, backgroundColor: C.brandSoft, alignItems: 'center', justifyContent: 'center' },
   addTitle: { fontSize: 15, fontWeight: '700', color: C.ink },
-  bar: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, backgroundColor: 'rgba(255,255,255,0.97)', borderTopLeftRadius: 22, borderTopRightRadius: 22, gap: 8, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: -4 }, elevation: 8 },
-  barNote: { fontSize: 12.5, color: C.sub, fontWeight: '600', textAlign: 'center' },
-  btn: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 16, paddingVertical: 16 },
+  bar: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 12, backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, gap: 10, shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: -2 }, elevation: 8 },
+  figures: { flexDirection: 'row', alignItems: 'center', gap: 18 },
+  figureLabel: { fontSize: 11, color: Colors.gray500 },
+  figureValue: { fontSize: 15, fontWeight: '700', color: C.ink, marginTop: 1 },
+  barPill: { marginLeft: 'auto', paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, maxWidth: 170 },
+  barPillText: { fontSize: 13, fontWeight: '700' },
+  barNote: { fontSize: 12, color: C.sub, fontWeight: '600', textAlign: 'center' },
+  btn: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 14, paddingVertical: 15 },
   btnMain: { backgroundColor: C.brand },
   btnOff: { backgroundColor: '#F6B7AC' },
-  btnMainText: { color: '#fff', fontSize: 16, fontWeight: '800' },
+  btnMainText: { color: '#fff', fontSize: 16, fontWeight: '700' },
   btnGhost: { backgroundColor: C.field },
-  btnGhostText: { color: C.ink, fontSize: 15, fontWeight: '700' },
+  btnGhostText: { color: C.ink, fontSize: 14.5, fontWeight: '700' },
   sheet: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 12 },
   grab: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: C.line, marginBottom: 4 },
   sheetTitle: { fontSize: 19, fontWeight: '800', color: C.ink },

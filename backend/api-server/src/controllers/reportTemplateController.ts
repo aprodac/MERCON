@@ -485,13 +485,47 @@ function runFailure(res: Response, error: unknown, what: string) {
   return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: `Failed to ${what.toLowerCase()}` } });
 }
 
-/** Row count (and total / balance) for a format's run, so the page can show what will be exported. */
+/* A preview is the file's columns and its first rows as text, so the phone can show what the
+ * sheet will hold before anyone downloads or sends it. */
+const PREVIEW_ROWS = 200;
+type PreviewColumn = { label: string; key?: string; value?: string; type?: string };
+const FIELD_TYPE = new Map<string, string>(Object.values(REPORT_FIELDS_BY_SOURCE).flatMap((fs) => fs.map((f) => [f.key, f.type] as [string, string])));
+
+function previewCell(v: unknown, type: string | undefined, tz: string): string {
+  if (v === null || v === undefined || v === '') return '';
+  if (type === 'date') return dateText(v as Date | string, tz);
+  if (type === 'money') return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return String(v);
+}
+
+async function previewTable(columns: PreviewColumn[], rows: ReportRow[]) {
+  const tz = await deploymentTz();
+  return {
+    columns: columns.map((c) => ({ label: c.label, type: c.type ?? 'string' })),
+    rows: rows.slice(0, PREVIEW_ROWS).map((r) =>
+      columns.map((c) => (c.key ? previewCell((r as Record<string, unknown>)[c.key], c.type, tz) : c.value ?? ''))
+    ),
+    total_rows: rows.length,
+  };
+}
+
+/** The columns a saved layout fills: mapped fields and fixed values (formulas and blanks are left to Excel). */
+const layoutColumns = (layout: TemplateLayout): PreviewColumn[] =>
+  layout.columns.flatMap((c): PreviewColumn[] => {
+    if (c.source.kind === 'field') return [{ label: c.headerText || c.source.key, key: c.source.key, type: FIELD_TYPE.get(c.source.key) }];
+    if (c.source.kind === 'const') return [{ label: c.headerText, value: c.source.value }];
+    return [];
+  });
+
+/** Row count (and total / balance) for a format's run, plus a table of what the file will hold. */
 export const previewReportTemplate = async (req: Request, res: Response) => {
   try {
     const template = await prisma.reportTemplate.findFirst({ where: { id: req.params.id as string, deletedAt: null } });
     if (!template) return notFound(res);
-    const { summary } = await resolveRun(specOf(template), req.body);
-    res.json({ success: true, data: summary });
+    const { summary, rows, filename } = await resolveRun(specOf(template), req.body);
+    const layout = template.layout as unknown as TemplateLayout;
+    const table = await previewTable(layoutColumns(layout), rows);
+    res.json({ success: true, data: { ...summary, filename, layout: template.name, sheets: [{ name: layout.sheetName.trim() || 'Sheet', ...table }] } });
   } catch (error) {
     runFailure(res, error, 'Preview export');
   }
@@ -547,6 +581,24 @@ const standardBody = z.object({
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
+
+/** What MERCON's standard sheet will hold, before it is downloaded. */
+export const previewStandardExport = async (req: Request, res: Response) => {
+  try {
+    const source = req.params.source as ReportSource;
+    if (!(REPORT_SOURCES as readonly string[]).includes(source)) return notFound(res, 'Export type');
+    const parsed = standardBody.safeParse(req.body ?? {});
+    if (!parsed.success) return validationError(res, parsed.error);
+    const { customerId, startDate, endDate } = parsed.data;
+    if (!customerId && source !== 'trips') throw new RunError(400, 'NO_CUSTOMER', 'Pick a customer for a statement or rates');
+    const { rows, summary, filename } = await resolveRun({ source, customerId: customerId ?? null }, startDate && endDate ? { startDate, endDate } : {});
+    const fields = REPORT_FIELDS_BY_SOURCE[source].filter((f) => !INTERNAL_FIELDS.has(f.key));
+    const table = await previewTable(fields.map((f) => ({ label: f.label, key: f.key, type: f.type })), rows);
+    res.json({ success: true, data: { ...summary, filename, layout: 'Mercon standard sheet', sheets: [{ name: 'Export', ...table }] } });
+  } catch (error) {
+    runFailure(res, error, 'Preview standard export');
+  }
+};
 
 /**
  * MERCON's own layout for a data type, for a customer without an uploaded

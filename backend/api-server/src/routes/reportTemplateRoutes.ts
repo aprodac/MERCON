@@ -10,6 +10,7 @@ import {
   generateReportTemplate,
   summarizeCustomerExports,
   generateStandardExport,
+  previewStandardExport,
 } from '../controllers/reportTemplateController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
@@ -28,6 +29,8 @@ router.post('/inspect', uploadSpreadsheet.single('file'), inspectUploadedTemplat
 router.post('/summary', summarizeCustomerExports);
 // MERCON's own layout, no uploaded format. Body { customerId, startDate?, endDate? }.
 router.post('/standard/:source', generateStandardExport);
+// What that sheet will hold (columns + first rows), shown before downloading.
+router.post('/standard/:source/preview', previewStandardExport);
 
 router.get('/', listReportTemplates);
 router.get('/:id', getReportTemplate);

@@ -8,7 +8,8 @@ import fs from 'fs';
 import path from 'path';
 import ExcelJS from 'exceljs';
 import { prisma } from '../db';
-import { generateReportTemplate, generateStandardExport, summarizeCustomerExports } from '../controllers/reportTemplateController';
+import { generateReportTemplate, generateStandardExport, previewReportTemplate, previewStandardExport, summarizeCustomerExports } from '../controllers/reportTemplateController';
+import { workbookPreview } from '../services/reports/workbookPreview';
 
 const tag = `sts${Date.now()}`;
 const day = '2026-03-10';
@@ -86,6 +87,26 @@ describe('shared trip sheet', () => {
     const s = await call(summarizeCustomerExports, {}, { startDate: day, endDate: day });
     assert.ok(s.json.data.trips.rows >= 2);
     assert.equal(s.json.data.statement, undefined);
+  });
+
+  it('previews the shared layout: its columns and the rows the file will hold', async () => {
+    const r = await call(previewReportTemplate, { id: templateId }, { startDate: day, endDate: day });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const sheet = r.json.data.sheets[0];
+    assert.deepEqual(sheet.columns.map((c: any) => c.label), ['NO.', 'ORIGIN']);
+    const names = sheet.rows.map((row: string[]) => row[1]).filter((n: string) => n.includes(tag)).sort();
+    assert.deepEqual(names, [`${tag} Cust A`, `${tag} Cust B`]);
+    const one = await call(previewReportTemplate, { id: templateId }, { startDate: day, endDate: day, customerId: customers[1] });
+    assert.deepEqual(one.json.data.sheets[0].rows.map((row: string[]) => row[1]).filter((n: string) => n.includes(tag)), [`${tag} Cust B`]);
+  });
+
+  it('previews the standard sheet as the same rows the download has', async () => {
+    const pv = await call(previewStandardExport, { source: 'trips' }, { startDate: day, endDate: day });
+    assert.equal(pv.status, 200, JSON.stringify(pv.json));
+    const file = await call(generateStandardExport, { source: 'trips' }, { startDate: day, endDate: day });
+    const read = await workbookPreview(file.buffer!);
+    assert.equal(pv.json.data.sheets[0].rows.filter((row: string[]) => row.some((c) => c.includes(tag))).length, 2);
+    assert.equal(read[0].name, 'Export');
   });
 
   it('a statement still needs a customer', async () => {

@@ -30,35 +30,30 @@ Fuel entry and the other entry forms come after.
 | Web Customer › Excel exports | Shared **trips** layouts can now be downloaded for a period (they fill with that customer's trips). |
 | Test | `npm run test:shared-trip-sheet` (needs `DATABASE_URL`): one customer, all customers, standard export, statement still needs a customer. It fails on the old code with the exact production error. |
 
-## Phase 2 — reports hub redesign (proposed, not built)
+## Phase 2 + 3 — done (18 Nov, second pass)
 
-Goal: one tap to the file people actually send, every day.
+Owner asks: preview before every download; reports hub and entry forms in the app's own look
+(like Create trip); dropdowns instead of chips; the truck picker shows the truck photo and,
+quietly, its driver; less scrolling.
 
-1. **Quick downloads on top of `/reports`.** One row: *Yesterday's trip sheet · all
-   customers* and *Today so far*, each with its own Download button. The share sheet opens
-   without going through a second screen.
-2. **One filter bar for every report.** Customer (All / one), Period, and where it applies
-   Driver / Truck. The selection is kept when moving between Trip sheet, Delays and Profit,
-   so "JDL, last month" is picked once.
-3. **Same "file card" everywhere.** Count, total, layout name and one Download button. The
-   delay and profit screens get the same card as Trip sheets, so every download looks and
-   behaves the same.
-4. **Delay and profit reports per customer.** The delay report already filters by
-   `customer_id` (`transitDelayReport.ts`), so that part is UI only. The profit reports are
-   per customer / truck / route but don't take a customer filter yet. That needs an API change.
-5. **Leaner hub.** Today it fires 6 queries on open (transit ×2, profit, unpriced, fuel
-   overview…). Load the "glance" card first and the cues lazily, so the screen opens fast
-   on a weak connection.
-6. **Hub states.** Clear empty, offline and module-off states instead of blank cards.
+| Area | Change |
+|---|---|
+| Preview | `ReportPreview.tsx`: full-screen sheet with the file's real columns and rows (first 200), a tab per sheet, then Download Excel → share sheet. API: `POST /report-templates/:id/preview` and `/standard/:source/preview` return `sheets`; `GET /reports/delays/transit/export` and `/reports/profit/:kind/export` take `?preview=1` and return the built workbook read back (`workbookPreview.ts`), so the preview is exactly the file. |
+| Reports hub | Dark "yesterday" card (trips, on-time bar, late / avg / worst) with two quick buttons: Trip sheet · All customers and Delay report, each straight to its preview. To-fix strip. Trip sheets / Delays / Profit as white sections with icon tiles and status cues. |
+| Trip sheets | Create trip layout: Customer, Sheet, Period, Day and Layout as dropdowns; trips + total in the bottom bar; "Preview & download". |
+| Delay / Profit / Fuel log | Shared kit `reportUi.tsx` restyled: cool grey page, white 16-radius cards, filters as grey dropdown fields (coral when set), table without column letters, pill tabs, no MERCON letterhead or shouting labels. |
+| Fuel / Cost / Maintenance forms | Create trip measurements (`formUi.tsx`): white header + subtitle, compact sections, bottom bar with the money summary. Every choice is a dropdown: truck (`TruckField`: photo, plate, type, driver photo + first name), cost type, part, status, payment, Day + Time. Short lists open without a search box. |
+| Fixes found on the way | `DriverAvatar` re-render loop in the web build (unstable image source / handlers); CORS did not allow the app's `X-Client` header (web build only — phones don't do CORS). |
 
-## Phase 3 — entry forms (fuel, cost, maintenance)
+Checked in the web build at phone size against a local API with sample data; the share sheet
+itself only exists on a phone, so the last step (WhatsApp / Files) needs a device test.
 
-The owner says the fuel entry UI/UX is broken too. Needed before starting: **screenshots or
-a short list of what goes wrong** (layout broken on a given phone? keyboard covering fields?
-save failing? wrong totals?). From the code, `FuelAddScreen`, `CostAddScreen` and
-`MaintenanceAddScreen` share `features/costs/formUi.tsx`. Fixing that shared kit (keyboard
-handling, field sizes, sticky save bar, validation messages) fixes all three forms at once.
-Then go through each form.
+## Next
+
+1. Device test on iPhone + Android: preview → Download → share sheet; dropdown sheets; keyboard
+   over the litres / amount fields.
+2. Costs list (`/costs`): show the truck photo on each row (same `images=1` links).
+3. Profit reports: a customer filter (API change).
 
 ## Open questions for the owner
 

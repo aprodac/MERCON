@@ -1123,8 +1123,9 @@ export const operatorService = {
     return list as OperatorDriverOption[];
   },
 
-  async vehiclesLookup(): Promise<OperatorVehicleOption[]> {
-    const { data } = await api.get('/vehicles', { params: { per_page: 1000, mode: 'lookup' } });
+  /** `images`: each truck's photo and its driver's, as short links (the entry forms' truck dropdown). */
+  async vehiclesLookup(opts?: { images?: boolean }): Promise<OperatorVehicleOption[]> {
+    const { data } = await api.get('/vehicles', { params: { per_page: 1000, mode: 'lookup', ...(opts?.images ? { images: '1' } : {}) } });
     return (data.data ?? []) as OperatorVehicleOption[];
   },
 
