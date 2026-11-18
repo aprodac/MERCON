@@ -13,13 +13,13 @@ export const reportsApi = {
     const { data } = await api.get('/reports/delays/transit', { params: q, timeout: 60_000 });
     return data.data as TransitReport;
   },
-  /** A customer's own Excel layouts (trips, statement, rates). */
-  async sheetFormats(customerId: string): Promise<SheetFormat[]> {
-    const { data } = await api.get('/report-templates', { params: { customerId } });
+  /** Excel layouts: a customer's own plus the shared ones; no customer = every layout. */
+  async sheetFormats(customerId?: string): Promise<SheetFormat[]> {
+    const { data } = await api.get('/report-templates', { params: customerId ? { customerId } : {} });
     return (data?.data ?? []) as SheetFormat[];
   },
-  /** How many rows a period holds per data type. */
-  async sheetSummary(customerId: string, range: { startDate: string; endDate: string }): Promise<Record<string, { rows: number; amount?: number; closingBalance?: number }>> {
+  /** How many rows a period holds per data type. No customer = the whole company (trips only). */
+  async sheetSummary(customerId: string | undefined, range: { startDate: string; endDate: string }): Promise<Record<string, { rows: number; amount?: number; closingBalance?: number }>> {
     const { data } = await api.post('/report-templates/summary', { customerId, ...range });
     return data?.data ?? {};
   },

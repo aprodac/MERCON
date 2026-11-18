@@ -77,7 +77,8 @@
     "test:trip-log-place-db": "node -r ts-node/register --test src/tests/tripLogPlaceDb.test.ts",
     "test:partner-link-db": "node -r ts-node/register --test src/tests/partnerLinkDb.test.ts",
     "test:transit-delay-report": "node -r ts-node/register --test src/services/reports/transitDelayReport.test.ts",
-    "test:fuel": "node -r ts-node/register --test src/services/fuel/fuel.test.ts"
+    "test:fuel": "node -r ts-node/register --test src/services/fuel/fuel.test.ts",
+    "test:shared-trip-sheet": "node -r ts-node/register --test src/tests/sharedTripSheet.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

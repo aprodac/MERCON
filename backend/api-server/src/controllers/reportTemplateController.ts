@@ -136,9 +136,14 @@ const runBody = z.union([
     startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     status: z.string().optional(),
+    // Only for a shared format (or a standard trips export): whose trips go in the sheet.
+    // Left out = every customer's trips in the period — one sheet for the whole company.
+    customerId: z.string().uuid().optional(),
   }),
   z.object({}), // rates: no period
 ]);
+
+const ALL_CUSTOMERS = 'All customers';
 
 const summarySelect = {
   id: true,
@@ -424,12 +429,14 @@ async function resolveRun(spec: RunSpec, body: unknown) {
       invoice_total: Number(invoice.total_amount).toFixed(2),
     });
   } else {
-    if (!spec.customerId) throw new RunError(400, 'NO_CUSTOMER', 'A shared format can only be filled from an invoice');
     if (!range) throw new RunError(400, 'VALIDATION_ERROR', 'Send an invoiceId, or a startDate and endDate (YYYY-MM-DD)');
     const { startDate, endDate, status } = range;
-    filters = { customerId: spec.customerId, startDate, endDate, status, lineType };
-    customerName = await customerNameOf(spec.customerId);
-    fileLabel = `${startDate}_to_${endDate}`;
+    // A customer's own format always runs for that customer. A shared format (one layout for
+    // everyone) runs for the customer picked in the body, or for every customer when none is.
+    const customerId = spec.customerId ?? range.customerId;
+    filters = { customerId, startDate, endDate, status, lineType };
+    customerName = customerId ? await customerNameOf(customerId) : ALL_CUSTOMERS;
+    fileLabel = startDate === endDate ? startDate : `${startDate}_to_${endDate}`;
   }
 
   const rows = await fetchTripRows(filters);
@@ -505,7 +512,7 @@ export const generateReportTemplate = async (req: Request, res: Response) => {
 };
 
 const summaryBody = z.object({
-  customerId: z.string().uuid(),
+  customerId: z.string().uuid().optional(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
@@ -520,6 +527,11 @@ export const summarizeCustomerExports = async (req: Request, res: Response) => {
     if (!parsed.success) return validationError(res, parsed.error);
     const { customerId, startDate, endDate } = parsed.data;
     const range = { startDate, endDate };
+    // No customer = the whole company: only a trip sheet exists at that level.
+    if (!customerId) {
+      const trips = (await resolveRun({ source: 'trips', customerId: null }, range)).summary;
+      return res.json({ success: true, data: { trips } });
+    }
     const [trips, statement, rates] = await Promise.all(
       REPORT_SOURCES.map((source) => resolveRun({ source, customerId }, range).then((r) => r.summary))
     );
@@ -530,7 +542,8 @@ export const summarizeCustomerExports = async (req: Request, res: Response) => {
 };
 
 const standardBody = z.object({
-  customerId: z.string().uuid(),
+  // Optional for trips (left out = every customer); statement and rates need one.
+  customerId: z.string().uuid().optional(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
@@ -546,8 +559,9 @@ export const generateStandardExport = async (req: Request, res: Response) => {
     const parsed = standardBody.safeParse(req.body ?? {});
     if (!parsed.success) return validationError(res, parsed.error);
     const { customerId, startDate, endDate } = parsed.data;
+    if (!customerId && source !== 'trips') throw new RunError(400, 'NO_CUSTOMER', 'Pick a customer for a statement or rates');
 
-    const { rows, tokens, filename } = await resolveRun({ source, customerId }, startDate && endDate ? { startDate, endDate } : {});
+    const { rows, tokens, filename } = await resolveRun({ source, customerId: customerId ?? null }, startDate && endDate ? { startDate, endDate } : {});
     // Driver payout and balance are MERCON-internal; a standard export goes to the customer.
     const fields = REPORT_FIELDS_BY_SOURCE[source].filter((f) => !INTERNAL_FIELDS.has(f.key));
     const buffer = await buildStandardWorkbook({

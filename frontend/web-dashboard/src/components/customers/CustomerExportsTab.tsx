@@ -182,7 +182,10 @@ export default function CustomerExportsTab({ customerId, customerName, initialPe
                     {group.map((t) => {
                       const empty = emptyColumns(t);
                       const shared = !t.customerId;
-                      const run = runFor(source);
+                      // A shared trips layout fills with this customer's trips; shared statement / rates layouts can't run here.
+                      const sharedBlocked = shared && source !== 'trips';
+                      const base = runFor(source);
+                      const run = shared && base && 'startDate' in base ? { ...base, customerId } : base;
                       return (
                         <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
                           <FileSpreadsheet className={cn('size-4 shrink-0', empty > 0 ? 'text-amber-500' : 'text-emerald-600')} />
@@ -211,8 +214,8 @@ export default function CustomerExportsTab({ customerId, customerName, initialPe
                               <Button
                                 variant="outline"
                                 size="sm"
-                                disabled={shared || !run || busy === t.id}
-                                title={shared ? 'A shared format can only be used from an invoice' : !run ? 'Pick dates first' : `Download for ${source === 'rates' ? 'the active quotations' : periodLabel}`}
+                                disabled={sharedBlocked || !run || busy === t.id}
+                                title={sharedBlocked ? 'A shared format can only be used from an invoice' : !run ? 'Pick dates first' : `Download for ${source === 'rates' ? 'the active quotations' : periodLabel}`}
                                 onClick={() => run && download(t.id, () => reportTemplateService.download(t.id, run))}
                                 className={ui.btnSm}
                               >

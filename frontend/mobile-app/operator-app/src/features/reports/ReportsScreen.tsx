@@ -80,9 +80,9 @@ export default function ReportsScreen() {
     { title: 'Route profit and on-time', text: 'Routes that earn and run on time — and the ones to re-price or re-plan.', sheets: ['By route'], go: () => router.push({ pathname: '/profit', params: { kind: 'routes' } }) },
   ];
   const sheets: Doc[] = [
-    { title: 'Daily trip sheet', text: "One customer's trips for one day, in their own Excel layout.", sheets: ['Trips'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'day' } }) },
-    { title: 'Monthly trip sheet', text: 'The month you send the customer, the same layout.', sheets: ['Trips'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'last_month' } }) },
-    { title: 'Statement of account', text: 'Invoices, payments and the running balance.', sheets: ['Statement'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'month', kind: 'statement' } }) },
+    { title: 'Daily trip sheet', text: 'Every trip of one day — all customers, or just one.', sheets: ['Trips'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'yesterday' } }) },
+    { title: 'Monthly trip sheet', text: 'The whole month, all customers or one — the same layout.', sheets: ['Trips'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'last_month' } }) },
+    { title: 'Statement of account', text: "One customer's invoices, payments and running balance.", sheets: ['Statement'], go: () => router.push({ pathname: '/report-sheets', params: { period: 'month', kind: 'statement' } }) },
   ];
 
   // Data the profit reports need that is missing — each opens the place to fix it.
@@ -118,10 +118,10 @@ export default function ReportsScreen() {
         </TouchableOpacity>
 
         {fixes.length ? <FixShelf items={fixes} /> : null}
-        <Shelf title="Profit" docs={profit} />
+        <Shelf title="Trip sheets" docs={sheets} />
         <Shelf title="Delay reports" docs={delays} />
-        <Shelf title="Customer sheets" docs={sheets} />
-        <Text style={s.foot}>Every report downloads as an .xlsx you can send on WhatsApp. Customer layouts are uploaded on the web, under Customer › Excel exports.</Text>
+        <Shelf title="Profit" docs={profit} />
+        <Text style={s.foot}>Every report downloads as an .xlsx you can send on WhatsApp.</Text>
       </ScrollView>
     </SafeAreaView>
   );

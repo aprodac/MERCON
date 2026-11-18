@@ -1,9 +1,11 @@
 /**
- * Route: /report-sheets?period=day|month|last_month&kind=trips|statement — a customer's trip
- * sheet for one day or a month, or their statement, in their own Excel layout (or Mercon's
- * standard one), downloaded and shared. The daily sheet is the monthly sheet's layout run for
- * one day (#9843). Laid out as a report: letterhead, filter cells (dropdowns), and the files
- * it will make. Download only.
+ * Route: /report-sheets?period=…&kind=trips|statement&customer=<id> — the trip sheet (one day or
+ * a month) or a customer's statement, as Excel, shared from the phone.
+ *
+ * One layout serves every company: the shared format (uploaded once on the web) fills for the
+ * picked customer, or for every customer at once ("All customers" — the default). A customer
+ * with their own layout gets that one first. Mercon's standard sheet is always there as a
+ * fallback, so a download never depends on a layout being uploaded. Download only.
  */
 import React, { useMemo, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
@@ -18,67 +20,108 @@ import { operatorService } from '../../lib/operator';
 import { tap } from '../trips/details/components/parts';
 import { niceName } from '../trips/create/components/ui';
 import { reportsApi, type SheetFormat } from './reportsApi';
-import { shareReportPost } from './reportFiles';
+import { reportError, shareReportPost } from './reportFiles';
 import { addDays, periodRange, rangeText, todayIn } from './reportModel';
 import { Dropdown, FilterGrid, MONO, R, ReportHeader, XlsxMark } from './reportUi';
 
-type Period = 'day' | 'month' | 'last_month';
+type Period = 'today' | 'yesterday' | 'day' | 'month' | 'last_month';
 type Kind = 'trips' | 'statement';
-const PERIODS = [{ value: 'day', label: 'One day' }, { value: 'month', label: 'This month' }, { value: 'last_month', label: 'Last month' }];
+const PERIODS = [
+  { value: 'today', label: 'Today' },
+  { value: 'yesterday', label: 'Yesterday' },
+  { value: 'day', label: 'Pick a day' },
+  { value: 'month', label: 'This month' },
+  { value: 'last_month', label: 'Last month' },
+];
 const KINDS = [{ value: 'trips', label: 'Trip sheet' }, { value: 'statement', label: 'Statement of account' }];
+const ALL = '';
+
+/** A file the screen can make: a saved layout (shared or the customer's own) or Mercon's standard sheet. */
+interface FileChoice { key: string; layout: string; tag: string; path: string; body: object; suffix: string }
 
 export default function CustomerSheetScreen() {
   const router = useRouter();
-  const p = useLocalSearchParams<{ period?: string; kind?: string }>();
-  const [period, setPeriod] = useState<Period>((PERIODS.find((o) => o.value === p.period)?.value ?? 'last_month') as Period);
+  const p = useLocalSearchParams<{ period?: string; kind?: string; customer?: string }>();
+  // Old links used period=day for "yesterday's sheet".
+  const initial = (p.period === 'day' ? 'yesterday' : PERIODS.find((o) => o.value === p.period)?.value ?? 'yesterday') as Period;
+  const [period, setPeriod] = useState<Period>(initial);
   const [kind, setKind] = useState<Kind>(p.kind === 'statement' ? 'statement' : 'trips');
   const [day, setDay] = useState(() => addDays(todayIn(), -1));
-  const [customerId, setCustomerId] = useState('');
+  const [customerId, setCustomerId] = useState(p.customer ?? ALL);
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
 
-  const range = useMemo(() => (period === 'day' ? { start: day, end: day } : periodRange(period)), [period, day]);
+  const all = customerId === ALL;
+  // A statement is one customer's account — there is no company-wide one.
+  const sheetKind: Kind = all ? 'trips' : kind;
+
+  const range = useMemo(() => {
+    if (period === 'day') return { start: day, end: day };
+    return periodRange(period);
+  }, [period, day]);
   const run = { startDate: range.start, endDate: range.end };
+  const forWho = all ? {} : { customerId };
 
   const customers = useQuery({ queryKey: ['customers', 'lookup'], queryFn: () => operatorService.customersLookup() });
   const customer = (customers.data ?? []).find((c: any) => c.id === customerId) as { id: string; name: string } | undefined;
-  const formats = useQuery({ queryKey: ['reports', 'formats', customerId], queryFn: () => reportsApi.sheetFormats(customerId), enabled: !!customerId });
-  const summary = useQuery({ queryKey: ['reports', 'sheet-summary', customerId, run], queryFn: () => reportsApi.sheetSummary(customerId, run), enabled: !!customerId });
+  const formats = useQuery({ queryKey: ['reports', 'formats', customerId], queryFn: () => reportsApi.sheetFormats(all ? undefined : customerId), retry: false });
+  const summary = useQuery({ queryKey: ['reports', 'sheet-summary', customerId, run], queryFn: () => reportsApi.sheetSummary(all ? undefined : customerId, run), retry: false });
 
-  const mine = (formats.data ?? []).filter((f: SheetFormat) => f.source === kind);
-  const info = summary.data?.[kind];
+  const who = all ? 'All customers' : niceName(customer?.name ?? 'Customer');
   const stamp = range.start === range.end ? range.start : `${range.start}_${range.end}`;
-  const file = (what: string) => `${niceName(customer?.name ?? 'customer')}-${what}-${stamp}`;
+  const baseName = `${all ? 'all-customers' : niceName(customer?.name ?? 'customer')}-${sheetKind === 'trips' ? 'trip-sheet' : 'statement'}-${stamp}`;
 
-  const download = async (key: string, path: string, body: object, name: string) => {
+  // Their own layout first, then the shared one(s), then Mercon's standard sheet.
+  const choices: FileChoice[] = useMemo(() => {
+    const list = (formats.data ?? []).filter((f: SheetFormat) => f.source === sheetKind && (all ? !f.customerId : true));
+    list.sort((a, b) => Number(!a.customerId) - Number(!b.customerId));
+    return [
+      ...list.map((f) => ({
+        key: f.id,
+        layout: f.name,
+        tag: f.customerId ? 'Their own layout' : 'Shared layout · every company',
+        path: `/report-templates/${f.id}/generate`,
+        body: f.customerId ? run : { ...run, ...forWho },
+        suffix: '',
+      })),
+      { key: 'standard', layout: 'Mercon standard sheet', tag: 'Plain columns · always works', path: `/report-templates/standard/${sheetKind}`, body: { ...run, ...forWho }, suffix: '_standard' },
+    ];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formats.data, sheetKind, all, customerId, range.start, range.end]);
+  const [main, ...others] = choices;
+
+  const download = async (c: FileChoice) => {
     if (busy) return;
     tap();
-    setBusy(key);
+    setBusy(c.key);
     try {
-      await shareReportPost(path, body, name);
-    } catch (e: any) {
-      setToast({ text: e?.response?.status ? 'Couldn’t make the file. Check the layout on the web.' : e?.message || 'Couldn’t make the file', error: true });
+      await shareReportPost(c.path, c.body, `${baseName}${c.suffix}`);
+    } catch (e) {
+      setToast({ text: reportError(e), error: true });
     } finally {
       setBusy(null);
     }
   };
 
+  const info = summary.data?.[sheetKind];
   const money = (v?: number) => (v == null ? '' : `SAR ${v.toLocaleString('en-US', { maximumFractionDigits: 0 })}`);
-  const contents = !customerId ? null : summary.isLoading ? 'Counting…'
-    : kind === 'trips' ? `${info?.rows ?? 0} trip${info?.rows === 1 ? '' : 's'}${info?.amount ? ` · ${money(info.amount)}` : ''}`
-    : `${info?.rows ?? 0} entr${info?.rows === 1 ? 'y' : 'ies'} · closing ${money(info?.closingBalance ?? 0)}`;
+  const count = summary.isLoading ? 'Counting…'
+    : !info ? ''
+    : sheetKind === 'trips' ? `${info.rows} trip${info.rows === 1 ? '' : 's'}${info.amount ? ` · ${money(info.amount)}` : ''}`
+    : `${info.rows} entr${info.rows === 1 ? 'y' : 'ies'} · closing ${money(info.closingBalance ?? 0)}`;
+  const empty = sheetKind === 'trips' && info?.rows === 0;
 
   return (
     <SafeAreaView style={s.page} edges={['top']}>
-      <AppTopBar title="Customer sheets" onBack={() => router.back()} />
+      <AppTopBar title="Trip sheets" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={s.body}>
-        <ReportHeader kicker="Customer sheet" title={kind === 'trips' ? (period === 'day' ? 'Daily trip sheet' : 'Monthly trip sheet') : 'Statement of account'} period={rangeText(range.start, range.end)} note={customer ? niceName(customer.name) : 'Pick a customer below.'} />
+        <ReportHeader kicker={sheetKind === 'trips' ? 'Trip sheet' : 'Statement'} title={who} period={rangeText(range.start, range.end)} />
 
         <FilterGrid>
-          <Dropdown wide face="customer" label="Customer" value={customerId} onChange={setCustomerId} placeholder={customers.isLoading ? 'Loading…' : 'Pick a customer'}
-            options={(customers.data ?? []).map((c: any) => ({ value: c.id, label: niceName(c.name), image: c.logo_url ?? null }))} />
-          <Dropdown label="Sheet" value={kind} onChange={(v) => setKind(v as Kind)} options={KINDS} />
-          <Dropdown label="Period" value={period} onChange={(v) => setPeriod(v as Period)} options={PERIODS} />
+          <Dropdown wide face="customer" label="Customer" value={customerId} onChange={setCustomerId} placeholder="All customers"
+            options={[{ value: ALL, label: 'All customers' }, ...(customers.data ?? []).map((c: any) => ({ value: c.id, label: niceName(c.name), image: c.logo_url ?? null }))]} />
+          <Dropdown label="Period" value={period} onChange={(v) => setPeriod(v as Period)} options={PERIODS} form />
+          {all ? null : <Dropdown label="Sheet" value={kind} onChange={(v) => setKind(v as Kind)} options={KINDS} form />}
         </FilterGrid>
 
         {period === 'day' ? (
@@ -92,27 +135,37 @@ export default function CustomerSheetScreen() {
           </View>
         ) : null}
 
-        {!customerId ? (
-          <View style={s.blank}>
-            <View style={s.blankGrid}>{Array.from({ length: 12 }).map((_, i) => <View key={i} style={s.blankCell} />)}</View>
-            <Text style={s.blankTitle}>Pick a customer to see their sheets</Text>
-            <Text style={s.blankText}>Their uploaded Excel layouts show here, ready to download for the day or the month.</Text>
-          </View>
-        ) : formats.isLoading ? (
-          <SkeletonBlock height={140} radius={4} />
+        {formats.isLoading ? (
+          <SkeletonBlock height={160} radius={4} />
         ) : (
-          <View style={{ gap: 8 }}>
-            <View style={s.shelfHead}><Text style={s.shelfTitle}>Files</Text><View style={s.rule} /><Text style={s.contents}>{contents}</Text></View>
-            <View style={s.shelf}>
-              {mine.map((f) => (
-                <FileRow key={f.id} name={`${file(kind)}.xlsx`} layout={f.name} tag="Their layout" tagColor={R.xl} busy={busy === f.id}
-                  onPress={() => download(f.id, `/report-templates/${f.id}/generate`, run, file(kind))} />
-              ))}
-              <FileRow last name={`${file(kind)}_mercon.xlsx`} layout="Mercon standard layout" tag={mine.length ? 'Ours' : 'No layout uploaded'} tagColor={R.sub} busy={busy === 'standard'}
-                onPress={() => download('standard', `/report-templates/standard/${kind}`, { customerId, ...run }, `${file(kind)}_mercon`)} />
+          <>
+            <View style={s.hero}>
+              <View style={s.heroTop}>
+                <XlsxMark size={40} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.heroCount}>{count || ' '}</Text>
+                  <Text style={s.heroLayout} numberOfLines={1}>{main.layout}</Text>
+                  <Text style={s.heroTag}>{main.tag}</Text>
+                </View>
+              </View>
+              {empty ? <Text style={s.emptyNote}>No trips in this period — the file will only have the headings.</Text> : null}
+              <TouchableOpacity style={[s.heroBtn, busy === main.key && { opacity: 0.7 }]} onPress={() => download(main)} disabled={!!busy} accessibilityRole="button" accessibilityLabel={`Download ${baseName}`}>
+                {busy === main.key ? <ActivityIndicator color="#fff" /> : <Download size={18} color="#fff" strokeWidth={2.6} />}
+                <Text style={s.heroBtnText}>{busy === main.key ? 'Making the file…' : 'Download Excel'}</Text>
+              </TouchableOpacity>
             </View>
-            <Text style={s.note}>Their layouts are uploaded on the web, under Customer › Excel exports. The phone only downloads.</Text>
-          </View>
+
+            {others.length ? (
+              <View style={{ gap: 8 }}>
+                <View style={s.shelfHead}><Text style={s.shelfTitle}>Other layouts</Text><View style={s.rule} /></View>
+                <View style={s.shelf}>
+                  {others.map((c, i) => (
+                    <FileRow key={c.key} last={i === others.length - 1} layout={c.layout} tag={c.tag} busy={busy === c.key} disabled={!!busy} onPress={() => download(c)} />
+                  ))}
+                </View>
+              </View>
+            ) : null}
+          </>
         )}
       </ScrollView>
       <Toast visible={Boolean(toast)} message={toast?.text ?? ''} type={toast?.error ? 'error' : 'success'} onDismiss={() => setToast(null)} />
@@ -120,19 +173,16 @@ export default function CustomerSheetScreen() {
   );
 }
 
-function FileRow({ name, layout, tag, tagColor, busy, onPress, last }: { name: string; layout: string; tag: string; tagColor: string; busy: boolean; onPress: () => void; last?: boolean }) {
+function FileRow({ layout, tag, busy, disabled, onPress, last }: { layout: string; tag: string; busy: boolean; disabled: boolean; onPress: () => void; last?: boolean }) {
   return (
-    <View style={[s.file, last && { borderBottomWidth: 0 }]}>
-      <XlsxMark size={32} />
+    <TouchableOpacity style={[s.file, last && { borderBottomWidth: 0 }]} onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={`Download ${layout}`}>
+      <XlsxMark size={30} />
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={s.fileName} numberOfLines={1}>{name}</Text>
         <Text style={s.fileLayout} numberOfLines={1}>{layout}</Text>
-        <Text style={[s.fileTag, { color: tagColor }]}>{tag}</Text>
+        <Text style={s.fileTag}>{tag}</Text>
       </View>
-      <TouchableOpacity style={s.dl} onPress={onPress} disabled={busy} accessibilityRole="button" accessibilityLabel={`Download ${name}`}>
-        {busy ? <ActivityIndicator color="#fff" size="small" /> : <Download size={15} color="#fff" strokeWidth={2.6} />}
-      </TouchableOpacity>
-    </View>
+      <View style={s.dl}>{busy ? <ActivityIndicator color={R.xl} size="small" /> : <Download size={16} color={R.xl} strokeWidth={2.6} />}</View>
+    </TouchableOpacity>
   );
 }
 
@@ -143,20 +193,20 @@ const s = StyleSheet.create({
   step: { padding: 10, borderRadius: 4, backgroundColor: R.head },
   stepLabel: { fontSize: 9.5, fontWeight: '800', color: R.faint, letterSpacing: 1 },
   stepText: { fontSize: 15, fontWeight: '900', color: R.ink, ...MONO },
-  blank: { backgroundColor: R.paper, borderRadius: 4, borderWidth: 1, borderColor: R.gridStrong, borderStyle: 'dashed', padding: 20, alignItems: 'center', gap: 6 },
-  blankGrid: { flexDirection: 'row', flexWrap: 'wrap', width: 120, borderTopWidth: 1, borderLeftWidth: 1, borderColor: R.gridStrong, marginBottom: 8 },
-  blankCell: { width: 30, height: 14, borderRightWidth: 1, borderBottomWidth: 1, borderColor: R.gridStrong },
-  blankTitle: { fontSize: 15, fontWeight: '900', color: R.ink },
-  blankText: { fontSize: 12.5, color: R.sub, textAlign: 'center' },
+  hero: { backgroundColor: R.paper, borderRadius: 4, borderWidth: 1, borderColor: R.gridStrong, borderTopWidth: 4, borderTopColor: R.xl, padding: 14, gap: 12 },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  heroCount: { fontSize: 18, fontWeight: '900', color: R.ink, ...MONO },
+  heroLayout: { fontSize: 13, fontWeight: '700', color: R.sub },
+  heroTag: { fontSize: 11, fontWeight: '800', color: R.xl },
+  emptyNote: { fontSize: 12.5, color: R.warn, fontWeight: '700' },
+  heroBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 50, borderRadius: 8, backgroundColor: R.xl },
+  heroBtnText: { color: '#fff', fontSize: 15.5, fontWeight: '900' },
   shelfHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   shelfTitle: { fontSize: 11, fontWeight: '900', color: R.ink, letterSpacing: 1.1, textTransform: 'uppercase' },
   rule: { flex: 1, height: 1, backgroundColor: R.gridStrong },
-  contents: { fontSize: 12, fontWeight: '800', color: R.sub, ...MONO },
   shelf: { backgroundColor: R.paper, borderRadius: 4, borderWidth: 1, borderColor: R.gridStrong },
   file: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderBottomWidth: 1, borderBottomColor: R.grid },
-  fileName: { fontSize: 13, fontWeight: '800', color: R.ink, ...MONO },
-  fileLayout: { fontSize: 12.5, fontWeight: '600', color: R.sub },
-  fileTag: { fontSize: 11, fontWeight: '800' },
-  dl: { width: 42, height: 42, borderRadius: 8, backgroundColor: R.xl, alignItems: 'center', justifyContent: 'center' },
-  note: { fontSize: 12, color: R.sub },
+  fileLayout: { fontSize: 14, fontWeight: '800', color: R.ink },
+  fileTag: { fontSize: 11.5, fontWeight: '700', color: R.sub },
+  dl: { width: 38, height: 38, borderRadius: 8, backgroundColor: R.xlSoft, alignItems: 'center', justifyContent: 'center' },
 });
