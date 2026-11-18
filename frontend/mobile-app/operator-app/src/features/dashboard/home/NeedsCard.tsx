@@ -1,32 +1,31 @@
 /**
- * Home's top section: two charcoal KPI cards, Delayed and Expiring documents
- * (owner, 15 Nov: "keep only 2 KPI cards… charcoal"), above Monthly | Extra
- * (Lazin, 15 Nov #9642–#9643: alerts on top, Monthly / Extra as the main thing).
- * Each card: its line icon, the count, the name and which trip / document it
- * is about ("TRP-0340 is delayed +2 more"); an "Urgent" tag when any of them is.
- * Both always show (0 is an answer too); a card opens that kind's page. Every
- * other kind of to-do lives on Notifications → To do, linked from the heading.
+ * Home's top section: four charcoal KPI cards in a 2 × 2 grid (owner, 18 Nov: "4 KPI cards,
+ * remove the descriptions") above Monthly | Extra (Lazin, 15 Nov #9642–#9643):
+ *   Delayed · Expiring documents · Trips to forward (driver updates not yet sent to the customer)
+ *   · Images to verify (photos / screenshots whose stop times need a check).
+ * Each card is its icon, the count and its name — nothing else; the icon turns red when one is
+ * urgent. 0 is an answer too, so all four always show; a card opens that kind's page. Every other
+ * kind of to-do lives on Notifications → To do, linked from the heading.
  */
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Clock, FileClock } from 'lucide-react-native';
+import { Clock, FileClock, Forward, ImageUp } from 'lucide-react-native';
 import type { ActionItem, ActionKind } from '../actions/actionModel';
 import { INK, tap } from '../../notifications/components/parts';
-import type { NeedTile } from './needsTiles';
+import { homeItems, type NeedTile } from './needsTiles';
 import { SectionHead } from './SectionHead';
 
-const CARDS: { kind: ActionKind; label: string; icon: typeof Clock; none: string }[] = [
-  { kind: 'delayed', label: 'Delayed', icon: Clock, none: 'Every trip on time' },
-  { kind: 'expiry', label: 'Expiring documents', icon: FileClock, none: 'Nothing expiring this week' },
-];
+type Count = (items: ActionItem[]) => number;
+const items0: Count = (items) => items.length;
 
-/** "TRP-0340 is delayed", or "TRP-0340 is delayed +2 more". */
-function aboutLine(kind: ActionKind, items: ActionItem[]): string | null {
-  const mine = items.filter((i) => i.kind === kind);
-  const lead = mine.find((i) => i.urgency === 'now') ?? mine[0];
-  if (!lead) return null;
-  return mine.length > 1 ? `${lead.title} +${mine.length - 1} more` : lead.title;
-}
+const CARDS: { kind: ActionKind; label: string; icon: typeof Clock; count: Count }[] = [
+  { kind: 'delayed', label: 'Delayed', icon: Clock, count: items0 },
+  { kind: 'expiry', label: 'Expiring documents', icon: FileClock, count: items0 },
+  // One item per photo set; the card counts trips.
+  { kind: 'photos', label: 'Trips to forward', icon: Forward, count: (items) => new Set(items.map((i) => i.tripId ?? i.key)).size },
+  // One item per trip; the card counts the images waiting for a check.
+  { kind: 'time-check', label: 'Images to verify', icon: ImageUp, count: (items) => items.reduce((n, i) => n + (i.qty ?? 1), 0) },
+];
 
 export function NeedsCard({ needs, items, loading, onTodo, onKind }: {
   /** From needTiles(): only kinds with items. */
@@ -38,16 +37,16 @@ export function NeedsCard({ needs, items, loading, onTodo, onKind }: {
   onKind: (kind: ActionKind) => void;
 }) {
   const total = needs.reduce((n, t) => n + t.count, 0);
+  const shown = new Set(homeItems(items).map((i) => i.kind));
 
   return (
     <View style={{ gap: 10 }}>
       <SectionHead title="Needs you" link={total ? `All ${total} to do` : 'To do'} onLink={onTodo} />
-      <View style={s.row}>
+      <View style={s.grid}>
         {CARDS.map((c) => {
           const tile = needs.find((t) => t.kind === c.kind);
-          const count = tile?.count ?? 0;
+          const count = shown.has(c.kind) ? c.count(items.filter((i) => i.kind === c.kind)) : 0;
           const urgent = (tile?.urgent ?? 0) > 0;
-          const about = count ? aboutLine(c.kind, items) : c.none;
           const Icon = c.icon;
           return (
             <TouchableOpacity
@@ -56,19 +55,15 @@ export function NeedsCard({ needs, items, loading, onTodo, onKind }: {
               onPress={() => { tap(); onKind(c.kind); }}
               activeOpacity={0.85}
               accessibilityRole="button"
-              accessibilityLabel={`${count} ${c.label}${urgent ? ', urgent' : ''}${about ? `: ${about}` : ''}`}
+              accessibilityLabel={`${count} ${c.label}${urgent ? ', urgent' : ''}`}
             >
               <View style={s.top}>
                 <View style={[s.icon, count ? (urgent ? s.iconRed : s.iconAmber) : null]}>
                   <Icon size={18} color={count ? (urgent ? '#FECACA' : '#FDE68A') : 'rgba(255,255,255,0.8)'} strokeWidth={2.3} />
                 </View>
-                <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                  <Text style={s.num}>{loading && !tile ? '–' : count}</Text>
-                  {urgent ? <View style={s.tag}><Text style={s.tagText}>Urgent</Text></View> : null}
-                </View>
+                <Text style={s.num}>{loading && !tile ? '–' : count}</Text>
               </View>
               <Text style={s.label} numberOfLines={1}>{c.label}</Text>
-              {about ? <Text style={s.about} numberOfLines={2}>{about}</Text> : null}
             </TouchableOpacity>
           );
         })}
@@ -78,15 +73,12 @@ export function NeedsCard({ needs, items, loading, onTodo, onKind }: {
 }
 
 const s = StyleSheet.create({
-  row: { flexDirection: 'row', gap: 10 },
-  card: { flex: 1, minHeight: 132, backgroundColor: INK, borderRadius: 22, padding: 14, gap: 2 },
-  top: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 10 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  card: { flexBasis: '47%', flexGrow: 1, backgroundColor: INK, borderRadius: 22, padding: 14, gap: 10 },
+  top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   icon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.10)' },
   iconRed: { backgroundColor: 'rgba(217,45,32,0.35)' },
   iconAmber: { backgroundColor: 'rgba(245,158,11,0.25)' },
   num: { fontSize: 26, fontWeight: '800', color: '#FFFFFF', fontVariant: ['tabular-nums'], letterSpacing: -0.6, lineHeight: 28 },
-  tag: { borderRadius: 7, paddingHorizontal: 6, paddingVertical: 2, backgroundColor: 'rgba(217,45,32,0.45)' },
-  tagText: { fontSize: 10.5, fontWeight: '800', color: '#FECACA', letterSpacing: 0.2 },
   label: { fontSize: 14.5, fontWeight: '800', color: '#FFFFFF' },
-  about: { fontSize: 12, fontWeight: '500', color: 'rgba(255,255,255,0.65)', lineHeight: 16 },
 });
