@@ -1975,6 +1975,8 @@ export interface TimeToCheck {
   kind: 'screenshot' | 'photo';
   created_at: string;
   trip: { ref_id: string | null; customer: string | null; plate: string | null; driver: string | null; from: string | null; to: string | null; round: boolean; planned_start: string | null; customer_app: boolean };
+  /** The screenshot / photo file, for a thumbnail (null when only stored inline). */
+  thumb?: string | null;
 }
 
 export interface OperatorVehicle {

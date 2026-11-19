@@ -48,7 +48,7 @@ type Kind = 'Pickup' | 'Dropoff';
 export { dutyOf } from '../tripDetailsModel';
 
 /** Customer-app trips send screenshots; our own customers' trips send photos (Lazin #9848: one check flow for both). */
-const nounOf = (t: { driver_workflow?: string | null }) => (t.driver_workflow === 'EXTERNAL_APP' ? 'screenshot' : 'photo');
+export const nounOf = (t: { driver_workflow?: string | null }) => (t.driver_workflow === 'EXTERNAL_APP' ? 'screenshot' : 'photo');
 const capital = (w: string) => w[0].toUpperCase() + w.slice(1);
 
 const isChecked = (e: LogEntry) => !!e.stop_id && e.docs.every((d) => d.status === 'Verified');
@@ -61,7 +61,7 @@ const span = (min: number) => {
 };
 
 /** Each send with what it stands for: Load / Offload and its times (its stop's once on one). */
-interface Row {
+export interface Row {
   e: LogEntry; n: number; stop: Stop | null; checked: boolean; kind: Kind | null; arrive: string | null; depart: string | null;
   /** The stop's name (a normal trip's rows say where: "Al Bahah"). */
   place: string | null;
@@ -69,7 +69,7 @@ interface Row {
   sameAs: number | null;
 }
 
-function rowsOf(trip: OperatorTripDetail, stops: Stop[]): Row[] {
+export function rowsOf(trip: OperatorTripDetail, stops: Stop[]): Row[] {
   const firstOnStop = new Map<string, number>();
   return driverLogOf(trip).map((e, i) => {
     const stop = e.stop_id ? stops.find((s) => s.id === e.stop_id) ?? null : null;
@@ -301,8 +301,12 @@ const secsOf = (c: string) => { const [h = 0, m = 0, sec = 0] = c.split(':').map
  * Pre-filled from the screenshot read when there is one, else from the order
  * (a load is followed by an offload) and the time it was sent.
  */
-function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, onClose, onNext, onDone, onJump }: {
+export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, onClose, onNext, onDone, onJump, header, lastLabel }: {
   trip: OperatorTripDetail; rows: Row[]; stops: Stop[]; queue: string[] | null; f: Formatters; tz: string;
+  /** Shown above the screenshot — the trip, when the check is opened away from the trip page. */
+  header?: React.ReactNode;
+  /** The last save button's words instead of "Correct · done" (e.g. "Correct · next trip"). */
+  lastLabel?: string;
   updates: DriverUpdate[];
   /** Save, then send this screenshot to the customer (closes the check). */
   onSend?: (entry: LogEntry) => void;
@@ -594,6 +598,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
   return (
     <AppModal visible onClose={onClose} type="bottom-sheet" title={`${capital(noun)} ${pos} of ${rows.length}`} maxHeight="96%">
       <ScrollView keyboardShouldPersistTaps="handled">
+        {header}
         {/* The screenshot. Swipe for the next one. */}
         <View onLayout={(ev) => setShotW(ev.nativeEvent.layout.width)}>
           {shotW > 0 ? (
@@ -733,7 +738,7 @@ function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, on
         ) : null}
         <TouchableOpacity style={[s.save, (saving || departBad) && { opacity: 0.5 }]} disabled={saving || departBad} onPress={() => { tap(); void save(); }} accessibilityRole="button">
           <Check size={17} color="#fff" strokeWidth={3} />
-          <Text style={s.saveText} numberOfLines={1}>{saving ? 'Saving…' : rest.length ? 'Correct · next' : 'Correct · done'}</Text>
+          <Text style={s.saveText} numberOfLines={1}>{saving ? 'Saving…' : rest.length ? 'Correct · next' : lastLabel ?? 'Correct · done'}</Text>
         </TouchableOpacity>
       </View>
       {/* Check and send in one go, so the office doesn't go to Notifications for it (Lazin, 11 Nov #9164). */}

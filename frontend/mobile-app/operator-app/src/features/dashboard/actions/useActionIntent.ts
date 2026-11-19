@@ -37,6 +37,12 @@ export function useActionIntent() {
             .catch(() => setToast({ message: "Couldn't open WhatsApp", type: 'error' }));
           return;
         case 'trip': {
+          // Checking stop times opens on Check stop times itself, straight into that trip's check
+          // (owner, 19 Nov: "when check timestamp is clicked it opens there itself").
+          if (intent.times) {
+            router.push({ pathname: '/needs-action', params: { kind: 'time-check', trip: intent.tripId } });
+            return;
+          }
           const extra: Record<string, string> = {};
           if (intent.tab) extra.tab = intent.tab;
           if (intent.share) extra.share = intent.share;
