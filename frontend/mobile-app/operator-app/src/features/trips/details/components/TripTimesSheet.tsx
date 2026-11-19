@@ -34,13 +34,15 @@ interface Props {
   stopId?: string | null;
   onClose: () => void;
   onDone: () => void;
+  /** Shown on top — the trip, when the check is opened away from the trip page. */
+  header?: React.ReactNode;
 }
 
 type Field = 'arrival' | 'departure';
 const FIELDS: Field[] = ['arrival', 'departure'];
 const FIELD_LABEL: Record<Field, string> = { arrival: 'Arrived', departure: 'Left' };
 
-export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: Props) {
+export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, header }: Props) {
   const stops = useMemo(() => sortedStops(trip), [trip]);
   // In the order the driver sent them, first one first (TestFlight 23 Oct: "the 4th one is actually the first").
   const allShots = useMemo(
@@ -302,6 +304,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone }: P
 
   return (
     <AppModal visible={visible} onClose={close} type="bottom-sheet" title={`Check times · ${trip.ref_id}`} maxHeight="94%">
+      {header}
       {shotUrl ? (
         <View style={{ gap: 6 }}>
           {/* Swipe sideways between the screenshots; tap one to enlarge it, then pinch to zoom. */}

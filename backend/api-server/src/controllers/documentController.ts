@@ -708,13 +708,14 @@ export const deleteDocumentFile = async (req: Request, res: Response) => {
  * GET /trips/times-to-check — every driver send still to check, with its trip (ref, customer,
  * truck, driver, route, start): customer-app screenshots on any trip, and our own customers'
  * trip-log photos on trips running or finished in the last two days (services/timesToCheck).
- * Feeds the operator app's "Check stop times" to-do. One row per send: `kind` says which.
+ * Feeds the operator app's "Check stop times" to-do. One row per send: `kind` says which, `thumb`
+ * the file for its thumbnail.
  */
 export const getTimesToCheck = async (_req: Request, res: Response) => {
   try {
     const docs = await prisma.document.findMany({
       where: PENDING_SEND_WHERE,
-      select: { id: true, entity_id: true, ai_extracted_json: true, createdAt: true },
+      select: { id: true, entity_id: true, ai_extracted_json: true, createdAt: true, file_url: true },
       orderBy: { createdAt: 'desc' },
       take: 2000,
     });
@@ -744,7 +745,11 @@ export const getTimesToCheck = async (_req: Request, res: Response) => {
     }));
     const data = keep
       .filter((d) => byId.has(d.entity_id!))
-      .map((d) => ({ id: d.id, entity_id: d.entity_id, kind: isScreenshot(d.ai_extracted_json) ? 'screenshot' : 'photo', created_at: d.createdAt, trip: byId.get(d.entity_id!) }));
+      .map((d) => ({
+        id: d.id, entity_id: d.entity_id, kind: isScreenshot(d.ai_extracted_json) ? 'screenshot' : 'photo', created_at: d.createdAt, trip: byId.get(d.entity_id!),
+        // The screenshot itself, for the list's thumbnails — a file path only, never an inline picture.
+        thumb: d.file_url && !d.file_url.startsWith('data:') ? d.file_url : null,
+      }));
     res.json({ success: true, data });
   } catch (error) {
     logger.error({ err: error }, 'Failed to load times to check');
