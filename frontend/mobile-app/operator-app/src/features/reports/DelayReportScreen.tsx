@@ -6,7 +6,7 @@
  * .xlsx to download. Same numbers as the web (GET /reports/delays/transit).
  */
 import React, { useMemo, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -19,6 +19,7 @@ import { tap } from '../trips/details/components/parts';
 import { niceName } from '../trips/create/components/ui';
 import { reportsApi } from './reportsApi';
 import { shareReportGet } from './reportFiles';
+import { ReportPreview } from './ReportPreview';
 import { PERIODS, dayText, mins, periodRange, rangeText, type PeriodId } from './reportModel';
 import { DataBar, Dropdown, Face, Ring, FilterGrid, MONO, OnTimeBar, R, ReportHeader, Sheet, SheetTabs, T, Who, XlsxMark, type Col, type FaceKind } from './reportUi';
 
@@ -47,7 +48,7 @@ export default function DelayReportScreen() {
   const [driver, setDriver] = useState('');
   const [truck, setTruck] = useState('');
   const [route, setRoute] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(false);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
 
   const { start, end } = periodRange(period);
@@ -70,18 +71,9 @@ export default function DelayReportScreen() {
   const opts = (list: { id: string; label: string; count: number; image?: string | null }[] | undefined, all: string, nice = false) =>
     [{ value: '', label: all }, ...(list ?? []).map((o) => ({ value: o.id, label: nice ? niceName(o.label) : o.label, hint: `${o.count}`, image: o.image ?? null }))];
 
-  const download = async () => {
-    if (busy) return;
-    tap();
-    setBusy(true);
-    try {
-      await shareReportGet('/reports/delays/transit/export', query as Record<string, string>, `delay-report-${start}${start === end ? '' : `-${end}`}`);
-    } catch (e: any) {
-      setToast({ text: e?.message || 'Couldn’t make the Excel file', error: true });
-    } finally {
-      setBusy(false);
-    }
-  };
+  // Download opens the preview first; the file is made from there.
+  const download = () => { tap(); setPreview(true); };
+  const makeFile = () => shareReportGet('/reports/delays/transit/export', query as Record<string, string>, `delay-report-${start}${start === end ? '' : `-${end}`}`);
 
   const drill = (g: TransitGroup) => {
     if (/^(name|plate):/.test(g.key)) return;
@@ -181,7 +173,7 @@ export default function DelayReportScreen() {
               <View style={s.hero}>
                 <Ring pct={sum.pct_on_time} color={okColor(sum.pct_on_time)} />
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={s.heroLabel}>ON TIME</Text>
+                  <Text style={s.heroLabel}>On time</Text>
                   <Text style={s.heroText}>{sum.measured ? `${sum.on_time} of ${sum.measured} finished trips reached on time` : 'No finished trips yet'}</Text>
                   {road ? <Text style={s.heroSub}>{`${road} still on the road`}</Text> : null}
                 </View>
@@ -218,11 +210,13 @@ export default function DelayReportScreen() {
           <Text style={s.file} numberOfLines={1}>{`delay-report_${start}${start === end ? '' : `_${end}`}.xlsx`}</Text>
           <Text style={s.fileSub} numberOfLines={1}>Trips + By driver, truck, route, customer · filters on</Text>
         </View>
-        <TouchableOpacity style={[s.dl, (busy || !rows.length) && { opacity: 0.45 }]} disabled={busy || !rows.length} onPress={download} accessibilityRole="button" accessibilityLabel="Download Excel">
-          {busy ? <ActivityIndicator color="#fff" size="small" /> : <Download size={16} color="#fff" strokeWidth={2.6} />}
-          <Text style={s.dlText}>{busy ? 'Making…' : 'Download'}</Text>
+        <TouchableOpacity style={[s.dl, !rows.length && { opacity: 0.45 }]} disabled={!rows.length} onPress={download} accessibilityRole="button" accessibilityLabel="Preview and download Excel">
+          <Download size={16} color="#fff" strokeWidth={2.6} />
+          <Text style={s.dlText}>Download</Text>
         </TouchableOpacity>
       </View>
+      <ReportPreview visible={preview} title={'Delay report'} sub={rangeText(start, end)} queryKey={['export', '/reports/delays/transit/export', query as Record<string, string>]}
+        load={() => reportsApi.exportPreview('/reports/delays/transit/export', query as Record<string, string> as Record<string, string | undefined>)} onDownload={makeFile} onClose={() => setPreview(false)} />
       <Toast visible={Boolean(toast)} message={toast?.text ?? ''} type={toast?.error ? 'error' : 'success'} onDismiss={() => setToast(null)} />
     </SafeAreaView>
   );
@@ -246,15 +240,15 @@ const timeOf = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'As
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: R.page },
   body: { paddingHorizontal: 12, paddingTop: 4, gap: 12 },
-  summary: { backgroundColor: R.paper, borderWidth: 1, borderColor: R.gridStrong, borderRadius: 4, padding: 12, gap: 12 },
+  summary: { backgroundColor: R.paper, borderWidth: 0, borderRadius: 16, padding: 12, gap: 12 },
   figures: { flexDirection: 'row', paddingTop: 10, borderTopWidth: 1, borderTopColor: R.grid },
   hero: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  heroLabel: { fontSize: 10.5, fontWeight: '900', color: R.faint, letterSpacing: 1 },
+  heroLabel: { fontSize: 10.5, fontWeight: '900', color: R.faint },
   heroText: { fontSize: 14, fontWeight: '700', color: R.ink, lineHeight: 19 },
   heroSub: { fontSize: 12, fontWeight: '700', color: R.road },
   whoRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   fig: { flex: 1, paddingHorizontal: 6, borderRightWidth: 1, borderRightColor: R.grid, gap: 1 },
-  figLabel: { fontSize: 9.5, fontWeight: '800', color: R.faint, letterSpacing: 0.9, textTransform: 'uppercase' },
+  figLabel: { fontSize: 9.5, fontWeight: '800', color: R.faint },
   figValue: { fontSize: 17, fontWeight: '900', color: R.ink, ...MONO },
   figSub: { fontSize: 11, fontWeight: '700', color: R.sub, ...MONO },
   retry: { backgroundColor: R.ink, borderRadius: 8, paddingHorizontal: 18, paddingVertical: 10 },

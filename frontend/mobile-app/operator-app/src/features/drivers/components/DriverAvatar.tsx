@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Image, Text, View, StyleSheet, type ImageSourcePropType, type ViewStyle } from 'react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { SkeletonBlock } from '@mercon/mobile-shared/ui';
@@ -36,7 +36,13 @@ function resolveAvatarSource(avatarUrl?: string | null, imageUri?: ImageSourcePr
 export function DriverAvatar({ initials, avatarUrl, imageUri, status, size = 40, style }: DriverAvatarProps) {
   const [hasError, setHasError] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const source = !hasError ? resolveAvatarSource(avatarUrl, imageUri) : null;
+  // Kept stable across renders: a new { uri } object makes the image start loading again, which
+  // sets isLoading, re-renders, and loops (seen in the web build's truck picker).
+  const resolved = useMemo(() => resolveAvatarSource(avatarUrl, imageUri), [avatarUrl, imageUri]);
+  const source = !hasError ? resolved : null;
+  const onStart = useCallback(() => setIsLoading(true), []);
+  const onEnd = useCallback(() => setIsLoading(false), []);
+  const onFail = useCallback(() => { setHasError(true); setIsLoading(false); }, []);
   const halfSize = Math.round(size / 2);
 
   return (
@@ -63,12 +69,9 @@ export function DriverAvatar({ initials, avatarUrl, imageUri, status, size = 40,
             <Image
               source={source}
               resizeMode="cover"
-              onLoadStart={() => setIsLoading(true)}
-              onLoadEnd={() => setIsLoading(false)}
-              onError={() => {
-                setHasError(true);
-                setIsLoading(false);
-              }}
+              onLoadStart={onStart}
+              onLoadEnd={onEnd}
+              onError={onFail}
               style={{ width: size, height: size, borderRadius: halfSize }}
             />
           </>

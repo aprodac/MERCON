@@ -90,7 +90,7 @@ export default function FuelScreen() {
         <TouchableOpacity activeOpacity={0.85} onPress={() => { tap(); setEditPrice(true); }} style={s.price} accessibilityRole="button" accessibilityLabel="Change the company fuel price">
           <View style={s.priceIcon}><Fuel size={20} color="#fff" /></View>
           <View style={{ flex: 1 }}>
-            <Text style={s.priceLabel}>COMPANY DIESEL PRICE</Text>
+            <Text style={s.priceLabel}>Company diesel price</Text>
             <Text style={[s.priceValue, MONO]}>{d?.price.price != null ? `SAR ${d.price.price.toFixed(2)} / L` : 'Not set'}</Text>
             <Text style={s.priceSub}>{d?.price.updated_at ? `Changed ${new Date(d.price.updated_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}${d.price.updated_by ? ` by ${d.price.updated_by}` : ''}` : 'Prefills every fill and estimates trips with no receipt'}</Text>
           </View>
@@ -193,21 +193,21 @@ function PriceSheet({ visible, current, onClose, onSaved, onError }: { visible: 
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: R.page },
   body: { paddingHorizontal: 12, paddingTop: 4, gap: 12 },
-  price: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: R.paper, borderRadius: 4, borderWidth: 1, borderColor: R.gridStrong, borderLeftWidth: 4, borderLeftColor: R.xl, padding: 12 },
+  price: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: R.paper, borderRadius: 16, borderWidth: 0, borderLeftWidth: 4, borderLeftColor: R.xl, padding: 12 },
   priceIcon: { width: 40, height: 40, borderRadius: 8, backgroundColor: R.xl, alignItems: 'center', justifyContent: 'center' },
-  priceLabel: { fontSize: 9.5, fontWeight: '900', color: R.faint, letterSpacing: 1 },
+  priceLabel: { fontSize: 9.5, fontWeight: '900', color: R.faint },
   priceValue: { fontSize: 20, fontWeight: '900', color: R.ink },
   priceSub: { fontSize: 11.5, color: R.sub, fontWeight: '600' },
   edit: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 6, backgroundColor: R.xlSoft },
   editText: { fontSize: 12.5, fontWeight: '900', color: R.xl },
-  summary: { backgroundColor: R.paper, borderWidth: 1, borderColor: R.gridStrong, borderRadius: 4, padding: 12, gap: 10 },
+  summary: { backgroundColor: R.paper, borderWidth: 0, borderRadius: 16, padding: 12, gap: 10 },
   figRow: { flexDirection: 'row', paddingTop: 10, borderTopWidth: 1, borderTopColor: R.grid },
   fig: { flex: 1, paddingHorizontal: 6, borderRightWidth: 1, borderRightColor: R.grid },
-  figLabel: { fontSize: 9.5, fontWeight: '800', color: R.faint, letterSpacing: 0.9, textTransform: 'uppercase' },
+  figLabel: { fontSize: 9.5, fontWeight: '800', color: R.faint },
   figBig: { fontSize: 26, fontWeight: '900', color: R.ink },
   figValue: { fontSize: 16, fontWeight: '900', color: R.ink },
-  cue: { flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: R.warnSoft, borderRadius: 4, paddingHorizontal: 10, paddingVertical: 7 },
-  cueDot: { width: 7, height: 7, borderRadius: 4 },
+  cue: { flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: R.warnSoft, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 7 },
+  cueDot: { width: 7, height: 7, borderRadius: 16 },
   cueText: { flex: 1, fontSize: 12, fontWeight: '700', color: R.warn },
   note: { fontSize: 11.5, color: R.sub },
   fabWrap: { position: 'absolute', right: 16 },

@@ -46,6 +46,26 @@ function toBase64(buf: ArrayBuffer): string {
   return out;
 }
 
+/**
+ * What went wrong, in words an operator can act on. A file request's error body arrives as raw
+ * bytes (responseType arraybuffer), so the server's JSON message is decoded from it here.
+ */
+export function reportError(e: any): string {
+  const status: number | undefined = e?.response?.status;
+  let message = '';
+  const data = e?.response?.data;
+  try {
+    const text = data instanceof ArrayBuffer ? String.fromCharCode(...new Uint8Array(data)) : typeof data === 'string' ? data : '';
+    const body = text ? JSON.parse(text) : data;
+    message = body?.error?.message ?? '';
+  } catch { /* not JSON */ }
+  if (message) return message;
+  if (status === 401) return 'Signed out — log in again';
+  if (status === 403) return 'Excel exports are switched off for this account (Settings › Modules on the web)';
+  if (!status) return e?.message?.includes('Network') ? 'No connection — try again' : e?.message || 'Couldn’t make the file';
+  return `Couldn’t make the file (error ${status})`;
+}
+
 /** A POST report endpoint (customer sheets: /report-templates/:id/generate) with its body. */
 export async function shareReportPost(path: string, body: object, fileName: string): Promise<void> {
   const FileSystem = fs();

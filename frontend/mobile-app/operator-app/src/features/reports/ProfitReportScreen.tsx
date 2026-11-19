@@ -6,7 +6,7 @@
  * switch report, Download Excel. Figures are the web's (Trip profitability, Truck P&L).
  */
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -17,6 +17,8 @@ import { AppTopBar } from '@/components/AppTopBar';
 import { tap } from '../trips/details/components/parts';
 import { niceName } from '../trips/create/components/ui';
 import { shareReportGet } from './reportFiles';
+import { ReportPreview } from './ReportPreview';
+import { reportsApi } from './reportsApi';
 import { PERIODS, periodRange, rangeText, type PeriodId } from './reportModel';
 import { DataBar, Dropdown, Face, FilterGrid, MONO, R, ReportHeader, Ring, Sheet, SheetTabs, T, Who, XlsxMark, type Col } from './reportUi';
 import { profitApi, type CustomerProfit, type RouteProfit, type TruckProfit } from './profitApi';
@@ -42,7 +44,7 @@ export default function ProfitReportScreen() {
   const p = useLocalSearchParams<{ kind?: string; period?: string }>();
   const [kind, setKind] = useState<Kind>((['customers', 'trucks', 'routes'].includes(p.kind ?? '') ? p.kind : 'customers') as Kind);
   const [period, setPeriod] = useState<PeriodId>((PERIOD_OPTS.find(([x]) => x === p.period)?.[0] ?? 'month') as PeriodId);
-  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(false);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const { start, end } = periodRange(period);
   const range = { startDate: start, endDate: end };
@@ -52,14 +54,9 @@ export default function ProfitReportScreen() {
   const routes = useQuery({ queryKey: ['profit', 'routes', start, end], queryFn: () => profitApi.routes(range), enabled: kind === 'routes' });
   const q = kind === 'customers' ? cust : kind === 'trucks' ? trucks : routes;
 
-  const download = async () => {
-    if (busy) return;
-    tap();
-    setBusy(true);
-    try { await shareReportGet(`/reports/profit/${kind}/export`, range, `profit-by-${kind}-${start}-${end}`); }
-    catch (e: any) { setToast({ text: e?.message || 'Couldn’t make the Excel file', error: true }); }
-    finally { setBusy(false); }
-  };
+  // Download opens the preview first; the file is made from there.
+  const download = () => { tap(); setPreview(true); };
+  const makeFile = () => shareReportGet(`/reports/profit/${kind}/export`, range, `profit-by-${kind}-${start}-${end}`);
 
   /* ── Sheets ── */
   const maxCust = Math.max(1, ...(cust.data?.customers ?? []).map((c) => Math.abs(c.margin)));
@@ -191,11 +188,13 @@ export default function ProfitReportScreen() {
           <Text style={s.file} numberOfLines={1}>{`profit-by-${kind}_${start}_${end}.xlsx`}</Text>
           <Text style={s.fileSub} numberOfLines={1}>Every cost column · losses tinted · filters on</Text>
         </View>
-        <TouchableOpacity style={[s.dl, busy && { opacity: 0.5 }]} disabled={busy} onPress={download} accessibilityRole="button" accessibilityLabel="Download Excel">
-          {busy ? <ActivityIndicator color="#fff" size="small" /> : <Download size={16} color="#fff" strokeWidth={2.6} />}
+        <TouchableOpacity style={s.dl} onPress={download} accessibilityRole="button" accessibilityLabel="Preview and download Excel">
+          <Download size={16} color="#fff" strokeWidth={2.6} />
           <Text style={s.dlText}>Download</Text>
         </TouchableOpacity>
       </View>
+      <ReportPreview visible={preview} title={`Profit by ${kind === 'customers' ? 'customer' : kind === 'trucks' ? 'truck' : 'route'}`} sub={rangeText(start, end)} queryKey={['export', `/reports/profit/${kind}/export`, range]}
+        load={() => reportsApi.exportPreview(`/reports/profit/${kind}/export`, range as Record<string, string | undefined>)} onDownload={makeFile} onClose={() => setPreview(false)} />
       <Toast visible={Boolean(toast)} message={toast?.text ?? ''} type={toast?.error ? 'error' : 'success'} onDismiss={() => setToast(null)} />
     </SafeAreaView>
   );
@@ -211,17 +210,17 @@ function MoneySummary({ profit, pct, revenue, cost, trips, parts, extra }: {
       <View style={s.heroRow}>
         <Ring pct={pct} color={marginColor(pct)} />
         <View style={{ flex: 1 }}>
-          <Text style={s.label}>PROFIT</Text>
+          <Text style={s.label}>Profit</Text>
           <Text style={[s.big, MONO, profit < 0 && { color: R.late }]}>{`SAR ${sar(profit)}`}</Text>
           <Text style={s.sub}>{extra ?? (trips != null ? `${trips} finished trips` : '')}</Text>
         </View>
       </View>
       <View style={s.figs}>
-        <View style={s.fig}><Text style={s.label}>REVENUE</Text><Text style={[s.figValue, MONO]}>{k(revenue)}</Text></View>
-        <View style={[s.fig, { borderRightWidth: 0 }]}><Text style={s.label}>COSTS</Text><Text style={[s.figValue, MONO]}>{k(cost)}</Text></View>
+        <View style={s.fig}><Text style={s.label}>Revenue</Text><Text style={[s.figValue, MONO]}>{k(revenue)}</Text></View>
+        <View style={[s.fig, { borderRightWidth: 0 }]}><Text style={s.label}>Costs</Text><Text style={[s.figValue, MONO]}>{k(cost)}</Text></View>
       </View>
       <View>
-        <Text style={[s.label, { marginBottom: 6 }]}>WHERE THE REVENUE WENT</Text>
+        <Text style={[s.label, { marginBottom: 6 }]}>Where the revenue went</Text>
         <View style={s.stack}>{parts.filter((p) => p.v > 0).map((p) => <View key={p.label} style={{ flex: p.v / total, backgroundColor: p.c }} />)}</View>
         <View style={s.legend}>
           {parts.filter((p) => p.v > 0).map((p) => (
@@ -239,9 +238,9 @@ function MoneySummary({ profit, pct, revenue, cost, trips, parts, extra }: {
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: R.page },
   body: { paddingHorizontal: 12, paddingTop: 4, gap: 12 },
-  summary: { backgroundColor: R.paper, borderWidth: 1, borderColor: R.gridStrong, borderRadius: 4, padding: 12, gap: 12 },
+  summary: { backgroundColor: R.paper, borderWidth: 0, borderRadius: 16, padding: 12, gap: 12 },
   heroRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  label: { fontSize: 9.5, fontWeight: '800', color: R.faint, letterSpacing: 0.9 },
+  label: { fontSize: 9.5, fontWeight: '800', color: R.faint },
   big: { fontSize: 24, fontWeight: '900', color: R.ink },
   sub: { fontSize: 12.5, fontWeight: '700', color: R.sub },
   figs: { flexDirection: 'row', paddingTop: 10, borderTopWidth: 1, borderTopColor: R.grid },
@@ -253,12 +252,12 @@ const s = StyleSheet.create({
   dot: { width: 9, height: 9, borderRadius: 2 },
   legendText: { fontSize: 12, color: R.sub },
   quad: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  quadCell: { flexBasis: '48%', flexGrow: 1, borderRadius: 4, padding: 10 },
+  quadCell: { flexBasis: '48%', flexGrow: 1, borderRadius: 16, padding: 10 },
   quadNum: { fontSize: 22, fontWeight: '900' },
   quadText: { fontSize: 12, fontWeight: '800' },
   verdict: { alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 3, borderRadius: 3 },
   verdictText: { fontSize: 11.5, fontWeight: '800' },
-  fixes: { backgroundColor: R.warnSoft, borderRadius: 4, borderWidth: 1, borderColor: '#E9CF9E', paddingVertical: 4 },
+  fixes: { backgroundColor: R.warnSoft, borderRadius: 16, borderWidth: 1, borderColor: '#E9CF9E', paddingVertical: 4 },
   fix: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 7 },
   fixText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: R.warn },
   note: { fontSize: 11.5, color: R.sub },

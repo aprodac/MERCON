@@ -224,6 +224,8 @@ export interface PickerOption {
   badge?: { label: string; tone?: 'neutral' | 'success' | 'warning' | 'accent' };
   group?: string;
   leading?: React.ReactNode;
+  /** Shown on the right of the row (e.g. a truck's driver photo). */
+  trailing?: React.ReactNode;
   disabled?: boolean;
   /** Short "why" facts under the label (e.g. "Booked Sun 5 Oct 14:00", "12 trips on this lane"). */
   chips?: { label: string; tone?: 'neutral' | 'success' | 'warning' | 'accent' }[];
@@ -257,6 +259,7 @@ export function PickerSheet({
   createLabel = 'Add',
   emptyText = 'Nothing found',
   footerAction,
+  searchable = true,
 }: {
   visible: boolean;
   title: string;
@@ -270,6 +273,8 @@ export function PickerSheet({
   emptyText?: string;
   /** A link under the list, e.g. "+ Add a new driver". The sheet closes first. */
   footerAction?: { label: string; onPress: () => void };
+  /** Off for a short fixed list (a payment method, a cost type): just the choices. */
+  searchable?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const filtered = useMemo(() => {
@@ -301,7 +306,7 @@ export function PickerSheet({
 
   return (
     <AppModal visible={visible} onClose={close} type="bottom-sheet" title={title} maxHeight="85%">
-      <View style={ui.searchBar}>
+      {searchable ? <View style={ui.searchBar}>
         <Search size={16} color={Colors.gray500} />
         <TextInput
           style={ui.searchInput}
@@ -316,7 +321,7 @@ export function PickerSheet({
             <X size={16} color={Colors.gray500} />
           </TouchableOpacity>
         ) : null}
-      </View>
+      </View> : null}
       {onCreate && typed && !exact ? (
         <TouchableOpacity
           style={ui.createRow}
@@ -362,6 +367,7 @@ export function PickerSheet({
                 ) : null}
                 {o.chips?.length ? <ChipRow chips={o.chips} style={{ marginTop: 4 }} /> : null}
               </View>
+              {o.trailing}
               {o.badge ? <Chip label={o.badge.label} tone={o.badge.tone} /> : null}
               {on ? <Check size={16} color={Colors.primary} strokeWidth={2.5} /> : null}
             </TouchableOpacity>

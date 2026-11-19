@@ -4,6 +4,7 @@
  * Both take startDate, endDate (yyyy-mm-dd, deployment zone), customer_id, driver_id,
  * vehicle_id, route (text), only_late, third_party ('own' | 'hired').
  */
+import { workbookPreview } from '../services/reports/workbookPreview';
 import { Request, Response } from 'express';
 import { logger } from '../utils/logger';
 import { loadTransitDelayReport, type TransitQuery } from '../services/reports/transitDelayReport';
@@ -37,6 +38,8 @@ export const exportTransitDelayReport = async (req: Request, res: Response) => {
   try {
     const report = await loadTransitDelayReport(asQuery(req.query));
     const buffer = await transitDelayWorkbook(report);
+    // ?preview=1: the same file's sheets as JSON, shown in the app before downloading.
+    if (req.query.preview === '1') return res.json({ success: true, data: { filename: transitDelayFilename(report), sheets: await workbookPreview(buffer) } });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${transitDelayFilename(report)}"`);
     res.send(buffer);

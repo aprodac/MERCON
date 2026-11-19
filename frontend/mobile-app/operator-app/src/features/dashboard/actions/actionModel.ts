@@ -60,6 +60,8 @@ export interface ActionItem {
   secondary?: ActionButton;
   /** Small thumbnails (driver photos). */
   media?: { id: string; url: string; kind: 'photo' | 'video' }[];
+  /** How many things this item stands for (a trip's screenshots to check), when more than one. */
+  qty?: number;
 }
 
 /** Which trip a document to check is on (GET /documents?entity_type=Trip sends it). */
@@ -386,6 +388,7 @@ export function buildActions(src: ActionSources): ActionItem[] {
     out.push({
       key: `review-${tripId}`,
       kind: 'time-check',
+      qty: count,
       urgency: 'today',
       group: 'trips',
       title: `${count} ${photos ? 'photo' : 'screenshot'}${count > 1 ? 's' : ''} · check stop times`,

@@ -3,6 +3,7 @@
  * reports; /reports/profit/:kind/export — the same as .xlsx. Admin and Operator, finance module on
  * (same as the web's finance reports).
  */
+import { workbookPreview } from '../services/reports/workbookPreview';
 import { Request, Response } from 'express';
 import { logger } from '../utils/logger';
 import { customerProfit, routeProfit, truckProfit, type ProfitQuery } from '../services/reports/profitReports';
@@ -33,6 +34,8 @@ export const exportProfitReport = async (req: Request, res: Response) => {
     const q = asQuery(req);
     const buffer = await profitWorkbook(kind, await KINDS[kind](q));
     const range = q.startDate && q.endDate ? `_${q.startDate}_${q.endDate}` : '';
+    // ?preview=1: the same file's sheets as JSON, shown in the app before downloading.
+    if (req.query.preview === '1') return res.json({ success: true, data: { filename: `profit-by-${kind}${range}.xlsx`, sheets: await workbookPreview(buffer) } });
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="profit-by-${kind}${range}.xlsx"`);
     res.send(buffer);
