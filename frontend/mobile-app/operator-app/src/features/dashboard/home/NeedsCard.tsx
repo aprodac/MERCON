@@ -1,15 +1,15 @@
 /**
  * Home's top section: four charcoal KPI cards in a 2 × 2 grid (owner, 18 Nov: "4 KPI cards,
  * remove the descriptions") above Monthly | Extra (Lazin, 15 Nov #9642–#9643):
- *   Delayed · Expiring documents · Trips to forward (driver updates not yet sent to the customer)
- *   · Images to verify (photos / screenshots whose stop times need a check).
+ *   Check timestamp (photos / screenshots whose stop times need a check) · Photos to send (driver
+ *   updates not yet sent to the customer) · Delayed · Expiring documents.
  * Each card is its icon, the count and its name — nothing else; the icon turns red when one is
  * urgent. 0 is an answer too, so all four always show; a card opens that kind's page. Every other
  * kind of to-do lives on Notifications → To do, linked from the heading.
  */
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Clock, FileClock, Forward, ImageUp } from 'lucide-react-native';
+import { Clock, FileClock, ImageUp, Send } from 'lucide-react-native';
 import type { ActionItem, ActionKind } from '../actions/actionModel';
 import { INK, tap } from '../../notifications/components/parts';
 import { homeItems, type NeedTile } from './needsTiles';
@@ -18,13 +18,15 @@ import { SectionHead } from './SectionHead';
 type Count = (items: ActionItem[]) => number;
 const items0: Count = (items) => items.length;
 
+// Lazin's daily work first, in his words (21 Nov #10076: "Photos to send" says what to do, "Trips to
+// forward" could be read as something else; "Check timestamp" instead of "Images to verify").
 const CARDS: { kind: ActionKind; label: string; icon: typeof Clock; count: Count }[] = [
+  // One item per trip; the card counts the images waiting for a check.
+  { kind: 'time-check', label: 'Check timestamp', icon: ImageUp, count: (items) => items.reduce((n, i) => n + (i.qty ?? 1), 0) },
+  // One item per photo set; the card counts trips.
+  { kind: 'photos', label: 'Photos to send', icon: Send, count: (items) => new Set(items.map((i) => i.tripId ?? i.key)).size },
   { kind: 'delayed', label: 'Delayed', icon: Clock, count: items0 },
   { kind: 'expiry', label: 'Expiring documents', icon: FileClock, count: items0 },
-  // One item per photo set; the card counts trips.
-  { kind: 'photos', label: 'Trips to forward', icon: Forward, count: (items) => new Set(items.map((i) => i.tripId ?? i.key)).size },
-  // One item per trip; the card counts the images waiting for a check.
-  { kind: 'time-check', label: 'Images to verify', icon: ImageUp, count: (items) => items.reduce((n, i) => n + (i.qty ?? 1), 0) },
 ];
 
 export function NeedsCard({ needs, items, loading, onTodo, onKind }: {

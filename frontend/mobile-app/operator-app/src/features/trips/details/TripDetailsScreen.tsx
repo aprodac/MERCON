@@ -15,10 +15,10 @@ import {
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, CalendarClock, Check, LayoutList, Lock, Maximize2, MessageCircle, MoreHorizontal, Navigation, Phone, Route, Send, X, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeft, CalendarClock, Check, ChevronRight, CircleCheckBig, LayoutList, Lock, Maximize2, MessageCircle, MoreHorizontal, Navigation, Phone, Route, Send, X, type LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { chooseMedia } from '@mercon/mobile-shared/lib/camera';
 import { DelaySheet } from './components/DelaySheet';
@@ -48,6 +48,7 @@ import { StepBackSheet } from './components/StepBackSheet';
 import { ACTION, INK, MUTED, PAGE, WA, WA_INK, WA_LIGHT, tap } from './components/parts';
 import { askDeleteTrip, canDeleteTrip } from '../edit/movePlan';
 import { shareTextToWhatsApp } from '../../dashboard/components/ActiveTripsSection';
+import { groupsOf, nextTripAfter } from '../../dashboard/timeChecks/timeChecksModel';
 
 /** Under the More sheet's tracking row: has the customer looked at it? */
 function trackingSub(opens: number, last: string | null): string {
@@ -62,11 +63,15 @@ export default function TripDetailsScreen() {
   const insets = useSafeAreaInsets();
   // Links from the home's "Needs action" cards can open a tab, a message or a picker straight away;
   // a driver's update (push or Activity) opens on its stop (`stop`) or on the photos it sent (`photo`).
-  const params = useLocalSearchParams<{ id: string; tab?: string; share?: string; update?: string; assign?: string; times?: string; stop?: string; photo?: string }>();
+  const params = useLocalSearchParams<{ id: string; tab?: string; share?: string; update?: string; assign?: string; times?: string; stop?: string; photo?: string; from?: string }>();
   const { id } = params;
   const { trip, overview, updates, whatsappApi, tz, phase, remaining, tracking, trackingUrl, refreshTracking, loading, refreshing, error, deleted, refresh, reload } = useTripDetails(id);
   const f = useMemo(() => makeFormatters(tz), [tz]);
   const queryClient = useQueryClient();
+  // Opened from Check timestamp: once this trip is all checked, offer the next one (never opened by itself).
+  const fromChecks = params.from === 'checks';
+  const [lastSaved, setLastSaved] = useState<{ n: number; what: string } | null>(null);
+  const checksQ = useQuery({ queryKey: ['dashboard', 'actions', 'reviews'], queryFn: () => operatorService.timesToCheck(), enabled: fromChecks, refetchInterval: 60_000 });
 
   const [tab, setTab] = useState<Tab>(params.tab === 'stops' || params.stop || params.photo ? 'stops' : 'details');
   const [busy, setBusy] = useState(false);
@@ -131,7 +136,9 @@ export default function TripDetailsScreen() {
       // notifications but inside not able to check"). Those are checked stop by stop instead.
       const logTodo = driverLogOf(trip).some((e) => !e.stop_id || e.docs.some((d) => d.status !== 'Verified'));
       const looseTodo = (trip.documents ?? []).some((d) => pendingTimeCheck(d) && !tripLogEntryId(d));
-      if ((dutyOf(trip) || trip.driver_workflow === 'EXTERNAL_APP') && (logTodo || !looseTodo)) setDutyReview(true);
+      // Our own customers' trips (Shipa, Horizon…) run on the trip log too and check their photos the same
+      // way — they opened on nothing before (Lazin #9630: "time of other company not saving").
+      if ((dutyOf(trip) || trip.driver_workflow === 'EXTERNAL_APP' || usesTripLog(trip)) && (logTodo || !looseTodo)) setDutyReview(true);
       else if (looseTodo) setCheckingTimes(true);
       else if (!driverLogOf(trip).some((e) => !e.stop_id)) setCheckingTimes(true);
     }
@@ -506,6 +513,60 @@ export default function TripDetailsScreen() {
 
   const quick = (kind: QuickKind) => setShare({ type: 'quick', kind });
 
+  // Check timestamp: this trip's sends still to check, and the trip to offer next once it's done.
+  const sends = driverLogOf(trip);
+  const openSends = sends.filter((e) => !e.stop_id || e.docs.some((d) => d.status !== 'Verified'));
+  const looseLeft = (trip.documents ?? []).filter((d) => pendingTimeCheck(d) && !tripLogEntryId(d)).length;
+  const leftHere = openSends.length + looseLeft;
+  const nextCheck = fromChecks ? nextTripAfter(groupsOf(checksQ.data ?? []), trip.id, checksQ.dataUpdatedAt) : null;
+  /** The next one to check on this trip, one tap away at the bottom — he taps it, it never opens by itself. */
+  const checkNextHere = () => {
+    tap();
+    const e = openSends[0];
+    if (e && checkFlow) { setTab('stops'); setReviewAsk({ stop: null, doc: e.docs[0]?.id ?? null, at: Date.now() }); return; }
+    setTimesStop(null);
+    setCheckingTimes(true);
+  };
+  const nextNo = openSends[0] ? sends.indexOf(openSends[0]) + 1 : null;
+  const workingBar = fromChecks && leftHere > 0 ? (
+    <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4, flexDirection: 'column', gap: 10 }]}>
+      <View style={s.waitRow}>
+        {lastSaved ? <CircleCheckBig size={16} color="#15803D" strokeWidth={2.4} /> : null}
+        <Text style={[s.waitText, lastSaved ? { color: '#15803D', fontWeight: '800' } : null]} numberOfLines={1}>
+          {lastSaved ? `#${lastSaved.n} saved · ${lastSaved.what}` : `${sends.length - openSends.length} of ${sends.length || leftHere} checked on ${trip.ref_id ?? 'this trip'}`}
+        </Text>
+      </View>
+      <TouchableOpacity style={[s.primary, { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' }]} onPress={checkNextHere} activeOpacity={0.85} accessibilityRole="button"
+        accessibilityLabel={nextNo ? `Check number ${nextNo}, ${leftHere} left on this trip` : `Check the times, ${leftHere} left`}>
+        <Text style={s.primaryText} numberOfLines={1}>{nextNo ? `Check #${nextNo} · ${leftHere} left` : `Check times · ${leftHere} left`}</Text>
+        <ChevronRight size={18} color={Colors.white} strokeWidth={2.6} />
+      </TouchableOpacity>
+    </View>
+  ) : null;
+  const checksBar = fromChecks && leftHere > 0 ? workingBar : fromChecks && leftHere === 0 ? (
+    <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4, flexDirection: 'column', gap: 10 }]}>
+      <View style={s.waitRow}>
+        <CircleCheckBig size={17} color="#15803D" strokeWidth={2.4} />
+        <Text style={[s.waitText, { color: '#15803D', fontWeight: '800' }]} numberOfLines={1}>{`All checked on ${trip.ref_id ?? 'this trip'}`}</Text>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <TouchableOpacity style={[s.primary, s.primaryQuiet, { flex: 0, minWidth: 76, paddingHorizontal: 18 }]} onPress={() => { tap(); router.back(); }} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Back to Check timestamp">
+          <Text style={[s.primaryText, { color: INK }]}>List</Text>
+        </TouchableOpacity>
+        {nextCheck ? (
+          <TouchableOpacity style={s.primary} activeOpacity={0.85} accessibilityRole="button"
+            accessibilityLabel={`Next trip: ${nextCheck.trip.ref_id ?? ''}, ${nextCheck.count} to check`}
+            onPress={() => { tap(); router.replace({ pathname: '/trip-details', params: { id: nextCheck.tripId, tab: 'stops', times: '1', from: 'checks' } }); }}>
+            <Text style={s.primaryText} numberOfLines={1}>{`Next: ${[niceName(nextCheck.trip.customer), nextCheck.trip.ref_id].filter(Boolean).join(' ')} · ${nextCheck.count}`}</Text>
+            <ChevronRight size={18} color={Colors.white} strokeWidth={2.6} />
+          </TouchableOpacity>
+        ) : (
+          <View style={[s.primary, { backgroundColor: '#E8F5EC' }]}><Text style={[s.primaryText, { color: '#15803D' }]}>Nothing else to check</Text></View>
+        )}
+      </View>
+    </View>
+  ) : null;
+
   // The customer tracking link: send it, or manage it (open, expiry, what it shows, history, new link).
   const trackingActions = () => {
     const url = tracking?.url;
@@ -624,7 +685,7 @@ export default function TripDetailsScreen() {
                 screenshots, times, Send and Recheck — no separate "Stop details" list. */}
             {dutyOf(trip) ? null : <TransitMeter trip={trip} phase={phase} f={f} />}
             <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} onEditEnd={dutyOf(trip) ? () => setEndSheet('edit') : undefined}
-              reviewAsk={reviewAsk} updates={updates} onSendEntry={sendLogEntry} onTimelineLayout={(y) => { stopsBaseY.current = y; }}>
+              reviewAsk={reviewAsk} updates={updates} onSendEntry={sendLogEntry} onSaved={(info) => setLastSaved(info)} onTimelineLayout={(y) => { stopsBaseY.current = y; }}>
               <StopsTab
                 embedded
                 trip={trip}
@@ -724,7 +785,7 @@ export default function TripDetailsScreen() {
       </TouchableOpacity>
 
       {/* Bottom bar — only when the trip has a next step */}
-      {next && notYet ? (
+      {checksBar ? checksBar : next && notYet ? (
         <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4, flexDirection: 'column', gap: 8 }]}>
           <View style={s.waitRow}>
             <Lock size={15} color={MUTED} strokeWidth={2.4} />
