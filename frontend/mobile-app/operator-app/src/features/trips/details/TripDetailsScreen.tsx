@@ -86,7 +86,7 @@ export default function TripDetailsScreen() {
     const t = setTimeout(() => {
       setSendEntry(null);
       if (u && ready) setShare({ type: 'update', update: u });
-    }, 250);
+    }, Math.max(250, 550 - (Date.now() - sendEntry.at))); // iOS can't open a sheet while one is still closing
     return () => clearTimeout(t);
   }, [sendEntry, updates]);
   const sendLogEntry = (entry: LogEntry) => {

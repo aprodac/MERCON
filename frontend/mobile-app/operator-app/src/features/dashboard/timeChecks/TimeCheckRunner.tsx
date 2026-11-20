@@ -6,11 +6,17 @@
  * (TripTimesSheet), each under a header with the trip's faces, route and "Trip 2 of 9".
  * "Save & send" sends the screenshot to the customer on WhatsApp from here too, then the check
  * carries on. When the trip has nothing left to check, `onTripDone` moves on to the next trip.
+ *
+ * Only one sheet is ever on screen, and a sheet opens only once the last one has finished
+ * closing (GAP). iOS can't present a sheet while another is still sliding away: the new one
+ * never shows and an invisible layer is left over the screen, so nothing can be tapped (owner
+ * video, 20 Nov: "Check all" and "Check" froze the screen). While the trip loads, a small card
+ * sits over the list instead of a sheet.
  */
-import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { X } from 'lucide-react-native';
 import { tripLogEntryId } from '@mercon/shared-types';
-import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { useTripDetails } from '../../trips/details/useTripDetails';
 import { dutyOf, makeFormatters, sortedStops, updateForLogEntry } from '../../trips/details/tripDetailsModel';
 import { DutyReview, rowsOf } from '../../trips/details/components/DutyTimeline';
@@ -20,6 +26,8 @@ import { ShareSheet, type ShareTarget } from '../../trips/details/components/Sha
 import type { OperatorTripDetail } from '../../../lib/operator';
 
 type Mode = 'review' | 'sheet' | null;
+/** How long a sheet takes to slide away on iOS, with margin: the next one waits this long. */
+const GAP = 550;
 
 /** Which check the trip page would open for this trip (TripDetailsScreen, times=1). */
 function modeOf(trip: OperatorTripDetail): Mode {
@@ -53,11 +61,21 @@ export function TimeCheckRunner({ tripId, header, lastLabel, onTripDone, onStop 
   const [started, setStarted] = useState(false);
   const [share, setShare] = useState<ShareTarget | null>(null);
   const [sendEntry, setSendEntry] = useState<{ entry: LogEntry; at: number } | null>(null);
-  /** After a send: the rest of this trip, else the next trip. */
-  const carryOn = () => {
+  /** False until GAP after mount, so the previous trip's sheet has fully closed. */
+  const [armed, setArmed] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const later = (fn: () => void) => { timers.current.push(setTimeout(fn, GAP)); };
+  useEffect(() => {
+    later(() => setArmed(true));
+    const list = timers.current;
+    return () => list.forEach(clearTimeout);
+  }, []);
+  /** After a send (once its sheet has closed): the rest of this trip, else the next trip. */
+  const carryOn = () => later(() => {
     if (todo.length) setQueue(todo);
     else onTripDone();
-  };
+  });
 
   // Once the trip is here: open its check.
   if (trip && !started) {
@@ -78,23 +96,30 @@ export function TimeCheckRunner({ tripId, header, lastLabel, onTripDone, onStop 
     const u = updateForLogEntry(updates, sendEntry.entry);
     const ready = !!u && (!!u.stop || Date.now() - sendEntry.at > 4000);
     if (!ready && Date.now() - sendEntry.at <= 8000) return;
+    // The check sheet has to be fully closed before the send sheet opens.
     const t = setTimeout(() => {
       setSendEntry(null);
       if (u && ready) setShare({ type: 'update', update: u });
       else carryOn();
-    }, 250);
+    }, Math.max(250, GAP - (Date.now() - sendEntry.at)));
     return () => clearTimeout(t);
   }, [sendEntry, updates]);
 
-  if (!trip || !phase) {
+  if (!trip || !phase || !armed) {
+    // Not a sheet: a sheet here would still be closing when the check opens (see top).
     return (
-      <AppModal visible onClose={onStop} type="bottom-sheet" title="Opening the trip…">
-        {header}
-        <View style={{ paddingVertical: 28, alignItems: 'center', gap: 8 }}>
-          <ActivityIndicator color="#FA634E" />
-          <Text style={{ color: '#6B6B76', fontSize: 13 }}>{loading ? 'Loading its screenshots' : 'Couldn’t open this trip'}</Text>
+      <View style={st.wrap} pointerEvents="box-none">
+        <View style={st.card}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            {trip || loading ? <ActivityIndicator color="#FA634E" /> : null}
+            <Text style={st.title}>{trip || loading ? 'Opening the trip…' : 'Couldn’t open this trip'}</Text>
+            <TouchableOpacity onPress={onStop} hitSlop={10} style={st.close} accessibilityRole="button" accessibilityLabel="Stop checking">
+              <X size={16} color="#6B6B76" />
+            </TouchableOpacity>
+          </View>
+          {header}
         </View>
-      </AppModal>
+      </View>
     );
   }
 
@@ -107,7 +132,7 @@ export function TimeCheckRunner({ tripId, header, lastLabel, onTripDone, onStop 
           header={header} lastLabel={lastLabel}
           onSend={(e) => { setQueue(null); setSendEntry({ entry: e, at: Date.now() }); void reload(); }}
           onClose={onStop}
-          onNext={(rest) => { if (rest.length) setQueue(rest); else { setQueue(null); onTripDone(); } }}
+          onNext={(rest) => { if (rest.length) setQueue(rest); else { setQueue(null); later(onTripDone); } }}
           onDone={() => { void reload(); }}
           onJump={(jid) => {
             const at = rows.findIndex((r) => r.e.id === jid);
@@ -115,11 +140,18 @@ export function TimeCheckRunner({ tripId, header, lastLabel, onTripDone, onStop 
             setQueue([jid, ...rows.slice(at + 1).filter(open).map((r) => r.e.id), ...rows.slice(0, at).filter(open).map((r) => r.e.id)]);
           }} />
       ) : null}
-      {mode === 'sheet' ? (
-        <TripTimesSheet visible trip={trip} tz={tz} header={header} onClose={onTripDone} onDone={() => { void reload(); }} />
+      {mode === 'sheet' && !closing ? (
+        <TripTimesSheet visible trip={trip} tz={tz} header={header} onClose={() => { setClosing(true); later(onTripDone); }} onDone={() => { void reload(); }} />
       ) : null}
       <ShareSheet target={share} onClose={() => { setShare(null); carryOn(); }} trip={trip} phase={phase} f={f} position={position} remaining={remaining}
         trackingUrl={trackingUrl} onNeedTracking={refreshTracking} whatsappApi={whatsappApi} onShared={() => { void reload(); }} />
     </>
   );
 }
+
+const st = StyleSheet.create({
+  wrap: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end', padding: 12, paddingBottom: 28 },
+  card: { backgroundColor: '#fff', borderRadius: 20, padding: 14, gap: 10, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 18, shadowOffset: { width: 0, height: 6 }, elevation: 12 },
+  title: { flex: 1, fontSize: 15, fontWeight: '700', color: '#1C1C24' },
+  close: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F1F1F4', alignItems: 'center', justifyContent: 'center' },
+});
