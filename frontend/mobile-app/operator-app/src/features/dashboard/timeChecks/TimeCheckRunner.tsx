@@ -64,6 +64,7 @@ export function TimeCheckRunner({ tripId, header, lastLabel, onTripDone, onStop 
   /** False until GAP after mount, so the previous trip's sheet has fully closed. */
   const [armed, setArmed] = useState(false);
   const [closing, setClosing] = useState(false);
+  const saved = useRef(false);
   const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const later = (fn: () => void) => { timers.current.push(setTimeout(fn, GAP)); };
   useEffect(() => {
@@ -141,7 +142,11 @@ export function TimeCheckRunner({ tripId, header, lastLabel, onTripDone, onStop 
           }} />
       ) : null}
       {mode === 'sheet' && !closing ? (
-        <TripTimesSheet visible trip={trip} tz={tz} header={header} onClose={() => { setClosing(true); later(onTripDone); }} onDone={() => { void reload(); }} />
+        <TripTimesSheet visible trip={trip} tz={tz} header={header}
+          // The sheet calls onDone then onClose after a save, and only onClose when shut by hand:
+          // a save goes on to the next trip, a close stops (owner, 20 Nov: closing it reopened).
+          onDone={() => { saved.current = true; void reload(); }}
+          onClose={() => { setClosing(true); if (saved.current) later(onTripDone); else onStop(); }} />
       ) : null}
       <ShareSheet target={share} onClose={() => { setShare(null); carryOn(); }} trip={trip} phase={phase} f={f} position={position} remaining={remaining}
         trackingUrl={trackingUrl} onNeedTracking={refreshTracking} whatsappApi={whatsappApi} onShared={() => { void reload(); }} />
