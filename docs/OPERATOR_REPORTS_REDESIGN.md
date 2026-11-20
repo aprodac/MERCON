@@ -48,6 +48,17 @@ quietly, its driver; less scrolling.
 Checked in the web build at phone size against a local API with sample data; the share sheet
 itself only exists on a phone, so the last step (WhatsApp / Files) needs a device test.
 
+## Columns + orange design — done (20 Nov)
+
+Owner asks: choose the columns in the daily / monthly report; use the orange-header Excel design
+from the web dashboard.
+
+| Area | Change |
+|---|---|
+| API | `POST /report-templates/standard/:source` and `/preview` take `columns` (field keys, kept in that order). Unknown or internal keys (driver payout, balance) are dropped, and none left is a 400 `NO_COLUMNS`. |
+| Excel | The Mercon sheet uses the web's `exportExcelTable` design: title, subtitle, MERCON-orange (`#E8450F`) header with white bold text, zebra rows, light borders, money as `SAR`, a totals row (trips), frozen header, filters, landscape fit-to-width. The web's standard export gets the same look. |
+| App | The Mercon sheet is the first (default) trip-sheet layout. A **Columns** field under Layout opens a checklist (All / Basic / None). The choice is kept on the phone and used by the Reports hub's quick "Trip sheet · All customers" too. Uploaded layouts keep their own columns. |
+
 ## Next
 
 1. Device test on iPhone + Android: preview → Download → share sheet; dropdown sheets; keyboard

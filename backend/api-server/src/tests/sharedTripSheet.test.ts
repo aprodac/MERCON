@@ -110,6 +110,25 @@ describe('shared trip sheet', () => {
     assert.equal(read[0].name, 'Export');
   });
 
+  it('standard sheet: only the picked columns, in that order, under the orange header', async () => {
+    const columns = ['customer_name', 'ref_id', 'total_amount'];
+    const pv = await call(previewStandardExport, { source: 'trips' }, { startDate: day, endDate: day, columns });
+    assert.deepEqual(pv.json.data.sheets[0].columns.map((c: any) => c.label), ['Customer / sender', 'Trip / Job No.', 'Total amount']);
+    const file = await call(generateStandardExport, { source: 'trips' }, { startDate: day, endDate: day, columns });
+    assert.equal(file.status, 200, JSON.stringify(file.json));
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(file.buffer as any);
+    const ws = wb.worksheets[0];
+    const head = ws.getRow(4);
+    assert.deepEqual([1, 2, 3].map((i) => head.getCell(i).value), ['Customer / sender', 'Trip / Job No.', 'Total amount']);
+    assert.equal(head.getCell(4).value, null);
+    assert.equal((head.getCell(1).fill as any).fgColor.argb, 'FFE8450F');
+    assert.equal(ws.getRow(ws.rowCount).getCell(1).value, 'Total');
+    // Driver payout stays out even when asked for; nothing valid picked is refused.
+    const internal = await call(generateStandardExport, { source: 'trips' }, { startDate: day, endDate: day, columns: ['driver_payout'] });
+    assert.equal(internal.status, 400);
+  });
+
   it('a statement still needs a customer', async () => {
     const r = await call(generateStandardExport, { source: 'statement' }, { startDate: day, endDate: day });
     assert.equal(r.status, 400);
