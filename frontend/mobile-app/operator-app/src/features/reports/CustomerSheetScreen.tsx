@@ -4,8 +4,8 @@
  *
  * Laid out like Create trip, with dropdowns (owner, 18 Nov): customer (All customers by default),
  * sheet, period and the day; then the layout. One layout serves every company — the shared format
- * fills for the picked customer, or every customer at once; a customer's own layout comes first,
- * and Mercon's standard sheet is always there. Preview first, then download (owner, 18 Nov).
+ * fills for the picked customer, or every customer at once. The Mercon sheet (orange header, the
+ * columns you pick) comes first for trip sheets (owner, 20 Nov). Preview first, then download (owner, 18 Nov).
  */
 import React, { useMemo, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
@@ -22,6 +22,7 @@ import { reportsApi } from './reportsApi';
 import { addDays, periodRange, rangeText, todayIn } from './reportModel';
 import { ReportPreview } from './ReportPreview';
 import { useSheetChoices, type SheetKind } from './tripSheets';
+import { ColumnsField } from './ColumnsField';
 
 type Period = 'today' | 'yesterday' | 'day' | 'week' | 'month' | 'last_month';
 const PERIODS = iconOptions([
@@ -99,23 +100,24 @@ export default function CustomerSheetScreen() {
               </TouchableOpacity>
             </View>
           ) : null}
-          {all && kind === 'statement' ? <Text style={f.hint}>A statement is one customer's account — pick a customer for it.</Text> : null}
+          {all && kind === 'statement' ? <Text style={f.hint}>A statement is one customer’s account — pick a customer for it.</Text> : null}
         </Section>
 
         <Section icon={Layers} tone="violet" title="Layout">
           {loading ? <Text style={f.hint}>Loading layouts…</Text> : (
             <PickField label="" title="Layout" value={chosen?.key ?? ''} onChange={setLayoutKey} options={layoutOpts} />
           )}
+          {chosen?.key === 'standard' ? <ColumnsField kind={sheetKind} /> : null}
           {summary.data && info?.rows === 0 ? <Text style={[f.hint, { color: Colors.warning, fontWeight: '700' }]}>No trips in this period — the file will only have the headings.</Text> : null}
         </Section>
         <Text style={[f.hint, { textAlign: 'center' }]}>You see the sheet before it downloads.</Text>
       </ScrollView>
 
-      <SaveBar primary="Preview & download" onPrimary={() => setPreview(true)} disabled={!chosen} figures={figures} pill={chosen ? { text: chosen.key === 'standard' ? 'Standard' : chosen.tag.startsWith('Shared') ? 'Shared layout' : 'Their layout', tone: 'none' } : null} />
+      <SaveBar primary="Preview & download" onPrimary={() => setPreview(true)} disabled={!chosen} figures={figures} pill={chosen ? { text: chosen.key === 'standard' ? 'Mercon sheet' : chosen.tag.startsWith('Shared') ? 'Shared layout' : 'Their layout', tone: 'none' } : null} />
 
       {chosen ? (
         <ReportPreview visible={preview} title={sheetKind === 'trips' ? `Trip sheet · ${who}` : `Statement · ${who}`} sub={rangeText(range.start, range.end)}
-          queryKey={['sheet', chosen.key, customerId, sheetKind, range.start, range.end]} load={chosen.preview} onDownload={chosen.download} onClose={() => setPreview(false)} />
+          queryKey={['sheet', chosen.cache, customerId, sheetKind, range.start, range.end]} load={chosen.preview} onDownload={chosen.download} onClose={() => setPreview(false)} />
       ) : null}
       <DatePickerModal visible={dayOpen} onClose={() => setDayOpen(false)} title="Day" showPresets
         selectedDate={`${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`}

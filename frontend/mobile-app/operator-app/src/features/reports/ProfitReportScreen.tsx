@@ -140,7 +140,7 @@ export default function ProfitReportScreen() {
             </View>
           ))}
         </View>
-        <Text style={s.note}>Earns = margin at or above the fleet's. On time = 85% or more of trips within the TT.</Text>
+        <Text style={s.note}>Earns = margin at or above the fleet’s. On time = 85% or more of trips within the TT.</Text>
       </View>
     );
     if (d.unpriced_trips) fixes.push({ text: `${d.unpriced_trips} trips have no price`, go: () => router.push('/unpriced-trips') });

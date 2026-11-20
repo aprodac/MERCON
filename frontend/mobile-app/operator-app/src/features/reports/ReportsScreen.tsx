@@ -43,7 +43,7 @@ export default function ReportsScreen() {
   const unpriced = useQuery({ queryKey: ['unpriced', m.start, m.end], queryFn: () => costsApi.unpriced({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000 });
   const fuel = useQuery({ queryKey: ['fuel', 'overview', m.start, m.end], queryFn: () => costsApi.overview({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000 });
 
-  // Yesterday's trip sheet for every customer — the shared layout, else the standard sheet.
+  // Yesterday's trip sheet for every customer — the Mercon sheet with the columns picked.
   const sheet = useSheetChoices({ customerId: '', kind: 'trips', start: y.start, end: y.end });
   const sheetChoice = sheet.choices[0];
 
@@ -144,7 +144,7 @@ export default function ReportsScreen() {
 
       {sheetChoice ? (
         <ReportPreview visible={quick === 'sheet'} title="Trip sheet · All customers" sub={rangeText(y.start, y.end)}
-          queryKey={['sheet', sheetChoice.key, '', 'trips', y.start, y.end]} load={sheetChoice.preview} onDownload={sheetChoice.download} onClose={() => setQuick(null)} />
+          queryKey={['sheet', sheetChoice.cache, '', 'trips', y.start, y.end]} load={sheetChoice.preview} onDownload={sheetChoice.download} onClose={() => setQuick(null)} />
       ) : null}
       <ReportPreview visible={quick === 'delays'} title="Delay report" sub={rangeText(y.start, y.end)}
         queryKey={['export', '/reports/delays/transit/export', { startDate: y.start, endDate: y.end }]}
