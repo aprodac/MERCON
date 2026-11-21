@@ -27,6 +27,17 @@ From his ~25 requests since 11 Nov (WhatsApp, request log):
 3. *Show before polishing.* A TestFlight / screenshot round with Lazin before a flow is final.
 4. *Now first, old later.* Anything stale folds away; it never tops a live list.
 5. *One warning, not fourteen.* Summaries instead of the same red line on every row.
+6. *Show, don't describe* (owner, 21 Nov: "less descriptions, good visual cues fully"). Every
+   card is read at a glance:
+   - **faces**: driver photo with the customer's logo on its corner (as Check timestamp /
+     Notifications already do) — never a name in a sentence where a face fits;
+   - **tags with icons** for what a trip *is*: Monthly / Extra, 10 h / 12 h duty, Round trip /
+     One-way, truck size, 3PL — one `TripTag` look everywhere;
+   - **time as a visual**: clock chip ("18:11"), "in 20 min" / "40 min late" as a coloured pill,
+     a progress bar for stops done, a ring for on-time %;
+   - **one line of text at most** under a title; no explanatory sentences on cards or sheets
+     (help text only in empty states).
+   Phase 1 kit gets `Faces`, `TripTag`, `TimeChip`, `ProgressDots`; phases 2–4 apply them.
 
 ## Where the UI is average (audit, 21 Nov)
 
@@ -62,7 +73,7 @@ Measured in `frontend/mobile-app/operator-app/src`:
 ### Phase 2 — Lazin's daily flows
 1. Check timestamp → send (done 21 Nov; polish with the kit).
 2. Photos to send: open, choose, send, next — on one screen. ✅ 21 Nov: Send opens the WhatsApp sheet directly; next set / next trip one tap after.
-3. Delayed / not started trip: see it → write the reason → tell the customer, from the card. (Notify already opens the delay message in one tap; reason step still to do.)
+3. Delayed / not started trip: see it → write the reason → tell the customer. ✅ 21 Nov: Notify asks the reason first when none is logged (on the last stop reached — the API takes a reason only on a reached stop), then the message opens with it filled in; new ETA filled from the truck's position when known.
 
 ### Phase 3 — Lists
 Trips (Now: stale trips into "Needs cleanup"; one status vocabulary), Drivers (compact rows,

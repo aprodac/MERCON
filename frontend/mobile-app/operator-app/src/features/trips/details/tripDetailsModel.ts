@@ -637,7 +637,9 @@ export function quickMessage(kind: QuickKind, { trip, phase, f, position, remain
     lines.push(`*${ref} · Delay notice*`);
     const reported = stops.find((s) => s.delay_reason || s.delay_note);
     lines.push(reported ? `Reason: ${delayText(reported)}` : 'Reason: [reason]');
-    if (next) lines.push(`Next stop: ${stopName(next, nextIdx)} · new ETA [time]`);
+    // The new ETA from the truck's position when we have it, so there is no "[time]" to fill in by hand.
+    const eta = remaining ? f.time(new Date(Date.now() + remaining.sec * 1000).toISOString()) : null;
+    if (next) lines.push(`Next stop: ${stopName(next, nextIdx)} · new ETA ${eta ? `${remaining?.approx ? 'about ' : ''}${eta}` : '[time]'}`);
     if (who) lines.push(who);
     if (trackingUrl) lines.push('', `Track live: ${trackingUrl}`);
   }

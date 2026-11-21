@@ -124,6 +124,8 @@ export default function TripDetailsScreen() {
   const [viewer, setViewer] = useState<{ items: ViewerItem[]; index: number; title: string; update?: DriverUpdate } | null>(null);
   const [checkingTimes, setCheckingTimes] = useState(false);
   const [timesStop, setTimesStop] = useState<string | null>(null);
+  /** Notify about a delay: the share sheet opens once the reason sheet closes. */
+  const [delayThenNotify, setDelayThenNotify] = useState(false);
   /** The stop whose delay reason the office is writing. */
   const [delayStop, setDelayStop] = useState<Stop | null>(null);
   // One upload at a time: a second tap while the picker / upload is busy sent the same photo twice
@@ -149,7 +151,16 @@ export default function TripDetailsScreen() {
   const [linkDone, setLinkDone] = useState(false);
   if (trip && !linkDone) {
     setLinkDone(true);
-    if (params.share === 'delay' || params.share === 'status' || params.share === 'assignment') setShare({ type: 'quick', kind: params.share });
+    // Notify about a delay: the reason first when none is logged yet, then the message with it filled in
+    // (UI/UX plan phase 2 — it opened with "Reason: [reason]" to type by hand).
+    const sorted = sortedStops(trip);
+    // The reason goes on the last stop the truck reached: the API takes a delay reason only on a stop
+    // with an arrival (NOT_ARRIVED otherwise). No stop reached yet: straight to the message.
+    const lateStop = [...sorted].reverse().find((st) => !!st.actual_arrival) ?? null;
+    if (params.share === 'delay' && lateStop && !sorted.some((st) => st.delay_reason || st.delay_note)) {
+      setDelayThenNotify(true);
+      setDelayStop(lateStop);
+    } else if (params.share === 'delay' || params.share === 'status' || params.share === 'assignment') setShare({ type: 'quick', kind: params.share });
     // Customer-app trips (duty or not) check their screenshots one by one (DutyTimeline), owner 4 Nov.
     if (params.times === '1') {
       // A screenshot to check that isn't one of the driver's sends (an older build's step photos)
@@ -884,7 +895,12 @@ export default function TripDetailsScreen() {
       <PinSheet target={pinTarget} tripId={trip.id} timeOf={f.time} onClose={() => setPinTarget(null)} onSaved={reload} />
       <LogStopSheet trip={trip} entry={logEntry} f={f} tz={tz} onClose={() => setLogEntry(null)} onDone={reload} />
       <DelaySheet tripId={trip.id} stop={delayStop ? { id: delayStop.id, name: stopName(delayStop, stops.indexOf(delayStop)), delay_reason: delayStop.delay_reason, delay_note: delayStop.delay_note } : null}
-        onClose={() => setDelayStop(null)} onSaved={reload} onAddVideo={() => { const st = delayStop; if (st) void uploadAtStop(st); }} />
+        onClose={() => {
+          setDelayStop(null);
+          // Saved or not, Notify goes on to the message (it keeps "[reason]" when none was picked).
+          if (delayThenNotify) { setDelayThenNotify(false); setTimeout(() => setShare({ type: 'quick', kind: 'delay' }), 600); }
+        }}
+        onSaved={reload} saveLabel={delayThenNotify ? 'Save and tell the customer' : undefined} onAddVideo={() => { const st = delayStop; if (st) void uploadAtStop(st); }} />
       <TripTimesSheet visible={checkingTimes} trip={trip} tz={tz} stopId={timesStop} onClose={() => setCheckingTimes(false)} onDone={reload} />
       <MoreSheet
         visible={sheet === 'more'}
