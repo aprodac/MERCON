@@ -1,6 +1,6 @@
 # Plan — Check timestamp auto-next + iMile delay report mockup
 
-Status: **plan only, not built** (owner, 21 Nov: "create this as plan and push").
+Status: **§1 built 2026-11-21 (branch `ilan`)** — §2 (iMile report mockup) still a plan.
 Source: Lazin, 21 Nov 17:52 — team group #10091 (video), #10092, #10093 (voice notes).
 Builds on release #391 / operator build 160 (Check timestamp: first flow back).
 

@@ -70,7 +70,7 @@ export default function TripDetailsScreen() {
   const queryClient = useQueryClient();
   // Opened from Check timestamp: once this trip is all checked, offer the next one (never opened by itself).
   const fromChecks = params.from === 'checks';
-  const [lastSaved, setLastSaved] = useState<{ n: number; what: string } | null>(null);
+  const [lastSaved, setLastSaved] = useState<{ n: number; what: string; removed?: boolean } | null>(null);
   const checksQ = useQuery({ queryKey: ['dashboard', 'actions', 'reviews'], queryFn: () => operatorService.timesToCheck(), enabled: fromChecks, refetchInterval: 60_000 });
 
   const [tab, setTab] = useState<Tab>(params.tab === 'stops' || params.stop || params.photo ? 'stops' : 'details');
@@ -80,6 +80,22 @@ export default function TripDetailsScreen() {
    * "Send" on a just-checked screenshot: wait for the trip to reload so the message names
    * the stop it was put on ("Loaded at Riyadh"), then open the send sheet for it.
    */
+  const [reviewAsk, setReviewAsk] = useState<{ stop: string | null; doc?: string | null; at: number } | null>(null);
+  /**
+   * Save & send, then the check carries on: once the WhatsApp sheet is closed, the trip's next
+   * screenshot still to check opens (Lazin, 21 Nov #10092: "go on to the next one by itself").
+   */
+  const [resumeAfter, setResumeAfter] = useState<string | null>(null);
+  const resumeCheck = () => {
+    const after = resumeAfter;
+    setResumeAfter(null);
+    if (!after || !trip) return;
+    const sends = driverLogOf(trip);
+    const at = sends.findIndex((e) => e.id === after);
+    const open = (e: LogEntry) => e.id !== after && (!e.stop_id || e.docs.some((d) => d.status !== 'Verified'));
+    const next = sends.slice(at + 1).find(open) ?? sends.slice(0, Math.max(0, at)).find(open);
+    if (next) setTimeout(() => setReviewAsk({ stop: null, doc: next.docs[0]?.id ?? null, at: Date.now() }), 550);
+  };
   const [sendEntry, setSendEntry] = useState<{ entry: LogEntry; at: number } | null>(null);
   useEffect(() => {
     if (!sendEntry) return;
@@ -91,11 +107,13 @@ export default function TripDetailsScreen() {
     const t = setTimeout(() => {
       setSendEntry(null);
       if (u && ready) setShare({ type: 'update', update: u });
+      else resumeCheck();
     }, Math.max(250, 550 - (Date.now() - sendEntry.at))); // iOS can't open a sheet while one is still closing
     return () => clearTimeout(t);
   }, [sendEntry, updates]);
   const sendLogEntry = (entry: LogEntry) => {
     setSendEntry({ entry, at: Date.now() });
+    setResumeAfter(entry.id);
     reload();
   };
 
@@ -111,7 +129,6 @@ export default function TripDetailsScreen() {
   // A 10 / 12 hours duty shows its timeline; its stop list (made from the screenshots) folds away.
   const [dutyReview, setDutyReview] = useState(false);
   // Customer-app trips check their screenshots in one flow (DutyTimeline) — "Check times" from a stop or photo opens it there.
-  const [reviewAsk, setReviewAsk] = useState<{ stop: string | null; doc?: string | null; at: number } | null>(null);
   // Confirm delivery / change a finished trip's end: asks when it ended (TestFlight 4 Nov, TRP-0136).
   const [endSheet, setEndSheet] = useState<'confirm' | 'edit' | null>(null);
   /** A photo being moved to another stop (the stop picker is open). */
@@ -533,7 +550,7 @@ export default function TripDetailsScreen() {
       <View style={s.waitRow}>
         {lastSaved ? <CircleCheckBig size={16} color="#15803D" strokeWidth={2.4} /> : null}
         <Text style={[s.waitText, lastSaved ? { color: '#15803D', fontWeight: '800' } : null]} numberOfLines={1}>
-          {lastSaved ? `#${lastSaved.n} saved · ${lastSaved.what}` : `${sends.length - openSends.length} of ${sends.length || leftHere} checked on ${trip.ref_id ?? 'this trip'}`}
+          {lastSaved ? (lastSaved.removed ? lastSaved.what : `#${lastSaved.n} saved · ${lastSaved.what}`) : `${sends.length - openSends.length} of ${sends.length || leftHere} checked on ${trip.ref_id ?? 'this trip'}`}
         </Text>
       </View>
       <TouchableOpacity style={[s.primary, { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' }]} onPress={checkNextHere} activeOpacity={0.85} accessibilityRole="button"
@@ -812,7 +829,7 @@ export default function TripDetailsScreen() {
       ) : null}
 
       {/* Sheets */}
-      <ShareSheet target={share} onClose={() => setShare(null)} trip={trip} phase={phase} f={f} position={position} remaining={remaining} trackingUrl={trackingUrl} onNeedTracking={refreshTracking} whatsappApi={whatsappApi} onShared={reload} />
+      <ShareSheet target={share} onClose={() => { setShare(null); if (resumeAfter) resumeCheck(); }} trip={trip} phase={phase} f={f} position={position} remaining={remaining} trackingUrl={trackingUrl} onNeedTracking={refreshTracking} whatsappApi={whatsappApi} onShared={reload} />
       <MediaViewer
         items={viewer?.items ?? null}
         startIndex={viewer?.index ?? 0}
