@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import Svg, { Circle } from 'react-native-svg';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, MessageCircle, Moon, Phone, Plus, Send, Zap } from 'lucide-react-native';
+import { CalendarCheck, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, MessageCircle, Moon, Phone, Send, Zap } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
@@ -22,7 +22,8 @@ import { operatorService } from '../../../lib/operator';
 import { AppTopBar } from '@/components/AppTopBar';
 import { useNow } from '../list/useTripList';
 import { DriverAvatar } from '../../drivers/components/DriverAvatar';
-import { initialsOf } from '../create/components/ui';
+import { CompanyAvatar, initialsOf, niceName } from '../create/components/ui';
+import { EmptyState } from '@/ui';
 import { shareMultipleCombinedToWhatsApp } from '../../dashboard/components/ActiveTripsSection';
 import {
   buildSetView, closesLabel, dayTitle, defaultSetDay, monthsForDay, pickCustomer, type SetMode, type SetRow, type SetStatusKind,
@@ -160,7 +161,8 @@ export default function MonthlySetsScreen() {
   const q = useQuery({ queryKey: ['trips', 'monthly-sets', months.join(',')], queryFn: () => operatorService.monthlyBoards(months) });
   const companies = useMemo(() => q.data ?? [], [q.data]);
   const customerId = useMemo(() => pickCustomer(companies, remembered), [companies, remembered]);
-  const customerName = companies.find((c) => c.customer.id === (mode === 'extra' ? extraCustomer : customerId))?.customer.name ?? (mode === 'extra' ? 'All customers' : 'Customer');
+  const picked = companies.find((c) => c.customer.id === (mode === 'extra' ? extraCustomer : customerId))?.customer ?? null;
+  const customerName = picked?.name ?? (mode === 'extra' ? 'All customers' : 'Pick a customer');
   const extra = mode === 'extra';
   const viewCustomer = extra ? extraCustomer : customerId;
   const view = useMemo(() => (extra || customerId ? buildSetView(companies, viewCustomer, day, tz, now, mode) : null), [companies, customerId, viewCustomer, day, tz, now, mode, extra]);
@@ -200,9 +202,11 @@ export default function MonthlySetsScreen() {
         </View>
         <View style={s.pickRowTop}>
           <TouchableOpacity style={s.picker} onPress={() => { tap(); setPickerOpen(true); }} accessibilityRole="button" accessibilityLabel={`Customer: ${customerName}. Change`}>
-            <Text style={s.pickerLabel}>Customer</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Text style={s.pickerText} numberOfLines={1}>{customerName}</Text><ChevronDown size={15} color={INK} />
+            {/* The customer's logo and name, not "Customer / Customer" (UI/UX plan rule 6). */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              {picked ? <CompanyAvatar name={picked.name} url={(picked as { logo_url?: string | null }).logo_url ?? null} size={26} /> : null}
+              <Text style={[s.pickerText, { flexShrink: 1 }]} numberOfLines={1}>{niceName(customerName) || customerName}</Text>
+              <ChevronDown size={15} color={INK} />
             </View>
           </TouchableOpacity>
           <View style={s.dayNav}>
@@ -242,16 +246,12 @@ export default function MonthlySetsScreen() {
             </TouchableOpacity>
           ) : null}
           {view && view.rows.length === 0 ? (
-            <>
-              <Text style={s.empty}>{extra ? 'No extra trips this day.' : 'No monthly trips in this set.'}</Text>
-              {/* Create from here (TestFlight 14 Nov, an empty JDL set: "Create option needed"). */}
-              <TouchableOpacity style={s.createBtn} onPress={() => { tap(); router.push({ pathname: '/create-trip', params: { ...(customerId ? { customerId } : {}), billingType: extra ? 'Extra' : 'Monthly' } }); }} accessibilityRole="button">
-                <Plus size={16} color="#fff" />
-                <Text style={s.createText}>{extra ? 'Create an extra trip' : 'Create monthly trips'}</Text>
-              </TouchableOpacity>
-            </>
+            // Create from here (TestFlight 14 Nov, an empty JDL set: "Create option needed").
+            <EmptyState icon={extra ? Zap : CalendarCheck} tone={extra ? 'amber' : 'violet'} title={extra ? 'No extra trips this day' : 'No trips in this set'}
+              action={extra ? 'Create an extra trip' : 'Create monthly trips'}
+              onAction={() => router.push({ pathname: '/create-trip', params: { ...(customerId ? { customerId } : {}), billingType: extra ? 'Extra' : 'Monthly' } })} />
           ) : null}
-          {!extra && !customerId && !q.isLoading ? <Text style={s.empty}>No monthly trips yet.</Text> : null}
+          {!extra && !customerId && !q.isLoading ? <EmptyState icon={CalendarCheck} tone="violet" title="No monthly trips yet" text="Trips priced per month show up here, one set per day." /> : null}
           {view?.rows.map((r) => (
             <React.Fragment key={r.trip.id}>
               {r.dividerBefore ? (
@@ -264,12 +264,13 @@ export default function MonthlySetsScreen() {
         </ScrollView>
       )}
 
-      <View style={s.footer}>
+      {/* Only when there is something to send — no big disabled button on an empty set. */}
+      {view?.tripIds.length ? <View style={s.footer}>
         <TouchableOpacity style={[s.sendBtn, (!view?.tripIds.length || sending) && { opacity: 0.5 }]} onPress={send} disabled={!view?.tripIds.length || sending} accessibilityRole="button" accessibilityLabel="Send set on WhatsApp">
           {sending ? <ActivityIndicator color="#fff" /> : <Send size={18} color="#fff" />}
           <Text style={s.sendText}>{extra ? 'Send these trips on WhatsApp' : 'Send set on WhatsApp'}</Text>
         </TouchableOpacity>
-      </View>
+      </View> : null}
 
       <AppModal visible={pickerOpen} onClose={() => setPickerOpen(false)} type="bottom-sheet" title="Customer">
         <View>

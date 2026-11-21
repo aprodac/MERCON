@@ -6,6 +6,7 @@
  * Same rules as the web's Operator Inbox (components/dashboard/inbox).
  */
 import type { AppNotification } from '@mercon/mobile-shared/lib/notifications';
+import { updateHeadline } from '@mercon/shared-types';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 import { needsSending, type DriverUpdate, type ExpiryItem, type LiveUnit, type OperatorInvoice, type OperatorTripDocument, type TimeToCheck } from '../../../lib/operator';
 
@@ -29,7 +30,11 @@ export type ActionKind =
 export type ActionIntent =
   | { type: 'call'; phone: string }
   | { type: 'whatsapp'; phone: string | null; text: string }
-  | { type: 'trip'; tripId: string; tab?: 'details' | 'updates' | 'stops'; share?: 'status' | 'delay'; assign?: 'driver' | 'truck'; times?: boolean }
+  | { type: 'trip'; tripId: string; tab?: 'details' | 'updates' | 'stops'; share?: 'status' | 'delay' | 'update'; assign?: 'driver' | 'truck'; times?: boolean;
+      /** With share 'update': the photo set to open the WhatsApp sheet on. */
+      update?: string;
+      /** Opened from Photos to send: the trip page offers the next set after a send. */
+      from?: 'photos' }
   | { type: 'handled'; notificationId: string }
   /** Admin only: mark a trip's stuck screenshots checked (TestFlight 14 Nov). */
   | { type: 'dismissScreens'; tripId: string; ref: string | null }
@@ -362,11 +367,15 @@ export function buildActions(src: ActionSources): ActionItem[] {
       kind: 'photos',
       urgency: u.stage === 'delivered' || u.stage === 'delay' ? 'today' : 'watch',
       group: 'whatsapp',
-      title: `${stageTitle(u)} to send`,
-      detail: [u.trip.ref_id, u.stop?.name ?? u.customer?.name, `${u.unsent_count} new`].filter(Boolean).join(' · '),
+      // The customer's words, like the WhatsApp message ("Loaded at Riyadh"), not our
+      // "Customer-app screenshots to send" (Lazin #9164; UI/UX plan phase 2).
+      title: updateHeadline(u),
+      detail: [u.trip.ref_id, u.customer?.name, `${u.unsent_count} new`].filter(Boolean).join(' · '),
       at: u.latest_at,
       tripId: u.trip.id,
-      primary: { label: 'Send', intent: { type: 'trip', tripId: u.trip.id, tab: 'updates' } },
+      // Straight to the WhatsApp sheet for this set, and the next set one tap away after it
+      // (UI/UX plan phase 2: "finish the job where you started it").
+      primary: { label: 'Send', intent: { type: 'trip', tripId: u.trip.id, share: 'update', update: u.key, from: 'photos' } },
       media: unsent.slice(0, 4).map((m) => ({ id: m.id, url: m.url, kind: m.kind })),
     });
   }

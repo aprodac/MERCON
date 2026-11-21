@@ -120,7 +120,8 @@ export default function TimeChecksScreen() {
           <TouchableOpacity style={s.check} onPress={() => check(g.tripId)} accessibilityRole="button"
             accessibilityLabel={`Check the ${g.count} ${noun}${g.count === 1 ? '' : 's'} on ${g.trip.ref_id ?? 'this trip'}`}>
             <Kind size={16} color="#fff" />
-            <Text style={s.checkText}>{`Check ${g.count} ${noun}${g.count === 1 ? '' : 's'}`}</Text>
+            {/* The icon says screenshot or photo; the words stay short (UI/UX plan rule 6). */}
+            <Text style={s.checkText}>{`Check · ${g.count}`}</Text>
             <ChevronRight size={16} color="#fff" />
           </TouchableOpacity>
           {role === 'Admin' ? (

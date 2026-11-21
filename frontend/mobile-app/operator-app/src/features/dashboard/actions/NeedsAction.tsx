@@ -5,6 +5,7 @@
  * them worst first.
  */
 import React from 'react';
+import { tone as uiTone } from '@/ui/tokens';
 import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, useWindowDimensions } from 'react-native';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -28,7 +29,8 @@ const RED = '#D92D20';
 const tap = () => Haptics.selectionAsync().catch(() => {});
 
 const NEUTRAL = '#F4F4F5';
-const PILL_BG: Record<PillTone, string> = { red: '#FEE4E2', amber: '#FEF0C7', green: '#DCFAE6', blue: '#E0EAFF', gray: NEUTRAL };
+// The one palette (src/ui/tokens.ts); gray stays the row's neutral.
+const PILL_BG: Record<PillTone, string> = { red: uiTone.red.bg, amber: uiTone.amber.bg, green: uiTone.green.bg, blue: uiTone.blue.bg, gray: NEUTRAL, violet: uiTone.violet.bg, sky: uiTone.sky.bg };
 const SEV = { red: '#D92D20', amber: '#B54708', gray: '#52525B' };
 const TONE_OF: Record<string, PillTone> = { [SEV.red]: 'red', [SEV.amber]: 'amber', [SEV.gray]: 'gray' };
 export const KIND: Record<ActionKind, { icon: LucideIcon; fg: string }> = {

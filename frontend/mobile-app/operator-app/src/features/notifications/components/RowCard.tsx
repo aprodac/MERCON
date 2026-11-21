@@ -9,8 +9,10 @@
  * All take a TripCard (GET /operator-inbox/cards); without one a row keeps its icon.
  */
 import React from 'react';
+import { tone as uiTone } from '@/ui/tokens';
 import { View, Text, StyleSheet } from 'react-native';
 import {
+  CalendarCheck, Weight, Zap,
   ArrowRight, Building2, CalendarDays, Clock3, Handshake, MapPin, RotateCcw, Truck, type LucideIcon,
 } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
@@ -20,13 +22,16 @@ import { CompanyAvatar, initialsOf, niceName, shortName } from '../../trips/crea
 import type { DriverCard, TripCard } from '../api/notificationsApi';
 import { INK, MUTED } from './parts';
 
-export type PillTone = 'red' | 'amber' | 'green' | 'blue' | 'gray';
+export type PillTone = 'red' | 'amber' | 'green' | 'blue' | 'gray' | 'violet' | 'sky';
+/** Same colours as every other pill in the app (design system, src/ui/tokens.ts). */
 export const PILL: Record<PillTone, { fg: string; bg: string }> = {
-  red: { fg: '#B42318', bg: '#FEE4E2' },
-  amber: { fg: '#B54708', bg: '#FEF0C7' },
-  green: { fg: '#067647', bg: '#DCFAE6' },
-  blue: { fg: '#3538CD', bg: '#E0EAFF' },
-  gray: { fg: '#3F3F46', bg: '#F1F1F3' },
+  red: { fg: uiTone.red.fg, bg: uiTone.red.bg },
+  amber: { fg: uiTone.amber.fg, bg: uiTone.amber.bg },
+  green: { fg: uiTone.green.fg, bg: uiTone.green.bg },
+  blue: { fg: uiTone.blue.fg, bg: uiTone.blue.bg },
+  gray: { fg: uiTone.gray.fg, bg: uiTone.gray.bg },
+  violet: { fg: uiTone.violet.fg, bg: uiTone.violet.bg },
+  sky: { fg: uiTone.sky.fg, bg: uiTone.sky.bg },
 };
 
 /** The driver's photo, the customer's logo on its corner; a lone logo or the icon when that's all there is. */
@@ -137,7 +142,10 @@ export function TripTags({ card, now, date = true, plate = true }: { card: TripC
     <View style={f.tags}>
       {card.ref_id ? <Tag text={card.ref_id} strong /> : null}
       {when ? <Tag icon={CalendarDays} text={when} /> : null}
+      {/* What kind of trip, as pictures (UI/UX plan rule 6): Monthly / Extra, duty or round trip, size. */}
+      {card.monthly != null ? (card.monthly ? <Tag icon={CalendarCheck} text="Monthly" tone="violet" /> : <Tag icon={Zap} text="Extra" tone="amber" />) : null}
       <Tag icon={type.icon} text={type.text} tone={type.tone} />
+      {card.size ? <Tag icon={Weight} text={card.size} /> : null}
       {card.third_party ? <Tag icon={Handshake} text={card.carrier_name ? `3PL · ${niceName(card.carrier_name)}` : '3PL'} tone="amber" /> : null}
       {plate && card.plate ? <Tag icon={Truck} text={card.plate} /> : null}
     </View>
