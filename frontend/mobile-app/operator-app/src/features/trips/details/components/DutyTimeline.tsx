@@ -98,8 +98,10 @@ function dutyClock(trip: OperatorTripDetail, stops: Stop[], rows: Row[], phase: 
   return { start, end, ended, minutes: (end - start) / 60_000 };
 }
 
-export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, onEditEnd, reviewAsk, updates = [], onSendEntry, children, onTimelineLayout }: {
+export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, onEditEnd, reviewAsk, updates = [], onSendEntry, children, onTimelineLayout, onSaved }: {
   trip: OperatorTripDetail;
+  /** One was saved in the check (the page's bottom bar says so too). */
+  onSaved?: (info: { n: number; what: string }) => void;
   /** The stop list (StopsTab, embedded): shown in the same card, under the screenshots to check. */
   children?: React.ReactNode;
   /** Where the stop list sits inside this card (for scrolling to a stop). */
@@ -137,6 +139,14 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
     const ids = todo.map((r) => r.e.id);
     return openReview && ids.length ? ids : null;
   });
+  /** The last one saved, said in the list for a few seconds ("✓ #3 saved · Load 19:54"). */
+  const [justSaved, setJustSaved] = useState<{ n: number; what: string; at: number } | null>(null);
+  useEffect(() => {
+    if (!justSaved) return;
+    const t = setTimeout(() => setJustSaved(null), 6000);
+    return () => clearTimeout(t);
+  }, [justSaved]);
+  const checkedCount = rows.length - todo.length;
   const startReview = (firstId?: string) => {
     tap();
     const rest = todo.map((r) => r.e.id).filter((id) => id !== firstId);
@@ -231,12 +241,24 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
           </Text>
         ) : <Text style={s.listSub}>{`No ${noun}s from the driver yet.`}</Text>}
 
+        {rows.length ? (
+          // Done / left at a glance (Lazin, 18 Nov #9934: "lose track of which ones are done").
+          <View style={s.progress} accessibilityLabel={`${checkedCount} of ${rows.length} checked`}>
+            {rows.map((r) => <View key={r.e.id} style={[s.progressSeg, { backgroundColor: r.checked ? GREEN : '#F3D9C6' }]} />)}
+          </View>
+        ) : null}
+        {justSaved ? (
+          <View style={s.savedNote} accessibilityLiveRegion="polite">
+            <CircleCheck size={16} color={GREEN} />
+            <Text style={s.savedText} numberOfLines={2}>{`#${justSaved.n} saved · ${justSaved.what}`}{todo.length ? `  ·  ${todo.length} left` : '  ·  all checked'}</Text>
+          </View>
+        ) : null}
         {todo.length ? (
           <View style={s.todoBox}>
-            <Text style={s.todoBoxTitle}>To check</Text>
-            <Text style={s.todoBoxHint}>Say Load or Offload and confirm the time. Then it goes on the stop below.</Text>
-            {todo.map((r) => (
-              <TouchableOpacity key={r.e.id} style={s.todoRow} onPress={() => startReview(r.e.id)} activeOpacity={0.8}
+            <Text style={s.todoBoxTitle}>{`To check · ${todo.length} left`}</Text>
+            <Text style={s.todoBoxHint}>Tap one to check it. After you save, you come back here.</Text>
+            {todo.map((r, i) => (
+              <TouchableOpacity key={r.e.id} style={[s.todoRow, i === 0 && s.todoRowNext]} onPress={() => startReview(r.e.id)} activeOpacity={0.8}
                 accessibilityRole="button" accessibilityLabel={`${capital(noun)} ${r.n}, sent ${f.time(r.e.at)}, not checked. Check it`}>
                 <View>
                   <Image source={{ uri: resolveMediaUrl(r.e.docs[0]?.file_url) ?? undefined }} style={s.thumb} />
@@ -244,16 +266,20 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
                   {r.e.docs.length > 1 ? <View style={s.more}><Text style={s.moreText}>+{r.e.docs.length - 1}</Text></View> : null}
                 </View>
                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <Text style={s.times}>Sent {f.time(r.e.at)}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={s.times}>Sent {f.time(r.e.at)}</Text>
+                    {i === 0 ? <View style={s.nextTag}><Text style={s.nextTagText}>NEXT</Text></View> : null}
+                  </View>
                   <Text style={s.place} numberOfLines={1}>{[!duty && r.place ? r.place : null, r.e.place ? `near ${r.e.place}` : null].filter(Boolean).join(' · ') || 'Not checked yet'}</Text>
                 </View>
                 <View style={s.checkBtn}><Text style={s.checkBtnText}>Check</Text></View>
               </TouchableOpacity>
             ))}
             <View style={s.actions}>
-              <TouchableOpacity style={s.checkAll} onPress={() => startReview()} activeOpacity={0.85} accessibilityRole="button">
+              <TouchableOpacity style={s.checkAll} onPress={() => startReview(todo[0].e.id)} activeOpacity={0.85} accessibilityRole="button"
+                accessibilityLabel={`Check ${noun} ${todo[0].n}, the next one not checked`}>
                 <Clock3 size={17} color="#fff" />
-                <Text style={s.checkAllText}>{todo.length > 1 ? `Check all ${todo.length}` : 'Check it'}</Text>
+                <Text style={s.checkAllText}>{`Check #${todo[0].n}${todo.length > 1 ? ` · next of ${todo.length}` : ''}`}</Text>
                 <ChevronRight size={17} color="#fff" />
               </TouchableOpacity>
               {/* AI: every sure time in one tap (POST /trips/:id/log/auto-check) — screenshots only. */}
@@ -273,7 +299,8 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
 
       <DutyReview trip={trip} rows={rows} stops={stops} queue={queue} f={f} tz={tz} duty={!!duty} updates={updates}
         onSend={onSendEntry ? (e) => { setQueue(null); onSendEntry(e); } : undefined}
-        onClose={() => setQueue(null)} onNext={(rest) => setQueue(rest.length ? rest : null)} onDone={onDone}
+        onClose={() => setQueue(null)} onDone={onDone}
+        onSaved={(info) => { setJustSaved({ ...info, at: Date.now() }); onSaved?.(info); }}
         onJump={(jid) => {
           // The one swiped to, then every unchecked one after it, then the ones before it.
           const at = rows.findIndex((r) => r.e.id === jid);
@@ -301,18 +328,18 @@ const secsOf = (c: string) => { const [h = 0, m = 0, sec = 0] = c.split(':').map
  * Pre-filled from the screenshot read when there is one, else from the order
  * (a load is followed by an offload) and the time it was sent.
  */
-export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, onClose, onNext, onDone, onJump, header, lastLabel }: {
+export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, onClose, onDone, onJump, onSaved, header }: {
   trip: OperatorTripDetail; rows: Row[]; stops: Stop[]; queue: string[] | null; f: Formatters; tz: string;
   /** Shown above the screenshot — the trip, when the check is opened away from the trip page. */
   header?: React.ReactNode;
-  /** The last save button's words instead of "Correct · done" (e.g. "Correct · next trip"). */
-  lastLabel?: string;
   updates: DriverUpdate[];
+  /** Saved (or marked / removed): which one and what it now says, for the list's "just saved" line. */
+  onSaved?: (info: { n: number; what: string }) => void;
   /** Save, then send this screenshot to the customer (closes the check). */
   onSend?: (entry: LogEntry) => void;
   /** A 10 / 12 hours duty: Load / Offload. Otherwise: which of the trip's stops. */
   duty: boolean;
-  onClose: () => void; onNext: (rest: string[]) => void; onDone: () => void;
+  onClose: () => void; onDone: () => void;
   /** Swiped / arrowed to another screenshot (TestFlight 3 Nov: "swipe to next screenshot"). */
   onJump: (id: string) => void;
 }) {
@@ -428,6 +455,8 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   const stopRead = chosen ? readForStop(row.e.docs, chosen) : null;
   const rd = stopRead ?? (sg ? { arrive_at: sg.arrive_at, depart_at: sg.depart_at } : null);
   const usedStops = new Set(rows.filter((r) => r.checked && r.stop && r.e.id !== row.e.id).map((r) => r.stop!.id));
+  /** Another send already sits on the planned stop: a swapped Load / Offload has to be a stop of its own. */
+  const swapMakesNew = !!chosen && rows.some((r) => r.e.id !== row.e.id && r.stop?.id === chosen.id);
   // Minutes only: the wheel has no seconds, so 14:39:00 vs 14:39:25 is not "before" (TestFlight 12 Nov).
   const departBad = !!(loading && arrive && depart && Math.floor(Date.parse(depart) / 60_000) < Math.floor(Date.parse(arrive) / 60_000));
   const readArrive = rd?.arrive_at && clock(rd.arrive_at) !== clock(arrive) ? rd.arrive_at : null;
@@ -437,7 +466,16 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
     : rd?.arrive_at && clock(rd.arrive_at) === clock(arrive) ? 'Read off the screenshot'
       : row.arrive && clock(row.arrive) === clock(arrive) ? 'As the driver tapped' : clock(row.e.at) === clock(arrive) ? 'When it was sent' : 'Set by you';
   const read = editing === 'depart' ? readDepart : editing === 'arrive' ? readArrive : null;
-  const rest = (queue ?? []).slice(1);
+  /**
+   * After a save the sheet closes back to the trip's list, where the saved one shows ✓ and the next
+   * one to check is marked — no jumping on to the next screenshot or trip by itself (Lazin, 21 Nov
+   * #10055: "once we save one the next opens automatically — confusing which one we are doing;
+   * we select each one by one").
+   */
+  const finish = (what: string) => {
+    onSaved?.({ n: pos, what });
+    onClose();
+  };
 
   /** "Riyadh load 3": the place, the kind, and how many of that kind came before. */
   const newName = () => {
@@ -488,7 +526,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
         ...(repeats.arrive ? { arrive_at: repeats.arrive } : {}), ...(repeats.depart ? { depart_at: repeats.depart } : {}), needs_check: false,
       });
       onDone();
-      onNext(rest);
+      finish(`Marked as a repeat of #${repeats.n}`);
     } catch (err) {
       Alert.alert('Could not save', getApiErrorMessage(err));
     } finally {
@@ -508,7 +546,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
       if (row.stop) await operatorService.logEntryOffStop(trip.id, row.e.id, { keepStop: !duty });
       for (const d of row.e.docs) await operatorService.deleteTripPhoto(trip.id, d.id);
       onDone();
-      onNext(rest);
+      finish(`${capital(noun)} removed`);
     } catch (err) {
       Alert.alert('Could not remove', getApiErrorMessage(err));
     } finally {
@@ -523,7 +561,12 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
     try {
       const times = { arrive_at: arrive, ...(loading && depart ? { depart_at: depart } : {}), needs_check: false };
       if (!duty) {
-        if (chosen && kindSwapped) {
+        if (chosen && kindSwapped && !swapMakesNew) {
+          // Nothing else is on the planned stop: it becomes the kind the screenshot shows, instead of a
+          // second stop at the same place beside an empty planned one (Lazin, 21 Nov #10059: "double stop").
+          if (row.stop) await operatorService.logEntryOffStop(trip.id, row.e.id);
+          await operatorService.logEntryToStop(trip.id, row.e.id, { action: 'attach', stop_id: chosen.id, stop_type: kind, ...times });
+        } else if (chosen && kindSwapped) {
           if (row.stop) await operatorService.logEntryOffStop(trip.id, row.e.id);
           // Right after the planned stop, not by time — by time it landed last (Lazin, 14 Nov #9579: "6th stop").
           await operatorService.logEntryToStop(trip.id, row.e.id, { action: 'new', name: stopName(chosen, stops.indexOf(chosen)), stop_type: kind, after_stop_id: chosen.id, ...times });
@@ -540,7 +583,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
             : { action: 'new', name: newName(), stop_type: kind, ...times });
         }
         onDone();
-        onNext(rest);
+        finish(`${kindWord(kind)} ${clock(arrive)}${loading && depart ? `–${clock(depart)}` : ''}${chosen ? ` · ${stopName(chosen, stops.indexOf(chosen))}` : ''}`);
         return true;
       }
       const changed = !row.stop || row.kind !== kind || clock(row.arrive) !== clock(arrive) || clock(row.depart) !== clock(loading ? depart : null);
@@ -557,7 +600,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
         }
       }
       onDone();
-      onNext(rest);
+      finish(`${kindWord(kind)} ${clock(arrive)}${loading && depart ? `–${clock(depart)}` : ''}`);
       return true;
     } catch (err) {
       Alert.alert('Could not save', getApiErrorMessage(err));
@@ -599,6 +642,25 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
     <AppModal visible onClose={onClose} type="bottom-sheet" title={`${capital(noun)} ${pos} of ${rows.length}`} maxHeight="96%">
       <ScrollView keyboardShouldPersistTaps="handled">
         {header}
+        {/* Every send of the trip as a small box: ✓ checked, filled = this one, outlined = to check.
+            Tap one to check that one instead — he picks, nothing jumps by itself (Lazin #9934, #10055). */}
+        {rows.length > 1 ? (
+          <View style={s.boxes}>
+            {rows.map((r) => {
+              const on = r.e.id === row.e.id;
+              return (
+                <TouchableOpacity key={r.e.id} onPress={() => { if (!on) { tap(); onJump(r.e.id); } }} hitSlop={4}
+                  style={[s.box, r.checked && s.boxDone, on && s.boxOn]}
+                  accessibilityRole="button" accessibilityState={{ selected: on }}
+                  accessibilityLabel={`${capital(noun)} ${r.n}${r.checked ? ', checked' : ', not checked'}`}>
+                  {r.checked && !on ? <Check size={12} color={GREEN} strokeWidth={3.2} /> : null}
+                  <Text style={[s.boxText, r.checked && { color: GREEN }, on && { color: '#fff' }]}>{r.n}</Text>
+                </TouchableOpacity>
+              );
+            })}
+            <Text style={s.boxLeft}>{(() => { const left = rows.filter((r) => !r.checked).length; return left ? `${left} left` : 'all checked'; })()}</Text>
+          </View>
+        ) : null}
         {/* The screenshot. Swipe for the next one. */}
         <View onLayout={(ev) => setShotW(ev.nativeEvent.layout.width)}>
           {shotW > 0 ? (
@@ -690,7 +752,9 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
           </View>
         ) : null}
         {kindSwapped && chosen ? (
-          <Text style={s.swapNote}>{`Planned as ${kindWord(chosenKind!)} — saved as a new ${kindWord(kind)} stop at ${stopName(chosen, stopIdx)}`}</Text>
+          <Text style={s.swapNote}>{swapMakesNew
+            ? `Planned as ${kindWord(chosenKind!)} and already used — saved as a new ${kindWord(kind)} stop right after it`
+            : `Planned as ${kindWord(chosenKind!)} — this stop becomes ${kindWord(kind)}`}</Text>
         ) : null}
         <View style={s.seg}>
             {(['Pickup', 'Dropoff'] as const).map((k) => {
@@ -733,12 +797,10 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
       </ScrollView>
 
       <View style={s.footer}>
-        {rest.length ? (
-          <TouchableOpacity style={s.skip} onPress={() => onNext(rest)} accessibilityRole="button"><Text style={s.skipText}>Skip</Text></TouchableOpacity>
-        ) : null}
-        <TouchableOpacity style={[s.save, (saving || departBad) && { opacity: 0.5 }]} disabled={saving || departBad} onPress={() => { tap(); void save(); }} accessibilityRole="button">
+        <TouchableOpacity style={[s.save, (saving || departBad) && { opacity: 0.5 }]} disabled={saving || departBad} onPress={() => { tap(); void save(); }} accessibilityRole="button"
+          accessibilityLabel={row.checked ? 'Save the corrected times' : 'The times are right: save them'}>
           <Check size={17} color="#fff" strokeWidth={3} />
-          <Text style={s.saveText} numberOfLines={1}>{saving ? 'Saving…' : rest.length ? 'Correct · next' : lastLabel ?? 'Correct · done'}</Text>
+          <Text style={s.saveText} numberOfLines={1}>{saving ? 'Saving…' : row.checked ? 'Save changes' : 'Times are right · Save'}</Text>
         </TouchableOpacity>
       </View>
       {/* Check and send in one go, so the office doesn't go to Notifications for it (Lazin, 11 Nov #9164). */}
@@ -775,6 +837,13 @@ const s = StyleSheet.create({
   todoBoxTitle: { fontSize: 13, fontWeight: '800', color: TODO, letterSpacing: 0.2 },
   todoBoxHint: { fontSize: 12, color: MUTED, marginTop: 2, marginBottom: 4 },
   todoRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#F3D9C6' },
+  progress: { flexDirection: 'row', gap: 3, marginTop: 10 },
+  progressSeg: { flex: 1, height: 6, borderRadius: 3 },
+  savedNote: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 12, backgroundColor: '#E8F5EC' },
+  savedText: { flex: 1, fontSize: 13, fontWeight: '700', color: GREEN },
+  todoRowNext: { backgroundColor: '#FFF1E6', marginHorizontal: -8, paddingHorizontal: 8, borderRadius: 10 },
+  nextTag: { backgroundColor: TODO, borderRadius: 5, paddingHorizontal: 5, paddingVertical: 1 },
+  nextTagText: { fontSize: 9.5, fontWeight: '900', color: '#fff', letterSpacing: 0.6 },
   timeline: { marginTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#E4E4E7', paddingTop: 4 },
   count: { fontSize: 12.5, fontWeight: '800' },
   checkAll: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: INK, borderRadius: 12, paddingVertical: 13 },
@@ -812,6 +881,12 @@ const s = StyleSheet.create({
   stopLine: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: '#E4E4E7', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 11, marginBottom: 10 },
   stopLineName: { flex: 1, fontSize: 16, fontWeight: '800', color: INK },
   // Review
+  boxes: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 10 },
+  box: { minWidth: 34, height: 30, borderRadius: 9, borderWidth: 1.5, borderColor: '#F3B48A', backgroundColor: '#FFF8F3', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 6 },
+  boxDone: { borderColor: '#BBE5C8', backgroundColor: '#E8F5EC' },
+  boxOn: { borderColor: INK, backgroundColor: INK },
+  boxText: { fontSize: 13, fontWeight: '800', color: TODO, fontVariant: ['tabular-nums'] },
+  boxLeft: { fontSize: 12.5, fontWeight: '700', color: MUTED, marginLeft: 4 },
   shotMore: { position: 'absolute', left: 10, bottom: 10, backgroundColor: 'rgba(62,60,61,0.8)', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3 },
   docStrip: { gap: 8, paddingTop: 8 },
   docThumb: { width: 44, height: 60, borderRadius: 8, backgroundColor: '#F1F3F7', borderWidth: 2, borderColor: 'transparent' },

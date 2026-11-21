@@ -391,7 +391,7 @@ export function buildActions(src: ActionSources): ActionItem[] {
       qty: count,
       urgency: 'today',
       group: 'trips',
-      title: `${count} ${photos ? 'photo' : 'screenshot'}${count > 1 ? 's' : ''} · check stop times`,
+      title: `${count} ${photos ? 'photo' : 'screenshot'}${count > 1 ? 's' : ''} · check timestamp`,
       // …and who drove it (TestFlight 1 Nov, Check stop times: "Show driver").
       detail: [trip?.ref_id ?? u?.trip?.ref_id, trip?.customer ?? u?.trip?.customer_name, trip?.driver ?? u?.driver?.name ?? null, trip?.plate ?? (u ? unitName(u) : null), route, when].filter(Boolean).join(' · ') || (photos ? 'Driver sent photos' : 'Driver uses the customer’s app'),
       at: null,

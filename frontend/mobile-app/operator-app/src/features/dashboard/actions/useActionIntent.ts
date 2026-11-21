@@ -37,10 +37,10 @@ export function useActionIntent() {
             .catch(() => setToast({ message: "Couldn't open WhatsApp", type: 'error' }));
           return;
         case 'trip': {
-          // Checking stop times opens on Check stop times itself, straight into that trip's check
-          // (owner, 19 Nov: "when check timestamp is clicked it opens there itself").
+          // Check timestamp: the trip page, straight on its first screenshot to check (Lazin, 21 Nov
+          // #10057: "select that trip, it shows each line, check them one by one").
           if (intent.times) {
-            router.push({ pathname: '/needs-action', params: { kind: 'time-check', trip: intent.tripId } });
+            openTrip(intent.tripId, { tab: 'stops', times: '1', from: 'checks' });
             return;
           }
           const extra: Record<string, string> = {};
@@ -54,7 +54,7 @@ export function useActionIntent() {
         case 'dismissScreens':
           Alert.alert(
             `Mark ${intent.ref ?? 'this trip'}'s screenshots checked?`,
-            'They leave Check stop times without any time saved. Use it only for screenshots that can\'t be checked.',
+            'They leave Check timestamp without any time saved. Use it only for screenshots that can\'t be checked.',
             [
               { text: 'Cancel', style: 'cancel' },
               {

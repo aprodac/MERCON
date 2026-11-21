@@ -1,11 +1,13 @@
 /**
  * Needs a database (DATABASE_URL). Taking a screenshot off a stop, and placing a
- * second stop at a planned one (Lazin, 14 Nov #9579 / #9581).
+ * second stop at a planned one (Lazin, 14 Nov #9579 / #9581), Load / Offload changed on a planned
+ * stop without a duplicate (Lazin, 21 Nov #10059).
  */
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { prisma } from '../db';
-import { placeLogEntry, unplaceLogEntry } from '../services/tripLogPlace';
+import { PlaceLogError, placeLogEntry, unplaceLogEntry } from '../services/tripLogPlace';
+import { logEntryToStopBody } from '../schemas';
 
 const tag = `tlp${Date.now()}`;
 const H = 3_600_000;
@@ -88,5 +90,33 @@ describe('trip log placement (database)', () => {
     // The first load comes off (Undo): the rest are recounted.
     await unplaceLogEntry(t.id, 'e1');
     assert.deepEqual(await stopsOf(t.id), ['Riyadh offload 1/Dropoff', 'Riyadh load 1/Pickup', 'Riyadh offload 2/Dropoff']);
+  });
+  it('the API body keeps after_stop_id (it was stripped, so new stops landed last — #9778)', () => {
+    const id = '7b0f6a3e-4c5d-4e6f-8a9b-0c1d2e3f4a5b';
+    const body = logEntryToStopBody.parse({ action: 'new', name: 'Muhayil', stop_type: 'Pickup', after_stop_id: id });
+    assert.equal(body.after_stop_id, id);
+  });
+
+  it('Load at an unused planned Offload stop changes that stop — no second stop; Undo puts it back', async () => {
+    const t = await mkTrip([['Khamis', 'Pickup'], ['Muhayil', 'Dropoff'], ['Muhayil', 'Pickup'], ['Khamis', 'Dropoff']]);
+    const muhayil = t.stops[1];
+    await send(t.id, 'e1', new Date(t0.getTime() + 3 * H));
+    await placeLogEntry(t.id, 'e1', { action: 'attach', stop_id: muhayil.id, stop_type: 'Pickup', arrive_at: new Date(t0.getTime() + 3 * H).toISOString() });
+    assert.deepEqual(await stopsOf(t.id), ['Khamis/Pickup', 'Muhayil/Pickup', 'Muhayil/Pickup', 'Khamis/Dropoff'], 'same 4 stops, the planned one is now a Load');
+    await unplaceLogEntry(t.id, 'e1');
+    assert.deepEqual(await stopsOf(t.id), ['Khamis/Pickup', 'Muhayil/Dropoff', 'Muhayil/Pickup', 'Khamis/Dropoff'], 'Undo gives the stop its planned kind back');
+  });
+
+  it('changing the kind of a stop another screenshot is on is refused (that one has to be a new stop)', async () => {
+    const t = await mkTrip([['Khamis', 'Pickup'], ['Najran', 'Dropoff']]);
+    const najran = t.stops[1];
+    await send(t.id, 'e1', new Date(t0.getTime() + 2 * H));
+    await placeLogEntry(t.id, 'e1', { action: 'attach', stop_id: najran.id, arrive_at: new Date(t0.getTime() + 2 * H).toISOString() });
+    await send(t.id, 'e2', new Date(t0.getTime() + 3 * H));
+    await assert.rejects(
+      placeLogEntry(t.id, 'e2', { action: 'attach', stop_id: najran.id, stop_type: 'Pickup', arrive_at: new Date(t0.getTime() + 3 * H).toISOString() }),
+      (e: unknown) => e instanceof PlaceLogError && e.code === 'STOP_IN_USE',
+    );
+    assert.deepEqual(await stopsOf(t.id), ['Khamis/Pickup', 'Najran/Dropoff']);
   });
 });
