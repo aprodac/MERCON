@@ -183,7 +183,8 @@ export const STAGE_TITLE: Record<string, string> = {
   stop: 'Stop photos',
   delivered: 'Proof of delivery',
   delay: 'Delay photos',
-  log: 'Customer-app screenshots',
+  // Short, and not "Customer-app screenshots" (Lazin #9164; it was cut off in the chip).
+  log: 'Screenshots',
   other: 'Photos',
 };
 
