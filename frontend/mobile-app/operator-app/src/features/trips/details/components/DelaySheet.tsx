@@ -23,7 +23,9 @@ const REASONS: { code: DelayReasonCode; label: string }[] = [
   { code: 'Other', label: 'Other' },
 ];
 
-export function DelaySheet({ tripId, stop, onClose, onSaved, onAddVideo }: {
+export function DelaySheet({ tripId, stop, onClose, onSaved, onAddVideo, saveLabel }: {
+  /** The save button's words when something follows it ("Save and tell the customer"). */
+  saveLabel?: string;
   tripId: string;
   stop: { id: string; name: string; delay_reason?: string | null; delay_note?: string | null } | null;
   onClose: () => void;
@@ -75,7 +77,7 @@ export function DelaySheet({ tripId, stop, onClose, onSaved, onAddVideo }: {
         <Text style={s.videoText}>Add a video or photo of it</Text>
       </TouchableOpacity>
       <TouchableOpacity style={[s.save, (!reason || saving) && { opacity: 0.5 }]} disabled={!reason || saving} onPress={() => { tap(); void save(); }} accessibilityRole="button">
-        {saving ? <ActivityIndicator color="#fff" /> : <Text style={s.saveText}>Save the reason</Text>}
+        {saving ? <ActivityIndicator color="#fff" /> : <Text style={s.saveText}>{saveLabel ?? 'Save the reason'}</Text>}
       </TouchableOpacity>
     </AppModal>
   );

@@ -27,6 +27,10 @@ export interface TripCard {
   third_party: boolean;
   carrier_name: string | null;
   plate: string | null;
+  /** Billed on the monthly contract, else an extra trip (absent from older servers). */
+  monthly?: boolean;
+  /** Truck size it was quoted for ("10 TON"). */
+  size?: string | null;
   customer: { id: string; name: string; logo_url: string | null } | null;
   driver: { id: string; name: string; avatar_url: string | null; phone: string | null } | null;
 }

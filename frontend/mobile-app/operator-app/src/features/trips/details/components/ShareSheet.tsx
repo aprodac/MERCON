@@ -160,8 +160,9 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
     }
   }
 
-  // The tracking link (and the distance / ETA) can arrive after the sheet opened —
-  // rewrite the message with them, unless the operator has already edited it.
+  // The tracking link (and the distance / ETA) can arrive after the sheet opened — and the trip
+  // reloads with a delay reason just picked (Notify → reason first) — so rewrite the message with
+  // them, unless the operator has already edited it.
   useEffect(() => {
     if (!target || target.type !== 'quick' || isBatch) return;
     if (text !== generated.current) return;
@@ -172,7 +173,7 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
       setText(msg);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trackingUrl, remaining, position, phase]);
+  }, [trackingUrl, remaining, position, phase, trip]);
 
   // Load the batch's trips once; write the numbered message as soon as they arrive.
   useEffect(() => {

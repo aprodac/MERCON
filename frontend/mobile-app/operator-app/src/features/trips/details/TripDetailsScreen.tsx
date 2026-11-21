@@ -24,7 +24,7 @@ import { chooseMedia } from '@mercon/mobile-shared/lib/camera';
 import { DelaySheet } from './components/DelaySheet';
 import { PartnerCard } from './components/PartnerCard';
 import {
-  invalidateOperatorTrips, operatorService, type DriverUpdate, type OperatorDriver, type OperatorTripDocument, type OperatorVehicle, type TripDocKind,
+  invalidateOperatorTrips, needsSending, operatorService, type DriverUpdate, type OperatorDriver, type OperatorTripDocument, type OperatorVehicle, type TripDocKind,
 } from '../../../lib/operator';
 import { PickerSheet, niceName } from '../create/components/ui';
 import { useTripDetails } from './useTripDetails';
@@ -41,7 +41,7 @@ import { DutyTimeline, dutyOf } from './components/DutyTimeline';
 import { EndTimeSheet } from './components/EndTimeSheet';
 import { TransitMeter } from './components/TransitMeter';
 import { TripTimesSheet, pendingTimeCheck } from './components/TripTimesSheet';
-import { tripLogEntryId, usesTripLog } from '@mercon/shared-types';
+import { tripLogEntryId, updateHeadline, usesTripLog } from '@mercon/shared-types';
 import { PinSheet } from './components/PinSheet';
 import { ActivitySheet, ChargesSheet, MoreSheet, UploadSheet } from './components/Sheets';
 import { StepBackSheet } from './components/StepBackSheet';
@@ -70,7 +70,11 @@ export default function TripDetailsScreen() {
   const queryClient = useQueryClient();
   // Opened from Check timestamp: once this trip is all checked, offer the next one (never opened by itself).
   const fromChecks = params.from === 'checks';
-  const [lastSaved, setLastSaved] = useState<{ n: number; what: string } | null>(null);
+  // Opened from Photos to send: after a send, the next set (this trip's, then the next trip's) is one tap away.
+  const fromPhotos = params.from === 'photos';
+  const [photoSent, setPhotoSent] = useState<string | null>(null);
+  const photosQ = useQuery({ queryKey: ['dashboard', 'actions', 'driver-updates'], queryFn: async () => (await operatorService.driverUpdates()).updates ?? [], enabled: fromPhotos, refetchInterval: 60_000 });
+  const [lastSaved, setLastSaved] = useState<{ n: number; what: string; removed?: boolean } | null>(null);
   const checksQ = useQuery({ queryKey: ['dashboard', 'actions', 'reviews'], queryFn: () => operatorService.timesToCheck(), enabled: fromChecks, refetchInterval: 60_000 });
 
   const [tab, setTab] = useState<Tab>(params.tab === 'stops' || params.stop || params.photo ? 'stops' : 'details');
@@ -80,6 +84,22 @@ export default function TripDetailsScreen() {
    * "Send" on a just-checked screenshot: wait for the trip to reload so the message names
    * the stop it was put on ("Loaded at Riyadh"), then open the send sheet for it.
    */
+  const [reviewAsk, setReviewAsk] = useState<{ stop: string | null; doc?: string | null; at: number } | null>(null);
+  /**
+   * Save & send, then the check carries on: once the WhatsApp sheet is closed, the trip's next
+   * screenshot still to check opens (Lazin, 21 Nov #10092: "go on to the next one by itself").
+   */
+  const [resumeAfter, setResumeAfter] = useState<string | null>(null);
+  const resumeCheck = () => {
+    const after = resumeAfter;
+    setResumeAfter(null);
+    if (!after || !trip) return;
+    const sends = driverLogOf(trip);
+    const at = sends.findIndex((e) => e.id === after);
+    const open = (e: LogEntry) => e.id !== after && (!e.stop_id || e.docs.some((d) => d.status !== 'Verified'));
+    const next = sends.slice(at + 1).find(open) ?? sends.slice(0, Math.max(0, at)).find(open);
+    if (next) setTimeout(() => setReviewAsk({ stop: null, doc: next.docs[0]?.id ?? null, at: Date.now() }), 550);
+  };
   const [sendEntry, setSendEntry] = useState<{ entry: LogEntry; at: number } | null>(null);
   useEffect(() => {
     if (!sendEntry) return;
@@ -91,17 +111,21 @@ export default function TripDetailsScreen() {
     const t = setTimeout(() => {
       setSendEntry(null);
       if (u && ready) setShare({ type: 'update', update: u });
+      else resumeCheck();
     }, Math.max(250, 550 - (Date.now() - sendEntry.at))); // iOS can't open a sheet while one is still closing
     return () => clearTimeout(t);
   }, [sendEntry, updates]);
   const sendLogEntry = (entry: LogEntry) => {
     setSendEntry({ entry, at: Date.now() });
+    setResumeAfter(entry.id);
     reload();
   };
 
   const [viewer, setViewer] = useState<{ items: ViewerItem[]; index: number; title: string; update?: DriverUpdate } | null>(null);
   const [checkingTimes, setCheckingTimes] = useState(false);
   const [timesStop, setTimesStop] = useState<string | null>(null);
+  /** Notify about a delay: the share sheet opens once the reason sheet closes. */
+  const [delayThenNotify, setDelayThenNotify] = useState(false);
   /** The stop whose delay reason the office is writing. */
   const [delayStop, setDelayStop] = useState<Stop | null>(null);
   // One upload at a time: a second tap while the picker / upload is busy sent the same photo twice
@@ -111,7 +135,6 @@ export default function TripDetailsScreen() {
   // A 10 / 12 hours duty shows its timeline; its stop list (made from the screenshots) folds away.
   const [dutyReview, setDutyReview] = useState(false);
   // Customer-app trips check their screenshots in one flow (DutyTimeline) — "Check times" from a stop or photo opens it there.
-  const [reviewAsk, setReviewAsk] = useState<{ stop: string | null; doc?: string | null; at: number } | null>(null);
   // Confirm delivery / change a finished trip's end: asks when it ended (TestFlight 4 Nov, TRP-0136).
   const [endSheet, setEndSheet] = useState<'confirm' | 'edit' | null>(null);
   /** A photo being moved to another stop (the stop picker is open). */
@@ -128,7 +151,16 @@ export default function TripDetailsScreen() {
   const [linkDone, setLinkDone] = useState(false);
   if (trip && !linkDone) {
     setLinkDone(true);
-    if (params.share === 'delay' || params.share === 'status' || params.share === 'assignment') setShare({ type: 'quick', kind: params.share });
+    // Notify about a delay: the reason first when none is logged yet, then the message with it filled in
+    // (UI/UX plan phase 2 — it opened with "Reason: [reason]" to type by hand).
+    const sorted = sortedStops(trip);
+    // The reason goes on the last stop the truck reached: the API takes a delay reason only on a stop
+    // with an arrival (NOT_ARRIVED otherwise). No stop reached yet: straight to the message.
+    const lateStop = [...sorted].reverse().find((st) => !!st.actual_arrival) ?? null;
+    if (params.share === 'delay' && lateStop && !sorted.some((st) => st.delay_reason || st.delay_note)) {
+      setDelayThenNotify(true);
+      setDelayStop(lateStop);
+    } else if (params.share === 'delay' || params.share === 'status' || params.share === 'assignment') setShare({ type: 'quick', kind: params.share });
     // Customer-app trips (duty or not) check their screenshots one by one (DutyTimeline), owner 4 Nov.
     if (params.times === '1') {
       // A screenshot to check that isn't one of the driver's sends (an older build's step photos)
@@ -533,7 +565,7 @@ export default function TripDetailsScreen() {
       <View style={s.waitRow}>
         {lastSaved ? <CircleCheckBig size={16} color="#15803D" strokeWidth={2.4} /> : null}
         <Text style={[s.waitText, lastSaved ? { color: '#15803D', fontWeight: '800' } : null]} numberOfLines={1}>
-          {lastSaved ? `#${lastSaved.n} saved · ${lastSaved.what}` : `${sends.length - openSends.length} of ${sends.length || leftHere} checked on ${trip.ref_id ?? 'this trip'}`}
+          {lastSaved ? (lastSaved.removed ? lastSaved.what : `#${lastSaved.n} saved · ${lastSaved.what}`) : `${sends.length - openSends.length} of ${sends.length || leftHere} checked on ${trip.ref_id ?? 'this trip'}`}
         </Text>
       </View>
       <TouchableOpacity style={[s.primary, { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' }]} onPress={checkNextHere} activeOpacity={0.85} accessibilityRole="button"
@@ -543,7 +575,40 @@ export default function TripDetailsScreen() {
       </TouchableOpacity>
     </View>
   ) : null;
-  const checksBar = fromChecks && leftHere > 0 ? workingBar : fromChecks && leftHere === 0 ? (
+  // Photos to send: the sets of this trip still to send, else the next trip with one.
+  const unsentHere = fromPhotos ? updates.filter((u) => needsSending(u)) : [];
+  const nextPhotos = fromPhotos && !unsentHere.length ? (photosQ.data ?? []).find((u) => u.trip.id !== trip.id && needsSending(u)) ?? null : null;
+  const photosBar = fromPhotos && !share ? (
+    <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4, flexDirection: 'column', gap: 10 }]}>
+      <View style={s.waitRow}>
+        {photoSent ? <CircleCheckBig size={16} color="#15803D" strokeWidth={2.4} /> : null}
+        <Text style={[s.waitText, photoSent ? { color: '#15803D', fontWeight: '800' } : null]} numberOfLines={1}>
+          {photoSent ? `${photoSent} sent` : unsentHere.length ? `${unsentHere.length} photo set${unsentHere.length === 1 ? '' : 's'} to send on ${trip.ref_id ?? 'this trip'}` : `All photos sent on ${trip.ref_id ?? 'this trip'}`}
+        </Text>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <TouchableOpacity style={[s.primary, s.primaryQuiet, { flex: 0, minWidth: 76, paddingHorizontal: 18 }]} onPress={() => { tap(); router.back(); }} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Back to Photos to send">
+          <Text style={[s.primaryText, { color: INK }]}>List</Text>
+        </TouchableOpacity>
+        {unsentHere.length ? (
+          <TouchableOpacity style={[s.primary, { backgroundColor: WA }]} activeOpacity={0.85} accessibilityRole="button"
+            onPress={() => { tap(); setShare({ type: 'update', update: unsentHere[0] }); }}>
+            <MessageCircle size={18} color={Colors.white} strokeWidth={2.4} />
+            <Text style={s.primaryText} numberOfLines={1}>{`Send · ${updateHeadline(unsentHere[0])}`}</Text>
+          </TouchableOpacity>
+        ) : nextPhotos ? (
+          <TouchableOpacity style={s.primary} activeOpacity={0.85} accessibilityRole="button"
+            onPress={() => { tap(); router.replace({ pathname: '/trip-details', params: { id: nextPhotos.trip.id, share: 'update', update: nextPhotos.key, from: 'photos' } }); }}>
+            <Text style={s.primaryText} numberOfLines={1}>{`Next: ${[niceName(nextPhotos.customer?.name), nextPhotos.trip.ref_id].filter(Boolean).join(' ')}`}</Text>
+            <ChevronRight size={18} color={Colors.white} strokeWidth={2.6} />
+          </TouchableOpacity>
+        ) : (
+          <View style={[s.primary, { backgroundColor: '#E8F5EC' }]}><Text style={[s.primaryText, { color: '#15803D' }]}>Nothing else to send</Text></View>
+        )}
+      </View>
+    </View>
+  ) : null;
+  const checksBar = fromPhotos ? photosBar : fromChecks && leftHere > 0 ? workingBar : fromChecks && leftHere === 0 ? (
     <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4, flexDirection: 'column', gap: 10 }]}>
       <View style={s.waitRow}>
         <CircleCheckBig size={17} color="#15803D" strokeWidth={2.4} />
@@ -812,7 +877,8 @@ export default function TripDetailsScreen() {
       ) : null}
 
       {/* Sheets */}
-      <ShareSheet target={share} onClose={() => setShare(null)} trip={trip} phase={phase} f={f} position={position} remaining={remaining} trackingUrl={trackingUrl} onNeedTracking={refreshTracking} whatsappApi={whatsappApi} onShared={reload} />
+      <ShareSheet target={share} onClose={() => { setShare(null); if (resumeAfter) resumeCheck(); }} trip={trip} phase={phase} f={f} position={position} remaining={remaining} trackingUrl={trackingUrl} onNeedTracking={refreshTracking} whatsappApi={whatsappApi}
+        onShared={() => { if (share?.type === 'update') setPhotoSent(updateHeadline(share.update)); reload(); void queryClient.invalidateQueries({ queryKey: ['dashboard', 'actions', 'driver-updates'] }); }} />
       <MediaViewer
         items={viewer?.items ?? null}
         startIndex={viewer?.index ?? 0}
@@ -829,7 +895,12 @@ export default function TripDetailsScreen() {
       <PinSheet target={pinTarget} tripId={trip.id} timeOf={f.time} onClose={() => setPinTarget(null)} onSaved={reload} />
       <LogStopSheet trip={trip} entry={logEntry} f={f} tz={tz} onClose={() => setLogEntry(null)} onDone={reload} />
       <DelaySheet tripId={trip.id} stop={delayStop ? { id: delayStop.id, name: stopName(delayStop, stops.indexOf(delayStop)), delay_reason: delayStop.delay_reason, delay_note: delayStop.delay_note } : null}
-        onClose={() => setDelayStop(null)} onSaved={reload} onAddVideo={() => { const st = delayStop; if (st) void uploadAtStop(st); }} />
+        onClose={() => {
+          setDelayStop(null);
+          // Saved or not, Notify goes on to the message (it keeps "[reason]" when none was picked).
+          if (delayThenNotify) { setDelayThenNotify(false); setTimeout(() => setShare({ type: 'quick', kind: 'delay' }), 600); }
+        }}
+        onSaved={reload} saveLabel={delayThenNotify ? 'Save and tell the customer' : undefined} onAddVideo={() => { const st = delayStop; if (st) void uploadAtStop(st); }} />
       <TripTimesSheet visible={checkingTimes} trip={trip} tz={tz} stopId={timesStop} onClose={() => setCheckingTimes(false)} onDone={reload} />
       <MoreSheet
         visible={sheet === 'more'}
