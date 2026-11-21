@@ -26,6 +26,21 @@ export function StatusPill({ label, tone = 'gray', dot = true, solid, size = 'md
   );
 }
 
+/**
+ * A small icon + word tag for what something *is* — trip no., time, Monthly / Extra, round trip,
+ * size, plate (UI/UX plan rule 6: pictures, not sentences). `strong` = the dark trip-number tag.
+ */
+export function Tag({ icon: Icon, text, tone = 'gray', strong, mono }: { icon?: LucideIcon; text: string; tone?: Tone; strong?: boolean; mono?: boolean }) {
+  const t = tones[tone];
+  const fg = strong ? '#fff' : t.fg;
+  return (
+    <View style={[st.tag, { backgroundColor: strong ? color.ink : t.bg }]}>
+      {Icon ? <Icon size={12} color={fg} strokeWidth={2.4} /> : null}
+      <Text style={[st.tagText, { color: fg }, (strong || mono) && type.number, strong && { letterSpacing: 0.3 }]} numberOfLines={1}>{text}</Text>
+    </View>
+  );
+}
+
 /** A white card with the standard border and radius; `onPress` makes the whole card the button. */
 export function Card({ children, style, onPress, padded = true, accessibilityLabel }: {
   children: React.ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void; padded?: boolean; accessibilityLabel?: string;
@@ -152,6 +167,8 @@ const st = StyleSheet.create({
   pillDot: { width: 7, height: 7, borderRadius: 4 },
   pillText: { fontSize: 12, fontWeight: '700' },
   pillTextSm: { fontSize: 11 },
+  tag: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 3.5, flexShrink: 0 },
+  tagText: { fontSize: 12, fontWeight: '700' },
   card: { backgroundColor: color.surface, borderRadius: radius.card, borderWidth: 1, borderColor: color.line, overflow: 'hidden' },
   cardPad: { padding: 16 },
   pressed: { opacity: 0.85 },

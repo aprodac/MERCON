@@ -48,6 +48,8 @@ const MUTED = '#5F5F6E';
 const PAGE = '#F4F5F8';
 
 const tap = () => Haptics.selectionAsync().catch(() => {});
+/** A trip this far past its start that never started is "old", not live. */
+const STALE_MS = 2 * 86_400_000;
 
 
 export default function TripsScreen() {
@@ -119,11 +121,13 @@ export default function TripsScreen() {
     const attention: OperatorTrip[] = [];
     const road: OperatorTrip[] = [];
     const lateStart: OperatorTrip[] = [];
+    /** Never started and more than 2 days past the start: almost always left open, not live — at the bottom. */
+    const stale: OperatorTrip[] = [];
     for (const t of data.open) {
       const p = phaseOf(t.status);
       if (p !== 'running' && p !== 'delayed') continue;
       // Past its start but the driver never started: not on the road yet.
-      if (isLateToStart(t)) lateStart.push(t);
+      if (isLateToStart(t)) (now - new Date(tripDayIso(t) ?? now).getTime() > STALE_MS ? stale : lateStart).push(t);
       else if (needsAttention(t, now)) attention.push(t);
       else road.push(t);
     }
@@ -132,6 +136,7 @@ export default function TripsScreen() {
       attention: attention.sort(byStart),
       road: road.sort(byStart),
       lateStart: lateStart.sort(byStart),
+      stale: stale.sort(byStart),
     };
   }, [data.open, now]);
 
@@ -150,8 +155,10 @@ export default function TripsScreen() {
     { key: 'lateStart' as const, label: 'Not started', title: 'Not started — past start time', tone: '#B54708', data: board.lateStart },
     { key: 'attention' as const, label: 'Needs attention', title: 'Needs attention', tone: '#D92D20', data: board.attention },
     { key: 'road' as const, label: 'On the road', title: 'On the road', tone: '#2F5FD0', data: board.road },
+    // Old trips that never ran: kept, but under everything live (UI/UX plan rule 4: now first, old later).
+    { key: 'stale' as const, label: 'Old', title: 'Old — never started, over 2 days', tone: '#71717A', data: board.stale },
   ], [board, delayedTrips]);
-  const nowTotal = board.lateStart.length + board.attention.length + board.road.length;
+  const nowTotal = board.lateStart.length + board.attention.length + board.road.length + board.stale.length;
   const activeFilter = nowFilter !== 'all' && nowGroups.find((g) => g.key === nowFilter)?.data.length ? nowFilter : 'all';
   const nowSections = useMemo(
     () => (activeFilter === 'all' ? nowGroups.filter((g) => g.key !== 'delayed') : nowGroups.filter((g) => g.key === activeFilter))
@@ -689,7 +696,7 @@ function Empty({ icon: Icon, title, text, good, action }: {
 }
 
 /** History: by day (the date strip) or the ledger (every trip by number). */
-type NowFilter = 'all' | 'delayed' | 'lateStart' | 'attention' | 'road';
+type NowFilter = 'all' | 'delayed' | 'lateStart' | 'attention' | 'road' | 'stale';
 
 function FilterChip({ label, count, tone, on, onPress }: { label: string; count: number; tone?: string; on: boolean; onPress: () => void }) {
   return (

@@ -457,8 +457,12 @@ export const getTrips = async (req: Request, res: Response) => {
               id: true,
               name: true,
               rate: true,
+              // Monthly / Extra and the truck size as tags on the trip cards (UI/UX plan rule 6).
+              pricing_basis: true,
+              vehicle_class: true,
             }
           },
+          financials: { select: { quotation_pricing_basis: true, quotation_vehicle_class: true } },
           subcontract: {
             select: {
               id: true,
