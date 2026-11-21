@@ -88,3 +88,28 @@ Big buttons, fewer words, the "Always" location step, clearer install / update.
 
 Each phase: screenshots (Expo web) in `docs/screenshots/`, Lazin sees it before it is final,
 then an operator build.
+
+---
+
+## Reports track (owner, 21 Nov: "the types of reports, their UI, the features we give through reports, the reports on Home")
+
+### What exists (operator app, 21 Nov)
+| Group | Report | State |
+|---|---|---|
+| Hub hero | Yesterday: trips, on-time %, late, avg late, worst + Trip sheet / Delay report quick buttons | good |
+| Trip sheets | Daily trip sheet · Monthly trip sheet · Statement of account (Excel, column picker, preview) | works, text-heavy form |
+| Delays | Daily delay report (JD columns, By driver / truck / route / customer, Excel) · Drivers often late · Late, no reason yet | delay report reworked 21 Nov (chips, filter sheet, focus card) |
+| Profit | By customer · By truck · By route + on-time | shows "100% margin" when no costs are entered — misleading |
+| Home | Needs you (4 cards) · Monthly / Extra · Live trips · Fleet utilisation (folded) | no "how did yesterday go" |
+
+### What Lazin asked for that is still missing
+- **Customer report** (#10093, JD #9514–20): one customer (iMile, JDL…) — logo, on-time %, late trips, JD-layout Excel to send them. Today: delay report + customer filter, three taps deep.
+- **Monthly sheet → daily sheet from the phone** (#9843): the daily sheet exists; the link from a monthly set to its daily sheet doesn't.
+- **Every report downloadable on the phone, view only** (#9849): done for sheets, delays, profit — check the rest as they are added.
+
+### Plan
+1. **Hub by question, not by file type** — "How did we do?" (yesterday hero, on-time trend 7 days), "Send to a customer" (customer report, trip sheets, statement), "Find problems" (delays, drivers often late, no reason), "Money" (profit; the diesel / fuel warnings move here from the top).
+2. **Customer report** (new screen, reuses `/reports/delays/transit?customer_id=` + trip sheet export): logo header, on-time ring, late trips, "Send to <customer>" Excel in JD's layout. Entry from the hub and from a customer's page.
+3. **Driver / truck card** (done in the delay report as the focus card) — also reachable from a driver's / truck's own page ("This month: 3 days late").
+4. **Profit honesty**: with no costs entered, say "Costs not entered — profit = revenue" (grey), not a green 100% ring.
+5. **Home**: one slim "Yesterday" line under Needs you — "94 trips · 85% on time · 14 late" with the on-time bar — tap → delay report. Nothing else added to Home (Monthly / Extra stays the main block).
