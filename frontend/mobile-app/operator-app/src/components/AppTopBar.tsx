@@ -39,9 +39,11 @@ interface AppTopBarProps {
   urgent?: number;
   /** Show a back arrow instead of the menu (pages opened from another page). */
   onBack?: () => void;
+  /** A second line under the title (whose page it is: a customer, a truck). */
+  subtitle?: string | null;
 }
 
-export function AppTopBar({ title, actions = [], hideBell, urgent = 0, onBack }: AppTopBarProps) {
+export function AppTopBar({ title, actions = [], hideBell, urgent = 0, onBack, subtitle }: AppTopBarProps) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const notifications = useNotifications();
@@ -55,7 +57,10 @@ export function AppTopBar({ title, actions = [], hideBell, urgent = 0, onBack }:
         {title ? (
           <View style={s.titleRow}>
             <PageIconTile title={title} />
-            <Text style={s.title} numberOfLines={1}>{title}</Text>
+            <View style={{ flexShrink: 1, minWidth: 0 }}>
+              <Text style={s.title} numberOfLines={1}>{title}</Text>
+              {subtitle ? <Text style={s.subtitle} numberOfLines={1}>{subtitle}</Text> : null}
+            </View>
           </View>
         ) : (
           <View style={s.brand}>
@@ -94,6 +99,7 @@ const s = StyleSheet.create({
   btn: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: BORDER },
   titleRow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9, marginLeft: 4 },
   title: { flexShrink: 1, fontSize: 20, fontWeight: '700', color: FG, letterSpacing: -0.3 },
+  subtitle: { fontSize: 12.5, fontWeight: '600', color: '#6B6B76', marginTop: -1 },
   brand: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 4 },
   mark: { width: 36, height: 24 },
   word: { fontSize: 15, fontWeight: '700', color: FG, letterSpacing: 1.5 },

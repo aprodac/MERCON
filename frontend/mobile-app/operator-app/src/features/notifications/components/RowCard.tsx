@@ -9,6 +9,7 @@
  * All take a TripCard (GET /operator-inbox/cards); without one a row keeps its icon.
  */
 import React from 'react';
+import { tone as uiTone } from '@/ui/tokens';
 import { View, Text, StyleSheet } from 'react-native';
 import {
   ArrowRight, Building2, CalendarDays, Clock3, Handshake, MapPin, RotateCcw, Truck, type LucideIcon,
@@ -21,12 +22,13 @@ import type { DriverCard, TripCard } from '../api/notificationsApi';
 import { INK, MUTED } from './parts';
 
 export type PillTone = 'red' | 'amber' | 'green' | 'blue' | 'gray';
+/** Same colours as every other pill in the app (design system, src/ui/tokens.ts). */
 export const PILL: Record<PillTone, { fg: string; bg: string }> = {
-  red: { fg: '#B42318', bg: '#FEE4E2' },
-  amber: { fg: '#B54708', bg: '#FEF0C7' },
-  green: { fg: '#067647', bg: '#DCFAE6' },
-  blue: { fg: '#3538CD', bg: '#E0EAFF' },
-  gray: { fg: '#3F3F46', bg: '#F1F1F3' },
+  red: { fg: uiTone.red.fg, bg: uiTone.red.bg },
+  amber: { fg: uiTone.amber.fg, bg: uiTone.amber.bg },
+  green: { fg: uiTone.green.fg, bg: uiTone.green.bg },
+  blue: { fg: uiTone.blue.fg, bg: uiTone.blue.bg },
+  gray: { fg: uiTone.gray.fg, bg: uiTone.gray.bg },
 };
 
 /** The driver's photo, the customer's logo on its corner; a lone logo or the icon when that's all there is. */
