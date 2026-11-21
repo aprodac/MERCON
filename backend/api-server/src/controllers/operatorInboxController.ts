@@ -8,6 +8,8 @@ import {
   MARKED_READ_CHANNEL, SHARE_LINK_TTL_DAYS, buildShareMessage, loadDocumentExpiries, loadDriverUpdates, loadTripDriverUpdates,
   newShareToken, updateHeadline,
 } from '../services/operatorInbox';
+import { MAX_CARDS, loadDriverCards, loadTripCards } from '../services/tripCards';
+import { isUuid } from '../utils/uuid';
 
 /** GET /operator-inbox/driver-updates — recent driver photo/video batches with who forwarded them. */
 export const getDriverUpdates = async (_req: Request, res: Response) => {
@@ -283,6 +285,24 @@ export const getTripDriverUpdates = async (req: Request, res: Response) => {
     res.json({ success: true, data: { updates, whatsapp_api_available: whatsappService.isConfigured() } });
   } catch (error) {
     logger.error({ err: error }, 'trip driver updates failed');
+    res.status(500).json({ success: false, error: { message: 'Internal server error' } });
+  }
+};
+
+/**
+ * GET /operator-inbox/cards?trips=<id,id…>&drivers=<id,id…> — the faces and
+ * tags the Notifications tabs show for each row (services/tripCards).
+ */
+export const getCards = async (req: Request, res: Response) => {
+  const list = (v: unknown) => [...new Set(String(v ?? '').split(',').map((x) => x.trim()).filter(isUuid))].slice(0, MAX_CARDS);
+  try {
+    const [trips, drivers] = await Promise.all([
+      loadTripCards(prisma, list(req.query.trips)),
+      loadDriverCards(prisma, list(req.query.drivers)),
+    ]);
+    res.json({ success: true, data: { trips, drivers } });
+  } catch (error) {
+    logger.error({ err: error }, 'operator inbox cards failed');
     res.status(500).json({ success: false, error: { message: 'Internal server error' } });
   }
 };

@@ -256,6 +256,44 @@ export function isDutyCategory(category?: string | null): boolean {
   return /\b1[02]\s*(h|hr|hrs|hours?)\b/.test(c) || /\bduty\b/.test(c);
 }
 
+/**
+ * When a 10 / 12 hours duty ends: its real start + its hours once started (TestFlight 9 Nov:
+ * "Kashif started at 20:01, 10 hours duty, it should end at 06:01 but shows 08:00" — the
+ * planned end was shown). Not started yet: the planned start + its hours, else the planned end.
+ */
+export function dutyEndsAt(
+  trip: { actual_start?: string | Date | null; planned_start?: string | Date | null; planned_end?: string | Date | null },
+  hours: number | null | undefined,
+): string | null {
+  const at = (d: string | Date | null | undefined) => (d ? new Date(d).getTime() : NaN);
+  const plus = (ms: number) => new Date(ms + (hours ?? 0) * 3_600_000).toISOString();
+  if (hours && Number.isFinite(at(trip.actual_start))) return plus(at(trip.actual_start));
+  if (hours && Number.isFinite(at(trip.planned_start))) return plus(at(trip.planned_start));
+  return trip.planned_end ? new Date(trip.planned_end).toISOString() : null;
+}
+
+/**
+ * The hours a trip really takes up, for "is the driver free then?": from its real start
+ * (else the planned one) to its real end, else — once started — a duty's start + hours or
+ * the planned end moved by as much as the start moved. TestFlight 10 Nov: Safiullah's 10 h
+ * duty planned 17:30 started at 06:00 (ends 16:00), yet a 21:00 trip was refused as
+ * "booked at 17:30". Times are epoch ms; null without any start.
+ */
+export function tripWindow(
+  t: { planned_start?: string | Date | null; planned_end?: string | Date | null; actual_start?: string | Date | null; actual_end?: string | Date | null; rate_category?: string | null },
+  fallbackHours = 8,
+): { start: number; end: number } | null {
+  const ms = (d: string | Date | null | undefined) => (d ? new Date(d).getTime() : NaN);
+  const ps = ms(t.planned_start); const pe = ms(t.planned_end); const as = ms(t.actual_start); const ae = ms(t.actual_end);
+  const start = Number.isFinite(as) ? as : ps;
+  if (!Number.isFinite(start)) return null;
+  if (Number.isFinite(ae)) return { start, end: ae };
+  const hours = dutyHours(t.rate_category);
+  if (hours) return { start, end: start + hours * 3_600_000 };
+  if (Number.isFinite(pe)) return { start, end: Number.isFinite(as) && Number.isFinite(ps) ? pe + (as - ps) : pe };
+  return { start, end: start + fallbackHours * 3_600_000 };
+}
+
 /** Hours of a duty trip (10 or 12), else null. */
 export function dutyHours(category?: string | null): 10 | 12 | null {
   if (!isDutyCategory(category)) return null;
@@ -283,12 +321,15 @@ export function isRoundTrip(trip?: Partial<TripLike> | null): boolean {
   if (trip.destination?.includes('[RETURN:')) return true;
   if (trip.stops?.some((s) => (s.location_name || '').includes('[RETURN:'))) return true;
 
-  const hasSecondPickup = (trip.stops ?? []).some((s, idx) => idx > 0 && s.stop_type === 'Pickup');
-  if (hasSecondPickup) return true;
-
-  // Circular round trip: first and last stop are the same place (LEGACY ONLY for trips with no explicit leg_index).
+  // A later Load meant "the way back starts here" only on old trips saved without legs. With legs
+  // (every trip since), a Load in between is just a stop where the truck loads more (#8135, and
+  // Check stop times' Load stops) — a one-way trip must not turn into a round trip because of it.
   const stops = trip.stops ?? [];
   const hasStructuredLegs = stops.some((s) => s.leg_index !== undefined && s.leg_index !== null);
+  const hasSecondPickup = stops.some((s, idx) => idx > 0 && s.stop_type === 'Pickup');
+  if (hasSecondPickup && !hasStructuredLegs) return true;
+
+  // Circular round trip: first and last stop are the same place (LEGACY ONLY for trips with no explicit leg_index).
   if (!hasStructuredLegs && stops.length >= 3) {
     const first = (stops[0].location_name || stops[0].location?.name || '').toLowerCase().trim();
     const last = (stops[stops.length - 1].location_name || stops[stops.length - 1].location?.name || '').toLowerCase().trim();
@@ -1001,6 +1042,12 @@ export interface BuildTripStopLocationInput {
   update_canonical_location?: boolean | null;
   planned_arrival?: Date | string | null;
   notes?: string | null;
+  /**
+   * A stop in between: Load or Offload there (WhatsApp 5 Nov #8135: "offload and pick-up
+   * selecting for location add"). Unset = Offload, as every stop in between was before.
+   * Ignored for the start / end of a leg, whose kind is fixed.
+   */
+  stop_type?: 'Pickup' | 'Dropoff' | null;
 }
 
 export interface BuildTripStopsInput {
@@ -1081,7 +1128,7 @@ export function buildTripStops(input: BuildTripStopsInput): BuiltTripStop[] {
   if (Array.isArray(input.intermediates)) {
     for (const inter of input.intermediates) {
       if (sanitizeName(inter) || inter.location_id) {
-        result.push(makeStop(inter, 0, 'Dropoff'));
+        result.push(makeStop(inter, 0, inter.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff'));
       }
     }
   }
@@ -1107,7 +1154,7 @@ export function buildTripStops(input: BuildTripStopsInput): BuiltTripStop[] {
     if (Array.isArray(input.returnIntermediates)) {
       for (const inter of input.returnIntermediates) {
         if (sanitizeName(inter) || inter.location_id) {
-          result.push(makeStop(inter, 1, 'Dropoff'));
+          result.push(makeStop(inter, 1, inter.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff'));
         }
       }
     }

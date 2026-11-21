@@ -1,3 +1,4 @@
+import { customerRoute, updateHeadline as sharedUpdateHeadline } from '@mercon/shared-types';
 /**
  * The operator inbox beside the dashboard map.
  *
@@ -88,6 +89,8 @@ interface TripRowForUpdates {
   } | null;
   vehicle: { plate_number: string } | null;
   driver: { first_name: string; last_name: string; phone_primary: string | null } | null;
+  /** A third-party trip's partner driver (no MERCON driver account). */
+  subcontract?: { driverName: string | null; driverPhone: string | null } | null;
   stops: Array<TripMediaStopRow & { stop_type: string; location_name: string | null; location_address: string | null; leg_index?: number | null }>;
 }
 
@@ -164,7 +167,11 @@ export function buildDriverUpdates(
       trip: { id: t.id, ref_id: t.ref_id, status: t.status, route: routeOf(t.stops) },
       customer,
       vehicle_plate: t.vehicle?.plate_number ?? null,
-      driver: t.driver ? { name: `${t.driver.first_name} ${t.driver.last_name}`.trim(), phone: t.driver.phone_primary } : null,
+      driver: t.driver
+        ? { name: `${t.driver.first_name} ${t.driver.last_name}`.trim(), phone: t.driver.phone_primary }
+        : t.subcontract?.driverName || t.subcontract?.driverPhone
+          ? { name: `${t.subcontract.driverName?.trim() || 'Partner driver'} (3PL)`, phone: t.subcontract.driverPhone ?? null }
+          : null,
     };
 
     const batches: Array<{ stopId: string | null; delayNote: string | null; items: LiveMediaItem[] }> = [
@@ -228,19 +235,9 @@ export function buildDriverUpdates(
     .slice(0, MAX_UPDATES);
 }
 
-const STAGE_PHRASE: Record<LiveMediaStage, string> = {
-  loaded: 'Loaded at',
-  arrived: 'Arrived at',
-  stop: 'Stop at',
-  delivered: 'Delivered at',
-  delay: 'Delay on the way to',
-  log: 'Trip update at',
-  other: 'Photos from',
-};
-
+/** The message's first line, in the customer's words (shared-types updateHeadline, same as the operator app's caption). */
 export function updateHeadline(u: Pick<DriverUpdate, 'stage' | 'stop' | 'place'>): string {
-  if (u.stage === 'log' && !u.stop) return u.place ? `Trip update near ${u.place}` : 'Trip update';
-  return u.stop ? `${STAGE_PHRASE[u.stage]} ${u.stop.name}` : u.stage === 'delay' ? 'Delay reported' : 'Trip photos';
+  return sharedUpdateHeadline(u);
 }
 
 /** The WhatsApp message. Kept short — operators forward many of these a day. */
@@ -253,7 +250,7 @@ export function buildShareMessage(u: DriverUpdate, items: LiveMediaItem[], share
   // One fact per labelled line — run together, they wrapped into a jumble on a phone (TestFlight).
   const lines = [`*${[u.trip.ref_id, updateHeadline(u)].filter(Boolean).join(' · ')}*`];
   if (u.customer?.name) lines.push(`Customer: ${u.customer.name}`);
-  if (u.trip.route) lines.push(`Route: ${u.trip.route}`);
+  if (u.trip.route) lines.push(`Route: ${customerRoute(u.trip.route)}`);
   if (u.vehicle_plate) lines.push(`Truck: ${u.vehicle_plate}`);
   if (u.driver?.name) lines.push(`Driver: ${u.driver.name}`);
   if (u.delay_note) lines.push(`Reason: ${u.delay_note}`);
@@ -314,6 +311,7 @@ async function loadUpdatesWhere(
         },
         vehicle: { select: { plate_number: true } },
         driver: { select: { first_name: true, last_name: true, phone_primary: true } },
+        subcontract: { select: { driverName: true, driverPhone: true } },
         stops: {
           where: { deletedAt: null },
           select: {

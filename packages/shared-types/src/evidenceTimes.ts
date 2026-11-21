@@ -234,10 +234,17 @@ export function resolveStopTimes(rows: StopTimeRow[], tz: string, fallbackIso: s
     if (s.arrival.iso && last && Date.parse(s.arrival.iso) < Date.parse(last) && !s.arrival.error) {
       s.arrival.error = 'Earlier than the stop before';
     }
-    if (s.arrival.iso && s.departure.iso && Date.parse(s.departure.iso) < Date.parse(s.arrival.iso) && !s.departure.error) {
+    // Left vs arrived at one stop, to the minute: the sheet sets no seconds, so a recorded 14:39:25
+    // arrival and a 14:39 "left" set on the wheel are the same minute (TestFlight 12 Nov).
+    if (s.arrival.iso && s.departure.iso && minuteOf(s.departure.iso) < minuteOf(s.arrival.iso) && !s.departure.error) {
       s.departure.error = 'Left before arrived';
     }
     last = s.departure.iso ?? s.arrival.iso ?? last;
   }
   return out;
+}
+
+/** Whole minutes since the epoch: times on the sheet are set and shown to the minute. */
+function minuteOf(iso: string): number {
+  return Math.floor(Date.parse(iso) / 60_000);
 }

@@ -7,7 +7,7 @@ import { ArrowUpRight, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Fl
 import { Colors, Spacing, Radius } from '@mercon/mobile-shared/theme/tokens';
 import { addDaysToDateStr, dropoffDayOffset, returnLegDayOffsets } from '@mercon/shared-types';
 import type { CreateTripForm } from '../useCreateTrip';
-import { Chip, ErrorText, Section, ValueTile, fmtDay, niceName, tap } from './ui';
+import { Chip, ErrorText, Section, Segmented, ValueTile, fmtDay, niceName, tap } from './ui';
 import { WhenSheet, type WhenValue } from './WhenSheet';
 import { TransitSheet, transitText } from './TransitSheet';
 import { RouteTiming } from './RouteTiming';
@@ -35,7 +35,7 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
   const tomorrow = addDaysToDateStr(form.today, 1);
 
   const suggestedBadge = !form.dropoffTouched && slot.dropoffTime ? <Chip label="Suggested" /> : null;
-  const pickupSet = Boolean(slot.pickupTime && (form.isMonthly || slot.date));
+  const pickupSet = Boolean(slot.pickupTime && (form.daysMode || slot.date));
 
   // Round trip: the way back runs on its own times, often the next day — a
   // monthly contract says which day of each run ("Day 2"), a single trip a date.
@@ -52,7 +52,7 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
   const returnHome: WhenValue | null = slot.returnDropoffTime && returnLoad
     ? { date: slot.returnDropoffDate || returnLoad.date, time: slot.returnDropoffTime, day: retDays.arrival ?? returnLoad.day }
     : null;
-  const show = (v: WhenValue | null) => (!v ? '' : form.isMonthly ? `${dayLabel(v.day ?? 0)} · ${v.time}` : `${fmtDay(v.date)} · ${v.time}`);
+  const show = (v: WhenValue | null) => (!v ? '' : form.daysMode ? `${dayLabel(v.day ?? 0)} · ${v.time}` : `${fmtDay(v.date)} · ${v.time}`);
   /** Minutes from pickup to the return loading, so the route timing starts the way back there. */
   const returnLoadAt = round && returnLoad && slot.pickupTime ? (returnLoad.day ?? 0) * 1440 + toMin(returnLoad.time) - toMin(slot.pickupTime) : null;
   const returnTo = (slot.returnDestination || '').trim() || slot.origin;
@@ -111,7 +111,7 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
   const setReturnTransit = (min: number, load: WhenValue | null = returnLoad) => {
     if (!load) return;
     const { time, days } = later(load.time, min);
-    form.setReturnDropoff(form.isMonthly
+    form.setReturnDropoff(form.daysMode
       ? { returnDropoffTime: time, returnDropoffDay: (load.day ?? 0) + days }
       : { returnDropoffDate: addDaysToDateStr(load.date, days), returnDropoffTime: time });
   };
@@ -135,7 +135,7 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
   };
   const setTransit = (min: number) => {
     const { time, days } = transitAt(min);
-    form.setDropoff(form.isMonthly
+    form.setDropoff(form.daysMode
       ? { dropoffTime: time, dropoffDay: round ? days : undefined }
       : { dropoffDate: addDaysToDateStr(slot.date || form.today, days), dropoffTime: time });
     if (sameBackOn) setReturnTransit(min);
@@ -159,7 +159,11 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
       hitSlop={8}
     >
       <Text style={styles.transitLink}>
-        {form.savedOutbound != null && !form.dropoffTouched ? `Given TT ${transitText(form.savedOutbound)} for this route · ` : ''}See transit times
+        {form.savedOutbound != null && !form.dropoffTouched
+          ? `Given TT ${transitText(form.savedOutbound)} for this route · `
+          : form.historyTT.out && !form.dropoffTouched
+            ? `Suggested ${transitText(form.historyTT.out.minutes)} · from your last ${form.historyTT.out.trips} trips · `
+            : ''}See transit times
       </Text>
     </TouchableOpacity>
   ) : null;
@@ -232,9 +236,9 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
         {savedLine('return')}
         <ErrorText>{err('returnPickup') || err('returnDropoff')}</ErrorText>
         {runMinutes && runMinutes > 0 ? (
-          <Text style={[styles.hint, runMinutes >= 1440 && form.isMonthly && { color: Colors.danger, fontWeight: '600' }]}>
+          <Text style={[styles.hint, runMinutes >= 1440 && form.daysMode && { color: Colors.danger, fontWeight: '600' }]}>
             {`Whole run ${runLength(runMinutes)}.`}
-            {runMinutes >= 1440 && form.isMonthly ? ' Longer than a day: on back-to-back days one driver and truck are still on the road when the next run starts. Rotate crews on step 3, or leave days between runs.' : ''}
+            {runMinutes >= 1440 && form.daysMode ? ' Longer than a day: on back-to-back days one driver and truck are still on the road when the next run starts. Rotate crews on step 3, or leave days between runs.' : ''}
           </Text>
         ) : null}
         {!returnLoad ? (
@@ -261,7 +265,17 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
 
   return (
     <View style={{ gap: Spacing.sm }}>
-      {form.isMonthly ? (
+      {/* An extra trip on one day, or the same trip on several days (TestFlight 8–9 Nov: "extra trips
+          also being able to schedule") — one trip per day, each priced per trip. */}
+      {!form.isMonthly ? (
+        <Segmented
+          options={[{ value: 'one', label: 'One day' }, { value: 'days', label: 'Several days' }]}
+          value={form.extraDays ? 'days' : 'one'}
+          onChange={(v) => form.setExtraDays(v === 'days')}
+          style={{ backgroundColor: Colors.gray100 }}
+        />
+      ) : null}
+      {form.daysMode ? (
         <>
           <MonthlyDays form={form} error={err('selectedDates')} />
           <Section icon={Clock} tone="green" title="Daily timing">
@@ -333,7 +347,7 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
               <Text style={styles.hint}>Set the pickup first — the drop-off is then suggested from the {form.dutyMinutes ? 'duty length' : 'drive time'}.</Text>
             ) : !form.dropoffTouched ? (
               <Text style={styles.hint}>
-                {form.dutyMinutes ? 'Filled in from the duty length' : 'Filled in from the drive-only time — no rest included'}. Tap to plan the real arrival.
+                {form.dutyMinutes ? 'Filled in from the duty length' : form.savedOutbound != null ? 'Filled in from the Given TT for this route' : form.historyTT.out ? `Filled in from how long your last ${form.historyTT.out.trips} trips took` : 'Filled in from the drive-only time — no rest included'}. Tap to plan the real arrival.
               </Text>
             ) : null}
           </Section>
@@ -365,7 +379,7 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
       <WhenSheet
         visible={picker === 'pickup'}
         title="Pickup"
-        mode={form.isMonthly ? 'time' : 'datetime'}
+        mode={form.daysMode ? 'time' : 'datetime'}
         value={{ date: slot.date || form.today, time: slot.pickupTime }}
         today={form.today}
         tz={form.tz}
@@ -378,14 +392,14 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
       <WhenSheet
         visible={picker === 'dropoff'}
         title="Drop-off"
-        mode={form.isMonthly ? 'time' : 'datetime'}
+        mode={form.daysMode ? 'time' : 'datetime'}
         value={outboundArrival}
         from={pickupSet ? { date: slot.date || form.today, time: slot.pickupTime, day: 0 } : undefined}
-        days={form.isMonthly && round}
+        days={form.daysMode && round}
         today={form.today}
         tz={form.tz}
         onDone={(v) => {
-          form.setDropoff(form.isMonthly ? { dropoffTime: v.time, dropoffDay: round ? v.day : undefined } : { dropoffDate: v.date, dropoffTime: v.time });
+          form.setDropoff(form.daysMode ? { dropoffTime: v.time, dropoffDay: round ? v.day : undefined } : { dropoffDate: v.date, dropoffTime: v.time });
           setPicker(null);
         }}
         onClose={() => setPicker(null)}
@@ -395,15 +409,15 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
           <WhenSheet
             visible={picker === 'returnPickup'}
             title="Return loading"
-            mode={form.isMonthly ? 'time' : 'datetime'}
-            days={form.isMonthly}
+            mode={form.daysMode ? 'time' : 'datetime'}
+            days={form.daysMode}
             value={returnLoad ?? outboundArrival}
             from={slot.dropoffTime ? outboundArrival : undefined}
             fromLabel={`arriving at ${returnFrom || 'the drop-off'}`}
             today={form.today}
             tz={form.tz}
             onDone={(v) => {
-              form.setReturnPickup(form.isMonthly ? { returnPickupTime: v.time, returnPickupDay: v.day ?? 0 } : { returnPickupDate: v.date, returnPickupTime: v.time });
+              form.setReturnPickup(form.daysMode ? { returnPickupTime: v.time, returnPickupDay: v.day ?? 0 } : { returnPickupDate: v.date, returnPickupTime: v.time });
               if (sameBackOn && outTransit != null) setReturnTransit(outTransit, { date: v.date, time: v.time, day: v.day ?? 0 });
               setPicker(null);
             }}
@@ -412,8 +426,8 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
           <WhenSheet
             visible={picker === 'returnDropoff'}
             title="Arrival home"
-            mode={form.isMonthly ? 'time' : 'datetime'}
-            days={form.isMonthly}
+            mode={form.daysMode ? 'time' : 'datetime'}
+            days={form.daysMode}
             value={returnHome ?? returnLoad ?? outboundArrival}
             from={returnLoad ?? undefined}
             fromLabel="loading"
@@ -421,7 +435,7 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
             tz={form.tz}
             onDone={(v) => {
               setSameBack(false);
-              form.setReturnDropoff(form.isMonthly ? { returnDropoffTime: v.time, returnDropoffDay: v.day ?? 0 } : { returnDropoffDate: v.date, returnDropoffTime: v.time });
+              form.setReturnDropoff(form.daysMode ? { returnDropoffTime: v.time, returnDropoffDay: v.day ?? 0 } : { returnDropoffDate: v.date, returnDropoffTime: v.time });
               setPicker(null);
             }}
             onClose={() => setPicker(null)}
@@ -467,7 +481,7 @@ function MonthlyDays({ form, error }: { form: CreateTripForm; error?: string }) 
   };
 
   return (
-    <Section icon={CalendarDays} tone="blue" title="Operating days" badge={form.selectedDates.length ? <Chip label={`${form.selectedDates.length} days`} tone="accent" /> : null}>
+    <Section icon={CalendarDays} tone="blue" title={form.isMonthly ? "Operating days" : "Trip days"} badge={form.selectedDates.length ? <Chip label={`${form.selectedDates.length} days`} tone="accent" /> : null}>
       <View style={styles.monthHead}>
         <TouchableOpacity onPress={() => setMonth(new Date(year, mon - 1, 1))} hitSlop={10} style={styles.monthNav}>
           <ChevronLeft size={18} color={Colors.gray700} />

@@ -5,7 +5,7 @@ import {
   FolderTree, CalendarCheck, BarChart3, FileBarChart, Coins, TrendingUp,
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
-  ArrowLeftRight, Percent, Banknote, Eraser,
+  ArrowLeftRight, Percent, Banknote, Eraser, Sparkles,
 } from 'lucide-react';
 import type { ModuleKey } from '@mercon/shared-types';
 
@@ -197,6 +197,11 @@ export const NAV_PAGES: NavPage[] = [
   },
 
   // Workspace
+  {
+    id: 'reports', label: 'Reports', path: '/reports', icon: FileBarChart, section: 'workspace', moduleKey: 'reports', permissionKey: 'reports.view',
+    keywords: ['delay report', 'daily delay', 'late trucks', 'on time', 'transit time', 'daily sheet', 'monthly sheet', 'excel export', 'trip sheet'],
+    match: (p) => p === '/reports' || (p.startsWith('/reports/') && p !== '/reports/custom'),
+  },
   { id: 'report-builder', label: 'Report builder', path: '/report-builder', icon: SlidersHorizontal, section: 'workspace', moduleKey: 'report-builder', permissionKey: 'reports.view', keywords: ['quick report', 'advanced builder', 'custom report'] },
   {
     id: 'documents', label: 'Documents', path: '/documents', icon: Files, section: 'workspace', moduleKey: 'documents', keywords: ['files', 'expiry'],
@@ -247,6 +252,7 @@ export const SETTINGS_PAGES: SettingsNavPage[] = [
   { id: 'document-types', label: 'Document types', path: '/settings/document-types', icon: FileType, settingsGroup: 'master-data', adminOnly: true },
   { id: 'recycle-bin', label: 'Recycle bin', path: '/settings/recycle-bin', icon: Trash2, settingsGroup: 'safety', moduleKey: 'recycle-bin', keywords: ['trash', 'deleted', 'restore'] },
   { id: 'audit-log', label: 'Audit log', path: '/settings/audit-log', icon: ScrollText, settingsGroup: 'safety', superAdminOnly: true, keywords: ['audit trail', 'history'] },
+  { id: 'ai-usage', label: 'AI usage', path: '/settings/ai-usage', icon: Sparkles, settingsGroup: 'safety', adminOnly: true, keywords: ['ai', 'gemini', 'cost', 'tokens', 'sar', 'inr', 'billing', 'ocr', 'screenshot'] },
   { id: 'error-console', label: 'Error console', path: '/settings/error-console', icon: AlertTriangle, settingsGroup: 'safety', adminOnly: true, keywords: ['errors', 'logs'] },
   { id: 'system-health', label: 'System health', path: '/settings/system-health', icon: Activity, settingsGroup: 'safety', superAdminOnly: true, keywords: ['status', 'diagnostics'] },
   { id: 'data-cleanup', label: 'Clean up data', path: '/settings/data-cleanup', icon: Eraser, settingsGroup: 'safety', superAdminOnly: true, keywords: ['reset', 'test data', 'demo data', 'wipe', 'purge'] },

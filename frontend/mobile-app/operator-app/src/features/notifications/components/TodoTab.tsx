@@ -4,6 +4,8 @@
  * sections by urgency. Several items of one kind fold into one row that opens
  * a sheet, worst first. Chips narrow it to trips, photos, documents or money.
  * "Mark all read" hides what's shown for a while (hooks/useReadTodo).
+ * Each row shows the driver's photo, the customer's logo and the trip's tags
+ * (no., date, round trip / one-way, plate, route) instead of a sentence.
  */
 import React, { useMemo, useState } from 'react';
 import { View, Text, ScrollView, RefreshControl, TouchableOpacity } from 'react-native';
@@ -11,6 +13,7 @@ import { CircleCheckBig, TriangleAlert } from 'lucide-react-native';
 import type { ActionGroup, ActionIntent, ActionItem, ActionKind, Urgency } from '../../dashboard/actions/actionModel';
 import { ActionRow, GroupRow, KindSheet, groupByKind } from '../../dashboard/actions/NeedsAction';
 import { Chips, EmptyState, SectionLabel, SkeletonCard, p, tap, INK } from './parts';
+import { useCards } from '../hooks/useCards';
 
 export type GroupFilter = 'all' | ActionGroup;
 
@@ -18,7 +21,8 @@ const GROUP_LABEL: Record<ActionGroup, string> = { trips: 'Trips', whatsapp: 'Ph
 
 const SECTIONS: { urgency: Urgency; title: string }[] = [
   { urgency: 'now', title: 'Urgent' },
-  { urgency: 'today', title: 'Today' },
+  // Not "Today": the items aren't from today, they need doing soon (TestFlight 7 Nov).
+  { urgency: 'today', title: 'To do' },
   { urgency: 'watch', title: 'Can wait' },
 ];
 
@@ -53,6 +57,9 @@ export function TodoTab({ items, hidden = 0, onMarkRead, onShowRead, initialFilt
   // A filter whose items have all been handled falls back to All.
   const active = chips.some((c) => c.value === filter) ? filter : 'all';
   const shown = useMemo(() => (active === 'all' ? items : items.filter((i) => i.group === active)), [items, active]);
+  const tripIds = useMemo(() => items.map((i) => i.tripId), [items]);
+  const driverIds = useMemo(() => items.map((i) => i.driverId), [items]);
+  const cards = useCards(tripIds, driverIds);
 
   return (
     <>
@@ -100,9 +107,9 @@ export function TodoTab({ items, hidden = 0, onMarkRead, onShowRead, initialFilt
                   <View style={p.card}>
                     {rows.map((r, i) =>
                       r.type === 'item' ? (
-                        <ActionRow key={r.item.key} item={r.item} first={i === 0} now={now} onIntent={onIntent} onOpenTrip={onOpenTrip} onMarkRead={onMarkRead ? (it) => onMarkRead([it]) : undefined} />
+                        <ActionRow key={r.item.key} item={r.item} first={i === 0} now={now} cards={cards} onIntent={onIntent} onOpenTrip={onOpenTrip} onMarkRead={onMarkRead ? (it) => onMarkRead([it]) : undefined} />
                       ) : (
-                        <GroupRow key={r.kind} kind={r.kind} items={r.items} first={i === 0} now={now} onPress={() => { tap(); setSheet({ kind: r.kind, urgency: sec.urgency }); }} />
+                        <GroupRow key={r.kind} kind={r.kind} items={r.items} first={i === 0} now={now} cards={cards} onPress={() => { tap(); setSheet({ kind: r.kind, urgency: sec.urgency }); }} />
                       ),
                     )}
                   </View>
@@ -112,7 +119,7 @@ export function TodoTab({ items, hidden = 0, onMarkRead, onShowRead, initialFilt
           )}
         </View>
       </ScrollView>
-      <KindSheet kind={sheet?.kind ?? null} items={sheet ? shown.filter((i) => i.urgency === sheet.urgency) : []} now={now} onClose={() => setSheet(null)} onIntent={onIntent} onOpenTrip={onOpenTrip} onMarkRead={onMarkRead ? (it) => onMarkRead([it]) : undefined} />
+      <KindSheet kind={sheet?.kind ?? null} items={sheet ? shown.filter((i) => i.urgency === sheet.urgency) : []} now={now} cards={cards} onClose={() => setSheet(null)} onIntent={onIntent} onOpenTrip={onOpenTrip} onMarkRead={onMarkRead ? (it) => onMarkRead([it]) : undefined} />
     </>
   );
 }

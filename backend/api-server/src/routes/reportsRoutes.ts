@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { getSummary, getFleetPerformance, getDriverPerformance, getRevenueReport, getCustomReport } from '../controllers/reportsController';
 import { getDelayLog, getDelayGrid, getDelayAnalysis } from '../controllers/delayReportsController';
+import { getTransitDelayReport, exportTransitDelayReport, getUnpricedTrips } from '../controllers/transitDelayController';
+import { getProfitReport, exportProfitReport } from '../controllers/profitReportsController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 
@@ -33,5 +35,17 @@ router.get('/custom', getCustomReport);
 router.get('/delays', getDelayLog);
 router.get('/delays/grid', getDelayGrid);
 router.get('/delays/analysis', getDelayAnalysis);
+
+// Daily delay report: one row per trip leg, transit time planned vs taken (like the JDL
+// report), filterable per driver / vehicle / route, and the same as an Excel file.
+router.get('/delays/transit', getTransitDelayReport);
+router.get('/delays/transit/export', exportTransitDelayReport);
+
+// Finished trips with no price (zero revenue in every profit report until fixed).
+router.get('/unpriced-trips', getUnpricedTrips);
+
+// Profit per customer / truck / route (+ on-time) — the finance figures, so the finance module too.
+router.get('/profit/:kind', requireModuleEnabled('finance'), getProfitReport);
+router.get('/profit/:kind/export', requireModuleEnabled('finance'), exportProfitReport);
 
 export default router;

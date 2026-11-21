@@ -13,9 +13,9 @@ import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { API_URL, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type ShareRecipient, type TripPhase } from '../../../../lib/operator';
-import { customerContacts, digits, quickMessage, sortedStops, stopDueIso, stopName, updateTitle, waLink, withTag, type Formatters, type QuickKind, type Remaining, type TagPerson } from '../tripDetailsModel';
+import { customerContacts, digits, quickMessage, sortedStops, stopDueIso, stopName, waLink, withTag, type Formatters, type QuickKind, type Remaining, type TagPerson } from '../tripDetailsModel';
 import { INK, MUTED, WA, tap } from './parts';
-import { photoSetWhere } from '../../../dashboard/actions/actionModel';
+import { customerRoute, updateHeadline } from '@mercon/shared-types';
 import { niceName } from '../../create/components/ui';
 import { shareMediaFiles } from '../shareMedia';
 import { batchMessage, batchSingle, loadBatch, type Batch } from '../assignmentBatch';
@@ -114,7 +114,7 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
   const stops = sortedStops(trip);
   const nextIdx = stops.findIndex((s) => !s.actual_arrival);
   const nextLine = phase === 'active' && nextIdx >= 0
-    ? `Next: ${stopName(stops[nextIdx], nextIdx)}${stopDueIso(stops, nextIdx) ? ` · due ${f.smart(stopDueIso(stops, nextIdx)!)}` : ''}`
+    ? `Next: ${stopName(stops[nextIdx], nextIdx)}${stopDueIso(trip, stops[nextIdx]) ? ` · due ${f.smart(stopDueIso(trip, stops[nextIdx])!)}` : ''}`
     : null;
 
   // The last message written for the operator — declared before the reset
@@ -260,10 +260,12 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
   // Same wording as the server's message (services/operatorInbox.ts), minus its link — the photos go as files.
   const caption = update
     ? [
-        `*${[trip.ref_id, updateTitle(update), photoSetWhere(update, niceName)].filter(Boolean).join(' · ')}*`,
+        // The customer's words: "Loaded at Riyadh", not our "Customer-app screenshots · Stop 2 ·
+        // Riyadh load 2 · Loading" (Lazin, 11 Nov #9164). Same line as the server's message.
+        `*${[trip.ref_id, updateHeadline({ ...update, stop: update.stop ? { ...update.stop, name: niceName(update.stop.name) || update.stop.name } : null })].filter(Boolean).join(' · ')}*`,
         // One labelled fact per line (TestFlight: "make the message aligned, it's mixed").
         trip.customer?.name ? `Customer: ${trip.customer.name}` : null,
-        update.trip.route ? `Route: ${update.trip.route}` : null,
+        update.trip.route ? `Route: ${customerRoute(update.trip.route)}` : null,
         update.vehicle_plate ? `Truck: ${update.vehicle_plate}` : null,
         update.driver?.name ? `Driver: ${update.driver.name}` : null,
         update.delay_note ? `Reason: ${update.delay_note}` : null,
@@ -379,7 +381,7 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
   };
 
   return (
-    <AppModal visible={!!target} onClose={onClose} type="bottom-sheet" title={update ? `Send · ${updateTitle(update)}` : target?.type === 'quick' ? QUICK_TITLE[target.kind] : ''} maxHeight="92%">
+    <AppModal visible={!!target} onClose={onClose} type="bottom-sheet" title={update ? `Send · ${updateHeadline({ ...update, stop: update.stop ? { ...update.stop, name: niceName(update.stop.name) || update.stop.name } : null })}` : target?.type === 'quick' ? QUICK_TITLE[target.kind] : ''} maxHeight="92%">
       {/* flexShrink lets the options scroll while the send button below stays on screen */}
       <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12, paddingBottom: 8 }}>
         <Text style={s.label}>To</Text>

@@ -5,18 +5,21 @@
  * nothing else about being done.
  */
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { RotateCcw, UserRound } from 'lucide-react-native';
 import { CompanyAvatar, niceName } from '../../create/components/ui';
 import type { OperatorTripDetail, TripPhase } from '../../../../lib/operator';
-import { TONE, delayText, sortedStops, statusChip, stopName, tripLegsOf, tripStopProgress, type Formatters, type Tone, statePhrase, dutyOf } from '../tripDetailsModel';
+import { TONE, delayText, minutesText, sortedStops, statusChip, tripOverTT, stopName, tripLegsOf, tripStopProgress, type Formatters, type Tone, statePhrase, dutyOf } from '../tripDetailsModel';
 import { Card, Chip, INK, MUTED } from './parts';
 
 const PHASE_TONE: Record<TripPhase, Tone> = { planned: 'violet', active: 'blue', done: 'green', cancelled: 'gray' };
 
-export function TripHeader({ trip, phase, f, children }: { trip: OperatorTripDetail; phase: TripPhase; f: Formatters; children?: React.ReactNode }) {
+export function TripHeader({ trip, phase, f, children, onEditEnd }: { trip: OperatorTripDetail; phase: TripPhase; f: Formatters; children?: React.ReactNode; /** A finished trip: change when it ended. */ onEditEnd?: () => void }) {
   const stops = sortedStops(trip);
-  const chip = statusChip(trip.status);
+  const base = statusChip(trip.status);
+  // Finished over its TT: "Completed · 1 h over TT", not a green "Completed" (TestFlight 11 Nov, TRP-0214).
+  const overTT = trip.status === 'Completed' || trip.status === 'Invoiced' ? tripOverTT(trip) : null;
+  const chip = overTT?.delayed ? { label: `${base.label} · ${minutesText(overTT.overMin)} over TT`, tone: 'red' as Tone } : base;
   const phrase = statePhrase(trip, phase, f);
   const delayed = trip.status === 'Delayed' || trip.status === 'Emergency';
   const tone = TONE[delayed ? 'red' : PHASE_TONE[phase]];
@@ -87,7 +90,16 @@ export function TripHeader({ trip, phase, f, children }: { trip: OperatorTripDet
       ) : null}
 
       <View style={{ gap: 4 }}>
-        {now && !(delayed && !reported) ? <Text style={[s.now, { color: tone.fg }]}>{now}</Text> : null}
+        {now && !(delayed && !reported) ? (
+          <View style={s.nowRow}>
+            <Text style={[s.now, { color: tone.fg, flexShrink: 1 }]}>{now}</Text>
+            {onEditEnd && trip.status === 'Completed' ? (
+              <TouchableOpacity onPress={onEditEnd} hitSlop={8} accessibilityRole="button" accessibilityLabel="Change the end time">
+                <Text style={s.change}>Change</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
         {/* Every trip runs stop by stop since 30 Oct; only the proof differs. */}
         <Text style={s.note}>{trip.driver_workflow === 'EXTERNAL_APP' ? 'Proof: customer-app screenshots' : 'Proof: cargo photos'}</Text>
       </View>
@@ -109,6 +121,8 @@ export function TripHeader({ trip, phase, f, children }: { trip: OperatorTripDet
 }
 
 const s = StyleSheet.create({
+  nowRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  change: { fontSize: 14, fontWeight: '800', color: '#2563EB' },
   top: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   customer: { fontSize: 17, fontWeight: '700', color: INK, lineHeight: 22, letterSpacing: -0.2 },
   ref: { fontSize: 13, color: MUTED, fontVariant: ['tabular-nums'] },

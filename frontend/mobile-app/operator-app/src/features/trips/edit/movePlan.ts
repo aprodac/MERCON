@@ -18,12 +18,12 @@ const MADE_TOGETHER_MS = 2 * 60_000;
 /** The other not-started trips made by the same Create Trip as `trip`. */
 type TripKey = { id: string; createdAt?: string | null; driver?: { id?: string } | null; customer?: { id?: string } | null };
 
-export async function tripsMadeWith(trip: TripKey): Promise<OperatorTrip[]> {
+export async function tripsMadeWith(trip: TripKey, statuses = 'Draft,Scheduled'): Promise<OperatorTrip[]> {
   const driverId = trip.driver?.id;
   const customerId = trip.customer?.id;
   if (!driverId || !customerId || !trip.createdAt) return [];
   const { data } = await api.get('/trips', {
-    params: { customer_id: customerId, driver_id: driverId, status: 'Draft,Scheduled', per_page: 200 },
+    params: { customer_id: customerId, driver_id: driverId, status: statuses, per_page: 200 },
   });
   const made = Date.parse(trip.createdAt);
   return ((data.data ?? []) as OperatorTrip[]).filter(
@@ -152,4 +152,29 @@ export async function askDeleteTrip(
       { text: others.length ? 'Only this trip' : 'Delete', style: 'destructive' as const, onPress: () => remove([trip.id]) },
     ],
   );
+}
+
+/**
+ * The trips of the same Create Trip whose price can still change: not invoiced or cancelled
+ * (a week's trips already partly driven still get the corrected rate). TestFlight 8 Nov:
+ * "created 7 trips with driver pay 60 … edit it to 50 … apply the same to the trips created with it".
+ */
+export const tripsMadeWithForPrice = (trip: TripKey) =>
+  tripsMadeWith(trip, 'Draft,Scheduled,Delayed,Loading,InTransit,Completed');
+
+/** Asks whether a new price goes on this trip only or on every trip made with it. Resolves to the ids to change too. */
+export function askPriceForAll(others: OperatorTrip[], what: string): Promise<string[]> {
+  if (!others.length) return Promise.resolve([]);
+  const refs = others.slice(0, 6).map((t) => t.ref_id).filter(Boolean).join(', ');
+  return new Promise((resolve) => {
+    Alert.alert(
+      `Change ${what} on all ${others.length + 1} trips?`,
+      `${others.length} other ${others.length === 1 ? 'trip was' : 'trips were'} created together with this one (same customer and driver)${refs ? `: ${refs}${others.length > 6 ? '…' : ''}` : ''}. Invoiced trips are left as they are.`,
+      [
+        { text: 'Only this trip', style: 'cancel', onPress: () => resolve([]) },
+        { text: `All ${others.length + 1} trips`, onPress: () => resolve(others.map((t) => t.id)) },
+      ],
+      { cancelable: false },
+    );
+  });
 }

@@ -11,6 +11,7 @@ import { prisma } from '../db';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
 import { generateWithGemini, getLocalFilePathFromUrl } from './ocrService';
+import type { AiSource } from './aiUsage';
 import { deploymentTimezone } from './sameDayTrips';
 
 export const TRIP_LOG_READ_PROMPT = `This is a screenshot from a delivery company's driver app (iMile, JD, Shipa or similar), sent by a truck driver. It may show a trip with stops and the time the truck arrived at and left each stop.
@@ -28,10 +29,10 @@ export function queueTripLogRead(documentId: string): void {
     .finally(() => queued.delete(documentId));
 }
 
-export async function readTripLogDocument(documentId: string): Promise<void> {
+export async function readTripLogDocument(documentId: string, who: { source: AiSource; userId?: string | null } = { source: 'upload' }): Promise<void> {
   const doc = await prisma.document.findFirst({
     where: { id: documentId, deletedAt: null },
-    select: { id: true, file_url: true, mime_type: true, createdAt: true, ai_extracted_json: true },
+    select: { id: true, file_url: true, mime_type: true, createdAt: true, ai_extracted_json: true, entity_type: true, entity_id: true },
   });
   if (!doc || !doc.mime_type?.startsWith('image/')) return;
   const file = getLocalFilePathFromUrl(doc.file_url);
@@ -44,7 +45,7 @@ export async function readTripLogDocument(documentId: string): Promise<void> {
   const { text, usage } = await generateWithGemini(env.GEMINI_API_KEY as string, {
     contents: [{ parts: [{ text: TRIP_LOG_READ_PROMPT }, { inline_data: { mime_type: doc.mime_type, data: fs.readFileSync(file).toString('base64') } }] }],
     generationConfig: { responseMimeType: 'application/json', temperature: 0 },
-  });
+  }, { feature: 'screenshot_read', source: who.source, userId: who.userId, documentId: doc.id, tripId: doc.entity_type === 'Trip' ? doc.entity_id : null });
   const parsed = parseTripLogRead(text);
   if (!parsed) return;
   const read = resolveReadTimes(parsed, sentIso, await deploymentTimezone());

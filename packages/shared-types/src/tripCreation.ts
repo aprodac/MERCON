@@ -90,6 +90,8 @@ export interface TripSlotRoute {
   intermediateLocationIds?: (string | null)[];
   /** A stop's own pin for this trip (e.g. a warehouse in that city), by index; null = the place's pin. */
   intermediateStopPins?: (SlotStopPin | null)[];
+  /** Load or Offload at each stop in between, by index (WhatsApp 5 Nov #8135); missing = Offload. */
+  intermediateStopTypes?: (StopKind | null)[];
 
   returnOrigin?: string;
   returnOriginLocationId?: string | null;
@@ -104,7 +106,15 @@ export interface TripSlotRoute {
   returnIntermediateLocations?: string[];
   returnIntermediateLocationIds?: (string | null)[];
   returnIntermediateStopPins?: (SlotStopPin | null)[];
+  returnIntermediateStopTypes?: (StopKind | null)[];
 }
+
+/** What happens at a stop in between: Load (Pickup) or Offload (Dropoff). */
+export type StopKind = 'Pickup' | 'Dropoff';
+
+/** The kind of the stop in between at `index`; Offload unless it was set to Load. */
+export const stopKindAt = (types: (StopKind | null)[] | undefined, index: number): StopKind =>
+  types?.[index] === 'Pickup' ? 'Pickup' : 'Dropoff';
 
 /** The exact spot of one stop on this trip, set on the create form. */
 export interface SlotStopPin {
@@ -116,7 +126,12 @@ export interface SlotStopPin {
 }
 
 /** A leg's in-between stops as trip stops, each with its place and, when set, this trip's own pin. */
-function midStops(names: string[] | undefined, ids: (string | null)[] | undefined, pins: (SlotStopPin | null)[] | undefined) {
+function midStops(
+  names: string[] | undefined,
+  ids: (string | null)[] | undefined,
+  pins: (SlotStopPin | null)[] | undefined,
+  types?: (StopKind | null)[],
+) {
   return (names || [])
     .map((raw, idx) => {
       const name = (raw || '').trim();
@@ -124,6 +139,7 @@ function midStops(names: string[] | undefined, ids: (string | null)[] | undefine
       return {
         name,
         location_id: safeUuid(ids?.[idx]),
+        stop_type: stopKindAt(types, idx),
         ...(pin ? { lat: pin.lat, lng: pin.lng, coordinate_precision: pin.precision, ...(pin.address ? { address: pin.address } : {}) } : {}),
       };
     })
@@ -164,7 +180,7 @@ export function buildStopsFromSlot(slot: TripSlotRoute, isRound: boolean): Built
       coordinate_precision: slot.originPrecision || (slot.originLat != null ? 'APPROXIMATE' : 'UNKNOWN'),
       update_canonical_location: slot.updateCanonicalOrigin === true,
     },
-    intermediates: midStops(slot.intermediateLocations, slot.intermediateLocationIds, slot.intermediateStopPins),
+    intermediates: midStops(slot.intermediateLocations, slot.intermediateLocationIds, slot.intermediateStopPins, slot.intermediateStopTypes),
     destination: {
       name: slot.destinationName || destStr,
       address: slot.destinationAddress || null,
@@ -185,7 +201,7 @@ export function buildStopsFromSlot(slot: TripSlotRoute, isRound: boolean): Built
         }
       : undefined,
     returnIntermediates: isRound
-      ? midStops(slot.returnIntermediateLocations, slot.returnIntermediateLocationIds, slot.returnIntermediateStopPins)
+      ? midStops(slot.returnIntermediateLocations, slot.returnIntermediateLocationIds, slot.returnIntermediateStopPins, slot.returnIntermediateStopTypes)
       : undefined,
     returnDestination: isRound
       ? {
@@ -320,7 +336,7 @@ export function buildQuotationFromSlot(slot: QuotationSlotInput, ctx: InlineQuot
       sequence: idx + 2,
       location_id: locId || null,
       source_label: locVal || null,
-      stop_type: 'Dropoff',
+      stop_type: stopKindAt(slot.intermediateStopTypes, idx),
     };
   });
 
@@ -339,12 +355,13 @@ export function buildQuotationFromSlot(slot: QuotationSlotInput, ctx: InlineQuot
       .map((locVal: string, idx: number) => ({
         locVal: (locVal || '').trim(),
         locId: slot.returnIntermediateLocationIds?.[idx] || (isUuid(locVal) ? locVal : null),
+        kind: stopKindAt(slot.returnIntermediateStopTypes, idx),
       }))
       .filter((x) => x.locVal || x.locId);
     let seq = quotationStops.length + 1;
     quotationStops.push({ sequence: seq++, leg_index: 1, location_id: retStartId, source_label: retStartName || null, stop_type: 'Pickup' });
     retMids.forEach((m) =>
-      quotationStops.push({ sequence: seq++, leg_index: 1, location_id: m.locId || null, source_label: m.locVal || null, stop_type: 'Dropoff' }),
+      quotationStops.push({ sequence: seq++, leg_index: 1, location_id: m.locId || null, source_label: m.locVal || null, stop_type: m.kind }),
     );
     quotationStops.push({ sequence: seq++, leg_index: 1, location_id: retEndId, source_label: retEndName || null, stop_type: 'Dropoff' });
   }
@@ -519,8 +536,14 @@ export interface TripRowsInput {
   awbNumber: string;
   /** Keyed by date, by `${date}::${slotId}` (several slots), or by slot id. */
   dayAssignments: Record<string, DayAssignmentInput>;
-  /** Monthly operating dates (YYYY-MM-DD). */
+  /** Monthly operating dates (YYYY-MM-DD) — or an extra trip's days when `scheduleDays`. */
   selectedDates: string[];
+  /**
+   * An extra trip booked on several days (operator app, TestFlight 8–9 Nov: "extra trips also
+   * being able to schedule"): one trip per selected date, each priced per trip. Monthly
+   * contracts always use the dates.
+   */
+  scheduleDays?: boolean;
   /** Extra charges added to every trip created (kept apart from billing_amount). */
   charges?: TripChargeInput[];
   /** Local date + time → UTC ISO string in the deployment timezone. */
@@ -748,7 +771,7 @@ export function buildTripRows(input: TripRowsInput): TripImportRow[] {
     .map((c) => ({ charge_type: c.charge_type.trim(), rate: Number(c.amount), quantity: 1, amount: Number(c.amount) }));
 
   const rows: TripImportRow[] = [];
-  const isMonthlyMode = billingType === 'Monthly' && selectedDates.length > 0;
+  const isMonthlyMode = (billingType === 'Monthly' || input.scheduleDays === true) && selectedDates.length > 0;
   const datesToSchedule: Array<string | null> = isMonthlyMode ? selectedDates : [null];
   const isRound = isRoundTripCategory(rateCategory);
 
@@ -941,6 +964,8 @@ export interface TripValidationInput {
   /** Optional: when given, must be a Saudi plate (or empty / "Assign Later"). */
   thirdPartyVehiclePlate?: string;
   selectedDates: string[];
+  /** An extra trip booked on several days: the dates stand in for the slot's own date. */
+  scheduleDays?: boolean;
   toUtcIso: (date: string, time: string) => string;
 }
 
@@ -970,7 +995,9 @@ function tidyPlate(v: string): string | undefined {
  */
 export function validateTripDraft(input: TripValidationInput): TripValidationIssue[] {
   const issues: TripValidationIssue[] = [];
-  const isMonthly = (input.billingType || '').toLowerCase() === 'monthly';
+  // Booked on operating days (a monthly contract, or an extra trip on several days): the dates
+  // stand in for the slot's own date.
+  const isMonthly = (input.billingType || '').toLowerCase() === 'monthly' || input.scheduleDays === true;
   const is3PL = input.assignmentType === 'third_party' || input.assignmentType === '3pl';
 
   if (!input.customerId) issues.push({ section: 'customer', field: 'customer', message: 'Customer is required' });
@@ -1042,7 +1069,7 @@ export function validateTripDraft(input: TripValidationInput): TripValidationIss
   }
 
   if (isMonthly && input.selectedDates.length === 0) {
-    issues.push({ section: 'schedule', field: 'selectedDates', message: 'Select at least 1 operating date on the calendar' });
+    issues.push({ section: 'schedule', field: 'selectedDates', message: input.scheduleDays && (input.billingType || '').toLowerCase() !== 'monthly' ? 'Select at least 1 day on the calendar' : 'Select at least 1 operating date on the calendar' });
   }
 
   if (is3PL) {
@@ -1150,9 +1177,13 @@ export function countPastTrips(rows: Pick<TripImportRow, 'planned_start'>[], now
 
 /**
  * Status for trips entered after the fact. Only rows that start before now
- * change: 'Completed' marks them done; 'Incomplete' keeps them live
- * (In Transit if they started today or yesterday, Draft if older).
- * Future rows always stay Scheduled.
+ * change: 'Completed' marks them done; 'Incomplete' keeps them live —
+ * Scheduled if they were due today or yesterday (the server makes a past
+ * Scheduled trip Delayed, shown as "Starting late" until the driver starts),
+ * Draft if older. Future rows always stay Scheduled.
+ *
+ * 'Incomplete' used to give In Transit: a trip created at 11:12 for 11:00 read
+ * "On the road" before the driver had even accepted it (TestFlight 3 Nov, TRP-0137).
  */
 export function applyPastTripStatus<T extends Pick<TripImportRow, 'planned_start' | 'status'>>(
   rows: T[],
@@ -1165,6 +1196,6 @@ export function applyPastTripStatus<T extends Pick<TripImportRow, 'planned_start
     const t = new Date(row.planned_start).getTime();
     if (isNaN(t) || t >= now) return { ...row, status: 'Scheduled' };
     if (choice === 'Completed') return { ...row, status: 'Completed' };
-    return { ...row, status: dateInZone(t, tz) < yesterday ? 'Draft' : 'InTransit' };
+    return { ...row, status: dateInZone(t, tz) < yesterday ? 'Draft' : 'Scheduled' };
   });
 }

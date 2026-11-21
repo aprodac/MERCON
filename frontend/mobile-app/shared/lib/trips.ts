@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { api } from './api';
 import {
   isRoundTrip,
+  plannedTTMin,
   getLegIntermediateDbStops,
   getEffectiveWorkflowState,
   isReturnLoadingPhase,
@@ -298,6 +299,26 @@ export function plannedRouteText(trip: Pick<MobileTrip, 'stops'> | null | undefi
     .map((s) => stopLabel(s) ?? '')
     .filter(Boolean);
   return names.filter((n, i) => n !== names[i - 1]).join(' → ') || '—';
+}
+
+/**
+ * The way out's transit time in minutes (Lazin, 14 Nov #9572: "just give a small transit time"),
+ * by the one rule every screen uses (shared-types tripTransit): the loading's planned time (else the
+ * trip's planned start) to the leg's last stop. Null when not planned — a 10 / 12 hours duty has none.
+ */
+export function plannedTransitMinutes(
+  trip: (Pick<MobileTrip, 'stops' | 'planned_start'> & { rate_category?: string | null }) | null | undefined,
+): number | null {
+  if (!trip) return null;
+  return plannedTTMin({ stops: trip.stops ?? [], planned_start: trip.planned_start ?? null, rate_category: trip.rate_category ?? null });
+}
+
+/** "45 min", "2 h", "2 h 30 min" — a transit time, short. */
+export function transitText(min: number, ur = false): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (ur) return h ? `${h} گھنٹے${m ? ` ${m} منٹ` : ''}` : `${m} منٹ`;
+  return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`;
 }
 
 /** A road route to the trip's next stop, as MERCON returns it. */

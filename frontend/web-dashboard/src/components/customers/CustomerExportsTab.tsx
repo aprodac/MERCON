@@ -12,7 +12,9 @@ import ExportFormatDialog, { exportFormatsKey } from '@/components/reports/Expor
 import { cn } from '@/lib/utils';
 import { reportTemplateService, type ExportSummary, type ReportTemplateSummary } from '@/services/reportTemplateService';
 
-type Period = 'last_month' | 'this_month' | 'custom';
+/** 'day' is the daily sheet: the same layout as the monthly one, for one day's trips. */
+export type ExportPeriod = 'day' | 'last_month' | 'this_month' | 'custom';
+type Period = ExportPeriod;
 
 const ymd = (d: Date) => format(d, 'yyyy-MM-dd');
 const money = (v = 0) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -44,20 +46,22 @@ function emptyColumns(t: ReportTemplateSummary) {
  * customers who haven't given a format. An invoice's trip sheet is downloaded
  * from the invoice itself (Trip sheet), which takes exactly its trips.
  */
-export default function CustomerExportsTab({ customerId, customerName }: { customerId: string; customerName: string }) {
+export default function CustomerExportsTab({ customerId, customerName, initialPeriod = 'last_month' }: { customerId: string; customerName: string; initialPeriod?: ExportPeriod }) {
   const queryClient = useQueryClient();
 
-  const [period, setPeriod] = useState<Period>('last_month');
+  const [period, setPeriod] = useState<Period>(initialPeriod);
   const [custom, setCustom] = useState<{ from?: Date; to?: Date }>({});
+  const [day, setDay] = useState(() => ymd(new Date()));
   const range = useMemo(() => {
     const now = new Date();
+    if (period === 'day') return day ? { startDate: day, endDate: day } : null;
     if (period === 'this_month') return { startDate: ymd(startOfMonth(now)), endDate: ymd(endOfMonth(now)) };
     if (period === 'last_month') {
       const last = subMonths(now, 1);
       return { startDate: ymd(startOfMonth(last)), endDate: ymd(endOfMonth(last)) };
     }
     return custom.from && custom.to ? { startDate: ymd(custom.from), endDate: ymd(custom.to) } : null;
-  }, [period, custom]);
+  }, [period, custom, day]);
 
   const { data: formats = [], isLoading, isError } = useQuery({
     queryKey: exportFormatsKey(customerId),
@@ -108,7 +112,7 @@ export default function CustomerExportsTab({ customerId, customerName }: { custo
     }
   };
 
-  const periodLabel = range ? `${format(new Date(range.startDate), 'd MMM')} – ${format(new Date(range.endDate), 'd MMM yyyy')}` : 'Pick dates';
+  const periodLabel = !range ? 'Pick dates' : range.startDate === range.endDate ? format(new Date(range.startDate), 'd MMM yyyy') : `${format(new Date(range.startDate), 'd MMM')} – ${format(new Date(range.endDate), 'd MMM yyyy')}`;
   const upload = (source: ReportSource) => setDialog({ open: true, template: null, source });
 
   return (
@@ -128,12 +132,22 @@ export default function CustomerExportsTab({ customerId, customerName }: { custo
             value={period}
             onChange={setPeriod}
             options={[
+              { id: 'day', label: 'One day' },
               { id: 'last_month', label: 'Last month' },
               { id: 'this_month', label: 'This month' },
               { id: 'custom', label: 'Custom' },
             ]}
           />
-          {period === 'custom' ? (
+          {period === 'day' ? (
+            <input
+              type="date"
+              aria-label="Day"
+              value={day}
+              max={ymd(new Date())}
+              onChange={(e) => setDay(e.target.value)}
+              className="h-8 rounded-md border border-slate-200 bg-transparent px-2 text-[13px] tabular-nums dark:border-slate-700"
+            />
+          ) : period === 'custom' ? (
             <DateRangePicker
               value={{ from: custom.from, to: custom.to }}
               onChange={(r) => setCustom({ from: r?.from, to: r?.to })}
@@ -168,7 +182,10 @@ export default function CustomerExportsTab({ customerId, customerName }: { custo
                     {group.map((t) => {
                       const empty = emptyColumns(t);
                       const shared = !t.customerId;
-                      const run = runFor(source);
+                      // A shared trips layout fills with this customer's trips; shared statement / rates layouts can't run here.
+                      const sharedBlocked = shared && source !== 'trips';
+                      const base = runFor(source);
+                      const run = shared && base && 'startDate' in base ? { ...base, customerId } : base;
                       return (
                         <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
                           <FileSpreadsheet className={cn('size-4 shrink-0', empty > 0 ? 'text-amber-500' : 'text-emerald-600')} />
@@ -197,8 +214,8 @@ export default function CustomerExportsTab({ customerId, customerName }: { custo
                               <Button
                                 variant="outline"
                                 size="sm"
-                                disabled={shared || !run || busy === t.id}
-                                title={shared ? 'A shared format can only be used from an invoice' : !run ? 'Pick dates first' : `Download for ${source === 'rates' ? 'the active quotations' : periodLabel}`}
+                                disabled={sharedBlocked || !run || busy === t.id}
+                                title={sharedBlocked ? 'A shared format can only be used from an invoice' : !run ? 'Pick dates first' : `Download for ${source === 'rates' ? 'the active quotations' : periodLabel}`}
                                 onClick={() => run && download(t.id, () => reportTemplateService.download(t.id, run))}
                                 className={ui.btnSm}
                               >

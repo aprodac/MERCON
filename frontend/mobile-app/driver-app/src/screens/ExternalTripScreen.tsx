@@ -24,11 +24,11 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, Camera, Check, ChevronRight, Flag, ImagePlus, LocateFixed, MapPin, Navigation, Plus, RotateCcw, X } from 'lucide-react-native';
-import { canUndoTripLogEntry, dutyHours, isDutyCategory, tripLogEntries, TRIP_LOG_OPERATION } from '@mercon/shared-types';
+import { canUndoTripLogEntry, dutyHours, isDutyCategory, tripLogEntries, TRIP_LOG_OPERATION, TRIP_LOG_STATE } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { tripService, stopLabel, type MobileTrip, type TripStop } from '@mercon/mobile-shared/lib/trips';
 import { getDeviceLocationTag, pickFromGallery, pickManyFromGallery, takePhoto, type CapturedPhoto, type LocationTag } from '@mercon/mobile-shared/lib/camera';
-import { formatTime, formatDayTime } from '@mercon/mobile-shared/lib/dates';
+import { formatTime, formatDayTime, inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
@@ -123,6 +123,19 @@ function useExternalTrip() {
     setSending(label);
     setFailed(null);
     try {
+      // Not started yet (opened from a notification or an old link): start it first, so the
+      // screenshots don't land on a trip that isn't on the road and Finish then fails
+      // (TRP-0222, 10–11 Nov). If an earlier trip is still open the server says which one.
+      if (trip.driver_workflow_state !== TRIP_LOG_STATE && f.sent === 0) {
+        try {
+          setTrip(await tripService.startTripLog(trip.id, { confirmEarly: true }));
+        } catch (e) {
+          // Kept, so one tap sends it once the earlier trip is finished.
+          setFailed(f);
+          showToast(getApiErrorMessage(e), 'error');
+          return false;
+        }
+      }
       for (; f.sent < f.photos.length; f.sent++) {
         const photo = f.photos[f.sent];
         const place = photo.location?.city ?? null;
@@ -303,19 +316,22 @@ export default function ExternalTripScreen() {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} style={[s.page, { backgroundColor: Colors.primary }]}>
+      {/* One compact row, not a big title block (TestFlight / Lazin 17 Nov: "a lot of empty space above"). */}
       <View style={s.band}>
         <View style={s.topRow}>
           <TouchableOpacity style={s.backBtn} activeOpacity={0.8} onPress={() => router.back()} accessibilityLabel={t('action_back', 'Back')}>
             <ArrowLeft size={20} color="#FFFFFF" strokeWidth={2.4} style={flipInRTL} />
           </TouchableOpacity>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={s.title} numberOfLines={1}>{trip.customer?.name ?? t('tlog_title', 'Trip log')}</Text>
+            <Text style={s.sub} numberOfLines={1}>
+              {duty
+                ? [trip.ref_id, `${m.entries.length} ${t('duty_sent', 'screenshots sent')}`].filter(Boolean).join(' · ')
+                : [trip.ref_id, m.rows.length ? `${doneCount} ${t('ext_of', 'of')} ${m.rows.length} ${t('ext_stops_done', 'stops done')}` : null].filter(Boolean).join(' · ')}
+            </Text>
+          </View>
           <DelayButton onPress={() => setDelayOpen(true)} />
         </View>
-        <Text style={s.title} numberOfLines={1}>{trip.customer?.name ?? t('tlog_title', 'Trip log')}</Text>
-        <Text style={s.sub} numberOfLines={1}>
-          {duty
-            ? [trip.ref_id, `${m.entries.length} ${t('duty_sent', 'screenshots sent')}`].filter(Boolean).join(' · ')
-            : [trip.ref_id, m.rows.length ? `${doneCount} ${t('ext_of', 'of')} ${m.rows.length} ${t('ext_stops_done', 'stops done')}` : null].filter(Boolean).join(' · ')}
-        </Text>
         {duty ? null : (
           <View style={s.bar}>
             {m.rows.map((r, i) => <View key={r.stop.id} style={[s.barSeg, r.done && s.barDone, i === m.next && s.barNext]} />)}
@@ -402,14 +418,24 @@ function NextStopView({ m, newStop, onCancelNew, onAdd }: { m: Model; newStop: N
     <>
       {card ? (
         <View style={s.nextCard}>
-          {/* TestFlight 29 Oct: "make the load and offload highlighted". */}
+          {/* TestFlight 29 Oct: "make the load and offload highlighted". Directions sit on the card. */}
           <View style={s.eyebrowRow}>
             <Text style={s.eyebrow}>{card.eyebrow}</Text>
             <View style={[s.kindPill, card.drop ? s.kindPillDrop : s.kindPillLoad]}>
               <Text style={s.kindPillText}>{kindText}</Text>
             </View>
+            <View style={{ flex: 1 }} />
+            {r && !newStop && hasPin(r.stop) ? (
+              <TouchableOpacity style={s.dirBtn} onPress={() => openMaps(r.stop)} activeOpacity={0.8} accessibilityRole="button">
+                <Navigation size={14} color={KIND_DROP} />
+                <Text style={s.dirBtnText}>{t('ext_directions', 'Directions')}</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
           <Text style={s.nextName} numberOfLines={2}>{card.name}</Text>
+          {r && !newStop && r.stop.planned_arrival ? (
+            <Text style={s.nextWhen}>{`${t('ext_planned', 'Planned')} ${formatTime(r.stop.planned_arrival)} · ${dayShort(r.stop.planned_arrival)}`}</Text>
+          ) : null}
           {newStop ? (
             <Text style={s.nextWhen}>{t('ext_added_here', 'You are here now · the office sees it on the trip')}</Text>
           ) : r ? (
@@ -420,7 +446,9 @@ function NextStopView({ m, newStop, onCancelNew, onAdd }: { m: Model; newStop: N
               onPress={() => void m.arrive(r.stop.id)}
             >
               {m.arriving === r.stop.id ? <ActivityIndicator color="#fff" /> : null}
-              <Text style={s.arriveText}>
+              {/* One line, shrunk to fit: on Android a second line was measured away, so "Arrived at At Ta'if"
+                  read "Arrived at At" (Lazin 15 Nov, #9743). */}
+              <Text style={s.arriveText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
                 {r.arrivedAt ? `✓ ${t('ext_arrived_time', 'Arrived')} ${formatTime(r.arrivedAt)}` : `📍 ${t('ext_arrived_at', 'Arrived at')} ${r.name}`}
               </Text>
             </TouchableOpacity>
@@ -465,12 +493,6 @@ function NextStopView({ m, newStop, onCancelNew, onAdd }: { m: Model; newStop: N
           ) : null}
         </View>
       ) : null}
-      {r && !newStop ? (
-        <TouchableOpacity style={s.dirLink} onPress={() => openMaps(r.stop)} activeOpacity={0.8}>
-          <Navigation size={14} color={Colors.gray500} />
-          <Text style={s.dirLinkText}>{t('ext_directions', 'Directions')}</Text>
-        </TouchableOpacity>
-      ) : null}
       {m.rows.length === 0 && !newStop ? (
         // No stops planned (the office didn't know them at booking): the driver adds each one.
         <View style={s.nextCard}>
@@ -482,37 +504,61 @@ function NextStopView({ m, newStop, onCancelNew, onAdd }: { m: Model; newStop: N
           </TouchableOpacity>
         </View>
       ) : null}
+      {m.rows.length ? (
+        // Like the customer's app "Progress detail" (Lazin 15–17 Nov, #9744): every stop on one line,
+        // the ones done with when the truck arrived and left, the one now, then the ones ahead.
+        <View style={s.listCard}>
+          <Text style={[s.eyebrow, { paddingTop: 8, paddingBottom: 4 }]}>{t('ext_progress', 'Trip progress')}</Text>
+          {m.rows.map((row, i) => {
+            const now = i === m.next;
+            const last = i === m.rows.length - 1;
+            const left = row.stop.actual_departure;
+            return (
+              <View key={row.stop.id} style={s.tlRow}>
+                <View style={s.tlRail}>
+                  <Bubble done={row.done} next={now} n={i + 1} />
+                  {!last ? <View style={[s.tlLine, row.done && s.tlLineDone]} /> : null}
+                </View>
+                <View style={[s.tlBody, now && s.tlNow]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[s.miniName, now && { fontWeight: '800' }, !row.done && !now && { color: Colors.gray500 }]} numberOfLines={1}>{row.name}</Text>
+                      <Text style={s.miniSub} numberOfLines={1}>
+                        <Text style={[s.miniKind, { color: row.drop ? KIND_DROP : KIND_LOAD }]}>{row.kind}</Text>
+                        {row.added ? ` · ${t('ext_added_by_you', 'added by you')}` : ''}
+                        {row.done && row.shots.length ? ` · ${row.shots.length} ${row.shots.length === 1 ? nounOne : nounMany}` : ''}
+                      </Text>
+                    </View>
+                    {now ? <Text style={s.nowTag}>{row.arrivedAt ? t('ext_here', 'Here') : t('tlog_next', 'Next')}</Text> : null}
+                    {row.done && row.shots.length ? <SentThumb docs={row.shots} onView={setViewing} /> : null}
+                  </View>
+                  {row.done && row.doneAt ? (
+                    <Text style={s.tlTimes} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+                      {/* "Arrived 20:44 · Left 20:45 · 15 Nov"; each time with its day when they differ. */}
+                      {left && dayShort(left) !== dayShort(row.doneAt)
+                        ? `${t('ext_arrived_time', 'Arrived')} ${formatTime(row.doneAt)} ${dayShort(row.doneAt)} · ${t('ext_left', 'Left')} ${formatTime(left)} ${dayShort(left)}`
+                        : [`${t('ext_arrived_time', 'Arrived')} ${formatTime(row.doneAt)}`, left ? `${t('ext_left', 'Left')} ${formatTime(left)}` : null, dayShort(row.doneAt)].filter(Boolean).join(' · ')}
+                    </Text>
+                  ) : row.stop.planned_arrival ? (
+                    <Text style={s.tlPlanned} numberOfLines={1}>{`${t('ext_planned', 'Planned')} ${formatTime(row.stop.planned_arrival)} · ${dayShort(row.stop.planned_arrival)}`}</Text>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
       {m.rows.length && !newStop ? (
-        // A clear card, not a link (owner 30 Oct: "let it be a better view").
-        <TouchableOpacity style={s.addCard} onPress={onAdd} activeOpacity={0.85} accessibilityRole="button">
-          <View style={s.addIcon}><MapPin size={20} color={Colors.primary} strokeWidth={2.4} /></View>
+        // At the bottom: a stop the office didn't plan is the exception (owner 17 Nov: "put it at the bottom").
+        <TouchableOpacity style={s.addRow} onPress={onAdd} activeOpacity={0.85} accessibilityRole="button">
+          <MapPin size={18} color={Colors.primary} strokeWidth={2.4} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={s.addTitle} numberOfLines={1}>{r ? `${t('ext_not_at', 'Not at')} ${r.name}?` : t('ext_somewhere_else', 'Somewhere else?')}</Text>
+            <Text style={s.miniSub} numberOfLines={1}>{t('ext_add_place_sub', 'Add the place you are at')}</Text>
           </View>
-          <ChevronRight size={20} color={Colors.gray400} />
+          <ChevronRight size={18} color={Colors.gray400} />
         </TouchableOpacity>
       ) : null}
-      {m.rows.length ? <View style={s.listCard}>
-        {m.rows.map((row, i) => (
-          <View key={row.stop.id} style={[s.miniRow, i > 0 && s.rowBorder]}>
-            <Bubble done={row.done} next={i === m.next} n={i + 1} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={[s.miniName, i === m.next && { fontWeight: '800' }]} numberOfLines={1}>{row.name}</Text>
-              <Text style={s.miniSub} numberOfLines={1}>
-                <Text style={[s.miniKind, { color: row.drop ? KIND_DROP : KIND_LOAD }]}>{row.kind}</Text>
-                {row.added ? ` · ${t('ext_added_by_you', 'added by you')}` : ''}
-                {row.done && row.shots.length ? ` · ${row.shots.length} ${row.shots.length === 1 ? nounOne : nounMany}` : ''}
-              </Text>
-            </View>
-            <Text style={[s.miniTime, row.done && { color: '#15803D' }]}>
-              {row.done && row.doneAt
-                ? [formatTime(row.doneAt), row.stop.actual_departure ? formatTime(row.stop.actual_departure) : null].filter(Boolean).join(' → ')
-                : i === m.next ? (row.arrivedAt ? t('ext_here', 'Here') : t('tlog_next', 'Next')) : ''}
-            </Text>
-            {row.done && row.shots.length ? <SentThumb docs={row.shots} onView={setViewing} /> : null}
-          </View>
-        ))}
-      </View> : null}
       <ShotViewer uri={viewing} onClose={() => setViewing(null)} />
     </>
   );
@@ -791,6 +837,10 @@ function Bubble({ done, next, n }: { done: boolean; next: boolean; n: number }) 
   );
 }
 
+const hasPin = (st: TripStop) => Number.isFinite(st.location_lat) && !!(st.location_lat || st.location_lng);
+/** "15 Nov", in the company's time zone. */
+const dayShort = (iso: string) => new Date(iso).toLocaleDateString('en-GB', inCompanyZone({ day: 'numeric', month: 'short' }));
+
 function openMaps(st: TripStop) {
   if (!Number.isFinite(st.location_lat) || !(st.location_lat || st.location_lng)) return;
   Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${st.location_lat},${st.location_lng}`).catch(() => {});
@@ -811,12 +861,12 @@ const s = StyleSheet.create({
   sentMore: { position: 'absolute', right: 2, bottom: 2, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 5, paddingHorizontal: 4 },
   sentMoreText: { fontSize: 10, fontWeight: '800', color: '#fff' },
   page: { flex: 1, backgroundColor: Colors.gray100 },
-  band: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 16 },
-  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
+  band: { paddingHorizontal: 14, paddingTop: 4, paddingBottom: 12 },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   backBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.22)', alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 24, fontWeight: '800', color: '#fff' },
-  sub: { fontSize: 14, fontWeight: '600', color: 'rgba(255,255,255,0.9)', marginTop: 2 },
-  bar: { flexDirection: 'row', gap: 4, marginTop: 12 },
+  title: { fontSize: 18, fontWeight: '800', color: '#fff' },
+  sub: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.9)', marginTop: 1 },
+  bar: { flexDirection: 'row', gap: 4, marginTop: 10 },
   barSeg: { flex: 1, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.3)' },
   barDone: { backgroundColor: '#22C55E' },
   barNext: { backgroundColor: '#fff' },
@@ -830,7 +880,7 @@ const s = StyleSheet.create({
   kindPillLoad: { backgroundColor: KIND_LOAD },
   kindPillDrop: { backgroundColor: KIND_DROP },
   kindPillText: { fontSize: 13, fontWeight: '800', letterSpacing: 0.5, color: '#fff', textTransform: 'uppercase' },
-  nextName: { fontSize: 28, fontWeight: '800', color: Colors.gray900 },
+  nextName: { fontSize: 26, fontWeight: '800', color: Colors.gray900 },
   nextWhen: { fontSize: 14, color: Colors.gray500, fontWeight: '600' },
   arriveBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: '#16A34A', borderRadius: 18, paddingVertical: 18, paddingHorizontal: 12, marginTop: 10 },
   arriveText: { color: '#fff', fontSize: 19, fontWeight: '800', flexShrink: 1, textAlign: 'center' },
@@ -842,6 +892,18 @@ const s = StyleSheet.create({
   dutyTitle: { fontSize: 22, fontWeight: '800', color: Colors.gray900, marginTop: 2 },
   removeText: { fontSize: 13, fontWeight: '800', color: '#B42318' },
   oneShot: { fontSize: 12.5, color: Colors.gray500, textAlign: 'center', marginTop: 4 },
+  dirBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#EEF2FF', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
+  dirBtnText: { fontSize: 13, fontWeight: '800', color: KIND_DROP },
+  addRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#fff', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: Colors.gray200 },
+  tlRow: { flexDirection: 'row', gap: 10 },
+  tlRail: { alignItems: 'center', width: 26, paddingTop: 10 },
+  tlLine: { flex: 1, width: 2, backgroundColor: Colors.gray200, marginTop: 2 },
+  tlLineDone: { backgroundColor: '#16A34A' },
+  tlBody: { flex: 1, minWidth: 0, paddingVertical: 8, paddingHorizontal: 8, marginLeft: -4, borderRadius: 12 },
+  tlNow: { backgroundColor: '#FFF4F0' },
+  tlTimes: { fontSize: 12.5, fontWeight: '700', color: '#15803D', marginTop: 4, fontVariant: ['tabular-nums'] },
+  tlPlanned: { fontSize: 12.5, fontWeight: '600', color: Colors.gray500, marginTop: 4 },
+  nowTag: { fontSize: 12, fontWeight: '800', color: Colors.primary },
   addCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 18, padding: 14, borderWidth: 1.5, borderColor: '#FBD3C9', borderStyle: 'dashed' },
   addIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#FFF1EC', alignItems: 'center', justifyContent: 'center' },
   addTitle: { fontSize: 16, fontWeight: '800', color: Colors.gray900 },

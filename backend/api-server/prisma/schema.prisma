@@ -1265,6 +1265,18 @@ model Expense {
   bill_issued_date DateTime? @db.Timestamptz
   bill_paid_date   DateTime? @db.Timestamptz
 
+  // Fuel log (category "Fuel"), copied in from the Petro app: what was filled, at what
+  // price, at which odometer and where — amount = litres × price per litre. Null on other expenses.
+  fuel_litres          Decimal? @db.Decimal(10, 2)
+  fuel_price_per_litre Decimal? @db.Decimal(10, 3)
+  odometer_km          Float?
+  station              String?
+  // Receipt photo (/uploads/…).
+  receipt_url          String?
+  // Where it was entered: 'web' | 'operator_app'. Fuel is copied in by the office
+  // from the Petro app (no integration — owner, 17 Nov).
+  entered_via          String   @default("web")
+
   created_by String?   @db.Uuid
   updated_by String?   @db.Uuid
   deleted_by String?   @db.Uuid
@@ -2193,6 +2205,12 @@ model Settings {
   // "update required" screen. Null = no check (the default).
   driverAppMinVersion String?
 
+  /// The company's diesel price per litre (SAR): prefilled on a fuel entry, and used to
+  /// estimate fuel on trips with no receipt yet. Null = not set.
+  fuelPricePerLitre    Decimal?  @db.Decimal(10, 3)
+  fuelPriceUpdatedAt   DateTime? @db.Timestamptz
+  fuelPriceUpdatedBy   String?   @db.Uuid
+
   /// Ops WhatsApp number customers reach from the tracking page ("Ask us"). Digits with country code.
   supportWhatsapp String?
 
@@ -2649,4 +2667,30 @@ model CustomerRouteTransit {
   @@unique([customerId, origin_key, destination_key, leg, truck_class])
   @@index([customerId])
   @@map("customer_route_transits")
+}
+
+// One Gemini call and what it cost — the AI usage page (Settings → AI usage).
+// The cost is worked out when the call is made, from the model's list price per
+// million tokens at that time (services/aiUsage.ts PRICES), so a later price
+// change doesn't rewrite past months.
+model AiUsage {
+  id            String   @id @default(uuid()) @db.Uuid
+  createdAt     DateTime @default(now()) @db.Timestamptz
+  // What it was for: screenshot_read (customer-app screenshots) | document_ocr.
+  feature       String
+  // What started it: upload | auto_fill | read_button | document_import | bulk_ocr.
+  source        String?
+  model         String
+  input_tokens  Int      @default(0)
+  output_tokens Int      @default(0)
+  cost_usd      Decimal  @default(0) @db.Decimal(12, 6)
+  tripId        String?  @db.Uuid
+  documentId    String?  @db.Uuid
+  // The office user who tapped it; null for reads started by an upload.
+  userId        String?  @db.Uuid
+
+  @@index([createdAt])
+  @@index([feature, createdAt])
+  @@index([tripId])
+  @@map("ai_usage")
 }

@@ -1,13 +1,14 @@
+import { logAuditEvent } from '../services/auditService';
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
-import { DISPATCH_RULES, normalizeAssistantConfig, planStopsEdit } from '@mercon/shared-types';
+import { DISPATCH_RULES, TRIP_LOG_OPERATION, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
 import { Prisma, TripStatus, StopType, DriverStatus, AssetStatus, AssignmentEntityType, DocStatus } from '@prisma/client';
 import { logger } from '../utils/logger';
-import { isValidTransition, completeTripAndInvoice, stampStopTransition, releaseDriversIfFree, releaseVehiclesIfFree, type DelayDetection } from '../services/tripLifecycle';
+import { isValidTransition, completeTripAndInvoice, endTimeProblem, stampStopTransition, releaseDriversIfFree, releaseVehiclesIfFree, type DelayDetection } from '../services/tripLifecycle';
 import { findRateForLane, findPricingRuleForLane, findQuotationForLane } from '../services/rateLookup';
 import { resolveLocation } from './locationController';
 import { resolveVehicleLocation, resolveVehicleLocationsForTrips } from '../services/locationResolver';
@@ -29,6 +30,7 @@ import { whatsappService } from '../services/whatsappService';
 import { getTripMediaPurge } from '../services/media/tripMediaRetention';
 import { findSameDayTrips } from '../services/sameDayTrips';
 import { blocksTripDelete, notifyCompletedTripsDeleted } from '../services/tripDeleteNotice';
+import { PENDING_SEND_WHERE } from '../services/timesToCheck';
 
 /** Fields the trip ledger search bar looks at. */
 const TRIP_SEARCH_FIELDS = [
@@ -303,7 +305,12 @@ export const getTrips = async (req: Request, res: Response) => {
     if (driver_id) whereClause.driverId = driver_id as string;
     if (vehicle_id) whereClause.vehicleId = vehicle_id as string;
     const customerFilter = (customer_id || req.query.customerId) as string | undefined;
-    if (customerFilter) whereClause.customerId = customerFilter;
+    // One customer, or several comma-separated (operator app: "select 2 companies and see
+    // combined trips", TestFlight 8 Nov).
+    if (customerFilter) {
+      const ids = String(customerFilter).split(',').map((x) => x.trim()).filter(Boolean);
+      whereClause.customerId = ids.length > 1 ? { in: ids } : ids[0];
+    }
     if (rate_card_id || req.query.pricing_rule_id || req.query.quotation_id) whereClause.quotationId = ((req.query.quotation_id || req.query.pricing_rule_id || rate_card_id) as string);
     const searchAnd = buildSearchAnd(search, TRIP_SEARCH_FIELDS) as Prisma.TripWhereInput[];
 
@@ -1573,7 +1580,14 @@ export const updateTripStatus = async (req: Request, res: Response) => {
       // Completing a trip always goes through the shared helper so every
       // path that can complete a trip also generates its invoice.
       if (status === TripStatus.Completed) {
-        return completeTripAndInvoice(tx, tripId, (req as any).user?.id);
+        // The office may say when it really ended (default in the app: the driver's last screenshot).
+        let endedAt: Date | null = null;
+        if (req.body.ended_at != null) {
+          endedAt = new Date(String(req.body.ended_at));
+          const problem = endTimeProblem(current, endedAt);
+          if (problem) throw Object.assign(new Error('BAD_END_TIME'), { detail: problem });
+        }
+        return completeTripAndInvoice(tx, tripId, (req as any).user?.id, endedAt);
       }
 
       const updateData: any = { status: status as TripStatus, updated_by: (req as any).user?.id };
@@ -1631,6 +1645,9 @@ export const updateTripStatus = async (req: Request, res: Response) => {
     if (error.message === 'INVALID_TRANSITION') {
       return res.status(400).json({ success: false, error: { code: 'INVALID_TRANSITION', message: 'That status change is not allowed from the trip\'s current state' } });
     }
+    if (error.message === 'BAD_END_TIME') {
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: error.detail } });
+    }
     if (error.message === 'MISSING_ASSIGNMENT') {
       return res.status(400).json({ success: false, error: { code: 'MISSING_ASSIGNMENT', message: 'Assign a driver and vehicle before dispatching this trip' } });
     }
@@ -1638,6 +1655,33 @@ export const updateTripStatus = async (req: Request, res: Response) => {
       return res.status(400).json(conflictError(error.message));
     }
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to update trip status' } });
+  }
+};
+
+/**
+ * PATCH /trips/:id/end-time { ended_at } — correct when a finished trip ended
+ * (the office closed it for the driver and the time was off). Completed trips
+ * only: an invoiced trip's times are what was billed.
+ */
+export const updateTripEndTime = async (req: Request, res: Response) => {
+  try {
+    const rawId = req.params.id as string;
+    const tripId = isUuid(rawId) ? rawId : (await resolveTripId(rawId));
+    const trip = tripId ? await prisma.trip.findFirst({ where: { id: tripId, deletedAt: null }, select: { id: true, status: true, actual_start: true, actual_end: true } }) : null;
+    if (!trip) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
+    if (trip.status !== TripStatus.Completed) {
+      return res.status(400).json({ success: false, error: { code: 'INVALID_STATE', message: trip.status === TripStatus.Invoiced ? 'This trip is invoiced; its end time can’t change.' : 'Only a finished trip has an end time to change.' } });
+    }
+    const endedAt = new Date(String(req.body?.ended_at ?? ''));
+    const problem = endTimeProblem(trip, endedAt);
+    if (problem) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: problem } });
+    const userId = isUuid((req as any).user?.id) ? (req as any).user.id : undefined;
+    const updated = await prisma.trip.update({ where: { id: trip.id }, data: { actual_end: endedAt, updated_by: userId } });
+    void logAuditEvent({ req, action: 'TRIP_END_TIME_CHANGED', entityType: 'Trip', entityId: trip.id, metadata: { from: trip.actual_end?.toISOString() ?? null, to: endedAt.toISOString() } });
+    res.json({ success: true, data: { id: updated.id, actual_end: updated.actual_end } });
+  } catch (error) {
+    logger.error({ err: error }, 'updateTripEndTime error:');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to change the end time' } });
   }
 };
 
@@ -2083,10 +2127,17 @@ export const confirmEvidenceTime = async (req: Request, res: Response) => {
     if (!document) {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Evidence document not found on this trip' } });
     }
-    if ((document.ai_extracted_json as any)?.source !== 'external_app_screenshot') {
-      return res.status(400).json({ success: false, error: { code: 'NOT_EXTERNAL_APP_EVIDENCE', message: 'This document is not an external-app evidence screenshot' } });
+    // A customer-app screenshot, or any photo the driver sent through the trip log — cargo photos of
+    // Shipa / Horizon / … trips get their time checked the same way (Lazin, 15 Nov #9630: "time of
+    // other company not saving", and #9344: one Check-timestamp flow for every company).
+    const meta = (document.ai_extracted_json ?? {}) as { source?: string; operation?: string };
+    if (meta.source !== 'external_app_screenshot' && meta.operation !== TRIP_LOG_OPERATION) {
+      return res.status(400).json({ success: false, error: { code: 'NOT_EXTERNAL_APP_EVIDENCE', message: 'This document is not a driver send to check' } });
     }
-    if (document.status !== DocStatus.PendingReview) {
+    // A checked screenshot can be checked again: its time is corrected (Recheck time). Refusing it
+    // left "Could not save · This evidence is already Verified" on every second correction
+    // (TestFlight 9–14 Nov, TRP-0214 / 0242 / 0197). Only a rejected one stays closed.
+    if (document.status !== DocStatus.PendingReview && document.status !== DocStatus.Verified) {
       return res.status(409).json({ success: false, error: { code: 'ALREADY_REVIEWED', message: `This evidence is already ${document.status}` } });
     }
 
@@ -2113,6 +2164,44 @@ export const confirmEvidenceTime = async (req: Request, res: Response) => {
 };
 
 /**
+ * Admin only: mark every screenshot still "to check" on a trip as checked, without times.
+ * The way out for a screenshot the check sheet can't reach (one sent before the trip log, or
+ * whose send is on no stop), which otherwise stays in Check stop times for days (TRP-0213 /
+ * TRP-0182, 12–14 Nov). Lazin, TestFlight 14 Nov: "delete only for the admin, because no
+ * timestamp should go unchecked". Audited.
+ */
+export const dismissTripScreenshots = async (req: Request, res: Response) => {
+  try {
+    const rawTripId = req.params.id as string;
+    const tripId = isUuid(rawTripId) ? rawTripId : (await resolveTripId(rawTripId));
+    if (!tripId) {
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
+    }
+    const verifiedBy = isUuid((req as any).user?.id) ? (req as any).user.id : null;
+    const r = await prisma.document.updateMany({
+      // Screenshots and our own customers' trip-log photos alike (Lazin #9848: every company).
+      where: { ...PENDING_SEND_WHERE, entity_id: tripId },
+      data: { status: DocStatus.Verified, verified_by: verifiedBy },
+    });
+    void logAuditEvent({ req, action: 'TRIP_SCREENSHOTS_DISMISSED', entityType: 'Trip', entityId: tripId, metadata: { count: r.count } });
+    res.json({ success: true, data: { dismissed: r.count } });
+  } catch (error) {
+    logger.error({ err: error }, 'Failed to dismiss trip screenshots');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to mark the screenshots checked' } });
+  }
+};
+
+/** "05:00 on 8 Nov" in the deployment zone, for the Check-times error. */
+function stampForError(d: Date, tz: string): string {
+  try {
+    const f = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, ...o }).format(d);
+    return `${f({ hour: '2-digit', minute: '2-digit', hour12: false })} on ${f({ day: 'numeric', month: 'short' })}`;
+  } catch {
+    return d.toISOString();
+  }
+}
+
+/**
  * Confirm a whole EXTERNAL_APP trip's stop times at once. The customer's app
  * shows every stop's arrive/departure time on one screen, so the operator
  * copies them all in one pass instead of one screenshot at a time. Saves the
@@ -2136,6 +2225,7 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
       select: { id: true, location_name: true, actual_arrival: true, actual_departure: true },
     });
     const byId = new Map(stops.map((s) => [s.id, s]));
+    const tz = (await prisma.settings.findFirst({ select: { timezone: true } }))?.timezone || 'Asia/Riyadh';
 
     const updates: { id: string; data: { actual_arrival?: Date; actual_departure?: Date } }[] = [];
     for (const row of input) {
@@ -2148,10 +2238,15 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
       if (row.actual_departure) data.actual_departure = new Date(row.actual_departure);
       const arrival = data.actual_arrival ?? stop.actual_arrival;
       const departure = data.actual_departure ?? stop.actual_departure;
-      if (arrival && departure && departure < arrival) {
+      if (arrival && departure && Math.floor(departure.getTime() / 60_000) < Math.floor(arrival.getTime() / 60_000)) {
         return res.status(400).json({
           success: false,
-          error: { code: 'DEPARTURE_BEFORE_ARRIVAL', message: `${stop.location_name || 'A stop'}: left is before arrived` },
+          // Say both times with their day, so the operator sees what was compared (owner 15 Nov:
+          // "the dates are different right? why is it not understanding that?").
+          error: {
+            code: 'DEPARTURE_BEFORE_ARRIVAL',
+            message: `${stop.location_name || 'A stop'}: left ${stampForError(departure, tz)} is before arrived ${stampForError(arrival, tz)}`,
+          },
         });
       }
       if (Object.keys(data).length) updates.push({ id: stop.id, data });
@@ -2163,12 +2258,17 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
     const verified = await prisma.$transaction(async (tx) => {
       for (const u of updates) await tx.tripStop.update({ where: { id: u.id }, data: u.data });
       if (updates.some((u) => u.data.actual_departure)) await alignTripStartToFirstDeparture(tx, tripId);
-      const where = {
+      // Customer-app screenshots and every other driver send on the trip log (cargo photos of the
+      // other companies — Lazin, 15 Nov #9630: "time of other company not saving").
+      const where: Prisma.DocumentWhereInput = {
         entity_type: 'Trip',
         entity_id: tripId,
         deletedAt: null,
         status: DocStatus.PendingReview,
-        ai_extracted_json: { path: ['source'], equals: 'external_app_screenshot' },
+        OR: [
+          { ai_extracted_json: { path: ['source'], equals: 'external_app_screenshot' } },
+          { ai_extracted_json: { path: ['operation'], equals: TRIP_LOG_OPERATION } },
+        ],
       };
       // Only screenshots on a stop: one not on any stop has no time row in this sheet, so the
       // operator never checked it. Marking those too made a 4th "screenshot to check" vanish
@@ -2958,11 +3058,16 @@ export const getUnsettledCompletedTrips = async (req: Request, res: Response) =>
     const settingsRow = await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { assistantConfig: true } });
     const { lookbackDays } = normalizeAssistantConfig(settingsRow?.assistantConfig).reports.extraCharges;
     const since = new Date(Date.now() - lookbackDays * 24 * 60 * 60 * 1000);
+    // Trips the office put off for later ("Later") on this phone are left out of the page and the
+    // count: with 100+ waiting, the first page could be all put-off trips, so the button read "53"
+    // and opened on "That's everything" (TestFlight 15 Nov).
+    const exclude = String(req.query.exclude ?? '').split(',').map((x) => x.trim()).filter((x) => isUuid(x)).slice(0, 500);
     const where: Prisma.TripWhereInput = {
       deletedAt: null,
       status: TripStatus.Completed,
       is_post_trip_settled: false,
       OR: [{ actual_end: { gte: since } }, { actual_end: null, planned_start: { gte: since } }],
+      ...(exclude.length ? { id: { notIn: exclude } } : {}),
     };
     const [trips, count] = await Promise.all([
       prisma.trip.findMany({
@@ -3371,6 +3476,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         planned_end: true,
         actual_start: true,
         actual_end: true,
+        driver_workflow_state: true,
         createdAt: true,
         customerId: true,
         vehicle_type: true,
@@ -3392,18 +3498,34 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
           where: { deletedAt: null },
           orderBy: { stop_sequence: 'asc' },
           select: {
-            stop_sequence: true, stop_type: true, location_name: true,
+            stop_sequence: true, stop_type: true, location_name: true, actual_arrival: true, leg_index: true,
             location: { select: { id: true, name: true, code: true } },
           },
         },
       },
     });
 
+    // Screenshots still to check, per trip — shown on each Monthly sets card (TestFlight 14 Nov:
+    // "show if any time stamp should be confirmed").
+    const toCheckRows = trips.length
+      ? await prisma.document.findMany({
+          // Screenshots and trip-log photos (every company, Lazin #9848); these are this board's
+          // trips (today's sets), so no age limit is needed.
+          where: { ...PENDING_SEND_WHERE, entity_id: { in: trips.map((t) => t.id) } },
+          select: { entity_id: true },
+        })
+      : [];
+    const toCheckByTrip = new Map<string, number>();
+    for (const d of toCheckRows) if (d.entity_id) toCheckByTrip.set(d.entity_id, (toCheckByTrip.get(d.entity_id) ?? 0) + 1);
+
     type BoardTrip = ReturnType<typeof toBoardTrip>;
 
     function toBoardTrip(trip: (typeof trips)[number]) {
-      const pickup = trip.stops.find((s) => s.stop_type === StopType.Pickup) ?? trip.stops[0] ?? null;
-      const dropoff = [...trip.stops].reverse().find((s) => s.stop_type === StopType.Dropoff) ?? null;
+      // A round trip's destination is where it turns back, not the last drop-off back home
+      // (Monthly sets showed "RIYADH>>>RIYADH (LOCAL)" for Riyadh → Hofuf → Riyadh) — shared-types tripEnds.
+      const ends = tripEnds(trip.stops, trip.rate_category ?? trip.quotation?.line_type ?? null);
+      const pickup = ends.from ?? trip.stops.find((s) => s.stop_type === StopType.Pickup) ?? trip.stops[0] ?? null;
+      const dropoff = ends.to ?? [...trip.stops].reverse().find((s) => s.stop_type === StopType.Dropoff) ?? null;
       const day = trip.planned_start ?? trip.createdAt;
 
       return {
@@ -3415,6 +3537,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         planned_end: trip.planned_end,
         actual_start: trip.actual_start,
         actual_end: trip.actual_end,
+        driver_workflow_state: trip.driver_workflow_state ?? null,
         date_is_inferred: trip.planned_start === null,
         driver: trip.driver
           ? {
@@ -3422,8 +3545,11 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
               ref_id: trip.driver.ref_id,
               name: `${trip.driver.first_name} ${trip.driver.last_name}`.trim(),
               phone_primary: trip.driver.phone_primary,
+              avatar_url: trip.driver.avatar_url ?? null,
             }
           : null,
+        stops: { done: trip.stops.filter((s) => s.actual_arrival).length, total: trip.stops.length },
+        to_check: toCheckByTrip.get(trip.id) ?? 0,
         vehicle: trip.vehicle,
         vehicle_type: trip.vehicle_type ?? trip.quotation?.source_vehicle_label ?? trip.quotation?.vehicle_class ?? null,
         rate_category: trip.rate_category ?? trip.quotation?.line_type ?? null,

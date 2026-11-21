@@ -26,6 +26,9 @@
     "test:server-snapshot": "node -r ts-node/register --test src/services/hostinger/vpsSnapshot.test.ts",
     "test:trip-financials": "node -r ts-node/register --test src/services/tripFinancials.test.ts",
     "test:vehicle-pnl": "node -r ts-node/register --test src/services/vehicleFinancials/engine.test.ts",
+    "test:monthly-billing": "node -r ts-node/register --test src/tests/monthlyBilling.test.ts",
+    "test:trip-window": "node -r ts-node/register --test src/tests/tripWindow.test.ts",
+    "test:update-headline": "node -r ts-node/register --test src/tests/updateHeadline.test.ts",
     "test:trip-board": "node -r ts-node/register --test src/services/tripBoard.test.ts",
     "test:invoice-query": "node -r ts-node/register --test src/tests/invoiceQuery.test.ts",
     "test:expense-summary": "node -r ts-node/register --test src/tests/expenseSummary.test.ts",
@@ -61,13 +64,21 @@
     "test:same-day-trips": "node -r ts-node/register --test src/tests/sameDayTrips.test.ts",
     "test:trip-log": "node -r ts-node/register --test src/tests/tripLog.test.ts src/tests/tripLogRead.test.ts src/tests/tripLogArrive.test.ts",
     "test:stop-due": "node -r ts-node/register --test src/tests/stopDue.test.ts",
+    "test:trip-transit": "node -r ts-node/register --test src/tests/tripTransit.test.ts",
     "test:completed-on-create": "node -r ts-node/register --test src/tests/completedOnCreate.test.ts",
     "test:stop-times": "node -r ts-node/register --test src/tests/stopTimes.test.ts",
     "test:transit-times": "node -r ts-node/register --test src/tests/transitTimes.test.ts src/tests/transitQuotations.test.ts",
     "test:trip-delete": "node -r ts-node/register --test src/tests/tripDeleteNotice.test.ts",
     "test:repeat-trips": "node -r ts-node/register --test src/tests/repeatTrips.test.ts",
     "test:repeat-trips-db": "node -r ts-node/register --test src/tests/repeatTripsDb.test.ts",
-    "test:quotation-payout-clear": "node -r ts-node/register --test src/tests/quotationPayoutClear.test.ts"
+    "test:quotation-payout-clear": "node -r ts-node/register --test src/tests/quotationPayoutClear.test.ts",
+    "test:duty-stop-names": "node -r ts-node/register --test src/tests/dutyStopNames.test.ts",
+    "test:stop-kinds": "node -r ts-node/register --test src/tests/stopKinds.test.ts",
+    "test:trip-log-place-db": "node -r ts-node/register --test src/tests/tripLogPlaceDb.test.ts",
+    "test:partner-link-db": "node -r ts-node/register --test src/tests/partnerLinkDb.test.ts",
+    "test:transit-delay-report": "node -r ts-node/register --test src/services/reports/transitDelayReport.test.ts",
+    "test:fuel": "node -r ts-node/register --test src/services/fuel/fuel.test.ts",
+    "test:shared-trip-sheet": "node -r ts-node/register --test src/tests/sharedTripSheet.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

@@ -1,0 +1,122 @@
+/**
+ * Needs a database (DATABASE_URL). Taking a screenshot off a stop, and placing a
+ * second stop at a planned one (Lazin, 14 Nov #9579 / #9581), Load / Offload changed on a planned
+ * stop without a duplicate (Lazin, 21 Nov #10059).
+ */
+import { describe, it, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { prisma } from '../db';
+import { PlaceLogError, placeLogEntry, unplaceLogEntry } from '../services/tripLogPlace';
+import { logEntryToStopBody } from '../schemas';
+
+const tag = `tlp${Date.now()}`;
+const H = 3_600_000;
+const t0 = new Date('2026-11-14T06:00:00Z');
+let customerId = '';
+const trips: string[] = [];
+
+async function mkTrip(names: [string, 'Pickup' | 'Dropoff'][]) {
+  const t = await prisma.trip.create({
+    data: {
+      customerId, status: 'InTransit', planned_start: t0, driver_workflow_state: 'TRIP_LOG',
+      stops: { create: names.map(([location_name, stop_type], i) => ({ stop_sequence: i + 1, leg_index: 0, stop_type, location_name })) },
+    },
+    include: { stops: { orderBy: { stop_sequence: 'asc' } } },
+  });
+  trips.push(t.id);
+  return t;
+}
+
+/** One driver send (a trip-log entry with one screenshot). */
+async function send(tripId: string, entry: string, at: Date) {
+  await prisma.document.create({
+    data: {
+      entity_type: 'Trip', entity_id: tripId, file_url: `/uploads/${tag}-${entry}.jpg`, createdAt: at,
+      ai_extracted_json: { operation: 'log', log_entry: entry, source: 'external_app_screenshot', gps: { captured_at: at.toISOString() } },
+    },
+  });
+}
+
+const stopsOf = async (tripId: string) =>
+  (await prisma.tripStop.findMany({ where: { tripId, deletedAt: null }, orderBy: { stop_sequence: 'asc' } })).map((s) => `${s.location_name}/${s.stop_type}`);
+
+describe('trip log placement (database)', () => {
+  before(async () => {
+    customerId = (await prisma.customer.create({ data: { name: `${tag} Co`, contact_phone: '0500000000' } })).id;
+  });
+  after(async () => {
+    await prisma.document.deleteMany({ where: { entity_id: { in: trips } } });
+    await prisma.tripStop.deleteMany({ where: { tripId: { in: trips } } });
+    await prisma.trip.deleteMany({ where: { id: { in: trips } } });
+    await prisma.customer.deleteMany({ where: { id: customerId } });
+    await prisma.$disconnect();
+  });
+
+  it('removing a screenshot keeps the stop made for it (keepStop); Undo still takes it away', async () => {
+    const t = await mkTrip([['Khamis', 'Pickup'], ['Najran', 'Dropoff'], ['Qunfudhah', 'Dropoff']]);
+    await send(t.id, 'e1', new Date(t0.getTime() + 5 * H));
+    await placeLogEntry(t.id, 'e1', { action: 'new', name: 'Muhayil', stop_type: 'Dropoff', byDriver: true });
+    assert.ok((await stopsOf(t.id)).includes('Muhayil/Dropoff'));
+
+    const kept = await unplaceLogEntry(t.id, 'e1', { keepStop: true });
+    assert.equal(kept.stop_removed, false);
+    assert.ok((await stopsOf(t.id)).includes('Muhayil/Dropoff'), 'the stop stays when only the screenshot is removed');
+
+    await send(t.id, 'e2', new Date(t0.getTime() + 6 * H));
+    await placeLogEntry(t.id, 'e2', { action: 'new', name: 'Bisha', stop_type: 'Dropoff', byDriver: true });
+    const undone = await unplaceLogEntry(t.id, 'e2');
+    assert.equal(undone.stop_removed, true);
+    assert.ok(!(await stopsOf(t.id)).includes('Bisha/Dropoff'), 'Undo of a made stop still removes it');
+  });
+
+  it('a Load at a planned Offload stop goes right after it, not last', async () => {
+    const t = await mkTrip([['Khamis', 'Pickup'], ['Najran', 'Dropoff'], ['Muhayil', 'Dropoff'], ['Qunfudhah', 'Dropoff'], ['Khamis', 'Dropoff']]);
+    const muhayil = t.stops[2];
+    await send(t.id, 'e1', new Date(t0.getTime() + 9 * H));
+    await placeLogEntry(t.id, 'e1', { action: 'new', name: 'Muhayil', stop_type: 'Pickup', after_stop_id: muhayil.id, arrive_at: new Date(t0.getTime() + 9 * H).toISOString() });
+    assert.deepEqual(await stopsOf(t.id), ['Khamis/Pickup', 'Najran/Dropoff', 'Muhayil/Dropoff', 'Muhayil/Pickup', 'Qunfudhah/Dropoff', 'Khamis/Dropoff']);
+  });
+
+  it('duty load / offload numbers follow the order after a stop comes off', async () => {
+    const t = await mkTrip([]);
+    const at = (h: number) => new Date(t0.getTime() + h * H).toISOString();
+    const steps: [string, 'Pickup' | 'Dropoff', string, number][] = [
+      ['e1', 'Pickup', 'Riyadh load 1', 1], ['e2', 'Dropoff', 'Riyadh offload 1', 2], ['e3', 'Pickup', 'Riyadh load 2', 3], ['e4', 'Dropoff', 'Riyadh offload 2', 4],
+    ];
+    for (const [e, kind, name, h] of steps) {
+      await send(t.id, e, new Date(at(h)));
+      await placeLogEntry(t.id, e, { action: 'new', name, stop_type: kind, arrive_at: at(h) });
+    }
+    // The first load comes off (Undo): the rest are recounted.
+    await unplaceLogEntry(t.id, 'e1');
+    assert.deepEqual(await stopsOf(t.id), ['Riyadh offload 1/Dropoff', 'Riyadh load 1/Pickup', 'Riyadh offload 2/Dropoff']);
+  });
+  it('the API body keeps after_stop_id (it was stripped, so new stops landed last — #9778)', () => {
+    const id = '7b0f6a3e-4c5d-4e6f-8a9b-0c1d2e3f4a5b';
+    const body = logEntryToStopBody.parse({ action: 'new', name: 'Muhayil', stop_type: 'Pickup', after_stop_id: id });
+    assert.equal(body.after_stop_id, id);
+  });
+
+  it('Load at an unused planned Offload stop changes that stop — no second stop; Undo puts it back', async () => {
+    const t = await mkTrip([['Khamis', 'Pickup'], ['Muhayil', 'Dropoff'], ['Muhayil', 'Pickup'], ['Khamis', 'Dropoff']]);
+    const muhayil = t.stops[1];
+    await send(t.id, 'e1', new Date(t0.getTime() + 3 * H));
+    await placeLogEntry(t.id, 'e1', { action: 'attach', stop_id: muhayil.id, stop_type: 'Pickup', arrive_at: new Date(t0.getTime() + 3 * H).toISOString() });
+    assert.deepEqual(await stopsOf(t.id), ['Khamis/Pickup', 'Muhayil/Pickup', 'Muhayil/Pickup', 'Khamis/Dropoff'], 'same 4 stops, the planned one is now a Load');
+    await unplaceLogEntry(t.id, 'e1');
+    assert.deepEqual(await stopsOf(t.id), ['Khamis/Pickup', 'Muhayil/Dropoff', 'Muhayil/Pickup', 'Khamis/Dropoff'], 'Undo gives the stop its planned kind back');
+  });
+
+  it('changing the kind of a stop another screenshot is on is refused (that one has to be a new stop)', async () => {
+    const t = await mkTrip([['Khamis', 'Pickup'], ['Najran', 'Dropoff']]);
+    const najran = t.stops[1];
+    await send(t.id, 'e1', new Date(t0.getTime() + 2 * H));
+    await placeLogEntry(t.id, 'e1', { action: 'attach', stop_id: najran.id, arrive_at: new Date(t0.getTime() + 2 * H).toISOString() });
+    await send(t.id, 'e2', new Date(t0.getTime() + 3 * H));
+    await assert.rejects(
+      placeLogEntry(t.id, 'e2', { action: 'attach', stop_id: najran.id, stop_type: 'Pickup', arrive_at: new Date(t0.getTime() + 3 * H).toISOString() }),
+      (e: unknown) => e instanceof PlaceLogError && e.code === 'STOP_IN_USE',
+    );
+    assert.deepEqual(await stopsOf(t.id), ['Khamis/Pickup', 'Najran/Dropoff']);
+  });
+});

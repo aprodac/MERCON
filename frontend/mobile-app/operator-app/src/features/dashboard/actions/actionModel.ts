@@ -7,7 +7,7 @@
  */
 import type { AppNotification } from '@mercon/mobile-shared/lib/notifications';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
-import { needsSending, type DriverUpdate, type ExpiryItem, type LiveUnit, type OperatorInvoice, type OperatorTripDocument } from '../../../lib/operator';
+import { needsSending, type DriverUpdate, type ExpiryItem, type LiveUnit, type OperatorInvoice, type OperatorTripDocument, type TimeToCheck } from '../../../lib/operator';
 
 export type Urgency = 'now' | 'today' | 'watch';
 export type ActionGroup = 'trips' | 'whatsapp' | 'documents' | 'money';
@@ -18,6 +18,7 @@ export type ActionKind =
   | 'late-start'
   | 'unassigned'
   | 'gps-quiet'
+  | 'partner-quiet'
   | 'gps-mismatch'
   | 'photos'
   | 'time-check'
@@ -30,6 +31,8 @@ export type ActionIntent =
   | { type: 'whatsapp'; phone: string | null; text: string }
   | { type: 'trip'; tripId: string; tab?: 'details' | 'updates' | 'stops'; share?: 'status' | 'delay'; assign?: 'driver' | 'truck'; times?: boolean }
   | { type: 'handled'; notificationId: string }
+  /** Admin only: mark a trip's stuck screenshots checked (TestFlight 14 Nov). */
+  | { type: 'dismissScreens'; tripId: string; ref: string | null }
   | { type: 'driver'; id: string }
   | { type: 'vehicle'; id: string }
   | { type: 'documents'; kind: 'Driver' | 'Vehicle'; owner: string }
@@ -51,10 +54,14 @@ export interface ActionItem {
   /** When it happened / is due — for "12 min ago", "in 2 h". */
   at: string | null;
   tripId: string | null;
+  /** The driver it's about when there's no trip (a driver's expiring licence) — for their photo on the row. */
+  driverId?: string | null;
   primary: ActionButton;
   secondary?: ActionButton;
   /** Small thumbnails (driver photos). */
   media?: { id: string; url: string; kind: 'photo' | 'video' }[];
+  /** How many things this item stands for (a trip's screenshots to check), when more than one. */
+  qty?: number;
 }
 
 /** Which trip a document to check is on (GET /documents?entity_type=Trip sends it). */
@@ -67,6 +74,20 @@ export interface ReviewTrip {
   to: string | null;
   round: boolean;
   planned_start: string | null;
+}
+
+export interface PartnerWatch {
+  id: string;
+  ref_id: string | null;
+  status: string;
+  customer: string | null;
+  driver_name: string | null;
+  driver_phone: string | null;
+  plate: string | null;
+  planned_start: string | null;
+  last_heard_at: string | null;
+  link_sent: boolean;
+  link_opened: boolean;
 }
 
 export interface ActionSources {
@@ -85,8 +106,13 @@ export interface ActionSources {
     stops?: { location_lat?: number | null; location_lng?: number | null; location?: { lat?: number | null; lng?: number | null } | null }[] | null;
   }[];
   updates: DriverUpdate[];
+  /** Third-party trips on the road / due, with when the partner was last heard from (GET /trips/partner-watch). */
+  partners?: PartnerWatch[];
   expiries: ExpiryItem[];
-  reviews: (OperatorTripDocument & { entity_id?: string; trip?: ReviewTrip | null })[];
+  /** Driver sends whose stop time the office checks — screenshots and our customers' photos (GET /trips/times-to-check). */
+  reviews: TimeToCheck[];
+  /** The signed-in user is an Admin: offers "Mark checked" on screenshots stuck to check. */
+  isAdmin?: boolean;
   invoices: OperatorInvoice[];
   notifications: AppNotification[];
   now?: number;
@@ -94,6 +120,8 @@ export interface ActionSources {
 
 /** GPS silence on a running trip worth flagging (same as the web). */
 export const QUIET_MINUTES = 30;
+/** A third-party trip with nothing from the partner (no step, photo or position) this long is flagged. */
+export const PARTNER_QUIET_MINUTES = 120;
 /** Unassigned trips starting within this window show up. */
 const UNASSIGNED_WINDOW_H = 48;
 /** A scheduled trip this late to start is flagged. */
@@ -104,7 +132,16 @@ const EXPIRY_DAYS = 7;
 export const URGENCY_RANK: Record<Urgency, number> = { now: 0, today: 1, watch: 2 };
 /** Within one urgency level: the most serious kind first. */
 export const KIND_RANK: Record<ActionKind, number> = {
-  emergency: 0, delayed: 1, 'late-start': 2, 'gps-quiet': 3, unassigned: 4, photos: 5, 'time-check': 6, expiry: 7, 'gps-mismatch': 8, 'overdue-invoice': 9,
+  emergency: 0, delayed: 1, 'late-start': 2, 'gps-quiet': 3, 'partner-quiet': 3, unassigned: 4, photos: 5, 'time-check': 6, expiry: 7, 'gps-mismatch': 8, 'overdue-invoice': 9,
+};
+
+/** 05XXXXXXXX → 9665XXXXXXXX, the form wa.me needs; other numbers as typed. */
+const saWhatsApp = (p: string | null) => {
+  const d = (p ?? '').replace(/[^0-9]/g, '');
+  if (!d) return null;
+  if (d.startsWith('966')) return d;
+  if (d.startsWith('0')) return `966${d.slice(1)}`;
+  return d.length === 9 ? `966${d}` : d;
 };
 
 const minutesSince = (iso: string | null | undefined, now: number) =>
@@ -268,6 +305,31 @@ export function buildActions(src: ActionSources): ActionItem[] {
     }
   }
 
+  // 5b · Third-party trip gone quiet: no step, photo or position from the partner for 2 h
+  // (since its start when nothing came yet). Their link or "Add their update" clears it.
+  for (const t of src.partners ?? []) {
+    const since = t.last_heard_at ?? t.planned_start;
+    const quiet = minutesSince(since, now);
+    if (!since || quiet < PARTNER_QUIET_MINUTES) continue;
+    const ask = `Salam${t.driver_name ? ` ${t.driver_name}` : ''}, MERCON here about trip ${t.ref_id ?? ''}. Where is the truck now? Please send a photo${t.link_sent ? ' on the trip link' : ''}.`;
+    out.push({
+      key: `partner-quiet-${t.id}`,
+      kind: 'partner-quiet',
+      urgency: 'now',
+      group: 'trips',
+      title: `${t.ref_id ?? 'Trip'} (3PL): nothing for ${durationText(quiet)}`,
+      detail: [
+        t.last_heard_at ? null : 'no update yet',
+        t.link_sent ? (t.link_opened ? 'link opened' : 'link not opened') : 'no driver link sent',
+        t.driver_name, t.plate, t.customer,
+      ].filter(Boolean).join(' · '),
+      at: since,
+      tripId: t.id,
+      primary: { label: 'WhatsApp', intent: { type: 'whatsapp', phone: saWhatsApp(t.driver_phone), text: ask } },
+      secondary: { label: 'Add update', intent: { type: 'trip', tripId: t.id, tab: 'stops' } },
+    });
+  }
+
   // 4 · Starting soon with no driver or truck.
   const soon = now + UNASSIGNED_WINDOW_H * 3600_000;
   for (const t of src.unassigned) {
@@ -309,14 +371,15 @@ export function buildActions(src: ActionSources): ActionItem[] {
     });
   }
 
-  // 7 · External-app screenshots whose time must be confirmed.
-  const reviewsByTrip = new Map<string, { count: number; trip: ReviewTrip | null }>();
+  // 7 · Driver sends whose stop time must be confirmed — customer-app screenshots (JD, iMile) and our own
+  // customers' photos (Shipa, Horizon…): one Check-timestamp flow for every company (Lazin #9344 / #9848).
+  const reviewsByTrip = new Map<string, { count: number; photos: boolean; trip: ReviewTrip | null }>();
   for (const d of src.reviews) {
-    if (d.ai_extracted_json?.source !== 'external_app_screenshot' || !d.entity_id) continue;
+    if (!d.entity_id) continue;
     const r = reviewsByTrip.get(d.entity_id);
-    reviewsByTrip.set(d.entity_id, { count: (r?.count ?? 0) + 1, trip: r?.trip ?? d.trip ?? null });
+    reviewsByTrip.set(d.entity_id, { count: (r?.count ?? 0) + 1, photos: (r?.photos ?? false) || d.kind === 'photo', trip: r?.trip ?? d.trip ?? null });
   }
-  for (const [tripId, { count, trip }] of reviewsByTrip) {
+  for (const [tripId, { count, photos, trip }] of reviewsByTrip) {
     const u = unitByTrip.get(tripId);
     // Which trip: ref · customer · truck, then the route and start (TestFlight 21 Oct:
     // "show vehicle, company, route, time" — finished trips had only "Driver uses the customer's app").
@@ -325,13 +388,18 @@ export function buildActions(src: ActionSources): ActionItem[] {
     out.push({
       key: `review-${tripId}`,
       kind: 'time-check',
+      qty: count,
       urgency: 'today',
       group: 'trips',
-      title: `${count} screenshot${count > 1 ? 's' : ''} · check stop times`,
-      detail: [trip?.ref_id ?? u?.trip?.ref_id, trip?.customer ?? u?.trip?.customer_name, trip?.plate ?? (u ? unitName(u) : null), route, when].filter(Boolean).join(' · ') || 'Driver uses the customer’s app',
+      title: `${count} ${photos ? 'photo' : 'screenshot'}${count > 1 ? 's' : ''} · check timestamp`,
+      // …and who drove it (TestFlight 1 Nov, Check stop times: "Show driver").
+      detail: [trip?.ref_id ?? u?.trip?.ref_id, trip?.customer ?? u?.trip?.customer_name, trip?.driver ?? u?.driver?.name ?? null, trip?.plate ?? (u ? unitName(u) : null), route, when].filter(Boolean).join(' · ') || (photos ? 'Driver sent photos' : 'Driver uses the customer’s app'),
       at: null,
       tripId,
       primary: { label: 'Check', intent: { type: 'trip', tripId, tab: 'stops', times: true } },
+      // A screenshot the check sheet can't reach stays here for days (TRP-0213 / 0182): an Admin can clear it
+      // (Lazin, TestFlight 14 Nov: "delete option only for admin").
+      secondary: src.isAdmin ? { label: 'Mark checked', intent: { type: 'dismissScreens', tripId, ref: trip?.ref_id ?? u?.trip?.ref_id ?? null } } : undefined,
     });
   }
 
@@ -352,6 +420,7 @@ export function buildActions(src: ActionSources): ActionItem[] {
       detail: [when, e.on_trip_ref ? `on trip ${e.on_trip_ref}` : null].filter(Boolean).join(' · '),
       at: e.expiry_date,
       tripId: null,
+      driverId: e.entity_type === 'Driver' ? e.entity_id : null,
       primary: e.contact
         ? { label: 'Remind', intent: { type: 'whatsapp', phone: e.contact.phone, text: remind } }
         : e.entity_type === 'Vehicle' ? { label: 'Open', intent: { type: 'vehicle', id: e.entity_id } } : { label: 'Open', intent: { type: 'driver', id: e.entity_id } },

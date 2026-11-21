@@ -109,7 +109,14 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
     if (!firstName.trim()) e.firstName = 'Required';
     if (!lastName.trim()) e.lastName = 'Required';
     if (!PHONE_RE.test(cleanPhone(phone))) e.phone = 'Saudi mobile, e.g. 0501234567';
-    if (!LICENSE_RE.test(licenseNumber.trim())) e.license = '10 digits starting with 1 or 2';
+    // Say what's wrong with it, not just the rule (TestFlight 7 Nov: "??" under a 9-digit number).
+    const lic = licenseNumber.trim();
+    if (!LICENSE_RE.test(lic)) {
+      e.license = !lic ? 'Required'
+        : /\D/.test(lic) ? 'Numbers only'
+          : lic.length !== 10 ? `It has ${lic.length} digit${lic.length === 1 ? '' : 's'} — a Saudi licence / Iqama number has 10`
+            : 'It should start with 1 (Saudi) or 2 (Iqama)';
+    }
     const expiry = parseDDMMYYYY(licenseExpiry);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -222,11 +229,15 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
             keyboardType="number-pad"
             maxLength={10}
             placeholder="10 digits"
+            hint={licenseNumber.trim() ? `${licenseNumber.trim().length} of 10 digits` : undefined}
             error={errors.license}
           />
+          {/* Licence and Iqama share the number but not the date (TestFlight 7 Nov: "which expiry?").
+              This is the driving licence's; the Iqama's goes on its document under Documents. */}
           <Field
-            label="Licence expiry"
+            label="Driving licence expiry"
             required
+            hint="The date on the driving licence card, not the Iqama. Add the Iqama with its own expiry under the driver’s Documents."
             value={licenseExpiry}
             placeholder="Select date"
             onPressBox={() => setPickerOpen(true)}
@@ -298,7 +309,7 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
       <DatePickerModal
         visible={pickerOpen}
         onClose={() => setPickerOpen(false)}
-        title="Licence expiry"
+        title="Driving licence expiry"
         showPresets={false}
         selectedDate={licenseExpiry || toDDMMYYYY(new Date().toISOString())}
         onSelectDate={(d) => { setLicenseExpiry(d); clear('expiry'); setPickerOpen(false); }}
@@ -319,7 +330,7 @@ export function SignInMethods({ phone, license, hasPassword }: { phone: string; 
       <View style={signIn.row}>
         <CheckCircle2 size={16} color="#15803D" />
         <Text style={signIn.text}>
-          Mobile <Text style={signIn.mono}>{phone || '—'}</Text> + licence number <Text style={signIn.mono}>{license || '—'}</Text>
+          Mobile <Text style={signIn.mono}>{phone || '—'}</Text> + Iqama (licence) number <Text style={signIn.mono}>{license || '—'}</Text>
           <Text style={signIn.muted}> — always works</Text>
         </Text>
       </View>
@@ -327,7 +338,7 @@ export function SignInMethods({ phone, license, hasPassword }: { phone: string; 
         {hasPassword ? <CheckCircle2 size={16} color="#15803D" /> : <CircleDashed size={16} color="#9898A4" />}
         <Text style={signIn.text}>
           {hasPassword ? 'Mobile + app password — set' : 'App password — not set'}
-          <Text style={signIn.muted}>{hasPassword ? ' (hidden for safety; type a new one below to change it)' : ' — only the licence number works for now'}</Text>
+          <Text style={signIn.muted}>{hasPassword ? ' (hidden for safety; type a new one below to change it)' : ' — only the Iqama (licence) number works for now'}</Text>
         </Text>
       </View>
     </View>

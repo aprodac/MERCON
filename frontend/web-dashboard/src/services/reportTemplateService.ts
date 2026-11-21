@@ -44,7 +44,8 @@ export interface ReportTemplateSummary {
  * Which records go in the sheet: an invoice's trips (trips formats only), the
  * customer's records over a period, or nothing for rates (active quotations).
  */
-export type TripSheetRun = { invoiceId: string } | { startDate: string; endDate: string; status?: string } | Record<string, never>;
+// customerId: only for a shared trips format — whose trips fill it (left out = every customer).
+export type TripSheetRun = { invoiceId: string } | { startDate: string; endDate: string; status?: string; customerId?: string } | Record<string, never>;
 
 /** What a run covers: rows always; trips add a total, statements their balances. */
 export interface ExportSummary {

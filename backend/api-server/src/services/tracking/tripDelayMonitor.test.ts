@@ -61,8 +61,8 @@ describe('tripDelayMonitor and Trip Lifecycle Regression Suite', () => {
     }
   });
 
-  it('2. Scheduled trip that is still within the 30-minute threshold does not become Delayed', async () => {
-    const onTimeTime = new Date('2026-09-05T11:45:00Z'); // only 15 min late (< 30 min)
+  it('2. Scheduled trip that is still within the 15-minute grace does not become Delayed', async () => {
+    const onTimeTime = new Date('2026-09-05T11:50:00Z'); // only 10 min late (< the 15 min grace)
 
     const mockTrips = [
       {
@@ -524,5 +524,90 @@ describe('tripDelayMonitor: a way-back stop with no planned time is not late (Te
   it('an already Delayed one goes back on the road', async () => {
     const { updates } = await run(trip(TripStatus.Delayed));
     assert.deepEqual(updates, [{ status: TripStatus.InTransit }]);
+  });
+});
+
+describe('tripDelayMonitor: a started trip log back on time is In transit, never Loading (Umair, 9–11 Nov)', () => {
+  const now = new Date('2026-11-10T08:00:00Z');
+  const stop = (id: string, seq: number, type: StopType, planned: string, arr: string | null, dep: string | null) => ({
+    id, stop_sequence: seq, leg_index: 0, stop_type: type, planned_arrival: new Date(planned), actual_arrival: arr ? new Date(arr) : null,
+    planned_departure: null, actual_departure: dep ? new Date(dep) : null, location_name: id,
+  });
+  // The first stop was reached (Arrived / a checked screenshot), not left yet, and the next stop is not due:
+  // judged "back on time" at the Loading stage. Its driver's Finish was refused from Loading.
+  const trip = (workflow: string | null) => ({
+    id: 'trip-222', ref_id: 'TRP-0222', status: TripStatus.Delayed, driver_workflow_state: workflow, rate_category: 'Local',
+    quotation: null, financials: null,
+    planned_start: new Date('2026-11-10T06:00:00Z'), planned_end: new Date('2026-11-10T20:00:00Z'), actual_start: new Date('2026-11-10T06:10:00Z'),
+    stops: [
+      stop('load-1', 1, StopType.Pickup, '2026-11-10T07:00:00Z', '2026-11-10T07:05:00Z', null),
+      stop('drop-1', 2, StopType.Dropoff, '2026-11-10T20:00:00Z', null, null),
+    ],
+  });
+  const run = async (t: any) => {
+    const orig = { findMany: prisma.trip.findMany, update: prisma.trip.update, notif: prisma.notification.findFirst, users: prisma.user.findMany };
+    const updates: any[] = [];
+    prisma.trip.findMany = (async () => [t]) as any;
+    prisma.trip.update = (async ({ where, data }: any) => { updates.push(data); return { id: where.id, ...data }; }) as any;
+    prisma.notification.findFirst = (async () => null) as any;
+    prisma.user.findMany = (async () => []) as any;
+    try {
+      return { count: await checkTripsForDelay(now), updates };
+    } finally {
+      prisma.trip.findMany = orig.findMany; prisma.trip.update = orig.update; prisma.notification.findFirst = orig.notif; prisma.user.findMany = orig.users;
+    }
+  };
+
+  it('a step-by-step trip goes back to Loading, as before', async () => {
+    const { updates } = await run(trip('ARRIVED_AT_PICKUP'));
+    assert.deepEqual(updates, [{ status: TripStatus.Loading }]);
+  });
+
+  it('a started trip log goes back to In transit, so its driver can still Finish', async () => {
+    const { updates } = await run(trip('TRIP_LOG'));
+    assert.deepEqual(updates, [{ status: TripStatus.InTransit }]);
+  });
+
+  it('a duty known only from its financials line type is treated as a duty', async () => {
+    const t = { ...trip('TRIP_LOG'), financials: { quotation_line_type: '12 Hours Duty' } };
+    const { updates } = await run(t);
+    assert.deepEqual(updates, [{ status: TripStatus.InTransit }]);
+  });
+});
+
+describe('tripDelayMonitor: a Delayed trip whose start was moved later is Scheduled again (TestFlight 15 Nov, TRP-0346)', () => {
+  // Booked 11:00 (Riyadh time), marked Delayed at 11:30, then edited to 13:00; checked at 11:48.
+  const now = new Date('2026-11-15T08:48:00Z');
+  const trip = (plannedStart: string, actualStart: string | null = null) => ({
+    id: 'trip-346', ref_id: 'TRP-0346', status: TripStatus.Delayed, driver_workflow_state: 'ASSIGNED', rate_category: 'Trip',
+    quotation: null, financials: null,
+    planned_start: new Date(plannedStart), planned_end: null, actual_start: actualStart ? new Date(actualStart) : null,
+    stops: [
+      { id: 'hail', stop_sequence: 1, leg_index: 0, stop_type: StopType.Pickup, planned_arrival: new Date(plannedStart), actual_arrival: null, planned_departure: null, actual_departure: null, location_name: 'Hail' },
+      { id: 'qurayyat', stop_sequence: 2, leg_index: 0, stop_type: StopType.Dropoff, planned_arrival: new Date('2026-11-15T21:00:00Z'), actual_arrival: null, planned_departure: null, actual_departure: null, location_name: 'Qurayyat' },
+    ],
+  });
+  const run = async (t: any) => {
+    const orig = { findMany: prisma.trip.findMany, update: prisma.trip.update, notif: prisma.notification.findFirst, users: prisma.user.findMany };
+    const updates: any[] = [];
+    prisma.trip.findMany = (async () => [t]) as any;
+    prisma.trip.update = (async ({ where, data }: any) => { updates.push(data); return { id: where.id, ...data }; }) as any;
+    prisma.notification.findFirst = (async () => null) as any;
+    prisma.user.findMany = (async () => []) as any;
+    try {
+      return { count: await checkTripsForDelay(now), updates };
+    } finally {
+      prisma.trip.findMany = orig.findMany; prisma.trip.update = orig.update; prisma.notification.findFirst = orig.notif; prisma.user.findMany = orig.users;
+    }
+  };
+
+  it('goes back to Scheduled once its new start is not late', async () => {
+    const { updates } = await run(trip('2026-11-15T10:00:00Z'));
+    assert.deepEqual(updates, [{ status: TripStatus.Scheduled }]);
+  });
+
+  it('stays Delayed while its start is still past', async () => {
+    const { updates } = await run(trip('2026-11-15T08:00:00Z'));
+    assert.deepEqual(updates, []);
   });
 });

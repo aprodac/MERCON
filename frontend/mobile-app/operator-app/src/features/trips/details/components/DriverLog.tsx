@@ -20,6 +20,7 @@ import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { operatorService, type OperatorTripDetail, type OperatorTripDocument } from '../../../../lib/operator';
 import { ZoomableImage } from '../../../../components/ZoomableImage';
 import { sortedStops, stopName } from '../tripDetailsModel';
+import { leftOnClock, longStayMin, stayText } from './leftTime';
 import { Card, INK, MUTED, SectionHead, tap } from './parts';
 import { TimeWheel } from './TimeWheel';
 
@@ -274,7 +275,7 @@ export function LogStopSheet({ trip, entry, f, tz, onClose, onDone }: {
 
   const chosen = target && target !== 'new' ? stops.find((st) => st.id === target) : null;
   const isLoading = target === 'new' ? type === 'Pickup' : chosen?.stop_type === 'Pickup';
-  const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock : '—');
+  const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock.slice(0, 5) : '—');
 
   /**
    * The wheel turns the clock only. The day is the send's: a stop is reached
@@ -288,7 +289,10 @@ export function LogStopSheet({ trip, entry, f, tz, onClose, onDone }: {
     if (ms - sent > 3 * 3600_000) ms -= 24 * 3600_000;
     return new Date(ms).toISOString();
   };
-  const departBad = !!(arrive && depart && Date.parse(depart) < Date.parse(arrive));
+  // To the minute: the wheel sets no seconds (TestFlight 12 Nov).
+  /** Left earlier than Arrived on the wheel is past midnight: the next day (TestFlight 11 Nov), worked out from Arrived on every tick (leftTime.ts). */
+  const leftFromWheel = (c: string) => (arrive ? leftOnClock(arrive, c, tz, depart) : withClock(c));
+  const departBad = !!(arrive && depart && Math.floor(Date.parse(depart) / 60_000) < Math.floor(Date.parse(arrive) / 60_000));
   const canSave = !!entry && !!target && !!arrive && !departBad && (target !== 'new' || !!name.trim()) && !saving;
 
   const save = async () => {
@@ -391,7 +395,7 @@ export function LogStopSheet({ trip, entry, f, tz, onClose, onDone }: {
           <TimeWheel
             key={`${entry.id}-${editing}`}
             value={clock(editing === 'arrive' ? arrive : depart) === '—' ? clock(entry.at) : clock(editing === 'arrive' ? arrive : depart)}
-            onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c)) : setDepart(withClock(c)))}
+            onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c)) : setDepart(leftFromWheel(c)))}
           />
         ) : null}
         {editing === 'depart' && depart ? (
@@ -400,6 +404,7 @@ export function LogStopSheet({ trip, entry, f, tz, onClose, onDone }: {
           </TouchableOpacity>
         ) : null}
         {departBad ? <Text style={s.error}>Left is before arrived — fix one of the two.</Text> : null}
+        {!departBad && longStayMin(arrive, depart) != null ? <Text style={s.warn}>Left is {stayText(longStayMin(arrive, depart)!)} after arrived — check the day.</Text> : null}
 
         <TouchableOpacity style={[s.save, !canSave && { opacity: 0.45 }]} disabled={!canSave} onPress={() => { tap(); void save(); }} accessibilityRole="button">
           <Check size={17} color="#fff" strokeWidth={3} />
@@ -478,6 +483,7 @@ const s = StyleSheet.create({
   readUse: { fontSize: 13, fontWeight: '800', color: '#1D4ED8' },
   clear: { fontSize: 12.5, fontWeight: '700', color: MUTED },
   error: { fontSize: 12.5, fontWeight: '700', color: '#B42318', textAlign: 'center', marginTop: 6 },
+  warn: { fontSize: 12.5, fontWeight: '700', color: '#B54708', textAlign: 'center', marginTop: 6 },
   save: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: INK, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 14, marginTop: 16 },
   saveText: { flexShrink: 1, color: '#fff', fontSize: 15, fontWeight: '800' },
   saveNote: { fontSize: 11.5, color: MUTED, textAlign: 'center', marginTop: 6, marginBottom: 8 },

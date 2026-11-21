@@ -2,7 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TripStatus } from '@prisma/client';
 import { sameDayCheckRows, sameDayWarning } from '@mercon/shared-types';
-import { orderDriverQueue, tripAheadIn, tripOnTheRoadIn, tripLogFinishProblem, tripWaitingError } from '../services/sameDayTrips';
+import { orderDriverQueue, tripAheadIn, tripOnTheRoadIn, tripLogFinishAllowed, tripLogFinishProblem, tripWaitingError } from '../services/sameDayTrips';
+import { isValidTransition } from '../services/tripLifecycle';
 
 const TZ = 'Asia/Riyadh';
 const trip = (id: string, start: string | null, created: string, status: TripStatus = TripStatus.Scheduled) => ({
@@ -80,5 +81,25 @@ describe('trip-log Finish names the trip', () => {
   it('allows the started trip, with or without the id (older apps)', () => {
     assert.equal(tripLogFinishProblem({ id: 'A', driver_workflow_state: 'TRIP_LOG' }, 'A'), null);
     assert.equal(tripLogFinishProblem({ id: 'A', driver_workflow_state: 'TRIP_LOG' }, undefined), null);
+  });
+});
+
+describe('Finish on a started trip log (Umair, 12 h duty, 9–11 Nov)', () => {
+  it('the status machine alone refuses Loading → Completed (the bug)', () => {
+    assert.equal(isValidTransition(TripStatus.Loading, TripStatus.Completed), false);
+    assert.equal(isValidTransition(TripStatus.Scheduled, TripStatus.Completed), false);
+  });
+  it('a started trip log can finish from Loading or Scheduled (the status drifted)', () => {
+    assert.equal(tripLogFinishAllowed({ status: TripStatus.Loading, driver_workflow_state: 'TRIP_LOG' }), true);
+    assert.equal(tripLogFinishAllowed({ status: TripStatus.Scheduled, driver_workflow_state: 'TRIP_LOG' }), true);
+    assert.equal(tripLogFinishAllowed({ status: TripStatus.InTransit, driver_workflow_state: 'TRIP_LOG' }), true);
+  });
+  it('a trip never started as a trip log still cannot be finished from Scheduled', () => {
+    assert.equal(tripLogFinishAllowed({ status: TripStatus.Scheduled, driver_workflow_state: null }), false);
+    assert.equal(tripLogFinishAllowed({ status: TripStatus.Scheduled, driver_workflow_state: 'ASSIGNED' }), false);
+  });
+  it('a finished or cancelled trip is not reopened by a late Finish', () => {
+    assert.equal(tripLogFinishAllowed({ status: TripStatus.Cancelled, driver_workflow_state: 'TRIP_LOG' }), false);
+    assert.equal(tripLogFinishAllowed({ status: TripStatus.Invoiced, driver_workflow_state: 'TRIP_LOG' }), false);
   });
 });

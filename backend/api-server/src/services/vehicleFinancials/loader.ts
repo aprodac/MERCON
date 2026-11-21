@@ -8,6 +8,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { prisma as defaultPrisma } from '../../db';
 import { localDateToUtc } from '../../controllers/financeReportsController';
 import { calculateBackendTripFinancials } from '../../utils/tripFinancials';
+import { tripsKm } from '../fuel/fuelService';
 import {
   classifyExpense,
   computeVehicleEconomics,
@@ -115,7 +116,7 @@ interface LoadedTrip extends EconTrip {
   status: string;
 }
 
-function mapTrip(t: TripRow, tz: string): LoadedTrip {
+function mapTrip(t: TripRow, tz: string, gpsKm?: Map<string, number>): LoadedTrip {
   // Same calculation as the Trip Details page, so both show the same numbers
   const fin = calculateBackendTripFinancials(t as any);
   const when = t.actual_end || t.actual_start || t.createdAt;
@@ -127,7 +128,8 @@ function mapTrip(t: TripRow, tz: string): LoadedTrip {
     day: localDay(when, tz),
     revenue: fin.totalCustomerBilling,
     driverPay: fin.totalDriverPayout,
-    distanceKm: t.planned_distance || 0,
+    // planned_distance is never filled; the km come from the trip's GPS path.
+    distanceKm: t.planned_distance || gpsKm?.get(t.id) || 0,
     customer: t.customer?.name || '—',
     status: t.status,
   };
@@ -185,7 +187,8 @@ async function load(db: Db, range: Range, scope: Scope) {
       tripRows = [...ownTrips, ...others];
     }
   }
-  const trips = tripRows.map((t) => mapTrip(t, tz));
+  const gpsKm = await tripsKm(tripRows.filter((t) => !t.planned_distance).map((t) => t.id));
+  const trips = tripRows.map((t) => mapTrip(t, tz, gpsKm));
 
   const [expenses, maintenance, billLines, salaries] = await Promise.all([
     db.expense.findMany({

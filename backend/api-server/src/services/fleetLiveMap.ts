@@ -17,7 +17,7 @@
  * pin on a city centre.
  */
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { dutyHours, isDelayedNotStarted } from '@mercon/shared-types';
+import { dutyEndsAt, dutyHours, isDelayedNotStarted } from '@mercon/shared-types';
 
 interface LatestTripFix {
   tripId: string;
@@ -69,6 +69,8 @@ export interface LiveStop {
   planned_arrival: string | null;
   actual_arrival: string | null;
   actual_departure: string | null;
+  /** 0 the way out, 1 the way back (round trip). */
+  leg_index?: number | null;
 }
 
 export interface LiveUnit {
@@ -107,8 +109,13 @@ export interface LiveUnit {
     customer_logo_url: string | null;
     /** 10 / 12 for a 10 / 12 hours duty ("local"): no route to show, only hours. */
     duty_hours: 10 | 12 | null;
+    /** A duty's end: its real start + its hours once started (shared-types dutyEndsAt). */
+    duty_ends_at: string | null;
     planned_start: string | null;
     planned_end: string | null;
+    /** When it really started, and its line type: what the transit time is judged by (shared-types tripTransit). */
+    actual_start: string | null;
+    rate_category: string | null;
     stops: LiveStop[];
     /** Index into `stops` of the first stop not yet reached; null when all are. */
     next_stop_index: number | null;
@@ -184,6 +191,7 @@ export interface LiveTripRow {
     planned_arrival: Date | null;
     actual_arrival: Date | null;
     actual_departure: Date | null;
+    leg_index?: number | null;
   }>;
 }
 
@@ -288,6 +296,7 @@ export function tripOut(t: LiveTripRow | undefined): LiveUnit['trip'] {
       planned_arrival: iso(s.planned_arrival),
       actual_arrival: iso(s.actual_arrival),
       actual_departure: iso(s.actual_departure),
+      leg_index: s.leg_index ?? null,
     }));
   // Same rule the driver app routes by: the first stop not yet arrived at.
   const next = stops.findIndex((s) => s.actual_arrival === null);
@@ -301,8 +310,11 @@ export function tripOut(t: LiveTripRow | undefined): LiveUnit['trip'] {
     customer_name: t.customer?.name ?? null,
     customer_logo_url: t.customer?.logo_url ?? null,
     duty_hours: dutyHours(t.rate_category ?? null),
+    duty_ends_at: dutyHours(t.rate_category ?? null) ? dutyEndsAt(t, dutyHours(t.rate_category ?? null)) : null,
     planned_start: iso(t.planned_start),
     planned_end: iso(t.planned_end),
+    actual_start: iso(t.actual_start ?? null),
+    rate_category: t.rate_category ?? null,
     stops,
     next_stop_index: next === -1 ? null : next,
   };
@@ -504,6 +516,7 @@ export async function loadLiveUnits(db: PrismaClient): Promise<LiveUnit[]> {
             planned_arrival: true,
             actual_arrival: true,
             actual_departure: true,
+            leg_index: true,
           },
         },
       },

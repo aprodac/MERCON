@@ -15,18 +15,20 @@ import {
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowLeft, CalendarClock, Check, LayoutList, Lock, Maximize2, MessageCircle, MoreHorizontal, Navigation, Phone, Route, Send, X, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeft, CalendarClock, Check, ChevronRight, CircleCheckBig, LayoutList, Lock, Maximize2, MessageCircle, MoreHorizontal, Navigation, Phone, Route, Send, X, type LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { chooseMedia } from '@mercon/mobile-shared/lib/camera';
+import { DelaySheet } from './components/DelaySheet';
+import { PartnerCard } from './components/PartnerCard';
 import {
   invalidateOperatorTrips, operatorService, type DriverUpdate, type OperatorDriver, type OperatorTripDocument, type OperatorVehicle, type TripDocKind,
 } from '../../../lib/operator';
 import { PickerSheet, niceName } from '../create/components/ui';
 import { useTripDetails } from './useTripDetails';
-import { ago, digits, distanceFromStop, hoursText, makeFormatters, mapsLink, metersText, minutesText, nextActionFor, photoPinsForStop, sendStatus, sortedStops, stopName, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
+import { ago, digits, distanceFromStop, hoursText, makeFormatters, mapsLink, metersText, minutesText, nextActionFor, photoPinsForStop, sendStatus, sortedStops, stopName, updateForLogEntry, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
 import { needsPin } from './components/StopsTab';
 import { TripMap } from './components/TripMap';
 import { TripHeader } from './components/TripHeader';
@@ -36,13 +38,17 @@ import { ShareSheet, type ShareTarget } from './components/ShareSheet';
 import { MediaViewer, type ViewerItem } from './components/MediaViewer';
 import { DriverLog, LogStopSheet, driverLogOf, type LogEntry } from './components/DriverLog';
 import { DutyTimeline, dutyOf } from './components/DutyTimeline';
-import { TripTimesSheet } from './components/TripTimesSheet';
+import { EndTimeSheet } from './components/EndTimeSheet';
+import { TransitMeter } from './components/TransitMeter';
+import { TripTimesSheet, pendingTimeCheck } from './components/TripTimesSheet';
+import { tripLogEntryId, usesTripLog } from '@mercon/shared-types';
 import { PinSheet } from './components/PinSheet';
 import { ActivitySheet, ChargesSheet, MoreSheet, UploadSheet } from './components/Sheets';
 import { StepBackSheet } from './components/StepBackSheet';
 import { ACTION, INK, MUTED, PAGE, WA, WA_INK, WA_LIGHT, tap } from './components/parts';
 import { askDeleteTrip, canDeleteTrip } from '../edit/movePlan';
 import { shareTextToWhatsApp } from '../../dashboard/components/ActiveTripsSection';
+import { groupsOf, nextTripAfter } from '../../dashboard/timeChecks/timeChecksModel';
 
 /** Under the More sheet's tracking row: has the customer looked at it? */
 function trackingSub(opens: number, last: string | null): string {
@@ -57,22 +63,57 @@ export default function TripDetailsScreen() {
   const insets = useSafeAreaInsets();
   // Links from the home's "Needs action" cards can open a tab, a message or a picker straight away;
   // a driver's update (push or Activity) opens on its stop (`stop`) or on the photos it sent (`photo`).
-  const params = useLocalSearchParams<{ id: string; tab?: string; share?: string; update?: string; assign?: string; times?: string; stop?: string; photo?: string }>();
+  const params = useLocalSearchParams<{ id: string; tab?: string; share?: string; update?: string; assign?: string; times?: string; stop?: string; photo?: string; from?: string }>();
   const { id } = params;
   const { trip, overview, updates, whatsappApi, tz, phase, remaining, tracking, trackingUrl, refreshTracking, loading, refreshing, error, deleted, refresh, reload } = useTripDetails(id);
   const f = useMemo(() => makeFormatters(tz), [tz]);
   const queryClient = useQueryClient();
+  // Opened from Check timestamp: once this trip is all checked, offer the next one (never opened by itself).
+  const fromChecks = params.from === 'checks';
+  const [lastSaved, setLastSaved] = useState<{ n: number; what: string } | null>(null);
+  const checksQ = useQuery({ queryKey: ['dashboard', 'actions', 'reviews'], queryFn: () => operatorService.timesToCheck(), enabled: fromChecks, refetchInterval: 60_000 });
 
   const [tab, setTab] = useState<Tab>(params.tab === 'stops' || params.stop || params.photo ? 'stops' : 'details');
   const [busy, setBusy] = useState(false);
   const [share, setShare] = useState<ShareTarget | null>(null);
+  /**
+   * "Send" on a just-checked screenshot: wait for the trip to reload so the message names
+   * the stop it was put on ("Loaded at Riyadh"), then open the send sheet for it.
+   */
+  const [sendEntry, setSendEntry] = useState<{ entry: LogEntry; at: number } | null>(null);
+  useEffect(() => {
+    if (!sendEntry) return;
+    const u = updateForLogEntry(updates, sendEntry.entry);
+    // The checked one is on its stop now; a set that never got one opens after a short wait anyway.
+    const ready = !!u && (!!u.stop || Date.now() - sendEntry.at > 4000);
+    if (!ready && Date.now() - sendEntry.at <= 8000) return;
+    // Out of the effect body: the sheet opens once the check sheet has closed.
+    const t = setTimeout(() => {
+      setSendEntry(null);
+      if (u && ready) setShare({ type: 'update', update: u });
+    }, Math.max(250, 550 - (Date.now() - sendEntry.at))); // iOS can't open a sheet while one is still closing
+    return () => clearTimeout(t);
+  }, [sendEntry, updates]);
+  const sendLogEntry = (entry: LogEntry) => {
+    setSendEntry({ entry, at: Date.now() });
+    reload();
+  };
+
   const [viewer, setViewer] = useState<{ items: ViewerItem[]; index: number; title: string; update?: DriverUpdate } | null>(null);
   const [checkingTimes, setCheckingTimes] = useState(false);
   const [timesStop, setTimesStop] = useState<string | null>(null);
+  /** The stop whose delay reason the office is writing. */
+  const [delayStop, setDelayStop] = useState<Stop | null>(null);
+  // One upload at a time: a second tap while the picker / upload is busy sent the same photo twice
+  // (TestFlight 12 Nov: "I uploaded 1 picture from my gallery, it came as two").
+  const uploadBusy = useRef(false);
   const [logEntry, setLogEntry] = useState<LogEntry | null>(null);
   // A 10 / 12 hours duty shows its timeline; its stop list (made from the screenshots) folds away.
-  const [dutyStops, setDutyStops] = useState(false);
   const [dutyReview, setDutyReview] = useState(false);
+  // Customer-app trips check their screenshots in one flow (DutyTimeline) — "Check times" from a stop or photo opens it there.
+  const [reviewAsk, setReviewAsk] = useState<{ stop: string | null; doc?: string | null; at: number } | null>(null);
+  // Confirm delivery / change a finished trip's end: asks when it ended (TestFlight 4 Nov, TRP-0136).
+  const [endSheet, setEndSheet] = useState<'confirm' | 'edit' | null>(null);
   /** A photo being moved to another stop (the stop picker is open). */
   const [moving, setMoving] = useState<{ docId: string; fromStopId: string | null } | null>(null);
   const [pinTarget, setPinTarget] = useState<{ stop: Stop; label: string; photoPins?: PhotoPin[]; preselect?: string | null } | null>(null);
@@ -88,10 +129,17 @@ export default function TripDetailsScreen() {
   if (trip && !linkDone) {
     setLinkDone(true);
     if (params.share === 'delay' || params.share === 'status' || params.share === 'assignment') setShare({ type: 'quick', kind: params.share });
-    // A duty trip checks its screenshots in its own flow (DutyTimeline), not the stop-times sheet.
-    // A screenshot on no stop has no row in Check times: then the Stops tab (Driver's screenshots on top) is where to check it.
+    // Customer-app trips (duty or not) check their screenshots one by one (DutyTimeline), owner 4 Nov.
     if (params.times === '1') {
-      if (dutyOf(trip)) setDutyReview(true);
+      // A screenshot to check that isn't one of the driver's sends (an older build's step photos)
+      // has no place in the one-by-one flow — it opened on nothing (TestFlight 8 Nov: "showing as
+      // notifications but inside not able to check"). Those are checked stop by stop instead.
+      const logTodo = driverLogOf(trip).some((e) => !e.stop_id || e.docs.some((d) => d.status !== 'Verified'));
+      const looseTodo = (trip.documents ?? []).some((d) => pendingTimeCheck(d) && !tripLogEntryId(d));
+      // Our own customers' trips (Shipa, Horizon…) run on the trip log too and check their photos the same
+      // way — they opened on nothing before (Lazin #9630: "time of other company not saving").
+      if ((dutyOf(trip) || trip.driver_workflow === 'EXTERNAL_APP' || usesTripLog(trip)) && (logTodo || !looseTodo)) setDutyReview(true);
+      else if (looseTodo) setCheckingTimes(true);
       else if (!driverLogOf(trip).some((e) => !e.stop_id)) setCheckingTimes(true);
     }
   }
@@ -108,6 +156,8 @@ export default function TripDetailsScreen() {
   // `stop=<id>`: scroll the Stops tab to that stop and tint it for a few seconds.
   const scrollRef = useRef<ScrollView>(null);
   const tabBodyY = useRef(0);
+  /** Customer-app trips: where the stop list sits inside the tab (it is inside the one Stops card). */
+  const stopsBaseY = useRef(0);
   const [focusStop, setFocusStop] = useState<string | null>(params.stop ?? null);
   const scrolledToStop = useRef(false);
   const onStopLayout = useCallback((stopId: string, y: number) => {
@@ -115,7 +165,7 @@ export default function TripDetailsScreen() {
     scrolledToStop.current = true;
     // After this frame, so the tab body's own position is known too.
     setTimeout(() => {
-      scrollRef.current?.scrollTo({ y: Math.max(0, tabBodyY.current + y - insets.top - 80), animated: true });
+      scrollRef.current?.scrollTo({ y: Math.max(0, tabBodyY.current + stopsBaseY.current + y - insets.top - 80), animated: true });
     }, 150);
     setTimeout(() => setFocusStop(null), 4000);
   }, [params.stop, insets.top]);
@@ -185,6 +235,7 @@ export default function TripDetailsScreen() {
   // ── Actions ────────────────────────────────────────────────────────────────
   const advance = () => {
     if (!next) return;
+    if (trip.status === 'InTransit' || trip.status === 'Delayed') { setEndSheet('confirm'); return; }
     const run = async () => {
       setBusy(true);
       try {
@@ -285,6 +336,7 @@ export default function TripDetailsScreen() {
       Alert.alert('Upload failed', getApiErrorMessage(e));
     } finally {
       setUploading(false);
+      uploadBusy.current = false;
     }
   };
 
@@ -292,6 +344,8 @@ export default function TripDetailsScreen() {
   // A photo, screenshot or video the office adds at one stop (TestFlight 19 Oct: "option to add photo,
   // screenshot and video by the operator") — filed under that stop like the driver's own.
   const uploadAtStop = async (st: { id: string; stop_type: string; leg_index?: number | null }) => {
+    if (uploadBusy.current) return;
+    uploadBusy.current = true;
     try {
       const media = await chooseMedia();
       if (!media) return;
@@ -380,8 +434,24 @@ export default function TripDetailsScreen() {
   };
   const askMove = (docId: string, fromStopId: string | null) => { setViewer(null); setTimeout(() => setMoving({ docId, fromStopId }), 300); };
 
-  const externalApp = trip.driver_workflow === 'EXTERNAL_APP';
-  const openTimes = (stopId: string | null) => { setViewer(null); setTimeout(() => { setTimesStop(stopId); setCheckingTimes(true); }, 300); };
+  // Every trip on the trip log checks its sends in one flow — customer-app screenshots (JD, iMile) and our
+  // own customers' photos (Shipa, Horizon…) alike, with Save & send (Lazin #9344 / #9848, 17 Nov).
+  const checkFlow = trip.driver_workflow === 'EXTERNAL_APP' || usesTripLog(trip);
+  /** `docId`: the photo the time was asked from — its own send opens, not the stop's first (TestFlight 12 Nov). */
+  const openTimes = (stopId: string | null, docId: string | null = null) => {
+    setViewer(null);
+    setTimeout(() => {
+      if (checkFlow) { setTab('stops'); setReviewAsk({ stop: stopId, doc: docId, at: Date.now() }); return; }
+      setTimesStop(stopId);
+      setCheckingTimes(true);
+    }, 300);
+  };
+  const checkTimes = (stopId: string | null | undefined) => {
+    // A stop's link → its screenshot in the one-by-one check; "Edit times" (no stop) → every stop's times, by hand.
+    if (checkFlow && stopId) { setReviewAsk({ stop: stopId, at: Date.now() }); return; }
+    setTimesStop(stopId ?? null);
+    setCheckingTimes(true);
+  };
 
   const openPhotos = (u: DriverUpdate, index: number) => {
     const st = stops.find((x) => x.id === u.stop?.id);
@@ -408,11 +478,11 @@ export default function TripDetailsScreen() {
         info: facts,
         // Times are edited from the photo itself (TestFlight 25 Oct): a stop's own times,
         // or — on a customer-app trip — Check times for the whole trip.
-        timeAction: st && (st.actual_arrival || externalApp) ? {
+        timeAction: st && (st.actual_arrival || checkFlow) ? {
           label: st.actual_arrival ? `Edit ${name}'s time` : `Set ${name}'s time`,
           short: st.actual_arrival ? 'Edit time' : 'Set time',
-          onPress: () => openTimes(st.id),
-        } : externalApp ? { label: 'Check times', onPress: () => openTimes(null) } : null,
+          onPress: () => openTimes(st.id, m.id),
+        } : checkFlow ? { label: 'Check times', onPress: () => openTimes(null, m.id) } : null,
         deleteAction: { onPress: () => deletePhoto(m.id) },
         moveAction: stops.length > 1 ? { onPress: () => askMove(m.id, st?.id ?? null) } : null,
         pinAction: canPin ? {
@@ -442,6 +512,60 @@ export default function TripDetailsScreen() {
   }
 
   const quick = (kind: QuickKind) => setShare({ type: 'quick', kind });
+
+  // Check timestamp: this trip's sends still to check, and the trip to offer next once it's done.
+  const sends = driverLogOf(trip);
+  const openSends = sends.filter((e) => !e.stop_id || e.docs.some((d) => d.status !== 'Verified'));
+  const looseLeft = (trip.documents ?? []).filter((d) => pendingTimeCheck(d) && !tripLogEntryId(d)).length;
+  const leftHere = openSends.length + looseLeft;
+  const nextCheck = fromChecks ? nextTripAfter(groupsOf(checksQ.data ?? []), trip.id, checksQ.dataUpdatedAt) : null;
+  /** The next one to check on this trip, one tap away at the bottom — he taps it, it never opens by itself. */
+  const checkNextHere = () => {
+    tap();
+    const e = openSends[0];
+    if (e && checkFlow) { setTab('stops'); setReviewAsk({ stop: null, doc: e.docs[0]?.id ?? null, at: Date.now() }); return; }
+    setTimesStop(null);
+    setCheckingTimes(true);
+  };
+  const nextNo = openSends[0] ? sends.indexOf(openSends[0]) + 1 : null;
+  const workingBar = fromChecks && leftHere > 0 ? (
+    <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4, flexDirection: 'column', gap: 10 }]}>
+      <View style={s.waitRow}>
+        {lastSaved ? <CircleCheckBig size={16} color="#15803D" strokeWidth={2.4} /> : null}
+        <Text style={[s.waitText, lastSaved ? { color: '#15803D', fontWeight: '800' } : null]} numberOfLines={1}>
+          {lastSaved ? `#${lastSaved.n} saved · ${lastSaved.what}` : `${sends.length - openSends.length} of ${sends.length || leftHere} checked on ${trip.ref_id ?? 'this trip'}`}
+        </Text>
+      </View>
+      <TouchableOpacity style={[s.primary, { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' }]} onPress={checkNextHere} activeOpacity={0.85} accessibilityRole="button"
+        accessibilityLabel={nextNo ? `Check number ${nextNo}, ${leftHere} left on this trip` : `Check the times, ${leftHere} left`}>
+        <Text style={s.primaryText} numberOfLines={1}>{nextNo ? `Check #${nextNo} · ${leftHere} left` : `Check times · ${leftHere} left`}</Text>
+        <ChevronRight size={18} color={Colors.white} strokeWidth={2.6} />
+      </TouchableOpacity>
+    </View>
+  ) : null;
+  const checksBar = fromChecks && leftHere > 0 ? workingBar : fromChecks && leftHere === 0 ? (
+    <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4, flexDirection: 'column', gap: 10 }]}>
+      <View style={s.waitRow}>
+        <CircleCheckBig size={17} color="#15803D" strokeWidth={2.4} />
+        <Text style={[s.waitText, { color: '#15803D', fontWeight: '800' }]} numberOfLines={1}>{`All checked on ${trip.ref_id ?? 'this trip'}`}</Text>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <TouchableOpacity style={[s.primary, s.primaryQuiet, { flex: 0, minWidth: 76, paddingHorizontal: 18 }]} onPress={() => { tap(); router.back(); }} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Back to Check timestamp">
+          <Text style={[s.primaryText, { color: INK }]}>List</Text>
+        </TouchableOpacity>
+        {nextCheck ? (
+          <TouchableOpacity style={s.primary} activeOpacity={0.85} accessibilityRole="button"
+            accessibilityLabel={`Next trip: ${nextCheck.trip.ref_id ?? ''}, ${nextCheck.count} to check`}
+            onPress={() => { tap(); router.replace({ pathname: '/trip-details', params: { id: nextCheck.tripId, tab: 'stops', times: '1', from: 'checks' } }); }}>
+            <Text style={s.primaryText} numberOfLines={1}>{`Next: ${[niceName(nextCheck.trip.customer), nextCheck.trip.ref_id].filter(Boolean).join(' ')} · ${nextCheck.count}`}</Text>
+            <ChevronRight size={18} color={Colors.white} strokeWidth={2.6} />
+          </TouchableOpacity>
+        ) : (
+          <View style={[s.primary, { backgroundColor: '#E8F5EC' }]}><Text style={[s.primaryText, { color: '#15803D' }]}>Nothing else to check</Text></View>
+        )}
+      </View>
+    </View>
+  ) : null;
 
   // The customer tracking link: send it, or manage it (open, expiry, what it shows, history, new link).
   const trackingActions = () => {
@@ -519,7 +643,7 @@ export default function TripDetailsScreen() {
             )}
           </View>
           <View style={s.sheetTop}>
-            <TripHeader trip={trip} phase={phase} f={f}>
+            <TripHeader trip={trip} phase={phase} f={f} onEditEnd={() => setEndSheet('edit')}>
               <View style={s.actions}>
                 {actions.map((a) => (
                   <TouchableOpacity key={a.key} style={s.action} disabled={!a.onPress} onPress={() => { tap(); a.onPress?.(); }} activeOpacity={0.7}
@@ -554,33 +678,39 @@ export default function TripDetailsScreen() {
 
         {/* 2 · tab body */}
         <View style={{ paddingHorizontal: 16 }} onLayout={(e) => { tabBodyY.current = e.nativeEvent.layout.y; }}>
-          {tab === 'stops' && trip && dutyOf(trip) ? (
+          {tab === 'stops' && trip?.is_third_party ? <PartnerCard trip={trip} f={f} tz={tz} onSaved={reload} /> : null}
+          {tab === 'stops' && trip && (dutyOf(trip) || checkFlow) ? (
             <>
-            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} />
-            <TouchableOpacity onPress={() => setDutyStops((v) => !v)} style={{ alignSelf: 'center', paddingVertical: 8, marginBottom: 8 }} accessibilityRole="button">
-              <Text style={{ fontSize: 13, fontWeight: '700', color: '#2563EB' }}>{dutyStops ? 'Hide stop details' : 'Stop details, photos & driver steps'}</Text>
-            </TouchableOpacity>
-            {dutyStops ? (
-            <StopsTab
-              trip={trip}
-              phase={phase}
-              updates={updates}
-              f={f}
-              onOpenPhotos={openPhotos}
-              onSendUpdate={(u) => setShare({ type: 'update', update: u })}
-              onCheckTimes={(stopId) => { setTimesStop(stopId ?? null); setCheckingTimes(true); }}
-              onSetPin={(st) => openPin(st)}
-              focusStopId={focusStop}
-              onStopLayout={params.stop ? onStopLayout : undefined}
-              onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
-              onRestorePhotos={restorePhotos}
-              onUndoStepBack={undoStepBack}
-              onAddMedia={uploadAtStop}
-            />
-            ) : null}
+            {/* One section (owner, 11 Nov): the screenshots to check and every stop with its
+                screenshots, times, Send and Recheck — no separate "Stop details" list. */}
+            {dutyOf(trip) ? null : <TransitMeter trip={trip} phase={phase} f={f} />}
+            <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} onEditEnd={dutyOf(trip) ? () => setEndSheet('edit') : undefined}
+              reviewAsk={reviewAsk} updates={updates} onSendEntry={sendLogEntry} onSaved={(info) => setLastSaved(info)} onTimelineLayout={(y) => { stopsBaseY.current = y; }}>
+              <StopsTab
+                embedded
+                trip={trip}
+                phase={phase}
+                updates={updates}
+                f={f}
+                onOpenPhotos={openPhotos}
+                onSendUpdate={(u) => setShare({ type: 'update', update: u })}
+                onCheckTimes={checkTimes}
+                onSetPin={(st) => openPin(st)}
+                onEditStops={() => router.push({ pathname: '/trip-edit', params: { id: trip.id } })}
+                focusStopId={focusStop}
+                onStopLayout={params.stop ? onStopLayout : undefined}
+                onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
+                onRestorePhotos={restorePhotos}
+                onUndoStepBack={undoStepBack}
+                onAddMedia={uploadAtStop}
+                onSetStopTime={(id) => { setTimesStop(id); setCheckingTimes(true); }}
+                onDelayReason={(st) => setDelayStop(st)}
+              />
+            </DutyTimeline>
             </>
           ) : tab === 'stops' ? (
             <>
+            <TransitMeter trip={trip} phase={phase} f={f} />
             <DriverLog
               trip={trip}
               f={f}
@@ -607,14 +737,17 @@ export default function TripDetailsScreen() {
               f={f}
               onOpenPhotos={openPhotos}
               onSendUpdate={(u) => setShare({ type: 'update', update: u })}
-              onCheckTimes={(stopId) => { setTimesStop(stopId ?? null); setCheckingTimes(true); }}
+              onCheckTimes={checkTimes}
               onSetPin={(st) => openPin(st)}
+                onEditStops={() => router.push({ pathname: '/trip-edit', params: { id: trip.id } })}
               focusStopId={focusStop}
               onStopLayout={params.stop ? onStopLayout : undefined}
               onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
               onRestorePhotos={restorePhotos}
               onUndoStepBack={undoStepBack}
               onAddMedia={uploadAtStop}
+                onSetStopTime={(id) => { setTimesStop(id); setCheckingTimes(true); }}
+                onDelayReason={(st) => setDelayStop(st)}
             />
             </>
           ) : (
@@ -652,7 +785,7 @@ export default function TripDetailsScreen() {
       </TouchableOpacity>
 
       {/* Bottom bar — only when the trip has a next step */}
-      {next && notYet ? (
+      {checksBar ? checksBar : next && notYet ? (
         <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4, flexDirection: 'column', gap: 8 }]}>
           <View style={s.waitRow}>
             <Lock size={15} color={MUTED} strokeWidth={2.4} />
@@ -695,6 +828,8 @@ export default function TripDetailsScreen() {
       />
       <PinSheet target={pinTarget} tripId={trip.id} timeOf={f.time} onClose={() => setPinTarget(null)} onSaved={reload} />
       <LogStopSheet trip={trip} entry={logEntry} f={f} tz={tz} onClose={() => setLogEntry(null)} onDone={reload} />
+      <DelaySheet tripId={trip.id} stop={delayStop ? { id: delayStop.id, name: stopName(delayStop, stops.indexOf(delayStop)), delay_reason: delayStop.delay_reason, delay_note: delayStop.delay_note } : null}
+        onClose={() => setDelayStop(null)} onSaved={reload} onAddVideo={() => { const st = delayStop; if (st) void uploadAtStop(st); }} />
       <TripTimesSheet visible={checkingTimes} trip={trip} tz={tz} stopId={timesStop} onClose={() => setCheckingTimes(false)} onDone={reload} />
       <MoreSheet
         visible={sheet === 'more'}
@@ -709,6 +844,16 @@ export default function TripDetailsScreen() {
         onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
         onDelete={canDeleteTrip(trip) ? deleteTrip : undefined}
       />
+      {endSheet ? (
+        <EndTimeSheet visible trip={trip} tz={tz} f={f} mode={endSheet} dutyHours={dutyOf(trip)} onClose={() => setEndSheet(null)}
+          onSubmit={async (endedAt) => {
+            if (endSheet === 'confirm') await operatorService.updateTripStatus(trip.id, 'Completed', { ended_at: endedAt });
+            else await operatorService.updateTripEndTime(trip.id, endedAt);
+            setEndSheet(null);
+            invalidateOperatorTrips();
+            reload();
+          }} />
+      ) : null}
       <StepBackSheet visible={sheet === 'stepback'} tripId={trip.id} f={f} onClose={() => setSheet(null)} onDone={reload} />
       <UploadSheet visible={sheet === 'upload'} onClose={() => setSheet(null)} onPick={upload} />
       <ActivitySheet visible={sheet === 'activity'} trip={trip} f={f} halts={overview?.halts ?? null} onClose={() => setSheet(null)} />

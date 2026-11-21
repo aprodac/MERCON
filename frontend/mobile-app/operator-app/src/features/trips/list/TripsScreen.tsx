@@ -37,7 +37,7 @@ import { FilterChips } from '@/components/FilterChips';
 import { useNow, useTripList, HISTORY_DAYS, SCHEDULE_AFTER, type View as ListView } from './useTripList';
 import { COMPLETED_DELETE_WARNING, askDeleteTrip, canDeleteTrip, deleteTrips } from '../edit/movePlan';
 import {
-  clashesOf, dayLabel, isLateToStart, dayRange, daysBetween, driverNameOf, driverPhoneOf, historyDayIso, needsAttention, phaseOf, tripDayIso, type TimeFmt,
+  clashesOf, dayLabel, isLateToStart, dayRange, daysBetween, driverNameOf, driverPhoneOf, historyDayIso, needsAttention, attentionOf, phaseOf, tripDayIso, type TimeFmt,
 } from './tripListModel';
 
 import { RepeatTripsSheet } from './RepeatTripsSheet';
@@ -54,11 +54,14 @@ export default function TripsScreen() {
   const router = useRouter();
   // Opened from a truck's or a customer's details: their trips only, until the chip is cleared.
   const params = useLocalSearchParams<{ vehicleId?: string; plate?: string; customerId?: string; customerName?: string; view?: string }>();
-  const [scope, setScope] = useState<{ kind: 'truck' | 'customer'; filter: Record<string, string>; label: string } | null>(
+  const [scope, setScope] = useState<{ kind: 'truck' | 'customer'; filter: Record<string, string>; label: string; companies?: { id: string; name: string }[] } | null>(
     params.vehicleId
       ? { kind: 'truck', filter: { vehicle_id: String(params.vehicleId) }, label: String(params.plate ?? 'This truck') }
       : params.customerId
-        ? { kind: 'customer', filter: { customer_id: String(params.customerId) }, label: String(params.customerName ?? 'This customer') }
+        ? {
+          kind: 'customer', filter: { customer_id: String(params.customerId) }, label: String(params.customerName ?? 'This customer'),
+          companies: String(params.customerId).includes(',') ? undefined : [{ id: String(params.customerId), name: String(params.customerName ?? 'This customer') }],
+        }
         : null,
   );
   const [view, setView] = useState<ListView>(
@@ -165,7 +168,12 @@ export default function TripsScreen() {
     const earliest = [...perDay.keys()].sort()[0];
     return dayRange(todayKey, earliest && earliest < todayKey ? -daysBetween(todayKey, earliest) : 0, SCHEDULE_AFTER);
   }, [perDay, todayKey]);
-  const dayTrips = useMemo(() => tripsOn(toRun, f, tripDayIso, selectedDay, false), [toRun, f, selectedDay]);
+  const allDayTrips = useMemo(() => tripsOn(toRun, f, tripDayIso, selectedDay, false), [toRun, f, selectedDay]);
+  // "N need attention" in the day's header filters the list to those trips.
+  // Kept per day, so moving to another day shows all of its trips again.
+  const [attentionDay, setAttentionDay] = useState<string | null>(null);
+  const attentionOnly = attentionDay === selectedDay;
+  const dayTrips = useMemo(() => (attentionOnly ? allDayTrips.filter((t) => needsAttention(t, now)) : allDayTrips), [allDayTrips, attentionOnly, now]);
   const selectedCount = perDay.get(selectedDay);
   // Trips planned for the chosen day that the driver already started on an earlier day.
   const ranEarly = useMemo(
@@ -183,7 +191,12 @@ export default function TripsScreen() {
     const last = historyLatest[0] && historyLatest[0] > todayKey ? historyLatest[0] : todayKey;
     return dayRange(todayKey, HISTORY_DAYS, daysBetween(todayKey, last));
   }, [historyLatest, todayKey]);
-  const historyAll = useMemo(() => tripsOn(data.history, f, historyDayIso, historySelected, true), [data.history, f, historySelected]);
+  // A trip deleted since History loaded never stays under Delivered (TestFlight 8 Nov: a test trip
+  // deleted from Check stop times "still showing in done category").
+  const historyAll = useMemo(() => {
+    const gone = new Set(data.deleted.map((d) => d.id));
+    return tripsOn(data.history.filter((t) => !gone.has(t.id)), f, historyDayIso, historySelected, true);
+  }, [data.history, data.deleted, f, historySelected]);
   // Filter (TestFlight: "add filter, deleted and completed"): delivered / cancelled / deleted that day.
   const deletedOnDay = useMemo(
     () => data.deleted.filter((d) => f.dayKey(d.deletedAt) === historySelected).sort((a, b) => b.deletedAt.localeCompare(a.deletedAt)),
@@ -295,7 +308,7 @@ export default function TripsScreen() {
   const renderCard = (t: OperatorTrip, showDay = false) => {
     const card = (
       <TripCard
-        trip={t} f={f} now={now} showDay={showDay} clash={clashes.get(t.id)}
+        trip={t} f={f} now={now} showDay={showDay} clash={clashes.get(t.id)} attention={attentionOf(t, now)}
         onPress={selecting ? togglePick : open}
         onLongPress={selecting ? togglePick : setActionsFor}
       />
@@ -321,7 +334,7 @@ export default function TripsScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: PAGE }} edges={['top']}>
-      <AppTopBar title="Trips" actions={[{ icon: Plus, label: 'New trip', onPress: () => router.push('/create-trip') }]} />
+      <AppTopBar title="Trips" actions={[{ icon: CalendarDays, label: 'Monthly sets', onPress: () => router.push('/monthly-sets' as any) }, { icon: Plus, label: 'New trip', onPress: () => router.push('/create-trip') }]} />
       {/* Scope chip (opened from a truck or customer) */}
       <View style={[s.header, !scope && { paddingTop: 0, paddingBottom: 4 }]}>
         <View style={{ flex: 1 }}>
@@ -375,10 +388,19 @@ export default function TripsScreen() {
       <CompanyFilterSheet
         visible={companyOpen}
         onClose={() => setCompanyOpen(false)}
-        onPick={(c) => {
+        selected={scope?.kind === 'customer' ? scope.companies ?? [] : []}
+        onApply={(cs) => {
           setCompanyOpen(false);
-          setScope({ kind: 'customer', filter: { customer_id: c.id }, label: c.name });
-          router.setParams({ vehicleId: undefined, plate: undefined, customerId: c.id, customerName: c.name });
+          if (!cs.length) {
+            setScope(null);
+            router.setParams({ vehicleId: undefined, plate: undefined, customerId: undefined, customerName: undefined });
+            return;
+          }
+          // Several companies: their trips together (customer_id=a,b — the API takes a list).
+          const ids = cs.map((c) => c.id).join(',');
+          const label = cs.length === 1 ? cs[0].name : cs.length === 2 ? `${cs[0].name} + ${cs[1].name}` : `${cs[0].name} + ${cs.length - 1} more`;
+          setScope({ kind: 'customer', filter: { customer_id: ids }, label, companies: cs });
+          router.setParams({ vehicleId: undefined, plate: undefined, customerId: ids, customerName: label });
         }}
       />
 
@@ -449,10 +471,14 @@ export default function TripsScreen() {
                       </TouchableOpacity>
                     ) : null}
                     <View style={{ flex: 1 }} />
-                    <Text style={s.dayCount}>
-                      {plural(selectedCount?.total ?? 0, 'trip')}
-                      {selectedCount?.attention ? <Text style={{ color: '#B42318' }}> · {selectedCount.attention} need attention</Text> : null}
-                    </Text>
+                    <Text style={s.dayCount}>{plural(selectedCount?.total ?? 0, 'trip')}</Text>
+                    {selectedCount?.attention ? (
+                      <TouchableOpacity style={[s.attnChip, attentionOnly && s.attnChipOn]} onPress={() => { tap(); setAttentionDay(attentionOnly ? null : selectedDay); }} hitSlop={6}
+                        accessibilityRole="button" accessibilityState={{ selected: attentionOnly }} accessibilityLabel={attentionOnly ? 'Show all trips' : `Show the ${selectedCount.attention} that need attention`}>
+                        <View style={[s.attnDot, attentionOnly && { backgroundColor: '#fff' }]} />
+                        <Text style={[s.attnText, attentionOnly && { color: '#fff' }]}>{attentionOnly ? 'Show all' : `${selectedCount.attention} need attention`}</Text>
+                      </TouchableOpacity>
+                    ) : null}
                   </View>
                   {dayTrips.length ? (
                     <View style={s.toolRow}>
@@ -762,6 +788,10 @@ function QuickActions({ trip, onClose, onOpen, onDelete }: { trip: OperatorTrip 
 }
 
 const s = StyleSheet.create({
+  attnChip: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, borderWidth: 1, borderColor: '#FDD5D1', backgroundColor: '#FEF3F2', paddingHorizontal: 9, paddingVertical: 4, marginLeft: 6 },
+  attnChipOn: { backgroundColor: '#B42318', borderColor: '#B42318' },
+  attnDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#D92D20' },
+  attnText: { fontSize: 12.5, fontWeight: '800', color: '#B42318' },
   truckChip: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: '#E6F1FB' },
   companyBtn: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', backgroundColor: '#ECEDF1' },
   companyBtnOn: { backgroundColor: INK },

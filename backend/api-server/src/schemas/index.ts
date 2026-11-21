@@ -179,7 +179,11 @@ export const listQuery = z.object({
   status: z.string().trim().optional(),
   license_status: z.enum(['All', 'Valid', 'Expired']).optional(),
   license_filter: z.enum(['All', 'Valid', 'Expired']).optional(),
-  customer_id: z.string().uuid().optional(),
+  // One customer, or several comma-separated (GET /trips: "select 2 companies", TestFlight 8 Nov).
+  customer_id: z.string().trim().refine(
+    (v) => v.split(',').every((x) => z.string().uuid().safeParse(x.trim()).success),
+    'Invalid UUID',
+  ).optional(),
 }).passthrough();
 
 /* ─── Auth ───────────────────────────────────────────────────────────────── */
@@ -848,4 +852,9 @@ export const logEntryToStopBody = z.object({
   depart_at: z.string().datetime({ offset: true }).optional(),
   /** The read was not sure: the times are saved but still shown as "to confirm". */
   needs_check: z.boolean().optional(),
+  /**
+   * A new stop goes right after this one. It was dropped here before (zod strips unknown keys),
+   * so the stop was placed by time and landed last (Lazin #9579, #9778: "load and offload order wrong").
+   */
+  after_stop_id: z.string().uuid().optional(),
 }).refine((b) => b.action !== 'attach' || !!b.stop_id, { message: 'stop_id is needed to add to a stop', path: ['stop_id'] });

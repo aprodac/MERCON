@@ -5,8 +5,8 @@ import { Camera, Check, CheckCheck, Clock3, Image as ImageIcon, ImageOff, MapPin
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import type { DriverUpdate, LiveMediaItem, OperatorTripDetail, TripPhase } from '../../../../lib/operator';
-import { ON_TIME_GRACE_MIN, TONE, delayText, mapsLink, minutesText, photoPinsForStop, sendStatus, sortedStops, stopDueIso, stopName, stopTiming, tripStopProgress, tripLegsOf, updateTitle, type Formatters, type Stop } from '../tripDetailsModel';
-import { extraStopNote } from '@mercon/shared-types';
+import { ON_TIME_GRACE_MIN, TONE, delayText, mapsLink, minutesText, photoPinsForStop, sendStatus, sortedStops, stopDueIso, stopName, stopProjection, stopTiming, tripStopProgress, tripLegsOf, updateTitle, type Formatters, type Stop } from '../tripDetailsModel';
+import { extraStopNote, isDutyCategory } from '@mercon/shared-types';
 import { liveLegOf } from '../../tripLegs';
 import { Card, Chip, INK, MUTED, WA, WA_INK, WA_LIGHT, tap } from './parts';
 import { isAppScreenshot, isDropoff, pendingTimeCheck } from './TripTimesSheet';
@@ -26,6 +26,8 @@ interface Props {
   onCheckTimes: (stopId?: string) => void;
   /** Open "Set pin" for a stop still on a guessed location. */
   onSetPin: (stop: Stop) => void;
+  /** Add, move or remove the stops not reached yet (Edit trip); a running trip too. */
+  onEditStops?: () => void;
   /** A stop to highlight — the one a tapped notification is about. */
   focusStopId?: string | null;
   /** Where each stop's row sits inside the tab, so the page can scroll to it. */
@@ -38,6 +40,12 @@ interface Props {
   onUndoStepBack?: () => void;
   /** Add a photo / screenshot / video at this stop from the office. */
   onAddMedia?: (st: Stop) => void;
+  /** Type a stop's times by hand: a stop passed with no time (TestFlight 14 Nov: "8 stops, the driver sent 3 — add a time after Confirm delivery"). */
+  onSetStopTime?: (stopId: string) => void;
+  /** The office logs why a reached stop was late (TestFlight 14 Nov). */
+  onDelayReason?: (st: Stop) => void;
+  /** Inside another card (the customer-app trip's one section): no card of its own. */
+  embedded?: boolean;
 }
 
 /**
@@ -56,8 +64,24 @@ const shortDuration = (min: number) => (min < 60 ? `${Math.round(min)}m` : `${(m
 export const needsPin = (st: Stop) =>
   st.location_coordinate_precision !== 'EXACT' || !Number.isFinite(st.location_lat) || !(st.location_lat || st.location_lng);
 
-export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, onCheckTimes, onSetPin, focusStopId, onStopLayout, onStepBack, onRestorePhotos, onUndoStepBack, onAddMedia }: Props) {
-  const stops = sortedStops(trip);
+export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, onCheckTimes, onSetPin, onEditStops, focusStopId, onStopLayout, onStepBack, onRestorePhotos, onUndoStepBack, onAddMedia, onSetStopTime, onDelayReason, embedded }: Props) {
+  const Wrap = embedded ? View : Card;
+  const allStops = sortedStops(trip);
+  // A 10 / 12 h duty: the stops booked at Create ("riyadh" Load) are replaced by the driver's sends
+  // ("Riyadh load 1", "load 2"). One left with no time and nothing sent on it is just the plan — it
+  // read "riyadh · Load · passed · no time yet" between load 1 and load 2 (TestFlight 14 Nov, TRP-0252: "?").
+  const dutyTrip = isDutyCategory(trip.rate_category);
+  const sentOn = new Set((trip.documents ?? []).map((d) => d.ai_extracted_json?.stop_id).filter(Boolean));
+  // Once the driver's sends have times, the plan is only noise, ahead too: the booked "Riyadh · Offload"
+  // still showed under offload 3 (Lazin 16 Nov, #9778–#9779: "avoid those extra showing stops").
+  // Before the first send the plan is all there is, so it stays.
+  const anyTimed = allStops.some((x) => x.actual_arrival || x.actual_departure);
+  const stops = dutyTrip && anyTimed
+    ? allStops.filter((x) => x.actual_arrival || x.actual_departure || sentOn.has(x.id))
+    : allStops;
+  const oneFlow = trip.driver_workflow === 'EXTERNAL_APP';
+  // A duty has no route to edit; a finished or cancelled trip's route is locked.
+  const editStops = onEditStops && !dutyTrip && (phase === 'planned' || phase === 'active') ? onEditStops : undefined;
   // Round trip: a heading over each leg — "Leg 1 · Riyadh → Jeddah", "Leg 2 · Jeddah → Riyadh".
   const legs = tripLegsOf(trip);
   const legTitle = (part: Stop[], n: 1 | 2) =>
@@ -84,9 +108,14 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
   const purged = trip.media_purged;
   const shots = docs.filter(isAppScreenshot);
   const pendingShots = shots.filter(pendingTimeCheck).length;
+  // A send's screenshots by document id: still to check, or checked (the compact card says which).
+  const pendingShotIds = new Set(shots.filter(pendingTimeCheck).map((d) => d.id));
+  const shotIds = new Set(shots.map((d) => d.id));
+  const setTimeState = (u: DriverUpdate): TimeState =>
+    u.items.some((m) => pendingShotIds.has(m.id)) ? 'pending' : u.items.some((m) => shotIds.has(m.id)) ? 'confirmed' : null;
 
   return (
-    <Card style={{ paddingVertical: 8 }}>
+    <Wrap style={{ paddingVertical: 8 }}>
       {extraStopNote(trip) ? (
         <Text style={{ fontSize: 12, fontWeight: '600', color: '#B54708', paddingHorizontal: 12, paddingVertical: 6 }}>{extraStopNote(trip)}</Text>
       ) : null}
@@ -125,18 +154,27 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
         </View>
       ) : null}
       {/* One row of tools instead of stacked bars: fix the driver's steps, or the stop times. */}
-      {onStepBack || stops.some((st) => st.actual_arrival) || shots.length > 0 ? (
+      {/* Stops are added and changed by the office: the driver's "Not at …? Add a stop" is the exception
+          (owner 17 Nov; Lazin 15 Nov #9749: "Riyadh Taif Mecca … can we edit it in between?"). */}
+      {editStops || onStepBack || stops.some((st) => st.actual_arrival) || shots.length > 0 ? (
         <View style={s.tools}>
           {onStepBack ? (
-            <TouchableOpacity style={s.tool} activeOpacity={0.75} onPress={onStepBack} accessibilityRole="button" accessibilityLabel="Driver's steps: undo or mark done">
+            <TouchableOpacity style={s.tool} activeOpacity={0.75} onPress={onStepBack} accessibilityRole="button" accessibilityLabel="Undo the driver's step, or start: take the trip back to an earlier step">
               <Undo2 size={15} color={INK} />
-              <Text style={s.toolText} numberOfLines={1}>{"Driver's steps"}</Text>
+              {/* Says what it does (TestFlight 9 Nov: "driver started by mistake, how to undo"). */}
+              <Text style={s.toolText} numberOfLines={1}>{"Undo driver's step"}</Text>
             </TouchableOpacity>
           ) : null}
           {stops.some((st) => st.actual_arrival) || shots.length > 0 ? (
             <TouchableOpacity style={s.tool} activeOpacity={0.75} onPress={() => onCheckTimes()} accessibilityRole="button" accessibilityLabel="Edit stop times">
               <Clock3 size={15} color={INK} />
               <Text style={s.toolText} numberOfLines={1}>Edit times</Text>
+            </TouchableOpacity>
+          ) : null}
+          {editStops ? (
+            <TouchableOpacity style={s.tool} activeOpacity={0.75} onPress={editStops} accessibilityRole="button" accessibilityLabel="Add, move or remove stops not reached yet">
+              <MapPin size={15} color={INK} />
+              <Text style={s.toolText} numberOfLines={1}>Edit stops</Text>
             </TouchableOpacity>
           ) : null}
         </View>
@@ -150,17 +188,23 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
         </TouchableOpacity>
       ) : null}
       {stops.map((st, i) => {
-        const done = phase === 'done' || !!st.actual_arrival || (phase === 'active' && i <= progress.last);
+        // progress counts every stop; i is this (maybe shorter) list's.
+        const at = allStops.indexOf(st);
+        const done = phase === 'done' || !!st.actual_arrival || (phase === 'active' && at <= progress.last);
         const logged = progress.fromLog.get(st.id);
-        const isNext = i === nextIdx;
+        const isNext = at === nextIdx;
         const last = i === stops.length - 1;
-        const late = stopTiming(stops, i).late;
+        const timing = stopTiming(trip, st);
+        const late = timing.late;
+        const behind = timing.behind;
+        const projection = stopProjection(trip, st);
         const delay = delayText(st);
         const sets = updates.filter((u) => u.stop?.id === st.id);
         const check = docs.find((d) => pendingTimeCheck(d) && d.ai_extracted_json?.stop_id === st.id);
         // Is this stop's time read off the customer's screenshot yet? (TestFlight: "show whether the time is confirmed or needs to confirm")
         const stopShots = shots.filter((d) => d.ai_extracted_json?.stop_id === st.id);
-        const timeState: TimeState = check ? 'pending' : stopShots.length ? 'confirmed' : null;
+        // Customer-app trips check screenshots in the Driver's screenshots card above — not again per stop (owner 4 Nov: simpler).
+        const timeState: TimeState = oneFlow ? null : check ? 'pending' : stopShots.length ? 'confirmed' : null;
         // Time on the road to the next stop, like the customer's app shows it (TestFlight: "show taken transit time").
         const nextSt = stops[i + 1];
         const leftAt = isDropoff(st) ? st.actual_departure ?? st.actual_arrival : st.actual_departure;
@@ -178,7 +222,8 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
           ? `arrived ${f.smart(st.actual_arrival)}${st.actual_departure ? ` · left ${f.time(st.actual_departure)}` : ''}`
           : logged ? `screenshot sent here ${f.smart(logged.at)}`
           : done ? 'passed · no time yet'
-          : st.planned_arrival ? `due ${f.smart(stopDueIso(stops, i) ?? st.planned_arrival)}` : 'no time planned';
+          // A stop in between is expected on pace from the TT; only the leg's last stop has a deadline.
+          : timing.due ? `${timing.role === 'pace' ? 'expected about' : 'due'} ${f.smart(timing.due)}` : st.planned_arrival ? `planned ${f.smart(st.planned_arrival)}` : 'no time planned';
 
         return (
           <React.Fragment key={st.id}>
@@ -217,6 +262,9 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                     a delay the driver reported here, or the trip flagged Delayed on its way to this stop. */}
                 {isNext ? <Chip label={tripDelayed ? 'Next · delayed' : 'Next'} tone={tripDelayed ? 'red' : 'blue'} solid /> : late != null ? (
                   <Chip label={late > ON_TIME_GRACE_MIN ? `${late} min late` : delay ? 'Delayed' : 'On time'} tone={late > ON_TIME_GRACE_MIN || delay ? 'red' : 'green'} />
+                ) : behind != null ? (
+                  // A stop in between is never "late": behind pace is a warning (owner, 15 Nov).
+                  <Chip label={behind > ON_TIME_GRACE_MIN ? `${minutesText(behind)} behind pace` : delay ? 'Delayed' : 'On pace'} tone={behind > ON_TIME_GRACE_MIN ? 'amber' : delay ? 'red' : 'green'} />
                 ) : delay ? <Chip label="Delayed" tone="red" /> : null}
               </View>
               {/* What happens here, at a glance (Lazin 21 Oct: "can't tell what happened where"). */}
@@ -224,20 +272,29 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                 <Text style={[s.kind, isDropoff(st) ? s.kindOff : s.kindLoad]}>{isDropoff(st) ? 'Offload' : st.stop_type === 'Pickup' ? 'Load' : st.stop_type}</Text>
                 {leg}{st.actual_arrival ? '' : ` · ${times}`}
               </Text>
+              {/* The leg's last stop, going on as it is (owner, 15 Nov): the warning while there is time to act. */}
+              {projection ? (
+                <Text style={[s.timeNote, { color: projection.lateMin > ON_TIME_GRACE_MIN ? '#B42318' : '#15803D', fontWeight: '700' }]}>
+                  {`Projected ${f.smart(projection.projected)} · ${projection.lateMin > ON_TIME_GRACE_MIN ? `${minutesText(projection.lateMin)} late` : 'on time'}`}
+                </Text>
+              ) : null}
               {st.actual_arrival ? (() => {
-                const { late: lateMin, dwell, movedDue } = stopTiming(stops, i);
+                const { late: lateMin, behind: behindMin, role, due, dwell, movedDue } = timing;
+                const pace = role === 'pace';
                 return (
                   <>
-                    {/* Planned vs real, side by side */}
+                    {/* Planned vs real, side by side. A stop in between shows when it was expected on pace. */}
                     <View style={s.timeGrid}>
-                      <TimeCell label="PLANNED" f={f} iso={st.planned_arrival} />
-                      <TimeCell label="ARRIVED" f={f} iso={st.actual_arrival} tone={(lateMin != null && lateMin > ON_TIME_GRACE_MIN) || delay ? 'red' : lateMin != null ? 'green' : undefined} />
+                      <TimeCell label={pace && due ? 'EXPECTED' : 'PLANNED'} f={f} iso={pace ? due ?? st.planned_arrival : st.planned_arrival} />
+                      <TimeCell label="ARRIVED" f={f} iso={st.actual_arrival} tone={(lateMin != null && lateMin > ON_TIME_GRACE_MIN) || delay ? 'red' : behindMin != null && behindMin > ON_TIME_GRACE_MIN ? undefined : lateMin != null || behindMin != null ? 'green' : undefined} />
                       {isDropoff(st) ? null : <TimeCell label="LEFT" f={f} iso={st.actual_departure} empty={phase === 'active' ? 'Still there' : '—'} />}
                     </View>
                     <Text style={s.timeNote}>
-                      {lateMin == null ? 'No planned time' : lateMin > ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} late` : delay ? 'Delay reported' : lateMin < -ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} early` : 'On time'}
+                      {pace
+                        ? behindMin == null ? 'No transit time to pace by' : behindMin > ON_TIME_GRACE_MIN ? `${minutesText(behindMin)} behind pace` : delay ? 'Delay reported' : behindMin < -ON_TIME_GRACE_MIN ? `${minutesText(behindMin)} ahead of pace` : 'On pace'
+                        : lateMin == null ? 'No planned time' : lateMin > ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} late` : delay ? 'Delay reported' : lateMin < -ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} early` : 'On time'}
                       {dwell != null && !isDropoff(st) ? ` · ${minutesText(dwell)} at the stop` : ''}
-                      {movedDue ? ` · due ${f.time(movedDue)} by transit time` : ''}
+                      {!pace && movedDue ? ` · due ${f.time(movedDue)} by transit time` : ''}
                     </Text>
                   </>
                 );
@@ -251,9 +308,10 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
               ) : null}
 
               {/* Small chips on one line instead of stacked banners. */}
-              {pinNeeded || (needsPin(st) && gpsPhotos > 0) || (check && sets.length === 0) ? (
+              {/* A customer-app trip's done stop doesn't need a pin any more: no chip (owner, 11 Nov: clutter). */}
+              {pinNeeded || (needsPin(st) && gpsPhotos > 0 && !(oneFlow && st.actual_arrival)) || (check && sets.length === 0) ? (
                 <View style={s.hints}>
-                  {pinNeeded || (needsPin(st) && gpsPhotos > 0) ? (
+                  {pinNeeded || (needsPin(st) && gpsPhotos > 0 && !(oneFlow && st.actual_arrival)) ? (
                     <TouchableOpacity style={s.hint} activeOpacity={0.8} onPress={() => onSetPin(st)} accessibilityRole="button">
                       {gpsPhotos > 0 ? <Crosshair size={12} color={MUTED} /> : <MapPin size={12} color={MUTED} />}
                       <Text style={s.hintText}>
@@ -261,7 +319,7 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                       </Text>
                     </TouchableOpacity>
                   ) : null}
-                  {check && sets.length === 0 ? (
+                  {check && sets.length === 0 && !oneFlow ? (
                     <TouchableOpacity style={[s.hint, s.hintAct]} activeOpacity={0.8} onPress={() => onCheckTimes(st.id)} accessibilityRole="button">
                       <Clock3 size={12} color={ACT} />
                       <Text style={[s.hintText, { color: ACT }]}>Check time</Text>
@@ -272,7 +330,7 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
 
               {sets.map((u, k) => (
                 <PhotoSet key={u.key} u={u} f={f} onOpen={(i) => onOpenPhotos(u, i)} onSend={() => onSendUpdate(u)}
-                  timeState={k === 0 ? timeState : null} onCheckTime={() => onCheckTimes(st.id)} />
+                  timeState={oneFlow ? setTimeState(u) : k === 0 ? timeState : null} onCheckTime={() => onCheckTimes(st.id)} compact={oneFlow} />
               ))}
 
               <View style={s.links}>
@@ -280,6 +338,26 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                   <TouchableOpacity style={s.link} onPress={() => Linking.openURL(mapsLink(st.location_lat, st.location_lng)).catch(() => {})} hitSlop={6}>
                     <Navigation size={13} color="#2449A8" />
                     <Text style={s.linkText}>Directions</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {/* An exact pin can still be wrong (another gate, another warehouse): change it before
+                    the truck gets there (TestFlight 15 Nov, TRP-0344: "Add pin option" on Riyadh). */}
+                {(phase === 'planned' || phase === 'active') && !st.actual_arrival && !needsPin(st) ? (
+                  <TouchableOpacity style={s.link} onPress={() => onSetPin(st)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Change the pin of ${stopName(st, i)}`}>
+                    <MapPin size={13} color="#2449A8" />
+                    <Text style={s.linkText}>Change pin</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {onDelayReason && st.actual_arrival && phase !== 'cancelled' && ((late != null && late > ON_TIME_GRACE_MIN) || (behind != null && behind > ON_TIME_GRACE_MIN) || delay || tripDelayed) ? (
+                  <TouchableOpacity style={s.link} onPress={() => onDelayReason(st)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Why ${stopName(st, i)} was late`}>
+                    <TriangleAlert size={13} color="#B42318" />
+                    <Text style={[s.linkText, { color: '#B42318' }]}>{delay ? 'Delay reason' : 'Add delay reason'}</Text>
+                  </TouchableOpacity>
+                ) : null}
+                {onSetStopTime && !st.actual_arrival && done && phase !== 'cancelled' ? (
+                  <TouchableOpacity style={s.link} onPress={() => onSetStopTime(st.id)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Add the time at ${stopName(st, i)}`}>
+                    <Clock3 size={13} color="#2449A8" />
+                    <Text style={s.linkText}>Add time</Text>
                   </TouchableOpacity>
                 ) : null}
                 {onAddMedia && (phase === 'active' || phase === 'done') ? (
@@ -294,14 +372,15 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
           </React.Fragment>
         );
       })}
-    </Card>
+    </Wrap>
   );
 }
 
 /** One time box: the time on its own line (it must never be cut off), the day under it when it isn't today. */
 function TimeCell({ label, f, iso, tone, empty = '—' }: { label: string; f: Formatters; iso?: string | null; tone?: 'red' | 'green'; empty?: string }) {
   const time = f.time(iso);
-  const day = time && f.dayKey(iso) !== f.dayKey(new Date().toISOString()) ? f.dayMonth(iso) : '';
+  // Every time says its day, today's too (TestFlight 15 Nov, TRP-0345: "show date similarly in other stops too").
+  const day = time ? f.dayMonth(iso) : '';
   return (
     <View style={s.timeCell}>
       <Text style={s.timeLabel}>{label}</Text>
@@ -317,11 +396,18 @@ const isVideo = (m: LiveMediaItem) => m.kind === 'video' || !!m.mime?.startsWith
 type TimeState = 'confirmed' | 'pending' | null;
 
 /** One photo set at a stop: the pictures themselves, each marked sent or not, and whether the customer has them. */
-function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime }: {
+function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime, compact }: {
   u: DriverUpdate; f: Formatters; onOpen: (index: number) => void; onSend: () => void;
   /** Whether the stop's time has been checked against the customer-app screenshot. */
   timeState?: TimeState; onCheckTime?: () => void;
+  /**
+   * Customer-app trip (one section with the screenshots to check): one short line, the
+   * pictures, then Send and Recheck side by side — no "Customer-app screenshots" title,
+   * no upload / geotag line unless something is off (owner, 11 Nov: "very confusing").
+   */
+  compact?: boolean;
 }) {
+  if (compact) return <CompactSet u={u} f={f} onOpen={onOpen} onSend={onSend} onRecheck={onCheckTime} timeState={timeState} />;
   const status = sendStatus(u);
   // One photo sent is enough: the set is done, the unsent photos keep their "not sent" mark.
   const sent = status.state !== 'unsent';
@@ -397,7 +483,86 @@ function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime }: {
   );
 }
 
+function CompactSet({ u, f, onOpen, onSend, onRecheck, timeState }: {
+  u: DriverUpdate; f: Formatters; onOpen: (index: number) => void; onSend: () => void; onRecheck?: () => void;
+  /** Checked or still to check — the button says which (TestFlight 16 Nov, TRP-0347: both read "Recheck time"). */
+  timeState?: TimeState;
+}) {
+  const toCheck = timeState === 'pending';
+  const status = sendStatus(u);
+  const sent = status.state !== 'unsent';
+  const shown = u.items.slice(0, THUMBS);
+  const extra = u.items.length - shown.length;
+  const taken = u.items.map((m) => m.captured_at).sort();
+  const uploaded = u.items.map((m) => m.uploaded_at).filter((x): x is string => !!x).sort();
+  // Only what needs attention: a late upload (phone offline) or no GPS.
+  const lateUpload = uploaded.length && taken.length && Date.parse(uploaded[uploaded.length - 1]) - Date.parse(taken[0]) > 15 * 60_000;
+  const noGps = u.items.every((m) => !m.gps);
+  const n = u.items.length;
+  const kind = u.stage === 'log' && u.screenshots !== false ? 'screenshot' : 'photo';
+  return (
+    <View style={s.cset}>
+      <Text style={s.csetMeta} numberOfLines={1}>
+        {n} {kind}{n === 1 ? '' : 's'} · {f.time(taken[0])}
+        {lateUpload ? <Text style={{ color: '#B54708' }}>{` · uploaded ${f.time(uploaded[uploaded.length - 1])}`}</Text> : null}
+        {noGps ? <Text style={{ color: '#B54708' }}> · no GPS</Text> : null}
+      </Text>
+      <View style={s.thumbs}>
+        {shown.map((m, i) => {
+          const uri = isVideo(m) ? null : resolveMediaUrl(m.url);
+          const mSent = u.sent_ids.includes(m.id);
+          return (
+            <TouchableOpacity key={m.id} style={s.thumb} activeOpacity={0.85} onPress={() => { tap(); onOpen(i); }}
+              accessibilityRole="imagebutton" accessibilityLabel={`${kind} ${i + 1}, ${mSent ? 'sent' : 'not sent'}`}>
+              {uri ? <Image source={{ uri }} style={StyleSheet.absoluteFill} /> : (
+                <View style={[StyleSheet.absoluteFill, s.thumbEmpty, isVideo(m) && { backgroundColor: INK }]}>
+                  {isVideo(m) ? <Play size={16} color={Colors.white} fill={Colors.white} /> : <ImageOff size={16} color="#A1A1AA" />}
+                </View>
+              )}
+              {mSent ? <View style={[s.tick, { backgroundColor: WA }]}><CheckCheck size={10} color={Colors.white} strokeWidth={3} /></View> : null}
+              {i === shown.length - 1 && extra > 0 ? <View style={s.more}><Text style={s.moreText}>+{extra}</Text></View> : null}
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+      <View style={s.csetFoot}>
+        <TouchableOpacity style={[s.csetSend, sent && s.csetSendDone]} onPress={() => { tap(); onSend(); }} activeOpacity={0.85}
+          accessibilityRole="button" accessibilityLabel={sent ? 'Sent to the customer. Send again on WhatsApp' : 'Send to the customer on WhatsApp'}>
+          {sent ? <CheckCheck size={15} color={WA_INK} strokeWidth={2.6} /> : <MessageCircle size={15} color={Colors.white} strokeWidth={2.4} />}
+          <Text style={[s.csetSendText, sent && { color: WA_INK }]} numberOfLines={1}>{sent ? 'Sent' : 'Send update'}</Text>
+        </TouchableOpacity>
+        {onRecheck ? (
+          <TouchableOpacity style={[s.csetRecheck, toCheck && s.csetCheck]} onPress={() => { tap(); onRecheck(); }} activeOpacity={0.85} accessibilityRole="button"
+            accessibilityLabel={toCheck ? 'Time not confirmed yet. Check the time on this screenshot' : 'Time confirmed. Recheck the time on this screenshot'}>
+            <Clock3 size={15} color={toCheck ? ACT : INK} />
+            <Text style={[s.csetRecheckText, toCheck && { color: ACT }]}>{toCheck ? 'Check time' : 'Recheck time'}</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+      {timeState ? (
+        <View style={s.csetTime}>
+          {toCheck ? <Clock3 size={13} color={ACT} /> : <CircleCheck size={13} color="#15803D" />}
+          <Text style={[s.csetTimeText, { color: toCheck ? ACT : '#15803D' }]}>{toCheck ? 'Time not confirmed yet' : 'Time confirmed'}</Text>
+        </View>
+      ) : null}
+      {sent ? <Text style={s.csetStatus} numberOfLines={1}>{status.text}</Text> : null}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  cset: { marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#ECECEF' },
+  csetMeta: { fontSize: 12.5, fontWeight: '600', color: MUTED, marginBottom: 8 },
+  csetFoot: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  csetSend: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 40, borderRadius: 12, backgroundColor: WA },
+  csetSendDone: { backgroundColor: WA_LIGHT },
+  csetSendText: { flexShrink: 1, fontSize: 14, fontWeight: '800', color: Colors.white },
+  csetRecheck: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1.5, borderColor: '#D4D4D8', backgroundColor: Colors.white },
+  csetRecheckText: { fontSize: 14, fontWeight: '800', color: INK },
+  csetCheck: { borderColor: ACT_LINE, backgroundColor: ACT_BG },
+  csetTime: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
+  csetTimeText: { fontSize: 12, fontWeight: '700' },
+  csetStatus: { fontSize: 11.5, color: WA_INK, marginTop: 6 },
   kind: { fontWeight: '800' },
   kindLoad: { color: '#1D4ED8' },
   kindOff: { color: '#B54708' },
@@ -439,8 +604,9 @@ const s = StyleSheet.create({
   links: { flexDirection: 'row', gap: 16, marginTop: 7 },
   link: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   linkText: { fontSize: 12, fontWeight: '700', color: '#2449A8' },
-  tools: { flexDirection: 'row', gap: 8, marginTop: 4, marginBottom: 8 },
-  tool: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 12, backgroundColor: '#F1F3F7' },
+  // Wraps: with Edit stops there are three, and "Undo driver's step" was cut off.
+  tools: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4, marginBottom: 8 },
+  tool: { flexGrow: 1, flexBasis: 140, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 12, backgroundColor: Colors.white, borderWidth: 1.5, borderColor: '#D4D4D8' },
   toolText: { fontSize: 13.5, fontWeight: '700', color: INK },
   timesBar: { flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 4, marginBottom: 6, backgroundColor: ACT_BG, borderRadius: 12, paddingHorizontal: 11, paddingVertical: 10, borderWidth: 1, borderColor: ACT_LINE },
   timesText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: ACT },

@@ -14,9 +14,10 @@ export const TILE_LABEL: Record<ActionKind, string> = {
   'late-start': 'Not started',
   unassigned: 'No driver or truck',
   'gps-quiet': 'No GPS',
+  'partner-quiet': '3PL quiet',
   'gps-mismatch': 'Tracker mismatch',
   photos: 'Photos to send',
-  'time-check': 'Check stop times',
+  'time-check': 'Check timestamp',
   expiry: 'Expiring documents',
   'overdue-invoice': 'Overdue invoices',
 };

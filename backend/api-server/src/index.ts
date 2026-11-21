@@ -52,6 +52,7 @@ import customerRoutes from './routes/customerRoutes';
 import tripRoutes from './routes/tripRoutes';
 import maintenanceRoutes from './routes/maintenanceRoutes';
 import expenseRoutes from './routes/expenseRoutes';
+import fuelRoutes from './routes/fuelRoutes';
 import documentRoutes from './routes/documentRoutes';
 import folderRoutes from './routes/folderRoutes';
 import documentTypeRoutes from './routes/documentTypeRoutes';
@@ -82,6 +83,7 @@ import publicRoutes from './routes/publicRoutes';
 import operatorInboxRoutes from './routes/operatorInboxRoutes';
 import trackingLinkRoutes from './routes/trackingLinkRoutes';
 import errorEventRoutes from './routes/errorEventRoutes';
+import aiUsageRoutes from './routes/aiUsageRoutes';
 import accountRoutes from './routes/accountRoutes';
 import accountingPeriodRoutes from './routes/accountingPeriodRoutes';
 import journalEntryRoutes from './routes/journalEntryRoutes';
@@ -119,7 +121,7 @@ app.use(cors({
   origin: true,
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin', 'Cache-Control', 'X-CSRF-Token', 'X-Install-Id'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin', 'Cache-Control', 'X-CSRF-Token', 'X-Install-Id', 'X-Client'],
 }));
 
 // Gzip every response big enough to be worth it. List endpoints return highly
@@ -176,6 +178,7 @@ apiRouter.use('/customers', customerRoutes);
 apiRouter.use('/trips', tripRoutes);
 apiRouter.use('/maintenance', maintenanceRoutes);
 apiRouter.use('/expenses', expenseRoutes);
+apiRouter.use('/fuel', fuelRoutes);
 apiRouter.use('/reports', reportsRoutes);
 apiRouter.use('/report-templates', reportTemplateRoutes);
 apiRouter.use('/report-builder', reportBuilderRoutes);
@@ -199,6 +202,7 @@ apiRouter.use('/public', publicRoutes);
 apiRouter.use('/operator-inbox', operatorInboxRoutes);
 apiRouter.use('/tracking-links', trackingLinkRoutes);
 apiRouter.use('/error-events', errorEventRoutes);
+apiRouter.use('/ai-usage', aiUsageRoutes);
 apiRouter.use('/accounts', accountRoutes);
 apiRouter.use('/accounting-periods', accountingPeriodRoutes);
 apiRouter.use('/journal-entries', journalEntryRoutes);

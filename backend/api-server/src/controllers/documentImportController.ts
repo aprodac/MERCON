@@ -50,9 +50,11 @@ async function analyzeItem(itemId: string, candidates: Awaited<ReturnType<typeof
       return;
     }
 
+    const importedBy = await prisma.documentImport.findUnique({ where: { id: item.importId }, select: { created_by: true } }).catch(() => null);
     const ocr = await analyzeDocumentWithAI(
       localPath,
       catalogue.map((t) => ({ code: t.code, name: t.name, ownerType: t.ownerType as string })),
+      { source: 'document_import', userId: importedBy?.created_by ?? null },
     );
 
     // An unreadable file is a different problem from an unclassifiable one:

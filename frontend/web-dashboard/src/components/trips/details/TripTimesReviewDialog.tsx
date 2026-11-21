@@ -79,8 +79,8 @@ export default function TripTimesReviewDialog({ open, onOpenChange, trip, docume
     try {
       const r = await tripService.confirmTripTimes(trip.id, changes.map((c) => ({
         stop_id: c.stopId,
-        ...(c.arrival.changed && c.arrival.iso ? { actual_arrival: c.arrival.iso } : {}),
-        ...(c.departure.changed && c.departure.iso ? { actual_departure: c.departure.iso } : {}),
+        ...(c.arrival.iso ? { actual_arrival: c.arrival.iso } : {}),
+        ...(c.departure.iso ? { actual_departure: c.departure.iso } : {}),
       })));
       toast.success(r.stops_updated ? `Times saved for ${r.stops_updated} stop${r.stops_updated === 1 ? '' : 's'}` : 'Tapped times confirmed');
       onSaved();

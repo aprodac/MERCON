@@ -17,17 +17,25 @@ import { useActionIntent } from '../actions/useActionIntent';
 import { ActionRow, worstFirst } from '../actions/NeedsAction';
 import type { ActionKind, Urgency } from '../actions/actionModel';
 import { TILE_LABEL } from '../home/needsTiles';
+import TimeChecksScreen from '../timeChecks/TimeChecksScreen';
 
 const SECTIONS: { urgency: Urgency; title: string }[] = [
   { urgency: 'now', title: 'Urgent' },
-  { urgency: 'today', title: 'Today' },
+  // Not "Today": the items aren't from today, they need doing soon (TestFlight 7 Nov).
+  { urgency: 'today', title: 'To do' },
   { urgency: 'watch', title: 'Can wait' },
 ];
 
 export default function NeedsKindScreen() {
-  const router = useRouter();
   const params = useLocalSearchParams<{ kind?: string }>();
-  const kind = (Object.keys(TILE_LABEL) as ActionKind[]).find((k) => k === params.kind) ?? null;
+  // Stop times to check have their own screen: trip cards, and the check opens right there.
+  if (params.kind === 'time-check') return <TimeChecksScreen />;
+  return <KindList kind={params.kind} />;
+}
+
+function KindList({ kind: param }: { kind?: string }) {
+  const router = useRouter();
+  const kind = (Object.keys(TILE_LABEL) as ActionKind[]).find((k) => k === param) ?? null;
 
   // Ticks each minute so "12m late" stays current.
   const [now, setNow] = useState(() => Date.now());
