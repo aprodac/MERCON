@@ -3,7 +3,7 @@
 Owner, 21 Nov: "an overall UI and UX upgrade — UX from Lazin's responses and where
 else we need it; UI where it is slop / average. Trip details is the best balanced."
 
-Status: **Phase 1 (design system) built; phase 2 in progress** on branch `ilan`. Later phases are a plan.
+Status (21 Nov, branch `ilan`): **phase 1 built · phase 2 built · phase 3 built for Trips, Drivers, Vehicles, Monthly sets · phase 4 started (bottom bar labels, nested buttons on trip / driver / truck cards)**. Not yet shown to Lazin or in a build.
 Before screenshots (Expo web, local test data): `docs/screenshots/2026-11-21-ui-audit/`.
 
 ---
