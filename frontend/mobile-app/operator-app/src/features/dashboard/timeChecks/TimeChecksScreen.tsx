@@ -1,64 +1,37 @@
 /**
- * Home → Images to verify / Notifications → Check stop times: every trip with driver screenshots
- * or photos whose stop times still need a check (owner, 19 Nov).
+ * Home → Check timestamp / Notifications → To do: every trip with driver screenshots or photos
+ * whose stop times still need a check (owner, 19 Nov), as cards like Notifications' rows: the
+ * driver's photo with the customer's logo, trip tags, route, the screenshots as thumbnails, and a
+ * pill with how long the oldest has waited.
  *
- * Each trip is a card like Notifications' rows: the driver's photo with the customer's logo on
- * its corner, trip tags (no. · date · round · plate), the route, the screenshots themselves as
- * thumbnails, and a pill with how many — coloured by how long the oldest has waited. "Check"
- * opens the check right here (TimeCheckRunner) with the trip on top, and when that trip is done
- * it goes straight on to the next one, so a whole batch is checked — and sent on WhatsApp —
- * without leaving the screen. "Check all" starts at the top.
+ * "Check" opens the trip page straight into its first unchecked screenshot — the check Lazin
+ * knows (DutyReview: stop boxes, Load / Offload, Arrived / Left wheels, Save & send). After a save
+ * he is back on that trip's list with ✓ on what's done and NEXT on what's left, and picks each one
+ * himself; when the trip is done a bar offers the next trip. Nothing opens by itself (Lazin, 21 Nov
+ * #10054–#10057: the trip-after-trip runner and its auto-opening were confusing, and it froze).
+ *
+ * Trips are split by how fresh their screenshots are: the last 3 days first (what the customer is
+ * waiting on), older ones folded away below so a month-old trip never comes first.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Camera, ChevronRight, CircleCheckBig, Clock3, ImageUp, Smartphone } from 'lucide-react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import { Camera, ChevronDown, ChevronRight, ChevronUp, CircleCheckBig, Clock3, ImageUp, Smartphone } from 'lucide-react-native';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { AppTopBar } from '@/components/AppTopBar';
-import { operatorService, type TimeToCheck } from '../../../lib/operator';
+import { operatorService } from '../../../lib/operator';
 import { useCards } from '../../notifications/hooks/useCards';
-import { Faces, PILL, RouteLine, TripTags, cardDate, type PillTone } from '../../notifications/components/RowCard';
+import { Faces, PILL, RouteLine, TripTags } from '../../notifications/components/RowCard';
 import { BG, EmptyState, INK, MUTED, SkeletonCard, tap } from '../../notifications/components/parts';
 import type { TripCard } from '../../notifications/api/notificationsApi';
 import { initialsOf, niceName } from '../../trips/create/components/ui';
 import { DriverAvatar } from '../../drivers/components/DriverAvatar';
 import { useActionIntent } from '../actions/useActionIntent';
-import { TimeCheckRunner } from './TimeCheckRunner';
-
-interface Group {
-  tripId: string;
-  trip: TimeToCheck['trip'];
-  count: number;
-  screenshots: boolean;
-  thumbs: string[];
-  /** When the oldest one still to check came in. */
-  oldest: number;
-}
-
-function groupsOf(rows: TimeToCheck[]): Group[] {
-  const by = new Map<string, Group>();
-  for (const r of rows) {
-    const g = by.get(r.entity_id) ?? { tripId: r.entity_id, trip: r.trip, count: 0, screenshots: false, thumbs: [], oldest: Infinity };
-    g.count += 1;
-    g.screenshots ||= r.kind === 'screenshot';
-    if (r.thumb && g.thumbs.length < 5) g.thumbs.push(r.thumb);
-    g.oldest = Math.min(g.oldest, Date.parse(r.created_at));
-    by.set(r.entity_id, g);
-  }
-  // Longest waiting first: those are the ones the customer is waiting on.
-  return [...by.values()].sort((a, b) => a.oldest - b.oldest);
-}
-
-/** How long it has waited, and how worried to be: blue under 3 h, amber under 12 h, red after. */
-function waitOf(oldest: number, now: number): { text: string; tone: PillTone } {
-  const min = Math.max(0, (now - oldest) / 60000);
-  const text = min < 60 ? `${Math.round(min)}m` : min < 48 * 60 ? `${Math.round(min / 60)}h` : `${Math.round(min / 1440)}d`;
-  return { text, tone: min >= 12 * 60 ? 'red' : min >= 3 * 60 ? 'amber' : 'blue' };
-}
+import { groupsOf, isFresh, waitOf, type Group } from './timeChecksModel';
 
 /** A card from what the to-check list already knows, until the full one (faces) arrives. */
 const cardFrom = (g: Group): TripCard => ({
@@ -71,9 +44,8 @@ const cardFrom = (g: Group): TripCard => ({
 
 export default function TimeChecksScreen() {
   const router = useRouter();
-  const qc = useQueryClient();
   const { role } = useAuth();
-  const { onIntent, toast, setToast } = useActionIntent();
+  const { onIntent, openTrip, toast, setToast } = useActionIntent();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 60_000);
@@ -82,54 +54,88 @@ export default function TimeChecksScreen() {
 
   // Same cache as Home's and To do's counts, so all three agree.
   const q = useQuery({ queryKey: ['dashboard', 'actions', 'reviews'], queryFn: () => operatorService.timesToCheck(), refetchInterval: 60_000 });
+  // Back from a trip: what was just checked leaves the list straight away.
+  useFocusEffect(useCallback(() => { void q.refetch(); }, [])); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => groupsOf(q.data ?? []), [q.data]);
+  const fresh = useMemo(() => groups.filter((g) => isFresh(g, now)), [groups, now]);
+  const older = useMemo(() => groups.filter((g) => !isFresh(g, now)), [groups, now]);
+  const [showOlder, setShowOlder] = useState(false);
   const cards = useCards(groups.map((g) => g.tripId));
   const total = groups.reduce((n, g) => n + g.count, 0);
+  const freshTotal = fresh.reduce((n, g) => n + g.count, 0);
 
-  /** The batch being checked: these trips, in this order, one after another. */
-  const [run, setRun] = useState<{ ids: string[]; i: number } | null>(null);
-  const runGroups = useMemo(() => new Map(groups.map((g) => [g.tripId, g])), [groups]);
-  const [runSnap, setRunSnap] = useState<Map<string, Group>>(new Map());
-  const start = (fromTrip?: string) => {
+  /** Open the trip on its first screenshot still to check (the trip page's own check). */
+  const check = (tripId: string) => {
     tap();
-    const ids = groups.map((g) => g.tripId);
-    const at = fromTrip ? ids.indexOf(fromTrip) : 0;
-    // The tapped trip first, then the rest of the list below it, then the ones above.
-    const order = at > 0 ? [...ids.slice(at), ...ids.slice(0, at)] : ids;
-    setRunSnap(new Map(runGroups));
-    setRun({ ids: order, i: 0 });
-  };
-  const next = () => {
-    void qc.invalidateQueries({ queryKey: ['dashboard', 'actions'] });
-    setRun((r) => {
-      if (!r) return null;
-      if (r.i + 1 < r.ids.length) return { ...r, i: r.i + 1 };
-      setToast({ message: 'All trips checked', type: 'success' });
-      return null;
-    });
-  };
-  const stop = () => {
-    void qc.invalidateQueries({ queryKey: ['dashboard', 'actions'] });
-    setRun(null);
+    openTrip(tripId, { tab: 'stops', times: '1', from: 'checks' });
   };
 
-  // Opened from a "Check" elsewhere (To do, a notification): start on that trip straight away.
+  // Opened from a "Check" elsewhere (an older link): go straight to that trip.
   const params = useLocalSearchParams<{ trip?: string }>();
   const [autoDone, setAutoDone] = useState(false);
-  if (!autoDone && params.trip && groups.length && !run) {
+  if (!autoDone && params.trip) {
     setAutoDone(true);
-    if (groups.some((g) => g.tripId === params.trip)) start(params.trip);
+    openTrip(params.trip, { tab: 'stops', times: '1', from: 'checks' });
   }
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
-  const oldest = groups.length ? waitOf(groups[0].oldest, now) : null;
+  const first = fresh[0] ?? older[0];
+  const oldest = fresh.length ? waitOf(fresh[0].oldest, now) : null;
 
-  const runId = run ? run.ids[run.i] : null;
-  const runGroup = runId ? runSnap.get(runId) ?? runGroups.get(runId) : undefined;
+  const renderCard = (g: Group) => {
+    const card = cards.trip(g.tripId) ?? cardFrom(g);
+    const wait = waitOf(g.oldest, now);
+    const c = PILL[wait.tone];
+    const Kind = g.screenshots ? Smartphone : Camera;
+    const noun = g.screenshots ? 'screenshot' : 'photo';
+    return (
+      <View key={g.tripId} style={s.card}>
+        <TouchableOpacity activeOpacity={0.85} onPress={() => check(g.tripId)} style={s.cardTop}
+          accessibilityRole="button" accessibilityLabel={`${g.count} to check on ${g.trip.ref_id ?? 'trip'}, waiting ${wait.text}. Check`}>
+          <Faces driver={card.driver} customer={card.customer} size={46} icon={Kind} />
+          <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+            <View style={s.titleRow}>
+              <Text style={s.title} numberOfLines={1}>{niceName(card.customer?.name) || g.trip.ref_id || 'Trip'}</Text>
+              <View style={[s.pill, { backgroundColor: c.bg }]}>
+                <Clock3 size={12} color={c.fg} strokeWidth={2.6} />
+                <Text style={[s.pillText, { color: c.fg }]}>{wait.text}</Text>
+              </View>
+            </View>
+            <DriverLine card={card} />
+            <TripTags card={card} now={now} />
+            <RouteLine card={card} />
+          </View>
+        </TouchableOpacity>
+
+        {g.thumbs.length ? (
+          <TouchableOpacity activeOpacity={0.85} onPress={() => check(g.tripId)} style={s.thumbs} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            {g.thumbs.slice(0, 4).map((t, i) => (
+              <Image key={`${t}-${i}`} source={{ uri: resolveMediaUrl(t) ?? undefined }} style={s.thumb} />
+            ))}
+            {g.count > 4 ? <View style={[s.thumb, s.thumbMore]}><Text style={s.thumbMoreText}>{`+${g.count - 4}`}</Text></View> : null}
+          </TouchableOpacity>
+        ) : null}
+
+        <View style={s.actions}>
+          <TouchableOpacity style={s.check} onPress={() => check(g.tripId)} accessibilityRole="button"
+            accessibilityLabel={`Check the ${g.count} ${noun}${g.count === 1 ? '' : 's'} on ${g.trip.ref_id ?? 'this trip'}`}>
+            <Kind size={16} color="#fff" />
+            <Text style={s.checkText}>{`Check ${g.count} ${noun}${g.count === 1 ? '' : 's'}`}</Text>
+            <ChevronRight size={16} color="#fff" />
+          </TouchableOpacity>
+          {role === 'Admin' ? (
+            <TouchableOpacity onPress={() => { tap(); onIntent({ type: 'dismissScreens', tripId: g.tripId, ref: g.trip.ref_id }); }} hitSlop={8} accessibilityRole="button">
+              <Text style={s.dismiss}>Mark checked</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      </View>
+    );
+  };
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: BG }} edges={['top']}>
-      <AppTopBar title="Check stop times" onBack={back} />
+      <AppTopBar title="Check timestamp" onBack={back} />
       <ScrollView
         contentContainerStyle={s.body}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} tintColor="#FA634E" />}
@@ -137,81 +143,44 @@ export default function TimeChecksScreen() {
         {q.isLoading ? (
           <SkeletonCard rows={4} />
         ) : groups.length === 0 ? (
-          <EmptyState icon={CircleCheckBig} color="#16A34A" title="All checked" text="Every stop time is checked. New screenshots show up here as drivers send them." />
+          <EmptyState icon={CircleCheckBig} color="#16A34A" title="All checked" text="Every timestamp is checked. New screenshots show up here as drivers send them." />
         ) : (
           <>
-            {/* The pile at a glance, and one button for all of it. */}
+            {/* The pile at a glance, and the trip waiting longest one tap away. */}
             <View style={s.hero}>
               <View style={s.heroRow}>
                 <View style={s.heroIcon}><ImageUp size={20} color="#FDE68A" /></View>
                 <View style={{ flex: 1 }}>
-                  <Text style={s.heroBig}>{total}<Text style={s.heroUnit}>{` to verify`}</Text></Text>
-                  <Text style={s.heroSub}>{`${groups.length} trip${groups.length === 1 ? '' : 's'}${oldest ? ` · oldest waiting ${oldest.text}` : ''}`}</Text>
+                  <Text style={s.heroBig}>{freshTotal || total}<Text style={s.heroUnit}>{` to check`}</Text></Text>
+                  <Text style={s.heroSub}>{`${(fresh.length || older.length)} trip${(fresh.length || older.length) === 1 ? '' : 's'}${oldest ? ` · oldest waiting ${oldest.text}` : fresh.length ? '' : ' · all older than 3 days'}`}</Text>
                 </View>
               </View>
-              <TouchableOpacity style={s.heroBtn} onPress={() => start()} accessibilityRole="button" accessibilityLabel={`Check all ${groups.length} trips, one after another`}>
-                <Text style={s.heroBtnText}>{groups.length > 1 ? `Check all ${groups.length} trips` : 'Check it'}</Text>
-                <ChevronRight size={18} color="#fff" />
-              </TouchableOpacity>
+              {first ? (
+                <TouchableOpacity style={s.heroBtn} onPress={() => check(first.tripId)} accessibilityRole="button"
+                  accessibilityLabel={`Start with ${first.trip.ref_id ?? 'the trip'} waiting longest`}>
+                  <Text style={s.heroBtnText} numberOfLines={1}>{`Start with ${niceName(cards.trip(first.tripId)?.customer?.name ?? first.trip.customer) || ''} ${first.trip.ref_id ?? ''}`.replace(/\s+/g, ' ').trim()}</Text>
+                  <ChevronRight size={18} color="#fff" />
+                </TouchableOpacity>
+              ) : null}
             </View>
 
-            {groups.map((g) => {
-              const card = cards.trip(g.tripId) ?? cardFrom(g);
-              const wait = waitOf(g.oldest, now);
-              const c = PILL[wait.tone];
-              const Kind = g.screenshots ? Smartphone : Camera;
-              return (
-                <View key={g.tripId} style={s.card}>
-                  <TouchableOpacity activeOpacity={0.85} onPress={() => start(g.tripId)} style={s.cardTop}
-                    accessibilityRole="button" accessibilityLabel={`${g.count} to check on ${g.trip.ref_id ?? 'trip'}, waiting ${wait.text}. Check`}>
-                    <Faces driver={card.driver} customer={card.customer} size={46} icon={Kind} />
-                    <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
-                      <View style={s.titleRow}>
-                        <Text style={s.title} numberOfLines={1}>{niceName(card.customer?.name) || g.trip.ref_id || 'Trip'}</Text>
-                        <View style={[s.pill, { backgroundColor: c.bg }]}>
-                          <Clock3 size={12} color={c.fg} strokeWidth={2.6} />
-                          <Text style={[s.pillText, { color: c.fg }]}>{wait.text}</Text>
-                        </View>
-                      </View>
-                      <DriverLine card={card} />
-                      <TripTags card={card} now={now} />
-                      <RouteLine card={card} />
-                    </View>
-                  </TouchableOpacity>
+            {fresh.length ? <Text style={s.section}>{`Last 3 days · ${fresh.length} trip${fresh.length === 1 ? '' : 's'}`}</Text> : null}
+            {fresh.map(renderCard)}
 
-                  {g.thumbs.length ? (
-                    <View style={s.thumbs}>
-                      {g.thumbs.slice(0, 4).map((t, i) => (
-                        <Image key={`${t}-${i}`} source={{ uri: resolveMediaUrl(t) ?? undefined }} style={s.thumb} />
-                      ))}
-                      {g.count > 4 ? <View style={[s.thumb, s.thumbMore]}><Text style={s.thumbMoreText}>{`+${g.count - 4}`}</Text></View> : null}
-                    </View>
-                  ) : null}
-
-                  <View style={s.actions}>
-                    <TouchableOpacity style={s.check} onPress={() => start(g.tripId)} accessibilityRole="button">
-                      <Kind size={16} color="#fff" />
-                      <Text style={s.checkText}>{`Check ${g.count} ${g.screenshots ? 'screenshot' : 'photo'}${g.count === 1 ? '' : 's'}`}</Text>
-                    </TouchableOpacity>
-                    {role === 'Admin' ? (
-                      <TouchableOpacity onPress={() => { tap(); onIntent({ type: 'dismissScreens', tripId: g.tripId, ref: g.trip.ref_id }); }} hitSlop={8} accessibilityRole="button">
-                        <Text style={s.dismiss}>Mark checked</Text>
-                      </TouchableOpacity>
-                    ) : null}
-                  </View>
+            {older.length ? (
+              <TouchableOpacity style={s.olderHead} onPress={() => { tap(); setShowOlder((v) => !v); }} accessibilityRole="button" accessibilityState={{ expanded: showOlder }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.olderTitle}>{`Older · ${older.length} trip${older.length === 1 ? '' : 's'}, ${older.reduce((n, g) => n + g.count, 0)} to check`}</Text>
+                  <Text style={s.olderSub}>Screenshots sent more than 3 days ago</Text>
                 </View>
-              );
-            })}
+                {showOlder ? <ChevronUp size={18} color={MUTED} /> : <ChevronDown size={18} color={MUTED} />}
+              </TouchableOpacity>
+            ) : null}
+            {showOlder || !fresh.length ? older.map(renderCard) : null}
           </>
         )}
       </ScrollView>
 
-      {run && runId ? (
-        <TimeCheckRunner key={runId} tripId={runId}
-          header={<CheckHeader card={cards.trip(runId) ?? (runGroup ? cardFrom(runGroup) : null)} group={runGroup} index={run.i} of={run.ids.length} now={now} />}
-          lastLabel={run.i + 1 < run.ids.length ? 'Correct · next trip' : 'Correct · done'}
-          onTripDone={next} onStop={stop} />
-      ) : null}
       <Toast visible={!!toast} message={toast?.message ?? ''} type={toast?.type ?? 'success'} onDismiss={() => setToast(null)} />
     </SafeAreaView>
   );
@@ -224,32 +193,6 @@ function DriverLine({ card }: { card: TripCard }) {
     <View style={s.driverLine}>
       <DriverAvatar initials={initialsOf(card.driver.name)} avatarUrl={card.driver.avatar_url} size={18} />
       <Text style={s.driverName} numberOfLines={1}>{niceName(card.driver.name)}</Text>
-    </View>
-  );
-}
-
-/** The trip being checked, on top of the check — compact, so the times stay in view. */
-function CheckHeader({ card, group, index, of, now }: { card: TripCard | null; group?: Group; index: number; of: number; now: number }) {
-  if (!card) return null;
-  const when = cardDate(card.planned_start ?? card.actual_start, now);
-  const route = [niceName(card.from), niceName(card.to)].filter(Boolean).join(' → ');
-  return (
-    <View style={s.head}>
-      <Faces driver={card.driver} customer={card.customer} size={40} />
-      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-        <View style={s.titleRow}>
-          <Text style={s.headTitle} numberOfLines={1}>{niceName(card.customer?.name) || card.ref_id || 'Trip'}</Text>
-          {of > 1 ? <View style={s.step}><Text style={s.stepText}>{`Trip ${index + 1} of ${of}`}</Text></View> : null}
-        </View>
-        <Text style={s.headLine} numberOfLines={1}>
-          {[card.driver ? niceName(card.driver.name) : null, card.plate].filter(Boolean).join('  ·  ')}
-        </Text>
-        <Text style={s.headLine} numberOfLines={1}>
-          <Text style={s.headRef}>{card.ref_id ?? ''}</Text>
-          {[when, route].filter(Boolean).map((x) => `  ·  ${x}`).join('')}
-        </Text>
-        {group ? <Text style={s.headSub}>{`${group.count} ${group.screenshots ? 'screenshot' : 'photo'}${group.count === 1 ? '' : 's'} to check on this trip`}</Text> : null}
-      </View>
     </View>
   );
 }
@@ -275,16 +218,13 @@ const s = StyleSheet.create({
   thumbMore: { alignItems: 'center', justifyContent: 'center' },
   thumbMoreText: { fontSize: 14, fontWeight: '800', color: MUTED },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-  check: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: INK, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 11 },
+  check: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: INK, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 11 },
   checkText: { color: '#fff', fontSize: 14.5, fontWeight: '800' },
-  dismiss: { fontSize: 14, fontWeight: '700', color: MUTED },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#F6F6F7', borderRadius: 16, paddingHorizontal: 12, paddingVertical: 10, marginBottom: 10 },
-  headTitle: { flex: 1, fontSize: 15.5, fontWeight: '800', color: INK },
-  headLine: { fontSize: 12.5, color: MUTED, fontWeight: '600' },
-  headRef: { fontWeight: '800', color: INK },
+  dismiss: { flexShrink: 0, fontSize: 14, fontWeight: '700', color: MUTED },
+  section: { fontSize: 13, fontWeight: '800', color: MUTED, letterSpacing: 0.3, marginTop: 4, marginLeft: 4 },
+  olderHead: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#fff', borderRadius: 16, borderWidth: 1, borderColor: '#EDEDF0', paddingHorizontal: 14, paddingVertical: 12, marginTop: 4 },
+  olderTitle: { fontSize: 14.5, fontWeight: '800', color: INK },
+  olderSub: { fontSize: 12.5, fontWeight: '600', color: MUTED, marginTop: 1 },
   driverLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   driverName: { flexShrink: 1, fontSize: 13, fontWeight: '600', color: MUTED },
-  headSub: { fontSize: 12, fontWeight: '700', color: '#B54708' },
-  step: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: INK },
-  stepText: { fontSize: 11.5, fontWeight: '800', color: '#fff' },
 });
