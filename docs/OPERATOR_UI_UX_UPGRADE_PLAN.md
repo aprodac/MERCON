@@ -3,7 +3,7 @@
 Owner, 21 Nov: "an overall UI and UX upgrade — UX from Lazin's responses and where
 else we need it; UI where it is slop / average. Trip details is the best balanced."
 
-Status: **Phase 1 (design system) in progress** on branch `ilan`. Later phases are a plan.
+Status: **Phase 1 (design system) built; phase 2 in progress** on branch `ilan`. Later phases are a plan.
 Before screenshots (Expo web, local test data): `docs/screenshots/2026-11-21-ui-audit/`.
 
 ---
@@ -61,8 +61,8 @@ Measured in `frontend/mobile-app/operator-app/src`:
 
 ### Phase 2 — Lazin's daily flows
 1. Check timestamp → send (done 21 Nov; polish with the kit).
-2. Photos to send: open, choose, send, next — on one screen.
-3. Delayed / not started trip: see it → write the reason → tell the customer, from the card.
+2. Photos to send: open, choose, send, next — on one screen. ✅ 21 Nov: Send opens the WhatsApp sheet directly; next set / next trip one tap after.
+3. Delayed / not started trip: see it → write the reason → tell the customer, from the card. (Notify already opens the delay message in one tap; reason step still to do.)
 
 ### Phase 3 — Lists
 Trips (Now: stale trips into "Needs cleanup"; one status vocabulary), Drivers (compact rows,

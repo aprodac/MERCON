@@ -24,7 +24,7 @@ import { chooseMedia } from '@mercon/mobile-shared/lib/camera';
 import { DelaySheet } from './components/DelaySheet';
 import { PartnerCard } from './components/PartnerCard';
 import {
-  invalidateOperatorTrips, operatorService, type DriverUpdate, type OperatorDriver, type OperatorTripDocument, type OperatorVehicle, type TripDocKind,
+  invalidateOperatorTrips, needsSending, operatorService, type DriverUpdate, type OperatorDriver, type OperatorTripDocument, type OperatorVehicle, type TripDocKind,
 } from '../../../lib/operator';
 import { PickerSheet, niceName } from '../create/components/ui';
 import { useTripDetails } from './useTripDetails';
@@ -41,7 +41,7 @@ import { DutyTimeline, dutyOf } from './components/DutyTimeline';
 import { EndTimeSheet } from './components/EndTimeSheet';
 import { TransitMeter } from './components/TransitMeter';
 import { TripTimesSheet, pendingTimeCheck } from './components/TripTimesSheet';
-import { tripLogEntryId, usesTripLog } from '@mercon/shared-types';
+import { tripLogEntryId, updateHeadline, usesTripLog } from '@mercon/shared-types';
 import { PinSheet } from './components/PinSheet';
 import { ActivitySheet, ChargesSheet, MoreSheet, UploadSheet } from './components/Sheets';
 import { StepBackSheet } from './components/StepBackSheet';
@@ -70,6 +70,10 @@ export default function TripDetailsScreen() {
   const queryClient = useQueryClient();
   // Opened from Check timestamp: once this trip is all checked, offer the next one (never opened by itself).
   const fromChecks = params.from === 'checks';
+  // Opened from Photos to send: after a send, the next set (this trip's, then the next trip's) is one tap away.
+  const fromPhotos = params.from === 'photos';
+  const [photoSent, setPhotoSent] = useState<string | null>(null);
+  const photosQ = useQuery({ queryKey: ['dashboard', 'actions', 'driver-updates'], queryFn: async () => (await operatorService.driverUpdates()).updates ?? [], enabled: fromPhotos, refetchInterval: 60_000 });
   const [lastSaved, setLastSaved] = useState<{ n: number; what: string; removed?: boolean } | null>(null);
   const checksQ = useQuery({ queryKey: ['dashboard', 'actions', 'reviews'], queryFn: () => operatorService.timesToCheck(), enabled: fromChecks, refetchInterval: 60_000 });
 
@@ -560,7 +564,40 @@ export default function TripDetailsScreen() {
       </TouchableOpacity>
     </View>
   ) : null;
-  const checksBar = fromChecks && leftHere > 0 ? workingBar : fromChecks && leftHere === 0 ? (
+  // Photos to send: the sets of this trip still to send, else the next trip with one.
+  const unsentHere = fromPhotos ? updates.filter((u) => needsSending(u)) : [];
+  const nextPhotos = fromPhotos && !unsentHere.length ? (photosQ.data ?? []).find((u) => u.trip.id !== trip.id && needsSending(u)) ?? null : null;
+  const photosBar = fromPhotos && !share ? (
+    <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4, flexDirection: 'column', gap: 10 }]}>
+      <View style={s.waitRow}>
+        {photoSent ? <CircleCheckBig size={16} color="#15803D" strokeWidth={2.4} /> : null}
+        <Text style={[s.waitText, photoSent ? { color: '#15803D', fontWeight: '800' } : null]} numberOfLines={1}>
+          {photoSent ? `${photoSent} sent` : unsentHere.length ? `${unsentHere.length} photo set${unsentHere.length === 1 ? '' : 's'} to send on ${trip.ref_id ?? 'this trip'}` : `All photos sent on ${trip.ref_id ?? 'this trip'}`}
+        </Text>
+      </View>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <TouchableOpacity style={[s.primary, s.primaryQuiet, { flex: 0, minWidth: 76, paddingHorizontal: 18 }]} onPress={() => { tap(); router.back(); }} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Back to Photos to send">
+          <Text style={[s.primaryText, { color: INK }]}>List</Text>
+        </TouchableOpacity>
+        {unsentHere.length ? (
+          <TouchableOpacity style={[s.primary, { backgroundColor: WA }]} activeOpacity={0.85} accessibilityRole="button"
+            onPress={() => { tap(); setShare({ type: 'update', update: unsentHere[0] }); }}>
+            <MessageCircle size={18} color={Colors.white} strokeWidth={2.4} />
+            <Text style={s.primaryText} numberOfLines={1}>{`Send · ${updateHeadline(unsentHere[0])}`}</Text>
+          </TouchableOpacity>
+        ) : nextPhotos ? (
+          <TouchableOpacity style={s.primary} activeOpacity={0.85} accessibilityRole="button"
+            onPress={() => { tap(); router.replace({ pathname: '/trip-details', params: { id: nextPhotos.trip.id, share: 'update', update: nextPhotos.key, from: 'photos' } }); }}>
+            <Text style={s.primaryText} numberOfLines={1}>{`Next: ${[niceName(nextPhotos.customer?.name), nextPhotos.trip.ref_id].filter(Boolean).join(' ')}`}</Text>
+            <ChevronRight size={18} color={Colors.white} strokeWidth={2.6} />
+          </TouchableOpacity>
+        ) : (
+          <View style={[s.primary, { backgroundColor: '#E8F5EC' }]}><Text style={[s.primaryText, { color: '#15803D' }]}>Nothing else to send</Text></View>
+        )}
+      </View>
+    </View>
+  ) : null;
+  const checksBar = fromPhotos ? photosBar : fromChecks && leftHere > 0 ? workingBar : fromChecks && leftHere === 0 ? (
     <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4, flexDirection: 'column', gap: 10 }]}>
       <View style={s.waitRow}>
         <CircleCheckBig size={17} color="#15803D" strokeWidth={2.4} />
@@ -829,7 +866,8 @@ export default function TripDetailsScreen() {
       ) : null}
 
       {/* Sheets */}
-      <ShareSheet target={share} onClose={() => { setShare(null); if (resumeAfter) resumeCheck(); }} trip={trip} phase={phase} f={f} position={position} remaining={remaining} trackingUrl={trackingUrl} onNeedTracking={refreshTracking} whatsappApi={whatsappApi} onShared={reload} />
+      <ShareSheet target={share} onClose={() => { setShare(null); if (resumeAfter) resumeCheck(); }} trip={trip} phase={phase} f={f} position={position} remaining={remaining} trackingUrl={trackingUrl} onNeedTracking={refreshTracking} whatsappApi={whatsappApi}
+        onShared={() => { if (share?.type === 'update') setPhotoSent(updateHeadline(share.update)); reload(); void queryClient.invalidateQueries({ queryKey: ['dashboard', 'actions', 'driver-updates'] }); }} />
       <MediaViewer
         items={viewer?.items ?? null}
         startIndex={viewer?.index ?? 0}
