@@ -86,6 +86,7 @@ export default function ReportsScreen() {
       go: () => router.push('/unpriced-trips') },
   ];
   const profit: Item[] = [
+    { icon: Layers, tone: 'green', title: 'Financial statements', sub: 'Profit & loss, balance sheet, who owes us, VAT', go: () => router.push('/finance-reports') },
     { icon: TrendingUp, tone: 'blue', title: 'Profit by customer', sub: topCustomer ? `Top this month: ${topCustomer.name}` : 'What each customer earns after costs',
       cue: !pmc ? null : pmc.revenue > 0 && pmc.cost <= 0 ? { text: 'No costs yet', tone: 'warn' } : { text: `${pmc.margin_pct ?? 0}% margin`, tone: (pmc.margin_pct ?? 0) >= 15 ? 'good' : 'warn' },
       go: () => router.push({ pathname: '/profit', params: { kind: 'customers' } }) },

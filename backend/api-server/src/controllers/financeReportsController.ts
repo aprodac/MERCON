@@ -343,7 +343,11 @@ export const getCashFlow = async (req: Request, res: Response) => {
       const acc = l.account;
       const debit = new Prisma.Decimal(l.debit || 0);
       const credit = new Prisma.Decimal(l.credit || 0);
-      const netActivity = debit.minus(credit);
+      // Cash effect of a non-cash account (indirect method) is the opposite of its debit:
+      // a truck bought (asset debit) is cash out; a loan or owner money in (credit) is cash in.
+      // It used to add debit − credit, so investing and financing read the wrong way round
+      // (src/tests/cashFlowSigns.test.ts).
+      const netActivity = credit.minus(debit);
 
       if (acc.cash_flow_category === 'Operating') {
         const cur = operatingMap.get(acc.id) || { account_id: acc.id, account_code: acc.account_code, name: acc.name, amount: new Prisma.Decimal(0) };
