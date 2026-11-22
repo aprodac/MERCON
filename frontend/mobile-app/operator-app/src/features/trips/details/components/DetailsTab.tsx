@@ -30,7 +30,8 @@ interface Props {
   onCharges: () => void;
   onUpload: () => void;
   onActivity: () => void;
-  onOpenDoc: (doc: OperatorTripDocument) => void;
+  /** Opens one paperwork document in the viewer; the rest of the list is a swipe away. */
+  onOpenDoc: (doc: OperatorTripDocument, all: OperatorTripDocument[]) => void;
 }
 
 /**
@@ -119,7 +120,7 @@ export function DetailsTab({ trip, phase, overview, f, onChange, onCharges, onUp
       <Card style={{ paddingVertical: 4 }}>
         {paperwork.length === 0 ? <Text style={[s.muted, { paddingVertical: 12 }]}>No paperwork yet. Driver photos are on the Updates tab.</Text> : (
           paperwork.map((d) => (
-            <TouchableOpacity key={d.id} style={s.doc} activeOpacity={0.6} onPress={() => onOpenDoc(d)}>
+            <TouchableOpacity key={d.id} style={s.doc} activeOpacity={0.6} onPress={() => onOpenDoc(d, paperwork)}>
               <FileText size={18} color={MUTED} />
               <View style={{ flex: 1 }}>
                 <Text style={s.docName} numberOfLines={1}>{d.documentType?.name || d.title || d.doc_type || 'Document'}</Text>

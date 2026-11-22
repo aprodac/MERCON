@@ -16,6 +16,7 @@ import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { truckClassOfVehicle } from '@mercon/shared-types';
 import { DriverAvatar } from '../../drivers/components/DriverAvatar';
 import { DocumentPackSheet } from '../../documents/DocumentPackSheet';
+import { DocumentViewer, type ViewerDocument } from '../../documents/DocumentViewer';
 import { operatorService, type OperatorDriverOption } from '../../../lib/operator';
 import { nearestCity, nearestCityWithin } from '../services/place';
 import { TONE, statusChip, type Tone } from '../../trips/details/tripDetailsModel';
@@ -64,6 +65,8 @@ export default function VehicleDetailsScreen() {
   const [tab, setTab] = useState<Tab>('overview');
   const [driverSheet, setDriverSheet] = useState(false);
   const [packOpen, setPackOpen] = useState(false);
+  /** The truck's documents in the in-app viewer (PDF or photo, swipe to the next). */
+  const [docView, setDocView] = useState<{ docs: ViewerDocument[]; index: number } | null>(null);
   const [drivers, setDrivers] = useState<OperatorDriverOption[] | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [workshopOpen, setWorkshopOpen] = useState(false);
@@ -456,7 +459,24 @@ export default function VehicleDetailsScreen() {
               ) : v.docSlots.length === 0 ? (
                 <EmptyHint>No document types are set up for trucks.</EmptyHint>
               ) : (
-                v.docSlots.map((x, i) => <DocRow key={x.documentType.id} slot={x} first={i === 0} />)
+                v.docSlots.map((x, i) => (
+                  <DocRow
+                    key={x.documentType.id}
+                    slot={x}
+                    first={i === 0}
+                    onOpen={() => {
+                      const filed = v.docSlots.filter((y) => fileOfSlot(y));
+                      const docs: ViewerDocument[] = filed.map((y) => ({
+                        id: y.document!.id,
+                        url: fileOfSlot(y)!,
+                        title: y.documentType.name,
+                        subtitle: [vehicle.plate_number, y.document?.expiry_date ? `Expires ${fmtDay(y.document.expiry_date.slice(0, 10))}` : null].filter(Boolean).join(' · '),
+                      }));
+                      const index = filed.indexOf(x);
+                      if (index >= 0) setDocView({ docs, index });
+                    }}
+                  />
+                ))
               )}
             </Card>
             </>
@@ -503,6 +523,7 @@ export default function VehicleDetailsScreen() {
         onClose={() => setWorkshopOpen(false)}
         onDone={(message) => { setToast({ message, type: 'success' }); v.refresh(); }}
       />
+      <DocumentViewer docs={docView?.docs ?? null} startIndex={docView?.index ?? 0} onClose={() => setDocView(null)} />
       {vehicle && packOpen ? (
         <DocumentPackSheet visible onClose={() => setPackOpen(false)} kind="Vehicle" ownerId={vehicle.id} ownerName={vehicle.plate_number || 'Truck'} />
       ) : null}
@@ -591,7 +612,9 @@ function TripNow({ trip, upcoming, onOpen }: { trip: VehicleTrip; upcoming: bool
 }
 
 /** One document type and the current document filed under it — the same rows the web's vehicle documents page shows. */
-function DocRow({ slot, first }: { slot: VehicleDocSlot; first: boolean }) {
+const fileOfSlot = (slot: VehicleDocSlot) => slot.document?.file_url || slot.document?.files?.[0]?.file_url || null;
+
+function DocRow({ slot, first, onOpen }: { slot: VehicleDocSlot; first: boolean; onOpen: () => void }) {
   const st = slotState(slot);
   const days = daysUntil(slot.document?.expiry_date);
   const tone: Tone = st === 'expired' || st === 'missing' ? 'red' : st === 'expiring' ? 'amber' : 'green';
@@ -608,7 +631,7 @@ function DocRow({ slot, first }: { slot: VehicleDocSlot; first: boolean }) {
   const url = resolveMediaUrl(slot.document?.file_url || slot.document?.files?.[0]?.file_url);
   const quiet = st === 'missing';
   return (
-    <TouchableOpacity style={[s.line, !first && s.lineBorder]} disabled={!url} activeOpacity={0.6} onPress={() => url && Linking.openURL(url)}>
+    <TouchableOpacity style={[s.line, !first && s.lineBorder]} disabled={!url} activeOpacity={0.6} onPress={onOpen}>
       <View style={[s.iconTile, { backgroundColor: quiet ? '#F4F4F5' : TONE[tone].bg }]}>
         <FileText size={16} color={quiet ? MUTED : TONE[tone].fg} strokeWidth={2.2} />
       </View>
