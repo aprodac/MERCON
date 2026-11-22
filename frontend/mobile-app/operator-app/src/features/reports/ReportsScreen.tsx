@@ -73,7 +73,7 @@ export default function ReportsScreen() {
   ];
   const profit: Item[] = [
     { icon: TrendingUp, tone: 'blue', title: 'Profit by customer', sub: topCustomer ? `Top this month: ${topCustomer.name}` : 'What each customer earns after costs',
-      cue: pmc ? { text: `${pmc.margin_pct ?? 0}% margin`, tone: (pmc.margin_pct ?? 0) >= 15 ? 'good' : 'warn' } : null,
+      cue: !pmc ? null : pmc.revenue > 0 && pmc.cost <= 0 ? { text: 'No costs yet', tone: 'warn' } : { text: `${pmc.margin_pct ?? 0}% margin`, tone: (pmc.margin_pct ?? 0) >= 15 ? 'good' : 'warn' },
       go: () => router.push({ pathname: '/profit', params: { kind: 'customers' } }) },
     { icon: Truck, tone: 'blue', title: 'Profit by truck', sub: 'Which truck earns, which loses', go: () => router.push({ pathname: '/profit', params: { kind: 'trucks' } }) },
     { icon: RouteIcon, tone: 'blue', title: 'Route profit and on-time', sub: 'Lanes to re-price or re-plan', go: () => router.push({ pathname: '/profit', params: { kind: 'routes' } }) },
