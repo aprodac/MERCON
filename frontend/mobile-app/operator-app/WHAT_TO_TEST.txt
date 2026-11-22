@@ -1,3 +1,15 @@
+NEW: FINANCIAL REPORTS (22 Nov) — Finance → Financial reports (side menu), or Reports → Money → Financial statements
+1. The page shows this month's profit with revenue / costs, then four tiles: Cash & bank, Customers owe (overdue in red), We owe, VAT this quarter. Tap each — it opens its report. Compare the numbers with the web (Finance pages) for the same dates.
+2. Profit & loss: switch This month / Last month / This quarter / This year / Last year. Tap a group (e.g. Trip costs) to see its accounts.
+3. Balance sheet: Today / End of last month / End of last year; the line under the big number says "Assets = liabilities + equity ✓".
+4. Cash flow (after the next server release): buying a truck shows as a minus under Investing; owner money or a loan as a plus under Financing; Cash at the end should match the bank accounts' balance.
+5. Who owes us: tap a customer — their unpaid invoices with days late; Call and "Remind on WhatsApp" (message with the balance); tap an invoice — it opens. Try Overdue and Over 60 days.
+6. What we owe: suppliers and their unpaid bills by days late.
+7. VAT return: pick a quarter; boxes 1, 3–4, 7, 10–11 and the net to pay / reclaim.
+8. Trip profit: All / Losing money / No price; tap a trip — trip details open.
+9. Trial balance: "Balanced", search an account by name or code.
+10. As an Operator with Finance switched off on the web: the reports say Finance is off instead of a red error.
+
 NEW: TRIP DETAILS > DRIVER & TRUCK DOCUMENTS (22 Nov) — needs this new build
 1. A trip with a driver and a truck > Details: under "Truck and driver" there is "Driver & truck documents". Two tabs: the driver (photo, name, "All in order" / "1 expiring" / "2 missing") and the truck (plate, same).
 2. If something is expired / missing / expiring, a coloured line names it, e.g. "Iqama expires in 12 days". Tap it: it opens.
