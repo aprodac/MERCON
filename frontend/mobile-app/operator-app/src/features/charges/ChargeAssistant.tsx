@@ -183,7 +183,7 @@ export function ChargeAssistant({ userName }: { userName?: string }) {
     <>
       {left > 0 && !open && (
         <Pressable onPress={openSheet} accessibilityRole="button" accessibilityLabel={`Extra charges: ${left} trips to check`} style={s.fab} hitSlop={8}>
-          <CrewChief ref={tileChief} size={58} look={config.look} />
+          <CrewChief ref={tileChief} size={46} look={config.look} />
           <View style={s.count}><Text style={s.countText}>{left > 99 ? '99+' : left}</Text></View>
         </Pressable>
       )}
@@ -391,7 +391,7 @@ export function ChargeAssistant({ userName }: { userName?: string }) {
 }
 
 const s = StyleSheet.create({
-  fab: { position: 'absolute', right: 18, bottom: 104, zIndex: 50 },
+  fab: { position: 'absolute', right: 10, bottom: 104, zIndex: 50 },
   count: { position: 'absolute', top: -4, right: -4, minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10, backgroundColor: INK, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#F6F6F7' },
   countText: { color: '#fff', fontSize: 11, fontWeight: '700' },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(45,43,44,0.35)' },

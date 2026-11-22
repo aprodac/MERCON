@@ -132,7 +132,7 @@ export function LiveTrips({ units, loading = false, tz, now, onOpenTrip, onTrack
 
   return (
     <View style={{ gap: 10 }}>
-      <SectionHead title="Live trips" count={rows.length} link={rows.length ? 'All on the road' : undefined} onLink={onAll}
+      <SectionHead title="Live trips" icon={Navigation} tone="blue" count={rows.length} link={rows.length ? 'All on the road' : undefined} onLink={onAll}
         action={{ label: 'Map', icon: MapIcon, onPress: onMap }} />
 
       {rows.length === 0 && loading ? (
