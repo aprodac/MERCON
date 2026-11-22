@@ -157,7 +157,8 @@ export function FleetUtilisation({ units, onAll, onOpenTruck, onOpenTrip }: {
           </View>
         </View>
 
-        {STATES.filter((x) => groups[x.key].length).map((x) => (
+        {/* Faces for the trucks that matter now: on a trip and free to book. */}
+        {STATES.filter((x) => (x.key === 'trip' || x.key === 'free') && groups[x.key].length).map((x) => (
           <View key={x.key} style={s.group}>
             <View style={s.groupHead}>
               <View style={[s.dot, { backgroundColor: tone[x.tone].dot }]} />
@@ -168,6 +169,22 @@ export function FleetUtilisation({ units, onAll, onOpenTruck, onOpenTrip }: {
               {groups[x.key].map((u) => (
                 <Face key={u.key} u={u} st={x.key}
                   onPress={() => (x.key === 'trip' && u.trip ? onOpenTrip(u.trip.id) : onOpenTruck(u.vehicle!.id))} />
+              ))}
+            </ScrollView>
+          </View>
+        ))}
+
+        {/* Workshop / no driver are few: one compact line of plates each (owner, 22 Nov). */}
+        {STATES.filter((x) => (x.key === 'workshop' || x.key === 'nodriver') && groups[x.key].length).map((x) => (
+          <View key={x.key} style={s.slim}>
+            {x.key === 'workshop' ? <Wrench size={14} color={tone[x.tone].dot} /> : <Truck size={14} color={tone[x.tone].dot} />}
+            <Text style={s.slimTitle}>{`${x.label} · ${groups[x.key].length}`}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={s.plates}>
+              {groups[x.key].map((u) => (
+                <TouchableOpacity key={u.key} style={[s.plateTag, { backgroundColor: tone[x.tone].bg }]} onPress={() => { tap(); onOpenTruck(u.vehicle!.id); }}
+                  accessibilityRole="button" accessibilityLabel={`${u.vehicle!.plate_number}, ${x.label}`}>
+                  <Text style={[s.plateTagText, { color: tone[x.tone].fg }]}>{u.vehicle!.plate_number}</Text>
+                </TouchableOpacity>
               ))}
             </ScrollView>
           </View>
@@ -198,6 +215,11 @@ const s = StyleSheet.create({
   groupCount: { minWidth: 22, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   groupCountText: { fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
   faces: { gap: 10, paddingRight: 4 },
+  slim: { flexDirection: 'row', alignItems: 'center', gap: 7, borderTopWidth: 1, borderTopColor: color.hair, paddingTop: 10 },
+  slimTitle: { fontSize: 13, fontWeight: '700', color: color.muted },
+  plates: { gap: 6, paddingRight: 4 },
+  plateTag: { height: 26, paddingHorizontal: 9, borderRadius: 8, justifyContent: 'center' },
+  plateTagText: { fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
   face: { width: 62, alignItems: 'center', gap: 3 },
   faceRing: { width: 54, height: 54, borderRadius: 27, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
   truckTile: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
