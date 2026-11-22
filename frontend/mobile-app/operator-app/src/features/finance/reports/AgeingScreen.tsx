@@ -17,13 +17,14 @@ import { MONO } from '../financeUi';
 import { AS_OFS, Card, Chips, ReportShell, Summary, amt, asOfOf, s as rs, sarWhole, ymdNice, type AsOfId } from './finReportUi';
 import { finReportsApi, type AgeingRow, type Bucket } from './finReportsApi';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
+import { AGE, SegmentedBar, ThinSegments } from './finCharts';
 
 const BUCKETS: { key: keyof Pick<AgeingRow, 'current' | 'days_1_30' | 'days_31_60' | 'days_61_90' | 'days_90_plus'>; doc: Bucket; label: string; color: string }[] = [
-  { key: 'current', doc: 'current', label: 'Not due', color: '#4CC38A' },
-  { key: 'days_1_30', doc: '1-30', label: '1–30 d', color: '#F5B85A' },
-  { key: 'days_31_60', doc: '31-60', label: '31–60 d', color: '#F2965F' },
-  { key: 'days_61_90', doc: '61-90', label: '61–90 d', color: '#E8644A' },
-  { key: 'days_90_plus', doc: '90+', label: '90+ d', color: '#C0392B' },
+  { key: 'current', doc: 'current', label: 'Not due yet', color: AGE[0] },
+  { key: 'days_1_30', doc: '1-30', label: '1–30 days late', color: AGE[1] },
+  { key: 'days_31_60', doc: '31-60', label: '31–60 days late', color: AGE[2] },
+  { key: 'days_61_90', doc: '61-90', label: '61–90 days late', color: AGE[3] },
+  { key: 'days_90_plus', doc: '90+', label: 'Over 90 days late', color: AGE[4] },
 ];
 const COLOR_OF: Record<Bucket, string> = Object.fromEntries(BUCKETS.map((b) => [b.doc, b.color])) as Record<Bucket, string>;
 
@@ -68,26 +69,8 @@ export default function AgeingScreen() {
             kicker={side === 'ar' ? 'Customers owe us' : 'We owe suppliers'}
             big={sarWhole(sum.total_outstanding)}
             note={sum.total_outstanding ? `${sarWhole(overdue)} of it is overdue${sum.total_90_plus ? ` · ${sarWhole(sum.total_90_plus)} over 90 days` : ''}` : `Nothing ${side === 'ar' ? 'owed to us' : 'to pay'} right now`}
-            bigTone={undefined}
           >
-            <View style={st.bar}>
-              {BUCKETS.map((b) => {
-                const v = sum[`total_${b.key === 'current' ? 'current' : b.key.replace('days_', '')}` as keyof typeof sum] as number;
-                return v > 0 ? <View key={b.key} style={{ flex: v, backgroundColor: b.color }} /> : null;
-              })}
-            </View>
-            <View style={st.legend}>
-              {BUCKETS.map((b) => {
-                const v = sum[`total_${b.key === 'current' ? 'current' : b.key.replace('days_', '')}` as keyof typeof sum] as number;
-                return (
-                  <View key={b.key} style={st.legendItem}>
-                    <View style={[st.dot, { backgroundColor: b.color }]} />
-                    <Text style={st.legendLabel}>{b.label}</Text>
-                    <Text style={[st.legendValue, MONO]} numberOfLines={1} adjustsFontSizeToFit>{Math.round(v).toLocaleString('en-US')}</Text>
-                  </View>
-                );
-              })}
-            </View>
+            <SegmentedBar hideEmpty parts={BUCKETS.map((b) => ({ key: b.key, label: b.label, color: b.color, value: sum[`total_${b.key === 'current' ? 'current' : b.key.replace('days_', '')}` as keyof typeof sum] as number }))} />
           </Summary>
 
           <Chips value={show} onChange={setShow} options={[['all', `All ${who}`], ['overdue', 'Overdue'], ['old', 'Over 60 days']]} />
@@ -127,9 +110,7 @@ function Party({ row: r, side, last, onDoc }: { row: AgeingRow; side: 'ar' | 'ap
             {open ? <ChevronDown size={15} color={C.sub} /> : <ChevronRight size={15} color={C.sub} />}
             <Text style={st.name} numberOfLines={1}>{niceName(r.party_name)}</Text>
           </View>
-          <View style={st.miniBar}>
-            {BUCKETS.map((b) => (r[b.key] > 0 ? <View key={b.key} style={{ flex: r[b.key], backgroundColor: b.color }} /> : null))}
-          </View>
+          <ThinSegments parts={BUCKETS.map((b) => ({ value: r[b.key], color: b.color }))} />
           <Text style={[st.sub, late > 0 && { color: C.bad }]} numberOfLines={1}>
             {late > 0 ? `${sarWhole(late)} overdue${oldest ? ` · oldest ${oldest} d late` : ''}` : 'Nothing overdue'}
             <Text style={st.subMuted}>{`  ·  ${r.docs.length || '—'} ${side === 'ar' ? 'invoice' : 'bill'}${r.docs.length === 1 ? '' : 's'}`}</Text>
@@ -171,15 +152,9 @@ function Party({ row: r, side, last, onDoc }: { row: AgeingRow; side: 'ar' | 'ap
 }
 
 const st = StyleSheet.create({
-  bar: { flexDirection: 'row', height: 10, borderRadius: 5, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.12)', gap: 2, marginTop: 12 },
-  legend: { flexDirection: 'row', marginTop: 12, gap: 4 },
-  legendItem: { flex: 1, minWidth: 0, gap: 2 },
-  legendLabel: { fontSize: 11, fontWeight: '600', color: 'rgba(255,255,255,0.6)' },
-  legendValue: { fontSize: 13.5, fontWeight: '800', color: '#fff' },
   dot: { width: 8, height: 8, borderRadius: 4 },
   party: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
   name: { fontSize: 15, fontWeight: '700', color: C.ink, flexShrink: 1 },
-  miniBar: { flexDirection: 'row', height: 5, borderRadius: 3, overflow: 'hidden', backgroundColor: '#F1F1F3', gap: 1 },
   sub: { fontSize: 12.5, fontWeight: '600', color: C.ok },
   subMuted: { color: C.sub, fontWeight: '500' },
   total: { fontSize: 15, fontWeight: '800', color: C.ink },

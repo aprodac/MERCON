@@ -7,14 +7,16 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import {
   ArrowDownLeft, ArrowUpRight, BarChart3, ChevronRight, Landmark, Percent, Receipt, Route as RouteIcon, Scale, Wallet, type LucideIcon,
 } from 'lucide-react-native';
 import { C, TONES, type Tone } from '../../costs/formUi';
 import { tap } from '../../trips/create/components/ui';
 import { MONO } from '../financeUi';
-import { Card, ReportShell, Summary, SplitBar, asOfOf, rangeOf, s as rs, sarWhole, short } from './finReportUi';
+import { Card, ReportShell, Summary, amt, asOfOf, rangeOf, s as rs, sarWhole, short } from './finReportUi';
+import { AGE, MonthColumns, ThinSegments } from './finCharts';
+import { addDays, todayIn } from '../../reports/reportModel';
 import { finReportsApi } from './finReportsApi';
 
 interface Item { icon: LucideIcon; tone: Tone; title: string; sub: string; route: string; params?: Record<string, string> }
@@ -40,6 +42,11 @@ export default function FinanceReportsHub() {
   const ar = useQuery({ queryKey: ['fin', 'ageing', 'ar', today], queryFn: () => finReportsApi.ageing('ar', today) });
   const ap = useQuery({ queryKey: ['fin', 'ageing', 'ap', today], queryFn: () => finReportsApi.ageing('ap', today) });
   const vat = useQuery({ queryKey: ['fin', 'vat', quarter.from, quarter.to], queryFn: () => finReportsApi.vatReturn(quarter.from, quarter.to) });
+  // The last six months' profit, oldest first (this month so far last).
+  const months = lastMonths(6);
+  const monthly = useQueries({
+    queries: months.map((m) => ({ queryKey: ['fin', 'pnl', m.from, m.to], queryFn: () => finReportsApi.profitAndLoss(m.from, m.to), staleTime: 10 * 60_000 })),
+  });
 
   const go = (route: string, params?: Record<string, string>) => { tap(); router.push({ pathname: route as never, params }); };
   const p = pnl.data;
@@ -52,24 +59,27 @@ export default function FinanceReportsHub() {
 
   return (
     <ReportShell title="Financial reports" subtitle="Read-only · from the ledger" query={all}>
-      <TouchableOpacity activeOpacity={0.85} onPress={() => go('/fin-pnl')} accessibilityRole="button" accessibilityLabel="Open profit and loss">
-        <Summary
-          kicker={`${month.label} so far`}
-          big={p ? sarWhole(p.net_profit) : '—'}
-          bigTone={p ? (p.net_profit < 0 ? 'bad' : 'good') : undefined}
-          note={p ? `${p.net_profit < 0 ? 'Loss' : 'Profit'} · ${p.total_revenue > 0 ? `${Math.round((p.net_profit / p.total_revenue) * 100)}% of revenue` : 'no revenue posted yet'}` : 'Loading…'}
-          stats={[{ label: 'Revenue', value: p ? sarWhole(p.total_revenue) : '—' }, { label: 'Costs', value: p ? sarWhole(p.total_expense) : '—' }]}
-        >
-          {p ? <SplitBar parts={[{ value: p.total_revenue, color: '#4CC38A' }, { value: p.total_expense, color: '#F2765F' }]} /> : null}
-        </Summary>
-      </TouchableOpacity>
+      <Summary
+        kicker={`Profit · ${month.label} so far`}
+        big={p ? sarWhole(p.net_profit) : '—'}
+        bigTone={p ? (p.net_profit < 0 ? 'bad' : 'good') : undefined}
+        note={p ? (p.total_revenue > 0 ? `${amt(p.total_revenue)} earned, ${amt(p.total_expense)} spent` : 'No revenue posted yet this month') : 'Loading…'}
+      >
+        <MonthColumns points={months.map((m, i) => ({ label: m.label, value: monthly[i]?.data?.net_profit ?? null, current: i === months.length - 1 }))} />
+        <TouchableOpacity style={st.open} onPress={() => go('/fin-pnl')} accessibilityRole="button">
+          <Text style={st.openText}>Open profit & loss</Text>
+          <ChevronRight size={15} color="#FFFFFF" />
+        </TouchableOpacity>
+      </Summary>
 
       <View style={st.tiles}>
         <Tile icon={Wallet} tone="violet" label="Cash & bank" value={cash == null ? '—' : short(cash)} sub={bs.data && cash == null ? 'No bank account linked' : 'Today'} onPress={() => go('/fin-balance')} />
         <Tile icon={ArrowDownLeft} tone="coral" label="Customers owe" value={ar.data ? short(ar.data.summary.total_outstanding) : '—'}
-          sub={ar.data ? (overdue(ar.data) ? `${short(overdue(ar.data))} overdue` : 'None overdue') : ' '} bad={!!overdue(ar.data)} onPress={() => go('/fin-ageing', { side: 'ar' })} />
+          sub={ar.data ? (overdue(ar.data) ? `${short(overdue(ar.data))} overdue` : 'None overdue') : ' '} bad={!!overdue(ar.data)} onPress={() => go('/fin-ageing', { side: 'ar' })}
+          bar={ar.data ? ageParts(ar.data.summary) : null} />
         <Tile icon={ArrowUpRight} tone="amber" label="We owe" value={ap.data ? short(ap.data.summary.total_outstanding) : '—'}
-          sub={ap.data ? (overdue(ap.data) ? `${short(overdue(ap.data))} overdue` : 'None overdue') : ' '} bad={!!overdue(ap.data)} onPress={() => go('/fin-ageing', { side: 'ap' })} />
+          sub={ap.data ? (overdue(ap.data) ? `${short(overdue(ap.data))} overdue` : 'None overdue') : ' '} bad={!!overdue(ap.data)} onPress={() => go('/fin-ageing', { side: 'ap' })}
+          bar={ap.data ? ageParts(ap.data.summary) : null} />
         <Tile icon={Receipt} tone="gray" label="VAT this quarter" value={vat.data ? short(Math.abs(vat.data.net_vat)) : '—'}
           sub={vat.data ? (vat.data.net_vat >= 0 ? 'To pay so far' : 'To reclaim so far') : ' '} onPress={() => go('/fin-vat')} />
       </View>
@@ -94,24 +104,50 @@ export default function FinanceReportsHub() {
   );
 }
 
-function Tile({ icon: Icon, tone, label, value, sub, bad, onPress }: { icon: LucideIcon; tone: Tone; label: string; value: string; sub: string; bad?: boolean; onPress: () => void }) {
+/** Ageing totals → the thin lateness bar (not due → 90+ days, light → dark orange). */
+const ageParts = (x: { total_current: number; total_1_30: number; total_31_60: number; total_61_90: number; total_90_plus: number }) =>
+  [x.total_current, x.total_1_30, x.total_31_60, x.total_61_90, x.total_90_plus].map((value, i) => ({ value, color: AGE[i] }));
+
+/** The last n calendar months, oldest first; the current one runs to today. */
+function lastMonths(n: number): { from: string; to: string; label: string }[] {
+  const today = todayIn();
+  const out = [];
+  let start = `${today.slice(0, 8)}01`;
+  let end = today;
+  for (let i = 0; i < n; i += 1) {
+    out.unshift({ from: start, to: end, label: new Date(`${start}T12:00:00Z`).toLocaleDateString('en-GB', { month: 'short', timeZone: 'UTC' }) });
+    end = addDays(start, -1);
+    start = `${end.slice(0, 8)}01`;
+  }
+  return out;
+}
+
+function Tile({ icon: Icon, tone, label, value, sub, bad, onPress, bar }: {
+  icon: LucideIcon; tone: Tone; label: string; value: string; sub: string; bad?: boolean; onPress: () => void; bar?: { value: number; color: string }[] | null;
+}) {
   const t = TONES[tone];
   return (
     <TouchableOpacity style={st.tile} activeOpacity={0.8} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${label}: ${value}, ${sub}`}>
-      <View style={[st.tileIcon, { backgroundColor: t.bg }]}><Icon size={15} color={t.fg} strokeWidth={2.3} /></View>
-      <Text style={st.tileLabel} numberOfLines={1}>{label}</Text>
-      <Text style={[st.tileValue, MONO]} numberOfLines={1} adjustsFontSizeToFit>SAR {value}</Text>
-      <Text style={[st.tileSub, bad && { color: C.bad }]} numberOfLines={1}>{sub}</Text>
+      <View style={st.tileHead}>
+        <View style={[st.tileIcon, { backgroundColor: t.bg }]}><Icon size={14} color={t.fg} strokeWidth={2.4} /></View>
+        <Text style={st.tileLabel} numberOfLines={1}>{label}</Text>
+      </View>
+      <Text style={[st.tileValue, MONO]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+      {bar ? <ThinSegments parts={bar} /> : null}
+      <Text style={[st.tileSub, bad && { color: '#B42318' }]} numberOfLines={1}>{sub}</Text>
     </TouchableOpacity>
   );
 }
 
 const st = StyleSheet.create({
   tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  tile: { width: '48.5%', flexGrow: 1, backgroundColor: '#FFFFFF', borderRadius: 18, padding: 13, gap: 3, shadowColor: '#1F1D1E', shadowOpacity: 0.05, shadowRadius: 12, shadowOffset: { width: 0, height: 3 }, elevation: 1 },
-  tileIcon: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
-  tileLabel: { fontSize: 12.5, fontWeight: '600', color: C.sub },
-  tileValue: { fontSize: 19, fontWeight: '900', color: C.ink, letterSpacing: -0.3 },
+  tile: { width: '48.5%', flexGrow: 1, backgroundColor: '#FFFFFF', borderRadius: 18, padding: 13, gap: 6, shadowColor: '#1F1D1E', shadowOpacity: 0.05, shadowRadius: 12, shadowOffset: { width: 0, height: 3 }, elevation: 1 },
+  tileHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  tileIcon: { width: 24, height: 24, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  open: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginTop: 12, height: 42, borderRadius: 12, backgroundColor: '#3E3C3D' },
+  openText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+  tileLabel: { flex: 1, fontSize: 12.5, fontWeight: '600', color: C.sub },
+  tileValue: { fontSize: 22, fontWeight: '800', color: C.ink, letterSpacing: -0.4 },
   tileSub: { fontSize: 12, fontWeight: '600', color: C.sub },
   item: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingVertical: 11 },
   icon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
