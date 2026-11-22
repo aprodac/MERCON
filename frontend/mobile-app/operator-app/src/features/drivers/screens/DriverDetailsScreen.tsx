@@ -22,6 +22,7 @@ import { fmtSar, niceName } from '../../trips/create/components/ui';
 import { TONE, statusChip, type Tone } from '../../trips/details/tripDetailsModel';
 import { DriverAvatar } from '../components/DriverAvatar';
 import { PhoneActivityRow } from '../phone/PhoneActivityRow';
+import { MonthLateCard } from '../../reports/MonthLateCard';
 import { DocumentPackSheet } from '../../documents/DocumentPackSheet';
 import { SkeletonDriverDetails } from '../components/LoadingSkeleton';
 import { useDriver, useDriverActions, useDriverTrips } from '../hooks';
@@ -189,6 +190,8 @@ export default function DriverDetailsScreen() {
                   <Figure value={monthYear(driver.createdAt)} label="Joined" />
                 </View>
               </Card>
+
+              <MonthLateCard kind="driver" id={driver.id} />
 
               {/* Licence, once */}
               <Card>

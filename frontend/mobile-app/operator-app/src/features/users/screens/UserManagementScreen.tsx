@@ -76,7 +76,6 @@ export default function UserManagementScreen() {
           <Text style={styles.name} numberOfLines={1}>{shortName(name)}</Text>
           <Text style={styles.meta} numberOfLines={1}>
             {item.phone_primary || item.ref_id || 'No phone'}
-            {` · signs in with licence${item.user ? ' or password' : ''}`}
           </Text>
         </View>
         {item.user || tab === 'nologin' ? null : <View style={styles.tag}><Text style={styles.tagText}>Licence only</Text></View>}
