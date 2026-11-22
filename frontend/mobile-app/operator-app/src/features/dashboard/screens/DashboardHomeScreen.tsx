@@ -38,6 +38,7 @@ import { LiveTrips } from '../home/LiveTrips';
 import { FleetUtilisation } from '../home/FleetUtilisation';
 import { BillingSplitCard } from '../home/BillingSplitCard';
 import { YesterdayLine } from '../home/YesterdayLine';
+import { StartingSoon } from '../home/StartingSoon';
 import { dateLabel, greeting } from '../home/today';
 import { needTiles } from '../home/needsTiles';
 
@@ -107,8 +108,6 @@ export default function DashboardHomeScreen() {
           onKind={(kind) => router.push({ pathname: '/needs-action', params: { kind } })}
         />
 
-        <YesterdayLine onOpen={() => router.push({ pathname: '/report-delays', params: { period: 'yesterday' } })} />
-
         <BillingSplitCard tz={inbox.tz} now={now} onOpen={(p) => router.push({ pathname: '/monthly-sets', params: p } as any)} onOpenTrip={(id) => openTrip(id)} />
 
         {inbox.liveError ? <ErrorState message="Couldn't load live trips." onRetry={inbox.retry} /> : null}
@@ -124,9 +123,16 @@ export default function DashboardHomeScreen() {
           onMap={() => router.push('/fleet-map')}
         />
 
+        <StartingSoon units={inbox.units} tz={inbox.tz} now={now} onOpenTrip={(id) => openTrip(id)} onAll={() => trips('schedule')} />
+
         <FleetUtilisation units={inbox.units} onAll={() => router.push('/vehicles')}
           onOpenTruck={(id) => router.push({ pathname: '/vehicle-details', params: { id } })} onOpenTrip={(id) => openTrip(id)} />
 
+        <YesterdayLine
+          onOpen={() => router.push({ pathname: '/report-delays', params: { period: 'yesterday' } })}
+          onWeek={() => router.push({ pathname: '/report-delays', params: { period: 'week' } })}
+          onReports={() => router.push('/reports')}
+        />
       </ScrollView>
       {/* Finished trips waiting for an answer on extra charges */}
       <ChargeAssistant userName={me?.name || me?.username || undefined} />

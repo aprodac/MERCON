@@ -81,6 +81,10 @@ function FleetRing({ parts, total, working, size = 92, stroke = 11 }: { parts: {
 function Face({ u, st, onPress }: { u: LiveUnit; st: State; onPress: () => void }) {
   const t = tone[STATES.find((x) => x.key === st)!.tone];
   const name = u.driver ? niceName(u.driver.name) : '';
+  // Free now but with a trip coming up: say when it's booked (the trip is in Starting soon / Schedule).
+  const booked = st === 'free' && u.trip?.phase === 'upcoming' && u.trip.planned_start
+    ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(u.trip.planned_start))
+    : null;
   return (
     <TouchableOpacity style={s.face} onPress={() => { tap(); onPress(); }} accessibilityRole="button"
       accessibilityLabel={`${u.vehicle?.plate_number ?? 'Truck'}${name ? `, ${name}` : ''}`}>
@@ -97,7 +101,11 @@ function Face({ u, st, onPress }: { u: LiveUnit; st: State; onPress: () => void 
         ) : null}
       </View>
       <Text style={s.plate} numberOfLines={1}>{u.vehicle?.plate_number ?? '—'}</Text>
-      <Text style={s.who} numberOfLines={1}>{name ? shortName(name) : st === 'workshop' ? 'In service' : 'No driver'}</Text>
+      {booked ? (
+        <Text style={[s.who, { color: tone.sky.fg, fontWeight: '700' }]} numberOfLines={1}>{`Booked ${booked}`}</Text>
+      ) : (
+        <Text style={s.who} numberOfLines={1}>{name ? shortName(name) : st === 'workshop' ? 'In service' : 'No driver'}</Text>
+      )}
     </TouchableOpacity>
   );
 }
@@ -121,7 +129,8 @@ export function FleetUtilisation({ units, onAll, onOpenTruck, onOpenTrip }: {
     // Late first on trip; drivers with photos first elsewhere, then by plate.
     const byPlate = (a: LiveUnit, b: LiveUnit) => (a.vehicle!.plate_number).localeCompare(b.vehicle!.plate_number);
     g.trip.sort((a, b) => Number(b.trip?.phase === 'delayed') - Number(a.trip?.phase === 'delayed') || byPlate(a, b));
-    g.free.sort((a, b) => Number(!b.driver?.avatar_url) - Number(!a.driver?.avatar_url) || byPlate(a, b));
+    // Free with nothing booked first, then booked ones; photos first, then by plate.
+    g.free.sort((a, b) => Number(a.trip?.phase === 'upcoming') - Number(b.trip?.phase === 'upcoming') || Number(!a.driver?.avatar_url) - Number(!b.driver?.avatar_url) || byPlate(a, b));
     return g;
   }, [units]);
 

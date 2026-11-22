@@ -111,10 +111,16 @@ small fills, never on whole cards; Needs tiles stay dark so the to-do is the hea
 
 Each step: typecheck, lint, Expo web screenshots, `PROGRESS.md`.
 
-## 6. Decisions for the owner
+## 6. Owner's decisions (22 Nov) and what was built
 
-1. Today block: **progress only** (recommended) — or keep the driver faces in Monthly rows?
-2. **Starting soon** inside Today — yes / no?
-3. **Yesterday** at the bottom (recommended) or keep it under Needs you?
-4. **Delayed**: keep the tile in Needs you *and* the Late chip in Live trips (to-do vs live view),
-   or drop the Late chip?
+- **Monthly & Extra: unchanged** ("perfect and needed"). **Live trips: unchanged.** §3 change 1 is dropped.
+- **KPI cards** (Needs you): kept, design polished — each card has its own colour (Check timestamp sky,
+  Photos green, Delayed red, Expiring amber): solid icon + soft corner glow while it has work, dimmed at 0,
+  "2 now" pill when urgent. ✅
+- **Starting soon**: yes — its own block after Live trips (`StartingSoon.tsx`, rule `startingSoon.ts` + test 6/6);
+  a free truck with a trip coming says "Booked 10:32" in Fleet. ✅
+- **Yesterday**: bottom, as "How we did" + the 7-day strip (shared `reports/WeekTrend.tsx`). ✅
+- **Delayed**: keep both the tile and Live trips' Late chip. ✅
+- Rest = balance: section icons, Fleet = free to book only, no Today chips, assistant bubble smaller (46 px) and nearer the edge. ✅
+
+Home order now: greeting → emergency → Needs you → Monthly & Extra → Live trips → Starting soon → Fleet → How we did.
