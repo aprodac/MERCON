@@ -9,7 +9,7 @@
 const { spawnSync } = require('child_process');
 const pkg = require('../package.json');
 
-const NEEDS_DATABASE = new Set(['test:quotation-number', 'test:expense-ledger', 'test:repeat-trips-db', 'test:trip-log-place-db', 'test:partner-link-db', 'test:shared-trip-sheet']);
+const NEEDS_DATABASE = new Set(['test:quotation-number', 'test:expense-ledger', 'test:repeat-trips-db', 'test:trip-log-place-db', 'test:partner-link-db', 'test:shared-trip-sheet', 'test:cash-flow-db']);
 
 const scripts = Object.keys(pkg.scripts).filter((k) => k.startsWith('test:') && k !== 'test:unit' && !NEEDS_DATABASE.has(k));
 const failed = [];
