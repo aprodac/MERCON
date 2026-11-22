@@ -285,8 +285,9 @@ function ExpenseForm({ editId, initial: e, startCategory }: { editId: string | n
         disabled={problems.length > 0}
         note={problems.join(' · ') || null}
         figures={[
-          { label: 'Amount', value: A > 0 ? `SAR ${sar(A)}` : '—' },
-          { label: 'VAT', value: V > 0 ? sar(V) : '—' },
+          // Whole riyals print without decimals so three figures and the pill fit on a phone.
+          { label: 'Amount SAR', value: A > 0 ? sar(A, Number.isInteger(A) ? 0 : 2) : '—' },
+          { label: 'VAT', value: V > 0 ? sar(V, Number.isInteger(V) ? 0 : 2) : '—' },
           { label: 'Charged to', value: chargedTo },
         ]}
         pill={{ text: status === 'Paid' ? cat.short : 'Bill to pay', tone: status === 'Paid' ? 'none' : 'warn' }}

@@ -192,7 +192,7 @@ export function DateField({ label, value, onChange, placeholder = 'Pick a day', 
       <Label>{label}</Label>
       <TouchableOpacity activeOpacity={0.75} onPress={() => { tap(); setOpen(true); }} style={[f.field, f.pick]} accessibilityRole="button" accessibilityLabel={`${label}: ${value ? ymdText(value) : placeholder}`}>
         <CalendarDays size={17} color={C.sub} />
-        <Text style={[f.pickText, { flex: 1 }, !value && { color: C.faint, fontWeight: '500' }]} numberOfLines={1}>{value ? ymdText(value) : placeholder}</Text>
+        <Text style={[f.pickText, { flex: 1 }, !value && { color: C.faint, fontWeight: '500' }]} numberOfLines={1}>{value ? ymdText(value, value.slice(0, 4) !== todayYmd().slice(0, 4)) : placeholder}</Text>
         {clearable && value ? (
           <TouchableOpacity hitSlop={10} onPress={() => { tap(); onChange(''); }} accessibilityLabel={`Clear ${label}`}><Text style={f.link}>Clear</Text></TouchableOpacity>
         ) : <ChevronDown size={16} color={C.faint} />}

@@ -748,7 +748,7 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ## 3. 🔜 What's next (remaining work)
 
-### Operator app: Expenses + Invoices pages (owner, 22 Nov) — ✅ built 2026-11-22, not yet released (needs an operator build; no server change, no migration — uses the existing `/expenses` and `/invoices` endpoints); typechecked + linted, not yet tried on a phone or against a live API
+### Operator app: Expenses + Invoices pages (owner, 22 Nov) — ✅ built 2026-11-22, not yet released (needs an operator build; no server change, no migration — uses the existing `/expenses` and `/invoices` endpoints); typechecked + linted, walked through in the web build against a local API (Ready to bill → new invoice → issue → half payment → Part paid; rent bill to pay → mark paid; screenshots `docs/screenshots/2026-11-22-finance-operator/`), not yet tried on a phone
 
 - **Menu:** *Finance → Invoices* and *Finance → Expenses* are back in the side drawer (were commented out on 26 Sep "until these screens can do more than list").
 - **Expenses** (`features/expenses/screens/`):
@@ -759,7 +759,7 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
   - `/invoices` (`InvoiceListScreen`): dark card — customers owe, overdue, collected this month, drafts (`GET /invoices/summary`); **Ready to bill** card from `GET /invoices/unbilled-trips` (per customer, one-tap *Bill* opens a new invoice with those trips; trips with no price flagged); All / Unpaid / Overdue / Draft / Paid / Void pills with the API's counts; search; cards with paid bar, balance and "due in / overdue by N days"; "+ Invoice".
   - `/invoice-create` (`InvoiceFormScreen`, `?customer=&trips=` prefill, `?id=` edits a draft): customer (with what they already owe), invoice date, payment terms from the customer's terms → due date (or pick one), 15% / 0% VAT, the customer's completed unbilled trips to tick (price = trip billing amount, select all), own lines (description × qty × rate), note + terms; bottom bar subtotal / VAT / total; Save draft or Save & issue.
   - `/invoice-details` (`InvoiceDetailsScreen`): customer, balance / total, status, due, paid bar; Draft → Edit / Issue (confirm) / Delete; Issued → Record payment (amount with Full / Half, account, day, method, reference), WhatsApp the customer or Share as text (logged as sent), Void while nothing is paid; lines (trip lines open the trip), totals, payments, notes / terms, activity timeline.
-- Shared: `features/finance/financeApi.ts` (typed client, Decimal → number), `features/finance/financeUi.tsx` (summary card, tags, FAB, date field, action sheet).
+- Shared: `features/finance/financeApi.ts` (typed client, Decimal → number; a trip's route is its first → last stop — trips have no origin / destination columns), `features/finance/financeUi.tsx` (summary card, tags, FAB, date field, action sheet).
 
 ### Customer Excel formats on the phone + totals-row fix (owner, 22 Nov) — ✅ built 2026-11-22, not yet released (needs an operator build + the next backend release; no migration); typechecked + linted, xlsx tests 25/25, walked through end to end in the web build against a local API (screenshots `docs/screenshots/2026-11-22-excel-formats/`), not yet tried on a phone
 

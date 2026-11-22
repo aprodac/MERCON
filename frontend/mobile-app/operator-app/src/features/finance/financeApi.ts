@@ -289,14 +289,19 @@ export const financeApi = {
   },
 };
 
+/** A stop's place name (typed text, or the saved place it was picked from). */
+const stopName = (st: any): string | null => st?.location_name || st?.location?.name || null;
+
 function toTrip(t: any): BillableTrip {
+  // Trips have no origin / destination columns: the route is the first and last stop.
+  const stops: any[] = Array.isArray(t.stops) ? t.stops : [];
   return {
     id: t.id,
     ref_id: t.ref_id ?? null,
     billing_amount: n(t.billing_amount),
     vehicle_type: t.vehicle_type ?? null,
-    origin: t.origin ?? null,
-    destination: t.destination ?? null,
+    origin: stopName(stops[0]),
+    destination: stops.length > 1 ? stopName(stops[stops.length - 1]) : null,
     planned_start: t.planned_start ?? null,
     actual_end: t.actual_end ?? null,
     invoiceId: t.invoiceId ?? null,

@@ -72,7 +72,7 @@ export default function InvoiceListScreen() {
           <Text style={u.heroFoot}>{sm ? `${sm.counts.unpaid} unpaid invoice${sm.counts.unpaid === 1 ? '' : 's'}` : ' '}</Text>
           <View style={u.heroStats}>
             <HeroStat label={`Overdue · ${sm?.counts.overdue ?? 0}`} value={money(sm?.overdue_balance ?? 0)} tone={(sm?.overdue_balance ?? 0) > 0 ? 'bad' : undefined} />
-            <HeroStat label="Collected this month" value={money(sm?.paid_this_month ?? 0)} tone="good" />
+            <HeroStat label="Paid this month" value={money(sm?.paid_this_month ?? 0)} tone="good" />
             <HeroStat label="Drafts" value={String(sm?.counts.Draft ?? 0)} />
           </View>
         </Hero>
