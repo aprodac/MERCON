@@ -9,7 +9,7 @@
  */
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Clock, FileClock, ImageUp, Send } from 'lucide-react-native';
+import { Clock, FileClock, ImageUp, Send, BellRing } from 'lucide-react-native';
 import type { ActionItem, ActionKind } from '../actions/actionModel';
 import { INK, tap } from '../../notifications/components/parts';
 import { homeItems, type NeedTile } from './needsTiles';
@@ -43,7 +43,7 @@ export function NeedsCard({ needs, items, loading, onTodo, onKind }: {
 
   return (
     <View style={{ gap: 10 }}>
-      <SectionHead title="Needs you" link={total ? `All ${total} to do` : 'To do'} onLink={onTodo} />
+      <SectionHead title="Needs you" icon={BellRing} tone="red" link={total ? `All ${total} to do` : 'To do'} onLink={onTodo} />
       <View style={s.grid}>
         {CARDS.map((c) => {
           const tile = needs.find((t) => t.kind === c.kind);

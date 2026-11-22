@@ -38,6 +38,8 @@ import { LiveTrips } from '../home/LiveTrips';
 import { FleetUtilisation } from '../home/FleetUtilisation';
 import { BillingSplitCard } from '../home/BillingSplitCard';
 import { YesterdayLine } from '../home/YesterdayLine';
+import { TodayStrip } from '../home/TodayStrip';
+import { isLateToStart } from '../../../lib/operator';
 import { dateLabel, greeting } from '../home/today';
 import { needTiles } from '../home/needsTiles';
 
@@ -65,6 +67,13 @@ export default function DashboardHomeScreen() {
 
   const emergencies = useMemo(() => inbox.items.filter((i) => i.kind === 'emergency'), [inbox.items]);
   const needs = useMemo(() => needTiles(inbox.items), [inbox.items]);
+  // Right now, for the coloured chips under the greeting (same rules as the Fleet ring).
+  const today = useMemo(() => {
+    const trucks = inbox.units.filter((u) => u.vehicle && u.vehicle.status !== 'Inactive');
+    const late = inbox.units.filter((u) => u.trip?.phase === 'delayed' || isLateToStart(u)).length;
+    const free = trucks.filter((u) => u.driver && u.vehicle!.status !== 'Maintenance' && !(u.trip && u.trip.phase !== 'upcoming')).length;
+    return { late, free };
+  }, [inbox.units]);
 
   const first = (me?.name || me?.username || '').trim().split(/\s+/)[0];
   const hello = `${greeting(inbox.tz, now)}${first ? `, ${first[0].toUpperCase()}${first.slice(1)}` : ''}`;
@@ -88,6 +97,11 @@ export default function DashboardHomeScreen() {
             <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: now - inbox.updatedAt > 5 * 60_000 ? '#F59E0B' : '#22C55E' }} />
             <Text style={{ fontSize: 12, fontWeight: '500', color: '#6B6B76' }}>{updatedLabel(inbox.updatedAt, now)}</Text>
           </View>
+        ) : null}
+
+        {inbox.units.length ? (
+          <TodayStrip onRoad={inbox.counts.running} late={today.late} free={today.free}
+            onRoadPress={() => trips('now')} latePress={() => trips('delayed')} freePress={() => router.push('/vehicles')} />
         ) : null}
 
         <EmergencyStrip
@@ -124,7 +138,8 @@ export default function DashboardHomeScreen() {
           onMap={() => router.push('/fleet-map')}
         />
 
-        <FleetUtilisation onAll={() => router.push('/vehicles')} />
+        <FleetUtilisation units={inbox.units} onAll={() => router.push('/vehicles')}
+          onOpenTruck={(id) => router.push({ pathname: '/vehicle-details', params: { id } })} onOpenTrip={(id) => openTrip(id)} />
 
       </ScrollView>
       {/* Finished trips waiting for an answer on extra charges */}
