@@ -6,7 +6,7 @@ import { unzipSync, zipSync, strToU8 } from 'fflate';
 import ExcelJS from 'exceljs';
 import type { TemplateLayout } from '@mercon/shared-types';
 import { generateFromTemplate } from './splice';
-import { effectiveFormula, parseSharedFormulas, shiftRowRefs, shiftRowRefsAtOrAfter } from './xmlRowSplice';
+import { effectiveFormula, parseSharedFormulas, shiftForBlock, shiftRowRefs, shiftRowRefsAtOrAfter } from './xmlRowSplice';
 
 // Real customer-supplied workbook (JDL / IMILE / SHIPA / ARKAN / AKS sheets),
 // used as-is rather than a synthetic fixture so the fidelity claim is tested
@@ -214,4 +214,18 @@ test('shiftRowRefsAtOrAfter keeps a totals range anchored above the data block',
   assert.equal(shiftRowRefsAtOrAfter('$M$37', 2, 13), '$M$50');
   assert.equal(shiftRowRefsAtOrAfter('M1', 2, 13), 'M1');
   assert.equal(shiftRowRefsAtOrAfter('SUM(M1:M37)', 2, 0), 'SUM(M1:M37)');
+});
+
+test('shiftForBlock: a total over the sample rows keeps its first row and grows with the trips', () => {
+  // Two sample rows (5–6), three trips: delta 1.
+  assert.equal(shiftForBlock('SUM(I5:I6)', 5, 1), 'SUM(I5:I7)');
+  // One sample row, three trips.
+  assert.equal(shiftForBlock('SUM(I5:I5)', 5, 2), 'SUM(I5:I7)');
+  // Ten sample rows (5–14), three trips: the block shrinks.
+  assert.equal(shiftForBlock('SUM(I5:I14)', 5, -7), 'SUM(I5:I7)');
+  // A range anchored in the header and a cell under the block, as before.
+  assert.equal(shiftForBlock('SUM(M1:M37)', 2, 13), 'SUM(M1:M50)');
+  assert.equal(shiftForBlock('I9*0.15', 5, 2), 'I11*0.15');
+  // Several ranges (a conditional-format sqref).
+  assert.equal(shiftForBlock('A5:K6 M8', 5, 3), 'A5:K9 M11');
 });

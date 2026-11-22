@@ -72,3 +72,34 @@ test('a plain single-row header (no merge) is unaffected', async () => {
   assert.equal(insp.bestSheet!.headerRowIdx, 1);
   assert.equal(insp.bestSheet!.dataStartRow, 2);
 });
+
+test('the inspection carries a picture of the sheet: header text, sample rows and the header colour', async () => {
+  const buf = await buildMergedHeaderWorkbook();
+  const insp = await inspectTemplate(buf);
+  const grid = insp.bestSheet!.grid!;
+  assert.ok(grid, 'grid is returned');
+  // Row 2 is the header; columns A..D (A is empty).
+  assert.deepEqual(grid.rows[1], ['', 'DATE', 'FROM', 'DESTINATION']);
+  assert.equal(grid.rows[3][2], 'Riyadh');
+  assert.equal(grid.headerFill[1], '#00B0F0');
+  assert.equal(grid.headerFill[0], null);
+});
+
+test('dates read as the day, and a formula cell is flagged', async () => {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet('S');
+  ['DATE', 'FROM', 'TO', 'AMOUNT', 'VAT'].forEach((h, i) => { ws.getCell(1, i + 1).value = h; });
+  ws.getCell('A2').value = new Date('2026-10-01T00:00:00.000Z');
+  ws.getCell('B2').value = 'Riyadh';
+  ws.getCell('C2').value = 'Jeddah';
+  ws.getCell('D2').value = 2200;
+  ws.getCell('E2').value = { formula: 'D2*0.15', result: 330 } as any;
+  ws.getCell('D4').value = { formula: 'SUM(D2:D2)', result: 2200 } as any;
+  const insp = await inspectTemplate((await wb.xlsx.writeBuffer()) as unknown as Buffer);
+  const cols = insp.bestSheet!.columns;
+  assert.equal(cols.find((c) => c.headerText === 'DATE')!.sampleValue, '01/10/2026');
+  assert.equal(cols.find((c) => c.headerText === 'VAT')!.isFormula, true);
+  assert.equal(cols.find((c) => c.headerText === 'AMOUNT')!.isFormula, undefined);
+  // The totals row two rows under the sample is in the picture.
+  assert.equal(insp.bestSheet!.grid!.rows.length, 4);
+});

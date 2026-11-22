@@ -11,7 +11,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { BarChart3, Building2, Fuel, Tag, ChevronRight, Clock3, FileSpreadsheet, Layers, Timer, TrendingUp, Truck, Users, Route as RouteIcon, type LucideIcon } from 'lucide-react-native';
+import { BarChart3, Building2, Fuel, Table2, Tag, ChevronRight, Clock3, FileSpreadsheet, Layers, Timer, TrendingUp, Truck, Users, Route as RouteIcon, type LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppTopBar } from '@/components/AppTopBar';
 import { costsApi } from '../costs/costsApi';
@@ -24,6 +24,7 @@ import { periodRange, rangeText } from './reportModel';
 import { WeekTrend as Trend } from './WeekTrend';
 import { ReportPreview } from './ReportPreview';
 import { useSheetChoices } from './tripSheets';
+import { formatsApi } from './formats/formatsApi';
 
 const MONO = { fontVariant: ['tabular-nums'] as ('tabular-nums')[] };
 const short = (m: number | null | undefined) => (m == null ? '—' : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`);
@@ -43,6 +44,7 @@ export default function ReportsScreen() {
   const qw = useQuery({ queryKey: ['reports', 'transit', w], queryFn: () => reportsApi.transitDelays({ startDate: w.start, endDate: w.end }), staleTime: 5 * 60_000 });
   const pq = useQuery({ queryKey: ['profit', 'customers', m.start, m.end], queryFn: () => profitApi.customers({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000, retry: false });
   const unpriced = useQuery({ queryKey: ['unpriced', m.start, m.end], queryFn: () => costsApi.unpriced({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000 });
+  const formats = useQuery({ queryKey: ['report-formats'], queryFn: () => formatsApi.list(), staleTime: 5 * 60_000, retry: false });
   const fuel = useQuery({ queryKey: ['fuel', 'overview', m.start, m.end], queryFn: () => costsApi.overview({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000 });
 
   // Yesterday's trip sheet for every customer — the Mercon sheet with the columns picked.
@@ -65,6 +67,9 @@ export default function ReportsScreen() {
     { icon: FileSpreadsheet, tone: 'green', title: 'Daily trip sheet', sub: 'One day — all customers, or just one', go: () => router.push({ pathname: '/report-sheets', params: { period: 'yesterday' } }) },
     { icon: FileSpreadsheet, tone: 'green', title: 'Monthly trip sheet', sub: 'The whole month, same layout', go: () => router.push({ pathname: '/report-sheets', params: { period: 'last_month' } }) },
     { icon: Layers, tone: 'violet', title: 'Statement of account', sub: "A customer's invoices, payments and balance", go: () => router.push({ pathname: '/report-sheets', params: { period: 'month', kind: 'statement' } }) },
+    { icon: Table2, tone: 'amber', title: 'Customer Excel formats', sub: formats.data?.length ? 'Their own layouts — teach a new one, run, edit' : 'Upload a customer’s Excel once, send it filled every time',
+      cue: formats.data ? { text: formats.data.length ? `${formats.data.length} saved` : 'None yet', tone: formats.data.length ? 'good' : 'warn' } : null,
+      go: () => router.push('/report-formats') },
   ];
   const delays: Item[] = [
     { icon: Timer, tone: 'coral', title: 'Daily delay report', sub: 'Which truck was late, by how much, for whom',

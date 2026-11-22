@@ -7,6 +7,8 @@ export interface InspectedColumn {
   headerText: string;
   sampleValue: string;
   suggestedField: ReportFieldKey | null;
+  /** Their first data cell holds a formula (e.g. VAT = amount × 15%) — usually best kept. */
+  isFormula?: boolean;
 }
 
 export interface InspectedSheet {
@@ -16,6 +18,21 @@ export interface InspectedSheet {
   dataEndRow: number;
   bandSize: number;
   columns: InspectedColumn[];
+  /** The top of their sheet as text, so the phone can show it as it looks. */
+  grid?: SheetGrid;
+}
+
+/**
+ * The first rows of a sheet as display text (title rows, the header, a few
+ * sample rows), plus the header row's fill colour per column — enough to draw
+ * a small picture of the customer's sheet. Capped: 40 columns, 24 rows.
+ */
+export interface SheetGrid {
+  rows: string[][];
+  /** 1-based row number of rows[0]. Always 1. */
+  firstRow: number;
+  /** Header cell background per column ('#RRGGBB'), null when none. */
+  headerFill: (string | null)[];
 }
 
 export interface TemplateInspection {
@@ -41,6 +58,7 @@ export async function inspectTemplate(buf: Buffer, source: ReportSource = 'trips
   // fewer but more varied matches — see the merge-cell skip below for why
   // that duplication can occur in the first place.
   let bestScore: { uniqueFields: number; hits: number } | null = null;
+  let bestWs: ExcelJS.Worksheet | null = null;
 
   for (const worksheet of workbook.worksheets) {
     const maxScanRow = Math.min(worksheet.rowCount, 25);
@@ -69,11 +87,13 @@ export async function inspectTemplate(buf: Buffer, source: ReportSource = 'trips
         const suggestedField = suggestField(h.text, source);
         if (suggestedField) hits++;
         const sampleCell = worksheet.getRow(dataStartRow).getCell(h.colIndex);
+        const raw = sampleCell.value as any;
         return {
           colIndex: h.colIndex,
           headerText: h.text,
           sampleValue: cellDisplayText(sampleCell),
           suggestedField,
+          ...(raw && typeof raw === 'object' && ('formula' in raw || 'sharedFormula' in raw) ? { isFormula: true } : {}),
         };
       });
       if (hits < 2) continue;
@@ -96,11 +116,58 @@ export async function inspectTemplate(buf: Buffer, source: ReportSource = 'trips
           bandSize: detectBandSize(worksheet, dataStartRow),
           columns,
         };
+        bestWs = worksheet;
       }
     }
   }
 
+  if (bestSheet && bestWs) {
+    const sheet = bestSheet as InspectedSheet;
+    sheet.grid = sheetGrid(bestWs, sheet.headerRowIdx, sheet.dataEndRow);
+  }
   return { allSheets, bestSheet };
+}
+
+/** The grid of one sheet of a stored workbook (for a saved format, which keeps no inspection). */
+export async function storedSheetGrid(buf: Buffer, at: { sheetName: string; headerRowIdx: number; dataStartRow: number; dataEndRow: number }): Promise<{ grid: SheetGrid; samples: Record<number, string>; allSheets: string[] } | null> {
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buf as any);
+  const ws = workbook.getWorksheet(at.sheetName);
+  if (!ws) return null;
+  const grid = sheetGrid(ws, at.headerRowIdx, at.dataEndRow);
+  const samples: Record<number, string> = {};
+  const sampleRow = grid.rows[at.dataStartRow - 1] ?? [];
+  sampleRow.forEach((v, i) => { if (v) samples[i + 1] = v; });
+  return { grid, samples, allSheets: workbook.worksheets.map((w) => w.name) };
+}
+
+function sheetGrid(ws: ExcelJS.Worksheet, headerRow: number, dataEndRow: number): SheetGrid {
+  // The header, up to six sample rows, then a few rows under them (a totals row, notes) — trimmed
+  // back to the last row with anything in it.
+  let lastRow = Math.min(24, Math.max(headerRow + 1, Math.min(dataEndRow, headerRow + 6) + 3));
+  while (lastRow > headerRow + 1 && !rowHasAnyValue(ws, lastRow)) lastRow--;
+  let lastCol = 1;
+  for (let r = 1; r <= lastRow; r++) {
+    ws.getRow(r).eachCell({ includeEmpty: false }, (cell, c) => { if (cellDisplayText(cell)) lastCol = Math.max(lastCol, c); });
+  }
+  lastCol = Math.min(40, lastCol);
+  const rows: string[][] = [];
+  for (let r = 1; r <= lastRow; r++) {
+    const row = ws.getRow(r);
+    const line: string[] = [];
+    for (let c = 1; c <= lastCol; c++) {
+      const cell = row.getCell(c);
+      line.push(cell.type === ExcelJS.ValueType.Merge ? '' : cellDisplayText(cell).slice(0, 60));
+    }
+    rows.push(line);
+  }
+  const headerFill: (string | null)[] = [];
+  for (let c = 1; c <= lastCol; c++) {
+    const fill = ws.getRow(headerRow).getCell(c).fill as any;
+    const argb: string | undefined = fill?.type === 'pattern' ? fill.fgColor?.argb : undefined;
+    headerFill.push(argb && /^[0-9A-Fa-f]{8}$/.test(argb) ? `#${argb.slice(2)}` : null);
+  }
+  return { rows, firstRow: 1, headerFill };
 }
 
 /**
@@ -116,6 +183,9 @@ export async function inspectTemplate(buf: Buffer, source: ReportSource = 'trips
  */
 function cellDisplayText(cell: ExcelJS.Cell): string {
   const v = cell.value as any;
+  // A date cell reads as the day (01/10/2026), not JavaScript's "Thu Oct 01 2026 00:00:00 GMT…".
+  if (v instanceof Date) return isNaN(v.getTime()) ? '' : `${String(v.getUTCDate()).padStart(2, '0')}/${String(v.getUTCMonth() + 1).padStart(2, '0')}/${v.getUTCFullYear()}`;
+  if (v && typeof v === 'object' && v.result instanceof Date) return cellDisplayText({ value: v.result } as ExcelJS.Cell);
   if (v && typeof v === 'object' && !(v instanceof Date)) {
     if ('result' in v) {
       const result = v.result;
