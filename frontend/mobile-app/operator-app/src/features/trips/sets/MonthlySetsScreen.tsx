@@ -90,11 +90,7 @@ function Card({ row, onOpen, onCheck, onActions, showCustomer }: { row: SetRow; 
     <TouchableOpacity style={s.card} onPress={() => { tap(); onOpen(); }} onLongPress={onActions} activeOpacity={0.85} accessibilityRole="button"
       accessibilityLabel={`${row.time}, ${name}, ${row.headline}, ${row.chip.label}`}>
       <View style={s.cardTop}>
-        {/* Neutral time box, the face's height: the status colour lives on the ring and the chip only (22 Nov). */}
-        <View style={s.timeBox}>
-          <Text style={s.time}>{row.time}</Text>
-          {row.afterMidnight ? <Text style={s.nextDay}>+1 day</Text> : null}
-        </View>
+        {/* Face first, then who and where; the loading time on the right (owner, 22 Nov: time left of the photo read badly). */}
         <View style={[s.faceRing, { borderColor: k.color }]}>
           <DriverAvatar initials={initialsOf(row.driverName)} avatarUrl={row.avatarUrl} size={40} />
         </View>
@@ -102,7 +98,10 @@ function Card({ row, onOpen, onCheck, onActions, showCustomer }: { row: SetRow; 
           <Text style={s.name} numberOfLines={1}>{name}</Text>
           <Text style={s.route} numberOfLines={2}>{showCustomer && row.customerName ? `${niceName(row.customerName)} · ` : ''}{cleanRoute(row.headline)}</Text>
         </View>
-        <ChevronRight size={17} color="#B4B4BE" />
+        <View style={s.timeCol}>
+          <Text style={s.time}>{row.time}</Text>
+          {row.afterMidnight ? <Text style={s.nextDay}>+1 day</Text> : null}
+        </View>
       </View>
       <View style={s.metaRow}>
         {row.plate ? <View style={s.plate}><Truck size={12} color={MUTED} /><Text style={s.plateText} numberOfLines={1}>{row.plate}</Text></View> : null}
@@ -354,8 +353,8 @@ const s = StyleSheet.create({
   dividerText: { color: MUTED, fontSize: 12, fontWeight: '700' },
   card: { backgroundColor: '#fff', borderRadius: 18, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: '#ECECEF' },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  timeBox: { width: 60, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F4F4F6' },
-  time: { color: INK, fontWeight: '800', fontSize: 16, fontVariant: ['tabular-nums'] },
+  timeCol: { alignItems: 'flex-end', alignSelf: 'flex-start', paddingTop: 2 },
+  time: { color: INK, fontWeight: '800', fontSize: 18, fontVariant: ['tabular-nums'] },
   nextDay: { color: '#7651D6', fontSize: 10.5, fontWeight: '800', marginTop: 1 },
   faceRing: { width: 48, height: 48, borderRadius: 24, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
   name: { color: INK, fontWeight: '800', fontSize: 15 },
