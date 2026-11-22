@@ -109,6 +109,12 @@ function RootNavigator() {
         <Stack.Screen name="third-party-details" />
         <Stack.Screen name="third-party-edit" />
         <Stack.Screen name="profile" options={{ animation: 'none' }} />
+        <Stack.Screen name="expense-add" />
+        <Stack.Screen name="expense-details" />
+        <Stack.Screen name="invoice-create" />
+        <Stack.Screen name="invoice-details" />
+        <Stack.Screen name="zatca" />
+        <Stack.Screen name="invoice-layout" />
       </Stack>
 
       {showBottomNav && (
