@@ -6,10 +6,8 @@
  *   ( ring: blue on trip · green free · amber workshop · grey no driver )
  *   ( 2/12 working )   17% used today · 2 of 12 trucks ran a trip
  *
- *   ● On trip 2    (driver photo + customer logo badge, plate under) →
- *   ● Free 9       (driver photo, plate)                              →
- *   ● Workshop 1   …
- *   ● No driver 1  (truck tile)                                        →
+ *   ● Free to book 9   (driver photo, plate)  →  — trucks on a trip are Live trips' job
+ *   Workshop · 1  [plate]      No driver · 1  [plate]
  *
  * A face opens its trip (on trip) or its truck. The share for the period comes from
  * /dashboard/fleet-utilization (falls back to "on a trip right now" without Reports).
@@ -157,12 +155,13 @@ export function FleetUtilisation({ units, onAll, onOpenTruck, onOpenTrip }: {
           </View>
         </View>
 
-        {/* Faces for the trucks that matter now: on a trip and free to book. */}
-        {STATES.filter((x) => (x.key === 'trip' || x.key === 'free') && groups[x.key].length).map((x) => (
+        {/* Faces only for the trucks free to book — the ones on a trip are in Live trips above (owner, 22 Nov: no repetition). */}
+        {!groups.free.length ? <Text style={s.none}>No truck free right now.</Text> : null}
+        {STATES.filter((x) => x.key === 'free' && groups[x.key].length).map((x) => (
           <View key={x.key} style={s.group}>
             <View style={s.groupHead}>
               <View style={[s.dot, { backgroundColor: tone[x.tone].dot }]} />
-              <Text style={s.groupTitle}>{x.label}</Text>
+              <Text style={s.groupTitle}>Free to book</Text>
               <View style={[s.groupCount, { backgroundColor: tone[x.tone].bg }]}><Text style={[s.groupCountText, { color: tone[x.tone].fg }]}>{groups[x.key].length}</Text></View>
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.faces}>
@@ -215,6 +214,7 @@ const s = StyleSheet.create({
   groupCount: { minWidth: 22, height: 20, paddingHorizontal: 6, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   groupCountText: { fontSize: 12, fontWeight: '800', fontVariant: ['tabular-nums'] },
   faces: { gap: 10, paddingRight: 4 },
+  none: { fontSize: 13, fontWeight: '600', color: color.muted, borderTopWidth: 1, borderTopColor: color.hair, paddingTop: 12 },
   slim: { flexDirection: 'row', alignItems: 'center', gap: 7, borderTopWidth: 1, borderTopColor: color.hair, paddingTop: 10 },
   slimTitle: { fontSize: 13, fontWeight: '700', color: color.muted },
   plates: { gap: 6, paddingRight: 4 },
