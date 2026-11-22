@@ -108,8 +108,8 @@ then an operator build.
 - **Every report downloadable on the phone, view only** (#9849): done for sheets, delays, profit — check the rest as they are added.
 
 ### Plan
-1. **Hub by question, not by file type** — "How did we do?" (yesterday hero, on-time trend 7 days), "Send to a customer" (customer report, trip sheets, statement), "Find problems" (delays, drivers often late, no reason), "Money" (profit; the diesel / fuel warnings move here from the top).
-2. **Customer report** (new screen, reuses `/reports/delays/transit?customer_id=` + trip sheet export): logo header, on-time ring, late trips, "Send to <customer>" Excel in JD's layout. Entry from the hub and from a customer's page.
-3. **Driver / truck card** (done in the delay report as the focus card) — also reachable from a driver's / truck's own page ("This month: 3 days late").
+1. ✅ 22 Nov — **Hub by question, not by file type** (+ "Last 7 days" on-time bars under the hero; "Trips with no price" moved to Find problems) — "How did we do?" (yesterday hero, on-time trend 7 days), "Send to a customer" (customer report, trip sheets, statement), "Find problems" (delays, drivers often late, no reason), "Money" (profit; the diesel / fuel warnings move here from the top).
+2. ✅ 22 Nov (`reports/CustomerReportScreen.tsx`, `/report-customer`; entry: hub + customer page "Report" row) — **Customer report** (new screen, reuses `/reports/delays/transit?customer_id=` + trip sheet export): logo header, on-time ring, late trips, "Send to <customer>" Excel in JD's layout. Entry from the hub and from a customer's page.
+3. ✅ 22 Nov (`reports/MonthLateCard.tsx`; delay report now takes `driver_id` / `vehicle_id` / `customer_id` params) — **Driver / truck card** (done in the delay report as the focus card) — also reachable from a driver's / truck's own page ("This month: 3 days late").
 4. ✅ 22 Nov — **Profit honesty**: with no costs entered, say "Costs not entered — profit = revenue" (grey), not a green 100% ring.
 5. ✅ 22 Nov (`dashboard/home/YesterdayLine.tsx`) — **Home**: one slim "Yesterday" line under Needs you — "94 trips · 85% on time · 14 late" with the on-time bar — tap → delay report. Nothing else added to Home (Monthly / Extra stays the main block).

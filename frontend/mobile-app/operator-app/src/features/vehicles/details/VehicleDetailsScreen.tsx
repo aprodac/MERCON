@@ -4,6 +4,7 @@
  * Documents · Service) so each screenful answers one question.
  */
 import React, { useMemo, useState } from 'react';
+import { MonthLateCard } from '../../reports/MonthLateCard';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, Image, Linking, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -375,6 +376,8 @@ export default function VehicleDetailsScreen() {
                   <EmptyHint>{v.monthError ? 'Couldn’t load this month’s numbers.' : 'No numbers yet.'}</EmptyHint>
                 )}
               </Card>
+
+              <MonthLateCard kind="truck" id={vehicle.id} />
 
               {/* The truck itself */}
               <Card style={{ paddingVertical: 4 }}>

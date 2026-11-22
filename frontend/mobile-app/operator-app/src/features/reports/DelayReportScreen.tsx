@@ -41,13 +41,13 @@ const pctColor = (p: number | null) => (p == null ? R.faint : p <= 10 ? R.ok : p
 export default function DelayReportScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const p = useLocalSearchParams<{ period?: string; view?: string; late?: string }>();
+  const p = useLocalSearchParams<{ period?: string; view?: string; late?: string; customer_id?: string; driver_id?: string; vehicle_id?: string }>();
   const [period, setPeriod] = useState<PeriodId>((PERIODS.find(([k]) => k === p.period)?.[0] ?? 'yesterday') as PeriodId);
   const [tab, setTab] = useState<Tab>((['trips', 'driver', 'vehicle', 'route', 'customer'].includes(p.view ?? '') ? p.view : 'trips') as Tab);
   const [show, setShow] = useState(p.late === '1' ? 'late' : '');
-  const [customer, setCustomer] = useState('');
-  const [driver, setDriver] = useState('');
-  const [truck, setTruck] = useState('');
+  const [customer, setCustomer] = useState(p.customer_id ?? '');
+  const [driver, setDriver] = useState(p.driver_id ?? '');
+  const [truck, setTruck] = useState(p.vehicle_id ?? '');
   const [route, setRoute] = useState('');
   const [preview, setPreview] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);

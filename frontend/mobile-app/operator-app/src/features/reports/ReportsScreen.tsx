@@ -2,24 +2,26 @@
  * Route: /reports — every report, in the app's own look (owner, 18 Nov: "a full redesign is
  * pending, even the reports hub" — like Costs and Create trip, not a spreadsheet). On top,
  * yesterday at a glance with the two files sent every morning — the trip sheet for all customers
- * and the delay report — each opening its preview, then Download. Then what needs fixing, and
- * the reports grouped: trip sheets, delays, profit. View and download only.
+ * and the delay report — each opening its preview, then Download, and the last 7 days' on time. Then
+ * the reports grouped by the question they answer (Reports plan §1, 22 Nov): Send to a
+ * customer · Find problems · Money (the fuel / price warnings live in Money). View and download only.
  */
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, BarChart3, ChevronRight, Clock3, FileSpreadsheet, Layers, Timer, TrendingUp, Truck, Users, Route as RouteIcon, type LucideIcon } from 'lucide-react-native';
+import { BarChart3, Building2, Fuel, Tag, ChevronRight, Clock3, FileSpreadsheet, Layers, Timer, TrendingUp, Truck, Users, Route as RouteIcon, type LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppTopBar } from '@/components/AppTopBar';
 import { costsApi } from '../costs/costsApi';
 import { Section, TONES, type Tone } from '../costs/formUi';
-import { tap } from '../trips/create/components/ui';
+import { niceName, tap } from '../trips/create/components/ui';
 import { profitApi } from './profitApi';
 import { reportsApi } from './reportsApi';
 import { shareReportGet } from './reportFiles';
-import { periodRange, rangeText } from './reportModel';
+import { addDays, periodRange, rangeText, TZ } from './reportModel';
+import type { TransitRow } from '@mercon/shared-types';
 import { ReportPreview } from './ReportPreview';
 import { useSheetChoices } from './tripSheets';
 
@@ -53,9 +55,13 @@ export default function ReportsScreen() {
   const needReason = qw.data?.rows.filter((r) => r.status === 'late' && !r.reason).length ?? 0;
   const worstDriver = qw.data?.groups.driver.find((g) => g.late > 0);
   const pmc = pq.data?.summary;
+  const topLate = qw.data?.groups.customer.filter((g) => g.late > 0).sort((a, b) => b.late - a.late)[0];
   const topCustomer = pq.data?.customers[0];
 
   const sheets: Item[] = [
+    { icon: Building2, tone: 'coral', title: 'Customer report', sub: topLate ? `Most late this week: ${niceName(topLate.label)}` : 'One customer: on time, late trips, their Excel',
+      cue: topLate ? { text: `${topLate.late} late`, tone: 'bad' } : null,
+      go: () => router.push({ pathname: '/report-customer', params: topLate ? { customer_id: topLate.key, period: 'week' } : { period: 'month' } }) },
     { icon: FileSpreadsheet, tone: 'green', title: 'Daily trip sheet', sub: 'One day — all customers, or just one', go: () => router.push({ pathname: '/report-sheets', params: { period: 'yesterday' } }) },
     { icon: FileSpreadsheet, tone: 'green', title: 'Monthly trip sheet', sub: 'The whole month, same layout', go: () => router.push({ pathname: '/report-sheets', params: { period: 'last_month' } }) },
     { icon: Layers, tone: 'violet', title: 'Statement of account', sub: "A customer's invoices, payments and balance", go: () => router.push({ pathname: '/report-sheets', params: { period: 'month', kind: 'statement' } }) },
@@ -70,6 +76,9 @@ export default function ReportsScreen() {
     { icon: Clock3, tone: 'gray', title: 'Late, no reason yet', sub: 'Last 7 days — add why on the trip',
       cue: needReason ? { text: `${needReason} to explain`, tone: 'warn' } : null,
       go: () => router.push({ pathname: '/report-delays', params: { period: 'week', late: '1' } }) },
+    { icon: Tag, tone: 'gray', title: 'Trips with no price', sub: 'Finished this month — they count as zero revenue',
+      cue: unpriced.data ? (unpriced.data.total ? { text: `${unpriced.data.total} to fix`, tone: 'warn' } : { text: 'All priced', tone: 'good' }) : null,
+      go: () => router.push('/unpriced-trips') },
   ];
   const profit: Item[] = [
     { icon: TrendingUp, tone: 'blue', title: 'Profit by customer', sub: topCustomer ? `Top this month: ${topCustomer.name}` : 'What each customer earns after costs',
@@ -79,11 +88,10 @@ export default function ReportsScreen() {
     { icon: RouteIcon, tone: 'blue', title: 'Route profit and on-time', sub: 'Lanes to re-price or re-plan', go: () => router.push({ pathname: '/profit', params: { kind: 'routes' } }) },
   ];
 
-  const fixes = [
-    ...(unpriced.data?.total ? [{ text: `${unpriced.data.total} finished trip${unpriced.data.total === 1 ? '' : 's'} with no price`, go: () => router.push('/unpriced-trips') }] : []),
-    ...(fuel.data && fuel.data.price.price == null ? [{ text: 'No company diesel price set', go: () => router.push('/fuel') }] : []),
-    ...(fuel.data && fuel.data.totals.fills === 0 ? [{ text: 'No fuel entered this month', go: () => router.push('/fuel-add') }] : []),
-    ...(fuel.data?.totals.missing_odometer ? [{ text: `${fuel.data.totals.missing_odometer} fuel fill${fuel.data.totals.missing_odometer === 1 ? '' : 's'} with no odometer`, go: () => router.push('/fuel') }] : []),
+  const fuelItems: Item[] = [
+    ...(fuel.data && fuel.data.price.price == null ? [{ icon: Fuel, tone: 'amber' as Tone, title: 'Company diesel price', sub: 'Not set — fills and trips with no receipt need it', cue: { text: 'Set it', tone: 'warn' as CueTone }, go: () => router.push('/fuel') }] : []),
+    ...(fuel.data && fuel.data.totals.fills === 0 ? [{ icon: Fuel, tone: 'amber' as Tone, title: 'Fuel this month', sub: 'No fills entered — truck profit leaves fuel out', cue: { text: 'Add fill', tone: 'warn' as CueTone }, go: () => router.push('/fuel-add') }] : []),
+    ...(fuel.data?.totals.missing_odometer ? [{ icon: Fuel, tone: 'amber' as Tone, title: 'Fills with no odometer', sub: 'Km per litre can\u2019t be worked out', cue: { text: String(fuel.data.totals.missing_odometer), tone: 'warn' as CueTone }, go: () => router.push('/fuel') }] : []),
   ];
 
   const parts = ys ? [
@@ -124,21 +132,11 @@ export default function ReportsScreen() {
           </View>
         </View>
 
-        {fixes.length ? (
-          <View style={s.fixes}>
-            {fixes.map((x, i) => (
-              <TouchableOpacity key={x.text} onPress={() => { tap(); x.go(); }} style={[s.fix, i > 0 && s.fixLine]} accessibilityRole="button" accessibilityLabel={x.text}>
-                <AlertTriangle size={16} color="#B26A00" />
-                <Text style={s.fixText} numberOfLines={1}>{x.text}</Text>
-                <ChevronRight size={16} color="#C99A4E" />
-              </TouchableOpacity>
-            ))}
-          </View>
-        ) : null}
+        <Trend rows={qw.data?.rows} week={w} onOpen={() => router.push({ pathname: '/report-delays', params: { period: 'week' } })} />
 
-        <Group icon={FileSpreadsheet} tone="green" title="Trip sheets" items={sheets} />
-        <Group icon={Timer} tone="coral" title="Delays" items={delays} />
-        <Group icon={TrendingUp} tone="blue" title="Profit" items={profit} />
+        <Group icon={FileSpreadsheet} tone="green" title="Send to a customer" items={sheets} />
+        <Group icon={Timer} tone="coral" title="Find problems" items={delays} />
+        <Group icon={TrendingUp} tone="blue" title="Money" items={[...profit, ...fuelItems]} />
         <Text style={s.foot}>Every report opens a preview first, then downloads as Excel you can send on WhatsApp.</Text>
       </ScrollView>
 
@@ -152,6 +150,43 @@ export default function ReportsScreen() {
         onDownload={() => shareReportGet('/reports/delays/transit/export', { startDate: y.start, endDate: y.end }, `delay-report-${y.start}`)}
         onClose={() => setQuick(null)} />
     </SafeAreaView>
+  );
+}
+
+/** The last 7 days' on time, one bar per day (green = on time, red = late). Tap → the week's delay report. */
+function Trend({ rows, week, onOpen }: { rows?: TransitRow[]; week: { start: string; end: string }; onOpen: () => void }) {
+  if (!rows?.length) return null;
+  const dayOf = (iso: string | null) => (iso ? new Intl.DateTimeFormat('en-CA', { timeZone: TZ }).format(new Date(iso)) : '');
+  const days = Array.from({ length: 7 }, (_, i) => addDays(week.end, i - 6));
+  const per = days.map((d) => {
+    const r = rows.filter((x) => dayOf(x.date) === d);
+    const ok = r.filter((x) => x.status === 'on_time').length;
+    const late = r.filter((x) => x.status === 'late').length;
+    return { d, ok, late, pct: ok + late ? Math.round((ok / (ok + late)) * 100) : null };
+  });
+  const wk = new Intl.DateTimeFormat('en-GB', { weekday: 'short', timeZone: 'UTC' });
+  return (
+    <TouchableOpacity style={s.trend} activeOpacity={0.85} onPress={() => { tap(); onOpen(); }} accessibilityRole="button" accessibilityLabel="Last 7 days on time">
+      <View style={s.trendHead}>
+        <Text style={s.trendTitle}>Last 7 days</Text>
+        <Text style={s.trendSub}>% on time</Text>
+        <View style={{ marginLeft: 'auto' }}><ChevronRight size={16} color={Colors.gray400} /></View>
+      </View>
+      <View style={s.trendRow}>
+        {per.map((p) => (
+          <View key={p.d} style={s.trendCol}>
+            <Text style={[s.trendPct, MONO, { color: p.pct == null ? Colors.gray400 : p.pct >= 90 ? '#2E7D32' : p.pct >= 70 ? '#B26A00' : '#C0392B' }]}>{p.pct == null ? '—' : `${p.pct}`}</Text>
+            <View style={s.trendBar}>
+              {p.pct == null ? null : <>
+                <View style={{ flex: p.late, backgroundColor: '#F2765F' }} />
+                <View style={{ flex: p.ok, backgroundColor: '#4CC38A' }} />
+              </>}
+            </View>
+            <Text style={s.trendDay}>{wk.format(new Date(`${p.d}T12:00:00Z`)).slice(0, 2)}</Text>
+          </View>
+        ))}
+      </View>
+    </TouchableOpacity>
   );
 }
 
@@ -224,10 +259,6 @@ const s = StyleSheet.create({
   quickIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
   quickTitle: { fontSize: 14, fontWeight: '700', color: '#fff' },
   quickSub: { fontSize: 12, color: 'rgba(255,255,255,0.6)', marginTop: 1 },
-  fixes: { backgroundColor: '#FFF8E8', borderRadius: 16, paddingHorizontal: 12 },
-  fix: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
-  fixLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: '#EED9A8' },
-  fixText: { flex: 1, fontSize: 14, fontWeight: '700', color: '#8A5300' },
   item: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
   itemLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.gray200 },
   itemIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
@@ -235,5 +266,14 @@ const s = StyleSheet.create({
   itemSub: { fontSize: 12.5, color: Colors.gray500, marginTop: 1 },
   cue: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, maxWidth: 120 },
   cueText: { fontSize: 12, fontWeight: '700' },
+  trend: { backgroundColor: '#fff', borderRadius: 16, padding: 12, gap: 8 },
+  trendHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  trendTitle: { fontSize: 14, fontWeight: '800', color: Colors.charcoal },
+  trendSub: { fontSize: 12, color: Colors.gray500 },
+  trendRow: { flexDirection: 'row', gap: 6 },
+  trendCol: { flex: 1, alignItems: 'center', gap: 4 },
+  trendPct: { fontSize: 11.5, fontWeight: '800' },
+  trendBar: { width: '100%', height: 34, borderRadius: 6, overflow: 'hidden', backgroundColor: Colors.gray100 },
+  trendDay: { fontSize: 11, fontWeight: '600', color: Colors.gray500 },
   foot: { fontSize: 12, color: Colors.gray500, textAlign: 'center', marginTop: 4 },
 });
