@@ -9,6 +9,7 @@ import type { AppNotification } from '@mercon/mobile-shared/lib/notifications';
 import { updateHeadline } from '@mercon/shared-types';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 import { needsSending, type DriverUpdate, type ExpiryItem, type LiveUnit, type OperatorInvoice, type OperatorTripDocument, type TimeToCheck } from '../../../lib/operator';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 export type Urgency = 'now' | 'today' | 'watch';
 export type ActionGroup = 'trips' | 'whatsapp' | 'documents' | 'money';
@@ -319,7 +320,7 @@ export function buildActions(src: ActionSources): ActionItem[] {
     const since = t.last_heard_at ?? t.planned_start;
     const quiet = minutesSince(since, now);
     if (!since || quiet < PARTNER_QUIET_MINUTES) continue;
-    const ask = `Salam${t.driver_name ? ` ${t.driver_name}` : ''}, MERCON here about trip ${t.ref_id ?? ''}. Where is the truck now? Please send a photo${t.link_sent ? ' on the trip link' : ''}.`;
+    const ask = `Salam${t.driver_name ? ` ${t.driver_name}` : ''}, ${brandText('MERCON')} here about trip ${t.ref_id ?? ''}. Where is the truck now? Please send a photo${t.link_sent ? ' on the trip link' : ''}.`;
     out.push({
       key: `partner-quiet-${t.id}`,
       kind: 'partner-quiet',

@@ -5,6 +5,7 @@ import { Globe, Check, X } from 'lucide-react-native';
 import { safeSecureStore as SecureStore } from './secure-store';
 import { TRANSLATIONS, LanguageMode, TranslationItem } from './translations';
 import { Colors, Radius, Spacing, Typography, Shadows } from '../theme/tokens';
+import { brandText } from './brand';
 
 export type { LanguageMode };
 
@@ -152,11 +153,11 @@ export function formatCurrency(amount: number | string | null | undefined, mode?
 
 export function translate(key: string, fallback?: string, mode?: LanguageMode): string {
   const item: TranslationItem | undefined = TRANSLATIONS[key];
-  if (!item) return fallback || key;
+  if (!item) return brandText(fallback || key);
   const targetMode = mode || currentAppLanguage;
-  if (targetMode === 'ur') return item.ur;
-  if (targetMode === 'ur-en') return bilingual(item.ur, item.en);
-  return item.en;
+  if (targetMode === 'ur') return brandText(item.ur);
+  if (targetMode === 'ur-en') return brandText(bilingual(item.ur, item.en));
+  return brandText(item.en);
 }
 
 export const LanguageProvider = ({ children, rtlLanguages }: { children: ReactNode; rtlLanguages?: LanguageMode[] }) => {
@@ -201,28 +202,28 @@ export const LanguageProvider = ({ children, rtlLanguages }: { children: ReactNo
 
     if (!item) {
       // If key is not found, fallback to provided fallback text or key
-      return fallback || key;
+      return brandText(fallback || key);
     }
 
     if (language === 'en') {
-      return item.en;
+      return brandText(item.en);
     } else if (language === 'ur') {
-      return item.ur;
+      return brandText(item.ur);
     } else if (language === 'ur-en') {
       // Format requested: "urdu and english both should come with urdu written/ english written"
-      return bilingual(item.ur, item.en);
+      return brandText(bilingual(item.ur, item.en));
     }
 
-    return item.en;
+    return brandText(item.en);
   };
 
   const tp = (key: string, fallback?: string): string => {
     const item: TranslationItem | undefined = TRANSLATIONS[key];
-    if (!item) return fallback || key;
-    return language === 'en' ? item.en : item.ur;
+    if (!item) return brandText(fallback || key);
+    return brandText(language === 'en' ? item.en : item.ur);
   };
 
-  const tr = (en: string, ur: string): string => (language === 'en' ? en : language === 'ur' ? ur : bilingual(ur, en));
+  const tr = (en: string, ur: string): string => brandText(language === 'en' ? en : language === 'ur' ? ur : bilingual(ur, en));
 
   const openLanguageModal = () => setIsModalOpen(true);
   const closeLanguageModal = () => setIsModalOpen(false);

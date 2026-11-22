@@ -27,6 +27,7 @@ import {
   ACTIVITY_LABEL, LEVEL_LABEL, LEVEL_TONE, LOC_TEXT, NOTIF_TEXT, PUSH_LABEL, activityDetail, driverPhoneApi, driverPhoneKey, isAlarming, isOlderVersion, timeAgo, tripTrailKey,
   type ActivityRow, type DriverDevice, type NotificationTrail, type PushStatus,
 } from './driverPhone';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 type Tab = 'trip' | 'phone' | 'notifications' | 'activity';
 
@@ -94,7 +95,7 @@ export default function DriverActivityScreen() {
       return (
         <>
           {active.length === 0 ? (
-            <Card><Text style={[s.reason, { color: TONE.red.fg }]}>No phone registered. The driver needs to log in to the MERCON Driver app.</Text></Card>
+            <Card><Text style={[s.reason, { color: TONE.red.fg }]}>{brandText('No phone registered. The driver needs to log in to the MERCON Driver app.')}</Text></Card>
           ) : active.map((d) => <DeviceCard key={d.id} d={d} minVersion={data.minVersion} latestVersion={data.latestVersion} />)}
           {old.length ? (
             <>

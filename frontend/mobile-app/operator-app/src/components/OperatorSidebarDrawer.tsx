@@ -28,6 +28,7 @@ import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { isOnRoad, operatorService } from '@/lib/operator';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TONE, type Tone } from '@/features/trips/details/tripDetailsModel';
+import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
 
 const ZINC = {
   fg: '#3E3C3D',
@@ -255,10 +256,10 @@ export function OperatorSidebarDrawer({ visible, onClose, side = 'right' }: Oper
           <View style={styles.header}>
             <View style={styles.brandTile}>
               {/* Same mark as the web dashboard's sidebar (merconclosed.png). */}
-              <Image source={require('@mercon/mobile-shared/assets/images/merconclosed.png')} style={styles.mark} resizeMode="contain" accessibilityLabel="MERCON" />
+              <Image source={BRAND.mark} style={styles.mark} resizeMode="contain" accessibilityLabel={brandText("MERCON")} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.brand}>MERCON</Text>
+              <Text style={styles.brand}>{BRAND.wordmark}</Text>
               <Text style={styles.brandSub}>Operations</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.iconBtn} accessibilityLabel="Close menu" hitSlop={6}>

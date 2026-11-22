@@ -10,6 +10,7 @@
  */
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 export interface PackFile {
   /** Unique per file — names the cached download. */
@@ -104,7 +105,7 @@ function drawCover(pdf: PDFDocument, cover: PackCover, contents: string[], bold:
     }
   }
   const stamp = new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
-  page.drawText(`Prepared ${stamp} · MERCON`, { x: 48, y: 36, size: 9, font: regular, color: rgb(0.6, 0.6, 0.64) });
+  page.drawText(brandText(`Prepared ${stamp} · MERCON`), { x: 48, y: 36, size: 9, font: regular, color: rgb(0.6, 0.6, 0.64) });
 }
 
 /**
@@ -122,7 +123,7 @@ export async function buildDocumentPack(
   const FileSystem = require('expo-file-system/legacy');
   const pdf = await PDFDocument.create();
   pdf.setTitle(printable(cover?.title ?? fileName));
-  pdf.setProducer('MERCON');
+  pdf.setProducer(brandText('MERCON'));
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
 

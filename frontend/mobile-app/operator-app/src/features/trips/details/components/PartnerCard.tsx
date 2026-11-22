@@ -18,6 +18,7 @@ import { operatorService, type OperatorTripDetail, type PartnerLink } from '../.
 import { sortedStops, stopName, type Formatters } from '../tripDetailsModel';
 import { Card, INK, MUTED, WA_LIGHT, WA_INK, tap } from './parts';
 import { TimeWheel } from './TimeWheel';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 const CLOSED = ['Completed', 'Invoiced', 'Cancelled'];
 const DAY = 24 * 3600_000;
@@ -35,7 +36,7 @@ function linkMessage(trip: OperatorTripDetail, url: string): string {
   const stops = sortedStops(trip);
   const route = stops.length ? `${stops[0].location_name ?? ''} → ${stops[stops.length - 1].location_name ?? ''}` : '';
   return [
-    `MERCON · Trip ${trip.ref_id ?? ''}`.trim(),
+    brandText(`MERCON · Trip ${trip.ref_id ?? ''}`).trim(),
     route,
     '',
     'Open this link and at every stop tap "Arrived", then "Leaving" when you go — with a photo each time:',

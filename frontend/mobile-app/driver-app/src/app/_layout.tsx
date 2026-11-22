@@ -20,6 +20,7 @@ import { AcknowledgeTripsPrompt } from '@/components/AcknowledgeTripsPrompt';
 import { PhoneHealthWatcher, PhoneSetupBanner, UpdateRequiredScreen } from '@/components/PhoneHealthManager';
 import { PhoneSetupGuide, PhoneSetupReminder } from '@/components/PhoneSetupGuide';
 import { signInDriver, syncPushToken, unregisterPushToken } from '@/services/auth';
+import { BRAND } from '@mercon/mobile-shared/lib/brand';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -59,7 +60,7 @@ function RootNavigator() {
     return (
       <View style={styles.splashContainer}>
         <Image
-          source={require('@mercon/mobile-shared/assets/images/merconclosed-logo.webp')}
+          source={BRAND.markWebp}
           style={styles.splashLogo}
           resizeMode="contain"
         />

@@ -18,6 +18,7 @@ import {
   type CreateCustomerInput, type OperatorCustomer,
 } from '@/lib/operator';
 import { ChoiceCards, Field, FormHeader, SaveBar, Section, SwitchRow, formStyles } from '@/features/users/components/FormKit';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 const PAYMENT_TERMS = ['Net 15 Days', 'Net 30 Days', 'Net 45 Days', 'Net 60 Days'];
 type Workflow = NonNullable<CreateCustomerInput['driver_workflow']>;
@@ -223,7 +224,7 @@ function CustomerForm({ customer, onDone }: { customer?: OperatorCustomer; onDon
             value={workflow}
             onChange={setWorkflow}
             options={[
-              { value: 'NATIVE', title: 'MERCON Driver app', description: 'Drivers update trips in our app', Icon: Truck },
+              { value: 'NATIVE', title: brandText('MERCON Driver app'), description: 'Drivers update trips in our app', Icon: Truck },
               { value: 'EXTERNAL_APP', title: 'Customer’s own app', description: 'Drivers update trips in the customer’s app', Icon: Smartphone },
             ]}
           />

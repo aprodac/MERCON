@@ -21,6 +21,7 @@ import { useLanguage, formatCurrency } from '@mercon/mobile-shared/lib/language-
 import { useNotifications } from '../hooks/use-notifications';
 import { HelpSupportSheet } from '../components/HelpSupportSheet';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const FILE_BASE = API_URL.replace(/\/api\/?$/, '');
@@ -74,7 +75,7 @@ async function shareDocToWhatsApp(
   vehiclePlate?: string | null
 ) {
   const text = [
-    `📄 *MERCON Logistics — Driver Document*`,
+    brandText(`📄 *MERCON Logistics — Driver Document*`),
     ``,
     `*Document:* ${doc.defaultTitle}`,
     `*Driver Name:* ${driverName}`,
@@ -497,7 +498,7 @@ export default function ProfileScreen() {
               <View style={styles.docPreviewHeaderRow}>
                 <View style={styles.docPreviewBrandBadge}>
                   <Lock size={12} color="#15803D" strokeWidth={2} />
-                  <Text style={styles.docPreviewBrandText}>MERCON REGISTRY</Text>
+                  <Text style={styles.docPreviewBrandText}>{brandText('MERCON REGISTRY')}</Text>
                 </View>
                 <View
                   style={[

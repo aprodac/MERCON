@@ -31,6 +31,7 @@ import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 import { companyDayKey, inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 import { useNotifications } from '../hooks/use-notifications';
 import { localizeNotification } from '../utils/notificationText';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 
 const WORKFLOW_URDU_LABEL: Record<string, string> = {
@@ -984,7 +985,7 @@ const HomeScreen = () => {
                     </View>
                     <View style={styles.customerMetaCol}>
                       <Text style={styles.scheduledCustomerName} numberOfLines={1}>
-                        {st.customer?.name || 'MERCON Customer'}
+                        {st.customer?.name || brandText('MERCON Customer')}
                       </Text>
                       <Text style={styles.scheduledTripIdText}>{t('label_trip_id', 'Trip ID')} · {tripRef}</Text>
                     </View>

@@ -246,6 +246,8 @@ export default (): ExpoConfig => ({
     // isn't set — per-client, so a misconfigured build can't silently talk to
     // another client's API.
     apiUrl: client.apiUrl,
+    // Read by shared/lib/brand.ts: which client's name and logos the screens show.
+    client: clientKey,
     brandColor: client.brandColor,
     brandColorLight: client.brandColorLight,
     brandColorDark: client.brandColorDark,

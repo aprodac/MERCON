@@ -23,6 +23,7 @@ import { addDays, periodRange, rangeText, todayIn } from './reportModel';
 import { ReportPreview } from './ReportPreview';
 import { useSheetChoices, type SheetKind } from './tripSheets';
 import { ColumnsField } from './ColumnsField';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 type Period = 'today' | 'yesterday' | 'day' | 'week' | 'month' | 'last_month';
 const PERIODS = iconOptions([
@@ -121,7 +122,7 @@ export default function CustomerSheetScreen() {
         <Text style={[f.hint, { textAlign: 'center' }]}>You see the sheet before it downloads.</Text>
       </ScrollView>
 
-      <SaveBar primary="Preview & download" onPrimary={() => setPreview(true)} disabled={!chosen} figures={figures} pill={chosen ? { text: chosen.key === 'standard' ? 'Mercon sheet' : chosen.tag.startsWith('Shared') ? 'Shared layout' : 'Their layout', tone: 'none' } : null} />
+      <SaveBar primary="Preview & download" onPrimary={() => setPreview(true)} disabled={!chosen} figures={figures} pill={chosen ? { text: chosen.key === 'standard' ? brandText('Mercon sheet') : chosen.tag.startsWith('Shared') ? 'Shared layout' : 'Their layout', tone: 'none' } : null} />
 
       {chosen ? (
         <ReportPreview visible={preview} title={sheetKind === 'trips' ? `Trip sheet · ${who}` : `Statement · ${who}`} sub={rangeText(range.start, range.end)}

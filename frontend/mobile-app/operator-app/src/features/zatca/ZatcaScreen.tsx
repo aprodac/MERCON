@@ -20,6 +20,7 @@ import { tap } from '../trips/create/components/ui';
 import { C, FormHeader, Label, NO_OUTLINE, Section, f } from '../costs/formUi';
 import { BigButton, Card, Heading, InfoRow, MONO, Tag, ymdText, riyadhYmd } from '../finance/financeUi';
 import { zatcaApi, ZatcaProblem, type ZatcaEnvironment, type ZatcaInvoiceTypes, type ZatcaProfileForm, type ZatcaStatus } from './zatcaApi';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 type StepId = 'details' | 'connect' | 'checks' | 'live';
 const STEPS: { id: StepId; title: string; hint: string; icon: LucideIcon }[] = [
@@ -74,7 +75,7 @@ export default function ZatcaScreen() {
     body = <ActivityIndicator color={C.brand} style={{ marginTop: 40 }} />;
   } else if (err) {
     body = err.code === 'MODULE_DISABLED'
-      ? <Blocked icon={Lock} title="ZATCA isn’t switched on" text="The ZATCA module is off for this company. Ask the Mercon team to turn it on (Settings → Modules on the web)." />
+      ? <Blocked icon={Lock} title="ZATCA isn’t switched on" text={brandText("The ZATCA module is off for this company. Ask the Mercon team to turn it on (Settings → Modules on the web).")} />
       : <Blocked icon={AlertTriangle} title="Couldn’t load the ZATCA connection" text={err.message} />;
   } else if (s) {
     const current = STEP_FOR_STATUS[s.status];
@@ -109,7 +110,7 @@ export default function ZatcaScreen() {
         </Card>
 
         {!s.encryptionKeyConfigured ? (
-          <Notice tone="warn" title="This server can’t store ZATCA certificates yet" text="It has no DATA_ENCRYPTION_KEY. The Mercon team adds it on the server; connecting stays off until then." />
+          <Notice tone="warn" title="This server can’t store ZATCA certificates yet" text={brandText("It has no DATA_ENCRYPTION_KEY. The Mercon team adds it on the server; connecting stays off until then.")} />
         ) : null}
         {s.certificateUnreadable ? (
           <Notice tone="bad" title="The stored certificate can’t be used on this server" text="Its encryption key changed. Reset the connection and connect again." />
@@ -187,7 +188,7 @@ function DetailsStep({ status, onSaved, onError }: { status: ZatcaStatus; onSave
       </Section>
       <Section icon={Building2} tone="blue" title="Seller (as on the VAT registration)">
         {field('sellerNameAr', 'Seller name (Arabic)', { placeholder: 'شركة ميركون للخدمات اللوجستية', rtl: true })}
-        {field('sellerNameEn', 'Seller name (English, optional)', { placeholder: 'Mercon Logistics Services Company' })}
+        {field('sellerNameEn', 'Seller name (English, optional)', { placeholder: brandText('Mercon Logistics Services Company') })}
         {field('vatNumber', 'VAT number', { placeholder: '3XXXXXXXXXXXXX3', numeric: 15 })}
         {field('crNumber', 'CR number', { placeholder: '10 digits', numeric: 10 })}
         {field('branchName', 'Branch name', { placeholder: 'Head office' })}
@@ -344,7 +345,7 @@ function ResetSheet({ visible, live, onClose, onDone, onError }: { visible: bool
           <View style={f.grab} />
           <Text style={f.sheetTitle}>Reset the ZATCA connection?</Text>
           <Text style={f.sheetText}>
-            {live ? 'This company is live with ZATCA — only the Mercon team can reset a live production connection.' : 'The key and certificates are deleted and the connection starts again from step 2. Business details and the invoice counter are kept.'}
+            {live ? brandText('This company is live with ZATCA — only the Mercon team can reset a live production connection.') : 'The key and certificates are deleted and the connection starts again from step 2. Business details and the invoice counter are kept.'}
           </Text>
           <Label>Type RESET to confirm</Label>
           <TextInput value={typed} onChangeText={(t) => setTyped(t.toUpperCase())} autoCapitalize="characters" placeholder="RESET" placeholderTextColor={C.faint} style={[st.otp, { letterSpacing: 4 }, NO_OUTLINE]} />
