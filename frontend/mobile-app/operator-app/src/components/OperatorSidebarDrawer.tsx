@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
   Map as MapIcon,
-  Bell, BellRing, Building2, CreditCard, FileBarChart, FileText, Fuel, Receipt, FolderOpen, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wrench, X,
+  Bell, BellRing, Building2, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, Receipt, FolderOpen, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wrench, X,
   type LucideIcon,
   Trash2,
 } from 'lucide-react-native';
@@ -94,6 +94,7 @@ const GROUPS: MenuGroup[] = [
       { Icon: Tag, label: 'Quotations', route: '/quotations', keywords: 'rates lanes' },
       { Icon: Receipt, label: 'Costs', route: '/costs', keywords: 'expenses tolls parking tyres fees maintenance workshop receipts' },
       { Icon: FileText, label: 'Invoices', route: '/invoices', badges: ['invoices'], keywords: 'billing payments bill customers owe overdue ready to bill vat' },
+      { Icon: ShieldCheck, label: 'ZATCA e-invoicing', route: '/zatca', adminOnly: true, keywords: 'zatca fatoora e-invoice einvoice vat tax certificate otp csid phase 2' },
       { Icon: CreditCard, label: 'Expenses', route: '/expenses', keywords: 'costs receipts salary rent utilities office bills pending payee' },
     ],
   },

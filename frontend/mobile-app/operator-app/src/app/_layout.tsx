@@ -113,6 +113,7 @@ function RootNavigator() {
         <Stack.Screen name="expense-details" />
         <Stack.Screen name="invoice-create" />
         <Stack.Screen name="invoice-details" />
+        <Stack.Screen name="zatca" />
       </Stack>
 
       {showBottomNav && (
