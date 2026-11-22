@@ -23,7 +23,8 @@ export const OTHER = '#B4B2AC';
 /** Revenue / money in, costs / money out, and the result. */
 export const INK_UP = '#2a78d6';
 export const INK_DOWN = '#eb6834';
-export const RESULT_GOOD = '#184f95';
+/** The bottom line (profit, end cash, VAT to pay) in brand charcoal; a loss in red. */
+export const RESULT_GOOD = '#3E3C3D';
 export const RESULT_BAD = '#e34948';
 /** Lateness, ordinal: one orange ramp, light (not due) to dark (90+ days). Validated --ordinal. */
 export const AGE = ['#f09a6a', '#e57a45', '#cf5a24', '#a8441a', '#7a2f10'] as const;

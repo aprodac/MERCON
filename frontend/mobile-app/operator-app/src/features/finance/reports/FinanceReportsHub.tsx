@@ -68,7 +68,7 @@ export default function FinanceReportsHub() {
         <MonthColumns points={months.map((m, i) => ({ label: m.label, value: monthly[i]?.data?.net_profit ?? null, current: i === months.length - 1 }))} />
         <TouchableOpacity style={st.open} onPress={() => go('/fin-pnl')} accessibilityRole="button">
           <Text style={st.openText}>Open profit & loss</Text>
-          <ChevronRight size={15} color={C.brand} />
+          <ChevronRight size={15} color="#FFFFFF" />
         </TouchableOpacity>
       </Summary>
 
@@ -144,8 +144,8 @@ const st = StyleSheet.create({
   tile: { width: '48.5%', flexGrow: 1, backgroundColor: '#FFFFFF', borderRadius: 18, padding: 13, gap: 6, shadowColor: '#1F1D1E', shadowOpacity: 0.05, shadowRadius: 12, shadowOffset: { width: 0, height: 3 }, elevation: 1 },
   tileHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   tileIcon: { width: 24, height: 24, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  open: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginTop: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
-  openText: { fontSize: 13.5, fontWeight: '700', color: C.brand },
+  open: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginTop: 12, height: 42, borderRadius: 12, backgroundColor: '#3E3C3D' },
+  openText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
   tileLabel: { flex: 1, fontSize: 12.5, fontWeight: '600', color: C.sub },
   tileValue: { fontSize: 22, fontWeight: '800', color: C.ink, letterSpacing: -0.4 },
   tileSub: { fontSize: 12, fontWeight: '600', color: C.sub },

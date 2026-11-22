@@ -94,7 +94,8 @@ export function ProfitLossScreen() {
 
 /* ───────── Balance sheet ───────── */
 
-const OWN = ['#184f95', '#2a78d6', '#6da7ec', '#b7d3f6'];
+/** What we own: a charcoal scale, darkest = biggest group. */
+const OWN = ['#3E3C3D', '#6B6966', '#9A9893', '#CBC9C3'];
 
 export function BalanceSheetScreen() {
   const [asOf, setAsOf] = useState<AsOfId>('today');
@@ -104,7 +105,7 @@ export function BalanceSheetScreen() {
   const banks = d?.assets.filter((a) => a.is_bank_or_cash) ?? [];
   const cash = banks.length ? banks.reduce((a, x) => a + x.amount, 0) : null;
 
-  // What we own: the biggest asset groups in one blue ramp (dark = biggest); owed + equity beside it.
+  // What we own: the biggest asset groups in one charcoal scale (dark = biggest); owed + equity beside it.
   const own: Part[] = useMemo(() => {
     const g = groupsOf(d?.assets ?? []).filter((x) => x.value > 0);
     const head = g.slice(0, 3).map((x, i) => ({ ...x, color: OWN[i] }));
