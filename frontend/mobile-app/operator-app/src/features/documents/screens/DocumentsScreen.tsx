@@ -14,7 +14,9 @@
  * grid of folders — one per driver or truck, coloured by its worst document:
  * red when something is expired or missing, amber when something is about to
  * expire, green when everything is in order. Open a folder to see its
- * documents as sheets in the same colours; tap a sheet to view the file,
+ * documents as sheets in the same colours. Tapping a filed document opens it
+ * in the in-app viewer (PDF or photo, swipe to the folder's next document);
+ * its "Replace" button — or tapping a missing one — opens the sheet to
  * upload a new one (a file such as a PDF, or a photo from the camera or gallery, with its expiry date)
  * or delete it — deleted documents go to the web's Recently deleted for 30 days.
  *
@@ -26,13 +28,13 @@
  * documents, then the files themselves go through the phone's share sheet.
  */
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, Linking, Modal, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, Modal, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BookUser, Camera, ClipboardCheck, Eye, FileBadge, FileSignature, FileText, FolderOpen, IdCard, ImageIcon,
-  Plus, ShieldCheck, Trash2, Truck, ArrowLeft, Building2, Check, Upload, X, type LucideIcon,
+  Pencil, Plus, ShieldCheck, Trash2, Truck, ArrowLeft, Building2, Check, Upload, X, type LucideIcon,
 } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
@@ -47,6 +49,7 @@ import { ListSearch, listPage } from '@/components/ListSearch';
 import { CompanyAvatar, shortName } from '@/features/trips/create/components/ui';
 import { WhatsAppIcon } from '@/features/dashboard/components/VehicleCard';
 import { shareDocumentFiles } from '../shareDocuments';
+import { DocumentViewer, type ViewerDocument } from '../DocumentViewer';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
@@ -131,6 +134,26 @@ function slotDate(s: Slot): string {
   return new Date(s.doc.expiry_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
+/** Every file of a folder's filed documents, in sheet order, for the viewer; and which sheet each file belongs to. */
+function viewerDocs(owner: Owner, slots: Slot[]): { docs: ViewerDocument[]; slotOf: Map<string, Slot> } {
+  const docs: ViewerDocument[] = [];
+  const slotOfFile = new Map<string, Slot>();
+  for (const x of slots) {
+    if (!x.doc) continue;
+    const files = x.doc.files?.length ? x.doc.files : x.doc.file_url ? [{ id: x.doc.id, file_url: x.doc.file_url }] : [];
+    files.forEach((f, i) => {
+      docs.push({
+        id: f.id,
+        url: f.file_url,
+        title: files.length > 1 ? `${x.type.name} · ${i + 1}/${files.length}` : x.type.name,
+        subtitle: `${owner.name} · ${slotText(x)}`,
+      });
+      slotOfFile.set(f.id, x);
+    });
+  }
+  return { docs, slotOf: slotOfFile };
+}
+
 /** An icon for the kind of document, so a licence and an insurance paper don't look the same. */
 function docIcon(label: string): LucideIcon {
   const t = label.toLowerCase();
@@ -198,6 +221,8 @@ export default function DocumentsScreen() {
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<{ owner: Owner; slot: Slot } | null>(null);
+  /** The in-app viewer: a folder's files, opened at one of them. */
+  const [viewer, setViewer] = useState<{ owner: Owner; docs: ViewerDocument[]; slotOf: Map<string, Slot>; index: number } | null>(null);
   /** The folder that is open; null = the grid of folders. */
   const [openId, setOpenId] = useState<string | null>(fromOwner);
   // Fixed while the page is open, so a line doesn't change group mid-scroll; refresh moves it on.
@@ -284,6 +309,14 @@ export default function DocumentsScreen() {
   const refreshing = filed.isRefetching || owners.isRefetching;
   const refresh = () => { setNow(Date.now()); types.refetch(); filed.refetch(); owners.refetch(); };
 
+  /** Opens the viewer on a sheet's file, with the folder's other documents a swipe away. */
+  const view = (owner: Owner, slots: Slot[], slot: Slot) => {
+    const { docs, slotOf: map } = viewerDocs(owner, slots);
+    const at = docs.findIndex((d) => map.get(d.id) === slot);
+    if (at < 0) { setPicked({ owner, slot }); return; }
+    setViewer({ owner, docs, slotOf: map, index: at });
+  };
+
   const segment = (
     <View style={s.segment}>
       {(['Driver', 'Vehicle', 'Company'] as Kind[]).map((k) => {
@@ -323,6 +356,7 @@ export default function DocumentsScreen() {
               onBack={kind === 'Company' ? undefined : fromOwner && openId === fromOwner ? () => router.back() : () => setOpenId(null)}
               onOwner={kind === 'Company' ? undefined : () => router.push({ pathname: openGroup.owner.kind === 'Driver' ? '/driver-details' : '/vehicle-details', params: { id: openGroup.owner.id } })}
               onSlot={(slot) => setPicked({ owner: openGroup.owner, slot })}
+              onView={(slot) => view(openGroup.owner, openGroup.slots, slot)}
             />
           </View>
         </ScrollView>
@@ -374,8 +408,30 @@ export default function DocumentsScreen() {
         />
       )}
 
+      <DocumentViewer
+        docs={viewer?.docs ?? null}
+        startIndex={viewer?.index ?? 0}
+        onClose={() => setViewer(null)}
+        extraAction={{
+          label: 'Replace',
+          icon: Pencil,
+          onPress: (d) => {
+            const slot = viewer?.slotOf.get(d.id);
+            const owner = viewer?.owner;
+            setViewer(null);
+            // The sheet opens once the viewer has slid away (two modals at once don't show on iOS).
+            if (slot && owner) setTimeout(() => setPicked({ owner, slot }), 350);
+          },
+        }}
+      />
+
       <SlotSheet
         picked={picked}
+        onView={(owner, slot) => {
+          const g = groups.find((x) => x.owner.id === owner.id);
+          setPicked(null);
+          setTimeout(() => view(owner, g?.slots ?? [slot], slot), 350);
+        }}
         onClose={() => setPicked(null)}
         onChanged={() => {
           queryClient.invalidateQueries({ queryKey: ['documents', 'filed'] });
@@ -422,7 +478,7 @@ function Folder({ group: g, onPress }: { group: Group; onPress: () => void }) {
 }
 
 /** An open folder: whose it is, then its documents as sheets. WhatsApp turns the sheets into a pick list. */
-function OpenFolder({ group: g, onBack, onOwner, onSlot }: { group: Group; onBack?: () => void; onOwner?: () => void; onSlot: (slot: Slot) => void }) {
+function OpenFolder({ group: g, onBack, onOwner, onSlot, onView }: { group: Group; onBack?: () => void; onOwner?: () => void; onSlot: (slot: Slot) => void; onView: (slot: Slot) => void }) {
   const sum = summary(g);
   const headTone = TONE[sum.state];
   const fileOf = (x: Slot) => x.doc?.file_url || x.doc?.files?.[0]?.file_url || null;
@@ -497,7 +553,7 @@ function OpenFolder({ group: g, onBack, onOwner, onSlot }: { group: Group; onBac
               style={[s.sheet, { backgroundColor: tone.bg, borderColor: tone.edge }, !x.doc && s.sheetEmpty, choosing && !canSend && { opacity: 0.4 }, choosing && on && s.sheetOn]}
               activeOpacity={0.75}
               disabled={choosing && !canSend}
-              onPress={() => (choosing ? toggle(x.type.id) : onSlot(x))}
+              onPress={() => (choosing ? toggle(x.type.id) : x.doc && fileOf(x) ? onView(x) : onSlot(x))}
               accessibilityRole={choosing ? 'checkbox' : 'button'}
               accessibilityState={choosing ? { checked: on } : undefined}
               accessibilityLabel={`${x.type.name}, ${slotText(x)}`}
@@ -532,18 +588,20 @@ function OpenFolder({ group: g, onBack, onOwner, onSlot }: { group: Group; onBac
 }
 
 /** One document's actions: view, upload (or replace) and delete. */
-function SlotSheet({ picked, onClose, onChanged }: { picked: { owner: Owner; slot: Slot } | null; onClose: () => void; onChanged: () => void }) {
+function SlotSheet({ picked, onClose, onChanged, onView }: { picked: { owner: Owner; slot: Slot } | null; onClose: () => void; onChanged: () => void; onView: (owner: Owner, slot: Slot) => void }) {
   return (
     <AppModal visible={!!picked} onClose={onClose} type="bottom-sheet" title={picked?.slot.type.name ?? ''}>
-      {picked ? <SlotActions key={`${picked.owner.id}:${picked.slot.type.id}`} owner={picked.owner} slot={picked.slot} onClose={onClose} onChanged={onChanged} /> : null}
+      {picked ? <SlotActions key={`${picked.owner.id}:${picked.slot.type.id}`} owner={picked.owner} slot={picked.slot} onClose={onClose} onChanged={onChanged} onView={() => onView(picked.owner, picked.slot)} /> : null}
     </AppModal>
   );
 }
 
-function SlotActions({ owner, slot, onClose, onChanged }: { owner: Owner; slot: Slot; onClose: () => void; onChanged: () => void }) {
+function SlotActions({ owner, slot, onClose, onChanged, onView }: { owner: Owner; slot: Slot; onClose: () => void; onChanged: () => void; onView: () => void }) {
   const [photo, setPhoto] = useState<{ uri: string; fileName?: string | null; mimeType?: string | null } | null>(null);
   /** The picked photo, big, before it replaces the current one (TestFlight 15 Nov: "view current uploaded photo"). */
   const [viewing, setViewing] = useState(false);
+  /** The picked PDF, in the in-app viewer, before it is uploaded. */
+  const [viewingFile, setViewingFile] = useState(false);
   const [expiry, setExpiry] = useState('');
   const [issue, setIssue] = useState('');
   const [dateFor, setDateFor] = useState<'expiry' | 'issue' | null>(null);
@@ -625,7 +683,7 @@ function SlotActions({ owner, slot, onClose, onChanged }: { owner: Owner; slot: 
 
       {slot.doc ? (
         <View style={s.actions}>
-          <TouchableOpacity style={[s.action, !fileUrl && { opacity: 0.5 }]} disabled={!fileUrl || busy} activeOpacity={0.8} onPress={() => fileUrl && Linking.openURL(fileUrl).catch(() => Alert.alert('Couldn’t open the file'))}>
+          <TouchableOpacity style={[s.action, !fileUrl && { opacity: 0.5 }]} disabled={!fileUrl || busy} activeOpacity={0.8} onPress={onView}>
             <Eye size={18} color={INK} />
             <Text style={s.actionText}>View file</Text>
           </TouchableOpacity>
@@ -642,6 +700,10 @@ function SlotActions({ owner, slot, onClose, onChanged }: { owner: Owner; slot: 
           <Text style={{ color: '#fff', textAlign: 'center', marginTop: 12, fontWeight: '600' }}>Tap to close</Text>
         </TouchableOpacity>
       </Modal>
+      <DocumentViewer
+        docs={viewingFile && photo ? [{ id: `picked-${slot.type.id}`, url: photo.uri, mime: photo.mimeType, title: photo.fileName || slot.type.name, subtitle: `Not uploaded yet · ${owner.name}` }] : null}
+        onClose={() => setViewingFile(false)}
+      />
       <Text style={s.sheetHead}>{slot.doc ? 'Replace with a new one' : 'Upload'}</Text>
       {photo ? (
         <View style={s.preview}>
@@ -652,7 +714,7 @@ function SlotActions({ owner, slot, onClose, onChanged }: { owner: Owner; slot: 
           )}
           <Text style={[s.actionText, { flex: 1 }]} numberOfLines={1}>{isPdf ? photo.fileName || 'File ready' : 'Photo ready'}</Text>
           {isPdf ? (
-            <TouchableOpacity onPress={() => Linking.openURL(photo.uri).catch(() => {})} hitSlop={10}><Text style={{ color: '#2449A8', fontWeight: '700' }}>View</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => setViewingFile(true)} hitSlop={10}><Text style={{ color: '#2449A8', fontWeight: '700' }}>View</Text></TouchableOpacity>
           ) : (
             <TouchableOpacity onPress={() => setViewing(true)} hitSlop={10}><Text style={{ color: '#2449A8', fontWeight: '700' }}>View</Text></TouchableOpacity>
           )}

@@ -1,3 +1,22 @@
+NEW: TRIP DETAILS > DRIVER & TRUCK DOCUMENTS (22 Nov) — needs this new build
+1. A trip with a driver and a truck > Details: under "Truck and driver" there is "Driver & truck documents". Two tabs: the driver (photo, name, "All in order" / "1 expiring" / "2 missing") and the truck (plate, same).
+2. If something is expired / missing / expiring, a coloured line names it, e.g. "Iqama expires in 12 days". Tap it: it opens.
+3. The cards scroll sideways: photos show the photo, PDFs a paper with a red PDF tag. Expired and missing ones come first.
+4. Tap a card: the document opens in the app; swipe to the driver's (or truck's) other documents.
+5. Tap a missing card: the driver's / truck's folder opens to upload it.
+6. "Send": every document gets a tick; untick some, tap "Send N on WhatsApp", pick the chat. The files themselves arrive, with a caption naming the driver / truck and the trip.
+7. "One PDF": the usual pack sheet, with the trip on its details page. "Folder": the Documents folder of that driver / truck.
+8. A third-party trip: the section is not there.
+
+NEW: DOCUMENTS OPEN INSIDE THE APP (22 Nov) — needs this new build
+1. Documents > Drivers > a driver's folder: tap a document that is on file. It opens full screen in the app (not Chrome / Safari). A PDF shows all its pages; pinch to zoom. A photo pinches to zoom.
+2. Swipe left / right (or tap ‹ ›): the folder's next document opens. The top says "2 of 5".
+3. Footer: "Send" opens the share sheet (WhatsApp); "Open with…" offers Files / a PDF reader / Print; "Replace" closes the viewer and opens the upload sheet for that document.
+4. Tap a "Missing" document: the upload sheet opens as before. Pick a PDF with "Upload file", tap "View": it opens in the viewer before you upload.
+5. Vehicles > a truck > Docs: tap a document — same viewer, swipe to the truck's other documents.
+6. A trip > Details > Documents: tap a PDF — same viewer (no browser).
+7. Android: the first PDF needs internet for the reader; check a multi-page PDF draws every page.
+
 NEW: CUSTOMER SAVED PLACES + CHANGE PIN (17 Nov)
 1. Customers > a customer > Places: "Add place", type the name, Next, paste the location link the customer sent (or move the map), Save place. It shows with "Exact".
 2. Tap a place: Open in Maps / Change pin / Rename / Remove. Remove takes it off the list (old trips keep their stop). Create trip > route offers the places on the list.
