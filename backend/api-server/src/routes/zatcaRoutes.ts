@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { activateZatcaProduction, connectZatca, getZatcaStatus, resetZatca, updateZatcaProfile } from '../controllers/zatcaController';
+import { activateZatcaProduction, connectZatca, runZatcaComplianceChecks, getZatcaStatus, resetZatca, updateZatcaProfile } from '../controllers/zatcaController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 import { validate } from '../middlewares/validate';
@@ -16,6 +16,7 @@ router.use(requireModuleEnabled('zatca'));
 router.get('/', getZatcaStatus);
 router.put('/profile', validate({ body: zatcaProfileBody }), updateZatcaProfile);
 router.post('/connect', validate({ body: zatcaConnectBody }), connectZatca);
+router.post('/compliance-checks', runZatcaComplianceChecks);
 router.post('/production', activateZatcaProduction);
 router.post('/reset', validate({ body: zatcaResetBody }), resetZatca);
 

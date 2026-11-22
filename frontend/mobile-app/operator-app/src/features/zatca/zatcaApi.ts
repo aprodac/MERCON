@@ -46,7 +46,10 @@ export const zatcaApi = {
     try { const { data } = await api.put('/zatca/profile', form); return data.data; } catch (e) { return problem(e); }
   },
   async connect(otp: string): Promise<ZatcaStatus> {
-    try { const { data } = await api.post('/zatca/connect', { otp }); return data.data; } catch (e) { return problem(e); }
+    try { const { data } = await api.post('/zatca/connect', { otp }, { timeout: 120_000 }); return data.data; } catch (e) { return problem(e); }
+  },
+  async runChecks(): Promise<ZatcaStatus> {
+    try { const { data } = await api.post('/zatca/compliance-checks', {}, { timeout: 120_000 }); return data.data; } catch (e) { return problem(e); }
   },
   async activate(): Promise<ZatcaStatus> {
     try { const { data } = await api.post('/zatca/production'); return data.data; } catch (e) { return problem(e); }

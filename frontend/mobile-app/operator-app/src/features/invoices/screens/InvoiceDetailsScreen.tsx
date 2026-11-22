@@ -12,7 +12,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Ban, Banknote, CheckCircle2, CircleDollarSign, FileDown, FilePen, MessageCircle, MoreHorizontal, Pencil, Send, Share2, Trash2,
+  Ban, Banknote, CheckCircle2, CircleDollarSign, FileDown, FilePen, MessageCircle, MoreHorizontal, Pencil, Send, Share2, ShieldCheck, Trash2,
 } from 'lucide-react-native';
 import { EXPENSE_PAYMENT_METHODS } from '@mercon/shared-types';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
@@ -85,7 +85,7 @@ export default function InvoiceDetailsScreen() {
   const due = dueText(i);
   const open = i.status === 'Issued' || i.status === 'PartiallyPaid';
   const paidPct = i.total_amount > 0 ? Math.min(1, Math.max(0, (i.total_amount - i.balance_due) / i.total_amount)) : 0;
-  const canVoid = i.status === 'Issued' && i.payments.length === 0 && i.credited_amount <= 0;
+  const canVoid = i.status === 'Issued' && i.payments.length === 0 && i.credited_amount <= 0 && i.zatca_status !== 'CLEARED' && i.zatca_status !== 'REPORTED';
   const phone = (i.customer?.whatsapp_number || i.customer?.contact_phone || '').replace(/[^0-9]/g, '');
 
   const refresh = () => {
@@ -175,6 +175,18 @@ export default function InvoiceDetailsScreen() {
             <BigButton label={i.status === 'Draft' ? 'Preview tax invoice PDF' : 'Tax invoice PDF'} icon={FileDown} ghost busy={busy === 'pdf'} onPress={pdf} />
           </View>
         </Card>
+
+        {i.zatca_status ? (
+          <View style={[s.zatca, i.zatca_status === 'REJECTED' ? { backgroundColor: '#FCEBEB' } : null]}>
+            <ShieldCheck size={16} color={i.zatca_status === 'REJECTED' ? C.bad : C.ok} />
+            <View style={{ flex: 1 }}>
+              <Text style={[s.zatcaTitle, i.zatca_status === 'REJECTED' ? { color: C.bad } : null]}>
+                {i.zatca_status === 'CLEARED' ? `Cleared by ZATCA${i.zatca_icv ? ` · #${i.zatca_icv}` : ''}` : i.zatca_status === 'REPORTED' ? 'Reported to ZATCA' : 'ZATCA rejected it — fix and issue again'}
+              </Text>
+              {i.zatca_messages?.length ? <Text style={s.zatcaText}>{i.zatca_messages.join('\n')}</Text> : null}
+            </View>
+          </View>
+        ) : null}
 
         <Heading title={`Lines · ${i.lines.length}`} />
         <Card style={{ paddingVertical: 4 }}>
@@ -279,7 +291,7 @@ export default function InvoiceDetailsScreen() {
       <ConfirmSheet
         visible={ask === 'issue'}
         title={`Issue ${money(i.total_amount, i.currency, 2)} to ${i.customer?.name}?`}
-        text="It gets its invoice number for good, its trips are marked invoiced, and it posts to the ledger. After this it can’t be edited — only voided while nothing is paid."
+        text="It gets its invoice number for good, its trips are marked invoiced, and it posts to the ledger. With ZATCA e-invoicing on, ZATCA clears it first. After this it can’t be edited — corrections go through a credit note."
         yes="Issue invoice"
         onYes={() => run('issue', () => financeApi.issue(i.id), 'Invoice issued')}
         onNo={() => setAsk(null)}
@@ -414,6 +426,9 @@ const s = StyleSheet.create({
   deleteText: { color: '#B42318', fontSize: 14.5, fontWeight: '800' },
   voidNote: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 6 },
   quick: { flexDirection: 'row', gap: 8, marginTop: -4 },
+  zatca: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', backgroundColor: '#EAF3DE', borderRadius: 14, padding: 12 },
+  zatcaTitle: { fontSize: 14, fontWeight: '800', color: '#27500A' },
+  zatcaText: { fontSize: 12, color: C.sub, marginTop: 4, lineHeight: 17 },
   quickBtn: { backgroundColor: C.field, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
   quickText: { fontSize: 12.5, fontWeight: '700', color: C.text },
 });

@@ -21,7 +21,7 @@ import { ChoiceCards, Field, FormHeader, SaveBar, Section, SwitchRow, formStyles
 
 const PAYMENT_TERMS = ['Net 15 Days', 'Net 30 Days', 'Net 45 Days', 'Net 60 Days'];
 type Workflow = NonNullable<CreateCustomerInput['driver_workflow']>;
-type Errors = Partial<Record<'name' | 'phone' | 'link' | 'vat', string>>;
+type Errors = Partial<Record<'name' | 'phone' | 'link' | 'vat' | 'cr' | 'building' | 'postal', string>>;
 
 export default function CustomerEditScreen() {
   const router = useRouter();
@@ -62,6 +62,12 @@ function CustomerForm({ customer, onDone }: { customer?: OperatorCustomer; onDon
   const [vat, setVat] = useState(customer?.vat_number ?? '');
   const [address, setAddress] = useState(customer?.billing_address ?? '');
   const [attention, setAttention] = useState(customer?.attention ?? '');
+  const [cr, setCr] = useState(customer?.cr_number ?? '');
+  const [building, setBuilding] = useState(customer?.building_number ?? '');
+  const [street, setStreet] = useState(customer?.street_name ?? '');
+  const [district, setDistrict] = useState(customer?.district ?? '');
+  const [city, setCity] = useState(customer?.city ?? '');
+  const [postal, setPostal] = useState(customer?.postal_code ?? '');
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
 
@@ -73,6 +79,9 @@ function CustomerForm({ customer, onDone }: { customer?: OperatorCustomer; onDon
     if (phone.replace(/[^\d]/g, '').length < 7) e.phone = 'Enter a phone number';
     if (groupLink.trim() && !/^https?:\/\//i.test(groupLink.trim())) e.link = 'Paste the full link, starting with https://';
     if (vat.trim() && !/^\d{15}$/.test(vat.trim())) e.vat = 'A Saudi VAT number is 15 digits';
+    if (cr.trim() && !/^\d{10}$/.test(cr.trim())) e.cr = 'A CR number is 10 digits';
+    if (building.trim() && !/^\d{4}$/.test(building.trim())) e.building = '4 digits';
+    if (postal.trim() && !/^\d{5}$/.test(postal.trim())) e.postal = '5 digits';
     return e;
   };
 
@@ -97,6 +106,12 @@ function CustomerForm({ customer, onDone }: { customer?: OperatorCustomer; onDon
       vat_number: vat.trim() || null,
       billing_address: address.trim() || null,
       attention: attention.trim() || null,
+      cr_number: cr.trim() || null,
+      building_number: building.trim() || null,
+      street_name: street.trim() || null,
+      district: district.trim() || null,
+      city: city.trim() || null,
+      postal_code: postal.trim() || null,
     };
 
     setSaving(true);
@@ -154,6 +169,17 @@ function CustomerForm({ customer, onDone }: { customer?: OperatorCustomer; onDon
             hint="Printed under “Address” — add the TIN on its own line if they want it"
           />
           <Field label="Attention (ATTN#)" value={attention} onChangeText={setAttention} placeholder="Person or department" autoCapitalize="words" />
+          <Field label="CR number" value={cr} onChangeText={(v) => { setCr(v.replace(/\D/g, '').slice(0, 10)); clear('cr'); }} keyboardType="number-pad" placeholder="10 digits" error={errors.cr} hint="Used on ZATCA e-invoices when they have no VAT number" />
+          <Text style={{ fontSize: 13, fontWeight: '700', color: Colors.gray700, marginTop: 4 }}>National address (ZATCA needs it on company invoices)</Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}><Field label="Building no." value={building} onChangeText={(v) => { setBuilding(v.replace(/\D/g, '').slice(0, 4)); clear('building'); }} keyboardType="number-pad" placeholder="1234" error={errors.building} /></View>
+            <View style={{ flex: 1 }}><Field label="Postal code" value={postal} onChangeText={(v) => { setPostal(v.replace(/\D/g, '').slice(0, 5)); clear('postal'); }} keyboardType="number-pad" placeholder="14341" error={errors.postal} /></View>
+          </View>
+          <Field label="Street" value={street} onChangeText={setStreet} placeholder="Alfareha Street" autoCapitalize="words" />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}><Field label="District" value={district} onChangeText={setDistrict} placeholder="Al Bariyah" autoCapitalize="words" /></View>
+            <View style={{ flex: 1 }}><Field label="City" value={city} onChangeText={setCity} placeholder="Riyadh" autoCapitalize="words" /></View>
+          </View>
         </Section>
 
         <Section title="Contacts" Icon={Phone}>

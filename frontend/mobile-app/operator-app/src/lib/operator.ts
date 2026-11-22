@@ -853,6 +853,12 @@ export interface OperatorCustomer {
   vat_number?: string | null;
   billing_address?: string | null;
   attention?: string | null;
+  cr_number?: string | null;
+  building_number?: string | null;
+  street_name?: string | null;
+  district?: string | null;
+  city?: string | null;
+  postal_code?: string | null;
   whatsapp_group_link?: string | null;
   driver_workflow?: 'NATIVE' | 'EXTERNAL_APP' | null;
 }
@@ -874,6 +880,12 @@ export interface CreateCustomerInput {
   vat_number?: string | null;
   billing_address?: string | null;
   attention?: string | null;
+  cr_number?: string | null;
+  building_number?: string | null;
+  street_name?: string | null;
+  district?: string | null;
+  city?: string | null;
+  postal_code?: string | null;
 }
 
 export interface UpdateCustomerInput extends Partial<CreateCustomerInput> {

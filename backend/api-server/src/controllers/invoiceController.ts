@@ -10,6 +10,24 @@ import { logAuditEvent } from '../services/auditService';
 import { baseInvoiceWhere, invoiceOrderBy, invoiceWhere, statusWhere } from '../utils/invoiceQuery';
 import { invoiceTotals, lineAmounts, type LineAmounts } from '../utils/invoiceMath';
 import { renderTaxInvoicePdf, tripLineDescription } from '../services/taxInvoicePdf';
+import { submitCreditNoteToZatca, submitInvoiceToZatca, ZatcaRejectedError } from '../services/zatca/einvoicing';
+import { ZatcaApiError } from '../services/zatca/zatcaApi';
+
+/** ZATCA said no (or couldn't be reached): 422 with ZATCA's own messages, readable in the apps. */
+function sendZatcaError(res: Response, err: unknown): boolean {
+  if (err instanceof ZatcaRejectedError) {
+    res.status(422).json({ success: false, error: { code: 'ZATCA_REJECTED', message: err.message, details: err.messages } });
+    return true;
+  }
+  if (err instanceof ZatcaApiError) {
+    res.status(422).json({ success: false, error: { code: 'ZATCA_UNREACHABLE', message: `ZATCA did not answer, so the invoice was not issued: ${err.message}` } });
+    return true;
+  }
+  return false;
+}
+
+/** A document ZATCA has cleared or reported can't change; corrections go through a credit note. */
+const zatcaLocked = (s: string | null | undefined) => s === 'CLEARED' || s === 'REPORTED';
 
 /** Next invoice number from the Settings numbering (prefix, padding, optional year). */
 export const nextInvoiceRefId = async () => {
@@ -463,8 +481,17 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
           taxRate: Number(invoice.tax_rate),
           notes: invoice.notes,
           issuedAt: invoice.status === 'Draft' ? invoice.invoice_date : invoice.updatedAt,
+          zatcaQr: invoice.zatca_qr,
         },
-        customer: { name: invoice.customer.name, address: invoice.customer.billing_address, attention: invoice.customer.attention, vatNumber: invoice.customer.vat_number },
+        customer: {
+          name: invoice.customer.name,
+          // Free-text billing address, else the national address
+          address: invoice.customer.billing_address
+            || [[invoice.customer.building_number, invoice.customer.street_name].filter(Boolean).join(' '), invoice.customer.district, [invoice.customer.city, invoice.customer.postal_code].filter(Boolean).join(' ')].filter(Boolean).join(', ')
+            || null,
+          attention: invoice.customer.attention,
+          vatNumber: invoice.customer.vat_number,
+        },
         company: {
           nameEn: settings?.companyLegalName ?? 'MERCON',
           nameAr: settings?.companyNameAr || zatca?.sellerNameAr || null,
@@ -598,6 +625,10 @@ export const updateDraftInvoice = async (req: Request, res: Response) => {
       });
     }
 
+    if (zatcaLocked(existing.zatca_status)) {
+      return res.status(409).json({ success: false, error: { code: 'ZATCA_LOCKED', message: 'ZATCA has already accepted this invoice, so it can no longer change. Issue it, then correct it with a credit note.' } });
+    }
+
     const parseResult = updateInvoiceSchema.safeParse(req.body);
     if (!parseResult.success) {
       return res.status(400).json({
@@ -693,6 +724,10 @@ export const deleteDraftInvoice = async (req: Request, res: Response) => {
       });
     }
 
+    if (zatcaLocked(existing.zatca_status)) {
+      return res.status(409).json({ success: false, error: { code: 'ZATCA_LOCKED', message: 'ZATCA has already accepted this invoice, so it can no longer change. Issue it, then correct it with a credit note.' } });
+    }
+
     await prisma.invoice.delete({ where: { id } });
 
     await logAuditEvent({
@@ -718,7 +753,19 @@ export const issueInvoiceHandler = async (req: Request, res: Response) => {
     const id = req.params.id as string;
     const userId = (req as any).user?.id;
 
+    // E-invoicing live: ZATCA clears / takes the report first; a rejection leaves it a draft.
+    let zatca: Awaited<ReturnType<typeof submitInvoiceToZatca>> = null;
+    try {
+      zatca = await submitInvoiceToZatca(id);
+    } catch (err) {
+      if (sendZatcaError(res, err)) return;
+      throw err;
+    }
+
     const issued = await issueInvoice(id, userId);
+    if (zatca) {
+      await logAuditEvent({ req, action: `INVOICE_ZATCA_${zatca.status}`, entityType: 'Invoice', entityId: id, metadata: { ref_id: issued.ref_id, icv: zatca.icv, warnings: zatca.messages.length } });
+    }
 
     await logAuditEvent({
       req,
@@ -728,7 +775,7 @@ export const issueInvoiceHandler = async (req: Request, res: Response) => {
       metadata: { ref_id: issued.ref_id, customerId: issued.customerId, total_amount: issued.total_amount, journalEntryId: issued.journalEntryId },
     });
 
-    return res.json({ success: true, data: issued });
+    return res.json({ success: true, data: issued, zatca: zatca ? { status: zatca.status, warnings: zatca.messages } : null });
   } catch (error: any) {
     if (error instanceof AccountingError) {
       return res.status(error.statusCode).json({
@@ -793,6 +840,11 @@ export const voidInvoiceHandler = async (req: Request, res: Response) => {
   try {
     const id = req.params.id as string;
     const userId = (req as any).user?.id;
+
+    const current = await prisma.invoice.findUnique({ where: { id }, select: { zatca_status: true } });
+    if (zatcaLocked(current?.zatca_status)) {
+      return res.status(409).json({ success: false, error: { code: 'ZATCA_LOCKED', message: 'ZATCA has cleared this invoice, so it can’t be voided. Cancel it with a credit note for the full amount.' } });
+    }
 
     const voided = await voidInvoice(id, userId);
 
@@ -936,7 +988,16 @@ export const createCreditNote = async (req: Request, res: Response) => {
     if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message } });
     const note = await issueCreditNote({ invoiceId: String(req.params.id), creditDate: parsed.data.credit_date, reason: parsed.data.reason, lines: parsed.data.lines, userId: (req as any).user?.id });
     await logAuditEvent({ req, action: 'CREDIT_NOTE_ISSUED', entityType: 'CreditNote', entityId: note.id, metadata: { ref_id: note.ref_id, invoiceId: note.invoiceId, total: Number(note.total_amount) } });
-    res.status(201).json({ success: true, data: creditNoteOut(note) });
+    // E-invoicing live: the credit note goes to ZATCA too. It is already in the books; a
+    // rejection is reported back so it can be voided and issued again with the fix.
+    let zatca: { status: string; warnings: string[] } | null = null;
+    try {
+      const o = await submitCreditNoteToZatca(note.id);
+      if (o) zatca = { status: o.status, warnings: o.messages };
+    } catch (err) {
+      zatca = { status: 'REJECTED', warnings: err instanceof ZatcaRejectedError ? err.messages : [(err as Error).message] };
+    }
+    res.status(201).json({ success: true, data: creditNoteOut(note), zatca });
   } catch (error: any) {
     if (error instanceof AccountingError) return res.status(error.statusCode).json({ success: false, error: { code: error.code, message: error.message } });
     logger.error({ err: error }, 'Failed to issue credit note');

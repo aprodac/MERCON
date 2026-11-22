@@ -43,6 +43,8 @@ export interface TaxInvoiceInput {
     notes: string | null;
     /** When it was issued (ZATCA QR timestamp); the invoice date for a draft. */
     issuedAt: Date;
+    /** The Phase-2 QR ZATCA cleared / we reported (base64 TLV); replaces the basic QR when present. */
+    zatcaQr?: string | null;
   };
   customer: { name: string; address: string | null; attention: string | null; vatNumber: string | null };
   company: {
@@ -345,8 +347,9 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
 
     // ZATCA QR
     const seller = input.company.nameAr || input.company.nameEn;
-    if (input.company.vatNumber) {
-      const qr = QRCode.create(zatcaQrPayload({ seller, vatNumber: input.company.vatNumber, timestamp: inv.issuedAt, total: inv.total, vat: inv.taxAmount }), { errorCorrectionLevel: 'M' });
+    if (inv.zatcaQr || input.company.vatNumber) {
+      const payload = inv.zatcaQr || zatcaQrPayload({ seller, vatNumber: input.company.vatNumber!, timestamp: inv.issuedAt, total: inv.total, vat: inv.taxAmount });
+      const qr = QRCode.create(payload, { errorCorrectionLevel: 'M' });
       const size = qr.modules.size;
       const box = Math.min(qrW - 14, bh - 14);
       const cell = box / size;

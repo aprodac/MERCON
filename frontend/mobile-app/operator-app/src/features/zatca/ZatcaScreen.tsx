@@ -117,7 +117,7 @@ export default function ZatcaScreen() {
 
         {step === 'details' ? <DetailsStep status={s} onSaved={(n) => onStatus(n, 'Business details saved')} onError={setToast} /> : null}
         {step === 'connect' ? <ConnectStep status={s} onConnected={(n) => onStatus(n, 'Connected — ZATCA issued the compliance certificate')} onError={onError} /> : null}
-        {step === 'checks' ? <ChecksStep status={s} /> : null}
+        {step === 'checks' ? <ChecksStep status={s} onDone={(n) => onStatus(n, n.status === 'ComplianceChecked' ? 'All checks passed — request the production certificate' : 'Some checks failed — see the reasons')} onError={onError} /> : null}
         {step === 'live' ? <LiveStep status={s} onActivated={(n) => onStatus(n, 'Production certificate received')} onError={onError} /> : null}
 
         {s.status !== 'NotStarted' && s.status !== 'ProfileSaved' ? (
@@ -267,23 +267,36 @@ function ConnectStep({ status, onConnected, onError }: { status: ZatcaStatus; on
 
 /* ───────── Step 3: compliance checks ───────── */
 
-function ChecksStep({ status }: { status: ZatcaStatus }) {
+function ChecksStep({ status, onDone, onError }: { status: ZatcaStatus; onDone: (s: ZatcaStatus) => void; onError: (e: unknown) => void }) {
+  const [busy, setBusy] = useState(false);
   const types = status.profile.invoiceTypes ?? '1000';
   const required = [
     ...(types[0] === '1' ? ['Standard invoice', 'Standard credit note', 'Standard debit note'] : []),
     ...(types[1] === '1' ? ['Simplified invoice', 'Simplified credit note', 'Simplified debit note'] : []),
   ];
   const results = new Map((status.complianceChecks ?? []).map((c) => [c.documentType, c]));
+  const run = async () => { setBusy(true); try { onDone(await zatcaApi.runChecks()); } catch (e) { onError(e); } finally { setBusy(false); } };
+  const canRun = status.status === 'ComplianceIssued' || status.status === 'ComplianceChecked';
   return (
     <>
       <Heading title="ZATCA compliance checks" />
       <Card style={{ paddingVertical: 4 }}>
         {required.map((doc, i) => {
           const r = results.get(doc);
-          return <InfoRow key={doc} label={doc} value={r ? (r.passed ? 'Passed' : 'Failed') : 'Waiting'} last={i === required.length - 1} />;
+          return (
+            <View key={doc}>
+              <InfoRow label={doc} value={r ? (r.passed ? 'Passed' : 'Failed') : 'Waiting'} last={i === required.length - 1 && !(r && !r.passed && r.messages?.length)} />
+              {r && !r.passed && r.messages?.length ? <Text style={[f.hint, { color: C.bad, marginTop: -4, marginBottom: 8 }]}>{r.messages.join('\n')}</Text> : null}
+            </View>
+          );
         })}
       </Card>
-      <Notice tone="info" title="Runs automatically in a later update" text="ZATCA checks one signed sample of each document type. Those samples need the invoice signing engine (UBL XML, digital signature, QR), which isn’t built on the server yet. When it ships, this step runs by itself." />
+      <Text style={f.hint}>A signed sample of each document type is sent to ZATCA, which checks the format, the signature and the QR. This runs by itself right after connecting.</Text>
+      {canRun ? (
+        <View style={{ flexDirection: 'row' }}>
+          <BigButton label={status.complianceChecks?.length ? 'Run the checks again' : 'Run the checks'} icon={ClipboardCheck} ghost={status.status === 'ComplianceChecked'} busy={busy} onPress={run} />
+        </View>
+      ) : null}
     </>
   );
 }

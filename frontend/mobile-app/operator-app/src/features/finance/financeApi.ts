@@ -142,6 +142,10 @@ export interface InvoiceDetail extends InvoiceRow {
   credited_amount: number;
   notes: string | null;
   po_number: string | null;
+  /** ZATCA e-invoicing: CLEARED | REPORTED | REJECTED, null when not sent. */
+  zatca_status: string | null;
+  zatca_messages: string[] | null;
+  zatca_icv: number | null;
   terms: string | null;
   customer: (InvoiceRow['customer'] & { payment_terms?: string | null; whatsapp_number?: string | null; contact_phone?: string | null }) | null;
   lines: InvoiceLine[];
