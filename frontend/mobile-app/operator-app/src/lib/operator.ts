@@ -850,6 +850,9 @@ export interface OperatorCustomer {
   payment_terms?: string | null;
   whatsapp_number?: string | null;
   whatsapp_group_name?: string | null;
+  vat_number?: string | null;
+  billing_address?: string | null;
+  attention?: string | null;
   whatsapp_group_link?: string | null;
   driver_workflow?: 'NATIVE' | 'EXTERNAL_APP' | null;
 }
@@ -867,6 +870,10 @@ export interface CreateCustomerInput {
   whatsapp_group_name?: string;
   whatsapp_group_link?: string;
   driver_workflow?: 'NATIVE' | 'EXTERNAL_APP';
+  /** Printed in the tax invoice's "Invoice To" box. */
+  vat_number?: string | null;
+  billing_address?: string | null;
+  attention?: string | null;
 }
 
 export interface UpdateCustomerInput extends Partial<CreateCustomerInput> {

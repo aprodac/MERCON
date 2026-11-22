@@ -192,6 +192,10 @@ model Customer {
   whatsapp_number          String?
   whatsapp_group_link      String?
   whatsapp_group_name      String?
+  // Printed in the tax invoice's "Invoice To" box (the customer's own VAT registration).
+  vat_number               String?
+  billing_address          String?  @db.Text
+  attention                String?
 
   driver_workflow DriverWorkflow @default(NATIVE)
 
@@ -1683,6 +1687,8 @@ model Invoice {
   // Shown on the printed invoice
   notes        String?
   terms        String?
+  // The customer's purchase order number, printed as "PO No" on the tax invoice.
+  po_number    String?
 
   lines    InvoiceLine[]
   payments InvoicePayment[]
@@ -2185,6 +2191,16 @@ model Settings {
   // Pre-filled on new invoices; each invoice keeps its own copy
   invoiceDefaultNotes  String?
   invoiceDefaultTerms  String?
+  // Tax invoice letterhead: the company's own header / footer artwork and stamp (uploaded
+  // images), and the details printed when there is no artwork. All optional.
+  invoiceHeaderUrl String?
+  invoiceFooterUrl String?
+  invoiceStampUrl  String?
+  companyNameAr    String?
+  companyAddress   String?
+  companyPhone     String?
+  companyEmail     String?
+  companyWebsite   String?
 
   // Module keys this deployment shows/allows.
   enabledModules        String[] @default([])

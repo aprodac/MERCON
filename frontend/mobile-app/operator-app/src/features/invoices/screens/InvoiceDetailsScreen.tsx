@@ -12,7 +12,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Ban, Banknote, CheckCircle2, CircleDollarSign, FilePen, MessageCircle, MoreHorizontal, Pencil, Send, Share2, Trash2,
+  Ban, Banknote, CheckCircle2, CircleDollarSign, FileDown, FilePen, MessageCircle, MoreHorizontal, Pencil, Send, Share2, Trash2,
 } from 'lucide-react-native';
 import { EXPENSE_PAYMENT_METHODS } from '@mercon/shared-types';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
@@ -108,12 +108,24 @@ export default function InvoiceDetailsScreen() {
       if (r.action === Share.sharedAction) { await financeApi.logSent(i.id, 'copy'); activity.refetch(); }
     } catch { /* closed */ }
   };
+  const pdf = async () => {
+    setBusy('pdf');
+    try {
+      await financeApi.shareTaxInvoicePdf(i.id, i.ref_id);
+      if (i.status !== 'Draft') { await financeApi.logSent(i.id, 'copy'); activity.refetch(); }
+    } catch (e) {
+      setToast({ text: (e as Error).message, error: true });
+    } finally {
+      setBusy(null);
+    }
+  };
   const whatsapp = async () => {
     const url = `https://wa.me/${phone}?text=${encodeURIComponent(shareText(i))}`;
     try { await Linking.openURL(url); await financeApi.logSent(i.id, 'whatsapp'); activity.refetch(); } catch { setToast({ text: 'WhatsApp could not open', error: true }); }
   };
 
   const moreActions: SheetAction[] = [
+    { icon: FileDown, label: 'Tax invoice PDF', sub: 'In your invoice layout — send on WhatsApp, email or save', tone: 'coral', onPress: pdf },
     ...(phone && i.status !== 'Draft' ? [{ icon: MessageCircle, label: 'Send on WhatsApp', sub: `To ${i.customer?.name}`, tone: 'green' as const, onPress: whatsapp }] : []),
     { icon: Share2, label: 'Share as text', sub: 'Lines, totals and balance', tone: 'blue', onPress: share },
     ...(canVoid ? [{ icon: Ban, label: 'Void invoice', sub: 'Cancels it and reverses its ledger entry', tone: 'bad' as const, onPress: () => setAsk('void') }] : []),
@@ -125,9 +137,7 @@ export default function InvoiceDetailsScreen() {
         title={i.ref_id ?? 'Invoice'}
         sub={i.status === 'Draft' ? 'Draft — not sent yet' : `Issued ${ymdText(riyadhYmd(i.invoice_date))}`}
         onBack={() => router.back()}
-        right={i.status !== 'Draft' ? (
-          <TouchableOpacity onPress={() => { tap(); setMore(true); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="More actions"><MoreHorizontal size={22} color={C.ink} /></TouchableOpacity>
-        ) : undefined}
+        right={<TouchableOpacity onPress={() => { tap(); setMore(true); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="More actions"><MoreHorizontal size={22} color={C.ink} /></TouchableOpacity>}
       />
       <ScrollView style={s.page} contentContainerStyle={[s.body, { paddingBottom: 40 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); activity.refetch(); }} />}>
         <Card style={{ gap: 12 }}>
@@ -161,6 +171,9 @@ export default function InvoiceDetailsScreen() {
           ) : i.status === 'Paid' ? (
             <View style={[s.paid]}><CheckCircle2 size={16} color={C.ok} /><Text style={s.paidText}>Paid in full</Text></View>
           ) : null}
+          <View style={s.row}>
+            <BigButton label={i.status === 'Draft' ? 'Preview tax invoice PDF' : 'Tax invoice PDF'} icon={FileDown} ghost busy={busy === 'pdf'} onPress={pdf} />
+          </View>
         </Card>
 
         <Heading title={`Lines · ${i.lines.length}`} />
@@ -199,7 +212,8 @@ export default function InvoiceDetailsScreen() {
 
         <Card>
           <InfoRow label="Invoice date" value={ymdText(riyadhYmd(i.invoice_date))} />
-          <InfoRow label="Due date" value={i.due_date ? ymdText(riyadhYmd(i.due_date)) : '—'} last />
+          <InfoRow label="Due date" value={i.due_date ? ymdText(riyadhYmd(i.due_date)) : '—'} last={!i.po_number} />
+          {i.po_number ? <InfoRow label="PO number" value={i.po_number} last /> : null}
         </Card>
 
         {i.payments.length ? (

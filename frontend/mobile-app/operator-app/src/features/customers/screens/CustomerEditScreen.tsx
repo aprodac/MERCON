@@ -8,7 +8,7 @@ import { View, Text, ScrollView, ActivityIndicator, Alert, KeyboardAvoidingView,
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2, MessageCircle, Phone, Smartphone, Truck } from 'lucide-react-native';
+import { Building2, MessageCircle, Phone, ReceiptText, Smartphone, Truck } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { FilterChip } from '@mercon/mobile-shared/components/Badge';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
@@ -21,7 +21,7 @@ import { ChoiceCards, Field, FormHeader, SaveBar, Section, SwitchRow, formStyles
 
 const PAYMENT_TERMS = ['Net 15 Days', 'Net 30 Days', 'Net 45 Days', 'Net 60 Days'];
 type Workflow = NonNullable<CreateCustomerInput['driver_workflow']>;
-type Errors = Partial<Record<'name' | 'phone' | 'link', string>>;
+type Errors = Partial<Record<'name' | 'phone' | 'link' | 'vat', string>>;
 
 export default function CustomerEditScreen() {
   const router = useRouter();
@@ -59,6 +59,9 @@ function CustomerForm({ customer, onDone }: { customer?: OperatorCustomer; onDon
   const [groupLink, setGroupLink] = useState(customer?.whatsapp_group_link ?? '');
   const [workflow, setWorkflow] = useState<Workflow>(customer?.driver_workflow ?? 'NATIVE');
   const [isActive, setIsActive] = useState(customer?.isActive ?? true);
+  const [vat, setVat] = useState(customer?.vat_number ?? '');
+  const [address, setAddress] = useState(customer?.billing_address ?? '');
+  const [attention, setAttention] = useState(customer?.attention ?? '');
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
 
@@ -69,6 +72,7 @@ function CustomerForm({ customer, onDone }: { customer?: OperatorCustomer; onDon
     if (!name.trim()) e.name = 'Enter the customer’s name';
     if (phone.replace(/[^\d]/g, '').length < 7) e.phone = 'Enter a phone number';
     if (groupLink.trim() && !/^https?:\/\//i.test(groupLink.trim())) e.link = 'Paste the full link, starting with https://';
+    if (vat.trim() && !/^\d{15}$/.test(vat.trim())) e.vat = 'A Saudi VAT number is 15 digits';
     return e;
   };
 
@@ -90,6 +94,9 @@ function CustomerForm({ customer, onDone }: { customer?: OperatorCustomer; onDon
       whatsapp_group_name: groupName.trim(),
       whatsapp_group_link: groupLink.trim(),
       driver_workflow: workflow,
+      vat_number: vat.trim() || null,
+      billing_address: address.trim() || null,
+      attention: attention.trim() || null,
     };
 
     setSaving(true);
@@ -126,6 +133,27 @@ function CustomerForm({ customer, onDone }: { customer?: OperatorCustomer; onDon
               ))}
             </View>
           </View>
+        </Section>
+
+        <Section title="On the tax invoice" Icon={ReceiptText}>
+          <Field
+            label="VAT number"
+            value={vat}
+            onChangeText={(v) => { setVat(v.replace(/\D/g, '').slice(0, 15)); clear('vat'); }}
+            keyboardType="number-pad"
+            placeholder="15 digits, e.g. 311248200600003"
+            error={errors.vat}
+            hint="Printed as “VAT Reg No.” on their invoices"
+          />
+          <Field
+            label="Billing address"
+            value={address}
+            onChangeText={setAddress}
+            multiline
+            placeholder={'Street, district, city, postcode\nTIN: …'}
+            hint="Printed under “Address” — add the TIN on its own line if they want it"
+          />
+          <Field label="Attention (ATTN#)" value={attention} onChangeText={setAttention} placeholder="Person or department" autoCapitalize="words" />
         </Section>
 
         <Section title="Contacts" Icon={Phone}>

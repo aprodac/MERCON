@@ -141,6 +141,7 @@ export interface InvoiceDetail extends InvoiceRow {
   tax_rate: number;
   credited_amount: number;
   notes: string | null;
+  po_number: string | null;
   terms: string | null;
   customer: (InvoiceRow['customer'] & { payment_terms?: string | null; whatsapp_number?: string | null; contact_phone?: string | null }) | null;
   lines: InvoiceLine[];
@@ -184,6 +185,7 @@ export interface InvoiceInput {
   lines: NewLine[];
   notes?: string | null;
   terms?: string | null;
+  po_number?: string | null;
 }
 
 const toInvoice = (i: any): InvoiceRow => ({
@@ -261,6 +263,10 @@ export const financeApi = {
     const { data } = await api.get(`/invoices/${id}/activity`);
     return (data.data ?? []) as InvoiceActivity[];
   },
+  /** The tax invoice PDF in the company's own layout, saved to the cache and handed to the share sheet. */
+  async shareTaxInvoicePdf(id: string, number: string | null): Promise<void> {
+    await sharePdf(() => api.get(`/invoices/${id}/pdf`, { responseType: 'arraybuffer', timeout: 90_000 }), `tax-invoice-${number ?? 'draft'}`, 'Send tax invoice');
+  },
   async logSent(id: string, channel: 'whatsapp' | 'copy'): Promise<void> {
     await api.post(`/invoices/${id}/activity`, { action: 'SENT', channel }).catch(() => undefined);
   },
@@ -291,6 +297,33 @@ export const financeApi = {
 
 /** A stop's place name (typed text, or the saved place it was picked from). */
 const stopName = (st: any): string | null => st?.location_name || st?.location?.name || null;
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function toBase64(buf: ArrayBuffer): string {
+  const b = new Uint8Array(buf);
+  const out: string[] = [];
+  for (let i = 0; i < b.length; i += 3) {
+    const v = (b[i] << 16) | ((b[i + 1] ?? 0) << 8) | (b[i + 2] ?? 0);
+    out.push(B64[(v >> 18) & 63] + B64[(v >> 12) & 63] + (i + 1 < b.length ? B64[(v >> 6) & 63] : '=') + (i + 2 < b.length ? B64[v & 63] : '='));
+  }
+  return out.join('');
+}
+
+/** Same path as the quotation PDFs: fetch signed in, write to the cache, open the share sheet. */
+async function sharePdf(request: () => Promise<{ data: unknown }>, fileName: string, dialogTitle: string): Promise<void> {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const FileSystem = require('expo-file-system/legacy');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const Sharing = require('expo-sharing');
+  let data: ArrayBuffer;
+  try { data = (await request()).data as ArrayBuffer; } catch (e) { return problem(e); }
+  const safe = fileName.replace(/[^A-Za-z0-9-]+/g, '-').replace(/^-|-$/g, '') || 'invoice';
+  // A fresh name each time, so an older copy is never sent.
+  const target = `${FileSystem.cacheDirectory}${safe}-${Date.now()}.pdf`;
+  await FileSystem.writeAsStringAsync(target, toBase64(data), { encoding: FileSystem.EncodingType.Base64 });
+  if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this phone');
+  await Sharing.shareAsync(target, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle });
+}
 
 function toTrip(t: any): BillableTrip {
   // Trips have no origin / destination columns: the route is the first and last stop.

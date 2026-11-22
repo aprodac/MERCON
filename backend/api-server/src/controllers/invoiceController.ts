@@ -9,6 +9,7 @@ import { AccountingError } from '../utils/accountingEngine';
 import { logAuditEvent } from '../services/auditService';
 import { baseInvoiceWhere, invoiceOrderBy, invoiceWhere, statusWhere } from '../utils/invoiceQuery';
 import { invoiceTotals, lineAmounts, type LineAmounts } from '../utils/invoiceMath';
+import { renderTaxInvoicePdf, tripLineDescription } from '../services/taxInvoicePdf';
 
 /** Next invoice number from the Settings numbering (prefix, padding, optional year). */
 export const nextInvoiceRefId = async () => {
@@ -40,6 +41,7 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
     where: { id: { in: tripIds } },
     include: {
       customer: true,
+      stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { stop_type: true, location_name: true, location: { select: { code: true, name: true } } } },
     },
   });
 
@@ -49,7 +51,10 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
     const o = options[trip.id] ?? {};
     lines.push({
       tripId: trip.id,
-      description: `Freight Service: Trip ${trip.ref_id || trip.id.slice(0, 8)} (${trip.vehicle_type || 'Standard'})`,
+      // The company's own wording ("10 TON RUH TO JED"), as printed on their tax invoice; the old text when the trip has no route
+      description:
+        tripLineDescription({ size: trip.vehicle_type, stops: trip.stops.map((st) => ({ type: st.stop_type, code: st.location?.code ?? null, name: st.location_name || st.location?.name || null })) })
+        ?? `Freight Service: Trip ${trip.ref_id || trip.id.slice(0, 8)} (${trip.vehicle_type || 'Standard'})`,
       ...lineAmounts({ quantity: 1, rate: Number(trip.billing_amount) || 0, discount_pct: o.discount_pct, tax_rate: o.tax_rate ?? defaultTaxRate }),
     });
   }
@@ -105,6 +110,7 @@ const createInvoiceSchema = z.object({
   lines: z.array(invoiceLineSchema).optional(),
   notes: textField,
   terms: textField,
+  po_number: z.string().trim().max(100).nullable().optional(),
 });
 
 const updateInvoiceSchema = z.object({
@@ -118,6 +124,7 @@ const updateInvoiceSchema = z.object({
   lines: z.array(invoiceLineSchema).optional(),
   notes: textField,
   terms: textField,
+  po_number: z.string().trim().max(100).nullable().optional(),
 });
 
 const paymentSchema = z.object({
@@ -371,6 +378,121 @@ export const getInvoiceById = async (req: Request, res: Response) => {
 };
 
 /**
+ * The printed tax invoice as a PDF, in the company's own layout (`services/taxInvoicePdf`).
+ * Trip lines are described the way the company writes them ("10 TON RUH TO JED"), dated by the
+ * trip, with its AWB; other lines print as entered.
+ */
+export const getInvoicePdf = async (req: Request, res: Response) => {
+  try {
+    const id = req.params.id as string;
+    const invoice = await prisma.invoice.findUnique({
+      where: { id },
+      include: {
+        customer: true,
+        lines: {
+          orderBy: { createdAt: 'asc' },
+          include: {
+            trip: {
+              select: {
+                ref_id: true, awb_number: true, vehicle_type: true, actual_start: true, planned_start: true,
+                stops: {
+                  where: { deletedAt: null },
+                  orderBy: { stop_sequence: 'asc' },
+                  select: { stop_type: true, location_name: true, location: { select: { code: true, name: true } } },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!invoice) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Invoice not found' } });
+
+    const [settings, zatca, banks] = await Promise.all([
+      prisma.settings.findFirst(),
+      prisma.zatcaConfig.findUnique({ where: { id: 'singleton' }, select: { sellerNameAr: true, vatNumber: true } }),
+      prisma.bankAccount.findMany({ where: { deletedAt: null, isActive: true, is_cash: false }, include: { account: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }),
+    ]);
+
+    // Trip lines first by trip date, as on their sheet; manual lines after, as entered.
+    const rows = invoice.lines
+      .map((l, order) => {
+        const t = l.trip;
+        const date = t ? t.actual_start ?? t.planned_start : null;
+        const described = t
+          ? tripLineDescription({ size: t.vehicle_type, stops: t.stops.map((s) => ({ type: s.stop_type, code: s.location?.code ?? null, name: s.location_name || s.location?.name || null })) })
+          : null;
+        return {
+          order,
+          line: {
+            date: date ?? null,
+            description: described ?? l.description,
+            awb: t?.awb_number ?? null,
+            rate: Number(l.rate),
+            quantity: Number(l.quantity),
+            taxRate: Number(l.tax_rate),
+            taxAmount: Number(l.tax_amount),
+            amount: Number(l.amount),
+          },
+        };
+      })
+      .sort((a, b) => {
+        const da = a.line.date?.getTime() ?? Infinity;
+        const db = b.line.date?.getTime() ?? Infinity;
+        return da - db || a.order - b.order;
+      })
+      .map((r) => r.line);
+
+    const number = invoice.ref_id ?? 'DRAFT';
+    const safe = number.replace(/[^A-Za-z0-9-]+/g, '-');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="tax-invoice-${safe}.pdf"`);
+    res.setHeader('Cache-Control', 'no-store');
+    renderTaxInvoicePdf(
+      {
+        invoice: {
+          number,
+          status: invoice.status,
+          invoiceDate: invoice.invoice_date,
+          dueDate: invoice.due_date,
+          poNumber: invoice.po_number,
+          currency: invoice.currency || settings?.baseCurrency || 'SAR',
+          subtotal: Number(invoice.subtotal),
+          taxAmount: Number(invoice.tax_amount),
+          total: Number(invoice.total_amount),
+          taxRate: Number(invoice.tax_rate),
+          notes: invoice.notes,
+          issuedAt: invoice.status === 'Draft' ? invoice.invoice_date : invoice.updatedAt,
+        },
+        customer: { name: invoice.customer.name, address: invoice.customer.billing_address, attention: invoice.customer.attention, vatNumber: invoice.customer.vat_number },
+        company: {
+          nameEn: settings?.companyLegalName ?? 'MERCON',
+          nameAr: settings?.companyNameAr || zatca?.sellerNameAr || null,
+          vatNumber: settings?.vatNumber || zatca?.vatNumber || null,
+          crNumber: settings?.crNumber ?? null,
+          logoUrl: settings?.logoUrl ?? null,
+          headerUrl: settings?.invoiceHeaderUrl ?? null,
+          footerUrl: settings?.invoiceFooterUrl ?? null,
+          stampUrl: settings?.invoiceStampUrl ?? null,
+          address: settings?.companyAddress ?? null,
+          phone: settings?.companyPhone ?? null,
+          email: settings?.companyEmail ?? null,
+          website: settings?.companyWebsite ?? null,
+        },
+        banks: banks.map((b) => ({ name: b.bank_name || b.account.name, accountNumber: b.account_number, iban: b.iban })),
+        lines: rows,
+        timezone: settings?.timezone || 'Asia/Riyadh',
+      },
+      res,
+    );
+  } catch (error: any) {
+    logger.error({ err: error }, 'Failed to build tax invoice PDF');
+    if (!res.headersSent) res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to build the PDF' } });
+    else res.end();
+  }
+};
+
+/**
  * Create a new Draft invoice
  */
 export const createDraftInvoice = async (req: Request, res: Response) => {
@@ -385,7 +507,7 @@ export const createDraftInvoice = async (req: Request, res: Response) => {
       });
     }
 
-    const { customerId, invoice_date, due_date, tax_rate, currency, tripIds, tripOptions, lines, notes, terms } = parseResult.data;
+    const { customerId, invoice_date, due_date, tax_rate, currency, tripIds, tripOptions, lines, notes, terms, po_number } = parseResult.data;
 
     // Verify customer exists
     const customer = await prisma.customer.findUnique({ where: { id: customerId } });
@@ -426,6 +548,7 @@ export const createDraftInvoice = async (req: Request, res: Response) => {
         currency: currency || 'SAR',
         notes: notes ?? null,
         terms: terms ?? null,
+        po_number: po_number || null,
         created_by: userId,
         updated_by: userId,
         lines: { create: finalLines.map(lineCreate) },
@@ -525,6 +648,7 @@ export const updateDraftInvoice = async (req: Request, res: Response) => {
           currency: data.currency || undefined,
           notes: data.notes !== undefined ? data.notes : undefined,
           terms: data.terms !== undefined ? data.terms : undefined,
+          po_number: data.po_number !== undefined ? data.po_number || null : undefined,
           updated_by: userId,
           lines: newLines ? { create: newLines.map(lineCreate) } : undefined,
         },

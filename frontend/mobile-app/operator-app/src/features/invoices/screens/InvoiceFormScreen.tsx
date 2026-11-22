@@ -83,6 +83,7 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
   const [lines, setLines] = useState<ManualLine[]>(() => (d ? d.lines.filter((l) => !l.tripId).map((l) => newLine({ description: l.description, quantity: String(l.quantity), rate: String(l.rate) })) : []));
   const [notes, setNotes] = useState(d?.notes ?? '');
   const [termsText, setTermsText] = useState(d?.terms ?? '');
+  const [po, setPo] = useState(d?.po_number ?? '');
   const [busy, setBusy] = useState<null | 'draft' | 'issue'>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const customers = useQuery({ queryKey: ['customers', 'lookup'], queryFn: () => operatorService.customersLookup(), staleTime: 10 * 60_000 });
@@ -140,6 +141,7 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
       tripIds: tripLines.map((t) => t.id),
       lines: usedLines.map<NewLine>((l) => ({ description: l.description.trim(), quantity: l.q, rate: l.r })),
       notes: notes.trim() || null,
+      po_number: po.trim() || null,
       terms: termsText.trim() || null,
     };
     let id = editId;
@@ -270,7 +272,8 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
             </TouchableOpacity>
           </Section>
 
-          <Section icon={StickyNote} tone="gray" title="Notes & terms">
+          <Section icon={StickyNote} tone="gray" title="PO, notes & terms">
+            <TextField label="PO number (their purchase order)" value={po} onChange={setPo} placeholder="Optional — printed as “PO No”" />
             <TextField label="Note to the customer" value={notes} onChange={setNotes} placeholder="Optional — shows on the invoice" multiline />
             <TextField label="Terms and conditions" value={termsText} onChange={setTermsText} placeholder="Optional" multiline />
           </Section>
