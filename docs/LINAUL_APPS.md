@@ -28,27 +28,33 @@ changed by any of this (`APP_CLIENT` defaults to `mercon`).
   `ios-linaul/` is generated: never edit it by hand (only `ci_scripts/`).
 - **GitHub button** — Actions → "iOS Build (Xcode Cloud)" has `linaul-driver`,
   `linaul-operator`, `linaul-both`.
-- **Demo server deploy** — `.github/workflows/ci-cd-linaul.yml` (manual) and
-  `nginx/linaul-demo.conf`.
+- **Demo server deploy** — `linaul-demo` job in `.github/workflows/ci-cd-dev.yml`
+  and `nginx/linaul-demo.conf`.
 
 ## One-time setup (in this order)
 
-### 1. Demo server (owner, ~30 min)
-1. Buy a small VPS for Linaul (Ubuntu 24.04, 4 GB RAM). Not Mercon's servers.
-2. Cloudflare → `linaul.com` → DNS → add **A** record `demo` → the VPS IP,
-   proxy status **DNS only** (grey cloud) so the server can get its certificate.
-3. GitHub → repo → Settings → Actions → Runners → New self-hosted runner → copy
-   the token, then on the VPS as root:
-   `RUNNER_TOKEN=<token> bash scripts/provision/server-setup.sh linaul`
-4. GitHub → Settings → Secrets and variables → Actions → add
-   `LINAUL_POSTGRES_USER`, `LINAUL_POSTGRES_PASSWORD`, `LINAUL_JWT_SECRET`,
-   `LINAUL_SEED_ADMIN_PASSWORD` (new random values — never Mercon's).
-5. Actions → **Deploy Linaul demo server** → Run on `main` (the workflow file
-   must be on `main` first, i.e. after the next release). It ends with
-   `✓ https://demo.linaul.com/api is up`.
-6. Sign in at `https://demo.linaul.com` as `admin` / `operator` with
-   `LINAUL_SEED_ADMIN_PASSWORD`. The database starts empty (no demo data is
-   seeded). Add a driver under Drivers so the driver app has someone to log in as.
+### 1. Demo server (owner, ~5 min)
+For now the demo runs on the **Mercon dev server** (82.29.167.128) as its own
+stack — project `linaul`, own database (`linaul_pgdata`), own uploads, own JWT
+key and database password (made on the server in
+`/etc/aprodac/clients/linaul/stack.env`), API on 3052, web on 3062. The
+production server is not touched. It deploys in the `linaul-demo` job of
+`ci-cd-dev.yml`, right after every dev deploy, reusing the images that job
+built. If it fails, the dev deploy still counts as passed (check the job).
+
+1. Cloudflare → `linaul.com` → DNS → add **A** record `demo` → `82.29.167.128`,
+   proxy status **DNS only** (grey cloud), so the server can get its certificate.
+2. Merge to `dev`. The next dev deploy starts the stack and, once the DNS
+   record resolves, gets the certificate and turns on `https://demo.linaul.com`.
+   (Added the record later? Re-run the dev workflow from Actions.)
+3. Sign in at `https://demo.linaul.com` as `admin` or `operator`. The first
+   password is the dev server's admin password (`DEV_SEED_ADMIN_PASSWORD`),
+   unless a `LINAUL_SEED_ADMIN_PASSWORD` secret was added before the first
+   deploy — change it after signing in. The database starts empty (no demo data
+   is seeded). Add a driver under Drivers so the driver app has someone to log in as.
+
+Later, when Linaul gets its own VPS (`scripts/provision/server-setup.sh linaul`),
+move the stack there and point the DNS record at it.
 
 ### 2. App Store Connect (owner, ~15 min, any computer)
 1. developer.apple.com → Identifiers → register App IDs
