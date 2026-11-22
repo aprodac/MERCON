@@ -19,7 +19,6 @@ import { ArrowLeft, CalendarClock, Check, ChevronRight, CircleCheckBig, LayoutLi
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { chooseMedia } from '@mercon/mobile-shared/lib/camera';
 import { DelaySheet } from './components/DelaySheet';
 import { PartnerCard } from './components/PartnerCard';
@@ -36,6 +35,7 @@ import { StopsTab } from './components/StopsTab';
 import { DetailsTab } from './components/DetailsTab';
 import { ShareSheet, type ShareTarget } from './components/ShareSheet';
 import { MediaViewer, type ViewerItem } from './components/MediaViewer';
+import { DocumentViewer, type ViewerDocument } from '@/features/documents/DocumentViewer';
 import { DriverLog, LogStopSheet, driverLogOf, type LogEntry } from './components/DriverLog';
 import { DutyTimeline, dutyOf } from './components/DutyTimeline';
 import { EndTimeSheet } from './components/EndTimeSheet';
@@ -122,6 +122,8 @@ export default function TripDetailsScreen() {
   };
 
   const [viewer, setViewer] = useState<{ items: ViewerItem[]; index: number; title: string; update?: DriverUpdate } | null>(null);
+  /** Trip paperwork (PDFs and photos) in the in-app document viewer. */
+  const [paperView, setPaperView] = useState<{ docs: ViewerDocument[]; index: number } | null>(null);
   const [checkingTimes, setCheckingTimes] = useState(false);
   const [timesStop, setTimesStop] = useState<string | null>(null);
   /** Notify about a delay: the share sheet opens once the reason sheet closes. */
@@ -527,12 +529,17 @@ export default function TripDetailsScreen() {
     if (items.length) setViewer({ title: st ? stopName(st, stops.indexOf(st)) : updateTitle(u), index, items, update: u });
   };
 
-  const openDoc = (d: OperatorTripDocument) => {
-    const url = resolveMediaUrl(d.file_url);
-    if (!url) return;
-    const isImage = d.mime_type?.startsWith('image') || /\.(jpe?g|png|webp)$/i.test(d.file_url);
-    if (isImage) setViewer({ title: d.documentType?.name || d.title || d.doc_type || 'Document', index: 0, items: [{ id: d.id, url: d.file_url, kind: 'photo', caption: f.date(d.createdAt) }] });
-    else Linking.openURL(url).catch(() => {});
+  const openDoc = (d: OperatorTripDocument, all: OperatorTripDocument[]) => {
+    const list = all.filter((x) => !!x.file_url);
+    const docs: ViewerDocument[] = list.map((x) => ({
+      id: x.id,
+      url: x.file_url,
+      mime: x.mime_type,
+      title: x.documentType?.name || x.title || x.doc_type || 'Document',
+      subtitle: [trip?.ref_id, f.date(x.createdAt)].filter(Boolean).join(' · '),
+    }));
+    const index = list.findIndex((x) => x.id === d.id);
+    if (index >= 0) setPaperView({ docs, index });
   };
 
   if (params.photo && !photoLinkDone) {
@@ -879,6 +886,8 @@ export default function TripDetailsScreen() {
       {/* Sheets */}
       <ShareSheet target={share} onClose={() => { setShare(null); if (resumeAfter) resumeCheck(); }} trip={trip} phase={phase} f={f} position={position} remaining={remaining} trackingUrl={trackingUrl} onNeedTracking={refreshTracking} whatsappApi={whatsappApi}
         onShared={() => { if (share?.type === 'update') setPhotoSent(updateHeadline(share.update)); reload(); void queryClient.invalidateQueries({ queryKey: ['dashboard', 'actions', 'driver-updates'] }); }} />
+      <DocumentViewer docs={paperView?.docs ?? null} startIndex={paperView?.index ?? 0} onClose={() => setPaperView(null)} />
+
       <MediaViewer
         items={viewer?.items ?? null}
         startIndex={viewer?.index ?? 0}
