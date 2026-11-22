@@ -1,19 +1,24 @@
 /**
- * Home: one slim "how did yesterday go" line under Needs you (Reports plan §5).
+ * Home, at the bottom: "How we did" — yesterday in one line (Reports plan §5).
  *   Yesterday   94 trips · 85% on time · 14 late   ›
  *   [green | red | blue | grey bar]
  * Tap → Delay report for yesterday. Shares its cache with the Reports hub hero.
+ * Under it the last 7 days' on time (22 Nov: Yesterday moved to the bottom — review, not action).
  */
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Timer } from 'lucide-react-native';
+import { BarChart3, ChevronRight, Timer } from 'lucide-react-native';
+import { WeekTrend } from '@/features/reports/WeekTrend';
+import { SectionHead } from './SectionHead';
 import { color, tone } from '@/ui/tokens';
 import { reportsApi } from '@/features/reports/reportsApi';
 import { periodRange } from '@/features/reports/reportModel';
 
-export function YesterdayLine({ onOpen }: { onOpen: () => void }) {
+export function YesterdayLine({ onOpen, onWeek, onReports }: { onOpen: () => void; onWeek: () => void; onReports: () => void }) {
   const y = periodRange('yesterday');
+  const w = periodRange('week');
+  const qw = useQuery({ queryKey: ['reports', 'transit', w], queryFn: () => reportsApi.transitDelays({ startDate: w.start, endDate: w.end }), staleTime: 5 * 60_000 });
   const q = useQuery({ queryKey: ['reports', 'transit', y], queryFn: () => reportsApi.transitDelays({ startDate: y.start, endDate: y.end }), staleTime: 5 * 60_000 });
   const ys = q.data?.summary;
   if (!ys || !ys.legs) return null;
@@ -29,6 +34,8 @@ export function YesterdayLine({ onOpen }: { onOpen: () => void }) {
   const pctTone = pct == null ? null : pct >= 90 ? tone.green : pct >= 70 ? tone.amber : tone.red;
 
   return (
+    <View style={{ gap: 10 }}>
+      <SectionHead title="How we did" icon={BarChart3} tone="green" link="Reports" onLink={onReports} />
     <TouchableOpacity style={s.card} activeOpacity={0.8} onPress={onOpen} accessibilityRole="button" accessibilityLabel="Yesterday's delay report">
       <View style={s.row}>
         <Timer size={15} color={color.muted} />
@@ -42,6 +49,8 @@ export function YesterdayLine({ onOpen }: { onOpen: () => void }) {
       </View>
       <View style={s.bar}>{parts.map((p, i) => <View key={i} style={{ flex: p.n / total, backgroundColor: p.c }} />)}</View>
     </TouchableOpacity>
+      <WeekTrend rows={qw.data?.rows} week={w} onOpen={onWeek} />
+    </View>
   );
 }
 
