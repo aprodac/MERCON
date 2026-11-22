@@ -93,8 +93,8 @@ const GROUPS: MenuGroup[] = [
     items: [
       { Icon: Tag, label: 'Quotations', route: '/quotations', keywords: 'rates lanes' },
       { Icon: Receipt, label: 'Costs', route: '/costs', keywords: 'expenses tolls parking tyres fees maintenance workshop receipts' },
-      // { Icon: FileText, label: 'Invoices', route: '/invoices', badges: ['invoices'], keywords: 'billing payments' },
-      // { Icon: CreditCard, label: 'Expenses', route: '/expenses', keywords: 'costs receipts' },
+      { Icon: FileText, label: 'Invoices', route: '/invoices', badges: ['invoices'], keywords: 'billing payments bill customers owe overdue ready to bill vat' },
+      { Icon: CreditCard, label: 'Expenses', route: '/expenses', keywords: 'costs receipts salary rent utilities office bills pending payee' },
     ],
   },
   {
