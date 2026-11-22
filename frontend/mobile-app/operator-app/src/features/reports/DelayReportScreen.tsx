@@ -125,7 +125,7 @@ export default function DelayReportScreen() {
         ? <DataBar share={r.delay_min! / maxDelay} color={r.delay_min! >= 30 ? R.late : R.warn}><T strong color={r.delay_min! >= 30 ? R.late : R.warn}>{`+${mins(r.delay_min)}`}</T></DataBar>
         : <T strong color={r.status === 'on_time' ? R.ok : r.departed_at ? R.road : R.faint}>{r.status === 'on_time' ? 'On time' : r.status === 'no_plan' ? 'No TT' : r.departed_at ? 'On road' : '—'}</T>,
     },
-    { key: 'date', title: 'Date', width: 62, render: (r) => <T>{dayText(r.date)}</T> },
+    { key: 'date', title: 'Date', width: 74, render: (r) => <T>{dayText(r.date)}</T> },
     { key: 'trip', title: 'Trip', width: 84, render: (r) => <T dim={!r.trip_ref}>{r.trip_ref ?? '—'}</T> },
     { key: 'truck', title: 'Truck', width: 118, render: (r) => <Who kind="truck" name={r.vehicle} image={r.vehicle_image} /> },
     { key: 'driver', title: 'Driver', width: 140, render: (r) => <Who kind="driver" name={r.driver} image={r.driver_avatar} /> },

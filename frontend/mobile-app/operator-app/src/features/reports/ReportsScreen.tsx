@@ -64,7 +64,7 @@ export default function ReportsScreen() {
     { icon: Timer, tone: 'coral', title: 'Daily delay report', sub: 'Which truck was late, by how much, for whom',
       cue: ys == null ? null : ys.late ? { text: `${ys.late} late`, tone: 'bad' } : { text: 'None late', tone: 'good' },
       go: () => router.push({ pathname: '/report-delays', params: { period: 'yesterday' } }) },
-    { icon: Users, tone: 'amber', title: 'Drivers often late', sub: worstDriver ? `This week: ${worstDriver.label}, ${worstDriver.late} of ${worstDriver.legs}` : 'This month per driver, most late first',
+    { icon: Users, tone: 'amber', title: 'Drivers often late', sub: worstDriver ? `This week: ${worstDriver.label} · ${worstDriver.late}/${worstDriver.legs}` : 'This month per driver, most late first',
       cue: pct == null ? null : { text: `${Math.round(100 - pct)}% on time`, tone: pct <= 10 ? 'good' : pct <= 30 ? 'warn' : 'bad' },
       go: () => router.push({ pathname: '/report-delays', params: { period: 'month', view: 'driver' } }) },
     { icon: Clock3, tone: 'gray', title: 'Late, no reason yet', sub: 'Last 7 days — add why on the trip',
@@ -193,7 +193,7 @@ function Group({ icon, tone, title, items }: { icon: LucideIcon; tone: Tone; tit
               <View style={[s.itemIcon, { backgroundColor: t.bg }]}><it.icon size={17} color={t.fg} strokeWidth={2.2} /></View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={s.itemTitle} numberOfLines={1}>{it.title}</Text>
-                <Text style={s.itemSub} numberOfLines={1}>{it.sub}</Text>
+                <Text style={s.itemSub} numberOfLines={2}>{it.sub}</Text>
               </View>
               {it.cue ? <View style={[s.cue, { backgroundColor: CUE[it.cue.tone].bg }]}><Text style={[s.cueText, { color: CUE[it.cue.tone].fg }]} numberOfLines={1}>{it.cue.text}</Text></View> : null}
               <ChevronRight size={17} color={Colors.gray400} />
