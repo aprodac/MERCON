@@ -42,6 +42,11 @@ production server is not touched. It deploys in the `linaul-demo` job of
 `ci-cd-dev.yml`, right after every dev deploy, reusing the images that job
 built. If it fails, the dev deploy still counts as passed (check the job).
 
+The first deploy builds Linaul's empty database straight from the schema and
+marks every migration as applied (replaying all migrations from zero fails on
+an old one that only fits Mercon's databases). It does this only while the
+Linaul database has no users; after that, deploys apply new migrations normally.
+
 1. Cloudflare → `linaul.com` → DNS → add **A** record `demo` → `82.29.167.128`,
    proxy status **DNS only** (grey cloud), so the server can get its certificate.
 2. Merge to `dev`. The next dev deploy starts the stack and, once the DNS

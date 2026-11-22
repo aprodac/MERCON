@@ -343,6 +343,33 @@ jobs:
 
           P="docker compose -p linaul"
           $P up -d --wait postgres-db
+
+          # A brand-new database can't be built by replaying the migrations:
+          # some early ones only work on Mercon's older databases (e.g.
+          # 20260907204600 alters a "trips" table that never existed in a fresh
+          # one). So while Linaul's database has no users yet (it was never
+          # started, or its first setup failed half way), build it straight
+          # from the current schema and record every migration as applied.
+          # After that, later deploys apply new migrations normally.
+          # Only this Linaul job does this — never Mercon's dev or production.
+          PSQL="$P exec -T postgres-db psql -U $POSTGRES_USER -d $POSTGRES_DB -v ON_ERROR_STOP=1 -tAc"
+          USERS=0
+          if [ "$($PSQL "SELECT to_regclass('public.\"User\"') IS NOT NULL")" = "t" ]; then
+            USERS=$($PSQL 'SELECT count(*) FROM "User"')
+          fi
+          if [ "$USERS" = "0" ]; then
+            echo "Linaul database has no users: building it from the schema."
+            $PSQL 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
+            $P run --rm --no-deps mercon-api sh -c '
+              set -e
+              npx prisma db push --skip-generate
+              for d in prisma/migrations/*/; do
+                npx prisma migrate resolve --applied "$(basename "$d")" >/dev/null
+              done'
+            # db push makes this column NOT NULL; the migrations leave it nullable.
+            $PSQL 'ALTER TABLE "Quotation" ALTER COLUMN "quotation_number" DROP NOT NULL'
+          fi
+
           $P run --rm --no-deps mercon-api npx prisma migrate deploy
           $P up -d --no-build postgres-db mercon-api mercon-frontend
 
