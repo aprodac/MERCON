@@ -90,8 +90,9 @@ function Card({ row, onOpen, onCheck, onActions, showCustomer }: { row: SetRow; 
     <TouchableOpacity style={s.card} onPress={() => { tap(); onOpen(); }} onLongPress={onActions} activeOpacity={0.85} accessibilityRole="button"
       accessibilityLabel={`${row.time}, ${name}, ${row.headline}, ${row.chip.label}`}>
       <View style={s.cardTop}>
-        <View style={[s.timeBox, { backgroundColor: `${k.color}14` }]}>
-          <Text style={[s.time, { color: k.color }]}>{row.time}</Text>
+        {/* Neutral time box, the face's height: the status colour lives on the ring and the chip only (22 Nov). */}
+        <View style={s.timeBox}>
+          <Text style={s.time}>{row.time}</Text>
           {row.afterMidnight ? <Text style={s.nextDay}>+1 day</Text> : null}
         </View>
         <View style={[s.faceRing, { borderColor: k.color }]}>
@@ -243,8 +244,8 @@ export default function MonthlySetsScreen() {
                 <Ring kinds={view.kinds} total={view.counts.total} />
                 <View style={s.stats}>
                   {([['Done', view.counts.done, KIND.done.color], ['Running', view.counts.running, KIND.road.color], ['To start', view.counts.scheduled, KIND.scheduled.color]] as const).map(([label, n, c]) => (
-                    <View key={label} style={[s.stat, { backgroundColor: n ? `${c}12` : '#F5F5F7' }]}>
-                      <Text style={[s.statNum, { color: n ? c : '#B4B4BE' }]}>{n}</Text>
+                    <View key={label} style={s.stat}>
+                      <Text style={[s.statNum, !n && { color: '#B4B4BE' }]}>{n}</Text>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                         <View style={[s.stateDot, { backgroundColor: n ? c : '#C9CAD2' }]} />
                         <Text style={s.statLabel}>{label}</Text>
@@ -342,8 +343,8 @@ const s = StyleSheet.create({
   summary: { backgroundColor: '#fff', borderRadius: 20, padding: 14, gap: 10, marginBottom: 12 },
   summaryBox: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   stats: { flex: 1, flexDirection: 'row', gap: 6 },
-  stat: { flex: 1, alignItems: 'center', borderRadius: 12, paddingVertical: 8, gap: 2 },
-  statNum: { fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  stat: { flex: 1, alignItems: 'center', borderRadius: 12, paddingVertical: 8, gap: 2, backgroundColor: '#F5F5F7' },
+  statNum: { color: INK, fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
   statLabel: { color: MUTED, fontSize: 11.5, fontWeight: '700' },
   closes: { color: MUTED, fontSize: 12, fontWeight: '600' },
   ringNum: { color: INK, fontWeight: '800', fontSize: 14 },
@@ -353,8 +354,8 @@ const s = StyleSheet.create({
   dividerText: { color: MUTED, fontSize: 12, fontWeight: '700' },
   card: { backgroundColor: '#fff', borderRadius: 18, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: '#ECECEF' },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  timeBox: { width: 62, paddingVertical: 7, borderRadius: 12, alignItems: 'center' },
-  time: { fontWeight: '800', fontSize: 16, fontVariant: ['tabular-nums'] },
+  timeBox: { width: 60, height: 48, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F4F4F6' },
+  time: { color: INK, fontWeight: '800', fontSize: 16, fontVariant: ['tabular-nums'] },
   nextDay: { color: '#7651D6', fontSize: 10.5, fontWeight: '800', marginTop: 1 },
   faceRing: { width: 48, height: 48, borderRadius: 24, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
   name: { color: INK, fontWeight: '800', fontSize: 15 },
