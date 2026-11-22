@@ -61,6 +61,8 @@ export interface ActionItem {
   tripId: string | null;
   /** The driver it's about when there's no trip (a driver's expiring licence) — for their photo on the row. */
   driverId?: string | null;
+  /** The truck it's about (a truck's expiring document): its picture and its driver, for the row's face. */
+  truck?: { plate: string; image: string | null; driver: { name: string; avatar: string | null } | null } | null;
   primary: ActionButton;
   secondary?: ActionButton;
   /** Small thumbnails (driver photos). */
@@ -431,6 +433,7 @@ export function buildActions(src: ActionSources): ActionItem[] {
       at: e.expiry_date,
       tripId: null,
       driverId: e.entity_type === 'Driver' ? e.entity_id : null,
+      truck: e.entity_type === 'Vehicle' ? truckOf(src.units, e.entity_id, e.entity_name) : null,
       primary: e.contact
         ? { label: 'Remind', intent: { type: 'whatsapp', phone: e.contact.phone, text: remind } }
         : e.entity_type === 'Vehicle' ? { label: 'Open', intent: { type: 'vehicle', id: e.entity_id } } : { label: 'Open', intent: { type: 'driver', id: e.entity_id } },
@@ -467,6 +470,16 @@ export function buildActions(src: ActionSources): ActionItem[] {
     const tb = b.at ? new Date(b.at).getTime() : 0;
     return tb - ta;
   });
+}
+
+/** A truck's picture and current driver from the live units, for a document row's face. */
+function truckOf(units: LiveUnit[], vehicleId: string, plate: string): NonNullable<ActionItem['truck']> {
+  const u = units.find((x) => x.vehicle?.id === vehicleId);
+  return {
+    plate: u?.vehicle?.plate_number ?? plate,
+    image: u?.vehicle?.image_url ?? null,
+    driver: u?.driver ? { name: u.driver.name, avatar: u.driver.avatar_url } : null,
+  };
 }
 
 /** The small time on a row, worded for its kind: "42h late", "in 3h", "10m ago", "expired 2d". */

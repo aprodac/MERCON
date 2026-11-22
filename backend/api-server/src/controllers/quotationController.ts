@@ -8,6 +8,7 @@ import { billingTypeVariants, lineTypeVariants } from '@mercon/shared-types';
 import { getValidUuid } from '../utils/uuid';
 import { logger } from '../utils/logger';
 import { renderQuotationPdf } from '../services/quotationPdf';
+import { buildQuotationWorkbook, type WbCompany } from '../services/quotationWorkbook';
 import { vehicleTypeField, rateCategoryField, billingTypeField } from '../schemas';
 import { clearQuotationDriverPayouts } from '../services/quotationPayoutClear';
 import { logAuditEvent } from '../services/auditService';
@@ -1004,16 +1005,27 @@ export const getLanePriceHistory = async (req: Request, res: Response) => {
   }
 };
 
+/** `ids` from a POST body (array or comma list) or the query string; null = not given. */
+function idsFrom(req: Request): string[] | null {
+  const raw = (req.body && (req.body as any).ids) ?? req.query.ids;
+  const list = Array.isArray(raw) ? raw.map(String) : typeof raw === 'string' && raw ? raw.split(',') : null;
+  const ids = list?.map((x) => x.trim()).filter(Boolean) ?? null;
+  return ids && ids.length ? ids : null;
+}
+
 /**
- * GET /quotations/pdf?customerId=&ids=a,b — a customer's rate sheet as a PDF
- * (active quotations, or just `ids`); GET /quotations/:id/pdf — one quotation.
+ * GET or POST /quotations/pdf — a customer's rate sheet as a PDF (active
+ * quotations, or just `ids`); GET /quotations/:id/pdf — one quotation. POST
+ * takes `{ customerId, ids }` in the body: a few hundred ids in the query
+ * string is past the proxy's URL limit (HTTP 414).
  * Customer-facing: rates and validity only, never driver pay.
  */
 export const getQuotationsPdf = async (req: Request, res: Response) => {
   try {
     const single = req.params.id ? String(req.params.id) : null;
-    const customerId = single ? null : String(req.query.customerId || req.query.customer_id || '');
-    const ids = typeof req.query.ids === 'string' && req.query.ids ? req.query.ids.split(',').map((x) => x.trim()).filter(Boolean) : null;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const customerId = single ? null : String(body.customerId || req.query.customerId || req.query.customer_id || '');
+    const ids = idsFrom(req);
     if (!single && !customerId) {
       return res.status(400).json({ success: false, error: { code: 'BAD_REQUEST', message: 'customerId or a quotation id is required' } });
     }
@@ -1059,6 +1071,65 @@ export const getQuotationsPdf = async (req: Request, res: Response) => {
   } catch (error: any) {
     logger.error({ err: error }, 'Failed to build quotation PDF');
     if (!res.headersSent) res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to build the PDF' } });
+    else res.end();
+  }
+};
+
+/**
+ * POST /quotations/export — quotations as a styled Excel workbook.
+ * Body: `{ customerId?, ids?, driverPay? }`. With `customerId` it is that
+ * company's rates (all of them, or just `ids`); without, every company — an
+ * "All companies" sheet plus one sheet per company. `driverPay: false` leaves
+ * driver pay out so the file can go to the customer.
+ */
+export const exportQuotationsExcel = async (req: Request, res: Response) => {
+  try {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const customerId = body.customerId ? String(body.customerId) : null;
+    const ids = idsFrom(req);
+    const driverPay = body.driverPay !== false;
+
+    const where: any = { deletedAt: null };
+    if (customerId) where.customerId = customerId;
+    if (ids) where.id = { in: ids };
+    const quotations = await prisma.quotation.findMany({
+      where,
+      include: { customer: { select: { id: true, name: true } }, stops: { include: { location: { select: { name: true } } }, orderBy: { sequence: 'asc' } } },
+    });
+    if (quotations.length === 0) {
+      return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'No quotations to export' } });
+    }
+    const customerIds = [...new Set(quotations.map((q) => q.customerId))];
+    const charges = await prisma.surchargeRule.findMany({
+      where: { customerId: { in: customerIds }, deletedAt: null, is_active: true },
+      select: { customerId: true, charge_type: true, unit: true, vehicle_type: true, rate: true, quotation: { select: { quotation_number: true } } },
+    });
+    const settings = await prisma.settings.findFirst();
+    const base = settings?.baseCurrency || 'SAR';
+
+    const byCompany = new Map<string, WbCompany>();
+    for (const q of quotations) {
+      const c = byCompany.get(q.customerId) ?? { name: q.customer.name, quotations: [], charges: charges.filter((r) => r.customerId === q.customerId) };
+      c.quotations.push({ ...q, currency: q.currency || base });
+      byCompany.set(q.customerId, c);
+    }
+    const companies = [...byCompany.values()];
+    const wb = buildQuotationWorkbook(companies, {
+      driverPay,
+      issuer: settings?.companyLegalName ?? 'MERCON',
+      timezone: settings?.timezone || 'Asia/Riyadh',
+    });
+
+    const who = companies.length === 1 ? companies[0].name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'customer' : 'all-companies';
+    const day = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', `attachment; filename="quotations-${who}-${day}.xlsx"`);
+    res.setHeader('Cache-Control', 'no-store');
+    await wb.xlsx.write(res);
+    res.end();
+  } catch (error: any) {
+    logger.error({ err: error }, 'Failed to build quotations Excel');
+    if (!res.headersSent) res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to build the Excel file' } });
     else res.end();
   }
 };

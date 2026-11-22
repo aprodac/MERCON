@@ -102,6 +102,23 @@ export function shiftRowRefsAtOrAfter(text: string, fromRow: number, delta: numb
 }
 
 /**
+ * The sample block starting at `blockStart` is replaced by a block `delta` rows longer (or
+ * shorter). References move the way Excel moves them when rows are inserted inside a block:
+ * a range that starts on the block's first row keeps that start and only its end moves, so a
+ * totals row's `SUM(I5:I6)` over two sample rows becomes `SUM(I5:I7)` for three trips — not
+ * `SUM(I6:I7)`, which dropped the first trip from the customer's total. Everything below
+ * the first row moves by `delta`; everything above it stays.
+ */
+export function shiftForBlock(text: string, blockStart: number, delta: number): string {
+  if (delta === 0) return text;
+  const ref = /(\$?[A-Z]{1,3}\$?\d+)(?::(\$?[A-Z]{1,3}\$?\d+))?/g;
+  return text.replace(ref, (_whole, a: string, b?: string) => {
+    if (!b) return shiftRowRefsAtOrAfter(a, blockStart + 1, delta);
+    return `${shiftRowRefsAtOrAfter(a, blockStart + 1, delta)}:${shiftRowRefsAtOrAfter(b, blockStart, delta)}`;
+  });
+}
+
+/**
  * Copy semantics: shifts relative row references by `delta` and leaves
  * absolute `$row` references pinned, exactly as Excel does when a formula is
  * copied from one row to another. Used when cloning a band row.
