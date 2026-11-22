@@ -100,6 +100,8 @@ export function DocumentViewer({ docs, startIndex = 0, onClose, extraAction }: P
   const list = useRef<FlatList<ViewerDocument>>(null);
   const [index, setIndex] = useState(startIndex);
   const [busy, setBusy] = useState<'send' | 'open' | null>(null);
+  /** The height between header and footer: each page gets it exactly (a horizontal list doesn't stretch its pages). */
+  const [pageH, setPageH] = useState(0);
 
   // A new set of documents starts at its own first page.
   const [shownFor, setShownFor] = useState(docs);
@@ -159,7 +161,8 @@ export function DocumentViewer({ docs, startIndex = 0, onClose, extraAction }: P
         </View>
 
         {/* The documents, one per page; swipe for the next */}
-        {docs ? (
+        <View style={{ flex: 1 }} onLayout={(e) => setPageH(e.nativeEvent.layout.height)}>
+        {docs && pageH > 0 ? (
           <FlatList
             ref={list}
             data={docs}
@@ -175,7 +178,7 @@ export function DocumentViewer({ docs, startIndex = 0, onClose, extraAction }: P
             maxToRenderPerBatch={1}
             onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
             renderItem={({ item, index: i }) => (
-              <View style={{ width, flex: 1 }}>
+              <View style={{ width, height: pageH }}>
                 {/* Only the page on screen and its neighbours load their file. */}
                 {Math.abs(i - index) <= 1 ? <DocPage doc={item} onOpenElsewhere={openElsewhere} /> : null}
               </View>
@@ -183,6 +186,7 @@ export function DocumentViewer({ docs, startIndex = 0, onClose, extraAction }: P
             style={{ flex: 1 }}
           />
         ) : null}
+        </View>
 
         {/* Footer: ‹ actions › */}
         <View style={[s.foot, { paddingBottom: Math.max(insets.bottom, 12) }]}>

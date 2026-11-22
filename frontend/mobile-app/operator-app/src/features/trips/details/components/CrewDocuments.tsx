@@ -94,6 +94,23 @@ function toCards(slots: FolderSlot[]): DocCard[] {
   return cards.map((c, i) => ({ c, i })).sort((a, b) => rank[a.c.state] - rank[b.c.state] || a.i - b.i).map((x) => x.c);
 }
 
+/** The card's one status line, short enough for a narrow card ("Expired 12d ago", "In 11 days", "Missing"). */
+function cardLine(c: DocCard): string {
+  if (c.state === 'missing') return 'Missing';
+  if (c.state === 'optional') return 'Optional';
+  if (c.state === 'expired') return /ago$/.test(c.when) ? `Expired ${c.when.replace(/ days? ago$/, 'd ago')}` : 'Expired';
+  return c.when;
+}
+
+/** Short enough for a half-width tab: "2 to fix" (the cards and the red line say which). */
+function tabSummaryOf(cards: DocCard[]): { text: string; tone: keyof typeof TONES } {
+  const bad = cards.filter((c) => c.state === 'expired' || c.state === 'missing').length;
+  const soon = cards.filter((c) => c.state === 'expiring').length;
+  if (bad) return { text: `${bad + soon} to fix`, tone: 'expired' };
+  if (soon) return { text: `${soon} expiring`, tone: 'expiring' };
+  return summaryOf(cards);
+}
+
 function summaryOf(cards: DocCard[]): { text: string; tone: keyof typeof TONES } {
   const n = (s: DocCard['state']) => cards.filter((c) => c.state === s).length;
   const expired = n('expired');
@@ -181,7 +198,8 @@ export function CrewDocuments({ driver, truck, trip }: Props) {
 
   const tab = (w: 'driver' | 'truck', o: CrewOwner | null, data: DocCard[] | undefined, loading: boolean) => {
     const on = which === w;
-    const sum = data ? summaryOf(data) : null;
+    const sum = data ? tabSummaryOf(data) : null;
+    const full = data ? summaryOf(data).text : '';
     return (
       <TouchableOpacity
         key={w}
@@ -191,7 +209,7 @@ export function CrewDocuments({ driver, truck, trip }: Props) {
         onPress={() => switchTo(w)}
         accessibilityRole="tab"
         accessibilityState={{ selected: on }}
-        accessibilityLabel={`${w === 'driver' ? 'Driver' : 'Truck'} documents${sum ? `, ${sum.text}` : ''}`}
+        accessibilityLabel={`${w === 'driver' ? 'Driver' : 'Truck'} documents${full ? `, ${full}` : ''}`}
       >
         {w === 'driver'
           ? <DriverAvatar initials={initialsOf(o?.name ?? '?')} avatarUrl={o?.avatarUrl} size={30} />
@@ -279,7 +297,7 @@ export function CrewDocuments({ driver, truck, trip }: Props) {
                   <Text style={s.cardName} numberOfLines={2}>{c.name}</Text>
                   <View style={s.cardState}>
                     <View style={[s.dot, { backgroundColor: tone.fg }]} />
-                    <Text style={[s.cardWhen, { color: c.state === 'valid' ? MUTED : tone.fg }]} numberOfLines={1}>{c.state === 'valid' ? c.when : `${tone.label} · ${c.when}`}</Text>
+                    <Text style={[s.cardWhen, { color: c.state === 'valid' ? MUTED : tone.fg }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>{cardLine(c)}</Text>
                   </View>
                 </View>
               </TouchableOpacity>
@@ -351,7 +369,7 @@ const s = StyleSheet.create({
   loading: { height: 150, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
   muted: { fontSize: 13, color: MUTED, textAlign: 'center' },
   strip: { gap: 10, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 4 },
-  card: { width: 118, borderWidth: 1, borderRadius: 14, backgroundColor: '#FFFFFF', overflow: 'hidden' },
+  card: { width: 128, borderWidth: 1, borderRadius: 14, backgroundColor: '#FFFFFF', overflow: 'hidden' },
   cardEmpty: { borderStyle: 'dashed' },
   cardOn: { borderWidth: 2 },
   preview: { height: 92, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
