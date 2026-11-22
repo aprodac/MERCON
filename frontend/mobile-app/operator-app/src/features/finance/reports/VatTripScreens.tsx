@@ -15,6 +15,7 @@ import { todayIn, addDays } from '../../reports/reportModel';
 import { MONO } from '../financeUi';
 import { Card, Chips, Heading, Line, RANGES, ReportShell, Summary, amt, rangeOf, s as rs, sarWhole, ymdNice, type RangeId } from './finReportUi';
 import { finReportsApi, type VatBox } from './finReportsApi';
+import { RESULT_BAD, RESULT_GOOD, SegmentedBar, Waterfall } from './finCharts';
 
 /* ───────── VAT return ───────── */
 
@@ -61,11 +62,21 @@ export function VatReturnScreen() {
             bigTone={pay ? undefined : 'good'}
             note="VAT on sales minus VAT on purchases"
             stats={[
-              { label: 'VAT on sales', value: sarWhole(d.sales.vat) },
-              { label: 'VAT on purchases', value: sarWhole(d.purchases.vat) },
+              { label: 'On sales', value: amt(d.sales.vat) },
+              { label: 'On purchases', value: amt(d.purchases.vat) },
               { label: 'Documents', value: String(d.documents?.length ?? 0) },
             ]}
-          />
+          >
+            <Waterfall
+              height={170}
+              hint="Tap a column for its amount"
+              steps={[
+                { label: 'On sales', value: d.sales.vat, kind: 'start' },
+                { label: 'On purchases', value: -d.purchases.vat, kind: 'delta' },
+                { label: pay ? 'To pay' : 'To reclaim', value: d.net_vat, kind: 'total' },
+              ]}
+            />
+          </Summary>
           <Heading title="Sales" />
           <Card>
             {(['standard_sales', 'zero_sales'] as VatBox[]).map((b, i) => (
@@ -119,11 +130,23 @@ export function TripProfitScreen() {
             bigTone={t.margin < 0 ? 'bad' : 'good'}
             note={t.marginPct == null ? 'No priced trips yet' : `${Math.round(t.marginPct)}% margin after driver pay, hired trucks and trip costs`}
             stats={[
-              { label: 'Revenue', value: sarWhole(t.revenue) },
-              { label: 'Costs', value: sarWhole(t.cost) },
+              { label: 'Revenue', value: amt(t.revenue) },
+              { label: 'Costs', value: amt(t.cost) },
               { label: 'Loss / no price', value: `${t.lossTrips} / ${t.unpricedTrips}`, tone: t.lossTrips || t.unpricedTrips ? 'warn' : 'good' },
             ]}
-          />
+          >
+            {t.revenue > 0 ? (
+              <>
+                <Text style={st.chartTitle}>Where each riyal of revenue went</Text>
+                <SegmentedBar parts={[
+                  { key: 'dp', label: 'Driver pay', value: t.driverPay, color: '#eb6834' },
+                  { key: 'sub', label: 'Hired trucks', value: t.subcontract, color: '#eda100' },
+                  { key: 'exp', label: 'Trip costs (fuel, tolls…)', value: t.expenses, color: '#e87ba4' },
+                  { key: 'm', label: t.margin < 0 ? 'Loss' : 'Kept as margin', value: Math.max(0, t.margin), color: '#2a78d6' },
+                ]} />
+              </>
+            ) : null}
+          </Summary>
           <Chips value={only} onChange={setOnly} options={[['all', 'All trips'], ['loss', `Losing money${t.lossTrips ? ` · ${t.lossTrips}` : ''}`], ['unpriced', `No price${t.unpricedTrips ? ` · ${t.unpricedTrips}` : ''}`]]} />
           {d.rows.length ? (
             <Card>
@@ -133,10 +156,10 @@ export function TripProfitScreen() {
                   <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                     <Text style={st.tripTitle} numberOfLines={1}>{x.refId ?? 'Trip'} · {niceName(x.customer)}</Text>
                     <Text style={st.tripSub} numberOfLines={1}>{ymdNice(x.day)} · {x.lane}{x.vehicle ? ` · ${x.vehicle}` : ''}{x.thirdParty ? ' · hired' : ''}</Text>
-                    <View style={st.meter}><View style={{ width: `${Math.max(3, (Math.abs(x.margin) / max) * 100)}%`, height: 4, borderRadius: 2, backgroundColor: x.margin < 0 ? C.bad : C.ok }} /></View>
+                    <View style={st.meter}><View style={{ width: `${Math.max(3, (Math.abs(x.margin) / max) * 100)}%`, height: 4, borderRadius: 2, backgroundColor: x.margin < 0 ? RESULT_BAD : RESULT_GOOD }} /></View>
                   </View>
                   <View style={{ alignItems: 'flex-end' }}>
-                    <Text style={[st.margin, MONO, x.margin < 0 && { color: C.bad }]}>{amt(x.margin, 0)}</Text>
+                    <Text style={[st.margin, MONO, x.margin < 0 && { color: RESULT_BAD }]}>{amt(x.margin)}</Text>
                     <Text style={[st.tripSub, MONO]}>{x.revenue ? `${x.marginPct == null ? '—' : `${Math.round(x.marginPct)}%`} of ${Math.round(x.revenue).toLocaleString('en-US')}` : 'No price'}</Text>
                   </View>
                   <ChevronRight size={15} color={C.faint} />
@@ -155,6 +178,7 @@ const st = StyleSheet.create({
   trip: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11 },
   tripTitle: { fontSize: 14, fontWeight: '700', color: C.ink },
   tripSub: { fontSize: 12, color: C.sub },
-  margin: { fontSize: 15, fontWeight: '800', color: C.ok },
+  margin: { fontSize: 15, fontWeight: '800', color: C.ink },
+  chartTitle: { fontSize: 13.5, fontWeight: '700', color: C.ink, marginBottom: 10 },
   meter: { height: 4, borderRadius: 2, backgroundColor: '#F1F1F3', overflow: 'hidden', marginTop: 2 },
 });

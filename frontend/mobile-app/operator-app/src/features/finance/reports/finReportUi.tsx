@@ -19,8 +19,8 @@ import type { LineItem } from './finReportsApi';
 
 /* ───────── Numbers ───────── */
 
-/** 12500.5 → "12,500.50"; negatives keep their sign. */
-export const amt = (n: number | null | undefined, digits = 2) =>
+/** 12500.4 → "12,500" (whole riyals; pass digits for halalas). Negatives keep their sign. */
+export const amt = (n: number | null | undefined, digits = 0) =>
   (n ?? 0).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 /** 12500 → "SAR 12,500" (headline figures, whole riyals). */
 export const sarWhole = (n: number | null | undefined) => `SAR ${Math.round(n ?? 0).toLocaleString('en-US')}`;
@@ -113,7 +113,11 @@ export function Card({ children, style }: { children: React.ReactNode; style?: o
   return <View style={[s.card, style]}>{children}</View>;
 }
 
-/** The dark summary card: kicker, a big figure, a line under it, then small figures. */
+/**
+ * The headline card every report opens with: what it answers (kicker), one big number in
+ * proportional figures, a line saying what it means, small figures, then the chart.
+ * Light, so the chart under it reads in its own colours.
+ */
 export function Summary({ kicker, big, bigTone, note, stats, children }: {
   kicker: string;
   big: string;
@@ -122,33 +126,23 @@ export function Summary({ kicker, big, bigTone, note, stats, children }: {
   stats?: { label: string; value: string; tone?: 'good' | 'warn' | 'bad' }[];
   children?: React.ReactNode;
 }) {
-  const color = (t?: 'good' | 'warn' | 'bad') => (t === 'good' ? '#A7D98B' : t === 'warn' ? '#F5C57A' : t === 'bad' ? '#F4A3A3' : '#fff');
+  const color = (t?: 'good' | 'warn' | 'bad') => (t === 'good' ? '#146C3C' : t === 'warn' ? '#A15C07' : t === 'bad' ? '#B42318' : C.ink);
   return (
     <View style={s.hero}>
       <Text style={s.kicker}>{kicker}</Text>
-      <Text style={[s.big, MONO, { color: color(bigTone) }]} numberOfLines={1} adjustsFontSizeToFit>{big}</Text>
+      <Text style={[s.big, { color: color(bigTone) }]} numberOfLines={1} adjustsFontSizeToFit>{big}</Text>
       {note ? <Text style={s.note}>{note}</Text> : null}
-      {children}
       {stats?.length ? (
         <View style={s.stats}>
-          {stats.map((x) => (
-            <View key={x.label} style={{ flex: 1, minWidth: 0 }}>
+          {stats.map((x, i) => (
+            <View key={x.label} style={[s.stat, i > 0 && s.statLine]}>
               <Text style={s.statLabel} numberOfLines={1}>{x.label}</Text>
               <Text style={[s.statValue, MONO, { color: color(x.tone) }]} numberOfLines={1} adjustsFontSizeToFit>{x.value}</Text>
             </View>
           ))}
         </View>
       ) : null}
-    </View>
-  );
-}
-
-/** A two-part bar on the dark card, e.g. revenue vs costs. */
-export function SplitBar({ parts }: { parts: { value: number; color: string }[] }) {
-  const total = parts.reduce((a, p) => a + Math.max(0, p.value), 0) || 1;
-  return (
-    <View style={s.bar}>
-      {parts.filter((p) => p.value > 0).map((p, i) => <View key={i} style={{ flex: p.value / total, backgroundColor: p.color }} />)}
+      {children ? <View style={s.chart}>{children}</View> : null}
     </View>
   );
 }
@@ -186,7 +180,7 @@ export function Line({ name, code, value, strong, last, onPress, sub, tone }: {
  * Accounts grouped under their parent ("Operating expenses" → Fuel, Salaries…), largest group
  * first. A group with one account shows as a plain line; bigger groups fold open.
  */
-export function GroupedLines({ items, emptyText = 'Nothing in this period.' }: { items: LineItem[]; emptyText?: string }) {
+export function GroupedLines({ items, emptyText = 'Nothing in this period.', color = '#2a78d6' }: { items: LineItem[]; emptyText?: string; color?: string }) {
   const groups = new Map<string, LineItem[]>();
   for (const it of items) {
     if (!it.amount) continue;
@@ -199,12 +193,12 @@ export function GroupedLines({ items, emptyText = 'Nothing in this period.' }: {
   const max = Math.max(1, ...list.map((g) => Math.abs(g.total)));
   return (
     <View>
-      {list.map((g, i) => <Group key={g.name} name={g.name} rows={g.rows} total={g.total} share={Math.abs(g.total) / max} last={i === list.length - 1} />)}
+      {list.map((g, i) => <Group key={g.name} name={g.name} rows={g.rows} total={g.total} share={Math.abs(g.total) / max} last={i === list.length - 1} barColor={color} />)}
     </View>
   );
 }
 
-function Group({ name, rows, total, share, last }: { name: string; rows: LineItem[]; total: number; share: number; last: boolean }) {
+function Group({ name, rows, total, share, last, barColor }: { name: string; rows: LineItem[]; total: number; share: number; last: boolean; barColor: string }) {
   const [open, setOpen] = useState(false);
   const many = rows.length > 1 || (rows[0] && rows[0].name !== name);
   return (
@@ -217,7 +211,7 @@ function Group({ name, rows, total, share, last }: { name: string; rows: LineIte
             <Text style={s.groupName} numberOfLines={1}>{name}</Text>
             {many ? <Text style={s.groupCount}>{rows.length}</Text> : null}
           </View>
-          <View style={s.meter}><View style={[s.meterFill, { width: `${Math.max(3, share * 100)}%`, backgroundColor: total < 0 ? C.bad : C.ink }]} /></View>
+          <View style={s.meter}><View style={[s.meterFill, { width: `${Math.max(2, share * 100)}%`, backgroundColor: total < 0 ? '#e34948' : barColor }]} /></View>
         </View>
         <Text style={[s.groupTotal, MONO, total < 0 && { color: C.bad }]}>{amt(total)}</Text>
       </TouchableOpacity>
@@ -239,19 +233,21 @@ export const s = StyleSheet.create({
   retry: { backgroundColor: C.ink, borderRadius: 12, paddingHorizontal: 18, height: 42, justifyContent: 'center' },
   retryText: { color: '#fff', fontWeight: '700', fontSize: 14 },
   chips: { gap: 6, paddingVertical: 2 },
-  chip: { paddingHorizontal: 13, height: 34, borderRadius: 17, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: C.line, justifyContent: 'center' },
+  chip: { paddingHorizontal: 12, height: 32, borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: C.line, justifyContent: 'center' },
   chipOn: { backgroundColor: C.ink, borderColor: C.ink },
   chipText: { fontSize: 13, fontWeight: '600', color: C.sub },
   chipTextOn: { color: '#FFFFFF' },
   card: { backgroundColor: '#FFFFFF', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 6, ...shadow },
-  hero: { backgroundColor: C.ink, borderRadius: 22, padding: 16, gap: 4 },
-  kicker: { fontSize: 13, fontWeight: '600', color: 'rgba(255,255,255,0.65)' },
-  big: { fontSize: 32, fontWeight: '900', letterSpacing: -0.5, marginTop: 2 },
-  note: { fontSize: 13, color: 'rgba(255,255,255,0.7)', marginTop: 2 },
-  stats: { flexDirection: 'row', gap: 10, marginTop: 12 },
-  statLabel: { fontSize: 11.5, fontWeight: '600', color: 'rgba(255,255,255,0.55)' },
-  statValue: { fontSize: 15, fontWeight: '800', marginTop: 2 },
-  bar: { flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', backgroundColor: 'rgba(255,255,255,0.12)', gap: 2, marginTop: 12 },
+  hero: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 16, gap: 2, ...shadow },
+  kicker: { fontSize: 13, fontWeight: '600', color: C.sub },
+  big: { fontSize: 40, fontWeight: '800', letterSpacing: -1, marginTop: 2 },
+  note: { fontSize: 13.5, color: C.sub, marginTop: 1 },
+  stats: { flexDirection: 'row', marginTop: 14, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
+  stat: { flex: 1, minWidth: 0, paddingHorizontal: 8 },
+  statLine: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: C.line },
+  chart: { marginTop: 14 },
+  statLabel: { fontSize: 12, fontWeight: '600', color: C.sub },
+  statValue: { fontSize: 16, fontWeight: '700', marginTop: 2 },
   heading: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingHorizontal: 6, marginTop: 4 },
   headingText: { fontSize: 13, fontWeight: '700', color: C.sub, letterSpacing: 0.3, textTransform: 'uppercase' },
   headingTotal: { fontSize: 14, fontWeight: '800', color: C.ink },
@@ -267,7 +263,7 @@ export const s = StyleSheet.create({
   groupCount: { fontSize: 11.5, fontWeight: '700', color: C.sub, backgroundColor: '#F1F1F3', borderRadius: 8, paddingHorizontal: 6, paddingVertical: 1, overflow: 'hidden' },
   groupTotal: { fontSize: 14.5, fontWeight: '700', color: C.ink },
   groupBody: { marginLeft: 21, marginBottom: 6, paddingLeft: 10, borderLeftWidth: 2, borderLeftColor: '#EDEDF0' },
-  meter: { height: 4, borderRadius: 2, backgroundColor: '#F1F1F3', overflow: 'hidden' },
-  meterFill: { height: 4, borderRadius: 2 },
+  meter: { height: 6, borderRadius: 3, backgroundColor: '#F1F0EC', overflow: 'hidden' },
+  meterFill: { height: 6, borderRadius: 3 },
   empty: { fontSize: 13.5, color: C.sub, paddingVertical: 14, textAlign: 'center' },
 });
