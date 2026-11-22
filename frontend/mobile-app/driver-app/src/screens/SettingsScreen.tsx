@@ -25,6 +25,7 @@ import { useTheme } from '@mercon/mobile-shared/lib/theme-context';
 import { SUPPORT_EMAIL } from '@mercon/mobile-shared/lib/support';
 import { HelpSupportSheet } from '../components/HelpSupportSheet';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 /**
  * Removed after the Phase 3 phone test (2026-10-04):
@@ -73,11 +74,11 @@ const SettingsScreen = () => {
     {
       Icon: Info,
       labelKey: 'setting_about',
-      defaultLabel: 'About MERCON',
+      defaultLabel: brandText('About MERCON'),
       value: version,
       onPress: () =>
         Alert.alert(
-          'MERCON Driver',
+          brandText('MERCON Driver'),
           `${t('label_version', 'Version')} ${version}${build ? ` (${t('label_build', 'build')} ${build})` : ''}\n${t('footer_company', 'MERCON Logistics Platform · Saudi Arabia')}`,
         ),
     },

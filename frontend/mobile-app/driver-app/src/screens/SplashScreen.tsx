@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Truck } from 'lucide-react-native';
 import { Colors, Spacing, Radius, Typography, Shadows } from '@mercon/mobile-shared/theme/tokens';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 const SplashScreen = () => {
   const { t } = useLanguage();
@@ -39,7 +40,7 @@ const SplashScreen = () => {
             <Truck size={40} color={Colors.white} strokeWidth={2} />
           </View>
         </View>
-        <Text style={styles.brand}>MERCON</Text>
+        <Text style={styles.brand}>{brandText('MERCON')}</Text>
         <Text style={styles.tagline}>{t('label_logistics_platform', 'Logistics Platform')}</Text>
         <View style={styles.dotsContainer}>
           <Animated.View style={[styles.dot, { opacity: dot1 }]} />
