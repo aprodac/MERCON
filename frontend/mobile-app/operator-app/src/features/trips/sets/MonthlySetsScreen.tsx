@@ -99,7 +99,7 @@ function Card({ row, onOpen, onCheck, onActions, showCustomer }: { row: SetRow; 
           <Text style={s.route} numberOfLines={2}>{showCustomer && row.customerName ? `${niceName(row.customerName)} · ` : ''}{cleanRoute(row.headline)}</Text>
         </View>
         <View style={s.timeCol}>
-          <Text style={s.time}>{row.time}</Text>
+          <Text style={[s.time, { color: k.color }]}>{row.time}</Text>
           {row.afterMidnight ? <Text style={s.nextDay}>+1 day</Text> : null}
         </View>
       </View>
