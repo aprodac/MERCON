@@ -148,6 +148,36 @@ export const updateAssistantConfig = async (req: Request, res: Response) => {
 };
 
 /* ─── Update just the timezone — any Admin ──────────────────────────────────── */
+/** Tax invoice letterhead: images are /uploads/… links; text prints as given; '' or null clears. */
+const LETTERHEAD_FIELDS = ['invoiceHeaderUrl', 'invoiceFooterUrl', 'invoiceStampUrl', 'companyNameAr', 'companyAddress', 'companyPhone', 'companyEmail', 'companyWebsite'] as const;
+
+/** PUT /settings/invoice-letterhead — the printed tax invoice's header, footer, stamp and contact lines (Admin). */
+export const updateInvoiceLetterhead = async (req: Request, res: Response) => {
+  try {
+    const data: Record<string, unknown> = {};
+    for (const key of LETTERHEAD_FIELDS) {
+      const v = req.body?.[key];
+      if (v === undefined) continue;
+      if (v !== null && typeof v !== 'string') {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: `${key} must be text` } });
+      }
+      if (key.endsWith('Url') && v && v.trim() && !/^\/uploads\//.test(v.trim())) {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Upload the image first; only /uploads/… links are accepted' } });
+      }
+      data[key] = v && v.trim() ? v.trim().slice(0, 1000) : null;
+    }
+    data.updated_by = (req as any).user?.id;
+    await getOrCreateSettings();
+    const settings = await prisma.settings.update({ where: { id: SINGLETON_ID }, data });
+    const out: Record<string, unknown> = {};
+    for (const key of LETTERHEAD_FIELDS) out[key] = (settings as any)[key] ?? null;
+    return res.json({ success: true, data: out });
+  } catch (error: any) {
+    console.error('[Settings] Failed to update the invoice letterhead:', error);
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to save the invoice letterhead' } });
+  }
+};
+
 export const updateTimezone = async (req: Request, res: Response) => {
   try {
     const userId = (req as any).user?.id;
@@ -216,6 +246,7 @@ export const updateSettings = async (req: Request, res: Response) => {
       hiddenModules,
       defaultRedirectModule,
     } = req.body;
+
 
     const data: Record<string, unknown> = {};
     if (appName !== undefined) data.appName = String(appName).trim();

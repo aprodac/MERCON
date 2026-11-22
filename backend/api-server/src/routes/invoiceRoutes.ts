@@ -17,6 +17,7 @@ import {
   listCreditNotes,
   createCreditNote,
   voidCreditNoteHandler,
+  getInvoicePdf,
 } from '../controllers/invoiceController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
@@ -38,6 +39,7 @@ router.get('/credit-notes', listCreditNotes);
 router.post('/credit-notes/:noteId/void', voidCreditNoteHandler);
 router.post('/', createDraftInvoice);
 router.get('/:id', getInvoiceById);
+router.get('/:id/pdf', getInvoicePdf);
 router.patch('/:id', updateDraftInvoice);
 router.delete('/:id', deleteDraftInvoice);
 router.post('/:id/issue', issueInvoiceHandler);

@@ -1,310 +1,204 @@
+/**
+ * Route: /invoices — what customers owe and what to bill next. A dark card with the money still
+ * owed, overdue, collected this month and drafts; a "Ready to bill" card of completed trips not
+ * on any invoice yet, by customer, each with a one-tap "Bill" that opens a new invoice with those
+ * trips; status pills (Unpaid, Overdue, Draft, Paid, Void) with the API's counts; search; and
+ * every invoice as a card with how much is paid and when it is due. "+" makes a new invoice.
+ */
 import React, { useMemo, useState } from 'react';
-import {
-  View, Text, StyleSheet,
-  StatusBar, FlatList, ActivityIndicator, RefreshControl, Alert, TextInput, TouchableOpacity,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import {
-  FileText, Truck, Calendar, Clock,
-} from 'lucide-react-native';
-import { Colors, Spacing, Radius, Typography, Shadows } from '@mercon/mobile-shared/theme/tokens';
-import { StatusBadge } from '@mercon/mobile-shared/components/Badge';
-import { Button } from '@mercon/mobile-shared/components/Button';
-import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
-import { operatorService, useOperatorInvoices, type OperatorInvoice, type OperatorPaymentAccount } from '../../../lib/operator';
-import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, ChevronRight, FileText, Plus, Sparkles } from 'lucide-react-native';
+import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
 import { matchesSearch } from '@mercon/mobile-shared/lib/search';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppTopBar } from '@/components/AppTopBar';
 import { FilterChips } from '@/components/FilterChips';
-import { ListSearch, listPage } from '@/components/ListSearch';
+import { ListSearch } from '@/components/ListSearch';
+import { tap } from '../../trips/create/components/ui';
+import { Face } from '../../reports/reportUi';
+import { C } from '../../costs/formUi';
+import { financeApi, isOverdue, type InvoiceRow } from '../../finance/financeApi';
+import { Fab, Hero, HeroStat, MONO, Tag, daysBetween, invoiceTag, money, shadow, todayYmd, u, ymdText } from '../../finance/financeUi';
 
-const FILTERS: { key: string; label?: string; dot?: string }[] = [
-  { key: 'All' },
-  // Keys are the backend's InvoiceStatus values.
-  { key: 'Issued', dot: Colors.warning },
-  { key: 'PartiallyPaid', label: 'Part paid', dot: Colors.error },
-  { key: 'Paid', dot: Colors.success },
-  { key: 'Draft', dot: '#9898A4' },
-  { key: 'Void', dot: '#9898A4' },
+type Tab = 'all' | 'unpaid' | 'overdue' | 'Draft' | 'Paid' | 'Void';
+const TABS: { key: Tab; label: string; dot?: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'unpaid', label: 'Unpaid', dot: Colors.warning },
+  { key: 'overdue', label: 'Overdue', dot: Colors.error },
+  { key: 'Draft', label: 'Draft', dot: '#9898A4' },
+  { key: 'Paid', label: 'Paid', dot: Colors.success },
+  { key: 'Void', label: 'Void', dot: '#9898A4' },
 ];
 
-function money(currency: string, n: number): string {
-  return `${currency} ${Math.round(n).toLocaleString()}`;
+export function dueText(i: InvoiceRow): { text: string; bad?: boolean } | null {
+  if (!i.due_date || i.status === 'Paid' || i.status === 'Void') return null;
+  const d = daysBetween(todayYmd(), i.due_date.slice(0, 10));
+  if (i.status === 'Draft') return { text: `Due ${ymdText(i.due_date, false)}` };
+  if (d < 0) return { text: `${-d} day${d === -1 ? '' : 's'} overdue`, bad: true };
+  if (d === 0) return { text: 'Due today' };
+  return { text: `Due in ${d} day${d === 1 ? '' : 's'}` };
 }
 
-function formatDate(iso?: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-}
-
-const InvoiceCard = ({ item, onMarkPaid }: { item: OperatorInvoice; onMarkPaid: (id: string) => void }) => {
-  const [paying, setPaying] = useState(false);
-  const [marking, setMarking] = useState(false);
-  const [accounts, setAccounts] = useState<OperatorPaymentAccount[] | null>(null);
-  const [accountId, setAccountId] = useState<string | null>(null);
-  const [amount, setAmount] = useState('');
-  // Only an issued invoice with money still owed can take a payment.
-  const due = Number(item.balance_due ?? item.total_amount) || 0;
-  const canMarkPaid = (item.status === 'Issued' || item.status === 'PartiallyPaid') && due > 0;
-
-  const handleMarkPaid = async () => {
-    setAmount(String(due));
-    setPaying(true);
-    if (accounts) return;
-    try {
-      const list = await operatorService.paymentAccounts();
-      setAccounts(list);
-      if (list.length === 1) setAccountId(list[0].accountId);
-    } catch (e) {
-      setPaying(false);
-      Alert.alert('Could not load accounts', getApiErrorMessage(e));
-    }
-  };
-
-  // Overdue is not a stored status: it is an unpaid invoice past its due date.
-  const overdue = canMarkPaid && !!item.due_date && new Date(item.due_date).getTime() < Date.now();
-
-  const parsedAmount = Number(amount);
-  const amountOk = Number.isFinite(parsedAmount) && parsedAmount > 0 && parsedAmount <= due;
-
-  const submitPayment = async () => {
-    if (!accountId || !amountOk) return;
-    setMarking(true);
-    try {
-      await operatorService.recordInvoicePayment(item.id, {
-        amount: parsedAmount,
-        accountId,
-        payment_date: new Date().toISOString(),
-      });
-      setPaying(false);
-      onMarkPaid(item.id);
-    } catch (e) {
-      Alert.alert('Could not record payment', getApiErrorMessage(e));
-    } finally {
-      setMarking(false);
-    }
-  };
-
-  return (
-    <View style={styles.card}>
-      <View style={styles.cardTop}>
-        <View>
-          <Text style={styles.invoiceId}>{item.ref_id ?? item.id.slice(0, 8)}</Text>
-          <Text style={styles.customer}>{item.customer?.name ?? 'Customer'}</Text>
-        </View>
-        <View style={styles.amountCol}>
-          <Text style={styles.amount}>{money(item.currency, item.total_amount)}</Text>
-          <StatusBadge status={item.status} />
-        </View>
-      </View>
-      <View style={styles.cardMeta}>
-        {item.trip?.ref_id ? (
-          <View style={styles.metaItem}>
-            <Truck size={13} color={Colors.gray500} strokeWidth={2} />
-            <Text style={styles.metaText}>{item.trip.ref_id}</Text>
-          </View>
-        ) : null}
-        <View style={styles.metaItem}>
-          <Calendar size={13} color={Colors.gray500} strokeWidth={2} />
-          <Text style={styles.metaText}>Issued: {formatDate(item.createdAt)}</Text>
-        </View>
-        <View style={styles.metaItem}>
-          <Clock size={13} color={overdue ? Colors.error : Colors.gray500} strokeWidth={2} />
-          <Text style={[styles.metaText, overdue ? styles.overdueText : null]}>
-            Due: {formatDate(item.due_date)}
-          </Text>
-        </View>
-      </View>
-      {canMarkPaid && (
-        <Button
-          variant="success"
-          size="sm"
-          label="Record Payment"
-          onPress={handleMarkPaid}
-        />
-      )}
-      <AppModal visible={paying} onClose={() => setPaying(false)} type="bottom-sheet" title={`Payment · ${item.ref_id ?? item.id.slice(0, 8)}`}>
-        <View style={styles.payForm}>
-          <Text style={styles.payLabel}>Amount received ({item.currency}) — {money(item.currency, due)} due</Text>
-          <TextInput
-            style={styles.payInput}
-            value={amount}
-            onChangeText={setAmount}
-            keyboardType="decimal-pad"
-          />
-          <Text style={styles.payLabel}>Received into</Text>
-          {accounts === null ? (
-            <ActivityIndicator color={Colors.primary} />
-          ) : accounts.length === 0 ? (
-            <Text style={styles.payHint}>No cash or bank account is set up yet. Add one on the web dashboard under Finance.</Text>
-          ) : (
-            accounts.map((a) => (
-              <TouchableOpacity
-                key={a.accountId}
-                style={[styles.payAccount, accountId === a.accountId ? styles.payAccountOn : null]}
-                activeOpacity={0.7}
-                onPress={() => setAccountId(a.accountId)}
-              >
-                <Text style={styles.payAccountText}>{a.name}</Text>
-              </TouchableOpacity>
-            ))
-          )}
-          <Button
-            variant="success"
-            size="sm"
-            label={marking ? 'Saving…' : 'Save Payment'}
-            loading={marking}
-            disabled={!accountId || !amountOk}
-            onPress={submitPayment}
-          />
-        </View>
-      </AppModal>
-    </View>
-  );
-};
-
-const InvoiceListScreen = () => {
+export default function InvoiceListScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const [tab, setTab] = useState<Tab>('all');
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('All');
-  const { invoices, loading, error, refetch } = useOperatorInvoices();
 
-  const first = loading && invoices.length === 0;
-  const count = (status: string) => invoices.filter((i) => i.status === status).length;
+  const list = useQuery({ queryKey: ['invoices', 'list', tab], queryFn: () => financeApi.invoices({ status: tab }) });
+  const summary = useQuery({ queryKey: ['invoices', 'summary'], queryFn: () => financeApi.invoiceSummary() });
+  const unbilled = useQuery({ queryKey: ['invoices', 'unbilled'], queryFn: () => financeApi.unbilled() });
 
-  const filtered = useMemo(() => {
-    return invoices.filter((inv) => {
-      if (statusFilter !== 'All' && inv.status !== statusFilter) return false;
-      return matchesSearch(search, [inv.ref_id, inv.customer?.name, inv.trip?.ref_id]);
-    });
-  }, [invoices, statusFilter, search]);
-  const shownValue = filtered.reduce((sum, i) => sum + i.total_amount, 0);
+  const rows = useMemo(() => list.data ?? [], [list.data]);
+  const shown = useMemo(() => rows.filter((i) => matchesSearch(search, [i.ref_id, i.customer?.name])), [rows, search]);
+  const sm = summary.data;
+  const ub = unbilled.data;
+  const refresh = () => { list.refetch(); summary.refetch(); unbilled.refetch(); };
 
   return (
-    <SafeAreaView style={listPage.page} edges={['top']}>
-      <StatusBar barStyle="dark-content" backgroundColor="#F6F6F7" />
+    <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Invoices" />
-
-      <FlatList
-        data={filtered}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={listPage.list}
+      <ScrollView
+        contentContainerStyle={[s.body, { paddingBottom: 170 + insets.bottom }]}
         keyboardShouldPersistTaps="handled"
-        ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
-        refreshControl={<RefreshControl refreshing={loading && invoices.length > 0} onRefresh={refetch} />}
-        ListHeaderComponent={
-          <View style={listPage.header}>
-            <FilterChips<string>
-              value={statusFilter}
-              onChange={setStatusFilter}
-              items={FILTERS.map((f) => ({
-                key: f.key,
-                label: f.label ?? f.key,
-                dot: f.dot,
-                count: first ? '–' : f.key === 'All' ? invoices.length : count(f.key),
-              }))}
-            />
-            <ListSearch value={search} onChangeText={setSearch} placeholder="Search invoice, customer or trip" />
-            {!first ? (
-              <Text style={listPage.count}>
-                {filtered.length} {filtered.length === 1 ? 'invoice' : 'invoices'}  ·  SAR {Math.round(shownValue).toLocaleString()}
-              </Text>
+        refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={refresh} />}
+      >
+        <Hero>
+          <Text style={u.heroLabel}>Customers owe</Text>
+          <Text style={[u.heroAmount, MONO]}>{sm ? money(sm.unpaid_balance) : '…'}</Text>
+          <Text style={u.heroFoot}>{sm ? `${sm.counts.unpaid} unpaid invoice${sm.counts.unpaid === 1 ? '' : 's'}` : ' '}</Text>
+          <View style={u.heroStats}>
+            <HeroStat label={`Overdue · ${sm?.counts.overdue ?? 0}`} value={money(sm?.overdue_balance ?? 0)} tone={(sm?.overdue_balance ?? 0) > 0 ? 'bad' : undefined} />
+            <HeroStat label="Paid this month" value={money(sm?.paid_this_month ?? 0)} tone="good" />
+            <HeroStat label="Drafts" value={String(sm?.counts.Draft ?? 0)} />
+          </View>
+        </Hero>
+
+        {ub && ub.trip_count > 0 ? (
+          <View style={s.ready}>
+            <View style={s.readyHead}>
+              <View style={s.readyIcon}><Sparkles size={17} color={C.brand} /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.readyTitle}>Ready to bill</Text>
+                <Text style={s.readySub}>{`${ub.trip_count} completed trip${ub.trip_count === 1 ? '' : 's'} · ${money(ub.amount)}`}</Text>
+              </View>
+            </View>
+            {ub.customers.filter((c) => c.trip_ids.length).slice(0, 4).map((c) => (
+              <TouchableOpacity
+                key={c.customer_id}
+                style={s.readyRow}
+                onPress={() => { tap(); router.push({ pathname: '/invoice-create', params: { customer: c.customer_id, trips: c.trip_ids.join(',') } }); }}
+                accessibilityRole="button"
+                accessibilityLabel={`Bill ${c.customer_name}`}
+              >
+                <Face kind="customer" name={c.customer_name} size={30} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.rowTitle} numberOfLines={1}>{c.customer_name}</Text>
+                  <Text style={s.rowSub}>{`${c.trip_ids.length} trip${c.trip_ids.length === 1 ? '' : 's'}${c.missing_amount ? ` · ${c.missing_amount} without a price` : ''}`}</Text>
+                </View>
+                <Text style={[s.readyAmount, MONO]}>{money(c.amount)}</Text>
+                <View style={s.billBtn}><Text style={s.billText}>Bill</Text></View>
+              </TouchableOpacity>
+            ))}
+            {ub.missing_amount_count > 0 ? (
+              <View style={s.missing}>
+                <AlertTriangle size={13} color={C.warn} />
+                <Text style={s.missingText}>{`${ub.missing_amount_count} completed trip${ub.missing_amount_count === 1 ? ' has' : 's have'} no price, so can’t be billed yet.`}</Text>
+              </View>
             ) : null}
           </View>
-        }
-        renderItem={({ item }) => <InvoiceCard item={item} onMarkPaid={() => refetch()} />}
-        ListEmptyComponent={
-          loading ? (
-            <ActivityIndicator color={Colors.primary} style={{ marginTop: Spacing['3xl'] }} />
-          ) : (
-            <View style={styles.empty}>
-              <FileText size={44} color={Colors.gray400} strokeWidth={1.6} />
-              <Text style={styles.emptyText}>{error ?? 'No invoices found'}</Text>
-            </View>
-          )
-        }
-      />
+        ) : null}
+
+        <FilterChips<Tab>
+          value={tab}
+          onChange={setTab}
+          items={TABS.map((t) => ({ key: t.key, label: t.label, dot: t.dot, count: sm ? (t.key === 'all' ? sm.counts.all : sm.counts[t.key]) : '–' }))}
+        />
+        <ListSearch value={search} onChangeText={setSearch} placeholder="Search invoice no. or customer" />
+
+        {list.isLoading ? (
+          <View style={{ gap: 10 }}><SkeletonBlock height={110} radius={18} /><SkeletonBlock height={110} radius={18} /><SkeletonBlock height={110} radius={18} /></View>
+        ) : list.isError ? (
+          <EmptyState title="Couldn’t load invoices" subtitle="Check the connection and pull to try again." />
+        ) : !shown.length ? (
+          <View style={u.empty}>
+            <View style={u.emptyIcon}><FileText size={26} color={C.brand} /></View>
+            <Text style={u.emptyTitle}>{rows.length ? 'Nothing matches' : 'No invoices here'}</Text>
+            <Text style={u.emptyText}>{rows.length ? 'Try another search.' : 'Bill completed trips, or add your own lines.'}</Text>
+            <TouchableOpacity style={u.emptyBtn} onPress={() => { tap(); router.push('/invoice-create'); }}><Plus size={16} color="#fff" /><Text style={u.emptyBtnText}>New invoice</Text></TouchableOpacity>
+          </View>
+        ) : (
+          <>
+            <Text style={s.count}>{`${shown.length} ${shown.length === 1 ? 'invoice' : 'invoices'}  ·  ${money(shown.reduce((a, i) => a + i.total_amount, 0))}`}</Text>
+            {shown.map((i) => <InvoiceCard key={i.id} i={i} onPress={() => router.push({ pathname: '/invoice-details', params: { id: i.id } })} />)}
+          </>
+        )}
+      </ScrollView>
+      <Fab label="Invoice" onPress={() => router.push('/invoice-create')} />
     </SafeAreaView>
   );
-};
+}
 
-const styles = StyleSheet.create({
-  payForm: { gap: Spacing.md, paddingBottom: Spacing.lg },
-  payLabel: { fontSize: Typography.xs, fontWeight: '700', color: Colors.gray500 },
-  payHint: { fontSize: Typography.sm, color: Colors.gray500 },
-  payInput: {
-    borderWidth: 1, borderColor: Colors.gray400, borderRadius: Radius.lg,
-    paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm,
-    fontSize: Typography.sm, color: Colors.charcoal,
-  },
-  payAccount: {
-    borderWidth: 1, borderColor: Colors.gray400, borderRadius: Radius.lg,
-    paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm,
-  },
-  payAccountOn: { borderColor: Colors.primary, borderWidth: 2 },
-  payAccountText: { fontSize: Typography.sm, fontWeight: '700', color: Colors.charcoal },
-  card: {
-    backgroundColor: Colors.white,
-    borderRadius: Radius.xl,
-    padding: Spacing.lg,
-    ...Shadows.sm,
-    gap: Spacing.md,
-  },
-  cardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  invoiceId: {
-    fontSize: Typography.sm,
-    fontWeight: '800',
-    color: Colors.charcoal,
-  },
-  customer: {
-    fontSize: Typography.xs,
-    color: Colors.gray600,
-    marginTop: 2,
-  },
-  amountCol: {
-    alignItems: 'flex-end',
-    gap: Spacing.xs,
-  },
-  amount: {
-    fontSize: Typography.base,
-    fontWeight: '800',
-    color: Colors.charcoal,
-  },
-  cardMeta: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.sm,
-  },
-  metaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  metaText: {
-    fontSize: Typography.xs,
-    color: Colors.gray500,
-  },
-  overdueText: {
-    color: Colors.error,
-    fontWeight: '700',
-  },
-  empty: {
-    alignItems: 'center',
-    paddingTop: Spacing['3xl'],
-    gap: Spacing.sm,
-  },
-  emptyIcon: {
-    fontSize: 40,
-  },
-  emptyText: {
-    fontSize: Typography.base,
-    color: Colors.gray500,
-  },
+function InvoiceCard({ i, onPress }: { i: InvoiceRow; onPress: () => void }) {
+  const overdue = isOverdue(i);
+  const tag = invoiceTag(i.status, overdue);
+  const due = dueText(i);
+  const paidPct = i.total_amount > 0 ? Math.min(1, Math.max(0, (i.total_amount - i.balance_due) / i.total_amount)) : 0;
+  const open = i.status === 'Issued' || i.status === 'PartiallyPaid';
+  return (
+    <TouchableOpacity style={[s.card, i.status === 'Void' && { opacity: 0.6 }]} onPress={() => { tap(); onPress(); }} accessibilityRole="button" accessibilityLabel={`Invoice ${i.ref_id ?? ''} ${i.customer?.name ?? ''}`}>
+      <View style={s.cardTop}>
+        <Face kind="customer" name={i.customer?.name ?? 'Customer'} size={36} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.rowTitle} numberOfLines={1}>{i.customer?.name ?? 'Customer'}</Text>
+          <Text style={s.rowSub}>{`${i.ref_id ?? 'Draft'} · ${ymdText(i.invoice_date)}`}</Text>
+        </View>
+        <View style={{ alignItems: 'flex-end', gap: 4 }}>
+          <Text style={[s.total, MONO]}>{money(i.total_amount, i.currency)}</Text>
+          <Tag text={tag.text} tone={tag.tone} />
+        </View>
+      </View>
+      {open ? (
+        <View style={{ gap: 6 }}>
+          <View style={s.bar}><View style={[s.barFill, { flex: paidPct }]} /><View style={{ flex: 1 - paidPct }} /></View>
+          <View style={s.cardFoot}>
+            <Text style={s.footText}>{`Balance ${money(i.balance_due, i.currency)}`}</Text>
+            {due ? <Text style={[s.footText, due.bad && { color: C.bad, fontWeight: '800' }]}>{due.text}</Text> : null}
+            <ChevronRight size={15} color={C.faint} />
+          </View>
+        </View>
+      ) : due ? (
+        <View style={s.cardFoot}><Text style={s.footText}>{due.text}</Text><ChevronRight size={15} color={C.faint} /></View>
+      ) : null}
+    </TouchableOpacity>
+  );
+}
+
+const s = StyleSheet.create({
+  page: { flex: 1, backgroundColor: C.page },
+  body: { paddingHorizontal: 14, paddingTop: 6, gap: 14 },
+  ready: { backgroundColor: '#fff', borderRadius: 20, padding: 14, gap: 10, ...shadow },
+  readyHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  readyIcon: { width: 34, height: 34, borderRadius: 11, backgroundColor: C.brandSoft, alignItems: 'center', justifyContent: 'center' },
+  readyTitle: { fontSize: 15.5, fontWeight: '800', color: C.ink },
+  readySub: { fontSize: 12.5, color: C.sub, fontWeight: '600' },
+  readyRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
+  readyAmount: { fontSize: 13.5, fontWeight: '800', color: C.ink },
+  billBtn: { backgroundColor: C.brand, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 6 },
+  billText: { color: '#fff', fontSize: 13, fontWeight: '800' },
+  missing: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.warnSoft, borderRadius: 10, padding: 8 },
+  missingText: { flex: 1, fontSize: 12, fontWeight: '700', color: C.warn },
+  count: { fontSize: 12.5, fontWeight: '700', color: C.sub, paddingHorizontal: 4, marginBottom: -6 },
+  card: { backgroundColor: '#fff', borderRadius: 18, padding: 14, gap: 12, ...shadow },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  rowTitle: { fontSize: 15, fontWeight: '700', color: C.ink },
+  rowSub: { fontSize: 12.5, fontWeight: '600', color: C.sub, marginTop: 1 },
+  total: { fontSize: 16, fontWeight: '800', color: C.ink },
+  bar: { flexDirection: 'row', height: 6, borderRadius: 3, backgroundColor: C.field, overflow: 'hidden' },
+  barFill: { backgroundColor: C.ok, borderRadius: 3 },
+  cardFoot: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  footText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: C.sub },
 });
-
-export default InvoiceListScreen;
