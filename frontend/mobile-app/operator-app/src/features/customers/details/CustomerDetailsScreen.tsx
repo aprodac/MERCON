@@ -12,7 +12,7 @@ import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { quotationsApi } from '@/features/quotations/api/quotationsApi';
 import { useQuery } from '@tanstack/react-query';
 import { setStringAsync } from '../../../lib/clipboard';
-import { ArrowLeft, BarChart3, ChevronRight, Copy, ExternalLink, MapPin, MessageCircle, Phone, ReceiptText, Search, Share2, SquarePen, Tag, Timer, Users, X, Plus, Check } from 'lucide-react-native';
+import { ArrowLeft, BarChart3, ChevronRight, Copy, ExternalLink, MapPin, MessageCircle, Phone, ReceiptText, Search, Share2, SquarePen, Tag, Timer, Users, X, Plus, Check, FileSpreadsheet } from 'lucide-react-native';
 import { EmptyHint, PageTitle, SectionLabel, TabIcon, Tile } from '@/components/pageCues';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
@@ -498,6 +498,20 @@ export default function CustomerDetailsScreen() {
               <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                 <Text style={s.rowLabel}>Report</Text>
                 <Text style={s.rowTitle} numberOfLines={1}>On time, late trips, their Excel</Text>
+              </View>
+              <ChevronRight size={18} color={MUTED} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[s.line, s.lineBorder]}
+              activeOpacity={0.6}
+              onPress={() => { tap(); router.push({ pathname: '/report-formats', params: { customer: customer.id } } as any); }}
+              accessibilityRole="button"
+              accessibilityLabel="Excel formats"
+            >
+              <Tile icon={FileSpreadsheet} />
+              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                <Text style={s.rowLabel}>Excel formats</Text>
+                <Text style={s.rowTitle} numberOfLines={1}>Their own sheet layouts, filled with your trips</Text>
               </View>
               <ChevronRight size={18} color={MUTED} />
             </TouchableOpacity>
