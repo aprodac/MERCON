@@ -56,7 +56,7 @@ export function AppTopBar({ title, actions = [], hideBell, urgent = 0, onBack, s
 
         {title ? (
           <View style={s.titleRow}>
-            <PageIconTile title={title} />
+            {actions.length >= 3 ? null : <PageIconTile title={title} />}
             <View style={{ flexShrink: 1, minWidth: 0 }}>
               <Text style={s.title} numberOfLines={1}>{title}</Text>
               {subtitle ? <Text style={s.subtitle} numberOfLines={1}>{subtitle}</Text> : null}

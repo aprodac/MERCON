@@ -37,6 +37,7 @@ import { NeedsCard } from '../home/NeedsCard';
 import { LiveTrips } from '../home/LiveTrips';
 import { FleetUtilisation } from '../home/FleetUtilisation';
 import { BillingSplitCard } from '../home/BillingSplitCard';
+import { YesterdayLine } from '../home/YesterdayLine';
 import { dateLabel, greeting } from '../home/today';
 import { needTiles } from '../home/needsTiles';
 
@@ -105,6 +106,8 @@ export default function DashboardHomeScreen() {
           onTodo={() => router.push({ pathname: '/notifications', params: { tab: 'todo' } })}
           onKind={(kind) => router.push({ pathname: '/needs-action', params: { kind } })}
         />
+
+        <YesterdayLine onOpen={() => router.push({ pathname: '/report-delays', params: { period: 'yesterday' } })} />
 
         <BillingSplitCard tz={inbox.tz} now={now} onOpen={(p) => router.push({ pathname: '/monthly-sets', params: p } as any)} onOpenTrip={(id) => openTrip(id)} />
 

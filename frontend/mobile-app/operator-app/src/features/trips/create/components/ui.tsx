@@ -421,12 +421,11 @@ export function CompanyAvatar({ name, url, size = 28 }: { name?: string | null; 
   const [failed, setFailed] = useState(false);
   const uri = !failed ? resolveMediaUrl(url) : null;
   const box = { width: size, height: size, borderRadius: size / 2 };
-  if (uri) {
-    return <Image source={{ uri }} style={[box, ui.companyImg]} resizeMode="cover" onError={() => setFailed(true)} />;
-  }
+  // Initials underneath, the logo on top once loaded: a slow or failed logo never shows a blank white circle.
   return (
     <View style={[box, ui.companyFallback]}>
       <Text style={[ui.companyInitials, { fontSize: Math.max(10, size * 0.36) }]}>{initialsOf(name)}</Text>
+      {uri ? <Image source={{ uri }} style={[box, ui.companyImg, { position: 'absolute', top: 0, left: 0 }]} resizeMode="cover" onError={() => setFailed(true)} /> : null}
     </View>
   );
 }

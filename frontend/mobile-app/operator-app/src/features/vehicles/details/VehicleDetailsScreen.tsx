@@ -4,6 +4,7 @@
  * Documents · Service) so each screenful answers one question.
  */
 import React, { useMemo, useState } from 'react';
+import { MonthLateCard } from '../../reports/MonthLateCard';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, Image, Linking, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -187,10 +188,10 @@ export default function VehicleDetailsScreen() {
   const place = !hasPos ? null : !city ? coords : city.km <= 80 ? `Near ${city.name}` : `${Math.round(city.km / 10) * 10} km from ${city.name}`;
   // Tracker state, from real fields only: no device id = none fitted; a fresh tracker fix = connected; otherwise it has gone quiet.
   const gps: { label: string; tone: Tone; note: string } = !vehicle.icces_device_id
-    ? { label: 'Not installed', tone: 'gray', note: 'This truck has no GPS tracker.' }
+    ? { label: 'Not installed', tone: 'gray', note: 'None fitted' }
     : loc?.source === 'PHYSICAL_GPS' && fresh
-      ? { label: 'Connected', tone: 'green', note: 'The tracker is reporting now.' }
-      : { label: 'Not connected', tone: 'red', note: loc?.source === 'PHYSICAL_GPS' && loc.formatted_time_ago ? `Last signal ${loc.formatted_time_ago}.` : 'No signal from the tracker.' };
+      ? { label: 'Connected', tone: 'green', note: 'Reporting now' }
+      : { label: 'Not connected', tone: 'red', note: loc?.source === 'PHYSICAL_GPS' && loc.formatted_time_ago ? `Last signal ${loc.formatted_time_ago}.` : 'No signal' };
   const driver = vehicle.assignedDriver;
   const phone = driver?.phone_primary || null;
   const openTrip = (tripId: string) => router.push({ pathname: '/trip-details', params: { id: tripId } });
@@ -307,7 +308,7 @@ export default function VehicleDetailsScreen() {
                     <Text style={s.sub} numberOfLines={1}>
                       {hasPos
                         ? [fromDriver ? 'Driver’s phone' : 'Truck GPS', place !== coords ? coords : null].filter(Boolean).join('  ·  ')
-                        :'Neither the truck nor its driver has sent a position.'}
+                        : 'No GPS, no driver phone'}
                     </Text>
                   </View>
                 </View>
@@ -375,6 +376,8 @@ export default function VehicleDetailsScreen() {
                   <EmptyHint>{v.monthError ? 'Couldn’t load this month’s numbers.' : 'No numbers yet.'}</EmptyHint>
                 )}
               </Card>
+
+              <MonthLateCard kind="truck" id={vehicle.id} />
 
               {/* The truck itself */}
               <Card style={{ paddingVertical: 4 }}>

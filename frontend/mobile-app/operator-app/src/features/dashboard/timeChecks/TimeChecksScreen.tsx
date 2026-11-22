@@ -159,7 +159,8 @@ export default function TimeChecksScreen() {
               {first ? (
                 <TouchableOpacity style={s.heroBtn} onPress={() => check(first.tripId)} accessibilityRole="button"
                   accessibilityLabel={`Start with ${first.trip.ref_id ?? 'the trip'} waiting longest`}>
-                  <Text style={s.heroBtnText} numberOfLines={1}>{`Start with ${niceName(cards.trip(first.tripId)?.customer?.name ?? first.trip.customer) || ''} ${first.trip.ref_id ?? ''}`.replace(/\s+/g, ' ').trim()}</Text>
+                  {/* Short, so it fits: the trip no. says which (the long company name overflowed — TestFlight 21 Nov). */}
+                  <Text style={s.heroBtnText} numberOfLines={1}>{`Start with ${first.trip.ref_id ?? 'the oldest'}`}</Text>
                   <ChevronRight size={18} color="#fff" />
                 </TouchableOpacity>
               ) : null}
@@ -206,8 +207,8 @@ const s = StyleSheet.create({
   heroBig: { fontSize: 28, fontWeight: '800', color: '#fff', fontVariant: ['tabular-nums'] },
   heroUnit: { fontSize: 15, fontWeight: '700', color: 'rgba(255,255,255,0.75)' },
   heroSub: { fontSize: 13, color: 'rgba(255,255,255,0.65)', fontWeight: '600', marginTop: 1 },
-  heroBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#FA634E', borderRadius: 14, paddingVertical: 13 },
-  heroBtnText: { color: '#fff', fontSize: 15.5, fontWeight: '800' },
+  heroBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#FA634E', borderRadius: 14, paddingVertical: 13, paddingHorizontal: 16 },
+  heroBtnText: { flexShrink: 1, color: '#fff', fontSize: 15.5, fontWeight: '800' },
   card: { backgroundColor: '#fff', borderRadius: 20, padding: 14, gap: 12, borderWidth: 1, borderColor: '#EDEDF0' },
   cardTop: { flexDirection: 'row', gap: 12 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

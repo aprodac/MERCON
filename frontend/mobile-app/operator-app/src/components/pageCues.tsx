@@ -53,6 +53,7 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
   // Every page title gets its tile, so headers look the same everywhere (UI/UX plan phase 1, 21 Nov).
   reports: BarChart3,
   'delay report': Timer,
+  'customer report': Building2,
   'check timestamp': ImageUp,
   'photos to send': Send,
   delayed: Clock,
