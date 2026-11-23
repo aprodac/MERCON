@@ -56,6 +56,18 @@ export interface ExpenseSummary {
   previous_total: number | null;
 }
 
+/** What POST /expenses/scan-receipt read off a receipt photo (nulls where it couldn't read). */
+export interface ReceiptRead {
+  total_amount: number | null;
+  vat_amount: number | null;
+  vendor: string | null;
+  date: string | null;
+  invoice_number: string | null;
+  vendor_vat_number: string | null;
+  category: string | null;
+  description: string | null;
+}
+
 export interface ExpenseQuery {
   date_from?: string;
   date_to?: string;
@@ -176,6 +188,8 @@ export interface BillableTrip {
   actual_end: string | null;
   invoiceId: string | null;
   plate: string | null;
+  /** "Ahmed Khan" — the trip's driver, when the list sends it. */
+  driver: string | null;
 }
 
 export interface NewLine { tripId?: string | null; description: string; quantity: number; rate: number; discount_pct?: number; tax_rate?: number }
@@ -235,6 +249,10 @@ export const financeApi = {
   async deleteExpense(id: string): Promise<void> {
     try { await api.delete(`/expenses/${id}`); } catch (e) { problem(e); }
   },
+  /** Reads an uploaded receipt photo with AI (fills a new expense; saves nothing). */
+  async scanReceipt(receiptUrl: string): Promise<ReceiptRead> {
+    try { const { data } = await api.post('/expenses/scan-receipt', { receipt_url: receiptUrl }, { timeout: 60_000 }); return data.data; } catch (e) { return problem(e); }
+  },
   async recentTrips(): Promise<BillableTrip[]> {
     const { data } = await api.get('/trips', { params: { per_page: 80, lite: 'true' } });
     return list(data).map(toTrip);
@@ -287,6 +305,11 @@ export const financeApi = {
   },
   async deleteDraft(id: string): Promise<void> {
     try { await api.delete(`/invoices/${id}`); } catch (e) { problem(e); }
+  },
+  /** The accounts issuing an invoice posts to; issuing fails until receivable + revenue (and VAT output with VAT) are set. */
+  async invoiceLedgerSetup(): Promise<{ receivable_account_id: string | null; revenue_account_id: string | null; vat_output_account_id: string | null }> {
+    const { data } = await api.get('/invoices/ledger/setup');
+    return data.data;
   },
   async issue(id: string): Promise<void> {
     try { await api.post(`/invoices/${id}/issue`); } catch (e) { problem(e); }
@@ -343,5 +366,6 @@ function toTrip(t: any): BillableTrip {
     actual_end: t.actual_end ?? null,
     invoiceId: t.invoiceId ?? null,
     plate: t.vehicle?.plate_number ?? null,
+    driver: t.driver ? [t.driver.first_name, t.driver.last_name].filter(Boolean).join(' ') || null : null,
   };
 }
