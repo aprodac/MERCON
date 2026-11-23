@@ -16,6 +16,7 @@ import { niceName, tap } from '../../trips/create/components/ui';
 import { MONO } from '../financeUi';
 import { AS_OFS, Card, Chips, ReportShell, Summary, amt, asOfOf, s as rs, sarWhole, ymdNice, type AsOfId } from './finReportUi';
 import { finReportsApi, type AgeingRow, type Bucket } from './finReportsApi';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 import { AGE, SegmentedBar, ThinSegments } from './finCharts';
 
 const BUCKETS: { key: keyof Pick<AgeingRow, 'current' | 'days_1_30' | 'days_31_60' | 'days_61_90' | 'days_90_plus'>; doc: Bucket; label: string; color: string }[] = [
@@ -98,7 +99,7 @@ function Party({ row: r, side, last, onDoc }: { row: AgeingRow; side: 'ar' | 'ap
   const oldest = Math.max(0, ...r.docs.map((x) => x.days_overdue));
   const phone = digits(r.party?.phone);
   const remind = () => {
-    const text = `Hello ${niceName(r.party_name)}, a friendly reminder from Mercon: ${sarWhole(r.total)} is open on your account${late > 0 ? `, of which ${sarWhole(late)} is past due` : ''}. Thank you.`;
+    const text = `Hello ${niceName(r.party_name)}, a friendly reminder from ${brandText('Mercon')}: ${sarWhole(r.total)} is open on your account${late > 0 ? `, of which ${sarWhole(late)} is past due` : ''}. Thank you.`;
     Linking.openURL(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`).catch(() => {});
   };
   return (

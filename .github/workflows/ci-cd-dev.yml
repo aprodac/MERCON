@@ -270,3 +270,134 @@ jobs:
           sudo systemctl reload nginx || sudo service nginx reload || true
           echo "Dev nginx config deployed and reloaded."
 
+
+  # ── Linaul demo (demo.linaul.com) ──────────────────────────────────────────
+  # The server the Linaul TestFlight apps sign in to. For now it lives on this
+  # dev server as its own stack (project `linaul`: own database, own uploads,
+  # own JWT key, ports 3052/3062), next to mercon-dev. It reuses the images the
+  # job above just built, so nothing extra is built on this small server.
+  # A failure here never fails the dev deploy. Setup: docs/LINAUL_APPS.md.
+  linaul-demo:
+    name: Deploy Linaul demo stack (same server)
+    needs: deploy
+    runs-on: [dev]
+    continue-on-error: true
+
+    steps:
+      - name: Start the Linaul stack
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLIENT_NAME: linaul
+          POSTGRES_DB: linaul_db
+          # First login: LINAUL_SEED_ADMIN_PASSWORD if set, else dev's admin
+          # password. The seed never changes a password after the first deploy.
+          SEED_ADMIN_PASSWORD: ${{ secrets.LINAUL_SEED_ADMIN_PASSWORD || secrets.DEV_SEED_ADMIN_PASSWORD }}
+          API_PORT: 3052
+          FRONTEND_PORT: 3062
+          DB_TUNNEL_PORT: 15434
+          APP_UPLOADS_DIR: /var/lib/mercon/linaul-app-uploads
+          TMP_UPLOADS_DIR: /var/lib/mercon/linaul-uploads
+          # Smaller than mercon-dev: a demo with a handful of users.
+          POSTGRES_MEM_LIMIT: 256m
+          API_MEM_LIMIT: 512m
+          FRONTEND_MEM_LIMIT: 128m
+          GEMINI_API_KEY: ${{ secrets.DEV_GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ secrets.DEV_GEMINI_MODEL || 'gemini-flash-latest' }}
+        run: |
+          set -euo pipefail
+          # Same workspace as the deploy job; make sure it is this commit.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE"
+          if [ "$(git rev-parse HEAD 2>/dev/null)" != "$GITHUB_SHA" ]; then
+            git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+            git fetch --force origin "$GITHUB_SHA" && git checkout --force "$GITHUB_SHA"
+          fi
+
+          [ -n "$SEED_ADMIN_PASSWORD" ] || { echo "::error::No LINAUL_SEED_ADMIN_PASSWORD or DEV_SEED_ADMIN_PASSWORD secret." >&2; exit 1; }
+
+          # Linaul's database password and JWT key are made on this server the
+          # first time and kept in a root-only file — never Mercon's, never in GitHub.
+          STACK=/etc/aprodac/clients/linaul/stack.env
+          sudo install -d -m 700 /etc/aprodac/clients/linaul
+          if ! sudo test -f "$STACK"; then
+            { echo "POSTGRES_USER=linaul"
+              echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
+              echo "JWT_SECRET=$(openssl rand -hex 48)"; } | sudo tee "$STACK" >/dev/null
+            sudo chmod 600 "$STACK"
+            echo "Created $STACK"
+          fi
+          eval "$(sudo sed -n 's/^\(POSTGRES_USER\|POSTGRES_PASSWORD\|JWT_SECRET\)=\(.*\)$/export \1=\2/p' "$STACK")"
+          echo "::add-mask::$POSTGRES_PASSWORD"; echo "::add-mask::$JWT_SECRET"
+
+          sudo bash scripts/provision/client-secrets.sh ensure "$CLIENT_NAME"
+          eval "$(sudo bash scripts/provision/client-secrets.sh export "$CLIENT_NAME")"
+          echo "::add-mask::$DATA_ENCRYPTION_KEY"
+          sudo mkdir -p "$APP_UPLOADS_DIR" "$TMP_UPLOADS_DIR"
+
+          # Reuse the images mercon-dev is running (same commit; branding is set
+          # at runtime in Settings, so nothing in the images is Mercon-only).
+          for SVC in mercon-api mercon-frontend; do
+            ID=$(docker compose -p mercon-dev ps -q "$SVC")
+            [ -n "$ID" ] || { echo "::error::mercon-dev $SVC is not running" >&2; exit 1; }
+            docker tag "$(docker inspect --format '{{.Image}}' "$ID")" "linaul-$SVC:latest"
+          done
+
+          P="docker compose -p linaul"
+          $P up -d --wait postgres-db
+
+          # A brand-new database can't be built by replaying the migrations:
+          # some early ones only work on Mercon's older databases (e.g.
+          # 20260907204600 alters a "trips" table that never existed in a fresh
+          # one). So while Linaul's database has no users yet (it was never
+          # started, or its first setup failed half way), build it straight
+          # from the current schema and record every migration as applied.
+          # After that, later deploys apply new migrations normally.
+          # Only this Linaul job does this — never Mercon's dev or production.
+          PSQL="$P exec -T postgres-db psql -U $POSTGRES_USER -d $POSTGRES_DB -v ON_ERROR_STOP=1 -tAc"
+          USERS=0
+          if [ "$($PSQL "SELECT to_regclass('public.\"User\"') IS NOT NULL")" = "t" ]; then
+            USERS=$($PSQL 'SELECT count(*) FROM "User"')
+          fi
+          if [ "$USERS" = "0" ]; then
+            echo "Linaul database has no users: building it from the schema."
+            $PSQL 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
+            $P run --rm --no-deps mercon-api sh -c '
+              set -e
+              npx prisma db push --skip-generate
+              for d in prisma/migrations/*/; do
+                npx prisma migrate resolve --applied "$(basename "$d")" >/dev/null
+              done'
+            # db push makes this column NOT NULL; the migrations leave it nullable.
+            $PSQL 'ALTER TABLE "Quotation" ALTER COLUMN "quotation_number" DROP NOT NULL'
+          fi
+
+          $P run --rm --no-deps mercon-api npx prisma migrate deploy
+          $P up -d --no-build postgres-db mercon-api mercon-frontend
+
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:3052/health >/dev/null 2>&1 && break; sleep 2; done
+          if ! curl -fsS http://127.0.0.1:3052/health; then
+            echo "::error::Linaul API is not healthy. Last logs:" >&2
+            $P logs --no-color --tail=100 mercon-api || true
+            exit 1
+          fi
+          echo; echo "✓ Linaul API healthy on 127.0.0.1:3052"
+
+      - name: Certificate and nginx for demo.linaul.com
+        run: |
+          set -euo pipefail
+          DOMAIN=demo.linaul.com
+          # The certificate is requested the first time the name points at this
+          # server (Cloudflare DNS A record, "DNS only"); certbot renews it after.
+          if [ ! -f /etc/letsencrypt/live/$DOMAIN/fullchain.pem ]; then
+            if getent hosts $DOMAIN >/dev/null; then
+              sudo certbot certonly --nginx -d $DOMAIN --non-interactive --agree-tos --register-unsafely-without-email \
+                || { echo "::warning::Could not get a certificate for $DOMAIN — check its DNS record points at this server (DNS only, grey cloud)."; exit 0; }
+            else
+              echo "::warning::$DOMAIN does not resolve yet — add the Cloudflare DNS record (docs/LINAUL_APPS.md). The stack runs; the address stays off until then."
+              exit 0
+            fi
+          fi
+          sudo cp nginx/linaul-demo.conf /etc/nginx/sites-available/linaul-demo.conf
+          sudo ln -sf /etc/nginx/sites-available/linaul-demo.conf /etc/nginx/sites-enabled/linaul-demo.conf
+          sudo nginx -t
+          sudo systemctl reload nginx
+          curl -fsS https://$DOMAIN/api/health && echo " ✓ https://$DOMAIN/api is up"

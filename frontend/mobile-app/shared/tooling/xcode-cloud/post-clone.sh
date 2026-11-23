@@ -6,7 +6,8 @@
 # What it does, so the archive is always built from the current code:
 #   1. installs Node 22 + CocoaPods (Xcode Cloud machines have neither)
 #   2. `npm ci` in the mobile workspace (frontend/mobile-app)
-#   3. picks the API from the branch: main → https://mercon.tech/api, else dev
+#   3. picks the API: Mercon by branch (main → https://mercon.tech/api, else
+#      dev); Linaul → its demo server (or EXPO_PUBLIC_API_URL from the workflow)
 #   4. regenerates ios/ with `expo prebuild --clean` + `pod install` — the
 #      committed ios/ only exists so Xcode Cloud can find the project; a stale
 #      one ships a build that crashes on launch (driver build 101)
@@ -15,13 +16,24 @@
 #      package resolution off, so without that file the build fails at
 #      "Resolve Package Graph"
 #
-# Usage: post-clone.sh <app folder name>   e.g. post-clone.sh driver-app
+# Usage: post-clone.sh <app folder name> [client]
+#   e.g. post-clone.sh driver-app            (Mercon, native project in ios/)
+#        post-clone.sh driver-app linaul     (Linaul, native project in ios-linaul/)
+# A client other than mercon has its own native project folder, ios-<client>/,
+# so its Xcode Cloud product (own bundle ID, own App Store Connect app) never
+# shares a project with Mercon's. Its ci_scripts pass the client name.
 set -euo pipefail
 
-APP="${1:?usage: post-clone.sh driver-app|operator-app}"
+APP="${1:?usage: post-clone.sh driver-app|operator-app [client]}"
+CLIENT="${2:-mercon}"
 REPO="${CI_PRIMARY_REPOSITORY_PATH:?not running on Xcode Cloud (CI_PRIMARY_REPOSITORY_PATH unset)}"
 WORKSPACE_DIR="$REPO/frontend/mobile-app"
 APP_DIR="$WORKSPACE_DIR/$APP"
+if [[ "$CLIENT" == "mercon" ]]; then
+  IOS_DIR=ios
+else
+  IOS_DIR="ios-$CLIENT"
+fi
 
 export CI=1
 export HOMEBREW_NO_INSTALL_CLEANUP=1
@@ -35,19 +47,34 @@ fi
 command -v pod >/dev/null || brew install cocoapods
 echo "node $(node -v) · pod $(pod --version)"
 
-echo "== API for branch '${CI_BRANCH:-?}'"
-if [[ "${CI_BRANCH:-}" == "main" ]]; then
-  API_URL=https://mercon.tech/api
-else
-  API_URL=https://dev.mercon.tech/api
-fi
+echo "== API for $CLIENT, branch '${CI_BRANCH:-?}'"
+case "$CLIENT" in
+  mercon)
+    if [[ "${CI_BRANCH:-}" == "main" ]]; then
+      API_URL=https://mercon.tech/api
+    else
+      API_URL=https://dev.mercon.tech/api
+    fi
+    ;;
+  linaul)
+    # Linaul's own demo server, never a Mercon one. The Xcode Cloud workflow
+    # can point a build elsewhere with an EXPO_PUBLIC_API_URL environment variable.
+    API_URL="${EXPO_PUBLIC_API_URL:-https://demo.linaul.com/api}"
+    ;;
+  *)
+    API_URL="${EXPO_PUBLIC_API_URL:?no API for client $CLIENT: set EXPO_PUBLIC_API_URL in its Xcode Cloud workflow}"
+    ;;
+esac
 # Expo reads .env.local during prebuild and again when Xcode bundles the JS.
+# APP_CLIENT picks the brand in app.config.ts (name, bundle ID, icons, logos).
 # TestFlight / App Store use Apple's production push servers.
 cat > "$APP_DIR/.env.local" <<EOF
+APP_CLIENT=$CLIENT
 EXPO_PUBLIC_API_URL=$API_URL
 APS_ENVIRONMENT=production
 EOF
-echo "$APP → $API_URL"
+export APP_CLIENT="$CLIENT" EXPO_PUBLIC_API_URL="$API_URL"
+echo "$APP ($CLIENT) → $API_URL"
 
 # app.config.ts uses the higher of version.json and BUILD_NUMBER, so every
 # Xcode Cloud build gets a new build number (set the starting number in
@@ -66,16 +93,23 @@ cd "$APP_DIR"
 # --clean deletes ios/, including ci_scripts/ (Xcode Cloud runs its later
 # scripts from there) and TestFlight/ — keep them aside and put them back.
 KEEP="$(mktemp -d)"
-cp -R ios/ci_scripts "$KEEP/"
-[[ -d ios/TestFlight ]] && cp -R ios/TestFlight "$KEEP/"
-RESOLVED=(ios/*.xcworkspace/xcshareddata/swiftpm/Package.resolved(N))
+cp -R "$IOS_DIR/ci_scripts" "$KEEP/"
+[[ -d "$IOS_DIR/TestFlight" ]] && cp -R "$IOS_DIR/TestFlight" "$KEEP/"
+RESOLVED=("$IOS_DIR"/*.xcworkspace/xcshareddata/swiftpm/Package.resolved(N))
 (( ${#RESOLVED} )) && cp "${RESOLVED[1]}" "$KEEP/Package.resolved"
 npx expo prebuild --platform ios --clean --no-install
-cp -R "$KEEP/ci_scripts" ios/
-[[ -d "$KEEP/TestFlight" ]] && cp -R "$KEEP/TestFlight" ios/
+if [[ "$IOS_DIR" != "ios" ]]; then
+  # Prebuild always writes ios/. Its paths are relative to the app folder
+  # (../node_modules, ../targets), so the project works one level down in
+  # ios-<client>/ just the same.
+  rm -rf "$IOS_DIR"
+  mv ios "$IOS_DIR"
+fi
+cp -R "$KEEP/ci_scripts" "$IOS_DIR/"
+[[ -d "$KEEP/TestFlight" ]] && cp -R "$KEEP/TestFlight" "$IOS_DIR/"
 
 echo "== pod install"
-cd ios
+cd "$IOS_DIR"
 # The "Bundle React Native code" build phase finds Node through this file.
 echo "export NODE_BINARY=$(command -v node)" > .xcode.env.local
 LANG=en_US.UTF-8 pod install

@@ -37,6 +37,35 @@ const CLIENT_PROFILES = {
     brandColorDark: '#D94E38',
     // Darkest neutral — the web's brand charcoal, used instead of black across the operator app.
     inkColor: '#3E3C3D',
+    // EAS project @alan32/mercon-operator — Expo push tokens are issued per
+    // project, and it holds the APNs key / FCM credentials for tech.mercon.operator.
+    easProjectId: process.env.EAS_PROJECT_ID || 'fd61fc52-4ed8-4469-ab81-f681e6b2fda3',
+  },
+  // Linaul (the product's own brand; public store app). Bundle IDs are
+  // provisional until the Linaul App Store / Play Console listings exist —
+  // they can still change freely because nothing has been published under them.
+  linaul: {
+    name: 'Linaul Operator',
+    slug: 'linaul-operator',
+    scheme: 'linauloperator',
+    iosBundleIdentifier: 'com.linaul.operator',
+    androidPackage: 'com.linaul.operator',
+    icon: '../shared/assets/images/linaul/icon.png',
+    splashImage: '../shared/assets/images/linaul/splash.png',
+    androidAdaptiveForeground: '../shared/assets/images/linaul/adaptive-icon.png',
+    androidAdaptiveBackground: '../shared/assets/images/linaul/icon-background.png',
+    androidAdaptiveMonochrome: '../shared/assets/images/linaul/android-icon-monochrome.png',
+    favicon: '../shared/assets/images/linaul/favicon.png',
+    notificationIcon: '../shared/assets/images/linaul/notification-icon.png',
+    // No fallback on purpose: a Linaul build must be told which server to use
+    // (EXPO_PUBLIC_API_URL), so it can never talk to Mercon's API by accident.
+    apiUrl: process.env.EXPO_PUBLIC_API_URL || '',
+    brandColor: '#FD4D03',
+    brandColorLight: '#FFEDE5',
+    brandColorDark: '#D63F00',
+    inkColor: '#1A1A1A',
+    // Linaul's own EAS project; set EAS_PROJECT_ID once it exists. Never Mercon's project.
+    easProjectId: process.env.EAS_PROJECT_ID,
   },
   // mtl: { ... } — add once MTL's mobile assets and bundle IDs exist.
 } as const;
@@ -54,10 +83,8 @@ const appVersion: { version: string; buildNumber: number } = require('./version.
 const buildNumber = Math.max(appVersion.buildNumber, Number(process.env.BUILD_NUMBER) || 0);
 const client = CLIENT_PROFILES[clientKey];
 
-// EAS project for this app (@alan32/mercon-operator) — Expo push tokens are
-// issued per project, and the project holds the APNs key / FCM credentials for
-// tech.mercon.operator. EAS_PROJECT_ID overrides it for another client's build.
-const easProjectId = process.env.EAS_PROJECT_ID || 'fd61fc52-4ed8-4469-ab81-f681e6b2fda3';
+// EAS project comes from the client profile (Expo push tokens are per project).
+const easProjectId = client?.easProjectId;
 
 // Firebase config for Android push (Expo delivers to Android through Firebase
 // Cloud Messaging) — needs an Android app for tech.mercon.operator in Firebase.
@@ -72,6 +99,9 @@ if (!client) {
   throw new Error(
     `Unknown APP_CLIENT "${process.env.APP_CLIENT}" — add a profile for it in app.config.ts's CLIENT_PROFILES.`,
   );
+}
+if (!client.apiUrl) {
+  throw new Error(`APP_CLIENT "${clientKey}" has no API URL — set EXPO_PUBLIC_API_URL for this build.`);
 }
 
 export default (): ExpoConfig => ({
@@ -202,6 +232,8 @@ export default (): ExpoConfig => ({
     // isn't set — per-client, so a misconfigured build can't silently talk to
     // another client's API.
     apiUrl: client.apiUrl,
+    // Read by shared/lib/brand.ts: which client's name and logos the screens show.
+    client: clientKey,
     brandColor: client.brandColor,
     brandColorLight: client.brandColorLight,
     brandColorDark: client.brandColorDark,

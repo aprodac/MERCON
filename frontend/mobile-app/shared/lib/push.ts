@@ -8,6 +8,7 @@
  */
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
+import { brandText } from './brand';
 
 type NotificationsModule = typeof import('expo-notifications');
 
@@ -36,7 +37,7 @@ export async function setupNotificationChannelAsync(): Promise<void> {
   try {
     if (Platform.OS === 'android' && N) {
       await N.setNotificationChannelAsync('default', {
-        name: 'MERCON Operational Alerts',
+        name: brandText('MERCON Operational Alerts'),
         importance: N.AndroidImportance?.HIGH ?? 4,
         vibrationPattern: [0, 250, 250, 250],
         lightColor: '#FA634E',
