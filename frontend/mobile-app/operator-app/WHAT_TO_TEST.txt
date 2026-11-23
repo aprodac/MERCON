@@ -1,3 +1,16 @@
+NEW: NEW INVOICE + NEW EXPENSE UPGRADE (23 Nov) — needs this build and the next server release
+1. New invoice > pick a customer: a card shows their terms, what they owe now, the overdue part (red) and their last invoice.
+2. Trips: "N ready to bill · SAR X", search a trip number / plate / place / driver, month chips, trips grouped by month; tap a month's box to tick all its trips.
+3. Other charges: tap "Waiting charge" (or another): a line appears. Rate 350, Disc. % 10 → SAR 315. Tap "No VAT" on the line: its VAT drops to 0.
+4. Invoice summary at the bottom: trips, charges, discounts, subtotal, VAT, total, "<customer> will owe SAR … after this invoice".
+5. If the ledger accounts for invoices aren't set on the web, the big button says "Save draft" and a note says why.
+6. New expense > Scan the receipt > Take photo of a real receipt: after a few seconds the amount, VAT, payee, date and type are filled. Check them, then save.
+7. Type tiles: Tolls, Salary, Rent… "More types" shows the rest. VAT: No VAT / 15% inside / Type VAT — the cost without VAT shows under it.
+8. Enter the same amount and payee as an expense from the last 3 days: "Already entered?" shows it with Open.
+9. Type a payee you paid before: "Last time: SAR … · type · date" — Use fills the type and amount.
+10. Save a paid expense "From account" X with Bank Transfer; the next Bank Transfer expense starts with X.
+11. An expense's page > Duplicate: the form opens filled, dated now, without the receipt.
+
 NEW: FINANCIAL REPORTS (22 Nov) — Finance → Financial reports (side menu), or Reports → Money → Financial statements
 1. The page shows this month's profit with revenue / costs, then four tiles: Cash & bank, Customers owe (overdue in red), We owe, VAT this quarter. Tap each — it opens its report. Compare the numbers with the web (Finance pages) for the same dates.
 2. Profit & loss: switch This month / Last month / This quarter / This year / Last year. Tap a group (e.g. Trip costs) to see its accounts.

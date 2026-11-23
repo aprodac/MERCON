@@ -1,20 +1,31 @@
 /**
  * Route: /invoice-create — a new invoice (optionally ?customer=…&trips=id,id from "Ready to bill"),
- * or ?id=… to edit a draft. Laid out like Create trip: the customer (with what they already owe),
- * the dates — payment terms set the due date from the customer's own terms — and VAT; the
- * customer's completed trips not billed yet, ticked to add them (the price is always the trip's
- * billing amount, as on the web); extra lines of your own (description, quantity, rate); notes
- * and terms. The bottom bar shows subtotal, VAT and total; save as a draft, or save and issue.
+ * or ?id=… to edit a draft.
+ *
+ * Top to bottom:
+ *   Customer — picked from a list with logos; then a card with their payment terms and where they
+ *     stand: what they owe, how much of it is overdue, and their last invoice.
+ *   Dates & VAT — invoice date, payment terms (default: the customer's own) → due date; VAT 15% / 0%.
+ *   Trips — the customer's completed trips not billed yet, searchable, filtered by month and grouped
+ *     by month (tick a whole month at once); the price is always the trip's billing amount, as on the web.
+ *   Other charges — one-tap common charges (waiting, detention, loading…) or your own line, each
+ *     with quantity × rate, an optional discount % and its own VAT (the invoice's, or 0%).
+ *   PO, notes & terms.
+ *   Invoice summary — subtotal, discounts, VAT, total, and what the customer will owe after it.
+ * Save as a draft, or save and issue — issuing is held back (with the reason) while the ledger
+ * accounts it posts to are not set up.
  */
 import React, { useMemo, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, TouchableOpacity, ActivityIndicator, TextInput } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, Check, FileText, ListPlus, Percent, Plus, Route as RouteIcon, SquareUserRound, StickyNote, Trash2 } from 'lucide-react-native';
+import {
+  AlertTriangle, CalendarClock, Check, FileText, ListPlus, Percent, Plus, Receipt, Route as RouteIcon, Search, SquareUserRound, StickyNote, Trash2, X,
+} from 'lucide-react-native';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
 import { operatorService } from '../../../lib/operator';
-import { tap, type PickerOption } from '../../trips/create/components/ui';
+import { niceName, tap, type PickerOption } from '../../trips/create/components/ui';
 import { Face } from '../../reports/reportUi';
 import { C, FormHeader, Label, NO_OUTLINE, PickField, Row, SaveBar, Section, TextField, f, sar } from '../../costs/formUi';
 import { financeApi, type BillableTrip, type InvoiceDetail, type NewLine } from '../../finance/financeApi';
@@ -38,10 +49,16 @@ function termsFor(text: string | null | undefined): string {
   return hit?.value ?? 'net30';
 }
 
-interface ManualLine { key: string; description: string; quantity: string; rate: string }
+/** Charges a trucking invoice often carries besides the trips — one tap adds the line. */
+const QUICK_CHARGES = ['Waiting charge', 'Detention', 'Loading / offloading', 'Extra stop', 'Fuel surcharge', 'Toll recharge'];
+
+/** vat: 'inv' = the invoice's rate; '0' = no VAT on this line. */
+interface ManualLine { key: string; description: string; quantity: string; rate: string; discount: string; vat: 'inv' | '0' }
 const r2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
 let lineKey = 0;
-const newLine = (l?: Partial<ManualLine>): ManualLine => ({ key: `l${++lineKey}`, description: '', quantity: '1', rate: '', ...l });
+const newLine = (l?: Partial<ManualLine>): ManualLine => ({ key: `l${++lineKey}`, description: '', quantity: '1', rate: '', discount: '', vat: 'inv', ...l });
+const monthKey = (t: BillableTrip) => (t.actual_end ?? t.planned_start ?? '').slice(0, 7);
+const monthName = (ym: string) => (ym ? new Date(`${ym}-15T12:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) : 'No date');
 
 export default function InvoiceFormScreen() {
   const router = useRouter();
@@ -80,23 +97,38 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
   const [customDue, setCustomDue] = useState(d?.due_date ? riyadhYmd(d.due_date) : '');
   const [vat, setVat] = useState<'15' | '0'>(d && d.tax_rate <= 0 ? '0' : '15');
   const [picked, setPicked] = useState<Set<string>>(() => new Set(d ? d.lines.filter((l) => l.tripId).map((l) => l.tripId!) : startTrips));
-  const [lines, setLines] = useState<ManualLine[]>(() => (d ? d.lines.filter((l) => !l.tripId).map((l) => newLine({ description: l.description, quantity: String(l.quantity), rate: String(l.rate) })) : []));
+  const [lines, setLines] = useState<ManualLine[]>(() => (d ? d.lines.filter((l) => !l.tripId).map((l) => newLine({
+    description: l.description, quantity: String(l.quantity), rate: String(l.rate),
+    discount: l.discount_pct ? String(l.discount_pct) : '', vat: l.tax_rate === 0 && d.tax_rate > 0 ? '0' : 'inv',
+  })) : []));
   const [notes, setNotes] = useState(d?.notes ?? '');
   const [termsText, setTermsText] = useState(d?.terms ?? '');
   const [po, setPo] = useState(d?.po_number ?? '');
+  const [search, setSearch] = useState('');
+  const [month, setMonth] = useState<string>('all');
   const [busy, setBusy] = useState<null | 'draft' | 'issue'>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
+
   const customers = useQuery({ queryKey: ['customers', 'lookup'], queryFn: () => operatorService.customersLookup(), staleTime: 10 * 60_000 });
   const customer = customers.data?.find((c) => c.id === customerId) ?? null;
   const trips = useQuery({ queryKey: ['invoices', 'billable', customerId, editId], queryFn: () => financeApi.billableTrips(customerId, editId), enabled: !!customerId });
   const unbilled = useQuery({ queryKey: ['invoices', 'unbilled'], queryFn: () => financeApi.unbilled() });
-  const summary = useQuery({ queryKey: ['invoices', 'customer-owes', customerId], queryFn: () => financeApi.invoices({ status: 'unpaid' }), enabled: !!customerId, select: (rows) => rows.filter((r) => r.customerId === customerId) });
+  const history = useQuery({ queryKey: ['invoices', 'customer-history', customerId], queryFn: () => financeApi.invoices({ status: 'all' }), enabled: !!customerId, select: (rows) => rows.filter((r) => r.customerId === customerId && r.id !== editId) });
+  const ledger = useQuery({ queryKey: ['invoices', 'ledger-setup'], queryFn: () => financeApi.invoiceLedgerSetup(), staleTime: 5 * 60_000, retry: false });
 
   // Terms follow the customer until picked by hand; the due date follows the invoice date and terms.
   const terms = termsPick ?? termsFor(customer?.payment_terms);
   const termDays = TERMS.find((x) => x.value === terms)?.days ?? null;
   const dueDate = termDays === null ? customDue : addDaysYmd(invoiceDate, termDays);
 
+  /* ── Where the customer stands ── */
+  const today = todayYmd();
+  const open = (history.data ?? []).filter((i) => i.balance_due > 0.004 && i.status !== 'Draft' && i.status !== 'Void');
+  const owes = open.reduce((a, i) => a + i.balance_due, 0);
+  const overdue = open.filter((i) => i.due_date && riyadhYmd(i.due_date) < today).reduce((a, i) => a + i.balance_due, 0);
+  const lastInvoice = (history.data ?? []).filter((i) => i.status !== 'Draft' && i.status !== 'Void').sort((a, b) => b.invoice_date.localeCompare(a.invoice_date))[0] ?? null;
+
+  /* ── Trips ── */
   // Trips other drafts already hold are not billable here (the unbilled list leaves them out).
   const billable = useMemo(() => {
     const free = unbilled.data ? new Set(unbilled.data.customers.flatMap((c) => c.trip_ids)) : null;
@@ -104,34 +136,64 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
     return (trips.data ?? []).filter((t) => !free || free.has(t.id) || mine.has(t.id) || t.billing_amount <= 0)
       .sort((a, b) => (b.actual_end ?? b.planned_start ?? '').localeCompare(a.actual_end ?? a.planned_start ?? ''));
   }, [trips.data, unbilled.data, d, editId]);
+  const months = useMemo(() => [...new Set(billable.map(monthKey))], [billable]);
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return billable.filter((t) => (month === 'all' || monthKey(t) === month)
+      && (!q || [t.ref_id, t.plate, t.origin, t.destination, t.driver].filter(Boolean).join(' ').toLowerCase().includes(q)));
+  }, [billable, month, search]);
+  const groups = useMemo(() => {
+    const g = new Map<string, BillableTrip[]>();
+    for (const t of shown) g.set(monthKey(t), [...(g.get(monthKey(t)) ?? []), t]);
+    return [...g.entries()];
+  }, [shown]);
+
   const rate = Number(vat);
   // Only this customer's priced, billable trips count (picks from another customer drop out).
   const tripLines = billable.filter((t) => picked.has(t.id) && t.billing_amount > 0);
-  const manual = lines.map((l) => ({ ...l, q: Number(l.quantity) || 0, r: Number(l.rate) || 0 }));
-  const subtotal = r2(tripLines.reduce((a, t) => a + t.billing_amount, 0) + manual.reduce((a, l) => a + r2(l.q * l.r), 0));
-  const tax = r2(tripLines.reduce((a, t) => a + r2(t.billing_amount * rate / 100), 0) + manual.reduce((a, l) => a + r2(r2(l.q * l.r) * rate / 100), 0));
+  const manual = lines.map((l) => {
+    const q = Number(l.quantity) || 0;
+    const r = Number(l.rate) || 0;
+    const disc = Math.min(100, Math.max(0, Number(l.discount) || 0));
+    const gross = r2(q * r);
+    const net = r2(gross * (1 - disc / 100));
+    const lineRate = l.vat === '0' ? 0 : rate;
+    return { ...l, q, r, disc, gross, net, lineRate, tax: r2((net * lineRate) / 100) };
+  });
+  const tripsSum = r2(tripLines.reduce((a, t) => a + t.billing_amount, 0));
+  const grossSum = r2(tripsSum + manual.reduce((a, l) => a + l.gross, 0));
+  const discount = r2(manual.reduce((a, l) => a + (l.gross - l.net), 0));
+  const subtotal = r2(grossSum - discount);
+  const tax = r2(tripLines.reduce((a, t) => a + r2((t.billing_amount * rate) / 100), 0) + manual.reduce((a, l) => a + l.tax, 0));
   const total = r2(subtotal + tax);
-  const owes = (summary.data ?? []).reduce((a, i) => a + i.balance_due, 0);
 
   const badLine = manual.find((l) => (l.description.trim() || l.r) && (!l.description.trim() || !(l.q > 0)));
   const usedLines = manual.filter((l) => l.description.trim() && l.q > 0);
   const problems = [
     !customerId && 'Choose the customer',
-    customerId && !tripLines.length && !usedLines.length && 'Tick a trip or add a line',
-    badLine && 'Each line needs a description and a quantity',
+    customerId && !tripLines.length && !usedLines.length && 'Tick a trip or add a charge',
+    badLine && 'Each charge needs a description and a quantity',
     dueDate && dueDate < invoiceDate && 'Due date is before the invoice date',
   ].filter(Boolean) as string[];
+  // Issuing posts to the ledger: receivable + revenue (and VAT output when there is VAT) must be set.
+  const ledgerGap = ledger.data && (!ledger.data.receivable_account_id || !ledger.data.revenue_account_id || (tax > 0 && !ledger.data.vat_output_account_id))
+    ? 'The ledger accounts for invoices aren’t set yet — save a draft; an admin sets them on the web (Invoices → Ledger setup).' : null;
 
   const toggle = (t: BillableTrip) => {
     if (t.billing_amount <= 0) return;
     tap();
     setPicked((p) => { const n = new Set(p); if (n.has(t.id)) n.delete(t.id); else n.add(t.id); return n; });
   };
-  const pricedTrips = billable.filter((t) => t.billing_amount > 0);
-  const allOn = pricedTrips.length > 0 && pricedTrips.every((t) => picked.has(t.id));
+  const toggleMany = (list: BillableTrip[]) => {
+    const priced = list.filter((t) => t.billing_amount > 0);
+    const allOn = priced.length > 0 && priced.every((t) => picked.has(t.id));
+    tap();
+    setPicked((p) => { const n = new Set(p); for (const t of priced) { if (allOn) n.delete(t.id); else n.add(t.id); } return n; });
+  };
+  const setLine = (key: string, patch: Partial<ManualLine>) => setLines((ls) => ls.map((x) => (x.key === key ? { ...x, ...patch } : x)));
 
   const save = async (issue: boolean) => {
-    if (problems.length || busy) return;
+    if (problems.length || busy || (issue && ledgerGap)) return;
     setBusy(issue ? 'issue' : 'draft');
     const body = {
       invoice_date: `${invoiceDate}T12:00:00+03:00`,
@@ -139,7 +201,11 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
       tax_rate: rate,
       currency: 'SAR',
       tripIds: tripLines.map((t) => t.id),
-      lines: usedLines.map<NewLine>((l) => ({ description: l.description.trim(), quantity: l.q, rate: l.r })),
+      lines: usedLines.map<NewLine>((l) => ({
+        description: l.description.trim(), quantity: l.q, rate: l.r,
+        ...(l.disc ? { discount_pct: l.disc } : {}),
+        ...(l.vat === '0' ? { tax_rate: 0 } : {}),
+      })),
       notes: notes.trim() || null,
       po_number: po.trim() || null,
       terms: termsText.trim() || null,
@@ -170,22 +236,37 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
     leading: <Face kind="customer" name={c.name} image={c.logo_url ?? null} size={30} />,
   }));
   const dueIn = dueDate ? daysBetween(invoiceDate, dueDate) : null;
+  const custName = editId ? d?.customer?.name ?? '' : customer?.name ?? '';
+  const pickedCount = tripLines.length;
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
-      <FormHeader title={editId ? `Edit ${d?.ref_id ?? 'draft'}` : 'New invoice'} sub={editId ? 'Draft — not sent yet' : 'Bill trips or your own lines'} onBack={() => router.back()} />
+      <FormHeader title={editId ? `Edit ${d?.ref_id ?? 'draft'}` : 'New invoice'} sub={editId ? 'Draft — not sent yet' : 'Bill trips and other charges'} onBack={() => router.back()} />
       <KeyboardAvoidingView style={s.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={[s.body, { paddingBottom: 210 + insets.bottom }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Section icon={SquareUserRound} tone="violet" title="Customer">
-            {editId ? (
-              <View style={[f.field, f.pick]}>
-                <Face kind="customer" name={d?.customer?.name ?? ''} size={30} />
-                <Text style={[f.pickText, { flex: 1 }]} numberOfLines={1}>{d?.customer?.name}</Text>
+            {!editId ? (
+              <PickField label="" title="Bill to" value={customerId} onChange={(v) => { setCustomerId(v); setTermsPick(null); setPicked(new Set()); setMonth('all'); }} options={customerOptions} placeholder={customers.isLoading ? 'Loading customers…' : 'Choose a customer'} />
+            ) : null}
+            {customerId ? (
+              <View style={s.custCard}>
+                <View style={s.custHead}>
+                  <Face kind="customer" name={custName} image={customer?.logo_url ?? null} size={40} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={s.custName} numberOfLines={1}>{niceName(custName)}</Text>
+                    <Text style={s.custSub} numberOfLines={1}>{customer?.payment_terms ? `Pays ${customer.payment_terms}` : 'No payment terms set · Net 30 used'}</Text>
+                  </View>
+                </View>
+                <View style={s.custStats}>
+                  <Stat label="Owes now" value={history.isLoading ? '…' : owes > 0 ? sar(owes, 0) : 'Nothing'} />
+                  <Stat label="Overdue" value={history.isLoading ? '…' : overdue > 0 ? sar(overdue, 0) : 'None'} bad={overdue > 0} />
+                  <Stat label="Last invoice" value={lastInvoice ? ymdText(riyadhYmd(lastInvoice.invoice_date), false) : '—'} sub={lastInvoice ? sar(lastInvoice.total_amount, 0) : null} />
+                </View>
+                {overdue > 0 ? (
+                  <View style={s.custWarn}><AlertTriangle size={13} color="#A15C07" /><Text style={s.custWarnText}>{`${money(overdue)} is past due on ${open.filter((i) => i.due_date && riyadhYmd(i.due_date) < today).length} invoice(s).`}</Text></View>
+                ) : null}
               </View>
-            ) : (
-              <PickField label="" title="Bill to" value={customerId} onChange={(v) => { setCustomerId(v); setTermsPick(null); }} options={customerOptions} placeholder={customers.isLoading ? 'Loading customers…' : 'Choose a customer'} />
-            )}
-            {customerId && owes > 0 ? <Text style={f.hint}>{`Already owes ${money(owes)} on ${summary.data?.length} unpaid invoice${summary.data?.length === 1 ? '' : 's'}.`}</Text> : null}
+            ) : null}
           </Section>
 
           <Section icon={CalendarClock} tone="blue" title="Dates & VAT">
@@ -205,70 +286,118 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
             </View>
           </Section>
 
-          <Section
-            icon={RouteIcon}
-            tone="green"
-            title={`Trips${tripLines.length ? ` · ${tripLines.length}` : ''}`}
-            right={pricedTrips.length > 1 ? (
-              <TouchableOpacity onPress={() => { tap(); setPicked(allOn ? new Set() : new Set(pricedTrips.map((t) => t.id))); }} hitSlop={8} accessibilityRole="button">
-                <Text style={f.link}>{allOn ? 'Clear' : 'Select all'}</Text>
-              </TouchableOpacity>
-            ) : undefined}
-          >
+          <Section icon={RouteIcon} tone="green" title={`Trips${pickedCount ? ` · ${pickedCount} ticked` : ''}`}>
             {!customerId ? (
               <Text style={f.hint}>Choose the customer to see their completed trips not billed yet.</Text>
             ) : trips.isLoading ? (
               <ActivityIndicator color={C.brand} />
             ) : !billable.length ? (
-              <Text style={f.hint}>No completed trips to bill for this customer. Add your own lines below.</Text>
+              <Text style={f.hint}>No completed trips to bill for this customer. Add charges below.</Text>
             ) : (
-              <View style={s.trips}>
-                {billable.map((t, i) => {
-                  const on = picked.has(t.id);
-                  const noPrice = t.billing_amount <= 0;
+              <>
+                <View style={s.readyRow}>
+                  <Text style={s.readyText}>{`${billable.filter((t) => t.billing_amount > 0).length} ready to bill · SAR ${sar(billable.reduce((a, t) => a + t.billing_amount, 0), 0)}`}</Text>
+                  <TouchableOpacity onPress={() => toggleMany(shown)} hitSlop={8} accessibilityRole="button">
+                    <Text style={f.link}>{shown.filter((t) => t.billing_amount > 0).every((t) => picked.has(t.id)) ? 'Clear shown' : 'Tick all shown'}</Text>
+                  </TouchableOpacity>
+                </View>
+                {billable.length > 6 ? (
+                  <View style={s.search}>
+                    <Search size={16} color={C.faint} />
+                    <TextInput value={search} onChangeText={setSearch} placeholder="Trip no., plate, place, driver" placeholderTextColor={C.faint} style={[s.searchInput, NO_OUTLINE]} />
+                    {search ? <TouchableOpacity onPress={() => setSearch('')} hitSlop={8}><X size={16} color={C.sub} /></TouchableOpacity> : null}
+                  </View>
+                ) : null}
+                {months.length > 1 ? (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                    {[['all', 'All months'] as [string, string], ...months.map((m) => [m, monthName(m)] as [string, string])].map(([k, l]) => (
+                      <TouchableOpacity key={k} style={[s.chip, month === k && s.chipOn]} onPress={() => { tap(); setMonth(k); }}>
+                        <Text style={[s.chipText, month === k && s.chipTextOn]}>{l}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </ScrollView>
+                ) : null}
+                {groups.map(([m, list]) => {
+                  const priced = list.filter((t) => t.billing_amount > 0);
+                  const on = priced.filter((t) => picked.has(t.id));
                   return (
-                    <TouchableOpacity key={t.id} style={[s.trip, i > 0 && s.tripLine, noPrice && { opacity: 0.5 }]} onPress={() => toggle(t)} disabled={noPrice} accessibilityRole="checkbox" accessibilityState={{ checked: on, disabled: noPrice }}>
-                      <View style={[s.check, on && s.checkOn]}>{on ? <Check size={13} color="#fff" strokeWidth={3} /> : null}</View>
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={s.tripRef} numberOfLines={1}>{`${t.ref_id ?? 'Trip'}${t.plate ? ` · ${t.plate}` : ''}`}</Text>
-                        <Text style={s.tripSub} numberOfLines={1}>{[[t.origin, t.destination].filter(Boolean).join(' → '), ymdText(t.actual_end ?? t.planned_start, false)].filter(Boolean).join(' · ')}</Text>
+                    <View key={m} style={{ gap: 6 }}>
+                      <TouchableOpacity style={s.monthHead} onPress={() => toggleMany(list)} accessibilityRole="button" accessibilityLabel={`Tick all trips in ${monthName(m)}`}>
+                        <View style={[s.check, on.length === priced.length && priced.length > 0 && s.checkOn, on.length > 0 && on.length < priced.length && s.checkSome]}>
+                          {on.length === priced.length && priced.length > 0 ? <Check size={13} color="#fff" strokeWidth={3} /> : on.length > 0 ? <View style={s.dash} /> : null}
+                        </View>
+                        <Text style={s.monthName}>{monthName(m)}</Text>
+                        <Text style={[s.monthSum, MONO]}>{`${on.length}/${priced.length} · ${sar(on.reduce((a, t) => a + t.billing_amount, 0), 0)}`}</Text>
+                      </TouchableOpacity>
+                      <View style={s.trips}>
+                        {list.map((t, i) => {
+                          const isOn = picked.has(t.id);
+                          const noPrice = t.billing_amount <= 0;
+                          return (
+                            <TouchableOpacity key={t.id} style={[s.trip, i > 0 && s.tripLine, noPrice && { opacity: 0.5 }, isOn && s.tripOn]} onPress={() => toggle(t)} disabled={noPrice} accessibilityRole="checkbox" accessibilityState={{ checked: isOn, disabled: noPrice }}>
+                              <View style={[s.check, isOn && s.checkOn]}>{isOn ? <Check size={13} color="#fff" strokeWidth={3} /> : null}</View>
+                              <View style={{ flex: 1, minWidth: 0 }}>
+                                <Text style={s.tripRef} numberOfLines={1}>{`${t.ref_id ?? 'Trip'}${t.plate ? ` · ${t.plate}` : ''}`}</Text>
+                                <Text style={s.tripSub} numberOfLines={1}>{[[t.origin, t.destination].filter(Boolean).join(' → '), ymdText(t.actual_end ?? t.planned_start, false), t.driver ? niceName(t.driver).split(' ')[0] : null].filter(Boolean).join(' · ')}</Text>
+                              </View>
+                              <Text style={[s.tripAmount, MONO, noPrice && { color: C.warn, fontSize: 12 }]}>{noPrice ? 'No price' : sar(t.billing_amount)}</Text>
+                            </TouchableOpacity>
+                          );
+                        })}
                       </View>
-                      <Text style={[s.tripAmount, MONO, noPrice && { color: C.warn, fontSize: 12 }]}>{noPrice ? 'No price' : sar(t.billing_amount)}</Text>
-                    </TouchableOpacity>
+                    </View>
                   );
                 })}
-              </View>
+                {!shown.length ? <Text style={f.hint}>No trip matches.</Text> : null}
+              </>
             )}
           </Section>
 
-          <Section icon={ListPlus} tone="amber" title="Other lines">
-            {lines.map((l) => {
-              const amt = r2((Number(l.quantity) || 0) * (Number(l.rate) || 0));
-              return (
-                <View key={l.key} style={s.line}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <TextInput
-                      value={l.description}
-                      onChangeText={(v) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, description: v } : x)))}
-                      placeholder="Description (e.g. Waiting charge)"
-                      placeholderTextColor={C.faint}
-                      style={[s.lineDesc, NO_OUTLINE]}
-                      accessibilityLabel="Line description"
-                    />
-                    <TouchableOpacity onPress={() => { tap(); setLines((ls) => ls.filter((x) => x.key !== l.key)); }} hitSlop={10} accessibilityLabel="Remove line"><Trash2 size={17} color={C.bad} /></TouchableOpacity>
+          <Section icon={ListPlus} tone="amber" title={`Other charges${usedLines.length ? ` · ${usedLines.length}` : ''}`}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+              {QUICK_CHARGES.map((q) => (
+                <TouchableOpacity key={q} style={s.quick} onPress={() => { tap(); setLines((ls) => [...ls, newLine({ description: q })]); }} accessibilityRole="button" accessibilityLabel={`Add ${q}`}>
+                  <Plus size={13} color={C.brandDark} /><Text style={s.quickText}>{q}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            {manual.map((l) => (
+              <View key={l.key} style={s.line}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <TextInput
+                    value={l.description}
+                    onChangeText={(v) => setLine(l.key, { description: v })}
+                    placeholder="Description (e.g. Waiting charge)"
+                    placeholderTextColor={C.faint}
+                    style={[s.lineDesc, NO_OUTLINE]}
+                    accessibilityLabel="Charge description"
+                  />
+                  <TouchableOpacity onPress={() => { tap(); setLines((ls) => ls.filter((x) => x.key !== l.key)); }} hitSlop={10} accessibilityLabel="Remove charge"><Trash2 size={17} color={C.bad} /></TouchableOpacity>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <MiniNum label="Qty" value={l.quantity} onChange={(v) => setLine(l.key, { quantity: v })} />
+                  <Text style={s.times}>×</Text>
+                  <MiniNum label="Rate SAR" value={l.rate} onChange={(v) => setLine(l.key, { rate: v })} wide />
+                  <MiniNum label="Disc. %" value={l.discount} onChange={(v) => setLine(l.key, { discount: v })} />
+                </View>
+                <View style={s.lineFoot}>
+                  <View style={s.vatPills}>
+                    {([['inv', `VAT ${rate}%`], ['0', 'No VAT']] as ['inv' | '0', string][]).map(([k, lbl]) => (
+                      <TouchableOpacity key={k} style={[s.vatPill, l.vat === k && s.vatPillOn]} onPress={() => { tap(); setLine(l.key, { vat: k }); }} disabled={rate === 0}>
+                        <Text style={[s.vatPillText, l.vat === k && s.vatPillTextOn]}>{lbl}</Text>
+                      </TouchableOpacity>
+                    ))}
                   </View>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <MiniNum label="Qty" value={l.quantity} onChange={(v) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, quantity: v } : x)))} />
-                    <Text style={s.times}>×</Text>
-                    <MiniNum label="Rate SAR" value={l.rate} onChange={(v) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, rate: v } : x)))} wide />
-                    <Text style={[s.lineAmt, MONO]}>{`= ${sar(amt)}`}</Text>
+                  <View style={{ alignItems: 'flex-end' }}>
+                    <Text style={[s.lineAmt, MONO]}>{`SAR ${sar(l.net)}`}</Text>
+                    {l.disc > 0 ? <Text style={s.lineDisc}>{`${sar(l.gross)} − ${l.disc}%`}</Text> : null}
                   </View>
                 </View>
-              );
-            })}
+              </View>
+            ))}
             <TouchableOpacity style={s.addLine} onPress={() => { tap(); setLines((ls) => [...ls, newLine()]); }} accessibilityRole="button">
               <Plus size={16} color={C.brand} />
-              <Text style={f.link}>Add a line</Text>
+              <Text style={f.link}>Add your own charge</Text>
             </TouchableOpacity>
           </Section>
 
@@ -278,14 +407,35 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
             <TextField label="Terms and conditions" value={termsText} onChange={setTermsText} placeholder="Optional" multiline />
           </Section>
 
-          <View style={s.foot}><FileText size={13} color={C.faint} /><Text style={s.footText}>A draft can still be changed. Issuing gives it its number for good and posts it to the ledger.</Text></View>
+          <Section icon={Receipt} tone="violet" title="Invoice summary">
+            <View style={s.sum}>
+              <SumRow label={`Trips (${pickedCount})`} value={tripsSum} />
+              <SumRow label={`Other charges (${usedLines.length})`} value={r2(grossSum - tripsSum)} />
+              {discount > 0 ? <SumRow label="Discounts" value={-discount} /> : null}
+              <SumRow label="Subtotal" value={subtotal} strong />
+              <SumRow label={`VAT${rate ? ` ${rate}%` : ''}`} value={tax} />
+              <View style={s.sumTotal}>
+                <Text style={s.sumTotalLabel}>Total</Text>
+                <Text style={[s.sumTotalValue, MONO]}>{`SAR ${sar(total)}`}</Text>
+              </View>
+              {customerId && total > 0 ? (
+                <Text style={s.sumAfter}>{`${niceName(custName)} will owe ${money(owes + total)} after this invoice${dueDate ? `, due ${ymdText(dueDate, false)}` : ''}.`}</Text>
+              ) : null}
+            </View>
+          </Section>
+
+          {ledgerGap ? (
+            <View style={s.gap}><AlertTriangle size={15} color="#A15C07" /><Text style={s.gapText}>{ledgerGap}</Text></View>
+          ) : (
+            <View style={s.foot}><FileText size={13} color={C.faint} /><Text style={s.footText}>A draft can still be changed. Issuing gives it its number for good and posts it to the ledger.</Text></View>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
       <SaveBar
-        primary="Save & issue"
-        onPrimary={() => save(true)}
-        secondary="Save draft"
-        onSecondary={() => save(false)}
+        primary={ledgerGap ? 'Save draft' : 'Save & issue'}
+        onPrimary={() => save(!ledgerGap)}
+        secondary={ledgerGap ? undefined : 'Save draft'}
+        onSecondary={ledgerGap ? undefined : () => save(false)}
         busy={busy !== null}
         disabled={problems.length > 0}
         note={problems.join(' · ') || null}
@@ -294,16 +444,35 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
           { label: `VAT ${rate}%`, value: sar(tax) },
           { label: 'Total', value: `SAR ${sar(total)}` },
         ]}
-        pill={{ text: `${tripLines.length + usedLines.length} line${tripLines.length + usedLines.length === 1 ? '' : 's'}`, tone: 'none' }}
+        pill={{ text: `${pickedCount + usedLines.length} line${pickedCount + usedLines.length === 1 ? '' : 's'}`, tone: 'none' }}
       />
       <Toast visible={Boolean(toast)} message={toast?.text ?? ''} type={toast?.error ? 'error' : 'success'} onDismiss={() => setToast(null)} />
     </SafeAreaView>
   );
 }
 
+function Stat({ label, value, sub, bad }: { label: string; value: string; sub?: string | null; bad?: boolean }) {
+  return (
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Text style={s.statLabel} numberOfLines={1}>{label}</Text>
+      <Text style={[s.statValue, MONO, bad && { color: '#B42318' }]} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+      {sub ? <Text style={s.statSub} numberOfLines={1}>{`SAR ${sub}`}</Text> : null}
+    </View>
+  );
+}
+
+function SumRow({ label, value, strong }: { label: string; value: number; strong?: boolean }) {
+  return (
+    <View style={s.sumRow}>
+      <Text style={[s.sumLabel, strong && { color: C.ink, fontWeight: '700' }]}>{label}</Text>
+      <Text style={[s.sumValue, MONO, strong && { fontWeight: '800' }, value < 0 && { color: '#B42318' }]}>{value < 0 ? `− ${sar(-value)}` : sar(value)}</Text>
+    </View>
+  );
+}
+
 function MiniNum({ label, value, onChange, wide }: { label: string; value: string; onChange: (v: string) => void; wide?: boolean }) {
   return (
-    <View style={[s.mini, wide && { flex: 1.4 }]}>
+    <View style={[s.mini, wide && { flex: 1.5 }]}>
       <Text style={s.miniLabel}>{label}</Text>
       <TextInput
         value={value}
@@ -322,22 +491,65 @@ const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#fff' },
   page: { flex: 1, backgroundColor: C.page },
   body: { padding: 12, gap: 10 },
-  trips: { backgroundColor: C.field, borderRadius: 14 },
+  custCard: { backgroundColor: C.field, borderRadius: 14, padding: 12, gap: 12 },
+  custHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  custName: { fontSize: 16, fontWeight: '800', color: C.ink },
+  custSub: { fontSize: 12.5, color: C.sub, fontWeight: '600', marginTop: 1 },
+  custStats: { flexDirection: 'row', gap: 8, backgroundColor: '#fff', borderRadius: 12, padding: 10 },
+  statLabel: { fontSize: 11.5, fontWeight: '700', color: C.sub },
+  statValue: { fontSize: 15.5, fontWeight: '800', color: C.ink, marginTop: 2 },
+  statSub: { fontSize: 11.5, color: C.sub, fontWeight: '600' },
+  custWarn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  custWarnText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: '#A15C07' },
+  readyRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  readyText: { fontSize: 13, fontWeight: '700', color: C.sub, flex: 1 },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: C.field, borderRadius: 12, paddingHorizontal: 12, height: 42 },
+  searchInput: { flex: 1, fontSize: 14.5, color: C.ink },
+  chip: { paddingHorizontal: 12, height: 32, borderRadius: 16, backgroundColor: '#fff', borderWidth: 1, borderColor: C.line, justifyContent: 'center' },
+  chipOn: { backgroundColor: C.ink, borderColor: C.ink },
+  chipText: { fontSize: 13, fontWeight: '600', color: C.sub },
+  chipTextOn: { color: '#fff' },
+  monthHead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4, paddingTop: 4 },
+  monthName: { flex: 1, fontSize: 13.5, fontWeight: '800', color: C.ink },
+  monthSum: { fontSize: 12.5, fontWeight: '700', color: C.sub },
+  trips: { backgroundColor: C.field, borderRadius: 14, overflow: 'hidden' },
   trip: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 11 },
+  tripOn: { backgroundColor: '#FFF4F1' },
   tripLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
   check: { width: 22, height: 22, borderRadius: 7, borderWidth: 2, borderColor: C.faint, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' },
   checkOn: { backgroundColor: C.brand, borderColor: C.brand },
+  checkSome: { borderColor: C.brand },
+  dash: { width: 10, height: 2.5, borderRadius: 2, backgroundColor: C.brand },
   tripRef: { fontSize: 14.5, fontWeight: '800', color: C.ink },
   tripSub: { fontSize: 12, fontWeight: '600', color: C.sub, marginTop: 1 },
   tripAmount: { fontSize: 14.5, fontWeight: '800', color: C.ink },
+  quick: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 11, height: 32, borderRadius: 16, backgroundColor: C.brandSoft },
+  quickText: { fontSize: 12.5, fontWeight: '700', color: C.brandDark },
   line: { backgroundColor: C.field, borderRadius: 14, padding: 10, gap: 8 },
-  lineDesc: { flex: 1, fontSize: 15, fontWeight: '600', color: C.ink, paddingVertical: 6, paddingHorizontal: 4, backgroundColor: '#fff', borderRadius: 10 },
+  lineDesc: { flex: 1, fontSize: 15, fontWeight: '600', color: C.ink, paddingVertical: 6, paddingHorizontal: 8, backgroundColor: '#fff', borderRadius: 10 },
   times: { fontSize: 15, color: C.sub, fontWeight: '700' },
-  lineAmt: { fontSize: 14, fontWeight: '800', color: C.ink, minWidth: 70, textAlign: 'right' },
+  lineFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  vatPills: { flexDirection: 'row', gap: 4, backgroundColor: '#fff', borderRadius: 10, padding: 3 },
+  vatPill: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 8 },
+  vatPillOn: { backgroundColor: C.ink },
+  vatPillText: { fontSize: 12, fontWeight: '700', color: C.sub },
+  vatPillTextOn: { color: '#fff' },
+  lineAmt: { fontSize: 15, fontWeight: '800', color: C.ink },
+  lineDisc: { fontSize: 11.5, color: C.sub, fontWeight: '600' },
   mini: { flex: 1, backgroundColor: '#fff', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4 },
   miniLabel: { fontSize: 10.5, fontWeight: '700', color: C.sub },
   miniInput: { fontSize: 15, fontWeight: '700', color: C.ink, paddingVertical: 2 },
   addLine: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 6 },
+  sum: { backgroundColor: C.field, borderRadius: 14, padding: 12, gap: 6 },
+  sumRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  sumLabel: { fontSize: 13.5, color: C.sub, fontWeight: '600' },
+  sumValue: { fontSize: 13.5, color: C.ink, fontWeight: '600' },
+  sumTotal: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line, paddingTop: 8, marginTop: 2 },
+  sumTotalLabel: { fontSize: 15, fontWeight: '800', color: C.ink },
+  sumTotalValue: { fontSize: 20, fontWeight: '900', color: C.ink },
+  sumAfter: { fontSize: 12.5, color: C.sub, marginTop: 2 },
+  gap: { flexDirection: 'row', gap: 8, backgroundColor: '#FFF7E6', borderRadius: 12, padding: 11, borderWidth: 1, borderColor: '#F5D9A6' },
+  gapText: { flex: 1, fontSize: 12.5, fontWeight: '600', color: '#7A4A06' },
   foot: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 6 },
   footText: { fontSize: 12, color: C.faint, fontWeight: '500', flex: 1 },
 });
