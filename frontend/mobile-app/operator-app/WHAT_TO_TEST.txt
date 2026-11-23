@@ -10,7 +10,12 @@ NEW: BILLS TO PAY + BANK & CASH (23 Nov) — Finance → Bills to pay / Bank & c
 
 NEW: NEW INVOICE + NEW EXPENSE UPGRADE (23 Nov) — needs this build and the next server release
 1. New invoice > pick a customer: a card shows their terms, what they owe now, the overdue part (red) and their last invoice.
-2. Trips: "N ready to bill · SAR X", search a trip number / plate / place / driver, month chips, trips grouped by month; tap a month's box to tick all its trips.
+2. Trips (changed 23 Nov — the form no longer lists every trip): a short card "N trips ready to bill · SAR X".
+   - One tap: "All N", or a month chip ("Nov · 9") ticks those trips.
+   - "Choose trips" opens a full-screen picker: search (trip no. / plate / place / driver), chips All · Ticked · each month,
+     trips under sticky month headers (tap a month's box to tick it all), "Tick all shown". The bottom bar keeps the count
+     and sum; Done applies, × closes without changes.
+   - Back on the form: the first 4 ticked trips with × to remove one, "+ N more ticked", "N of M trips · SAR X", Clear.
 3. Other charges: tap "Waiting charge" (or another): a line appears. Rate 350, Disc. % 10 → SAR 315. Tap "No VAT" on the line: its VAT drops to 0.
 4. Invoice summary at the bottom: trips, charges, discounts, subtotal, VAT, total, "<customer> will owe SAR … after this invoice".
 5. If the ledger accounts for invoices aren't set on the web, the big button says "Save draft" and a note says why.
