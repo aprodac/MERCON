@@ -83,6 +83,8 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
   'what we owe': ArrowUpRight,
   'vat return': Percent,
   'trip profit': Route,
+  'bills to pay': FileClock,
+  'bank & cash': Landmark,
 };
 
 export function pageIcon(title?: string | null): LucideIcon | null {

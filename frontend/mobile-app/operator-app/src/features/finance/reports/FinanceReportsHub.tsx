@@ -78,7 +78,7 @@ export default function FinanceReportsHub() {
           sub={ar.data ? (overdue(ar.data) ? `${short(overdue(ar.data))} overdue` : 'None overdue') : ' '} bad={!!overdue(ar.data)} onPress={() => go('/fin-ageing', { side: 'ar' })}
           bar={ar.data ? ageParts(ar.data.summary) : null} />
         <Tile icon={ArrowUpRight} tone="amber" label="We owe" value={ap.data ? short(ap.data.summary.total_outstanding) : '—'}
-          sub={ap.data ? (overdue(ap.data) ? `${short(overdue(ap.data))} overdue` : 'None overdue') : ' '} bad={!!overdue(ap.data)} onPress={() => go('/fin-ageing', { side: 'ap' })}
+          sub={ap.data ? (overdue(ap.data) ? `${short(overdue(ap.data))} overdue` : 'None overdue') : ' '} bad={!!overdue(ap.data)} onPress={() => go('/bills')}
           bar={ap.data ? ageParts(ap.data.summary) : null} />
         <Tile icon={Receipt} tone="gray" label="VAT this quarter" value={vat.data ? short(Math.abs(vat.data.net_vat)) : '—'}
           sub={vat.data ? (vat.data.net_vat >= 0 ? 'To pay so far' : 'To reclaim so far') : ' '} onPress={() => go('/fin-vat')} />
