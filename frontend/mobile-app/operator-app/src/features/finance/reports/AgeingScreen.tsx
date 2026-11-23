@@ -80,13 +80,13 @@ export default function AgeingScreen() {
             <Card>
               {rows.map((r, i) => (
                 <Party key={r.party_id} row={r} side={side} last={i === rows.length - 1}
-                  onDoc={(id) => (side === 'ar' ? router.push({ pathname: '/invoice-details', params: { id } }) : undefined)} />
+                  onDoc={(id) => router.push({ pathname: side === 'ar' ? '/invoice-details' : '/bill-details', params: { id } })} />
               ))}
             </Card>
           ) : (
             <Text style={rs.empty}>{search || show !== 'all' ? 'Nobody matches.' : side === 'ar' ? 'No customer owes anything.' : 'No unpaid bills.'}</Text>
           )}
-          <Text style={rs.empty}>Days late are counted from the due date. {side === 'ar' ? 'Record payments on the invoice.' : 'Pay bills on the web (Finance → Bills).'}</Text>
+          <Text style={rs.empty}>Days late are counted from the due date. {side === 'ar' ? 'Record payments on the invoice.' : 'Tap a bill to pay it.'}</Text>
         </>
       ) : null}
     </ReportShell>
@@ -132,7 +132,7 @@ function Party({ row: r, side, last, onDoc }: { row: AgeingRow; side: 'ar' | 'ap
             </View>
           ) : null}
           {r.docs.length ? [...r.docs].sort((a, b) => b.days_overdue - a.days_overdue).map((x) => (
-            <TouchableOpacity key={x.id} style={st.doc} activeOpacity={side === 'ar' ? 0.7 : 1} disabled={side !== 'ar'} onPress={() => onDoc(x.id)}>
+            <TouchableOpacity key={x.id} style={st.doc} activeOpacity={0.7} onPress={() => onDoc(x.id)}>
               <View style={[st.dot, { backgroundColor: COLOR_OF[x.bucket] ?? C.faint }]} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={st.docRef} numberOfLines={1}>{x.ref_id ?? (side === 'ar' ? 'Invoice' : 'Bill')}</Text>
@@ -142,7 +142,7 @@ function Party({ row: r, side, last, onDoc }: { row: AgeingRow; side: 'ar' | 'ap
                 </Text>
               </View>
               <Text style={[st.docAmt, MONO]}>{amt(x.balance)}</Text>
-              {side === 'ar' ? <ChevronRight size={14} color={C.faint} /> : null}
+              <ChevronRight size={14} color={C.faint} />
             </TouchableOpacity>
           )) : <Text style={st.docSub}>No document list for this one.</Text>}
         </View>

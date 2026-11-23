@@ -1,3 +1,13 @@
+NEW: BILLS TO PAY + BANK & CASH (23 Nov) — Finance → Bills to pay / Bank & cash (side menu)
+1. Bills to pay: the dark card says what we owe, how much is late, what's due in 7 days, drafts to approve. "To pay" is grouped Late / Next 7 days / Later.
+2. Open a late bill > Pay this bill: amount (All of it / Half), Paid with, date, From account (shows each account's balance). Pay → the bill says Paid; Bank & cash shows the balance lower by that amount.
+3. + Bill: type a supplier (or pick a 3rd-party carrier), tap "Workshop repair", amount 2400, choose the expense account, VAT 15% on top → total 2,760 → Save & approve. It opens approved, ready to pay.
+4. Leave the expense account empty: the button says Save draft and a note explains. Open the draft: Approve / Edit / Delete.
+5. An approved bill with no payment: Void this bill (asks first).
+6. Bank & cash: each account with its balance and a small 13-week line; tap one: its entries by day with the balance after each; Money in / Money out; search.
+7. Transfer (button on Bank & cash): from Al Rajhi to Petty cash 5,000 → both balances change by 5,000. Swap flips them.
+8. Financial reports > What we owe > a supplier > a bill: it opens the bill.
+
 NEW: NEW INVOICE + NEW EXPENSE UPGRADE (23 Nov) — needs this build and the next server release
 1. New invoice > pick a customer: a card shows their terms, what they owe now, the overdue part (red) and their last invoice.
 2. Trips: "N ready to bill · SAR X", search a trip number / plate / place / driver, month chips, trips grouped by month; tap a month's box to tick all its trips.
