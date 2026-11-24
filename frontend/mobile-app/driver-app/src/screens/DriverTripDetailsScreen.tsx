@@ -11,13 +11,15 @@ import {
   House, Package, UserCheck, ChevronDown,
 } from 'lucide-react-native';
 import { Colors, Spacing, Radius, Typography, Shadows } from '@mercon/mobile-shared/theme/tokens';
-import { tripService, statusLabel, stopLabel, stopAddress, getTripChargeValue, getLegEndpoints, type MobileTrip, type TripStatus } from '@mercon/mobile-shared/lib/trips';
+import { tripService, statusLabel, stopLabel, stopAddress, getTripChargeValue, getLegEndpoints, plannedTransitMinutes, transitText, type MobileTrip, type TripStatus } from '@mercon/mobile-shared/lib/trips';
 import { BilingualText } from '@mercon/mobile-shared/components/BilingualText';
 import { useLanguage, formatCurrency, getLocalizedStatus } from '@mercon/mobile-shared/lib/language-context';
 import { API_URL } from '@mercon/mobile-shared/lib/api';
 
 import { parseTripRouteNodes } from '../utils/routeParser';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
+import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 const FILE_BASE = API_URL.replace(/\/api\/?$/, '');
 
@@ -25,7 +27,7 @@ function formatDateTime(iso?: string | null): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString('en-GB', inCompanyZone({ day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }));
 }
 
 function isValidUri(url?: string | null): boolean {
@@ -159,9 +161,14 @@ export default function DriverTripDetailsScreen() {
 
               <View style={styles.heroCustomerCol}>
                 <Text style={styles.customerName} numberOfLines={1}>
-                  {trip.customer?.name ?? 'Mercon Logistics'}
+                  {trip.customer?.name ?? brandText('Mercon Logistics')}
                 </Text>
                 <Text style={[styles.tripRefId, { writingDirection: 'ltr' }]}>{trip.ref_id ?? `TRP-${trip.id.slice(0, 8)}`}</Text>
+                {plannedTransitMinutes(trip) ? (
+                  <Text style={styles.tripRefId}>
+                    {language === 'ur' ? `سفر ${transitText(plannedTransitMinutes(trip)!, true)}` : `Transit ${transitText(plannedTransitMinutes(trip)!)}`}
+                  </Text>
+                ) : null}
               </View>
 
               {/* Status Badge */}

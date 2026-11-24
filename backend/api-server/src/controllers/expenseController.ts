@@ -272,6 +272,12 @@ const expenseSchema = z.object({
   description: z.string().optional().nullable(),
   bill_issued_date: z.string().or(z.date()).optional().nullable(),
   bill_paid_date: z.string().or(z.date()).optional().nullable(),
+  // Fuel log (category Fuel) — copied in from the Petro app.
+  fuel_litres: z.union([z.string(), z.number()]).transform((v) => (v === '' ? null : parseFloat(v as string))).optional().nullable(),
+  fuel_price_per_litre: z.union([z.string(), z.number()]).transform((v) => (v === '' ? null : parseFloat(v as string))).optional().nullable(),
+  odometer_km: z.union([z.string(), z.number()]).transform((v) => (v === '' ? null : parseFloat(v as string))).optional().nullable(),
+  station: z.string().max(120).optional().nullable(),
+  receipt_url: z.string().max(500).optional().nullable(),
 });
 
 export const createExpense = async (req: Request, res: Response) => {
@@ -291,6 +297,7 @@ export const createExpense = async (req: Request, res: Response) => {
     const {
       category, status, driver_id, vehicle_id, trip_id, payee, amount, currency, expense_date,
       payment_method, description, bill_issued_date, bill_paid_date, payment_account_id, vat_amount,
+      fuel_litres, fuel_price_per_litre, odometer_km, station, receipt_url,
     } = parseResult.data;
 
     const paymentProblem = await checkPaymentAccount(payment_account_id);
@@ -344,6 +351,12 @@ export const createExpense = async (req: Request, res: Response) => {
             description: description || null,
             bill_issued_date: toDate(bill_issued_date),
             bill_paid_date: toDate(bill_paid_date),
+            fuel_litres: fuel_litres ?? null,
+            fuel_price_per_litre: fuel_price_per_litre ?? null,
+            odometer_km: odometer_km ?? null,
+            station: station || null,
+            receipt_url: receipt_url || null,
+            entered_via: req.get('X-Client') === 'operator-app' ? 'operator_app' : 'web',
             created_by: (req as any).user?.id,
           },
           include: {

@@ -5,8 +5,9 @@
  *   [☰]  MERCON  (Home)   or   [page icon] Page title (every other page)   [page actions] [🔔]
  *
  * ☰ opens the side drawer (owned here, so pages don't each wire their own),
- * the bell opens notifications and shows a dot for unread ones (and, on Home,
- * for urgent To do items). Pages pass
+ * the bell opens notifications and shows a red dot only while a notification is
+ * unread — To do items alone don't light it (TestFlight: "every message read,
+ * then it should not show red"). Pages pass
  * their own icon buttons (search, filter, add…) through `actions`.
  */
 import React, { useState } from 'react';
@@ -16,6 +17,7 @@ import { ArrowLeft, Bell, Menu, type LucideIcon } from 'lucide-react-native';
 import { useNotifications } from '@/features/notifications/hooks/useNotifications';
 import { OperatorSidebarDrawer } from './OperatorSidebarDrawer';
 import { PageIconTile } from './pageCues';
+import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
 
 const FG = '#3E3C3D';
 const BORDER = '#E9E9EC';
@@ -34,13 +36,15 @@ interface AppTopBarProps {
   actions?: TopBarAction[];
   /** Hide the bell (on the notifications page itself). */
   hideBell?: boolean;
-  /** Urgent items on Notifications → To do — lights the bell's dot even when every notification is read. */
+  /** Urgent items on Notifications → To do — said in the bell's label; the dot is for unread notifications only. */
   urgent?: number;
   /** Show a back arrow instead of the menu (pages opened from another page). */
   onBack?: () => void;
+  /** A second line under the title (whose page it is: a customer, a truck). */
+  subtitle?: string | null;
 }
 
-export function AppTopBar({ title, actions = [], hideBell, urgent = 0, onBack }: AppTopBarProps) {
+export function AppTopBar({ title, actions = [], hideBell, urgent = 0, onBack, subtitle }: AppTopBarProps) {
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const notifications = useNotifications();
@@ -53,13 +57,16 @@ export function AppTopBar({ title, actions = [], hideBell, urgent = 0, onBack }:
 
         {title ? (
           <View style={s.titleRow}>
-            <PageIconTile title={title} />
-            <Text style={s.title} numberOfLines={1}>{title}</Text>
+            {actions.length >= 3 ? null : <PageIconTile title={title} />}
+            <View style={{ flexShrink: 1, minWidth: 0 }}>
+              <Text style={s.title} numberOfLines={1}>{title}</Text>
+              {subtitle ? <Text style={s.subtitle} numberOfLines={1}>{subtitle}</Text> : null}
+            </View>
           </View>
         ) : (
           <View style={s.brand}>
-            <Image source={require('@mercon/mobile-shared/assets/images/merconclosed.png')} style={s.mark} resizeMode="contain" accessibilityLabel="MERCON" />
-            <Text style={s.word}>MERCON</Text>
+            <Image source={BRAND.mark} style={s.mark} resizeMode="contain" accessibilityLabel={brandText("MERCON")} />
+            <Text style={s.word}>{BRAND.wordmark}</Text>
           </View>
         )}
 
@@ -69,7 +76,7 @@ export function AppTopBar({ title, actions = [], hideBell, urgent = 0, onBack }:
             icon={Bell}
             label={['Notifications', urgent ? `${urgent} urgent` : '', unread ? `${unread} unread` : ''].filter(Boolean).join(', ')}
             onPress={() => router.push('/notifications')}
-            dot={unread > 0 || urgent > 0}
+            dot={unread > 0}
             dotColor="#F04438"
           />
         )}
@@ -93,6 +100,7 @@ const s = StyleSheet.create({
   btn: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: BORDER },
   titleRow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9, marginLeft: 4 },
   title: { flexShrink: 1, fontSize: 20, fontWeight: '700', color: FG, letterSpacing: -0.3 },
+  subtitle: { fontSize: 12.5, fontWeight: '600', color: '#6B6B76', marginTop: -1 },
   brand: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, marginLeft: 4 },
   mark: { width: 36, height: 24 },
   word: { fontSize: 15, fontWeight: '700', color: FG, letterSpacing: 1.5 },

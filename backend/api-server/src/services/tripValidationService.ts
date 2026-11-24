@@ -1,3 +1,4 @@
+import { tripWindow } from '@mercon/shared-types';
 import { prisma } from '../db';
 
 export interface TripDriverInput {
@@ -59,23 +60,24 @@ export async function validateTripDrivers(
       const start = new Date(plannedStart);
       const end = plannedEnd ? new Date(plannedEnd) : new Date(start.getTime() + 8 * 3600 * 1000);
 
-      const overlappingTrip = await prisma.trip.findFirst({
+      // Candidates around this trip, then judged by the hours each REALLY takes (shared-types
+      // tripWindow): a duty started early ends early; a started trip no longer sits on its plan.
+      const candidates = await prisma.trip.findMany({
         where: {
           driverId: driverInput.driverId,
           deletedAt: null,
           id: currentTripId ? { not: currentTripId } : undefined,
           status: { in: ['Scheduled', 'Loading', 'InTransit', 'Delayed'] },
           OR: [
-            {
-              planned_start: { lte: end },
-              planned_end: { gte: start },
-            },
-            {
-              actual_start: { lte: end },
-              actual_end: null,
-            },
+            { planned_start: { lte: new Date(end.getTime() + 2 * 86_400_000), gte: new Date(start.getTime() - 3 * 86_400_000) } },
+            { actual_start: { not: null }, actual_end: null },
           ],
         },
+        select: { id: true, planned_start: true, planned_end: true, actual_start: true, actual_end: true, rate_category: true },
+      });
+      const overlappingTrip = candidates.find((t) => {
+        const w = tripWindow(t);
+        return !!w && w.start <= end.getTime() && w.end >= start.getTime();
       });
 
       if (overlappingTrip) {

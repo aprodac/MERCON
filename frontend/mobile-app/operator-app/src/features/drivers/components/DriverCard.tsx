@@ -1,19 +1,21 @@
 /**
- * One driver in the list — a compact row:
- *   (photo)  Full name                                   (call)
- *            ● Available · DRV-129 · DRA-6484
- *            ⚠ Licence 5 days left        — only when something is wrong
- * Tap the row to open the driver; the round button calls (or, on a trip,
- * opens the trip). Status is said once, in words, with its dot.
+ * One driver in the list — a compact row read at a glance (UI/UX plan rule 6):
+ *   (photo + status dot)  Full name                                   (call / trip)
+ *                         [Available] [🚚 DRA-6484] [📱 App · 3m] [Licence 5d]
+ * The app and document tags are one word each; the totals are in the Drivers summary on top
+ * (rule 5: one warning, not fourteen). Tap the row to open the driver; the round button beside
+ * it calls (or, on a trip, opens the trip).
  */
 import React from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
-import { FileWarning, Navigation, Phone } from 'lucide-react-native';
+import { FileWarning, Navigation, Phone, Smartphone, Truck } from 'lucide-react-native';
+import { Tag, tone as uiTone, type Tone } from '@/ui';
 import { DriverAvatar } from './DriverAvatar';
 import { EXPIRY_SOON_DAYS } from '../services/driverDetailsService';
 import { driverFullName, driverInitials } from '../services/driversService';
 import { niceName } from '../../trips/create/components/ui';
 import type { DriverListItem, DriverStatus } from '../types';
+import { timeAgo, type FleetPhoneRow } from '../phone/driverPhone';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
@@ -42,64 +44,78 @@ interface DriverCardProps {
   onTrack?: (driver: DriverListItem) => void;
   onView?: (driver: DriverListItem) => void;
   className?: string;
+  /** The driver app's phone, from GET /drivers/phone-status (undefined while loading). */
+  phone?: FleetPhoneRow | null;
 }
 
-export function DriverCard({ driver, onCall, onTrack, onView }: DriverCardProps) {
-  // Names arrive in ALL CAPS; normal case is shorter and easier to read, and it wraps instead of truncating.
+/** The driver app on their phone as one short tag (the Drivers summary on top says the totals). */
+function phoneTag(p: FleetPhoneRow): { text: string; tone: Tone } {
+  // Grey, not red: most drivers can be without it and the summary on top already counts them.
+  if (!p.lastSeenAt) return { text: 'No app', tone: 'gray' };
+  if (p.level === 'green') return { text: `App · ${timeAgo(p.lastSeenAt)}`, tone: 'green' };
+  return { text: 'Check app', tone: 'amber' };
+}
+
+const STATUS_TONE: Record<DriverStatus, Tone> = { Available: 'green', OnTrip: 'blue', OffDuty: 'gray', Inactive: 'gray' };
+
+export function DriverCard({ driver, onCall, onTrack, onView, phone }: DriverCardProps) {
+  // Names arrive in ALL CAPS; normal case is shorter and easier to read.
   const name = niceName(driverFullName(driver));
   const onTrip = driver.status === 'OnTrip' && !!driver.activeTrip;
   const plate = driver.activeTrip?.vehiclePlate ?? driver.assignedVehicle?.plateNumber ?? null;
 
-  // Documents column: an expired or expiring licence outranks other documents.
+  // Documents: only when something is due — an expired or expiring licence outranks the rest.
   const licence = expiryText(driver.licenseDaysLeft);
   const doc = expiryText(driver.docDaysLeft);
   const docs =
-    licence && licence.color !== INK ? { text: `Licence ${licence.text.toLowerCase()}`, color: licence.color }
-    : doc && doc.color !== INK ? { text: `Document ${doc.text.toLowerCase()}`, color: doc.color }
-    : null; // nothing wrong → no line
-
+    licence && licence.color !== INK ? { text: `Licence ${licence.text.replace(' days left', 'd')}`, tone: (licence.color === RED ? 'red' : 'amber') as Tone }
+    : doc && doc.color !== INK ? { text: `Docs ${doc.text.replace(' days left', 'd')}`, tone: (doc.color === RED ? 'red' : 'amber') as Tone }
+    : null;
   const st = STATUS[driver.status];
-  const meta = [driver.ref_id, plate ?? 'No truck'].filter(Boolean).join('  ·  ');
-  const pay = driver.monthlyPayout ? `SAR ${driver.monthlyPayout.toLocaleString('en-US')} this month` : null;
+  const tone = STATUS_TONE[driver.status];
+  const app = phone ? phoneTag(phone) : null;
 
   return (
-    <TouchableOpacity activeOpacity={onView ? 0.8 : 1} onPress={onView ? () => onView(driver) : undefined} style={s.card} accessibilityRole="button" accessibilityLabel={`Open ${name}`}>
-      <DriverAvatar initials={driverInitials(driver)} avatarUrl={driver.avatarUrl} size={48} />
-      <View style={s.text}>
-        <Text style={s.name} numberOfLines={2}>{name}</Text>
-        <View style={s.metaRow}>
-          <View style={[s.dot, { backgroundColor: st.dot }]} />
-          <Text style={s.meta} numberOfLines={1}>
-            <Text style={{ color: st.fg, fontWeight: '600' }}>{st.label}</Text>
-            {meta ? `  ·  ${meta}` : ''}
-          </Text>
+    // The row opens the driver; the round button beside it calls or opens the trip — beside, not
+    // inside (a button in a button can fire the wrong one).
+    <View style={s.card}>
+      <TouchableOpacity activeOpacity={onView ? 0.8 : 1} onPress={onView ? () => onView(driver) : undefined} style={s.main}
+        accessibilityRole="button" accessibilityLabel={[`Open ${name}`, st.label, plate, app?.text, docs?.text].filter(Boolean).join(', ')}>
+        {/* Photo with the status dot on its corner: the face first, the state at a glance. */}
+        <View>
+          <DriverAvatar initials={driverInitials(driver)} avatarUrl={driver.avatarUrl} size={46} />
+          <View style={[s.statusDot, { backgroundColor: uiTone[tone].dot }]} />
         </View>
-        {docs ? (
-          <View style={s.metaRow}>
-            <FileWarning size={13} color={docs.color} strokeWidth={2.2} />
-            <Text style={[s.meta, { color: docs.color, fontWeight: '600' }]} numberOfLines={1}>{docs.text}</Text>
+        <View style={s.text}>
+          <Text style={s.name} numberOfLines={1}>{name}</Text>
+          <View style={s.tags}>
+            <Tag text={st.label} tone={tone} />
+            {plate ? <Tag icon={Truck} text={plate} mono /> : <Tag icon={Truck} text="No truck" />}
+            {app ? <Tag icon={Smartphone} text={app.text} tone={app.tone} /> : null}
+            {docs ? <Tag icon={FileWarning} text={docs.text} tone={docs.tone} /> : null}
           </View>
-        ) : pay ? <Text style={s.meta} numberOfLines={1}>{pay}</Text> : null}
-      </View>
+        </View>
+      </TouchableOpacity>
       {onTrip ? (
-        <TouchableOpacity style={s.quick} onPress={onTrack ? () => onTrack(driver) : undefined} hitSlop={8} accessibilityLabel={`Open trip for ${name}`}>
-          <Navigation size={18} color={INK} strokeWidth={2.2} />
+        <TouchableOpacity style={s.quick} onPress={onTrack ? () => onTrack(driver) : undefined} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Open trip for ${name}`}>
+          <Navigation size={18} color={uiTone.blue.fg} strokeWidth={2.2} />
         </TouchableOpacity>
       ) : driver.phone ? (
-        <TouchableOpacity style={s.quick} onPress={onCall ? () => onCall(driver) : undefined} hitSlop={8} accessibilityLabel={`Call ${name}`}>
-          <Phone size={17} color={INK} strokeWidth={2.2} />
+        <TouchableOpacity style={[s.quick, s.call]} onPress={onCall ? () => onCall(driver) : undefined} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Call ${name}`}>
+          <Phone size={17} color="#15803D" strokeWidth={2.2} />
         </TouchableOpacity>
       ) : null}
-    </TouchableOpacity>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  card: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E9E9EC', paddingVertical: 12, paddingHorizontal: 14 },
-  text: { flex: 1, minWidth: 0, gap: 3 },
-  name: { fontSize: 16, fontWeight: '600', color: INK, letterSpacing: -0.2 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  dot: { width: 7, height: 7, borderRadius: 4 },
-  meta: { fontSize: 13, color: MUTED, flexShrink: 1, fontVariant: ['tabular-nums'] },
-  quick: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#F4F4F5', alignItems: 'center', justifyContent: 'center' },
+  card: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E9E9EC', paddingVertical: 11, paddingLeft: 12, paddingRight: 12 },
+  main: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
+  statusDot: { position: 'absolute', right: -1, bottom: -1, width: 14, height: 14, borderRadius: 7, borderWidth: 2.5, borderColor: '#FFFFFF' },
+  text: { flex: 1, minWidth: 0, gap: 6 },
+  name: { fontSize: 15.5, fontWeight: '700', color: INK, letterSpacing: -0.2 },
+  tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
+  quick: { width: 40, height: 40, borderRadius: 13, backgroundColor: uiTone.blue.bg, alignItems: 'center', justifyContent: 'center' },
+  call: { backgroundColor: '#ECFDF3' },
 });

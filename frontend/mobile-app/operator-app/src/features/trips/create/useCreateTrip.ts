@@ -4,6 +4,7 @@
  * @mercon/shared-types, the same code the web dashboard wizard runs.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   LINE_TYPE_LABELS,
   addDaysToDateStr,
@@ -22,17 +23,26 @@ import {
   pricingFromQuotation,
   quotationMatchesRoute,
   quotationsForRoute,
+  returnLegDayOffsets,
+  rosterClashes,
+  sameDayCheckRows,
   routeLegsFromSlot,
+  slotScheduleFor,
   truckClassOfVehicle,
   validateTripDraft,
   zonedWallTimeToUtcIso,
   type DayAssignmentInput,
+  type SameDayConflict,
   type TripChargeInput,
+  type SlotStopPin,
   type TripSlotDraft,
+  type StopKind,
+  stopKindAt,
   type TripValidationIssue,
 } from '@mercon/shared-types';
 import {
   operatorService,
+  type SavedTransit,
   invalidateOperatorTrips,
   type OperatorCustomer,
   type OperatorDriverOption,
@@ -48,6 +58,7 @@ import {
   type VehicleCompatibilityRule,
 } from '../../../lib/operator';
 import { estimateRoute, routeKeyOf, routePoints, type RouteEstimate } from './routeEstimate';
+import { placeKey, savedTransitMinutes } from '../../transit/transitModel';
 
 export type CreateTripStep = 1 | 2 | 3;
 export type AssignmentType = 'own' | 'third_party';
@@ -80,6 +91,16 @@ export interface RecentRoute {
   stops: LocationPick[];
   count: number;
   lastUsed: number;
+  /** A round trip: the stops are its way out; the way back returns to the start. */
+  round: boolean;
+  /** The quotation the latest of these trips used, to start from it again. */
+  quotationId: string | null;
+  /** The latest trip's money and kind, shown on its card (TestFlight 30 Oct: "recent routes … with trip charge, billing amount"). */
+  billing: number | null;
+  payout: number | null;
+  billingType: 'Extra' | 'Monthly' | null;
+  size: string | null;
+  category: string;
 }
 
 /** How a single trip's payout is shared with the co-driver; empty = 50/50. */
@@ -115,16 +136,38 @@ function emptySlot(): TripSlotDraft {
 
 /** A stop-fee list as long as its stops (older slots may hold fewer fees). */
 const padFees = (fees: string[] | undefined, n: number) => Array.from({ length: n }, (_, i) => fees?.[i] ?? '');
+/** A pin as the pin sheet hands it over. */
+type PickedStopPin = { lat: number; lng: number; address: string | null; exact: boolean };
+
+/** A search pick is approximate; a pasted link or a hand-placed pin is exact (owner rule 2026-10-03). */
+const stopPinOf = (pin: PickedStopPin): SlotStopPin => ({
+  lat: pin.lat,
+  lng: pin.lng,
+  address: pin.address,
+  precision: pin.exact ? 'EXACT' : 'APPROXIMATE',
+});
+
+/** A stop-pin list as long as its stops; null = the stop uses its saved place's pin. */
+const padPins = (pins: (SlotStopPin | null)[] | undefined, n: number) => Array.from({ length: n }, (_, i) => pins?.[i] ?? null);
+/** Load / Offload of each stop in between, kept in step with the stops (unset = Offload). */
+const padKinds = (kinds: (StopKind | null)[] | undefined, n: number): StopKind[] => Array.from({ length: n }, (_, i) => stopKindAt(kinds, i));
 
 const num = (v?: string | number | null) => {
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
 };
 
+/** Clears a pickup / drop-off's own pin (address + precision), for when the place itself changes. */
+const NO_TRIP_PIN = {
+  origin: { originAddress: undefined, originPrecision: undefined },
+  destination: { destinationAddress: undefined, destinationPrecision: undefined },
+} as const;
+
 /** The route stored on a quotation, as slot fields. */
 function routeFromQuotation(q: OperatorQuotation): Partial<TripSlotDraft> {
   const stops = [...(q.stops || [])].sort((a: any, b: any) => (a.sequence ?? a.stop_sequence ?? 0) - (b.sequence ?? b.stop_sequence ?? 0));
-  const pick = (s: any): LocationPick => ({
+  const pick = (s: any): LocationPick & { kind: StopKind } => ({
+    kind: s?.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff',
     name: s?.source_label || s?.location_name || s?.location?.name || '',
     locationId: s?.location_id || s?.locationId || s?.location?.id || null,
     lat: s?.location?.lat ?? s?.lat ?? null,
@@ -144,15 +187,21 @@ function routeFromQuotation(q: OperatorQuotation): Partial<TripSlotDraft> {
     originLocationId: origin.locationId ?? null,
     originLat: origin.lat ?? null,
     originLng: origin.lng ?? null,
+    ...NO_TRIP_PIN.origin,
     destination: dest.name,
     destinationName: dest.name,
     destinationLocationId: dest.locationId ?? null,
     destinationLat: dest.lat ?? null,
     destinationLng: dest.lng ?? null,
+    ...NO_TRIP_PIN.destination,
     intermediateLocations: mids.map((m) => m.name),
     intermediateLocationIds: mids.map((m) => m.locationId ?? null),
     intermediateStopFees: mids.map(() => ''),
+    intermediateStopPins: mids.map(() => null),
+    intermediateStopTypes: mids.map((m) => m.kind),
+    returnIntermediateStopTypes: retMids.map((m) => m.kind),
     returnIntermediateStopFees: retMids.map(() => ''),
+    returnIntermediateStopPins: retMids.map(() => null),
     returnOrigin: ret.length ? ret[0].name : '',
     returnOriginLocationId: ret.length ? ret[0].locationId ?? null : null,
     returnDestination: ret.length > 1 ? ret[ret.length - 1].name : '',
@@ -191,8 +240,11 @@ const listCache: {
   compatRules?: VehicleCompatibilityRule[];
 } = {};
 
-/** First stop → last stop of each recent one-way trip, with the stops in between; most used first. */
-function recentRoutesFrom(trips: OperatorTrip[]): RecentRoute[] {
+/**
+ * First stop → last stop of each recent trip's way out, with the stops in between; most used first.
+ * `limit` caps the list (the Job step shows up to 8).
+ */
+function recentRoutesFrom(trips: OperatorTrip[], limit = 8): RecentRoute[] {
   const map = new Map<string, RecentRoute>();
   const pick = (st: any): LocationPick => ({
     name: st?.location?.name || st?.location_name || '',
@@ -201,25 +253,39 @@ function recentRoutesFrom(trips: OperatorTrip[]): RecentRoute[] {
     lng: st?.location?.lng ?? st?.location_lng ?? null,
   });
   trips.forEach((t: any) => {
-    // A round trip's last stop is back home — its route isn't origin → last stop.
-    if (isRoundTripCategory(t.rate_category || '')) return;
-    const stops = [...(t.stops || [])].sort((a: any, b: any) => (a.stop_sequence ?? 0) - (b.stop_sequence ?? 0));
+    // A round trip's last stop is back home: its route is the way out (leg 0).
+    const round = isRoundTripCategory(t.rate_category || '');
+    const stops = [...(t.stops || [])]
+      .filter((st: any) => !round || (st.leg_index ?? 0) === 0)
+      .sort((a: any, b: any) => (a.stop_sequence ?? 0) - (b.stop_sequence ?? 0));
     if (stops.length < 2) return;
     const origin = pick(stops[0]);
     const destination = pick(stops[stops.length - 1]);
     if (!origin.name || !destination.name) return;
     const mids = stops.slice(1, -1).map(pick).filter((m) => m.name);
-    const key = [origin, ...mids, destination].map((p) => p.locationId || p.name.trim().toLowerCase()).join('>');
+    const key = `${round ? 'R:' : ''}${[origin, ...mids, destination].map((p) => p.locationId || p.name.trim().toLowerCase()).join('>')}`;
     const when = t.createdAt ? new Date(t.createdAt).getTime() : 0;
+    const quotationId: string | null = t.quotationId || t.quotation?.id || null;
+    const money = {
+      billing: Number(t.billing_amount) > 0 ? Number(t.billing_amount) : null,
+      payout: Number(t.driver_payout) > 0 ? Number(t.driver_payout) : null,
+      billingType: t.operation_type ? normalizeBillingTypeToken(t.operation_type) : null,
+      size: t.vehicle_type ? normalizeTruckClass(t.vehicle_type) : null,
+      category: t.rate_category || '',
+    };
     const prev = map.get(key);
     if (prev) {
       prev.count += 1;
+      // The card shows the latest trip's price, type and size.
+      // A trip without a quotation never unlinks the route from the one its other trips used.
+      if (quotationId && (!prev.quotationId || when >= prev.lastUsed)) prev.quotationId = quotationId;
+      if (when >= prev.lastUsed) Object.assign(prev, money);
       prev.lastUsed = Math.max(prev.lastUsed, when);
     } else {
-      map.set(key, { key, origin, destination, stops: mids, count: 1, lastUsed: when });
+      map.set(key, { key, origin, destination, stops: mids, count: 1, lastUsed: when, round, quotationId, ...money });
     }
   });
-  return [...map.values()].sort((a, b) => b.count - a.count || b.lastUsed - a.lastUsed).slice(0, 4);
+  return [...map.values()].sort((a, b) => b.count - a.count || b.lastUsed - a.lastUsed).slice(0, limit);
 }
 
 /** Opened from a lane search (Fleet map): its two ends, by name and city-centre coordinates. */
@@ -280,6 +346,9 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
   const [rawSlot, setSlot] = useState<TripSlotDraft>(() => initialSlot(params));
   const [charges, setCharges] = useState<TripChargeInput[]>([]);
   const [dropoffTouched, setDropoffTouched] = useState(false);
+  const [returnDropoffTouched, setReturnDropoffTouched] = useState(false);
+  /** The way back takes leg 1's transit time ("Same as leg 1"); on by default (TestFlight 29 Oct). */
+  const [sameBackTransit, setSameBackTransit] = useState(true);
   const [routeEstimate, setRouteEstimate] = useState<RouteEstimate | null>(null);
 
   const [assignmentType, setAssignmentType] = useState<AssignmentType>(params.assignment === 'third_party' ? 'third_party' : 'own');
@@ -307,6 +376,11 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
   const [submitting, setSubmitting] = useState(false);
 
   const isMonthly = billingType === 'Monthly';
+  // An extra trip can be booked on several days too (TestFlight 8–9 Nov: "extra trips also being
+  // able to schedule"): it then picks days on the calendar like a monthly contract, priced per trip.
+  const [extraDays, setExtraDays] = useState(false);
+  /** Booked on calendar days (a monthly contract, or an extra trip on several days). */
+  const daysMode = isMonthly || extraDays;
 
   const isRoundTrip = isRoundTripCategory(rateCategory);
   const routeReady = Boolean(rawSlot.origin.trim() && rawSlot.destination.trim());
@@ -316,27 +390,119 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
   const eta = routeEstimate && routeEstimate.key === etaKey && routeReady ? routeEstimate : null;
   const travelMinutes = eta ? eta.totalMinutes : null;
 
+  // Planned times saved from Transit times ("Use actual as the planned time"): they win over the live estimate.
+  // Kept with the customer they belong to, so another customer's times never apply.
+  // A react-query key under ['transit', customerId] so a time saved from Transit times (opened from this form)
+  // refreshes it on the way back instead of the form planning with the old one.
+  const savedQuery = useQuery({ queryKey: ['transit', customerId, 'saved'], queryFn: () => operatorService.savedTransits(customerId), enabled: !!customerId });
+  const savedTransits = useMemo<SavedTransit[]>(() => (customerId ? savedQuery.data ?? [] : []), [customerId, savedQuery.data]);
+  const savedOutbound = useMemo(
+    () => savedTransitMinutes(savedTransits, 'out', rawSlot.origin, rawSlot.destination, vehicleType),
+    [savedTransits, rawSlot.origin, rawSlot.destination, vehicleType],
+  );
+  const savedReturn = useMemo(
+    () => (isRoundTrip ? savedTransitMinutes(savedTransits, 'return', rawSlot.returnOrigin?.trim() || rawSlot.destination, rawSlot.returnDestination?.trim() || rawSlot.origin, vehicleType) : null),
+    [savedTransits, isRoundTrip, rawSlot.returnOrigin, rawSlot.returnDestination, rawSlot.destination, rawSlot.origin, vehicleType],
+  );
+
+  // What your trucks really took on this route lately (Transit times, last 90 days): with 3 trips or
+  // more, its average — rounded up to 15 min — is the suggestion before the map's estimate, which is
+  // wrong for a truck (owner, 15 Nov: "the manual TT is because the other is not accurate").
+  const historyQuery = useQuery({
+    queryKey: ['transit', customerId, 'history', 90],
+    queryFn: () => operatorService.transitTimes(customerId, { days: 90 }),
+    enabled: !!customerId,
+    staleTime: 10 * 60_000,
+  });
+  const historyTT = useMemo(() => {
+    const rows = historyQuery.data?.routes ?? [];
+    const pick = (leg: 'out' | 'return', from?: string | null, to?: string | null) => {
+      const a = placeKey(from); const b = placeKey(to);
+      if (!a || !b) return null;
+      const on = rows.filter((r) => r.leg === leg && placeKey(r.from) === a && placeKey(r.to) === b && r.trips >= 3 && r.actualAvgMin != null);
+      const row = on.find((r) => r.size === vehicleType) ?? on.sort((x, y) => y.trips - x.trips)[0];
+      return row ? { minutes: Math.ceil(row.actualAvgMin! / 15) * 15, trips: row.trips } : null;
+    };
+    return {
+      out: pick('out', rawSlot.origin, rawSlot.destination),
+      back: isRoundTrip ? pick('return', rawSlot.returnOrigin?.trim() || rawSlot.destination, rawSlot.returnDestination?.trim() || rawSlot.origin) : null,
+    };
+  }, [historyQuery.data, rawSlot.origin, rawSlot.destination, rawSlot.returnOrigin, rawSlot.returnDestination, isRoundTrip, vehicleType]);
+
+  /** Minutes from leaving pickup to reaching the drop-off — not the whole round trip. */
+  const outboundMinutes = useMemo(() => {
+    if (savedOutbound != null) return savedOutbound;
+    if (historyTT.out) return historyTT.out.minutes;
+    if (!eta) return null;
+    const end = eta.points.findIndex((p) => p.kind === 'dropoff');
+    if (end < 0) return eta.totalMinutes;
+    let t = 0;
+    for (let i = 0; i < end; i++) t += eta.dwell[i] + eta.legs[i].minutes;
+    return t;
+  }, [eta, savedOutbound, historyTT.out]);
+
+  /** Round trip: minutes from loading for the way back to arriving home. */
+  const returnMinutes = useMemo(() => {
+    if (savedReturn != null) return savedReturn;
+    if (historyTT.back) return historyTT.back.minutes;
+    if (!eta || !isRoundTrip) return null;
+    const start = eta.points.findIndex((p) => p.kind === 'returnPickup' || p.alsoReturnPickup);
+    if (start < 0) return null;
+    let t = 0;
+    for (let i = start; i < eta.legs.length; i++) t += (i === start ? 0 : eta.dwell[i]) + eta.legs[i].minutes;
+    return t;
+  }, [eta, isRoundTrip, savedReturn, historyTT.back]);
+
   /** A duty trip's length (10 / 12 hours), or null for a trip that runs as long as the drive. */
   const dutyMinutes = useMemo(() => {
     const t = normalizeLineTypeToken(rateCategory);
     return t === '10_HRS' ? 600 : t === '12_HRS' ? 720 : null;
   }, [rateCategory]);
 
-  /** Drop-off follows pickup + duty length or drive time (rounded up to 15 min) until the user sets it. */
+  /**
+   * Drop-off follows pickup + duty length or drive time (rounded up to 15 min)
+   * until the user sets it; a round trip's arrival home follows the return
+   * loading + the drive back the same way. A monthly contract keeps days
+   * ("Day 2"), a single trip keeps dates.
+   */
   const slot = useMemo<TripSlotDraft>(() => {
-    const base = { ...rawSlot, saveAsQuotation: false };
-    if (dropoffTouched || !rawSlot.pickupTime || (!isMonthly && !rawSlot.date)) return isMonthly ? { ...base, dropoffDate: '' } : base;
-    const [h, m] = rawSlot.pickupTime.split(':').map(Number);
-    const total = h * 60 + m + Math.ceil((dutyMinutes ?? travelMinutes ?? 240) / 15) * 15;
-    const hh = String(Math.floor((total % 1440) / 60)).padStart(2, '0');
-    const mm = String(total % 60).padStart(2, '0');
-    return {
-      ...base,
-      dropoffTime: `${hh}:${mm}`,
-      // Monthly: each day's drop-off is that day (or the next morning when earlier than pickup).
-      dropoffDate: isMonthly ? '' : rawSlot.date ? addDaysToDateStr(rawSlot.date, Math.floor(total / 1440)) : rawSlot.date,
+    const base: TripSlotDraft = slotScheduleFor(
+      { ...rawSlot, saveAsQuotation: false, ...(daysMode ? { dropoffDate: '' } : {}) },
+      daysMode,
+      isRoundTrip,
+    );
+    const toMin = (t: string) => {
+      const [h, m] = t.split(':').map(Number);
+      return h * 60 + m;
     };
-  }, [rawSlot, dropoffTouched, travelMinutes, isMonthly, dutyMinutes]);
+    const hhmm = (total: number) => `${String(Math.floor((total % 1440) / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+
+    let out = base;
+    if (!dropoffTouched && rawSlot.pickupTime && (daysMode || rawSlot.date)) {
+      // A time saved by hand for this route (Transit times) wins over the duty length and the estimate.
+      const total = toMin(rawSlot.pickupTime) + Math.ceil((savedOutbound ?? dutyMinutes ?? outboundMinutes ?? 240) / 15) * 15;
+      out = {
+        ...out,
+        dropoffTime: hhmm(total),
+        ...(daysMode
+          ? { dropoffDay: isRoundTrip ? Math.floor(total / 1440) : undefined }
+          : { dropoffDate: rawSlot.date ? addDaysToDateStr(rawSlot.date, Math.floor(total / 1440)) : rawSlot.date }),
+      };
+    }
+
+    if (isRoundTrip && !returnDropoffTouched && out.returnPickupTime && returnMinutes != null) {
+      const total = toMin(out.returnPickupTime) + Math.ceil(returnMinutes / 15) * 15;
+      const loadDay = returnLegDayOffsets(out).pickup ?? 0;
+      out = {
+        ...out,
+        returnDropoffTime: hhmm(total),
+        ...(daysMode
+          ? { returnDropoffDay: loadDay + Math.floor(total / 1440) }
+          : { returnDropoffDate: out.returnPickupDate ? addDaysToDateStr(out.returnPickupDate, Math.floor(total / 1440)) : '' }),
+      };
+    }
+    return out;
+  }, [rawSlot, dropoffTouched, returnDropoffTouched, outboundMinutes, returnMinutes, daysMode, isRoundTrip, dutyMinutes, savedOutbound]);
   const isRound = isRoundTripCategory(rateCategory);
   const toUtcIso = useCallback((date: string, time: string) => zonedWallTimeToUtcIso(date, time, tz), [tz]);
 
@@ -456,9 +622,14 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
   // billing, truck class and price, once the customer's quotations are here.
   // Everything stays editable; it's only the starting point.
   const [quotationPresetDone, setQuotationPresetDone] = useState(false);
-  if (!quotationPresetDone && params.quotationId && quotations.length > 0) {
+  // Opened with (or copied from) a truck — applied once the fleet is here, below.
+  const [presetDone, setPresetDone] = useState(false);
+  // "Same as a recent trip" (copyTrip) replaces what the screen was opened with.
+  const [copied, setCopied] = useState<{ quotationId: string | null; vehicleId: string | null } | null>(null);
+  const wantQuotation = copied ? copied.quotationId : params.quotationId;
+  if (!quotationPresetDone && wantQuotation && quotations.length > 0) {
     setQuotationPresetDone(true);
-    const q = quotations.find((x) => x.id === params.quotationId);
+    const q = quotations.find((x) => x.id === wantQuotation);
     if (q) applyQuotation(q, { fillRoute: true });
   }
 
@@ -476,6 +647,21 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     });
   }, [quotations, slot, rateCategory, billingType, vehicleType, routeComplete]);
 
+  /**
+   * The picked quotation kept for this trip although the trip was changed (TestFlight 29 Oct:
+   * "if you edit an already added quotation trip for one trip you should be able to alter
+   * the trip … like adding stops"): stops added / moved / removed, trip type or billing
+   * changed — the quotation and its price stay. Changing the pickup or drop-off still re-matches.
+   */
+  const [kept, setKept] = useState<{ id: string; ends: string } | null>(null);
+  const endsOf = (s: { origin: string; destination: string }) => `${s.origin.trim().toLowerCase()}|${s.destination.trim().toLowerCase()}`;
+  const keepApplied = () => {
+    const card = slot.rateMatched ? (slot.matchedRateCard as OperatorQuotation | null) : null;
+    if (card?.id) setKept({ id: card.id, ends: endsOf(slot) });
+  };
+  const appliedCard = slot.rateMatched ? (slot.matchedRateCard as OperatorQuotation | null) : null;
+  const quotationKept = !!kept && !!appliedCard && kept.id === appliedCard.id && kept.ends === endsOf(slot);
+
   // Any change to the route, trip type, billing or class re-checks the applied quotation.
   const routeKey = useMemo(
     () => JSON.stringify([customerId, rateCategory, billingType, vehicleType, routeLegsFromSlot(slot, isRound)]),
@@ -492,7 +678,10 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
       quotationMatchesRoute(card as any, routeLegsFromSlot(current, isRound), isRound) &&
       isRoundTripCategory(lineTypeOf(card)) === isRound &&
       billingOf(card) === billingType;
-    if (stillFits) return;
+    // Truck class changed to one this customer has its own quotation for on this route: use that one.
+    const classMoved = !!card && !!classOf(card) && classOf(card) !== vehicleType && routeMatches.some((q) => q.id !== card.id && classOf(q) === vehicleType);
+    if (stillFits && !classMoved) return;
+    if (card && current.rateMatched && kept && kept.id === card.id && kept.ends === endsOf(current) && !classMoved) return;
 
     // Keeping the applied quotation in step with the route is this effect's job, so it sets state on purpose.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -543,8 +732,18 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
   /** Own-fleet trips need a driver payout; a quotation saved without one leaves it empty. */
   const payoutMissing = assignmentType === 'own' && priceState !== 'no_route' && !(num(slot.driverPayout) > 0);
 
-  /** A price typed for an unquoted route is saved as a new quotation when the trip is created. */
-  const savesNewQuotation = priceState === 'define' && num(slot.billingAmount) > 0;
+  /**
+   * A price typed for an unquoted route is saved as a new quotation when the trip is created —
+   * unless the operator untick it: this trip only (TestFlight 29 Oct).
+   */
+  const [saveQuotation, setSaveQuotation] = useState(true);
+  /**
+   * A quotation's price edited for this trip: kept for this trip only, unless the operator picks
+   * "Save as a new quotation" (TestFlight 31 Oct 17:46). Off by default; the price card resets it.
+   */
+  const [saveEditedQuotation, setSaveEditedQuotation] = useState(false);
+  const savesNewQuotation = num(slot.billingAmount) > 0
+    && ((priceState === 'define' && saveQuotation) || (priceState === 'matched' && saveEditedQuotation));
 
   const setCustomerId = useCallback((id: string) => {
     setCustomerIdRaw(id);
@@ -565,6 +764,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
       [`${which}LocationId`]: loc.locationId ?? null,
       [`${which}Lat`]: loc.lat ?? null,
       [`${which}Lng`]: loc.lng ?? null,
+      ...NO_TRIP_PIN[which],
     }));
   }, []);
 
@@ -577,12 +777,16 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
             intermediateLocations: [...s.intermediateLocations, loc.name],
             intermediateLocationIds: [...(s.intermediateLocationIds || []), loc.locationId ?? null],
             intermediateStopFees: [...padFees(s.intermediateStopFees, s.intermediateLocations.length), ''],
+            intermediateStopPins: [...padPins(s.intermediateStopPins, s.intermediateLocations.length), null],
+            intermediateStopTypes: [...padKinds(s.intermediateStopTypes, s.intermediateLocations.length), 'Dropoff'],
           }
         : {
             ...s,
             returnIntermediateLocations: [...(s.returnIntermediateLocations || []), loc.name],
             returnIntermediateLocationIds: [...(s.returnIntermediateLocationIds || []), loc.locationId ?? null],
             returnIntermediateStopFees: [...padFees(s.returnIntermediateStopFees, (s.returnIntermediateLocations || []).length), ''],
+            returnIntermediateStopPins: [...padPins(s.returnIntermediateStopPins, (s.returnIntermediateLocations || []).length), null],
+            returnIntermediateStopTypes: [...padKinds(s.returnIntermediateStopTypes, (s.returnIntermediateLocations || []).length), 'Dropoff'],
           },
     );
   }, []);
@@ -595,14 +799,66 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
             intermediateLocations: s.intermediateLocations.filter((_, i) => i !== index),
             intermediateLocationIds: (s.intermediateLocationIds || []).filter((_, i) => i !== index),
             intermediateStopFees: padFees(s.intermediateStopFees, s.intermediateLocations.length).filter((_, i) => i !== index),
+            intermediateStopPins: padPins(s.intermediateStopPins, s.intermediateLocations.length).filter((_, i) => i !== index),
+            intermediateStopTypes: padKinds(s.intermediateStopTypes, s.intermediateLocations.length).filter((_, i) => i !== index),
           }
         : {
             ...s,
             returnIntermediateLocations: (s.returnIntermediateLocations || []).filter((_, i) => i !== index),
             returnIntermediateLocationIds: (s.returnIntermediateLocationIds || []).filter((_, i) => i !== index),
             returnIntermediateStopFees: padFees(s.returnIntermediateStopFees, (s.returnIntermediateLocations || []).length).filter((_, i) => i !== index),
+            returnIntermediateStopPins: padPins(s.returnIntermediateStopPins, (s.returnIntermediateLocations || []).length).filter((_, i) => i !== index),
+            returnIntermediateStopTypes: padKinds(s.returnIntermediateStopTypes, (s.returnIntermediateLocations || []).length).filter((_, i) => i !== index),
           },
     );
+  }, []);
+
+  /** Moves a stop in between from one place to another (dragged), with its place, fee and pin (TestFlight 29 Oct). */
+  const moveStop = useCallback((leg: 0 | 1, index: number, to: number) => {
+    setSlot((s) => {
+      const names = leg === 0 ? s.intermediateLocations : s.returnIntermediateLocations || [];
+      if (to < 0 || to >= names.length || to === index) return s;
+      const swap = <T,>(arr: T[]) => {
+        const out = [...arr];
+        const [moved] = out.splice(index, 1);
+        out.splice(to, 0, moved);
+        return out;
+      };
+      const n = names.length;
+      const ids = [...(leg === 0 ? s.intermediateLocationIds || [] : s.returnIntermediateLocationIds || [])];
+      while (ids.length < n) ids.push(null);
+      return leg === 0
+        ? {
+            ...s,
+            intermediateLocations: swap(s.intermediateLocations),
+            intermediateLocationIds: swap(ids),
+            intermediateStopFees: swap(padFees(s.intermediateStopFees, n)),
+            intermediateStopPins: swap(padPins(s.intermediateStopPins, n)),
+            intermediateStopTypes: swap(padKinds(s.intermediateStopTypes, n)),
+          }
+        : {
+            ...s,
+            returnIntermediateLocations: swap(s.returnIntermediateLocations || []),
+            returnIntermediateLocationIds: swap(ids),
+            returnIntermediateStopFees: swap(padFees(s.returnIntermediateStopFees, n)),
+            returnIntermediateStopPins: swap(padPins(s.returnIntermediateStopPins, n)),
+            returnIntermediateStopTypes: swap(padKinds(s.returnIntermediateStopTypes, n)),
+          };
+    });
+  }, []);
+
+  /** Load or Offload at a stop in between (WhatsApp 5 Nov #8135: "offload and pick-up selecting for location add"). */
+  const setStopKind = useCallback((leg: 0 | 1, index: number, kind: StopKind) => {
+    setSlot((s) => {
+      if (leg === 0) {
+        const kinds = padKinds(s.intermediateStopTypes, s.intermediateLocations.length);
+        kinds[index] = kind;
+        return { ...s, intermediateStopTypes: kinds };
+      }
+      const kinds = padKinds(s.returnIntermediateStopTypes, (s.returnIntermediateLocations || []).length);
+      kinds[index] = kind;
+      return { ...s, returnIntermediateStopTypes: kinds };
+    });
   }, []);
 
   const setStopFee = useCallback((leg: 0 | 1, index: number, fee: string) => {
@@ -627,16 +883,45 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
       originLocationId: r.origin.locationId ?? null,
       originLat: r.origin.lat ?? null,
       originLng: r.origin.lng ?? null,
+      ...NO_TRIP_PIN.origin,
       destination: r.destination.name,
       destinationName: r.destination.name,
       destinationLocationId: r.destination.locationId ?? null,
       destinationLat: r.destination.lat ?? null,
       destinationLng: r.destination.lng ?? null,
+      ...NO_TRIP_PIN.destination,
       intermediateLocations: r.stops.map((m) => m.name),
       intermediateLocationIds: r.stops.map((m) => m.locationId ?? null),
       intermediateStopFees: r.stops.map(() => ''),
+      intermediateStopPins: r.stops.map(() => null),
     }));
   }, []);
+
+  /**
+   * "Create trip as a previous one" (TestFlight): start from a trip made in the
+   * last day — its customer, quotation (route, trip type, truck class, price)
+   * or, without one, its route, and its truck with that truck's driver. Dates
+   * and times stay to be set.
+   */
+  const copyTrip = useCallback((t: OperatorTrip) => {
+    const cid = t.customer?.id;
+    if (!cid) return;
+    setCustomerId(cid);
+    setAssignmentType(t.is_third_party ? 'third_party' : 'own');
+    const quotationId = t.quotation?.id ?? t.quotationId ?? null;
+    if (!quotationId) {
+      // No quotation: copy the route itself. A round trip keeps its type and
+      // gives its way out (the way back mirrors it, as for a typed round trip).
+      const round = isRoundTripCategory(t.rate_category || '');
+      if (round) setRateCategory('ROUND_TRIP');
+      const outbound = round ? (t.stops ?? []).filter((st: any) => (st.leg_index ?? 0) === 0) : t.stops;
+      const r = recentRoutesFrom([{ ...t, rate_category: '', stops: outbound } as OperatorTrip])[0];
+      if (r) applyRecentRoute(r);
+    }
+    setCopied({ quotationId, vehicleId: t.is_third_party ? null : t.vehicle?.id ?? null });
+    setQuotationPresetDone(false);
+    setPresetDone(false);
+  }, [setCustomerId, applyRecentRoute]);
 
   const setReturnEndpoint = useCallback((which: 'returnOrigin' | 'returnDestination', loc: LocationPick | null) => {
     setSlot((s) => ({ ...s, [which]: loc?.name ?? '', [`${which}LocationId`]: loc?.locationId ?? null }));
@@ -670,16 +955,59 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     [customerId],
   );
 
-  /** Pins a saved place that had none; the route's pickup / drop-off use it at once. */
-  const pinSavedLocation = useCallback(async (locationId: string, pin: { lat: number; lng: number; address: string | null; exact: boolean }) => {
-    await operatorService.pinLocation(locationId, pin);
-    setLocations((prev) => prev.map((l) => (l.id === locationId ? { ...l, lat: pin.lat, lng: pin.lng } : l)));
-    setSlot((s) => ({
-      ...s,
-      ...(s.originLocationId === locationId ? { originLat: pin.lat, originLng: pin.lng } : {}),
-      ...(s.destinationLocationId === locationId ? { destinationLat: pin.lat, destinationLng: pin.lng } : {}),
-    }));
-  }, []);
+  /** A saved place with no pin at all gets the one just set for this trip. */
+  const pinPlaceIfUnpinned = useCallback(
+    async (locationId: string | null | undefined, pin: PickedStopPin) => {
+      const place = locationId ? locations.find((l) => l.id === locationId) : undefined;
+      if (!place || (place.lat != null && place.lng != null)) return;
+      await operatorService.pinLocation(place.id, pin);
+      setLocations((prev) =>
+        prev.map((l) => (l.id === place.id ? { ...l, lat: pin.lat, lng: pin.lng, coordinate_precision: pin.exact ? 'EXACT' : 'APPROXIMATE' } : l)),
+      );
+    },
+    [locations],
+  );
+
+  /**
+   * The exact spot of this trip's pickup / drop-off — e.g. the customer's warehouse
+   * in Riyadh while the quotation only says "Riyadh". The place stays the same
+   * (so the quotation still fits); the stop gets the pin. A place with no pin at
+   * all gets this one too. An exact pin also becomes the customer place's pin
+   * when the trip is created, unless that place is already pinned exactly.
+   */
+  const setEndpointPin = useCallback(
+    async (which: 'origin' | 'destination', pin: PickedStopPin) => {
+      await pinPlaceIfUnpinned(which === 'origin' ? slot.originLocationId : slot.destinationLocationId, pin);
+      const own = stopPinOf(pin);
+      setSlot((s) => ({
+        ...s,
+        [`${which}Lat`]: own.lat,
+        [`${which}Lng`]: own.lng,
+        [`${which}Address`]: own.address || undefined,
+        [`${which}Precision`]: own.precision,
+      }));
+    },
+    [pinPlaceIfUnpinned, slot.originLocationId, slot.destinationLocationId],
+  );
+
+  /** The same for a stop in between (leg 0 = outbound, 1 = return), by its index. */
+  const setStopPin = useCallback(
+    async (leg: 0 | 1, index: number, pin: PickedStopPin) => {
+      const ids = leg === 0 ? slot.intermediateLocationIds : slot.returnIntermediateLocationIds;
+      await pinPlaceIfUnpinned(ids?.[index], pin);
+      setSlot((s) => {
+        if (leg === 0) {
+          const pins = padPins(s.intermediateStopPins, s.intermediateLocations.length);
+          pins[index] = stopPinOf(pin);
+          return { ...s, intermediateStopPins: pins };
+        }
+        const pins = padPins(s.returnIntermediateStopPins, (s.returnIntermediateLocations || []).length);
+        pins[index] = stopPinOf(pin);
+        return { ...s, returnIntermediateStopPins: pins };
+      });
+    },
+    [pinPlaceIfUnpinned, slot.intermediateLocationIds, slot.returnIntermediateLocationIds],
+  );
 
   const updateSlot = useCallback((patch: Partial<TripSlotDraft>) => setSlot((s) => ({ ...s, ...patch })), []);
 
@@ -698,12 +1026,31 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
   }, [etaKey, etaPoints]);
 
   const setDropoff = useCallback(
-    (patch: { dropoffDate?: string; dropoffTime?: string }) => {
+    (patch: { dropoffDate?: string; dropoffTime?: string; dropoffDay?: number }) => {
       // Start from what's on screen (the suggestion) so changing only the time keeps the date.
-      setSlot((s) => ({ ...s, dropoffDate: slot.dropoffDate, dropoffTime: slot.dropoffTime, ...patch }));
+      setSlot((s) => ({ ...s, dropoffDate: slot.dropoffDate, dropoffTime: slot.dropoffTime, dropoffDay: slot.dropoffDay, ...patch }));
       setDropoffTouched(true);
     },
-    [slot.dropoffDate, slot.dropoffTime],
+    [slot.dropoffDate, slot.dropoffTime, slot.dropoffDay],
+  );
+
+  /** Round trip: when the truck loads for the way back. Empty clears the whole return leg's times. */
+  const setReturnPickup = useCallback((patch: { returnPickupDate?: string; returnPickupTime: string; returnPickupDay?: number }) => {
+    if (!patch.returnPickupTime) {
+      setSlot((s) => ({ ...s, returnPickupDate: '', returnPickupTime: '', returnPickupDay: undefined, returnDropoffDate: '', returnDropoffTime: '', returnDropoffDay: undefined }));
+      setReturnDropoffTouched(false);
+      return;
+    }
+    setSlot((s) => ({ ...s, ...patch }));
+  }, []);
+
+  /** Round trip: when the truck is back home — set by hand, so the drive estimate stops moving it. */
+  const setReturnDropoff = useCallback(
+    (patch: { returnDropoffDate?: string; returnDropoffTime: string; returnDropoffDay?: number }) => {
+      setSlot((s) => ({ ...s, returnDropoffDate: slot.returnDropoffDate, returnDropoffDay: slot.returnDropoffDay, ...patch }));
+      setReturnDropoffTouched(true);
+    },
+    [slot.returnDropoffDate, slot.returnDropoffDay],
   );
 
   /* ── Fleet ── */
@@ -745,10 +1092,10 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
   // Opened with a truck (Home → Free trucks → Book trip): choose it, its class
   // (so step 1's quotations match it) and its driver, once the fleet is here.
   // Everything stays editable; it's only the starting point.
-  const [presetDone, setPresetDone] = useState(false);
-  if (!presetDone && params.vehicleId && vehicles.length > 0) {
+  const wantVehicle = copied ? copied.vehicleId : params.vehicleId;
+  if (!presetDone && wantVehicle && vehicles.length > 0) {
     setPresetDone(true);
-    const v = vehicles.find((x) => x.id === params.vehicleId);
+    const v = vehicles.find((x) => x.id === wantVehicle);
     if (v) {
       setAssignmentType('own');
       setVehicleId(v.id);
@@ -765,12 +1112,12 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
    * contract's first operating day) at pickup, to the final drop-off.
    */
   const recWindow = useMemo(() => {
-    const day = (isMonthly ? [...selectedDates].sort()[0] : slot.date) || today;
+    const day = (daysMode ? [...selectedDates].sort()[0] : slot.date) || today;
     if (!slot.pickupTime) return { start: undefined as string | undefined, end: undefined as string | undefined };
     try {
       const start = toUtcIso(day, slot.pickupTime);
       const endTime = slot.returnDropoffTime || slot.dropoffTime;
-      const endDay = isMonthly
+      const endDay = daysMode
         ? addDaysToDateStr(day, endTime && endTime < slot.pickupTime ? 1 : 0)
         : slot.returnDropoffTime
         ? slot.returnDropoffDate || slot.dropoffDate || day
@@ -780,7 +1127,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     } catch {
       return { start: undefined, end: undefined };
     }
-  }, [isMonthly, selectedDates, slot.date, slot.pickupTime, slot.dropoffDate, slot.dropoffTime, slot.returnDropoffDate, slot.returnDropoffTime, today, toUtcIso]);
+  }, [daysMode, selectedDates, slot.date, slot.pickupTime, slot.dropoffDate, slot.dropoffTime, slot.returnDropoffDate, slot.returnDropoffTime, today, toUtcIso]);
 
   // Ranked on the server with the whole trip — route, saved places, customer and window — the web's request.
   const recRequest = useMemo(
@@ -797,6 +1144,31 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     [slot.origin, slot.destination, vehicleType, slot.originLocationId, slot.destinationLocationId, customerId, recWindow.start, recWindow.end],
   );
   const recKey = JSON.stringify(recRequest);
+
+  // Trucks already on another open trip in this window: shown "Booked" on step 3
+  // before Create (the server refuses a double booking; TestFlight feedback).
+  const [truckClashes, setTruckClashes] = useState<Map<string, { ref: string | null; start: string }>>(new Map());
+  useEffect(() => {
+    if (step !== 3 || assignmentType !== 'own' || daysMode || !recWindow.start) return;
+    const HOUR = 3_600_000;
+    const start = Date.parse(recWindow.start);
+    const end = recWindow.end ? Date.parse(recWindow.end) : start + 4 * HOUR;
+    let alive = true;
+    operatorService.openTripsBetween(new Date(start - 3 * 24 * HOUR).toISOString(), new Date(end).toISOString())
+      .then((trips) => {
+        if (!alive) return;
+        const m = new Map<string, { ref: string | null; start: string }>();
+        for (const t of trips) {
+          if (!t.vehicle?.id || !t.planned_start || t.is_third_party) continue;
+          const ts = Date.parse(t.planned_start);
+          const te = t.planned_end ? Date.parse(t.planned_end) : ts + 4 * HOUR;
+          if (ts < end && te > start && !m.has(t.vehicle.id)) m.set(t.vehicle.id, { ref: t.ref_id, start: t.planned_start });
+        }
+        setTruckClashes(m);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [step, assignmentType, daysMode, recWindow.start, recWindow.end]);
   useEffect(() => {
     if (step !== 3 || assignmentType !== 'own') return;
     let alive = true;
@@ -868,7 +1240,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
   const dayAssignments = useMemo<Record<string, DayAssignmentInput>>(() => {
     // An edited co-driver split reaches the saved rows through the slot's assignment (and each changed day), as on the web.
     const split: Record<string, DayAssignmentInput> = splitSet && assignmentType === 'own' ? { [rawSlot.id]: { driverId: '', vehicleId: '', ...coDriverSplit } } : {};
-    if (!isMonthly || assignmentType !== 'own' || monthlyMode === 'single') return split;
+    if (!daysMode || assignmentType !== 'own' || monthlyMode === 'single') return split;
     if (monthlyMode === 'per_day') {
       if (!splitSet) return dayOverrides;
       return { ...split, ...Object.fromEntries(Object.entries(dayOverrides).map(([d, a]) => [d, { ...coDriverSplit, ...a }])) };
@@ -887,7 +1259,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
       rotationVehicles: active.map((d) => driverTruckId(d) || ''),
     });
     return Object.fromEntries(Object.entries(computed).map(([date, a]) => [date, { driverId: a.driverId, vehicleId: a.vehicleId }]));
-  }, [isMonthly, assignmentType, monthlyMode, dayOverrides, rotationDrivers, selectedDates, driverTruckId, splitSet, coDriverSplit, rawSlot.id]);
+  }, [daysMode, assignmentType, monthlyMode, dayOverrides, rotationDrivers, selectedDates, driverTruckId, splitSet, coDriverSplit, rawSlot.id]);
 
   const setDayOverride = useCallback(
     (date: string, id: string | null) => {
@@ -911,7 +1283,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     // Until a payout / partner cost is entered the margin isn't known — don't show 100%.
     const costKnown = cost > 0;
     const margin = billing - cost;
-    const trips = isMonthly ? Math.max(selectedDates.length, 0) : 1;
+    const trips = daysMode ? Math.max(selectedDates.length, 0) : 1;
     return {
       rate: num(slot.billingAmount),
       perTrip,
@@ -923,10 +1295,10 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
       marginPct: billing > 0 ? (margin / billing) * 100 : 0,
       trips,
     };
-  }, [slot, billingType, charges, assignmentType, thirdPartyCost, isMonthly, selectedDates.length]);
+  }, [slot, billingType, charges, assignmentType, thirdPartyCost, daysMode, selectedDates.length]);
 
   /* ── Checks ── */
-  const rotationActive = isMonthly && assignmentType === 'own' && monthlyMode === 'rotation';
+  const rotationActive = daysMode && assignmentType === 'own' && monthlyMode === 'rotation';
 
   const allIssues = useMemo(
     () =>
@@ -944,9 +1316,10 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
         thirdPartyCost,
         thirdPartyVehiclePlate,
         selectedDates,
+        scheduleDays: daysMode,
         toUtcIso,
       }),
-    [customerId, slot, billingType, rateCategory, assignmentType, driverId, vehicleId, thirdPartyProviderId, thirdPartyDriverName, thirdPartyCost, thirdPartyVehiclePlate, selectedDates, toUtcIso, rotationActive, rotationDrivers],
+    [customerId, slot, billingType, rateCategory, assignmentType, driverId, vehicleId, thirdPartyProviderId, thirdPartyDriverName, thirdPartyCost, thirdPartyVehiclePlate, selectedDates, toUtcIso, rotationActive, rotationDrivers, daysMode],
   );
 
   const stepIssues = useCallback(
@@ -960,7 +1333,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     (rateCardId?: string) =>
       buildTripRows({
         customerId,
-        slots: [{ ...slot, ...(isMonthly ? { dropoffDate: '' } : {}), ...(rateCardId ? { rateCardId } : {}) }],
+        slots: [{ ...slot, ...(daysMode ? { dropoffDate: '' } : {}), ...(rateCardId ? { rateCardId } : {}) }],
         vehicleType,
         rateCategory,
         billingType,
@@ -975,13 +1348,34 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
         thirdPartyCost,
         awbNumber,
         dayAssignments,
-        selectedDates: isMonthly ? [...selectedDates].sort() : [],
+        selectedDates: daysMode ? [...selectedDates].sort() : [],
+        scheduleDays: daysMode,
         charges,
         toUtcIso,
         todayStr: today,
       }),
-    [customerId, slot, vehicleType, rateCategory, billingType, assignmentType, driverId, coDriverId, vehicleId, thirdPartyProviderId, thirdPartyDriverName, thirdPartyDriverPhone, thirdPartyVehiclePlate, thirdPartyCost, awbNumber, dayAssignments, isMonthly, selectedDates, charges, toUtcIso, today],
+    [customerId, slot, vehicleType, rateCategory, billingType, assignmentType, driverId, coDriverId, vehicleId, thirdPartyProviderId, thirdPartyDriverName, thirdPartyDriverPhone, thirdPartyVehiclePlate, thirdPartyCost, awbNumber, dayAssignments, daysMode, selectedDates, charges, toUtcIso, today],
   );
+
+  /**
+   * A monthly contract's runs: how long one run takes, and the operating days
+   * whose run starts while the same driver or truck is still on an earlier one
+   * (a 32-hour round trip booked every day with one crew).
+   */
+  const runCheck = useMemo(() => {
+    if (!daysMode || selectedDates.length === 0 || !slot.pickupTime) return { minutes: null as number | null, clashDates: [] as string[] };
+    try {
+      const rows = buildRows();
+      const first = rows[0];
+      const minutes = first?.planned_end ? Math.round((Date.parse(first.planned_end) - Date.parse(first.planned_start)) / 60000) : null;
+      const clashDates = assignmentType === 'third_party'
+        ? []
+        : [...new Set(rosterClashes(rows).map((c) => dateInZone(Date.parse(rows[c.second].planned_start), tz)))].sort();
+      return { minutes, clashDates };
+    } catch {
+      return { minutes: null, clashDates: [] };
+    }
+  }, [daysMode, selectedDates.length, slot.pickupTime, buildRows, assignmentType, tz]);
 
   const pastTripCount = useMemo(() => {
     if (allIssues.length > 0) return 0;
@@ -991,6 +1385,40 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
       return 0;
     }
   }, [allIssues.length, buildRows]);
+
+  /** First past trip's planned start/end (for the warning), and whether its end is still ahead. */
+  const pastTripTimes = useMemo(() => {
+    if (pastTripCount === 0) return null;
+    try {
+      const now = Date.now();
+      const row = buildRows().find((r) => new Date(r.planned_start).getTime() < now);
+      if (!row) return null;
+      const fmt = (iso?: string | null) => {
+        if (!iso || isNaN(new Date(iso).getTime())) return null;
+        return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+      };
+      const endMs = row.planned_end ? new Date(row.planned_end).getTime() : NaN;
+      return { start: fmt(row.planned_start), end: fmt(row.planned_end), endInFuture: !isNaN(endMs) && endMs > now };
+    } catch {
+      return null;
+    }
+  }, [pastTripCount, buildRows, tz]);
+
+  /**
+   * The driver already has a trip on one of these days? Asked just before
+   * creating, so the operator can stop or book anyway (the later trip then waits
+   * for the earlier one). A failed check never blocks creating.
+   */
+  const checkSameDay = useCallback(async (): Promise<SameDayConflict[]> => {
+    if (assignmentType === 'third_party' || allIssues.length > 0) return [];
+    try {
+      const ask = sameDayCheckRows(buildRows());
+      if (!ask.some((r) => r.driver_id || r.co_driver_id)) return [];
+      return await operatorService.sameDayCheck(ask);
+    } catch {
+      return [];
+    }
+  }, [assignmentType, allIssues.length, buildRows]);
 
   /** Saves a newly defined quotation (if any), then creates the trip(s). Returns an error message or null. */
   const submit = useCallback(
@@ -1095,12 +1523,20 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     quotations,
     quotationsLoading,
     recommended,
+    truckClashes,
     recommendedLoading,
     compatRules,
     lineTypeOptions,
     refreshFleet,
     recentRoutes,
+    savedOutbound,
+    /** The TT suggested from this route's past trips, when there is no saved one: minutes and how many trips. */
+    historyTT,
+    /** The saved Given TT of a route's way out for a truck size (its own, else every size), or null. */
+    givenTT: (from: string, to: string, size: string | null) => savedTransitMinutes(savedTransits, 'out', from, to, size || vehicleType),
+    savedReturn,
     applyRecentRoute,
+    copyTrip,
     quotationUse,
     surchargeRules,
     // customer + price
@@ -1108,37 +1544,56 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     setCustomerId,
     selectedCustomer,
     rateCategory,
-    setRateCategory,
+    setRateCategory: (v: string) => { keepApplied(); setRateCategory(v); },
     billingType,
-    setBillingType,
+    setBillingType: (v: 'Extra' | 'Monthly') => { keepApplied(); setBillingType(v); },
     vehicleType,
     setVehicleType,
     isMonthly,
+    /** Booked on calendar days: a monthly contract, or an extra trip on several days. */
+    daysMode,
+    extraDays,
+    setExtraDays: (v: boolean) => { setExtraDays(v); if (!v) setSelectedDates([]); },
     isRound,
     applyQuotation,
     clearQuotation,
     routeMatches,
     priceState,
     savesNewQuotation,
+    saveQuotation,
+    setSaveQuotation,
+    saveEditedQuotation,
+    setSaveEditedQuotation,
     payoutMissing,
     dutyMinutes,
     // route
     slot,
     updateSlot,
     setEndpoint,
-    addStop,
-    removeStop,
+    addStop: (leg: 0 | 1, loc: LocationPick) => { keepApplied(); addStop(leg, loc); },
+    removeStop: (leg: 0 | 1, index: number) => { keepApplied(); removeStop(leg, index); },
     setReturnEndpoint,
     createLocation,
     createPinnedLocation,
-    pinSavedLocation,
+    setEndpointPin,
+    setStopPin,
     setStopFee,
+    setStopKind,
+    moveStop: (leg: 0 | 1, index: number, to: number) => { keepApplied(); moveStop(leg, index, to); },
+    quotationKept,
     routeComplete,
     charges,
     setCharges,
     // schedule
     setDropoff,
     dropoffTouched,
+    setReturnPickup,
+    setReturnDropoff,
+    returnDropoffTouched,
+    sameBackTransit,
+    setSameBackTransit,
+    isRoundTrip,
+    runCheck,
     travelMinutes,
     eta,
     etaPending: routeReady && !eta,
@@ -1188,7 +1643,9 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     allIssues,
     stepIssues,
     pastTripCount,
+    pastTripTimes,
     submitting,
+    checkSameDay,
     submit,
   };
 }

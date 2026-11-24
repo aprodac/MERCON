@@ -1,5 +1,5 @@
 import { Prisma, TripStatus, DriverStatus, AssetStatus, StopType } from '@prisma/client';
-import { getLegEndpoints, isRoundTrip, resolveAuthoritativeActiveStop, type AuthoritativeActiveStop } from '@mercon/shared-types';
+import { TRANSIT_GRACE_MIN, getLegEndpoints, isRoundTrip, resolveAuthoritativeActiveStop, routeStops, stopVerdict, type AuthoritativeActiveStop } from '@mercon/shared-types';
 
 export { resolveAuthoritativeActiveStop, type AuthoritativeActiveStop };
 
@@ -41,7 +41,8 @@ const STOP_MARK_BY_STATUS: Partial<
  * Below this it is ordinary variance, and flagging it would only train
  * operators to ignore the alert.
  */
-export const DELAY_THRESHOLD_MINUTES = 30;
+// One grace for every "late" (owner, 15 Nov): the same TRANSIT_GRACE_MIN the apps and reports use.
+export const DELAY_THRESHOLD_MINUTES = TRANSIT_GRACE_MIN;
 
 /** A late arrival nobody has explained yet. */
 export interface DelayDetection {
@@ -55,8 +56,9 @@ export interface DelayDetection {
    * What is late. Stamping a stop reports `arrived_late` (the default); the
    * delay monitor also reports trips that have not reached the stop yet, or
    * have not left it, which must not read as "reached … late" to the office.
+   * `not_started`: the trip is past its start and the driver never started it.
    */
-  situation?: 'arrived_late' | 'not_arrived' | 'not_departed';
+  situation?: 'arrived_late' | 'not_arrived' | 'not_departed' | 'not_started';
 }
 
 /**
@@ -119,12 +121,25 @@ export async function stampStopTransition(
   });
 
   if (mark.field !== 'actual_arrival') return null;
-  if (!targetStop.planned_arrival) return null;
 
-  const delayMinutes = Math.round((now.getTime() - targetStop.planned_arrival.getTime()) / 60000);
-  if (delayMinutes < DELAY_THRESHOLD_MINUTES) return null;
+  // Judged by the transit time (shared-types tripTransit): the loading by its booked time, the
+  // leg's last stop by leaving the loading + the TT, a stop in between not at all (pace only).
+  const trip = await tx.trip.findUnique({
+    where: { id: tripId },
+    select: {
+      ref_id: true, rate_category: true, planned_start: true, actual_start: true,
+      stops: { where: { deletedAt: null }, select: { id: true, stop_sequence: true, stop_type: true, leg_index: true, planned_arrival: true, actual_arrival: true, actual_departure: true, location_lat: true, location_lng: true } },
+    },
+  });
+  if (!trip) return null;
+  const ordered = routeStops(trip.stops);
+  const idx = ordered.findIndex((s) => s.id === targetStop!.id);
+  if (idx < 0) return null;
+  const v = stopVerdict(trip, idx, now.getTime());
+  if (v.role === 'pace' || v.state !== 'late' || v.minutes == null) return null;
+  const delayMinutes = v.minutes;
+  if (delayMinutes <= TRANSIT_GRACE_MIN) return null;
 
-  const trip = await tx.trip.findUnique({ where: { id: tripId }, select: { ref_id: true } });
   return {
     tripId,
     tripRefId: trip?.ref_id ?? null,
@@ -150,12 +165,19 @@ export async function completeTrip(
   tx: Prisma.TransactionClient,
   tripId: string,
   userId: string | null | undefined,
+  /**
+   * When the trip really ended, if the office says so. A driver who never closed
+   * the trip used to get "now" — the moment the office tapped Confirm delivery —
+   * so a duty ended at 14:27 read "ended 08:25 · 6 h 42 over" (TestFlight 4 Nov).
+   * Check it with endTimeProblem() first.
+   */
+  endedAt?: Date | null,
 ) {
   const trip = await tx.trip.findUnique({ where: { id: tripId } });
   if (!trip) throw new Error('NOT_FOUND');
 
   // Stamp the final dropoff stop
-  const now = new Date();
+  const now = endedAt ?? new Date();
   const finalDropoff = await tx.tripStop.findFirst({
     where: { tripId, stop_type: StopType.Dropoff, deletedAt: null },
     orderBy: { stop_sequence: 'desc' },
@@ -178,7 +200,7 @@ export async function completeTrip(
     where: { id: tripId },
     data: {
       status: TripStatus.Completed,
-      actual_end: trip.actual_end ?? now,
+      actual_end: endedAt ?? trip.actual_end ?? now,
       updated_by: userId ?? undefined,
     },
   });
@@ -189,8 +211,41 @@ export async function completeTrip(
   return updatedTrip;
 }
 
+/**
+ * Why an end time the office picked can't be used, or null when it can: a real
+ * time, not in the future, not before the trip started.
+ */
+export function endTimeProblem(
+  trip: { actual_start: Date | null },
+  endedAt: Date,
+  now: Date = new Date(),
+): string | null {
+  if (Number.isNaN(endedAt.getTime())) return 'Pick a valid end time.';
+  if (endedAt.getTime() > now.getTime() + 2 * 60_000) return 'The end time can’t be in the future.';
+  if (trip.actual_start && endedAt.getTime() < trip.actual_start.getTime()) return 'The end time is before the trip started.';
+  return null;
+}
+
 /** Trip statuses that keep a driver and truck "On trip". */
 const RUNNING_TRIP_STATUSES: TripStatus[] = [TripStatus.Loading, TripStatus.InTransit, TripStatus.Delayed];
+
+/**
+ * The trip is on the road: its driver, co-driver and truck are "On trip". Only
+ * Available is flipped — OffDuty / Inactive / Maintenance are someone's decision.
+ * The driver app's status path didn't do this, so drivers out on a trip kept
+ * reading "Available" everywhere that looks at the stored status.
+ */
+export async function markOnTrip(
+  tx: Prisma.TransactionClient,
+  trip: { driverId?: string | null; co_driver_id?: string | null; vehicleId?: string | null },
+) {
+  for (const id of [trip.driverId, trip.co_driver_id]) {
+    if (id) await tx.driver.updateMany({ where: { id, status: DriverStatus.Available }, data: { status: DriverStatus.OnTrip } });
+  }
+  if (trip.vehicleId) {
+    await tx.vehicle.updateMany({ where: { id: trip.vehicleId, status: AssetStatus.Available }, data: { status: AssetStatus.OnTrip } });
+  }
+}
 
 /**
  * Put drivers back to Available once a trip lets go of them — but only when
@@ -239,6 +294,31 @@ export async function releaseVehiclesIfFree(tx: Prisma.TransactionClient, vehicl
  */
 export const completeTripAndInvoice = completeTrip;
 
+/**
+ * A round trip's driver app can still send the round-1 pickup states
+ * (ARRIVED_AT_PICKUP / LOADING) after the outbound delivery is done — older
+ * builds' map screen does for the return leg's "I've arrived", and the stale
+ * state it leaves behind makes the app loop back to the round-1 origin. Once
+ * the outbound delivery has arrived or departed those states can only mean the
+ * return leg, so they are rewritten to RETURN_LOADING before they are saved
+ * or stamped. Any other state, and any one-way trip, passes through.
+ */
+export async function resolveIncomingWorkflowState(
+  tx: Prisma.TransactionClient,
+  tripId: string,
+  workflowState: string,
+): Promise<string> {
+  if (workflowState !== 'ARRIVED_AT_PICKUP' && workflowState !== 'LOADING') return workflowState;
+  const stops = await tx.tripStop.findMany({
+    where: { tripId, deletedAt: null },
+    orderBy: { stop_sequence: 'asc' },
+  });
+  if (!isRoundTrip({ stops })) return workflowState;
+  const { delivery } = getLegEndpoints({ stops }, 0);
+  if (delivery && (delivery.actual_arrival || delivery.actual_departure)) return 'RETURN_LOADING';
+  return workflowState;
+}
+
 export async function stampWorkflowTransition(
   tx: Prisma.TransactionClient,
   tripId: string,
@@ -280,6 +360,8 @@ export async function stampWorkflowTransition(
   const finalDelivery = returnEndpoints.delivery || outboundDelivery;
 
   const isRound = isRoundTrip({ stops });
+  // Read before the guard below auto-stamps the departure.
+  const deliveryAlreadyDeparted = !!outboundDelivery?.actual_departure;
 
   // STRICT RETURN START GUARD:
   // Cannot start return leg loading before outbound delivery is completed.
@@ -326,13 +408,17 @@ export async function stampWorkflowTransition(
       });
     }
   } else if (workflowState === 'FIRST_DELIVERY_COMPLETED' || workflowState === 'RETURN_LOADING') {
+    // The driver confirming the outbound delivery sends RETURN_LOADING too, so
+    // the first one only closes the delivery: the return pickup is not reached
+    // until the driver says so (often the next morning). A RETURN_LOADING that
+    // comes once the delivery has already departed is that arrival.
     if (outboundDelivery) {
       await tx.tripStop.updateMany({
         where: { id: outboundDelivery.id, actual_departure: null },
         data: { actual_departure: now },
       });
     }
-    if (returnLoading) {
+    if (returnLoading && workflowState === 'RETURN_LOADING' && deliveryAlreadyDeparted) {
       await tx.tripStop.updateMany({
         where: { id: returnLoading.id, actual_arrival: null },
         data: { actual_arrival: now },

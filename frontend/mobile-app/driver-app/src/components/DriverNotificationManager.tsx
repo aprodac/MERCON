@@ -3,7 +3,7 @@ import { Alert, AppState, type AppStateStatus } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { getSocket } from '@/services/socket';
-import { tripService, type MobileTrip } from '@mercon/mobile-shared/lib/trips';
+import { tripService, workflowStateStore, type MobileTrip } from '@mercon/mobile-shared/lib/trips';
 import { notificationService, isNotificationsAvailable } from '@/services/notifications';
 import { DelayReportModal } from './DelayReportModal';
 import { stopTripTrackingFor } from '@/services/tripLocationTask';
@@ -186,6 +186,17 @@ export function DriverNotificationManager() {
                 },
               ]
             );
+          } else if (eventType === 'TripSteppedBack') {
+            // The office took the trip back a step: whatever screen is open is now ahead of the
+            // trip. Forget the step this phone saved (or "Not started" would come back as the old
+            // step), refetch and go Home — it opens the right step from the trip's state. Quietly:
+            // telling the driver it was undone only confuses them (TestFlight 31 Oct 17:25).
+            void (async () => {
+              if (tripId) await workflowStateStore.clearState(tripId);
+              if (notifId) notificationService.markRead(notifId).catch(() => {});
+              await queryClient.invalidateQueries();
+              router.replace('/' as any);
+            })();
           } else if (eventType === 'TripReassigned') {
             void stopTripTrackingFor(tripId);
             queryClient.invalidateQueries();
@@ -220,13 +231,19 @@ export function DriverNotificationManager() {
       connectAndListen();
     }
 
+    // iOS resumes as background → inactive → active, so the state just before
+    // 'active' is 'inactive' there; remember the trip through background instead.
+    let wasBackground = false;
     const appStateSub = AppState.addEventListener('change', (nextAppState: AppStateStatus) => {
+      if (nextAppState === 'background') wasBackground = true;
       if (appStateRef.current.match(/inactive|background/) && nextAppState === 'active') {
         connectAndListen();
-        // Alerts sent while away (cancelled, reassigned) only arrive as pushes;
-        // refetch so the screen matches the office without a manual refresh.
+        // Alerts sent while away (new trip, cancelled, reassigned) only arrive
+        // as pushes; refetch so the screen — and the "Got it" prompt — match
+        // the office without a manual refresh.
         // Not after 'inactive' alone — system dialogs cause that.
-        if (appStateRef.current === 'background') queryClient.invalidateQueries();
+        if (wasBackground) queryClient.invalidateQueries();
+        wasBackground = false;
       } else if (nextAppState.match(/inactive|background/)) {
         cleanupSocket();
       }
@@ -280,6 +297,12 @@ export function DriverNotificationManager() {
         void stopTripTrackingFor(tripId);
         queryClient.invalidateQueries();
         Alert.alert('Trip Reassigned', 'This trip is no longer assigned to you.');
+      } else if (eventType === 'TripSteppedBack') {
+        void (async () => {
+          if (tripId) await workflowStateStore.clearState(tripId);
+          await queryClient.invalidateQueries();
+          router.replace('/' as any);
+        })();
       }
     };
 

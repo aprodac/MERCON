@@ -8,7 +8,7 @@ import { driverService, Driver } from '@/services/driverService';
 import { vehicleService, Vehicle } from '@/services/vehicleService';
 import { thirdPartyService, ThirdPartyProvider } from '@/services/thirdPartyService';
 import { tripService, TripStatus, Trip, TripStop } from '@/services/tripService';
-import { quotationService, RateCard } from '@/services/quotationService';
+import { quotationService, RateCard, surchargeRuleService } from '@/services/quotationService';
 import { useTripSlotsState, TripSlot } from '@/hooks/useTripSlotsState';
 import { useTripRateLookup } from '@/hooks/useTripRateLookup';
 import { useFormKeyboardShortcuts } from '@/hooks/useFormKeyboardShortcuts';
@@ -19,7 +19,7 @@ import {
   normalizeVehicleClass,
 } from '@/utils/taxonomyRegistry';
 import { formatDriverDetails } from '@/utils/driverStatusUtils';
-import { isRoundTripCategory, getLegEndpoints, isRouteLocked as isSharedRouteLocked, STOPS_FROZEN_IN } from '@mercon/shared-types';
+import { isRoundTripCategory, getLegEndpoints, isTripRouteEditable, STOPS_FROZEN_IN, stopsEditMode, isStopReached, findExtraStopRule } from '@mercon/shared-types';
 import { formatInDeploymentTz, localDateTimeToUtcIso, useDeploymentTimezone } from '@/lib/datetime';
 import { buildStopsFromSlot } from '@/utils/tripStopsHelper';
 
@@ -102,6 +102,8 @@ export function useEditTripForm() {
     handleUpdateSlotIntermediate,
     handleAddSlotReturnIntermediate,
     handleRemoveSlotReturnIntermediate,
+    handleMoveSlotIntermediate,
+    handleMoveSlotReturnIntermediate,
     handleUpdateSlotReturnIntermediate,
   } = useTripSlotsState();
 
@@ -274,12 +276,15 @@ export function useEditTripForm() {
       returnDestinationLng: returnDropoffStop?.location_lng ?? null,
       intermediateLocations: intermediates.map((s) => s.location_name || s.location_address || ''),
       intermediateLocationIds: intermediates.map((s) => (s as any)?.location_id || (s as any)?.locationId || null),
+      // Keep a Load stop in between a Load when the route is saved again (#8135; Check stop times adds them too).
+      intermediateStopTypes: intermediates.map((s) => ((s as any)?.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff')),
       returnOrigin: returnPickupStop?.location_name || returnPickupStop?.location_address || '',
       returnOriginLocationId: (returnPickupStop as any)?.location_id || (returnPickupStop as any)?.locationId || null,
       returnDestination: returnDropoffStop?.location_name || returnDropoffStop?.location_address || '',
       returnDestinationLocationId: (returnDropoffStop as any)?.location_id || (returnDropoffStop as any)?.locationId || null,
       returnIntermediateLocations: returnIntermediates.map((s) => s.location_name || s.location_address || ''),
       returnIntermediateLocationIds: returnIntermediates.map((s) => (s as any)?.location_id || (s as any)?.locationId || null),
+      returnIntermediateStopTypes: returnIntermediates.map((s) => ((s as any)?.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff')),
       billingAmount: tripData.billing_amount !== undefined && tripData.billing_amount !== null ? String(tripData.billing_amount) : '',
       tripCharges: driverPayoutVal,
       driverPayout: driverPayoutVal,
@@ -299,7 +304,23 @@ export function useEditTripForm() {
   }, [trip, customers, populateFormWithTrip]);
 
   // Edit Rules based on Trip Status
-  const isRouteLocked = isSharedRouteLocked(status);
+  // A trip only late to start (Delayed, nothing reached) is still fully editable.
+  const isRouteLocked = !isTripRouteEditable({ ...(trip as any), status });
+  // Running trips (Loading/InTransit/Delayed) keep the route locked except for
+  // stops the driver has not reached yet; Completed/Invoiced/Cancelled stay locked.
+  const canEditStops = stopsEditMode(status) !== 'locked';
+  const reachedStops = useMemo(() => {
+    const out = getLegEndpoints(trip, 0);
+    const ret = getLegEndpoints(trip, 1);
+    const anyReturnReached = (trip?.stops ?? []).some((s) => (s.leg_index ?? 0) === 1 && isStopReached(s as any));
+    return {
+      outbound: out.intermediates.map((s) => isStopReached(s as any)),
+      returnLeg: ret.intermediates.map((s) => isStopReached(s as any)),
+      // Once the outbound delivery (or any return stop) is done, no stop can be inserted before it.
+      outboundClosed: isStopReached(out.delivery as any) || anyReturnReached,
+    };
+  }, [trip]);
+  const [extraStopPrompt, setExtraStopPrompt] = useState<null | { tripId: string; added: number; rate: number | null; unit: string | null; ruleId: string | null; chargeType: string; hasDriver: boolean }>(null);
   const isScheduleLocked = STOPS_FROZEN_IN.includes(status);
   const isAssignmentLocked = STOPS_FROZEN_IN.includes(status);
   const isBaseBillingLocked = ['InTransit', 'Completed', 'Invoiced', 'Cancelled'].includes(status);
@@ -337,19 +358,20 @@ export function useEditTripForm() {
 
     try {
       // 1. Route & Schedule Update (if trip.status is editable)
-      const isCurrentRouteLocked = isSharedRouteLocked(trip.status);
-      if (!isCurrentRouteLocked) {
+      const editMode = stopsEditMode(trip.status);
+      let stopsAdded = 0;
+      if (editMode !== 'locked') {
         const primarySlot = contractSlots[0] || {};
         const isRound = isRoundTripCategory(contractRateCategory);
         const proposedStops = buildStopsFromSlot(primarySlot, isRound);
 
         let proposedStartIso: string | null = null;
-        if (primarySlot.date && primarySlot.pickupTime) {
+        if (editMode === 'full' && primarySlot.date && primarySlot.pickupTime) {
           proposedStartIso = localDateTimeToUtcIso(primarySlot.date, primarySlot.pickupTime, tz);
         }
 
         let proposedEndIso: string | null = null;
-        if ((primarySlot.dropoffDate || primarySlot.date) && primarySlot.dropoffTime) {
+        if (editMode === 'full' && (primarySlot.dropoffDate || primarySlot.date) && primarySlot.dropoffTime) {
           proposedEndIso = localDateTimeToUtcIso(primarySlot.dropoffDate || primarySlot.date, primarySlot.dropoffTime, tz);
         }
 
@@ -382,13 +404,17 @@ export function useEditTripForm() {
               const dbName = (dbS.location_name || dbS.location?.name || '').trim().toLowerCase();
               const propName = (propS.location_name || '').trim().toLowerCase();
 
-              // No stop_type comparison: roles are positional, and older trips
-              // store intermediate stops as 'Rest' where the builder emits
-              // 'Dropoff' — comparing it would rewrite them on every save.
+              // Only Load vs not-Load is compared, and only for a stop in between (its kind can be
+              // switched, #8135): ends are positional, and older trips store stops in between as
+              // 'Rest' where the builder emits 'Dropoff' — comparing that would rewrite them on every save.
+              const sameLeg = (j: number) => (proposedStops[j]?.leg_index ?? -1) === propS.leg_index;
+              const inBetween = i > 0 && i < proposedStops.length - 1 && sameLeg(i - 1) && sameLeg(i + 1);
+              const loadChanged = inBetween && ((dbS as any).stop_type === 'Pickup') !== (propS.stop_type === 'Pickup');
               if (
                 (dbS.leg_index ?? 0) !== propS.leg_index ||
                 dbLocId !== propLocId ||
-                dbName !== propName
+                dbName !== propName ||
+                loadChanged
               ) {
                 routeOrScheduleChanged = true;
                 break;
@@ -405,6 +431,7 @@ export function useEditTripForm() {
             isRound,
           };
           await updateStopsMutation.mutateAsync(routePayload);
+          stopsAdded = Math.max(0, proposedStops.length - dbStops.length);
         }
       }
 
@@ -454,6 +481,20 @@ export function useEditTripForm() {
       queryClient.invalidateQueries({ queryKey: ['trip', id] });
       queryClient.invalidateQueries({ queryKey: ['trips'] });
       toast.success('Trip updated successfully');
+      if (stopsAdded > 0 && trip.status !== 'Draft') {
+        // Optional: bill the customer for the extra stop. Pre-filled from their
+        // "additional stop" surcharge rule when they have one; skipped by default.
+        let rule: Awaited<ReturnType<typeof surchargeRuleService.list>>[number] | null = null;
+        try {
+          const custId = trip.customer?.id || (trip as any).customer_id;
+          if (custId) rule = findExtraStopRule(await surchargeRuleService.list({ customerId: custId, active_only: true }));
+        } catch { /* no rule to pre-fill — the operator can still type a rate */ }
+        setExtraStopPrompt({
+          tripId: id, added: stopsAdded, rate: rule?.rate != null ? Number(rule.rate) : null, unit: rule?.unit ?? 'per stop',
+          ruleId: rule?.id ?? null, chargeType: rule?.charge_type || 'Additional Stop', hasDriver: !!trip.driver?.id,
+        });
+        return;
+      }
       navigate(`/trips/${id}`);
     } catch (err: any) {
       const msg = err.response?.data?.error?.message || err.message || 'Failed to update trip';
@@ -564,6 +605,10 @@ export function useEditTripForm() {
     isSubmitting,
     isStopsFrozen,
     isRouteLocked,
+    canEditStops,
+    reachedStops,
+    extraStopPrompt,
+    closeExtraStopPrompt: () => { setExtraStopPrompt(null); navigate(`/trips/${id}`); },
     isScheduleLocked,
     isAssignmentLocked,
     isBaseBillingLocked,
@@ -578,6 +623,8 @@ export function useEditTripForm() {
     handleUpdateSlotIntermediate,
     handleAddSlotReturnIntermediate,
     handleRemoveSlotReturnIntermediate,
+    handleMoveSlotIntermediate,
+    handleMoveSlotReturnIntermediate,
     handleUpdateSlotReturnIntermediate,
     recentRoutesList: [],
     handleApplyRecentRoute,

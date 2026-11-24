@@ -1,6 +1,9 @@
 import { Request, Response } from 'express';
+import { TRIP_LOG_OPERATION, tripEnds, usesTripLog } from '@mercon/shared-types';
+import { randomUUID } from 'crypto';
 import { env } from '../config/env';
 import { prisma } from '../db';
+import { logger } from '../utils/logger';
 import { DOCUMENT_LIST_SELECT, DOCUMENT_FILES_SELECT } from '../utils/documentSelect';
 import { DocType, DocStatus, DocOwnerType } from '@prisma/client';
 import path from 'path';
@@ -11,6 +14,7 @@ import { computeDocumentStatus } from '../services/documentStatusService';
 import { compressUploadedImage } from '../services/imageCompressor';
 import { logAuditEvent } from '../services/auditService';
 import { TRASHED_ACTION, TRASH_RETENTION_DAYS, TRIP_MEDIA_ENTITY_TYPES } from '../services/documentTrash';
+import { PENDING_SEND_WHERE, isScreenshot, recentTripWhere } from '../services/timesToCheck';
 
 /* ─── List documents ──────────────────────────────────────────────────────── */
 export const getDocuments = async (req: Request, res: Response) => {
@@ -47,6 +51,12 @@ export const getDocuments = async (req: Request, res: Response) => {
         return res.json({ success: true, data: [], meta: { page: pageNumber, per_page: limit, total: 0 } });
       }
     }
+    // Trip documents across all trips: leave out deleted trips. Their customer-app
+    // screenshots stayed "to check" for ever, and opening one said Retry (TestFlight feedback).
+    if (entity_type === 'Trip' && !entity_id) {
+      const deletedTrips = await prisma.trip.findMany({ where: { deletedAt: { not: null } }, select: { id: true } });
+      if (deletedTrips.length) whereClause.entity_id = { notIn: deletedTrips.map((t) => t.id) };
+    }
     if (doc_type)    whereClause.doc_type = doc_type as DocType;
     if (document_type_id) whereClause.documentTypeId = document_type_id as string;
     if (status)      whereClause.status = status as DocStatus;
@@ -78,9 +88,41 @@ export const getDocuments = async (req: Request, res: Response) => {
       prisma.document.count({ where: whereClause })
     ]);
 
+    // Trip media: which trip each one is on (ref, customer, truck, route, start), so a
+    // to-do row reads "TRP-0048 · JDL · DRA-6487 · Khamis → Najran" (TestFlight 21 Oct).
+    let data: unknown[] = documents;
+    if (entity_type === 'Trip' && documents.length) {
+      const ids = [...new Set(documents.map((d) => d.entity_id).filter((x): x is string => !!x))];
+      const trips = await prisma.trip.findMany({
+        where: { id: { in: ids } },
+        select: {
+          id: true, ref_id: true, planned_start: true, rate_category: true,
+          customer: { select: { name: true } },
+          vehicle: { select: { plate_number: true } },
+          driver: { select: { first_name: true, last_name: true } },
+          stops: { where: { deletedAt: null }, select: { stop_sequence: true, stop_type: true, leg_index: true, location_name: true }, orderBy: { stop_sequence: 'asc' } },
+        },
+      });
+      const place = (st: { location_name: string | null } | null) => (st?.location_name || '').replace(/\[RETURN:.*?\]/gi, '').split(',')[0].trim() || null;
+      const byId = new Map(trips.map((t) => {
+        const ends = tripEnds(t.stops, t.rate_category);
+        return [t.id, {
+          ref_id: t.ref_id,
+          customer: t.customer?.name ?? null,
+          plate: t.vehicle?.plate_number ?? null,
+          driver: t.driver ? `${t.driver.first_name} ${t.driver.last_name}`.trim() : null,
+          from: place(ends.from),
+          to: place(ends.to),
+          round: ends.round,
+          planned_start: t.planned_start,
+        }];
+      }));
+      data = documents.map((d) => ({ ...d, trip: d.entity_id ? byId.get(d.entity_id) ?? null : null }));
+    }
+
     res.json({
       success: true,
-      data: documents,
+      data,
       meta: {
         page: pageNumber,
         per_page: limit,
@@ -198,15 +240,30 @@ export const uploadDocument = async (req: Request, res: Response) => {
 
     // A trip upload from the office can say which stop / step it belongs to, the
     // same tags the driver app writes, so it shows under that stop on the trip.
-    let tripMeta: Record<string, string> | null = null;
+    let tripMeta: Record<string, unknown> | null = null;
     if (entity_type === 'Trip' && (req.body.stop_id || req.body.operation)) {
       tripMeta = { source: 'office' };
+      let stop: { id: string; actual_arrival: Date | null; actual_departure: Date | null } | null = null;
       if (typeof req.body.stop_id === 'string' && req.body.stop_id) {
-        const stop = await prisma.tripStop.findFirst({ where: { id: req.body.stop_id, tripId: entity_id, deletedAt: null }, select: { id: true } });
+        stop = await prisma.tripStop.findFirst({ where: { id: req.body.stop_id, tripId: entity_id, deletedAt: null }, select: { id: true, actual_arrival: true, actual_departure: true } });
         if (!stop) return reject('That stop is not on this trip');
         tripMeta.stop_id = stop.id;
       }
       if (typeof req.body.operation === 'string' && /^[a-z_]{1,40}$/.test(req.body.operation)) tripMeta.operation = req.body.operation;
+      // A trip run as a trip log: the office's photo at a stop is one of its sends, already on that
+      // stop, so it shows in Check stop times with its own time to check — not the driver's
+      // (TestFlight 12 Nov: "the photo I added isn't in Check timestamp; Edit time opens the driver's").
+      const trip = stop ? await prisma.trip.findFirst({ where: { id: entity_id, deletedAt: null }, select: { driver_workflow: true, driver_workflow_state: true } }) : null;
+      if (stop && trip && usesTripLog(trip)) {
+        Object.assign(tripMeta, {
+          operation: TRIP_LOG_OPERATION,
+          log_entry: `office-${randomUUID()}`,
+          placed_by: 'office',
+          log_placed: { action: 'attach', stop_id: stop.id, prev_arrival: stop.actual_arrival?.toISOString() ?? null, prev_departure: stop.actual_departure?.toISOString() ?? null },
+          gps: { captured_at: new Date().toISOString() },
+          ...(trip.driver_workflow === 'EXTERNAL_APP' ? { source: 'external_app_screenshot', added_by_office: true } : {}),
+        });
+      }
     }
 
     const urlFor = (f: Express.Multer.File) => (env.BASE_URL ? `${env.BASE_URL}/uploads/${f.filename}` : `/uploads/${f.filename}`);
@@ -227,7 +284,7 @@ export const uploadDocument = async (req: Request, res: Response) => {
         issue_date: parsedIssue,
         expiry_date: parsedExpiry,
         is_confidential: is_confidential === 'true' || is_confidential === true,
-        ...(tripMeta ? { ai_extracted_json: tripMeta } : {}),
+        ...(tripMeta ? { ai_extracted_json: tripMeta as any } : {}),
         created_by: userId,
         files: {
           create: uploaded.map((f, i) => ({
@@ -289,7 +346,7 @@ export const updateDocumentStatus = async (req: Request, res: Response) => {
 };
 
 /* ─── Delete documents → Recently deleted (restorable for 30 days) ──────── */
-async function trashDocuments(req: Request, ids: string[]): Promise<number> {
+export async function trashDocuments(req: Request, ids: string[]): Promise<number> {
   const userId = (req as any).user?.id;
   const live = await prisma.document.findMany({ where: { id: { in: ids }, deletedAt: null }, select: { id: true } });
   if (!live.length) return 0;
@@ -643,5 +700,59 @@ export const deleteDocumentFile = async (req: Request, res: Response) => {
     res.json({ success: true, data: { message: 'File permanently removed successfully' } });
   } catch (error) {
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to remove file' } });
+  }
+};
+
+
+/**
+ * GET /trips/times-to-check — every driver send still to check, with its trip (ref, customer,
+ * truck, driver, route, start): customer-app screenshots on any trip, and our own customers'
+ * trip-log photos on trips running or finished in the last two days (services/timesToCheck).
+ * Feeds the operator app's "Check stop times" to-do. One row per send: `kind` says which, `thumb`
+ * the file for its thumbnail.
+ */
+export const getTimesToCheck = async (_req: Request, res: Response) => {
+  try {
+    const docs = await prisma.document.findMany({
+      where: PENDING_SEND_WHERE,
+      select: { id: true, entity_id: true, ai_extracted_json: true, createdAt: true, file_url: true },
+      orderBy: { createdAt: 'desc' },
+      take: 2000,
+    });
+    const ids = [...new Set(docs.map((d) => d.entity_id).filter((x): x is string => !!x))];
+    const recent = new Set((await prisma.trip.findMany({ where: { id: { in: ids }, ...recentTripWhere() }, select: { id: true } })).map((t) => t.id));
+    const keep = docs.filter((d) => d.entity_id && (isScreenshot(d.ai_extracted_json) || recent.has(d.entity_id)));
+    const tripIds = [...new Set(keep.map((d) => d.entity_id!))];
+    const trips = await prisma.trip.findMany({
+      where: { id: { in: tripIds }, deletedAt: null },
+      select: {
+        id: true, ref_id: true, planned_start: true, rate_category: true, driver_workflow: true,
+        customer: { select: { name: true } },
+        vehicle: { select: { plate_number: true } },
+        driver: { select: { first_name: true, last_name: true } },
+        stops: { where: { deletedAt: null }, select: { stop_sequence: true, stop_type: true, leg_index: true, location_name: true }, orderBy: { stop_sequence: 'asc' } },
+      },
+    });
+    const place = (st: { location_name: string | null } | null) => (st?.location_name || '').replace(/\[RETURN:.*?\]/gi, '').split(',')[0].trim() || null;
+    const byId = new Map(trips.map((t) => {
+      const ends = tripEnds(t.stops, t.rate_category);
+      return [t.id, {
+        ref_id: t.ref_id, customer: t.customer?.name ?? null, plate: t.vehicle?.plate_number ?? null,
+        driver: t.driver ? `${t.driver.first_name} ${t.driver.last_name}`.trim() : null,
+        from: place(ends.from), to: place(ends.to), round: ends.round, planned_start: t.planned_start,
+        customer_app: t.driver_workflow === 'EXTERNAL_APP',
+      }];
+    }));
+    const data = keep
+      .filter((d) => byId.has(d.entity_id!))
+      .map((d) => ({
+        id: d.id, entity_id: d.entity_id, kind: isScreenshot(d.ai_extracted_json) ? 'screenshot' : 'photo', created_at: d.createdAt, trip: byId.get(d.entity_id!),
+        // The screenshot itself, for the list's thumbnails — a file path only, never an inline picture.
+        thumb: d.file_url && !d.file_url.startsWith('data:') ? d.file_url : null,
+      }));
+    res.json({ success: true, data });
+  } catch (error) {
+    logger.error({ err: error }, 'Failed to load times to check');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to load the times to check' } });
   }
 };

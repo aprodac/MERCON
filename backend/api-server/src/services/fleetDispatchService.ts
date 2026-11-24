@@ -1,6 +1,6 @@
 import { prisma } from '../db';
 import { AssignmentType, AssignmentEntityType } from '@prisma/client';
-import { DISPATCH_RULES, rankDrivers, type DriverFacts, type DriverGroup, type DriverReason } from '@mercon/shared-types';
+import { transitPlan, stopVerdict, tripWindow, DISPATCH_RULES, rankDrivers, type DriverFacts, type DriverGroup, type DriverReason } from '@mercon/shared-types';
 import { isUuid } from '../utils/uuid';
 
 export interface DriverRecommendation {
@@ -32,6 +32,7 @@ export interface TripDriverRecommendationItem {
   reasons?: DriverReason[];
   truckFit?: 'exact' | 'bigger' | 'smaller' | 'none';
   clashStart?: string;
+  clashRef?: string | null;
   /**
    * Trips this driver is still running (Loading / In transit / Delayed), whatever
    * their date — a trip stuck "Delayed" since last month doesn't clash by date but
@@ -151,7 +152,7 @@ export async function getRecommendedDriversForTrip(params: {
           },
         ],
       },
-      select: { id: true, driverId: true, co_driver_id: true, planned_start: true, planned_end: true },
+      select: { id: true, ref_id: true, driverId: true, co_driver_id: true, planned_start: true, planned_end: true, actual_start: true, actual_end: true, rate_category: true },
     }),
     // Each driver's previous trip before this pickup: when and where it ends.
     prisma.trip.findMany({
@@ -177,11 +178,17 @@ export async function getRecommendedDriversForTrip(params: {
       select: {
         driverId: true,
         customerId: true,
+        status: true,
         planned_start: true,
+        actual_start: true,
+        rate_category: true,
         stops: {
           where: { deletedAt: null, leg_index: 0 },
           orderBy: { stop_sequence: 'asc' },
-          select: { locationId: true, location_name: true, planned_arrival: true, actual_arrival: true, delay_reason: true },
+          select: {
+            locationId: true, location_name: true, planned_arrival: true, actual_arrival: true, delay_reason: true,
+            stop_sequence: true, stop_type: true, leg_index: true, actual_departure: true, location_lat: true, location_lng: true,
+          },
         },
       },
     }),
@@ -205,20 +212,26 @@ export async function getRecommendedDriversForTrip(params: {
   const facts: DriverFacts[] = drivers.map((d) => {
     const truck = truckOf(d);
     const bookings = nearTrips
-      .filter((t) => (t.driverId === d.id || t.co_driver_id === d.id) && t.planned_start)
-      .map((t) => ({ tripId: t.id, start: t.planned_start as Date, end: t.planned_end }));
+      .filter((t) => (t.driverId === d.id || t.co_driver_id === d.id) && (t.planned_start || t.actual_start))
+      // The hours it really takes (a duty started early ends early — TestFlight 10 Nov, Safiullah).
+      .map((t) => ({ t, w: tripWindow(t) }))
+      .filter((x): x is { t: typeof x.t; w: { start: number; end: number } } => !!x.w)
+      .map(({ t, w }) => ({ tripId: t.id, ref: t.ref_id, start: new Date(w.start), end: new Date(w.end) }));
     const prev = previousByDriver.get(d.id);
     const prevEnd = prev ? prev.actual_end || prev.planned_end || prev.planned_start : null;
     const prevStop = prev?.stops[0];
 
+    // Lane and customer experience count delivered trips only; booked ones on the lane are shown apart.
     let laneTrips = 0;
+    let laneTripsBooked = 0;
     let customerTrips = 0;
     let stopsTimed = 0;
     let stopsLate = 0;
     let tripsThisWeek = 0;
     for (const t of history) {
       if (t.driverId !== d.id) continue;
-      if (customerId && t.customerId === customerId) customerTrips++;
+      const delivered = t.status === 'Completed' || t.status === 'Invoiced';
+      if (customerId && t.customerId === customerId && delivered) customerTrips++;
       if (t.planned_start && t.planned_start >= weekAgo) tripsThisWeek++;
       const first = t.stops[0];
       const last = t.stops[t.stops.length - 1];
@@ -226,13 +239,21 @@ export async function getRecommendedDriversForTrip(params: {
         // Same lane by location, or by exact name when a location is missing — never by substring.
         const sameStart = originLocId && first.locationId ? first.locationId === originLocId : Boolean(origName) && norm(first.location_name) === origName;
         const sameEnd = destLocId && last.locationId ? last.locationId === destLocId : Boolean(destName) && norm(last.location_name) === destName;
-        if (sameStart && sameEnd) laneTrips++;
+        if (sameStart && sameEnd) {
+          if (delivered) laneTrips++;
+          else laneTripsBooked++;
+        }
       }
-      for (const st of t.stops) {
-        if (!st.actual_arrival || !st.planned_arrival) continue;
+      // Late by the transit time (shared-types tripTransit): the loading and the leg's last stop;
+      // a stop in between is only a pace, so it doesn't count against the driver.
+      const plan = transitPlan(t);
+      t.stops.forEach((st, i) => {
+        if (!st.actual_arrival || plan[i]?.role === 'pace') return;
+        const v = stopVerdict(t, i, Date.now(), plan);
+        if (v.minutes == null) return;
         stopsTimed++;
-        if (st.delay_reason || st.actual_arrival.getTime() > st.planned_arrival.getTime() + 30 * 60_000) stopsLate++;
-      }
+        if (st.delay_reason || v.state === 'late') stopsLate++;
+      });
     }
 
     return {
@@ -248,6 +269,7 @@ export async function getRecommendedDriversForTrip(params: {
         ? { end: prevEnd, endPlace: prevStop?.location_name || prevStop?.location?.name || null, endLocationId: prevStop?.locationId || null }
         : null,
       laneTrips,
+      laneTripsBooked,
       customerTrips,
       tripsThisWeek,
       onTimeRate: stopsTimed >= 3 ? (stopsTimed - stopsLate) / stopsTimed : null,
@@ -285,6 +307,7 @@ export async function getRecommendedDriversForTrip(params: {
       reasons: r.reasons,
       truckFit: r.truckFit,
       clashStart: r.clashStart,
+      clashRef: r.clashRef ?? null,
       openTrips: openTripsOf(r.driverId),
     };
   });

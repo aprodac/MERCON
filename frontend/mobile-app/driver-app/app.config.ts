@@ -41,6 +41,33 @@ const CLIENT_PROFILES = {
     brandColor: '#FA634E',
     brandColorLight: '#FFF0EB',
     brandColorDark: '#D94E38',
+    easProjectId: '2697c85a-0ac8-4a2e-9225-5cc84a5b518d',
+  },
+  // Linaul (the product's own brand; public store app). Bundle IDs are
+  // provisional until the Linaul App Store / Play Console listings exist —
+  // they can still change freely because nothing has been published under them.
+  linaul: {
+    name: 'Linaul Driver',
+    slug: 'linaul-driver',
+    scheme: 'linauldriver',
+    iosBundleIdentifier: 'com.linaul.driver',
+    androidPackage: 'com.linaul.driver',
+    icon: '../shared/assets/images/linaul/icon.png',
+    splashImage: '../shared/assets/images/linaul/splash.png',
+    androidAdaptiveForeground: '../shared/assets/images/linaul/adaptive-icon.png',
+    androidAdaptiveBackground: '../shared/assets/images/linaul/icon-background.png',
+    androidAdaptiveMonochrome: '../shared/assets/images/linaul/android-icon-monochrome.png',
+    favicon: '../shared/assets/images/linaul/favicon.png',
+    notificationIcon: '../shared/assets/images/linaul/notification-icon.png',
+    // No fallback on purpose: a Linaul build must be told which server to use
+    // (EXPO_PUBLIC_API_URL), so it can never talk to Mercon's API by accident.
+    apiUrl: process.env.EXPO_PUBLIC_API_URL || '',
+    brandColor: '#FD4D03',
+    brandColorLight: '#FFEDE5',
+    brandColorDark: '#D63F00',
+    // Linaul's own EAS project (push tokens are per project); set EAS_PROJECT_ID
+    // once it exists. Never Mercon's project.
+    easProjectId: process.env.EAS_PROJECT_ID,
   },
   // mtl: { ... } — add once MTL's mobile assets and bundle IDs exist.
 } as const;
@@ -71,6 +98,9 @@ if (!client) {
     `Unknown APP_CLIENT "${process.env.APP_CLIENT}" — add a profile for it in app.config.ts's CLIENT_PROFILES.`,
   );
 }
+if (!client.apiUrl) {
+  throw new Error(`APP_CLIENT "${clientKey}" has no API URL — set EXPO_PUBLIC_API_URL for this build.`);
+}
 
 export default (): ExpoConfig => ({
   name: client.name,
@@ -90,6 +120,12 @@ export default (): ExpoConfig => ({
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
     },
+    // Trip pushes are sent as Time Sensitive (pushNotificationService on the
+    // API), so a Focus such as Driving or the Scheduled Summary doesn't hold
+    // them back. Without this entitlement iOS delivers them as ordinary pushes.
+    entitlements: {
+      'com.apple.developer.usernotifications.time-sensitive': true,
+    },
   },
   android: {
     adaptiveIcon: {
@@ -104,6 +140,9 @@ export default (): ExpoConfig => ({
       'android.permission.ACCESS_COARSE_LOCATION',
       'android.permission.ACCESS_FINE_LOCATION',
       'android.permission.POST_NOTIFICATIONS',
+      // One-tap "Let MERCON always run in the background?" dialog in the phone setup
+      // guide (PhoneSetupGuide.tsx); without it new trips can arrive minutes late.
+      'android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
     ],
     package: client.androidPackage,
     versionCode: buildNumber,
@@ -202,13 +241,13 @@ export default (): ExpoConfig => ({
   },
   extra: {
     router: {},
-    eas: {
-      projectId: '2697c85a-0ac8-4a2e-9225-5cc84a5b518d',
-    },
+    ...(client.easProjectId ? { eas: { projectId: client.easProjectId } } : {}),
     // Read by shared/lib/api.ts (@mercon/mobile-shared) as the required fallback when EXPO_PUBLIC_API_URL
     // isn't set — per-client, so a misconfigured build can't silently talk to
     // another client's API.
     apiUrl: client.apiUrl,
+    // Read by shared/lib/brand.ts: which client's name and logos the screens show.
+    client: clientKey,
     brandColor: client.brandColor,
     brandColorLight: client.brandColorLight,
     brandColorDark: client.brandColorDark,

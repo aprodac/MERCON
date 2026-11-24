@@ -93,6 +93,8 @@ export const DRIVER_WORKFLOW_STATES = [
   'RETURN_DELIVERY_COMPLETED',
   'REVIEW_COMPLETE',
   'COMPLETED',
+  // Customer-app trip run as a trip log (tripLog.ts): started, screenshots only.
+  'TRIP_LOG',
 ] as const;
 
 export type DriverWorkflowState = (typeof DRIVER_WORKFLOW_STATES)[number];
@@ -105,15 +107,197 @@ export function isRouteEditable(status?: string | null): boolean {
   return ROUTE_EDITABLE_STATUSES.includes(status);
 }
 
+/**
+ * Delayed only because it is late to start: nothing reached, never left, the
+ * driver hasn't tapped Start. Such a trip is still fully editable (TestFlight
+ * feedback: a late trip's Edit page said "on the road" and locked its times).
+ */
+export function isDelayedNotStarted(trip?: {
+  status?: string | null;
+  actual_start?: unknown;
+  driver_workflow_state?: string | null;
+  stops?: Array<{ actual_arrival?: unknown; actual_departure?: unknown }> | null;
+} | null): boolean {
+  if (!trip || trip.status !== 'Delayed' || trip.actual_start) return false;
+  if (trip.driver_workflow_state && trip.driver_workflow_state !== 'ASSIGNED') return false;
+  return !(trip.stops ?? []).some((s) => isStopReached(s));
+}
+
+/**
+ * Delayed, but no stop reached yet: waiting to start, not on the road. Also when
+ * the driver tapped Start but hasn't reached the first pickup. The one rule for
+ * "Starting late" vs "Late arriving" in every app (the operator app's Trips and
+ * Ledger, the web Trip ledger's badge, filters and leg chip). The API's
+ * `?status=StartingLate` / `LateOnRoad` filter mirrors it in Prisma
+ * (`lateToStartWhere` in tripController).
+ */
+export function isLateToStart(trip?: {
+  status?: string | null;
+  actual_start?: unknown;
+  driver_workflow_state?: string | null;
+  stops?: Array<{ actual_arrival?: unknown; actual_departure?: unknown }> | null;
+} | null): boolean {
+  if (!trip || trip.status !== 'Delayed') return false;
+  const stops = trip.stops ?? [];
+  return isDelayedNotStarted(trip) || (stops.length > 0 && !stops.some((s) => isStopReached(s)));
+}
+
+/** "Starting late" / "Late arriving" for a Delayed trip, else null. */
+export function delayedStatusLabel(trip?: Parameters<typeof isLateToStart>[0]): 'Starting late' | 'Late arriving' | null {
+  if (!trip || trip.status !== 'Delayed') return null;
+  return isLateToStart(trip) ? 'Starting late' : 'Late arriving';
+}
+
+/** Times and every stop can change: Draft / Scheduled, or late but not started. */
+export function isTripRouteEditable(trip?: Parameters<typeof isDelayedNotStarted>[0]): boolean {
+  return isRouteEditable(trip?.status) || isDelayedNotStarted(trip);
+}
+
 export function isRouteLocked(status?: string | null): boolean {
   if (!status) return false;
   return !isRouteEditable(status);
+}
+
+/** Statuses where the trip is under way: stops not reached yet can still change. */
+export const STOPS_EDITABLE_WHILE_RUNNING: string[] = ['Loading', 'InTransit', 'Delayed'];
+
+export type StopsEditMode = 'full' | 'unreached' | 'locked';
+
+/**
+ * How far a trip's stops may be edited: Draft/Scheduled fully, a running trip
+ * only the stops it has not reached yet, finished trips not at all.
+ */
+export function stopsEditMode(status?: string | null): StopsEditMode {
+  if (!status || ROUTE_EDITABLE_STATUSES.includes(status)) return 'full';
+  if (STOPS_EDITABLE_WHILE_RUNNING.includes(status)) return 'unreached';
+  return 'locked';
+}
+
+/** A stop is reached once the driver has arrived at (or left) it. */
+export function isStopReached(stop?: { actual_arrival?: unknown; actual_departure?: unknown } | null): boolean {
+  return !!stop && (!!stop.actual_arrival || !!stop.actual_departure);
+}
+
+type StopIdentity = {
+  location_id?: string | null;
+  locationId?: string | null;
+  location_name?: string | null;
+  name?: string | null;
+  leg_index?: number | null;
+};
+
+function stopName(stop: StopIdentity): string {
+  return String(stop.location_name ?? stop.name ?? '').trim().toLowerCase();
+}
+
+/**
+ * Same place on the same leg: by location id when both sides have one, else by
+ * name (a stop saved by name only gets a location id when the server resolves it).
+ */
+function sameStop(a: StopIdentity, b: StopIdentity): boolean {
+  if ((a.leg_index ?? 0) !== (b.leg_index ?? 0)) return false;
+  const ia = a.location_id || a.locationId;
+  const ib = b.location_id || b.locationId;
+  if (ia && ib) return ia === ib;
+  const na = stopName(a);
+  return !!na && na === stopName(b);
+}
+
+export type StopsEditPlan =
+  | { ok: true; frozenCount: number; frozenIds: string[] }
+  | { ok: false; code: 'ROUTE_LOCKED' | 'STOP_ALREADY_REACHED'; message: string };
+
+/**
+ * Checks a proposed full stop list against the stops a trip already has.
+ * `frozenIds` are the stops that must be kept untouched (everything up to the
+ * last reached stop); the rest of the list may be added, removed or reordered.
+ */
+export function planStopsEdit(
+  status: string | null | undefined,
+  existing: Array<StopIdentity & { id: string; stop_sequence: number; actual_arrival?: unknown; actual_departure?: unknown }>,
+  incoming: StopIdentity[],
+): StopsEditPlan {
+  const mode = stopsEditMode(status);
+  if (mode === 'locked') {
+    return { ok: false, code: 'ROUTE_LOCKED', message: `Trip is in status ${status} — route stops cannot be edited.` };
+  }
+  if (mode === 'full') return { ok: true, frozenCount: 0, frozenIds: [] };
+
+  const sorted = [...existing].sort((a, b) => a.stop_sequence - b.stop_sequence);
+  let lastReached = -1;
+  sorted.forEach((s, i) => { if (isStopReached(s)) lastReached = i; });
+  const frozen = sorted.slice(0, lastReached + 1);
+  for (let i = 0; i < frozen.length; i++) {
+    if (!incoming[i] || !sameStop(incoming[i], frozen[i])) {
+      return {
+        ok: false,
+        code: 'STOP_ALREADY_REACHED',
+        message: `"${frozen[i].location_name ?? 'A stop'}" has already been reached — it cannot be moved or removed. Only stops not reached yet can change.`,
+      };
+    }
+  }
+  return { ok: true, frozenCount: frozen.length, frozenIds: frozen.map((s) => s.id) };
 }
 
 export function isRoundTripCategory(category: string): boolean {
   if (!category) return false;
   const c = String(category).toLowerCase().replace(/_/g, ' ').trim();
   return c.includes('round') || c === 'round trip' || c === 'trip/round trip';
+}
+
+/**
+ * A 10 / 12 hours duty ("10_HRS", "12 hours duty", "10 HRS"): the truck works
+ * the hours in one city (Riyadh to Riyadh), loading and offloading as often as
+ * the customer needs, so it has no fixed list of stops.
+ */
+export function isDutyCategory(category?: string | null): boolean {
+  if (!category) return false;
+  const c = String(category).toLowerCase().replace(/_/g, ' ');
+  return /\b1[02]\s*(h|hr|hrs|hours?)\b/.test(c) || /\bduty\b/.test(c);
+}
+
+/**
+ * When a 10 / 12 hours duty ends: its real start + its hours once started (TestFlight 9 Nov:
+ * "Kashif started at 20:01, 10 hours duty, it should end at 06:01 but shows 08:00" — the
+ * planned end was shown). Not started yet: the planned start + its hours, else the planned end.
+ */
+export function dutyEndsAt(
+  trip: { actual_start?: string | Date | null; planned_start?: string | Date | null; planned_end?: string | Date | null },
+  hours: number | null | undefined,
+): string | null {
+  const at = (d: string | Date | null | undefined) => (d ? new Date(d).getTime() : NaN);
+  const plus = (ms: number) => new Date(ms + (hours ?? 0) * 3_600_000).toISOString();
+  if (hours && Number.isFinite(at(trip.actual_start))) return plus(at(trip.actual_start));
+  if (hours && Number.isFinite(at(trip.planned_start))) return plus(at(trip.planned_start));
+  return trip.planned_end ? new Date(trip.planned_end).toISOString() : null;
+}
+
+/**
+ * The hours a trip really takes up, for "is the driver free then?": from its real start
+ * (else the planned one) to its real end, else — once started — a duty's start + hours or
+ * the planned end moved by as much as the start moved. TestFlight 10 Nov: Safiullah's 10 h
+ * duty planned 17:30 started at 06:00 (ends 16:00), yet a 21:00 trip was refused as
+ * "booked at 17:30". Times are epoch ms; null without any start.
+ */
+export function tripWindow(
+  t: { planned_start?: string | Date | null; planned_end?: string | Date | null; actual_start?: string | Date | null; actual_end?: string | Date | null; rate_category?: string | null },
+  fallbackHours = 8,
+): { start: number; end: number } | null {
+  const ms = (d: string | Date | null | undefined) => (d ? new Date(d).getTime() : NaN);
+  const ps = ms(t.planned_start); const pe = ms(t.planned_end); const as = ms(t.actual_start); const ae = ms(t.actual_end);
+  const start = Number.isFinite(as) ? as : ps;
+  if (!Number.isFinite(start)) return null;
+  if (Number.isFinite(ae)) return { start, end: ae };
+  const hours = dutyHours(t.rate_category);
+  if (hours) return { start, end: start + hours * 3_600_000 };
+  if (Number.isFinite(pe)) return { start, end: Number.isFinite(as) && Number.isFinite(ps) ? pe + (as - ps) : pe };
+  return { start, end: start + fallbackHours * 3_600_000 };
+}
+
+/** Hours of a duty trip (10 or 12), else null. */
+export function dutyHours(category?: string | null): 10 | 12 | null {
+  if (!isDutyCategory(category)) return null;
+  return /\b12/.test(String(category)) ? 12 : /\b10/.test(String(category)) ? 10 : null;
 }
 
 export function isRoundTrip(trip?: Partial<TripLike> | null): boolean {
@@ -137,12 +321,15 @@ export function isRoundTrip(trip?: Partial<TripLike> | null): boolean {
   if (trip.destination?.includes('[RETURN:')) return true;
   if (trip.stops?.some((s) => (s.location_name || '').includes('[RETURN:'))) return true;
 
-  const hasSecondPickup = (trip.stops ?? []).some((s, idx) => idx > 0 && s.stop_type === 'Pickup');
-  if (hasSecondPickup) return true;
-
-  // Circular round trip: first and last stop are the same place (LEGACY ONLY for trips with no explicit leg_index).
+  // A later Load meant "the way back starts here" only on old trips saved without legs. With legs
+  // (every trip since), a Load in between is just a stop where the truck loads more (#8135, and
+  // Check stop times' Load stops) — a one-way trip must not turn into a round trip because of it.
   const stops = trip.stops ?? [];
   const hasStructuredLegs = stops.some((s) => s.leg_index !== undefined && s.leg_index !== null);
+  const hasSecondPickup = stops.some((s, idx) => idx > 0 && s.stop_type === 'Pickup');
+  if (hasSecondPickup && !hasStructuredLegs) return true;
+
+  // Circular round trip: first and last stop are the same place (LEGACY ONLY for trips with no explicit leg_index).
   if (!hasStructuredLegs && stops.length >= 3) {
     const first = (stops[0].location_name || stops[0].location?.name || '').toLowerCase().trim();
     const last = (stops[stops.length - 1].location_name || stops[stops.length - 1].location?.name || '').toLowerCase().trim();
@@ -481,6 +668,22 @@ export function getEffectiveWorkflowState(trip: Partial<TripLike> | null | undef
   return ws || 'ASSIGNED';
 }
 
+/**
+ * True while a round trip is at its return pickup (arriving there or loading).
+ * Also true for a trip stuck on the round-1 states ARRIVED_AT_PICKUP / LOADING
+ * after its outbound delivery was done, which older app builds left behind —
+ * those screens would otherwise resolve to the round-1 origin and loop.
+ */
+export function isReturnLoadingPhase(trip: Partial<TripLike> | null | undefined): boolean {
+  if (!trip || !isRoundTrip(trip)) return false;
+  const ws = getEffectiveWorkflowState(trip);
+  if (ws === 'RETURN_LOADING' || ws === 'FIRST_DELIVERY_COMPLETED') return true;
+  const raw = trip.driver_workflow_state;
+  if (raw !== 'ARRIVED_AT_PICKUP' && raw !== 'LOADING') return false;
+  const delivery = getLegEndpoints(trip, 0).delivery;
+  return !!(delivery && delivery.actual_departure);
+}
+
 export interface AuthoritativeActiveStop {
   activeStop: TripStopLike | null;
   activeStopId: string | null;
@@ -610,6 +813,21 @@ export function getLegIntermediateDbStops<T extends TripStopLike = TripStopLike>
   const sorted = [...(trip?.stops ?? [])].sort((a, b) => a.stop_sequence - b.stop_sequence);
   const legStops = sorted.filter((s) => (s.leg_index ?? 0) === leg);
   return legStops.length >= 3 ? legStops.slice(1, -1) : [];
+}
+
+/**
+ * The intermediate stop a stop-workflow state points at, only while that stop
+ * still exists. The state stores an index; if an operator removed the stop the
+ * driver was heading to (route edited mid-trip), the index is stale and must
+ * not send the driver back to a stop already done.
+ */
+export function pendingStopFromWorkflow(
+  ws: string | null | undefined,
+  trip: { stops?: TripStopLike[] | null } | null | undefined,
+): { leg: 0 | 1; stopIndex: number } | null {
+  const parsed = parseStopWorkflowState(ws);
+  if (!parsed) return null;
+  return getLegIntermediateDbStops(trip, parsed.leg)[parsed.stopIndex] ? parsed : null;
 }
 
 export type TimelineTarget =
@@ -824,6 +1042,12 @@ export interface BuildTripStopLocationInput {
   update_canonical_location?: boolean | null;
   planned_arrival?: Date | string | null;
   notes?: string | null;
+  /**
+   * A stop in between: Load or Offload there (WhatsApp 5 Nov #8135: "offload and pick-up
+   * selecting for location add"). Unset = Offload, as every stop in between was before.
+   * Ignored for the start / end of a leg, whose kind is fixed.
+   */
+  stop_type?: 'Pickup' | 'Dropoff' | null;
 }
 
 export interface BuildTripStopsInput {
@@ -904,7 +1128,7 @@ export function buildTripStops(input: BuildTripStopsInput): BuiltTripStop[] {
   if (Array.isArray(input.intermediates)) {
     for (const inter of input.intermediates) {
       if (sanitizeName(inter) || inter.location_id) {
-        result.push(makeStop(inter, 0, 'Dropoff'));
+        result.push(makeStop(inter, 0, inter.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff'));
       }
     }
   }
@@ -930,7 +1154,7 @@ export function buildTripStops(input: BuildTripStopsInput): BuiltTripStop[] {
     if (Array.isArray(input.returnIntermediates)) {
       for (const inter of input.returnIntermediates) {
         if (sanitizeName(inter) || inter.location_id) {
-          result.push(makeStop(inter, 1, 'Dropoff'));
+          result.push(makeStop(inter, 1, inter.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff'));
         }
       }
     }

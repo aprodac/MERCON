@@ -1,13 +1,17 @@
 /**
- * Operator Home ("today at a glance"), under the MERCON top bar:
- *   greeting        today's date over "Good afternoon, <name>"
- *   EmergencyStrip  only while a driver emergency is open
- *   TodayCard       ring of done / on the road / to start, and what needs
- *                   you as tiles by kind, most important first
- *   LiveNow         fleet map + the trips on the road, late ones first
- *   FreeTrucks      trucks that can take a job now, by class; Book opens
- *                   Create trip with the truck chosen
- *   FromDrivers     photo sets drivers sent that the customer hasn't had yet
+ * Operator Home ("today at a glance"), under the MERCON top bar. Order from
+ * Lazin (15 Nov #9642–#9643): the alerts on top, then Monthly | Extra as the
+ * main block, then the rest; "Done / On the road" no longer repeats at the top.
+ *   (no greeting line since 22 Nov — a slim note only when the live data is old)
+ *   EmergencyStrip    only while a driver emergency is open
+ *   NeedsCard         what needs you, a separate card per kind (Not started, No GPS,
+ *                     Photos to send, Check stop times…) naming its trip, most important first
+ *   BillingSplitCard  Monthly | Extra: each customer's set with its logo, progress
+ *                     and drivers' faces; today's extra trips one row each
+ *   LiveTrips         a card per trip on the road (map, truck photo, customer
+ *                     logo, next stop, driver photo + call), late first; "Map" opens the Fleet map
+ *   FleetUtilisation  folded to one line by default; opens to the share of
+ *                     trucks that ran a trip today / week / month, by body type
  * Everything to act on in full lives on Notifications → To do.
  * Composes hooks + components only — no direct API calls here.
  *
@@ -29,13 +33,21 @@ import { useCurrentUser } from '../hooks/useCurrentUser';
 import { useActionInbox } from '../actions/useActionInbox';
 import { useActionIntent } from '../actions/useActionIntent';
 import { EmergencyStrip } from '../home/EmergencyStrip';
-import { TodayCard } from '../home/TodayCard';
-import { LiveNow } from '../home/LiveNow';
-import { FreeTrucks } from '../home/FreeTrucks';
-import { useTruckDetails } from '../hooks/useTruckDetails';
-import { FromDrivers } from '../home/FromDrivers';
-import { dateLabel, greeting, toStartToday } from '../home/today';
+import { NeedsCard } from '../home/NeedsCard';
+import { LiveTrips } from '../home/LiveTrips';
+import { FleetUtilisation } from '../home/FleetUtilisation';
+import { BillingSplitCard } from '../home/BillingSplitCard';
+import { YesterdayLine } from '../home/YesterdayLine';
+import { StartingSoon } from '../home/StartingSoon';
 import { needTiles } from '../home/needsTiles';
+
+/** "Updated just now" / "Updated 3 min ago" / "Updated 2 h ago". */
+function updatedLabel(at: number, now: number): string {
+  const min = Math.floor(Math.max(0, now - at) / 60_000);
+  if (min < 1) return 'Live · updated just now';
+  if (min < 60) return `Live · updated ${min} min ago`;
+  return `Updated ${Math.floor(min / 60)} h ago — pull down to refresh`;
+}
 
 export default function DashboardHomeScreen() {
   const router = useRouter();
@@ -49,15 +61,11 @@ export default function DashboardHomeScreen() {
 
   const inbox = useActionInbox();
   const { data: me } = useCurrentUser();
-  const truckDetails = useTruckDetails();
   const { onIntent, openTrip, toast, setToast } = useActionIntent();
 
   const emergencies = useMemo(() => inbox.items.filter((i) => i.kind === 'emergency'), [inbox.items]);
   const needs = useMemo(() => needTiles(inbox.items), [inbox.items]);
-  const toStart = useMemo(() => toStartToday(inbox.scheduled, inbox.tz, now).length, [inbox.scheduled, inbox.tz, now]);
 
-  const first = (me?.name || me?.username || '').trim().split(/\s+/)[0];
-  const hello = `${greeting(inbox.tz, now)}${first ? `, ${first[0].toUpperCase()}${first.slice(1)}` : ''}`;
   const trips = (view: string) => router.push({ pathname: '/trips', params: { view } });
 
   return (
@@ -67,10 +75,14 @@ export default function DashboardHomeScreen() {
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 120, gap: 24 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor="#FA634E" />}
       >
-        <View style={{ gap: 2, paddingHorizontal: 2 }}>
-          <Text style={{ fontSize: 13, fontWeight: '500', color: '#6B6B76' }}>{dateLabel(inbox.tz, now)}</Text>
-          <Text style={{ fontSize: 24, fontWeight: '700', color: '#3E3C3D', letterSpacing: -0.4 }} accessibilityRole="header">{hello}</Text>
-        </View>
+        {/* No greeting / date / "Live · updated" line (owner, 22 Nov: it took a lot of space). Only when the
+            live data is old does a slim note say so. */}
+        {inbox.updatedAt && now - inbox.updatedAt > 5 * 60_000 ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 10, height: 26, borderRadius: 13, backgroundColor: '#FFF6E5', marginBottom: -12 }}>
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#F59E0B' }} />
+            <Text style={{ fontSize: 12, fontWeight: '600', color: '#8A5200' }}>{updatedLabel(inbox.updatedAt, now)}</Text>
+          </View>
+        ) : null}
 
         <EmergencyStrip
           items={emergencies}
@@ -80,40 +92,40 @@ export default function DashboardHomeScreen() {
           onAll={() => router.push({ pathname: '/notifications', params: { tab: 'todo' } })}
         />
 
-        <TodayCard
-          done={inbox.finishedToday}
-          running={inbox.counts.running}
-          toStart={toStart}
+        {/* Alerts first, then Monthly | Extra as the main block (Lazin, 15 Nov #9642–#9643). */}
+        <NeedsCard
           needs={needs}
+          items={inbox.items}
           loading={inbox.loading}
-          onTrips={trips}
           onTodo={() => router.push({ pathname: '/notifications', params: { tab: 'todo' } })}
           onKind={(kind) => router.push({ pathname: '/needs-action', params: { kind } })}
         />
 
+        <BillingSplitCard tz={inbox.tz} now={now} onOpen={(p) => router.push({ pathname: '/monthly-sets', params: p } as any)} onOpenTrip={(id) => openTrip(id)} />
+
         {inbox.liveError ? <ErrorState message="Couldn't load live trips." onRetry={inbox.retry} /> : null}
 
-        <LiveNow
+        <LiveTrips
           units={inbox.units}
+          loading={inbox.loading}
           tz={inbox.tz}
           now={now}
-          onOpenMap={() => router.push('/fleet-map')}
           onOpenTrip={(id) => openTrip(id)}
+          onTrack={(trip) => router.push({ pathname: '/fleet-map', params: { trip } })}
           onAll={() => trips('now')}
+          onMap={() => router.push('/fleet-map')}
         />
 
-        <FreeTrucks
-          units={inbox.units}
-          details={truckDetails.data ?? []}
-          expiries={inbox.expiries}
-          tz={inbox.tz}
-          now={now}
-          onOpenTruck={(id) => router.push({ pathname: '/vehicle-details', params: { id } })}
-          onBook={(vehicleId) => router.push({ pathname: '/create-trip', params: { vehicleId } })}
-          onAll={() => router.push('/vehicles')}
-        />
+        <StartingSoon units={inbox.units} tz={inbox.tz} now={now} onOpenTrip={(id) => openTrip(id)} onAll={() => trips('schedule')} />
 
-        <FromDrivers updates={inbox.updates} now={now} onSend={(u) => openTrip(u.trip.id, { share: 'update', update: u.key })} />
+        <FleetUtilisation units={inbox.units} onAll={() => router.push('/vehicles')}
+          onOpenTruck={(id) => router.push({ pathname: '/vehicle-details', params: { id } })} onOpenTrip={(id) => openTrip(id)} />
+
+        <YesterdayLine
+          onOpen={() => router.push({ pathname: '/report-delays', params: { period: 'yesterday' } })}
+          onWeek={() => router.push({ pathname: '/report-delays', params: { period: 'week' } })}
+          onReports={() => router.push('/reports')}
+        />
       </ScrollView>
       {/* Finished trips waiting for an answer on extra charges */}
       <ChargeAssistant userName={me?.name || me?.username || undefined} />
@@ -121,3 +133,4 @@ export default function DashboardHomeScreen() {
     </SafeAreaView>
   );
 }
+

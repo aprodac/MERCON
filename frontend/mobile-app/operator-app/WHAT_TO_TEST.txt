@@ -1,0 +1,231 @@
+NEW: BILLS TO PAY + BANK & CASH (23 Nov) — Finance → Bills to pay / Bank & cash (side menu)
+1. Bills to pay: the dark card says what we owe, how much is late, what's due in 7 days, drafts to approve. "To pay" is grouped Late / Next 7 days / Later.
+2. Open a late bill > Pay this bill: amount (All of it / Half), Paid with, date, From account (shows each account's balance). Pay → the bill says Paid; Bank & cash shows the balance lower by that amount.
+3. + Bill: type a supplier (or pick a 3rd-party carrier), tap "Workshop repair", amount 2400, choose the expense account, VAT 15% on top → total 2,760 → Save & approve. It opens approved, ready to pay.
+4. Leave the expense account empty: the button says Save draft and a note explains. Open the draft: Approve / Edit / Delete.
+5. An approved bill with no payment: Void this bill (asks first).
+6. Bank & cash: each account with its balance and a small 13-week line; tap one: its entries by day with the balance after each; Money in / Money out; search.
+7. Transfer (button on Bank & cash): from Al Rajhi to Petty cash 5,000 → both balances change by 5,000. Swap flips them.
+8. Financial reports > What we owe > a supplier > a bill: it opens the bill.
+
+NEW: NEW INVOICE + NEW EXPENSE UPGRADE (23 Nov) — needs this build and the next server release
+1. New invoice > pick a customer: a card shows their terms, what they owe now, the overdue part (red) and their last invoice.
+2. Trips (changed 23 Nov — the form no longer lists every trip): a short card "N trips ready to bill · SAR X".
+   - One tap: "All N", or a month chip ("Nov · 9") ticks those trips.
+   - "Choose trips" opens a full-screen picker: search (trip no. / plate / place / driver), chips All · Ticked · each month,
+     trips under sticky month headers (tap a month's box to tick it all), "Tick all shown". The bottom bar keeps the count
+     and sum; Done applies, × closes without changes.
+   - Back on the form: the first 4 ticked trips with × to remove one, "+ N more ticked", "N of M trips · SAR X", Clear.
+3. Other charges: tap "Waiting charge" (or another): a line appears. Rate 350, Disc. % 10 → SAR 315. Tap "No VAT" on the line: its VAT drops to 0.
+4. Invoice summary at the bottom: trips, charges, discounts, subtotal, VAT, total, "<customer> will owe SAR … after this invoice".
+5. If the ledger accounts for invoices aren't set on the web, the big button says "Save draft" and a note says why.
+6. New expense > Scan the receipt > Take photo of a real receipt: after a few seconds the amount, VAT, payee, date and type are filled. Check them, then save.
+7. Type tiles: Tolls, Salary, Rent… "More types" shows the rest. VAT: No VAT / 15% inside / Type VAT — the cost without VAT shows under it.
+8. Enter the same amount and payee as an expense from the last 3 days: "Already entered?" shows it with Open.
+9. Type a payee you paid before: "Last time: SAR … · type · date" — Use fills the type and amount.
+10. Save a paid expense "From account" X with Bank Transfer; the next Bank Transfer expense starts with X.
+11. An expense's page > Duplicate: the form opens filled, dated now, without the receipt.
+
+NEW: FINANCIAL REPORTS (22 Nov) — Finance → Financial reports (side menu), or Reports → Money → Financial statements
+1. The page shows this month's profit with revenue / costs, then four tiles: Cash & bank, Customers owe (overdue in red), We owe, VAT this quarter. Tap each — it opens its report. Compare the numbers with the web (Finance pages) for the same dates.
+2. Profit & loss: switch This month / Last month / This quarter / This year / Last year. Tap a group (e.g. Trip costs) to see its accounts.
+3. Balance sheet: Today / End of last month / End of last year; the line under the big number says "Assets = liabilities + equity ✓".
+4. Cash flow (after the next server release): buying a truck shows as a minus under Investing; owner money or a loan as a plus under Financing; Cash at the end should match the bank accounts' balance.
+5. Who owes us: tap a customer — their unpaid invoices with days late; Call and "Remind on WhatsApp" (message with the balance); tap an invoice — it opens. Try Overdue and Over 60 days.
+6. What we owe: suppliers and their unpaid bills by days late.
+7. VAT return: pick a quarter; boxes 1, 3–4, 7, 10–11 and the net to pay / reclaim.
+8. Trip profit: All / Losing money / No price; tap a trip — trip details open.
+9. Trial balance: "Balanced", search an account by name or code.
+10. As an Operator with Finance switched off on the web: the reports say Finance is off instead of a red error.
+
+NEW: TRIP DETAILS > DRIVER & TRUCK DOCUMENTS (22 Nov) — needs this new build
+1. A trip with a driver and a truck > Details: under "Truck and driver" there is "Driver & truck documents". Two tabs: the driver (photo, name, "All in order" / "1 expiring" / "2 missing") and the truck (plate, same).
+2. If something is expired / missing / expiring, a coloured line names it, e.g. "Iqama expires in 12 days". Tap it: it opens.
+3. The cards scroll sideways: photos show the photo, PDFs a paper with a red PDF tag. Expired and missing ones come first.
+4. Tap a card: the document opens in the app; swipe to the driver's (or truck's) other documents.
+5. Tap a missing card: the driver's / truck's folder opens to upload it.
+6. "Send": every document gets a tick; untick some, tap "Send N on WhatsApp", pick the chat. The files themselves arrive, with a caption naming the driver / truck and the trip.
+7. "One PDF": the usual pack sheet, with the trip on its details page. "Folder": the Documents folder of that driver / truck.
+8. A third-party trip: the section is not there.
+
+NEW: DOCUMENTS OPEN INSIDE THE APP (22 Nov) — needs this new build
+1. Documents > Drivers > a driver's folder: tap a document that is on file. It opens full screen in the app (not Chrome / Safari). A PDF shows all its pages; pinch to zoom. A photo pinches to zoom.
+2. Swipe left / right (or tap ‹ ›): the folder's next document opens. The top says "2 of 5".
+3. Footer: "Send" opens the share sheet (WhatsApp); "Open with…" offers Files / a PDF reader / Print; "Replace" closes the viewer and opens the upload sheet for that document.
+4. Tap a "Missing" document: the upload sheet opens as before. Pick a PDF with "Upload file", tap "View": it opens in the viewer before you upload.
+5. Vehicles > a truck > Docs: tap a document — same viewer, swipe to the truck's other documents.
+6. A trip > Details > Documents: tap a PDF — same viewer (no browser).
+7. Android: the first PDF needs internet for the reader; check a multi-page PDF draws every page.
+
+NEW: CUSTOMER SAVED PLACES + CHANGE PIN (17 Nov)
+1. Customers > a customer > Places: "Add place", type the name, Next, paste the location link the customer sent (or move the map), Save place. It shows with "Exact".
+2. Tap a place: Open in Maps / Change pin / Rename / Remove. Remove takes it off the list (old trips keep their stop). Create trip > route offers the places on the list.
+3. A trip not finished > Stops: a stop with an exact pin, not reached yet, has "Change pin". Change it and check Directions opens the new spot.
+4. A running trip > Stops: "Edit stops" (next to Edit times) opens Edit trip; add or move a stop not reached yet and save.
+5. Create trip > route: the green chip says "Exact · change"; tap it to change the pin.
+
+NEW: TESTFLIGHT 15-16 NOV FIXES (17 Nov)
+1. Check times: tap Left and spin the wheel past the Arrived time and back. Left stays on Arrived's day (no more "24 h 01 min at the stop"). Left earlier than Arrived (past midnight) still goes to the next day, and a note says "Left is N h after arrived - check the day".
+2. JDL / iMile trip > Stops: a screenshot not checked yet says "Check time" (red) and "Time not confirmed yet"; a checked one says "Recheck time" and "Time confirmed".
+3. A trip marked Delayed before it started: edit its start to later. Within a few minutes it is back to Scheduled / To start, not Delayed.
+4. 10 / 12 h duty > Stops: load 1, offload 1, load 2, offload 2... in order, even when some screenshots read the place in Arabic. The booked plan stop with no time (e.g. "Riyadh · Offload" at the end) is gone once the driver has sent.
+
+NEW: CHECK TIMES SHEET (15 Nov)
+1. Check times: set Arrived 22:46 on one day and Left 05:00 the next day, Save. It saves (no more "left is before arrived").
+2. If the server still refuses, the message now says both times with their day, e.g. "left 05:00 on 8 Nov is before arrived 22:46 on 8 Nov" — send a screenshot of it.
+3. While changing a time, the half-cut stop list is gone. The editor shows the stop name, "stop 2 of 5", and two tabs: Arrived and Left, each with its time and day. Tap a tab to switch. The screenshot above is bigger. "Done" brings the full list back.
+
+NEW: HOME MONTHLY | EXTRA + CLEANER MONTHLY SETS (11 Nov, round 3)
+1. Home: the top (greeting + Today ring) is unchanged, no coloured wash behind it. Right under it: "Today by billing · <day>" with Monthly | Extra (remembers your choice).
+2. Monthly: one row per customer with a monthly roster in today's set: done/total, a colour bar, "x running · y to start · z after midnight". Tap = that customer's set. Yesterday's set with trucks still out shows as an orange row.
+3. Extra: Done / On the road / To start for today's extra trips (calendar day) + "See today's N extra trips".
+4. Monthly sets screen: plain top bar (no gradient), Monthly | Extra switch, customer box, ‹ day ›, ring + Done / Running / To start. Cards: driver + loading time, the whole route on its own line (a round trip says RIYADH>>>HOFUF, not RIYADH>>>RIYADH (LOCAL)), plate + state pill, stop dots + call / WhatsApp.
+5. Extra tab: every customer's extra trips of the day (or pick one customer), each card says its customer. "Send these trips on WhatsApp".
+
+NEW: ONE STOPS SECTION + TESTFLIGHT 9-11 NOV (11 Nov, round 2)
+1. Customer-app or duty trip > Stops: ONE card. On top "To check" (only screenshots not checked yet) with "Check all" and "Fill with AI". Under it every stop in order, each with its screenshot(s), "Send update" (green, says "Sent" after) and "Recheck time". No separate "Stop details, photos & driver steps" link any more.
+2. "Undo driver's step" and "Edit times" are proper buttons at the top of the stop list. Undo can take a trip started by mistake back to "Not started".
+3. Check sheet: under the screenshot, real buttons "Read times (AI)" and "Remove" (tap twice). "Same as #N" no longer shows on every screenshot: only a yellow note "Looks like a repeat of #N" with "Mark as repeat" when it really reads the same.
+4. Times in the check sheet show their day (e.g. 9 Nov / 10 Nov). While changing a time, ‹ › moves it one day.
+5. A started 10/12 h duty: the trip page says "On duty · ends <start + 10/12 h>", same on Home live trips and the Details tab.
+6. A driver whose duty started early (e.g. planned 17:30, started 06:00, 10 h): a new trip for him at 21:00 is no longer refused as booked.
+7. A driver who sends screenshots on a trip that wasn't started: the trip shows On duty / In transit, not Scheduled.
+
+NEW: SEND RIGHT AFTER CHECKING (11 Nov)
+1. A customer-app or 10/12 h duty trip > Stops > "Loading & offloading": a checked screenshot has a green "Send" button (and "Recheck" under it).
+2. Tap Send: the send sheet opens for that screenshot. After sharing, the row says "Sent".
+3. Check a screenshot (Check N > Load/Offload > time): under "Correct · next" there is a green "Save & send to <customer>". Tap it: the times are saved and the send sheet opens for that screenshot. No trip to Notifications needed.
+4. The message to the customer now starts "*TRP-xxxx · Loaded at Riyadh*" (or "Offloaded at …"), not "Customer-app screenshots · Stop 2 · Riyadh load 2 · Loading". The Route line shows cities only ("Riyadh").
+5. Driver sign-in explanation on Edit driver says "Iqama (licence) number".
+
+NEW: MONTHLY SETS (9 Nov)
+1. Trips > calendar button in the top bar > "Monthly sets". (Trips still has Now / Schedule / History only.)
+2. Pick the customer (top right; it remembers your pick). Use ‹ › to change the day: "Sun 9 Nov · 10 trucks" + the loading span.
+3. A truck loading 00:00-05:59 the next morning is in the SAME set, under "After midnight · still Sun's set", with "+1 day" in its status. 06:00 starts the next day's set.
+4. The ring and "x done · y running · z scheduled" match the cards. Started cards show stop dots and call / WhatsApp buttons for the driver.
+5. Tap a card = trip details. Long-press = call / WhatsApp / open. Pull down to refresh. If the previous set has unfinished trips a banner takes you to it.
+6. "Send set on WhatsApp" opens WhatsApp with one message for exactly the trips in this set.
+
+NEW: TESTFLIGHT ROUND 5 (29 Oct)
+1. Create trip > pick a customer: "Recent routes · Last 30 days" above Quotations. Tap one: its quotation (or route) is filled in.
+2. Quotations: cards show every place on the way (Jeddah → At Ta'if → Makkah); "To Ta'if" finds it. New size chips: All sizes / 3-4 TON / 5 TON …
+3. With a quotation picked, trip type and Extra/Monthly can be changed for this trip (price kept, a note says so). 2+ stops in between: ▲▼ move a stop.
+4. New price (no quotation): untick "Save as a quotation for this customer" = this trip only. Quotation without driver payout: "Set driver payout" button.
+5. Schedule: "Same as leg 1" is ticked from the start. Transit time sheet: tick "Save as Given TT for …" → saved for new trips (green line under the tile).
+6. Review trip: "Transit time 14 h · back 14 h".
+7. Trips: building icon in the search bar → pick a company → only its trips (tap the chip to clear).
+8. Repeat trips…: "Edit" on a trip opens Create trip copied from it.
+9. Trip page: a drop-off after a late loading is judged by the transit time ("due 10:26 by transit time", On time).
+10. Delay / not-started notifications name the driver and the truck. Transit times: a time you never set shows "As booked" / "Estimate · not set".
+
+FIX: CHECK TIMES "NEXT" (27 Oct)
+1. Trip with screenshots > Check times > tap a time > set it > "Next". The sheet scrolls so the next time (e.g. Najran Arrived) sits at the top of the list, in view.
+2. Look at screenshot #2 or #3, then press "Next" / "Back": the screenshot stays on the one you are on. Only your own swipe changes it.
+3. Swipe to another screenshot while editing: the time being edited moves to that screenshot's stop (as before).
+4. Opening Check times from a stop still starts on that stop's first screenshot.
+5. While a time is being edited the screenshot is shorter (tap it to enlarge) and the wheels show 3 rows, so about 150 px more of the time list stays visible.
+
+NEW: TRANSIT TIMES PAGE IN THE MENU (28 Oct)
+1. Menu (☰) > Fleet > Transit times. No big map (removed 29 Oct); numbers on top: routes, Given TT set, running late.
+2. Tap a route card: its buttons open below it (tap again to close).
+3. Each card: small route drawing, Given TT (blue when you set it), actual average coloured (green / amber / red), +/- against the TT, trips, ~km, quotation numbers.
+4. Search a place, customer or "#3"; customer chips; filters All / Given TT set / Not set / Running late.
+5. On the picked card: Set TT, Use actual (3+ trips), Reset, "Trips & detail" (opens that customer's Transit times).
+
+NEW: TESTFLIGHT ROUND 4 (28 Oct)
+1. Transit times > Quotations: each route shows once (even if it is on several quotations or truck sizes), with the quotation numbers under it. Search box at the top (a place or "#3").
+2. The big number is "Given TT" (no Estimate column). "Set TT" / "Use actual" / "Reset" — the time applies to every truck size. New trip on that route with a 5 TON and a 40 FEET: both plan the same Given TT.
+3. Route screen: "Given TT", "Set TT", "Reset" — also every truck size.
+4. Delete a Completed trip whose charges were reviewed: the warning says the photos / POD go with it; it deletes; the other operators get a notification "Completed trip TRP-… deleted". An invoiced or paid trip still can't be deleted.
+5. Check times: a stop already checked and saved shows its times in green with "✓ checked".
+6. Customers > a customer > Quotes: search box at the top (e.g. "khamis 12", "20 ton", "890").
+
+NEW: TRANSIT TIMES POLISH (28 Oct)
+1. Customers > customer > Transit times: customer name under the title; size chips and a 7 / 30 / 90 days switch. Changing a filter keeps the old list (faded) until the new one loads.
+2. Each route card: "Saved time" tag when a time was saved, "Way back" for the return leg, and +/- against the plan under Actual avg.
+3. More than 6 routes: a "Search a place" box filters by pickup or drop-off.
+4. Open a route: its own 7 / 30 / 90 switch, pull down to refresh. "New trips on this route": Use actual (3+ trips), Set time, Use estimate (only when a time is saved). Recent trips are coloured green / amber / red.
+5. New trip > When > "See transit times": opens on the trip's truck size. Save a time for that route, go back: the drop-off now follows the saved time (before, it kept the old one).
+6. Set the drop-off by hand: the "Planned with the saved ..." text goes away.
+
+NEW: TRANSIT TIMES (27 Oct)
+1. Customers > open a customer > "Transit times". Filter by size and 7 / 30 / 90 days. Shows routes, on-time % and average late.
+2. Each row: From > To (and "· return" for the way back), size, Planned, Actual avg (green up to 15 min over, amber up to 1 h, red more), trip count.
+3. Tap a route: Planned, Actual avg, Slowest 1 in 10, and "Where the time goes" (loading, on the road, waiting / offloading) with the biggest in red.
+4. Under the list: how many finished trips were left out (missing times, times out of order, created as completed).
+5. A route with 3+ trips more than 15 min off plan shows "Use 3h 35 as the planned time for new trips" (Admin / Operator). It asks first, then saves.
+7. Transit times > Quotations: each quotation's legs with Estimate (what Create trip works out: road route, or the duty length for 10 / 12 h lines), Planned (what new trips use) and Actual avg (last 90 days).
+8. "Set time" picks a time on the wheels and saves it for that route and truck size. "Use estimate" removes it. "Use actual" shows with 3+ trips (not on duty lines).
+6. New trip > When: a new trip on that route and truck size now plans the saved time. "See transit times" link under the transit time. Existing trips do not change.
+
+NEW: REPEAT A DAY'S TRIPS (27 Oct)
+1. Trips > Schedule or History > pick a day > "Repeat trips...".
+2. Tick the trips (All / None), choose the day to create them for and, if you want, a shift (+15 min steps). Cancelled trips are not listed.
+3. "Create 5 for Tomorrow": new Scheduled trips with the same customer, route, truck, driver, price, driver pay and extras. The drivers are notified.
+4. A trip that double-books a driver or truck, leaves under 6 h rest, or is a second trip that day for the driver is not created: it is listed with the reason. Tick it and tap "Create anyway".
+5. The result says e.g. "16 created, 2 skipped (The trip was cancelled)".
+
+FIX: CREATING A PAST TRIP (25 Oct)
+1. New trip with a start time that has passed > Review: an amber warning "This trip's start time has passed" with the planned times. Nothing is picked and "Create trip" is greyed ("Choose one above").
+2. A trip planned until later today (e.g. 04:00 > 20:00) says "It is planned to run until 20:00".
+3. Pick "Yes, it's already completed": the button reads "Create as completed (driver not notified)". The trip is in History on its day and counts in Done.
+4. Pick "No, it still has to run (send to driver)": the trip is in Now / Schedule and the driver is told.
+
+FROM YOUR FEEDBACK (24–25 Oct, round 2)
+1. Check times: over the wheels, "‹ Fri 23 Oct ›" changes the day of that time. "‹ Back" goes to the time before.
+2. Check times: arrived 18:22 / left 23:53 with late taps — now saves without "left before arrived".
+3. Check times: if one stop is red, the others still save ("Save 2 stops · 1 to fix later"). The red one stays to check.
+4. Driver's log: each send says "Time confirmed" or "Time to confirm".
+5. Now: a trip whose driver tapped Start but never reached the pickup says "Starting late", not "Late arriving".
+6. A truck that left a stop (loaded and departed) is no longer shown late for that stop; it goes back to On the road.
+7. Trip > Details: "Transit time" line.
+8. Photo sent at the wrong stop: tap it > Move > pick the stop. Then "Driver's steps" if the steps went too far.
+
+FROM YOUR FEEDBACK (24 Oct, build 134)
+1. New trip > Way back: tick "Same as leg 1" — the transit time back is the same as leg 1.
+2. Driver page > Trips: shows every trip, not only 5.
+3. Choosing a driver: "done on this lane" counts delivered trips only — booked ones are not counted.
+4. Schedule: if a day's trip was already run the day before, the day says so (green line, tap to open).
+5. Drivers: tap "Not installed" (or Ready / Check / Not ready) to see only those drivers. Tap again or the chip to see all.
+6. History > Ledger: newest trip on top; "Latest first / Oldest first".
+7. Now: a trip that is starting late no longer says "Leg 1 going".
+8. Tap a driver photo or screenshot > Delete > confirm. It goes to Recently deleted.
+9. Driver's log: "Edit time" beside the screenshots — set the arrived time, then make the stop.
+
+FIX: TRIPS NOT HIDDEN
+1. A trip in Emergency now shows in Now / Schedule lists instead of disappearing.
+
+NEW: SUGGESTED STOP FROM THE SCREENSHOTS (customer-app trips)
+1. Driver sends trip-log screenshots; a minute later each send in Driver's log shows "Suggested: Stop 1 · Riyadh DC · LOAD · Arrived 06:10 · Left 06:55".
+2. Tap Confirm: it makes the stop (or adds to the planned one) and saves both times. Nothing is saved unless you tap.
+3. If it says "Not sure", the time still saves but the stop shows "Time to confirm" until you check it in Check times.
+4. Wrong suggestion? Ignore it and use "Make stop" as before. Tell us how many times came out right.
+
+FROM YOUR LATEST FEEDBACK (18 Oct morning)
+1. Check times: Najran-type trip (offload then load at the same place) — your times in order now save. Any problem is written in full under the stop.
+2. Check times: wheels go round — from 00:47 roll the hour back to 23. Tap the screenshot to enlarge it while a time is open; pinch to zoom.
+3. Trip > Stops: the real time on the road (e.g. "5h", "2.8h") in the middle of the line between two stops, like iMile; "Time confirmed" / "Time to confirm" next to each stop's photos.
+4. Send to WhatsApp: message has one fact per line (Customer / Route / Truck / Driver / Next).
+5. Notifications > Activity: "Mark read" on each unread one. Bell turns red only for unread notifications.
+6. Extra charges: press None — the next trip shows straight away.
+7. Vehicles: free trucks show where they are and when the last trip ended. On-trip trucks and Home > Live now show the route with one bar per step (green = done).
+8. Vehicle page: "Send to workshop" → truck shows In maintenance; "Back in service" brings it back.
+9. Drivers / Vehicles: download button (top) → spreadsheet through the share sheet.
+10. To do > expiring document: "Add new" opens that folder to upload the new copy.
+11. Date picker: tap "May 2027" for months, tap again for years.
+13. Customer-app trip: only times to check are red; once all the driver's sends are on stops the Driver's log is one line.
+12. Documents: folder shows all its documents under any filter. Names show first two words ("Muhammed Rizwan").
+
+EARLIER FEEDBACK (18 Oct)
+1. To do: Delayed / Not started / No GPS rows show route and driver. Each row (each document too) has its own Read.
+2. Check times: shows the date ("17 Oct · was 00:00") instead of "+1d"; each screenshot shows its number (1 / 6); swiping while editing moves to that stop's time.
+3. Trip photo viewer: "Edit <stop>'s arrived / left time".
+4. Trips > Schedule: only trips still to start. History: filters All / Delivered / Cancelled / Deleted.
+5. Driver's steps: pick any later step to mark every step up to it done.
+6. Create trip: "Same as a recent trip" (last 24 h) fills customer, route, price and truck. When step: Transit time.
+
+NEW: DRIVER'S LOG for customer-app trips
+A. When the driver sends screenshots from the new Trip log, each send arrives in From drivers as "Trip update · near <place>".
+B. Trip > Stops > "Driver's log": every send with time, place and screenshots.
+C. "Make a stop or add to one": type the place, pick Loading / Offloading and "Make it a stop" (put in time order), or "Add" it to a stop the trip already has.
+D. Then Check times and the stop's photos work as usual.

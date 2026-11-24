@@ -179,7 +179,11 @@ export const listQuery = z.object({
   status: z.string().trim().optional(),
   license_status: z.enum(['All', 'Valid', 'Expired']).optional(),
   license_filter: z.enum(['All', 'Valid', 'Expired']).optional(),
-  customer_id: z.string().uuid().optional(),
+  // One customer, or several comma-separated (GET /trips: "select 2 companies", TestFlight 8 Nov).
+  customer_id: z.string().trim().refine(
+    (v) => v.split(',').every((x) => z.string().uuid().safeParse(x.trim()).success),
+    'Invalid UUID',
+  ).optional(),
 }).passthrough();
 
 /* ─── Auth ───────────────────────────────────────────────────────────────── */
@@ -493,6 +497,8 @@ export const confirmTripTimesBody = z.object({
     actual_arrival: z.string().datetime({ offset: true }).optional(),
     actual_departure: z.string().datetime({ offset: true }).optional(),
   })).max(100),
+  /** Stops whose times still have a problem: their screenshots stay "to check". */
+  keep_pending_stop_ids: z.array(z.string().uuid()).max(100).optional(),
 });
 
 /** Settings → Assistant (shape: AssistantConfig in @mercon/shared-types). */
@@ -518,6 +524,18 @@ export const reviewTripChargesBody = z.object({
     quantity: z.number().positive().max(10_000),
   })).max(20),
 });
+
+/** Optional charge / payout raise offered after adding a stop to an existing trip. */
+export const extraStopChargeBody = z.object({
+  charge: z.object({
+    surchargeRuleId: z.string().uuid().nullish(),
+    charge_type: z.string().trim().min(1, 'Charge type is required').max(120),
+    unit: z.string().trim().max(40).nullish(),
+    rate: z.number().positive().max(1_000_000),
+    quantity: z.number().positive().max(10_000),
+  }).optional(),
+  driver_payout_increase: z.number().positive().max(1_000_000).optional(),
+}).refine((b) => b.charge || b.driver_payout_increase, { message: 'Send a charge or a driver payout increase' });
 
 /* ─── Drivers ────────────────────────────────────────────────────────────── */
 export const createDriverBody = z.object({
@@ -568,6 +586,15 @@ export const createCustomerBody = z.object({
   whatsapp_number: z.string().trim().optional(),
   whatsapp_group_link: z.string().trim().optional(),
   whatsapp_group_name: z.string().trim().optional(),
+  vat_number: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().regex(/^\d{15}$/, 'VAT number is 15 digits').nullable().optional()),
+  billing_address: z.string().trim().max(1000).nullable().optional(),
+  attention: z.string().trim().max(200).nullable().optional(),
+  cr_number: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().regex(/^\d{10}$/, 'CR number is 10 digits').nullable().optional()),
+  building_number: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().regex(/^\d{4}$/, 'Building number is 4 digits').nullable().optional()),
+  street_name: z.string().trim().max(127).nullable().optional(),
+  district: z.string().trim().max(127).nullable().optional(),
+  city: z.string().trim().max(127).nullable().optional(),
+  postal_code: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().regex(/^\d{5}$/, 'Postal code is 5 digits').nullable().optional()),
   driver_workflow: z.enum(['NATIVE', 'EXTERNAL_APP']).optional(),
   tracking_enabled: z.boolean().optional(),
   tracking_auto_link: z.boolean().optional(),
@@ -589,6 +616,15 @@ export const updateCustomerBody = z.object({
   whatsapp_number: z.string().trim().optional(),
   whatsapp_group_link: z.string().trim().optional(),
   whatsapp_group_name: z.string().trim().optional(),
+  vat_number: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().regex(/^\d{15}$/, 'VAT number is 15 digits').nullable().optional()),
+  billing_address: z.string().trim().max(1000).nullable().optional(),
+  attention: z.string().trim().max(200).nullable().optional(),
+  cr_number: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().regex(/^\d{10}$/, 'CR number is 10 digits').nullable().optional()),
+  building_number: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().regex(/^\d{4}$/, 'Building number is 4 digits').nullable().optional()),
+  street_name: z.string().trim().max(127).nullable().optional(),
+  district: z.string().trim().max(127).nullable().optional(),
+  city: z.string().trim().max(127).nullable().optional(),
+  postal_code: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().regex(/^\d{5}$/, 'Postal code is 5 digits').nullable().optional()),
   driver_workflow: z.enum(['NATIVE', 'EXTERNAL_APP']).optional(),
   tracking_enabled: z.boolean().optional(),
   tracking_auto_link: z.boolean().optional(),
@@ -705,6 +741,20 @@ export const setDriverPasswordBody = z.object({
   password: z.string().trim().min(4, 'Password must be at least 4 characters'),
 });
 
+/** Take a running trip back to an earlier step (services/tripStepBack.ts); -1 = before it started. */
+export const tripStepBackBody = z.object({
+  to_index: z.number().int().min(-1),
+  photos: z.enum(['move', 'remove', 'keep']).default('move'),
+});
+
+/** Pair a driver with a truck (both set), take a driver off their truck (vehicle_id null), or empty a truck (driver_id null). */
+export const truckAssignmentBody = z
+  .object({
+    driver_id: z.string().uuid().nullable(),
+    vehicle_id: z.string().uuid().nullable(),
+  })
+  .refine((b) => b.driver_id || b.vehicle_id, { message: 'Choose a driver or a truck' });
+
 
 /* ─── Smart Report Builder ────────────────────────────────────────────────── */
 export const reportQuerySpecBody = z.object({
@@ -808,3 +858,21 @@ export const updateTripStopsRouteBody = z.object({
   planned_end: z.string().optional().nullable(),
 });
 
+
+/** Office: turn a trip log entry into a stop, or add it to one (controllers/tripLogController). */
+export const logEntryToStopBody = z.object({
+  action: z.enum(['new', 'attach']),
+  stop_id: z.string().uuid().optional(),
+  stop_type: z.enum(['Pickup', 'Dropoff']).optional(),
+  name: z.string().max(120).optional(),
+  // Times read off the screenshots, saved when the operator taps Confirm.
+  arrive_at: z.string().datetime({ offset: true }).optional(),
+  depart_at: z.string().datetime({ offset: true }).optional(),
+  /** The read was not sure: the times are saved but still shown as "to confirm". */
+  needs_check: z.boolean().optional(),
+  /**
+   * A new stop goes right after this one. It was dropped here before (zod strips unknown keys),
+   * so the stop was placed by time and landed last (Lazin #9579, #9778: "load and offload order wrong").
+   */
+  after_stop_id: z.string().uuid().optional(),
+}).refine((b) => b.action !== 'attach' || !!b.stop_id, { message: 'stop_id is needed to add to a stop', path: ['stop_id'] });

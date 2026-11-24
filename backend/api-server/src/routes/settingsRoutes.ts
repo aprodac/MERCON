@@ -1,11 +1,13 @@
 import { Router } from 'express';
-import { getPublicSettings, getSettings, updateSettings, updateTimezone, updateSupportWhatsapp, getSystemHealth, getAuditLogs, updateAssistantConfig } from '../controllers/settingsController';
+import { getPublicSettings, getSettings, updateSettings, updateTimezone, updateInvoiceLetterhead, updateSupportWhatsapp, getSystemHealth, getAuditLogs, updateAssistantConfig } from '../controllers/settingsController';
 import { validate } from '../middlewares/validate';
 import { assistantConfigBody } from '../schemas';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireSuperAdmin } from '../middlewares/rbac';
 import { updateDriverAppMinVersion } from '../controllers/driverPhoneController';
 import { getDataCleanupPreview, runDataCleanup } from '../controllers/dataCleanupController';
+import { getServerSnapshot, createServerSnapshot } from '../controllers/serverSnapshotController';
+import { getEtaAccuracy } from '../controllers/etaAccuracyController';
 
 const router = Router();
 
@@ -21,9 +23,16 @@ router.get('/audit-logs', requireSuperAdmin, getAuditLogs);
 // Clear test / demo data from a dev deployment (refused on non-dev databases)
 router.get('/data-cleanup', requireSuperAdmin, getDataCleanupPreview);
 router.post('/data-cleanup', requireSuperAdmin, runDataCleanup);
+// This server's Hostinger snapshot (one per VPS; a new one replaces it). Restore stays in hPanel.
+router.get('/server-snapshot', requireSuperAdmin, getServerSnapshot);
+router.post('/server-snapshot', requireSuperAdmin, createServerSnapshot);
+// How far ETAs were off, once trucks arrived (EtaPrediction vs actual arrival)
+router.get('/eta-accuracy', authorizeRoles('Admin', 'Operator'), getEtaAccuracy);
 
 // Timezone is operational config the client's own Admin owns
 router.put('/timezone', authorizeRoles('Admin'), updateTimezone);
+// The printed tax invoice's letterhead, stamp and contact lines
+router.put('/invoice-letterhead', authorizeRoles('Admin'), updateInvoiceLetterhead);
 router.put('/support-whatsapp', authorizeRoles('Admin'), updateSupportWhatsapp);
 router.put('/assistant', authorizeRoles('Admin'), validate({ body: assistantConfigBody }), updateAssistantConfig);
 router.put('/driver-app-version', authorizeRoles('Admin'), updateDriverAppMinVersion);

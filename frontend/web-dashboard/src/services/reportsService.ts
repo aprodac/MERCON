@@ -1,4 +1,5 @@
 import { api, ApiResponse } from '@/lib/api';
+import type { TransitQuery, TransitReport } from '@mercon/shared-types';
 
 export interface ReportsSummary {
   kpis: {
@@ -183,6 +184,27 @@ export interface DelayAnalysis {
 }
 
 export const reportsService = {
+  /** Daily delay report: one row per trip leg, transit time planned vs taken. */
+  async getTransitDelays(filters: TransitQuery): Promise<TransitReport> {
+    const res = await api.get<ApiResponse<TransitReport>>('/reports/delays/transit', { params: filters, timeout: DELAY_TIMEOUT_MS });
+    return res.data.data;
+  },
+
+  /** The same report as .xlsx (Trips + By driver / vehicle / route / customer), saved in the browser. */
+  async downloadTransitDelays(filters: TransitQuery): Promise<void> {
+    const res = await api.get('/reports/delays/transit/export', { params: filters, responseType: 'blob', timeout: DELAY_TIMEOUT_MS });
+    const disposition: string = (res.headers as any)?.['content-disposition'] ?? '';
+    const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'delay-report.xlsx';
+    const url = URL.createObjectURL(new Blob([res.data as BlobPart]));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  },
+
   async getDelayLog(filters?: DelayFilters): Promise<DelayLogResponse> {
     const res = await api.get('/reports/delays', { params: filters, timeout: DELAY_TIMEOUT_MS });
     return res.data as unknown as DelayLogResponse;

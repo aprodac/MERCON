@@ -11,7 +11,7 @@ import {
   type ReportSource,
   type TemplateLayout,
 } from '@mercon/shared-types';
-import { inspectTemplate } from '../services/reports/xlsxTemplate/inspect';
+import { inspectTemplate, storedSheetGrid } from '../services/reports/xlsxTemplate/inspect';
 import { generateFromTemplate, type ReportRow } from '../services/reports/xlsxTemplate/splice';
 import { fetchTripRows, TripReportFilters } from '../services/reports/xlsxTemplate/tripReportData';
 import { fetchStatementRows } from '../services/reports/xlsxTemplate/statementData';
@@ -36,46 +36,112 @@ function checkLayoutFields(layout: TemplateLayout, source: ReportSource): string
   return bad ? `Column “${bad.headerText}” is mapped to a field that isn’t part of ${REPORT_SOURCE_LABELS[source]}` : null;
 }
 
-/** MERCON's own layout: title, subtitle, a bold header row, then one row per record. */
+/**
+ * MERCON's own layout, in the web dashboard's export design (exportExcelTable): a title band, a
+ * subtitle, the MERCON-orange header row with white bold text, zebra rows with light borders,
+ * money as "SAR", a bold totals row, a frozen header and filters (owner, 20 Nov: "the orange
+ * header excels in the web dashboard — can't we get that same design?").
+ */
+const XL = {
+  primary: 'FFE8450F', primaryDark: 'FFB93A0C', ink: 'FF1E293B', subtle: 'FF64748B',
+  border: 'FFE2E8F0', zebra: 'FFF8FAFC', totalsBg: 'FFF1F5F9', totalsBorder: 'FF475569',
+} as const;
+
 async function buildStandardWorkbook(opts: {
   title: string;
   subtitle: string;
   fields: ReadonlyArray<{ key: string; label: string; type: string }>;
   rows: ReportRow[];
+  /** Add a totals row under the money columns (not for a running balance). */
+  totals?: boolean;
 }) {
+  const { fields, rows } = opts;
   const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Export');
-  ws.addRow([opts.title]).font = { bold: true, size: 14 };
-  ws.addRow([opts.subtitle]).font = { color: { argb: 'FF64748B' } };
-  ws.addRow([]);
-  const header = ws.addRow(opts.fields.map((f) => f.label));
-  header.font = { bold: true };
-  header.eachCell((cell) => {
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
-    cell.border = { bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } } };
+  wb.creator = 'MERCON Logistics Platform';
+  wb.created = new Date();
+  const ws = wb.addWorksheet('Export', {
+    views: [{ state: 'frozen', ySplit: 4 }],
+    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
-  for (const row of opts.rows) {
-    ws.addRow(
-      opts.fields.map((f) => {
-        const v = (row as Record<string, unknown>)[f.key];
-        if (v === null || v === undefined || v === '') return null;
-        if (f.type === 'date') return new Date(v as string);
-        if (f.type === 'money' || f.type === 'number') return Number(v);
-        return String(v);
-      })
-    );
-  }
-  opts.fields.forEach((f, i) => {
-    const col = ws.getColumn(i + 1);
-    if (f.type === 'date') col.numFmt = 'dd/mm/yyyy';
-    if (f.type === 'money') col.numFmt = '#,##0.00';
-    let width = f.label.length;
-    col.eachCell({ includeEmpty: false }, (cell, rowNumber) => {
-      if (rowNumber > 3) width = Math.max(width, String(cell.text ?? '').length);
+  const cols = Math.max(1, fields.length);
+  const thin = (argb: string) => ({ style: 'thin' as const, color: { argb } });
+
+  ws.mergeCells(1, 1, 1, cols);
+  const title = ws.getCell(1, 1);
+  title.value = opts.title;
+  title.font = { name: 'Calibri', size: 16, bold: true, color: { argb: XL.ink } };
+  title.alignment = { vertical: 'middle' };
+  ws.getRow(1).height = 26;
+
+  ws.mergeCells(2, 1, 2, cols);
+  const sub = ws.getCell(2, 1);
+  sub.value = [opts.subtitle, `${rows.length} record${rows.length === 1 ? '' : 's'}`, 'MERCON Logistics Platform'].filter(Boolean).join(' · ');
+  sub.font = { name: 'Calibri', size: 10, italic: true, color: { argb: XL.subtle } };
+  ws.getRow(2).height = 16;
+  ws.getRow(3).height = 6;
+
+  const head = ws.getRow(4);
+  fields.forEach((f, i) => {
+    const c = head.getCell(i + 1);
+    c.value = f.label;
+    c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XL.primary } };
+    c.border = { top: thin(XL.primaryDark), bottom: thin(XL.primaryDark), left: thin(XL.primaryDark), right: thin(XL.primaryDark) };
+    c.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+  });
+  head.height = 22;
+
+  const valueOf = (row: ReportRow, f: { key: string; type: string }) => {
+    const v = (row as Record<string, unknown>)[f.key];
+    if (v === null || v === undefined || v === '') return null;
+    if (f.type === 'date') return new Date(v as string);
+    if (f.type === 'money' || f.type === 'number') return Number(v);
+    return String(v);
+  };
+  const styleCell = (c: ExcelJS.Cell, type: string) => {
+    if (type === 'money') { c.numFmt = '#,##0.00 "SAR"'; c.alignment = { horizontal: 'right', vertical: 'middle' }; }
+    else if (type === 'number') { c.numFmt = '#,##0'; c.alignment = { horizontal: 'center', vertical: 'middle' }; }
+    else if (type === 'date') { c.numFmt = 'dd/mm/yyyy'; c.alignment = { horizontal: 'left', vertical: 'middle' }; }
+    else c.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+    c.border = { top: thin(XL.border), bottom: thin(XL.border), left: thin(XL.border), right: thin(XL.border) };
+  };
+
+  rows.forEach((row, r) => {
+    const line = ws.getRow(5 + r);
+    fields.forEach((f, i) => {
+      const c = line.getCell(i + 1);
+      c.value = valueOf(row, f);
+      styleCell(c, f.type);
+      if (r % 2 === 0) c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XL.zebra } };
     });
-    col.width = Math.min(Math.max(width + 2, 8), 48);
+    line.height = 18;
   });
-  ws.views = [{ state: 'frozen', ySplit: 4 }];
+
+  const money = fields.map((f, i) => (f.type === 'money' ? i : -1)).filter((i) => i >= 0);
+  if (opts.totals && rows.length && money.length) {
+    const line = ws.getRow(5 + rows.length);
+    fields.forEach((f, i) => {
+      const c = line.getCell(i + 1);
+      if (money.includes(i)) c.value = rows.reduce((sum, row) => sum + (Number((row as Record<string, unknown>)[f.key]) || 0), 0);
+      else if (i === 0) c.value = 'Total';
+      styleCell(c, f.type === 'money' ? 'money' : 'string');
+      c.font = { bold: true, color: { argb: 'FF0F172A' } };
+      c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: XL.totalsBg } };
+      c.border = { ...c.border, top: { style: 'medium', color: { argb: XL.totalsBorder } }, bottom: { style: 'double', color: { argb: XL.totalsBorder } } };
+    });
+    line.height = 20;
+  }
+
+  fields.forEach((f, i) => {
+    let width = f.label.length;
+    for (const row of rows.slice(0, 200)) {
+      const v = valueOf(row, f);
+      const len = v instanceof Date ? 10 : typeof v === 'number' && f.type === 'money' ? String(Math.round(v)).length + 8 : v == null ? 0 : String(v).length;
+      width = Math.max(width, len);
+    }
+    ws.getColumn(i + 1).width = Math.min(40, Math.max(10, width + 3));
+  });
+  if (fields.length) ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: fields.length } };
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
@@ -136,9 +202,14 @@ const runBody = z.union([
     startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     status: z.string().optional(),
+    // Only for a shared format (or a standard trips export): whose trips go in the sheet.
+    // Left out = every customer's trips in the period — one sheet for the whole company.
+    customerId: z.string().uuid().optional(),
   }),
   z.object({}), // rates: no period
 ]);
+
+const ALL_CUSTOMERS = 'All customers';
 
 const summarySelect = {
   id: true,
@@ -211,6 +282,27 @@ export const getReportTemplate = async (req: Request, res: Response) => {
   } catch (error) {
     logger.error({ err: error }, 'Get report template error:');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to get trip sheet format' } });
+  }
+};
+
+/**
+ * GET /report-templates/:id/sample — the top of a saved format's own Excel
+ * (title rows, header, sample rows) and each column's sample value, so the
+ * phone can show the sheet and the samples while editing a saved format.
+ */
+export const getReportTemplateSample = async (req: Request, res: Response) => {
+  try {
+    const template = await prisma.reportTemplate.findFirst({
+      where: { id: req.params.id as string, deletedAt: null },
+      select: { file_data: true, layout: true },
+    });
+    if (!template) return notFound(res);
+    const layout = template.layout as unknown as TemplateLayout;
+    const sample = await storedSheetGrid(Buffer.from(template.file_data), layout);
+    res.json({ success: true, data: sample ?? { grid: null, samples: {}, allSheets: [] } });
+  } catch (error) {
+    logger.error({ err: error }, 'Report template sample error:');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not read the format’s file' } });
   }
 };
 
@@ -424,12 +516,14 @@ async function resolveRun(spec: RunSpec, body: unknown) {
       invoice_total: Number(invoice.total_amount).toFixed(2),
     });
   } else {
-    if (!spec.customerId) throw new RunError(400, 'NO_CUSTOMER', 'A shared format can only be filled from an invoice');
     if (!range) throw new RunError(400, 'VALIDATION_ERROR', 'Send an invoiceId, or a startDate and endDate (YYYY-MM-DD)');
     const { startDate, endDate, status } = range;
-    filters = { customerId: spec.customerId, startDate, endDate, status, lineType };
-    customerName = await customerNameOf(spec.customerId);
-    fileLabel = `${startDate}_to_${endDate}`;
+    // A customer's own format always runs for that customer. A shared format (one layout for
+    // everyone) runs for the customer picked in the body, or for every customer when none is.
+    const customerId = spec.customerId ?? range.customerId;
+    filters = { customerId, startDate, endDate, status, lineType };
+    customerName = customerId ? await customerNameOf(customerId) : ALL_CUSTOMERS;
+    fileLabel = startDate === endDate ? startDate : `${startDate}_to_${endDate}`;
   }
 
   const rows = await fetchTripRows(filters);
@@ -478,13 +572,47 @@ function runFailure(res: Response, error: unknown, what: string) {
   return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: `Failed to ${what.toLowerCase()}` } });
 }
 
-/** Row count (and total / balance) for a format's run, so the page can show what will be exported. */
+/* A preview is the file's columns and its first rows as text, so the phone can show what the
+ * sheet will hold before anyone downloads or sends it. */
+const PREVIEW_ROWS = 200;
+type PreviewColumn = { label: string; key?: string; value?: string; type?: string };
+const FIELD_TYPE = new Map<string, string>(Object.values(REPORT_FIELDS_BY_SOURCE).flatMap((fs) => fs.map((f) => [f.key, f.type] as [string, string])));
+
+function previewCell(v: unknown, type: string | undefined, tz: string): string {
+  if (v === null || v === undefined || v === '') return '';
+  if (type === 'date') return dateText(v as Date | string, tz);
+  if (type === 'money') return Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return String(v);
+}
+
+async function previewTable(columns: PreviewColumn[], rows: ReportRow[]) {
+  const tz = await deploymentTz();
+  return {
+    columns: columns.map((c) => ({ label: c.label, type: c.type ?? 'string' })),
+    rows: rows.slice(0, PREVIEW_ROWS).map((r) =>
+      columns.map((c) => (c.key ? previewCell((r as Record<string, unknown>)[c.key], c.type, tz) : c.value ?? ''))
+    ),
+    total_rows: rows.length,
+  };
+}
+
+/** The columns a saved layout fills: mapped fields and fixed values (formulas and blanks are left to Excel). */
+const layoutColumns = (layout: TemplateLayout): PreviewColumn[] =>
+  layout.columns.flatMap((c): PreviewColumn[] => {
+    if (c.source.kind === 'field') return [{ label: c.headerText || c.source.key, key: c.source.key, type: FIELD_TYPE.get(c.source.key) }];
+    if (c.source.kind === 'const') return [{ label: c.headerText, value: c.source.value }];
+    return [];
+  });
+
+/** Row count (and total / balance) for a format's run, plus a table of what the file will hold. */
 export const previewReportTemplate = async (req: Request, res: Response) => {
   try {
     const template = await prisma.reportTemplate.findFirst({ where: { id: req.params.id as string, deletedAt: null } });
     if (!template) return notFound(res);
-    const { summary } = await resolveRun(specOf(template), req.body);
-    res.json({ success: true, data: summary });
+    const { summary, rows, filename } = await resolveRun(specOf(template), req.body);
+    const layout = template.layout as unknown as TemplateLayout;
+    const table = await previewTable(layoutColumns(layout), rows);
+    res.json({ success: true, data: { ...summary, filename, layout: template.name, sheets: [{ name: layout.sheetName.trim() || 'Sheet', ...table }] } });
   } catch (error) {
     runFailure(res, error, 'Preview export');
   }
@@ -505,7 +633,7 @@ export const generateReportTemplate = async (req: Request, res: Response) => {
 };
 
 const summaryBody = z.object({
-  customerId: z.string().uuid(),
+  customerId: z.string().uuid().optional(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
 });
@@ -520,6 +648,11 @@ export const summarizeCustomerExports = async (req: Request, res: Response) => {
     if (!parsed.success) return validationError(res, parsed.error);
     const { customerId, startDate, endDate } = parsed.data;
     const range = { startDate, endDate };
+    // No customer = the whole company: only a trip sheet exists at that level.
+    if (!customerId) {
+      const trips = (await resolveRun({ source: 'trips', customerId: null }, range)).summary;
+      return res.json({ success: true, data: { trips } });
+    }
     const [trips, statement, rates] = await Promise.all(
       REPORT_SOURCES.map((source) => resolveRun({ source, customerId }, range).then((r) => r.summary))
     );
@@ -530,10 +663,43 @@ export const summarizeCustomerExports = async (req: Request, res: Response) => {
 };
 
 const standardBody = z.object({
-  customerId: z.string().uuid(),
+  // Optional for trips (left out = every customer); statement and rates need one.
+  customerId: z.string().uuid().optional(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** The columns to put in, in this order (field keys). Left out = every column. */
+  columns: z.array(z.string().max(40)).max(60).optional(),
 });
+
+/**
+ * The standard sheet's columns: the ones picked, in the picked order, else all of them. Driver
+ * payout and balance are MERCON-internal; a standard export goes to the customer.
+ */
+function standardFields(source: ReportSource, columns?: string[]) {
+  const open = REPORT_FIELDS_BY_SOURCE[source].filter((f) => !INTERNAL_FIELDS.has(f.key));
+  if (!columns) return open;
+  const picked = columns.map((k) => open.find((f) => f.key === k)).filter((f): f is (typeof open)[number] => !!f);
+  if (!picked.length) throw new RunError(400, 'NO_COLUMNS', 'Pick at least one column');
+  return [...new Map(picked.map((f) => [f.key, f])).values()];
+}
+
+/** What MERCON's standard sheet will hold, before it is downloaded. */
+export const previewStandardExport = async (req: Request, res: Response) => {
+  try {
+    const source = req.params.source as ReportSource;
+    if (!(REPORT_SOURCES as readonly string[]).includes(source)) return notFound(res, 'Export type');
+    const parsed = standardBody.safeParse(req.body ?? {});
+    if (!parsed.success) return validationError(res, parsed.error);
+    const { customerId, startDate, endDate, columns } = parsed.data;
+    if (!customerId && source !== 'trips') throw new RunError(400, 'NO_CUSTOMER', 'Pick a customer for a statement or rates');
+    const fields = standardFields(source, columns);
+    const { rows, summary, filename } = await resolveRun({ source, customerId: customerId ?? null }, startDate && endDate ? { startDate, endDate } : {});
+    const table = await previewTable(fields.map((f) => ({ label: f.label, key: f.key, type: f.type })), rows);
+    res.json({ success: true, data: { ...summary, filename, layout: 'Mercon sheet', sheets: [{ name: 'Export', ...table }] } });
+  } catch (error) {
+    runFailure(res, error, 'Preview standard export');
+  }
+};
 
 /**
  * MERCON's own layout for a data type, for a customer without an uploaded
@@ -545,12 +711,13 @@ export const generateStandardExport = async (req: Request, res: Response) => {
     if (!(REPORT_SOURCES as readonly string[]).includes(source)) return notFound(res, 'Export type');
     const parsed = standardBody.safeParse(req.body ?? {});
     if (!parsed.success) return validationError(res, parsed.error);
-    const { customerId, startDate, endDate } = parsed.data;
+    const { customerId, startDate, endDate, columns } = parsed.data;
+    if (!customerId && source !== 'trips') throw new RunError(400, 'NO_CUSTOMER', 'Pick a customer for a statement or rates');
 
-    const { rows, tokens, filename } = await resolveRun({ source, customerId }, startDate && endDate ? { startDate, endDate } : {});
-    // Driver payout and balance are MERCON-internal; a standard export goes to the customer.
-    const fields = REPORT_FIELDS_BY_SOURCE[source].filter((f) => !INTERNAL_FIELDS.has(f.key));
+    const fields = standardFields(source, columns);
+    const { rows, tokens, filename } = await resolveRun({ source, customerId: customerId ?? null }, startDate && endDate ? { startDate, endDate } : {});
     const buffer = await buildStandardWorkbook({
+      totals: source === 'trips',
       title: `${tokens.customer} — ${REPORT_SOURCE_LABELS[source]}`,
       subtitle: [tokens.period, source === 'statement' ? `Opening balance ${tokens.opening_balance} · Closing balance ${tokens.closing_balance}` : '']
         .filter(Boolean)

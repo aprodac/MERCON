@@ -1,0 +1,218 @@
+/**
+ * Puts one trip-log send (shared-types tripLog) on a stop: added to a stop the
+ * trip already has, or made into a new stop in time order. Used by the office
+ * (tripLogController.logEntryToStop) and by the driver on a customer-app trip
+ * (mobileTripLog.driverPlaceLogEntry — "this screenshot is at <stop>", or an
+ * unplanned stop the office didn't set).
+ */
+import { DocStatus, Prisma, StopType } from '@prisma/client';
+import { renumberDutyStops, tripLogEntries } from '@mercon/shared-types';
+import { prisma } from '../db';
+
+export class PlaceLogError extends Error {
+  constructor(public status: number, public code: string, message: string) {
+    super(message);
+  }
+}
+
+export interface PlaceLogInput {
+  action: 'new' | 'attach';
+  stop_id?: string;
+  stop_type?: 'Pickup' | 'Dropoff';
+  name?: string;
+  /** Times read off the screenshots, confirmed by the operator. */
+  arrive_at?: string;
+  depart_at?: string;
+  needs_check?: boolean;
+  /** Who placed it — the office user (marks a confirmed read as checked), or null. */
+  verifiedBy?: string | null;
+  /** The driver placed it: kept as "to check" for the office, and tagged so. */
+  byDriver?: boolean;
+  /** A new stop: where the phone is now (else the screenshot's GPS). */
+  gps?: { lat: number; lng: number };
+  /**
+   * A new stop goes right after this one (the office said "Load" at a planned Offload stop:
+   * a second stop at the same place). Without it, an office stop is placed by time, which put
+   * it last when the later stops had no times yet (Lazin, 14 Nov #9579: "saved as the 6th stop").
+   */
+  after_stop_id?: string;
+}
+
+type Tx = Prisma.TransactionClient;
+
+/** "<place> load N" / "offload N" recounted in stop order after the stops changed (shared-types dutyStopNames). */
+async function renumberNamedStops(tx: Tx, tripId: string) {
+  const rest = await tx.tripStop.findMany({ where: { tripId, deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { id: true, location_name: true } });
+  for (const [id, location_name] of renumberDutyStops(rest)) await tx.tripStop.update({ where: { id }, data: { location_name } });
+}
+
+/** How a send was put on a stop: a stop made for it, or an existing stop and the times it had before. */
+type LogPlaced =
+  | { action: 'new'; stop_id: string }
+  | { action: 'attach'; stop_id: string; prev_arrival: string | null; prev_departure: string | null; prev_type?: 'Pickup' | 'Dropoff' };
+
+/** Where a stop sits in time: when it was reached, else when it was planned. */
+const whenOf = (s: { actual_arrival: Date | null; planned_arrival: Date | null }) =>
+  (s.actual_arrival ?? s.planned_arrival)?.getTime() ?? null;
+
+export async function placeLogEntry(tripId: string, entry: string, input: PlaceLogInput): Promise<string> {
+  const { action, stop_id, stop_type, name, arrive_at, depart_at, needs_check, verifiedBy = null, byDriver = false, gps, after_stop_id } = input;
+  const trip = await prisma.trip.findFirst({
+    where: { id: tripId, deletedAt: null },
+    select: {
+      id: true,
+      stops: {
+        where: { deletedAt: null },
+        orderBy: { stop_sequence: 'asc' },
+        select: { id: true, stop_sequence: true, leg_index: true, stop_type: true, actual_arrival: true, actual_departure: true, planned_arrival: true },
+      },
+    },
+  });
+  if (!trip) throw new PlaceLogError(404, 'NOT_FOUND', 'Trip not found');
+
+  const docs = await prisma.document.findMany({
+    where: { entity_type: 'Trip', entity_id: tripId, deletedAt: null, ai_extracted_json: { path: ['log_entry'], equals: entry } },
+    select: { id: true, file_url: true, createdAt: true, ai_extracted_json: true },
+  });
+  const [e] = tripLogEntries(docs);
+  if (!e) throw new PlaceLogError(404, 'NOT_FOUND', 'That update is not on this trip');
+  const at = new Date(e.at);
+  const arrival = arrive_at ? new Date(arrive_at) : null;
+  const departure = depart_at ? new Date(depart_at) : null;
+  if (arrival && departure && departure < arrival) throw new PlaceLogError(400, 'DEPARTURE_BEFORE_ARRIVAL', 'Left is before arrived');
+  const placedAt = arrival ?? at;
+  // The driver sends a stop's images when the work there is done, so the send is when the truck
+  // left it — what lateness by transit time is measured from (owner 30 Oct: one workflow for every
+  // trip; a MERCON trip has no screenshot for the office to read the time off).
+  const driverLeft = byDriver && !departure ? new Date() : null;
+
+  return prisma.$transaction(async (tx) => {
+    let target: string;
+    /** What this did, kept on the screenshots so "Undo" can take it back (unplaceLogEntry). */
+    let placed: LogPlaced;
+    if (action === 'attach') {
+      const stop = trip.stops.find((s) => s.id === stop_id);
+      if (!stop) throw new PlaceLogError(400, 'UNKNOWN_STOP', 'That stop is not on this trip');
+      placed = { action: 'attach', stop_id: stop.id, prev_arrival: stop.actual_arrival?.toISOString() ?? null, prev_departure: stop.actual_departure?.toISOString() ?? null };
+      // The office said Load where the plan had Offload (or the other way) on a stop nothing else is on:
+      // the planned stop becomes that kind, instead of a second stop at the same place next to an
+      // empty planned one (Lazin, 21 Nov #10059: "it shows up as a double stop").
+      const wantType = stop_type === 'Pickup' ? StopType.Pickup : stop_type === 'Dropoff' ? StopType.Dropoff : null;
+      if (wantType && wantType !== stop.stop_type && !byDriver) {
+        const othersOnStop = await prisma.document.count({
+          where: { deletedAt: null, entity_type: 'Trip', entity_id: tripId, id: { notIn: e.docs.map((d) => d.id) }, ai_extracted_json: { path: ['stop_id'], equals: stop.id } },
+        });
+        if (othersOnStop) throw new PlaceLogError(409, 'STOP_IN_USE', 'Another screenshot is already on that stop — save it as a new stop instead');
+        placed.prev_type = stop.stop_type === StopType.Pickup ? 'Pickup' : 'Dropoff';
+        await tx.tripStop.update({ where: { id: stop.id }, data: { stop_type: wantType } });
+      }
+      if (arrival || departure) {
+        // The operator confirmed these times: they are what gets saved.
+        await tx.tripStop.update({ where: { id: stop.id }, data: { ...(arrival ? { actual_arrival: arrival } : {}), ...(departure ? { actual_departure: departure } : {}) } });
+      } else {
+        // Only fills an empty arrival — a time already set (or corrected) wins.
+        await tx.tripStop.updateMany({ where: { id: stop.id, actual_arrival: null }, data: { actual_arrival: at } });
+      }
+      if (driverLeft) await tx.tripStop.updateMany({ where: { id: stop.id, actual_departure: null }, data: { actual_departure: driverLeft } });
+      target = stop.id;
+    } else {
+      // The driver adds the stop they are at: right before the next stop not reached yet (planned
+      // times are often already past). The office places a send in time order: before the first
+      // stop that comes later than it.
+      const lastReached = trip.stops.reduce((n, s, i) => (s.actual_arrival ? i : n), -1);
+      const later = trip.stops.findIndex((s) => { const w = whenOf(s); return w != null && w > placedAt.getTime(); });
+      const after = after_stop_id ? trip.stops.findIndex((s) => s.id === after_stop_id) : -1;
+      if (after_stop_id && after === -1) throw new PlaceLogError(400, 'UNKNOWN_STOP', 'That stop is not on this trip');
+      const pos = after !== -1 ? after + 1 : byDriver ? lastReached + 1 : later === -1 ? trip.stops.length : later;
+      const created = await tx.tripStop.create({
+        data: {
+          tripId,
+          stop_sequence: trip.stops.length + 1,
+          leg_index: (after !== -1 ? trip.stops[after] : trip.stops[pos] ?? trip.stops[trip.stops.length - 1])?.leg_index ?? 0,
+          stop_type: stop_type === 'Pickup' ? StopType.Pickup : StopType.Dropoff,
+          location_name: (name?.trim() || e.place || (byDriver ? 'Stop added by driver' : 'Stop')).slice(0, 120),
+          location_lat: gps?.lat ?? e.gps?.lat ?? null,
+          location_lng: gps?.lng ?? e.gps?.lng ?? null,
+          actual_arrival: placedAt,
+          ...(departure ?? driverLeft ? { actual_departure: departure ?? driverLeft } : {}),
+        },
+        select: { id: true },
+      });
+      const order = [...trip.stops.slice(0, pos).map((s) => s.id), created.id, ...trip.stops.slice(pos).map((s) => s.id)];
+      for (const [i, sid] of order.entries()) {
+        await tx.tripStop.update({ where: { id: sid }, data: { stop_sequence: i + 1 } });
+      }
+      target = created.id;
+      placed = { action: 'new', stop_id: created.id };
+      await renumberNamedStops(tx, tripId);
+    }
+    for (const d of e.docs) {
+      const meta = (d.ai_extracted_json ?? {}) as Record<string, unknown>;
+      await tx.document.update({
+        where: { id: d.id },
+        data: {
+          ai_extracted_json: { ...meta, stop_id: target, log_placed: placed, ...(byDriver ? { placed_by: 'driver', ...(action === 'new' ? { added_by_driver: true } : {}) } : {}) } as Prisma.InputJsonValue,
+          // A sure read, confirmed by the operator, is a checked time; an unsure one stays "to confirm".
+          ...((arrival || departure) && !needs_check && !byDriver ? { status: DocStatus.Verified, verified_by: verifiedBy } : {}),
+        },
+      });
+    }
+    return target;
+  });
+}
+
+/**
+ * Takes a send back off its stop (TestFlight 31 Oct 20:33: "Undo of make stop"): its screenshots
+ * are unplaced and "to check" again. A stop made for it goes (when nothing else sits on it); a stop
+ * it was added to gets back the times it had. A send placed before this was recorded only comes off.
+ *
+ * `keepStop`: the screenshot is being removed, not the stop (Lazin, 14 Nov #9579: "Tap to remove"
+ * on a wrong screenshot took the Muhayil stop away with it). A stop made for it stays, with its times;
+ * a stop it was added to gets back its earlier times, as with Undo. The right screenshot can then go on it.
+ */
+export async function unplaceLogEntry(tripId: string, entry: string, { keepStop = false }: { keepStop?: boolean } = {}): Promise<{ stop_removed: boolean }> {
+  const docs = await prisma.document.findMany({
+    where: { entity_type: 'Trip', entity_id: tripId, deletedAt: null, ai_extracted_json: { path: ['log_entry'], equals: entry } },
+    select: { id: true, ai_extracted_json: true },
+  });
+  if (!docs.length) throw new PlaceLogError(404, 'NOT_FOUND', 'That update is not on this trip');
+  const metaOf = (d: { ai_extracted_json: unknown }) => (d.ai_extracted_json ?? {}) as Record<string, unknown>;
+  const stopId = docs.map((d) => metaOf(d).stop_id).find((x): x is string => typeof x === 'string');
+  if (!stopId) throw new PlaceLogError(409, 'NOT_PLACED', 'That update is not on a stop');
+  const placed = docs.map((d) => metaOf(d).log_placed as LogPlaced | undefined).find((p) => p?.stop_id === stopId);
+
+  return prisma.$transaction(async (tx) => {
+    for (const d of docs) {
+      const { stop_id: _s, log_placed: _p, placed_by: _b, added_by_driver: _a, ...rest } = metaOf(d);
+      await tx.document.update({
+        where: { id: d.id },
+        data: { ai_extracted_json: rest as Prisma.InputJsonValue, status: DocStatus.PendingReview, verified_by: null },
+      });
+    }
+    let stopRemoved = false;
+    if (placed?.action === 'new' && !keepStop) {
+      // Anything else on that stop since (another send, a photo) keeps it.
+      const others = await tx.document.count({
+        where: { deletedAt: null, id: { notIn: docs.map((d) => d.id) }, ai_extracted_json: { path: ['stop_id'], equals: stopId } },
+      });
+      if (!others) {
+        await tx.tripStop.update({ where: { id: stopId }, data: { deletedAt: new Date() } });
+        const rest = await tx.tripStop.findMany({ where: { tripId, deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { id: true } });
+        for (const [i, s] of rest.entries()) await tx.tripStop.update({ where: { id: s.id }, data: { stop_sequence: i + 1 } });
+        await renumberNamedStops(tx, tripId);
+        stopRemoved = true;
+      }
+    } else if (placed?.action === 'attach') {
+      await tx.tripStop.update({
+        where: { id: stopId },
+        data: {
+          actual_arrival: placed.prev_arrival ? new Date(placed.prev_arrival) : null,
+          actual_departure: placed.prev_departure ? new Date(placed.prev_departure) : null,
+          // A planned stop whose Load / Offload was changed for this send gets its planned kind back.
+          ...(placed.prev_type ? { stop_type: placed.prev_type === 'Pickup' ? StopType.Pickup : StopType.Dropoff } : {}),
+        },
+      });
+    }
+    return { stop_removed: stopRemoved };
+  });
+}

@@ -1,5 +1,5 @@
 import { api, ApiResponse } from '@/lib/api';
-import type { DriverGroup, DriverReason } from '@mercon/shared-types';
+import type { DriverGroup, DriverReason, SameDayConflict } from '@mercon/shared-types';
 import type { ResolvedLocation } from './vehicleService';
 
 export type TripStatus = 'Draft' | 'Scheduled' | 'Loading' | 'Dispatched' | 'AtPickup' | 'InTransit' | 'AtDelivery' | 'Completed' | 'Invoiced' | 'Cancelled' | 'Delayed' | 'Emergency' | (string & {});
@@ -58,8 +58,10 @@ export interface ChargeReviewTrip {
     location: { name: string } | null;
     actual_arrival: string | null;
     actual_departure: string | null;
+    leg_index?: number | null;
   }[];
   charges: { id: string; charge_type: string; amount: number | string }[];
+  rate_category?: string | null;
 }
 
 export type { CustomerChargeHabit } from '@mercon/shared-types';
@@ -119,6 +121,15 @@ export interface VehicleRecommendation {
   priority: number;
   isAvailable: boolean;
   unavailabilityReason?: string;
+}
+
+/** "Undo driver's step" history (GET /trips/:id step_backs). */
+export interface TripStepBackEntry {
+  at: string;
+  by: string | null;
+  from: string | null;
+  to: string | null;
+  photos: { choice: 'move' | 'remove' | 'keep'; count: number; moved_to: string | null; removed_at?: string | null; restorable?: number } | null;
 }
 
 export interface Trip {
@@ -228,6 +239,8 @@ export interface Trip {
     billing_type?: string | null;
     driver_payout?: number | null;
   } | null;
+  /** Times the office took the trip back a step, newest first. */
+  step_backs?: TripStepBackEntry[];
 }
 
 export function getTripPayloadCapacity(trip: Partial<Trip>): string {
@@ -394,6 +407,9 @@ export interface MonthlyBoardTrip {
   planned_end: string | null;
   actual_start: string | null;
   actual_end: string | null;
+  /** Finer driver state (e.g. RETURN_LOADING) — for the Daily sets chip. */
+  driver_workflow_state?: string | null;
+  stops?: { done: number; total: number } | null;
   /** The day came from createdAt because the trip was never scheduled. */
   date_is_inferred: boolean;
   driver: { id: string; ref_id: string | null; name: string; phone_primary: string | null; avatar_url?: string | null } | null;
@@ -467,6 +483,23 @@ export interface UpdateTripFinancialsPayload {
   update_quotation_payout?: boolean;
 }
 
+/** backend services/tripStepBack.ts */
+export interface TripProgressStep { index: number; key: string; label: string; next: string; done: boolean; at: string | null }
+export interface TripProgressSteps {
+  steps: TripProgressStep[];
+  current: number;
+  can_step_back: boolean;
+  blocked_reason: string | null;
+  photos_after: Record<number, number>;
+}
+export interface StepBackResult {
+  trip_id: string;
+  from: { index: number; label: string };
+  to: { index: number; label: string; next: string };
+  cleared: number;
+  photos: { choice: 'move' | 'remove' | 'keep'; count: number; moved_to: string | null };
+}
+
 export const tripService = {
   async getAll(filters: TripFilters = {}): Promise<ApiResponse<Trip[]>> {
     const res = await api.get<ApiResponse<Trip[]>>('/trips', { params: filters });
@@ -500,6 +533,11 @@ export const tripService = {
   /** Answer "any extra charges?" — adds the sub-charges (billed to the customer); [] = none. */
   async reviewCharges(id: string, charges: NewSubCharge[]): Promise<void> {
     await api.post(`/trips/${id}/charge-review`, { charges });
+  },
+
+  /** After adding a stop to an existing trip: optional extra-stop charge line and/or driver payout raise. */
+  async addExtraStop(id: string, payload: { charge?: NewSubCharge; driver_payout_increase?: number }): Promise<void> {
+    await api.post(`/trips/${id}/extra-stop`, payload);
   },
 
   async create(payload: CreateTripPayload): Promise<Trip> {
@@ -546,6 +584,24 @@ export const tripService = {
     } catch {
       return [];
     }
+  },
+
+  /** The trip's steps (done / not done) and how many photos each "go back to here" affects. */
+  async progressSteps(id: string): Promise<TripProgressSteps> {
+    const res = await api.get<ApiResponse<TripProgressSteps>>(`/trips/${id}/progress-steps`);
+    return res.data.data;
+  },
+
+  /** Take the trip back to step `to_index` (-1 = not started). Photos taken after it: move onto the redone step, remove, or keep. */
+  /** Bring back the photos a step-back removed. */
+  async restoreStepBackPhotos(id: string, removedAt: string): Promise<number> {
+    const res = await api.post<ApiResponse<{ restored: number }>>(`/trips/${id}/step-back/restore-photos`, { removed_at: removedAt });
+    return res.data.data.restored;
+  },
+
+  async stepBack(id: string, body: { to_index: number; photos: 'move' | 'remove' | 'keep' }): Promise<StepBackResult> {
+    const res = await api.post<ApiResponse<StepBackResult>>(`/trips/${id}/step-back`, body);
+    return res.data.data;
   },
 
   async updateStatus(id: string, status: TripStatus): Promise<Trip> {
@@ -670,6 +726,12 @@ export const tripService = {
 
   async bulkUpdateStatus(ids: string[], status: string): Promise<void> {
     await api.post('/trips/bulk-update-status', { ids, status });
+  },
+
+  /** Which of these new trips' drivers already have a trip that day (Create Trip warns). */
+  async sameDayCheck(trips: Array<{ driver_id?: string; co_driver_id?: string; planned_start: string }>): Promise<SameDayConflict[]> {
+    const res = await api.post<ApiResponse<SameDayConflict[]>>('/trips/same-day-check', { trips });
+    return res.data.data ?? [];
   },
 
   async bulkImport(rows: BulkImportTripRow[]): Promise<BulkImportResult> {

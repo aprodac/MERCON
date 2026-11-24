@@ -5,14 +5,14 @@
  * a single list. Sharing is the web's live-tracking links.
  */
 import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, Linking, Image } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, Linking, Image, TextInput, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
+import { quotationsApi } from '@/features/quotations/api/quotationsApi';
 import { useQuery } from '@tanstack/react-query';
 import { setStringAsync } from '../../../lib/clipboard';
-import {
-  ArrowLeft, ChevronRight, Copy, ExternalLink, MapPin, MessageCircle, Phone, ReceiptText, Share2, SquarePen, Tag, Users,
-} from 'lucide-react-native';
+import { ArrowLeft, BarChart3, ChevronRight, Copy, ExternalLink, MapPin, MessageCircle, Phone, ReceiptText, Search, Share2, SquarePen, Tag, Timer, Users, X, Plus, Check, FileSpreadsheet } from 'lucide-react-native';
 import { EmptyHint, PageTitle, SectionLabel, TabIcon, Tile } from '@/components/pageCues';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
@@ -24,6 +24,7 @@ import { Card, Chip, INK, MUTED, PAGE, tap } from '../../trips/details/component
 import { fmtDay, fmtSar, niceName } from '../../trips/create/components/ui';
 import { daysOverdue, useCustomerDetail } from './useCustomerDetail';
 import { customerDetailApi, type CustomerTrip } from './customerDetailApi';
+import { PlacesTab } from './PlacesTab';
 
 type Tab = 'trips' | 'sharing' | 'invoices' | 'quotes' | 'places';
 
@@ -63,6 +64,7 @@ export default function CustomerDetailsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<Tab>('trips');
   const [toast, setToast] = useState<string | null>(null);
+  const [quoteSearch, setQuoteSearch] = useState('');
 
   // Tracking links are asked for only once the Sharing tab is opened.
   const liveIds = c.trips.live.map((t) => t.id);
@@ -70,6 +72,37 @@ export default function CustomerDetailsScreen() {
   const linkQ = useQuery({ queryKey: ['customers', 'detail', cid, 'tracking-link'], queryFn: () => customerDetailApi.trackingLink(cid), enabled: sharing && !!cid });
   const tripLinksQ = useQuery({ queryKey: ['customers', 'detail', cid, 'trip-links', liveIds], queryFn: () => operatorService.trackingLinks(liveIds), enabled: sharing && liveIds.length > 0 });
 
+  const [pickedQ, setPickedQ] = useState<Set<string> | null>(null);
+  const [deletingQ, setDeletingQ] = useState(false);
+  const togglePickQ = (qid: string) => setPickedQ((cur) => {
+    const next = new Set(cur ?? []);
+    if (next.has(qid)) next.delete(qid); else next.add(qid);
+    return next;
+  });
+  const deletePickedQ = () => {
+    const ids = [...(pickedQ ?? [])];
+    if (!ids.length) return;
+    Alert.alert(`Delete ${ids.length} quotation${ids.length === 1 ? '' : 's'}?`, 'This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          setDeletingQ(true);
+          try {
+            await quotationsApi.bulkDelete(ids);
+            setPickedQ(null);
+            await c.refresh();
+          } catch (e) {
+            const used = (e as { response?: { status?: number } })?.response?.status === 409;
+            Alert.alert('Not deleted', used ? 'Some of these are used by trips. Set them inactive instead, or delete them on the web.' : getApiErrorMessage(e));
+          } finally {
+            setDeletingQ(false);
+          }
+        },
+      },
+    ]);
+  };
   const refresh = async () => {
     setRefreshing(true);
     setNow(Date.now());
@@ -291,13 +324,67 @@ export default function CustomerDetailsScreen() {
     }
 
     if (tab === 'quotes') {
+      // Search a long list (TestFlight 28 Oct: "Search option quote"): every word must appear in the
+      // quote's name / route, truck size, line type, price or number.
+      const words = quoteSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const quotes = words.length
+        ? c.quotations.filter((q) => {
+          const hay = [q.name, q.vehicle_class, q.vehicle_type, q.line_type, String(Number(q.rate) || ''), (q as { quotation_number?: number | null }).quotation_number != null ? `#${(q as { quotation_number?: number | null }).quotation_number}` : '']
+            .filter(Boolean).join(' ').toLowerCase().replace(/_/g, ' ');
+          return words.every((w) => hay.includes(w));
+        })
+        : c.quotations;
       return (
         <Card style={s.listCard}>
+          {/* WhatsApp 1 Nov (#6808): "Customer > quotation > no add option". */}
+          <View style={s.quoteTools}>
+            <TouchableOpacity style={s.addQuote} onPress={() => router.push({ pathname: '/quotation-edit', params: { customerId: id } })} activeOpacity={0.8} accessibilityRole="button">
+              <Plus size={16} color="#2563EB" strokeWidth={2.6} />
+              <Text style={s.addQuoteText}>New quotation</Text>
+            </TouchableOpacity>
+            {/* Select several to delete (owner 2 Nov: add / edit / delete quotations from the customer's page). */}
+            {c.quotations.length ? (
+              <TouchableOpacity onPress={() => setPickedQ((p) => (p ? null : new Set()))} hitSlop={8} accessibilityRole="button">
+                <Text style={s.addQuoteText}>{pickedQ ? 'Cancel' : 'Select'}</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+          {pickedQ ? (
+            <View style={s.pickRow}>
+              <TouchableOpacity onPress={() => setPickedQ(pickedQ.size === quotes.length ? new Set() : new Set(quotes.map((q) => q.id)))} hitSlop={8}>
+                <Text style={s.addQuoteText}>{pickedQ.size === quotes.length ? 'None' : 'All'}</Text>
+              </TouchableOpacity>
+              <Text style={s.pickCount}>{pickedQ.size} selected</Text>
+              <TouchableOpacity style={[s.pickDelete, (!pickedQ.size || deletingQ) && { opacity: 0.4 }]} disabled={!pickedQ.size || deletingQ} onPress={deletePickedQ} accessibilityRole="button">
+                <Text style={s.pickDeleteText}>{deletingQ ? 'Deleting…' : 'Delete'}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+          {c.quotations.length > 5 ? (
+            <View style={s.search}>
+              <Search size={16} color={MUTED} />
+              <TextInput
+                value={quoteSearch}
+                onChangeText={setQuoteSearch}
+                placeholder={`Search ${c.quotations.length} quotes · place, size, 12 hours…`}
+                placeholderTextColor="#A0A0AA"
+                style={s.searchInput}
+                autoCorrect={false}
+                returnKeyType="search"
+              />
+              {quoteSearch ? <TouchableOpacity onPress={() => setQuoteSearch('')} hitSlop={8} accessibilityLabel="Clear search"><X size={16} color={MUTED} /></TouchableOpacity> : null}
+            </View>
+          ) : null}
           {c.quotationsLoading ? <EmptyHint>Loading…</EmptyHint>
             : c.quotations.length === 0 ? <EmptyHint>No active quotations.</EmptyHint>
-            : c.quotations.slice(0, 40).map((q, i) => (
-              <TouchableOpacity key={q.id} style={[s.line, i > 0 && s.lineBorder]} activeOpacity={0.6} onPress={() => router.push({ pathname: '/quotation-details', params: { id: q.id } })}>
-                <Tile icon={Tag} />
+            : quotes.length === 0 ? <EmptyHint>{`No quote matches “${quoteSearch.trim()}”.`}</EmptyHint>
+            : quotes.slice(0, words.length ? 200 : 40).map((q, i) => (
+              <TouchableOpacity key={q.id} style={[s.line, i > 0 && s.lineBorder]} activeOpacity={0.6}
+                onPress={() => (pickedQ ? togglePickQ(q.id) : router.push({ pathname: '/quotation-details', params: { id: q.id } }))}
+                onLongPress={() => togglePickQ(q.id)} delayLongPress={350}>
+                {pickedQ ? (
+                  <View style={[s.tick, pickedQ.has(q.id) && s.tickOn]}>{pickedQ.has(q.id) ? <Check size={13} color="#fff" strokeWidth={3.2} /> : null}</View>
+                ) : <Tile icon={Tag} />}
                 <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
                   <Text style={s.rowTitle} numberOfLines={1}>{niceName(q.name) || 'Quotation'}</Text>
                   <Text style={s.sub} numberOfLines={1}>{[q.vehicle_class || q.vehicle_type, q.line_type].filter(Boolean).join('  ·  ')}</Text>
@@ -306,33 +393,12 @@ export default function CustomerDetailsScreen() {
                 <ChevronRight size={16} color="#C4C4CC" />
               </TouchableOpacity>
             ))}
-          {c.quotations.length > 40 ? <Text style={[s.sub, s.lineBorder, { paddingVertical: 12 }]}>Showing 40 of {c.quotations.length}. Open Quotations for the full list.</Text> : null}
+          {!words.length && c.quotations.length > 40 ? <Text style={[s.sub, s.lineBorder, { paddingVertical: 12 }]}>Showing 40 of {c.quotations.length}. Open Quotations for the full list.</Text> : null}
         </Card>
       );
     }
 
-    return (
-      <Card style={s.listCard}>
-        {c.placesLoading ? <EmptyHint>Loading…</EmptyHint>
-          : c.places.length === 0 ? <EmptyHint>No saved places.</EmptyHint>
-          : c.places.slice(0, 60).map((p, i) => (
-            <TouchableOpacity
-              key={p.id}
-              style={[s.line, i > 0 && s.lineBorder]}
-              disabled={p.lat == null || p.lng == null}
-              activeOpacity={0.6}
-              onPress={() => Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`).catch(() => {})}
-            >
-              <Tile icon={MapPin} />
-              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                <Text style={s.rowTitle} numberOfLines={1}>{niceName(p.name)}</Text>
-                {p.city || p.address ? <Text style={s.sub} numberOfLines={1}>{[p.city, p.address].filter(Boolean).join('  ·  ')}</Text> : null}
-              </View>
-              {p.lat != null && p.lng != null ? <ChevronRight size={16} color="#C4C4CC" /> : null}
-            </TouchableOpacity>
-          ))}
-      </Card>
-    );
+    return <PlacesTab customerId={cid} places={c.places} loading={c.placesLoading} onChanged={c.refresh} />;
   };
 
   return (
@@ -407,6 +473,48 @@ export default function CustomerDetailsScreen() {
                 <SquarePen size={16} color={INK} strokeWidth={2.2} />
               </TouchableOpacity>
             </TouchableOpacity>
+            <TouchableOpacity
+              style={[s.line, s.lineBorder]}
+              activeOpacity={0.6}
+              onPress={() => { tap(); router.push({ pathname: '/transit-times', params: { customerId: customer.id, customerName: name } }); }}
+              accessibilityRole="button"
+              accessibilityLabel="Transit times"
+            >
+              <Tile icon={Timer} />
+              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                <Text style={s.rowLabel}>Transit times</Text>
+                <Text style={s.rowTitle} numberOfLines={1}>Planned vs actual, per route</Text>
+              </View>
+              <ChevronRight size={18} color={MUTED} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[s.line, s.lineBorder]}
+              activeOpacity={0.6}
+              onPress={() => { tap(); router.push({ pathname: '/report-customer', params: { customer_id: customer.id, period: 'month' } } as any); }}
+              accessibilityRole="button"
+              accessibilityLabel="Customer report"
+            >
+              <Tile icon={BarChart3} />
+              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                <Text style={s.rowLabel}>Report</Text>
+                <Text style={s.rowTitle} numberOfLines={1}>On time, late trips, their Excel</Text>
+              </View>
+              <ChevronRight size={18} color={MUTED} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[s.line, s.lineBorder]}
+              activeOpacity={0.6}
+              onPress={() => { tap(); router.push({ pathname: '/report-formats', params: { customer: customer.id } } as any); }}
+              accessibilityRole="button"
+              accessibilityLabel="Excel formats"
+            >
+              <Tile icon={FileSpreadsheet} />
+              <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                <Text style={s.rowLabel}>Excel formats</Text>
+                <Text style={s.rowTitle} numberOfLines={1}>Their own sheet layouts, filled with your trips</Text>
+              </View>
+              <ChevronRight size={18} color={MUTED} />
+            </TouchableOpacity>
           </Card>
         </View>
 
@@ -443,6 +551,17 @@ function Figure({ value, label, accent }: { value: string; label: string; accent
 }
 
 const s = StyleSheet.create({
+  quoteTools: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  pickRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8, marginBottom: 4, borderTopWidth: StyleSheet.hairlineWidth, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: '#E4E4E7' },
+  pickCount: { flex: 1, fontSize: 13.5, fontWeight: '700', color: INK },
+  pickDelete: { backgroundColor: '#B42318', borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8 },
+  pickDeleteText: { color: '#fff', fontSize: 13.5, fontWeight: '800' },
+  tick: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: '#C4C4CC', alignItems: 'center', justifyContent: 'center', marginRight: 4 },
+  tickOn: { backgroundColor: INK, borderColor: INK },
+  addQuote: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 4 },
+  addQuoteText: { fontSize: 14, fontWeight: '800', color: '#2563EB' },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#F6F6F7', borderRadius: 12, paddingHorizontal: 12, marginBottom: 6 },
+  searchInput: { flex: 1, paddingVertical: 9, fontSize: 14, color: INK },
   page: { flex: 1, backgroundColor: PAGE },
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 8 },
   barBtn: { width: 40, height: 40, borderRadius: 13, backgroundColor: Colors.white, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E9E9EC' },

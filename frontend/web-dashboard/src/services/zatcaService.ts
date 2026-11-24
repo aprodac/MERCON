@@ -31,7 +31,13 @@ export const zatcaService = {
   },
 
   async connect(otp: string): Promise<ZatcaStatus> {
-    const res = await api.post<ApiResponse<ZatcaStatus>>('/zatca/connect', { otp });
+    // Connecting also runs ZATCA's compliance checks (signed samples), so it can take a while
+    const res = await api.post<ApiResponse<ZatcaStatus>>('/zatca/connect', { otp }, { timeout: 120_000 });
+    return res.data.data!;
+  },
+
+  async runComplianceChecks(): Promise<ZatcaStatus> {
+    const res = await api.post<ApiResponse<ZatcaStatus>>('/zatca/compliance-checks', {}, { timeout: 120_000 });
     return res.data.data!;
   },
 

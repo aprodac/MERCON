@@ -15,11 +15,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2, CalendarRange, ChevronDown, MapPin, Plus, Route, Truck, Wallet, X } from 'lucide-react-native';
+import { Building2, CalendarRange, ChevronDown, GripVertical, MapPin, Plus, Route, Truck, Wallet, X } from 'lucide-react-native';
+import { DragReorder } from '@/components/DragReorder';
 import { LINE_TYPES, TRUCK_CLASSES, lineTypeLabel, normalizeBillingTypeToken, normalizeLineTypeToken } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { DatePickerModal } from '@mercon/mobile-shared/components/common/DateTimePickerModal';
-import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
+import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
+import { DeleteRecord } from '@/components/DeleteRecord';
 import {
   operatorService, useOperatorCustomers,
   type OperatorLocation, type OperatorQuotationDetail,
@@ -60,7 +62,7 @@ const money = (v: string) => v.replace(/[^0-9.]/g, '');
 
 export default function QuotationEditScreen() {
   const router = useRouter();
-  const { id, copyFrom } = useLocalSearchParams<{ id?: string; copyFrom?: string }>();
+  const { id, copyFrom, customerId: forCustomer } = useLocalSearchParams<{ id?: string; copyFrom?: string; customerId?: string }>();
   const isNew = !id;
   const sourceId = id || copyFrom;
   const [quotation, setQuotation] = useState<OperatorQuotationDetail | null>(null);
@@ -76,7 +78,7 @@ export default function QuotationEditScreen() {
   }, [sourceId]);
 
   const body = () => {
-    if (isNew && !copyFrom) return <QuotationForm onDone={() => router.back()} />;
+    if (isNew && !copyFrom) return <QuotationForm presetCustomerId={forCustomer} onDone={() => router.back()} />;
     if (loadError) return <Text style={formStyles.errorText}>{loadError}</Text>;
     if (!quotation) return <ActivityIndicator color={Colors.primary} style={{ marginTop: 48 }} />;
     // Duplicate: a new quotation starting from this one's route, truck and price.
@@ -97,14 +99,14 @@ export default function QuotationEditScreen() {
   );
 }
 
-function QuotationForm({ quotation, template, onDone }: { quotation?: OperatorQuotationDetail; template?: OperatorQuotationDetail; onDone: () => void }) {
+function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quotation?: OperatorQuotationDetail; template?: OperatorQuotationDetail; presetCustomerId?: string; onDone: () => void }) {
   /** Where the fields start from: the quotation being edited, or the one being duplicated. */
   const src = quotation ?? template;
   const queryClient = useQueryClient();
   const isNew = !quotation;
   const { customers } = useOperatorCustomers();
 
-  const [customerId, setCustomerId] = useState(src?.customerId ?? '');
+  const [customerId, setCustomerId] = useState(src?.customerId ?? presetCustomerId ?? '');
   const [stops, setStops] = useState<StopDraft[]>(() => {
     const existing = [...(src?.stops ?? [])].sort((a, b) => a.sequence - b.sequence);
     if (existing.length >= 2) {
@@ -164,6 +166,20 @@ function QuotationForm({ quotation, template, onDone }: { quotation?: OperatorQu
   };
   const addStop = () => setStops((list) => [...list.slice(0, -1), newStop('Rest', list[list.length - 1].leg_index), list[list.length - 1]]);
   const removeStop = (key: string) => setStops((list) => list.filter((s) => s.key !== key));
+  /**
+   * Drag a place along the route (TestFlight 31 Oct 17:22: "option to edit the route … like
+   * dragging and deleting some stop"). The places move; each slot keeps its load / drop-off type
+   * and leg, so the route still starts with a pickup and ends with a drop-off.
+   */
+  const moveStop = (from: number, to: number) => setStops((list) => {
+    if (to < 0 || to >= list.length || from === to) return list;
+    const places = list.map((s) => ({ locationId: s.locationId, name: s.name }));
+    const [moved] = places.splice(from, 1);
+    places.splice(to, 0, moved);
+    return list.map((s, i) => ({ ...s, ...places[i] }));
+  });
+  // The page holds still while a stop is dragged.
+  const [dragging, setDragging] = useState(false);
 
   const changeBilling = (b: Billing) => {
     setBilling(b);
@@ -249,7 +265,7 @@ function QuotationForm({ quotation, template, onDone }: { quotation?: OperatorQu
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={formStyles.scroll} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={formStyles.scroll} keyboardShouldPersistTaps="handled" scrollEnabled={!dragging}>
         <Section title="Customer" Icon={Building2}>
           <Field
             label="Customer"
@@ -265,16 +281,21 @@ function QuotationForm({ quotation, template, onDone }: { quotation?: OperatorQu
         </Section>
 
         <Section title="Route" Icon={Route} note="Where the truck loads, any stops on the way, and where it delivers.">
-          <View style={s.stops}>
-            {stops.map((st, i) => {
+          <DragReorder
+            items={stops}
+            keyOf={(st) => st.key}
+            gap={8}
+            onMove={moveStop}
+            onDragging={setDragging}
+            renderRow={(st, i, handle) => {
               const edge = i === 0 || i === stops.length - 1;
               return (
-                <View key={st.key} style={s.stopRow}>
+                <View style={s.stopRow}>
                   <View style={s.rail}>
                     <View style={[s.pin, i === stops.length - 1 && s.pinEnd, !edge && s.pinMid]} />
-                    {i < stops.length - 1 ? <View style={s.railLine} /> : null}
+                    {i < stops.length - 1 && !handle.active ? <View style={s.railLine} /> : null}
                   </View>
-                  <TouchableOpacity style={[s.stopBox, errors.route && !st.name.trim() ? { borderColor: Colors.error } : null]} activeOpacity={0.7} onPress={() => openStop(st.key)}>
+                  <TouchableOpacity style={[s.stopBox, handle.active && s.stopBoxDrag, errors.route && !st.name.trim() ? { borderColor: Colors.error } : null]} activeOpacity={0.7} onPress={() => openStop(st.key)}>
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={s.stopCap}>{stopLabel(i)}</Text>
                       <Text style={[s.stopName, !st.name && { color: Colors.gray400, fontWeight: '400' }]} numberOfLines={1}>
@@ -287,10 +308,22 @@ function QuotationForm({ quotation, template, onDone }: { quotation?: OperatorQu
                       </TouchableOpacity>
                     )}
                   </TouchableOpacity>
+                  {/* Hold and drag to move this place along the route. */}
+                  <View
+                    {...handle.handlers}
+                    style={s.grip}
+                    accessible
+                    accessibilityRole="adjustable"
+                    accessibilityLabel={`Move ${stopLabel(i)}`}
+                    accessibilityActions={[{ name: 'increment', label: 'Move down' }, { name: 'decrement', label: 'Move up' }]}
+                    onAccessibilityAction={(e) => moveStop(i, e.nativeEvent.actionName === 'increment' ? i + 1 : i - 1)}
+                  >
+                    <GripVertical size={20} color={handle.active ? Colors.charcoal : Colors.gray400} />
+                  </View>
                 </View>
               );
-            })}
-          </View>
+            }}
+          />
           {errors.route ? <Text style={s.error}>{errors.route}</Text> : null}
           <TouchableOpacity style={s.addStop} activeOpacity={0.75} onPress={() => { tap(); addStop(); }}>
             <Plus size={15} color={Colors.charcoal} strokeWidth={2.4} />
@@ -392,6 +425,15 @@ function QuotationForm({ quotation, template, onDone }: { quotation?: OperatorQu
             />
           ) : null}
         </Section>
+        {quotation ? (
+          <DeleteRecord
+            label="Delete quotation"
+            name={quotation.name || 'this quotation'}
+            consequence="New trips can no longer use this rate. A quotation that trips already use can't be deleted — switch it off (Active) instead."
+            run={() => api.delete(`/quotations/${quotation.id}`)}
+            backTo="/quotations"
+          />
+        ) : null}
       </ScrollView>
 
       <SaveBar label={isNew ? 'Create quotation' : 'Save changes'} onPress={handleSave} saving={saving} />
@@ -437,6 +479,7 @@ function QuotationForm({ quotation, template, onDone }: { quotation?: OperatorQu
       <DatePickerModal
         visible={datePicker !== null}
         onClose={() => setDatePicker(null)}
+        title={datePicker === 'from' ? 'Valid from' : 'Valid until'}
         selectedDate={(datePicker === 'from' ? validFrom : validTo) || toDDMMYYYY(new Date().toISOString())}
         onSelectDate={(d) => {
           if (datePicker === 'from') setValidFrom(d); else setValidTo(d);
@@ -481,6 +524,8 @@ const s = StyleSheet.create({
   },
   stopCap: { fontSize: 11, fontWeight: '600', color: Colors.gray500 },
   stopName: { fontSize: 15, fontWeight: '600', color: Colors.charcoal, marginTop: 1 },
+  grip: { width: 32, alignItems: 'center', justifyContent: 'center' },
+  stopBoxDrag: { borderColor: Colors.charcoal },
   addStop: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 42, borderRadius: 12,
     borderWidth: 1, borderColor: Colors.gray200, borderStyle: 'dashed', backgroundColor: Colors.gray50,

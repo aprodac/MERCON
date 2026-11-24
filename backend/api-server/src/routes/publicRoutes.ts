@@ -3,6 +3,7 @@ import { getPublicTripEvidence } from '../controllers/publicController';
 import { getPublicShare } from '../controllers/operatorInboxController';
 import { getPublicFleetTracking, getPublicTracking, getTrackingPreviewTags, getTrackingPreviewCard } from '../controllers/trackingController';
 import { createPublicTrackingRateLimit } from '../middlewares/rateLimit';
+import { getPartnerTrip, postPartnerLocation, postPartnerStep, partnerPhotoUpload } from '../controllers/partnerLinkController';
 
 const router = Router();
 
@@ -18,5 +19,9 @@ router.get('/fleet/:token', createPublicTrackingRateLimit(), getPublicFleetTrack
 router.get('/og/:kind/:token', createPublicTrackingRateLimit(), getTrackingPreviewTags);
 // The white preview card image those tags point at.
 router.get('/og/:kind/:token/card.png', createPublicTrackingRateLimit(), getTrackingPreviewCard);
+// A third-party driver's one-trip page: stops, Arrived / Left with a photo, position while open.
+router.get('/partner/:token', createPublicTrackingRateLimit(), getPartnerTrip);
+router.post('/partner/:token/step', createPublicTrackingRateLimit(), partnerPhotoUpload.single('file'), postPartnerStep);
+router.post('/partner/:token/location', createPublicTrackingRateLimit(), postPartnerLocation);
 
 export default router;

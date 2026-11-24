@@ -17,6 +17,7 @@ import {
 } from './chargeReviewApi';
 import { CompanyAvatar, initialsOf, niceName, shortName } from '../trips/create/components/ui';
 import { DriverAvatar } from '../drivers/components/DriverAvatar';
+import { splitLegs } from '../trips/tripLegs';
 
 const BRAND = '#FA634E';
 const INK = '#2D2B2C';
@@ -31,12 +32,14 @@ const sar = (n: number) => `SAR ${n.toLocaleString('en-US', { maximumFractionDig
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 const MONO = Platform.select({ ios: 'Menlo', default: 'monospace' });
 
-/** First pickup → last drop, and how many work stops sit in between. */
+/** First pickup → last drop (a round trip: its way out), and how many work stops sit in between. */
 function routeOf(trip: ChargeReviewTrip) {
-  const stops = trip.stops ?? [];
+  const all = trip.stops ?? [];
+  const legs = splitLegs(all, trip.rate_category);
+  const stops = legs.round ? legs.outbound : all;
   const name = (st?: ChargeReviewTrip['stops'][number]) => niceName(st?.location?.name || st?.location_name) || '—';
   const work = stops.filter((st) => st.stop_type === 'Pickup' || st.stop_type === 'Dropoff');
-  return { from: name(work[0] || stops[0]), to: name(work[work.length - 1] || stops[stops.length - 1]), extra: Math.max(0, work.length - 2) };
+  return { from: name(work[0] || stops[0]), to: name(work[work.length - 1] || stops[stops.length - 1]), extra: Math.max(0, work.length - 2), round: legs.round };
 }
 
 const SNOOZE = [{ label: '15 min', minutes: 15 }, { label: '1 hour', minutes: 60 }, { label: '4 hours', minutes: 240 }, { label: 'Tomorrow', minutes: 1440 }];
@@ -180,7 +183,7 @@ export function ChargeAssistant({ userName }: { userName?: string }) {
     <>
       {left > 0 && !open && (
         <Pressable onPress={openSheet} accessibilityRole="button" accessibilityLabel={`Extra charges: ${left} trips to check`} style={s.fab} hitSlop={8}>
-          <CrewChief ref={tileChief} size={58} look={config.look} />
+          <CrewChief ref={tileChief} size={46} look={config.look} />
           <View style={s.count}><Text style={s.countText}>{left > 99 ? '99+' : left}</Text></View>
         </Pressable>
       )}
@@ -194,16 +197,20 @@ export function ChargeAssistant({ userName }: { userName?: string }) {
               <CrewChief ref={chief} size={44} look={config.look} />
               <View style={{ flex: 1 }}>
                 <Text style={s.headTitle}>Extra charges</Text>
-                {trip && !flash ? <Text style={s.headSub}>{Math.min(answered + 1, of)} of {of} to check</Text> : null}
+                {trip ? <Text style={s.headSub}>{Math.min(answered + 1, of)} of {of} to check</Text> : null}
               </View>
               <TouchableOpacity onPress={() => setOpen(false)} accessibilityLabel="Close" style={s.iconBtn} hitSlop={6}><X size={18} color={MUTED} /></TouchableOpacity>
             </View>
             <View style={s.progress}><View style={[s.progressFill, { width: `${of ? (answered / of) * 100 : 100}%` }]} /></View>
 
             <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
+              {/* The answer's "Noted" sits above the next trip instead of replacing it, so the
+                  next question is there straight away (TestFlight: "press None, it shows Noted
+                  and I can't select the next one"). */}
               {flash ? (
                 <View style={s.flash}><View style={s.check}><Text style={{ color: '#fff', fontWeight: '800' }}>✓</Text></View><Text style={s.flashText}>{flash}</Text></View>
-              ) : queue.isLoading ? (
+              ) : null}
+              {queue.isLoading ? (
                 <View style={s.row}><ActivityIndicator color={BRAND} /><Text style={s.muted}>Checking finished trips…</Text></View>
               ) : !trip ? (
                 <>
@@ -236,6 +243,7 @@ export function ChargeAssistant({ userName }: { userName?: string }) {
                         <View style={[s.dot, { backgroundColor: INK }]} />
                         <Text style={s.place} numberOfLines={1}>{route.from}</Text>
                         <View style={s.routeLine}>
+                          {route.round ? <View style={s.extraPill}><Text style={s.extraText}>⇄ round trip</Text></View> : null}
                           {route.extra > 0 && <View style={s.extraPill}><Text style={s.extraText}>+{route.extra}</Text></View>}
                         </View>
                         <View style={[s.dot, { backgroundColor: BRAND }]} />
@@ -383,7 +391,7 @@ export function ChargeAssistant({ userName }: { userName?: string }) {
 }
 
 const s = StyleSheet.create({
-  fab: { position: 'absolute', right: 18, bottom: 104, zIndex: 50 },
+  fab: { position: 'absolute', right: 10, bottom: 104, zIndex: 50 },
   count: { position: 'absolute', top: -4, right: -4, minWidth: 20, height: 20, paddingHorizontal: 5, borderRadius: 10, backgroundColor: INK, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#F6F6F7' },
   countText: { color: '#fff', fontSize: 11, fontWeight: '700' },
   backdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(45,43,44,0.35)' },
@@ -453,7 +461,7 @@ const s = StyleSheet.create({
   rate: { width: 76, height: 36, borderWidth: 1, borderColor: '#D8D3D0', borderRadius: 9, paddingHorizontal: 8, textAlign: 'right', fontSize: 14, fontWeight: '600', color: INK },
   error: { fontSize: 13, color: '#C53030', fontWeight: '500' },
   total: { fontSize: 20, fontWeight: '700', color: INK, fontFamily: MONO },
-  flash: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
+  flash: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 10, backgroundColor: '#ECFDF3', borderRadius: 12 },
   check: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#1F9D55', alignItems: 'center', justifyContent: 'center' },
   flashText: { fontSize: 15, fontWeight: '600', color: INK, flex: 1, lineHeight: 21 },
 });

@@ -15,13 +15,13 @@ const VISIBLE = 5; // odd, so one row sits in the middle
 const PAD = ((VISIBLE - 1) / 2) * ROW;
 const MINUTE_STEP = 5;
 
-interface WheelItem {
+export interface WheelItem {
   key: string;
   label: string;
 }
 
 /** One scrolling column that snaps to a row; the middle row is the value. */
-function Wheel({ items, index, onChange, flex = 1, align = 'center' }: { items: WheelItem[]; index: number; onChange: (i: number) => void; flex?: number; align?: 'center' | 'left' | 'right' }) {
+export function Wheel({ items, index, onChange, flex = 1, align = 'center' }: { items: WheelItem[]; index: number; onChange: (i: number) => void; flex?: number; align?: 'center' | 'left' | 'right' }) {
   const ref = useRef<ScrollView>(null);
   const [live, setLive] = useState(index);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -109,10 +109,16 @@ function splitTime(t?: string): { h: number; m: number } {
   return { h: Number.isFinite(h) ? h : 8, m: Number.isFinite(m) ? m : 0 };
 }
 const joinTime = (h: number, m: number) => `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+/** "YYYY-MM-DD" as a UTC day number. Date.UTC counts months from 0: passing the string's month as is read
+ * 31 Oct as "31 Nov" = 1 Dec, the same day as 1 Nov, so a time just past a month end looked earlier. */
+const dayNumber = (d: string) => {
+  const [y, m, day] = d.split('-').map(Number);
+  return Date.UTC(y, m - 1, day) / 86400000;
+};
 const minutesBetween = (d1: string, t1: string, d2: string, t2: string) => {
   const a = splitTime(t1);
   const b = splitTime(t2);
-  const days = Math.round((Date.UTC(...(d2.split('-').map(Number) as [number, number, number])) - Date.UTC(...(d1.split('-').map(Number) as [number, number, number]))) / 86400000);
+  const days = Math.round(dayNumber(d2) - dayNumber(d1));
   return days * 1440 + (b.h * 60 + b.m) - (a.h * 60 + a.m);
 };
 const fmtDuration = (mins: number) => {
@@ -142,12 +148,19 @@ function nowIn(tz: string): { date: string; time: string } {
 export interface WhenValue {
   date: string;
   time: string;
+  /** Monthly contracts: which day of each run (0 = the pickup day), when the sheet offers days. */
+  day?: number;
 }
+
+/** Day 1 … Day N chips offered with `days` in time mode. */
+const DAY_CHOICES = 4;
 
 /**
  * `mode="datetime"` picks a day and a time; `mode="time"` only a time
- * (monthly contracts). `from` is the pickup when choosing a drop-off: the
- * sheet then shows the trip length and offers "+ hours" quick picks.
+ * (monthly contracts) — plus "Day 1 / Day 2 …" chips when `days` is set, for
+ * a round trip that runs over several days. `from` is the previous event
+ * (the pickup, or the outbound arrival for a return): the sheet then shows
+ * the time between them and offers "+ hours" quick picks.
  */
 export function WhenSheet({
   visible,
@@ -157,6 +170,8 @@ export function WhenSheet({
   today,
   tz,
   from,
+  fromLabel = 'pickup',
+  days: withDays = false,
   onDone,
   onClose,
 }: {
@@ -167,6 +182,10 @@ export function WhenSheet({
   today: string;
   tz: string;
   from?: WhenValue;
+  /** What `from` is, for "… after pickup". */
+  fromLabel?: string;
+  /** Time mode: also choose the day of the run (value.day / from.day). */
+  days?: boolean;
   onDone: (v: WhenValue) => void;
   onClose: () => void;
 }) {
@@ -183,18 +202,24 @@ export function WhenSheet({
   const [draft, setDraft] = useState<WhenValue>(value);
   // Reset the draft each time the sheet opens.
   const [openedFor, setOpenedFor] = useState<string | null>(null);
-  const openKey = visible ? `${value.date}|${value.time}` : null;
+  const dayMode = mode === 'time' && withDays;
+  const openKey = visible ? `${value.date}|${value.time}|${value.day ?? ''}` : null;
   if (openKey !== openedFor) {
     setOpenedFor(openKey);
-    if (visible) setDraft({ date: value.date || today, time: value.time || '08:00' });
+    if (visible) setDraft({ date: value.date || today, time: value.time || '08:00', ...(dayMode ? { day: value.day ?? 0 } : {}) });
   }
 
   const { h, m } = splitTime(draft.time);
   const dayIndex = Math.max(0, days.findIndex((d) => d.date === (draft.date || today)));
   const minuteIndex = Math.min(MINUTES.length - 1, Math.round(m / MINUTE_STEP));
 
-  const length = from && mode === 'datetime' ? minutesBetween(from.date, from.time, draft.date, draft.time) : null;
-  const lengthTimeOnly = from && mode === 'time' ? ((minutesBetween('2000-01-01', from.time, '2000-01-01', draft.time) + 1440) % 1440 || 1440) : null;
+  const ofDay = (v: WhenValue) => (v.day ?? 0) * 1440 + splitTime(v.time).h * 60 + splitTime(v.time).m;
+  const length = from && mode === 'datetime'
+    ? minutesBetween(from.date, from.time, draft.date, draft.time)
+    : from && dayMode
+      ? ofDay(draft) - ofDay(from)
+      : null;
+  const lengthTimeOnly = from && mode === 'time' && !dayMode ? ((minutesBetween('2000-01-01', from.time, '2000-01-01', draft.time) + 1440) % 1440 || 1440) : null;
 
   const addToFrom = (hours: number) => {
     if (!from) return;
@@ -204,6 +229,7 @@ export function WhenSheet({
     setDraft({
       date: mode === 'datetime' ? addDaysToDateStr(from.date, Math.floor(total / 1440)) : draft.date,
       time: joinTime(Math.floor((total % 1440) / 60), total % 60),
+      ...(dayMode ? { day: (from.day ?? 0) + Math.floor(total / 1440) } : {}),
     });
   };
 
@@ -222,17 +248,38 @@ export function WhenSheet({
   return (
     <AppModal visible={visible} onClose={onClose} type="bottom-sheet" title={title} maxHeight="90%">
       <View style={styles.summary}>
-        <Text style={styles.summaryValue}>{mode === 'datetime' ? `${fmtDay(draft.date)} · ${draft.time}` : draft.time}</Text>
+        <Text style={styles.summaryValue}>
+          {mode === 'datetime' ? `${fmtDay(draft.date)} · ${draft.time}` : dayMode ? `Day ${(draft.day ?? 0) + 1} · ${draft.time}` : draft.time}
+        </Text>
         {length !== null ? (
           <Text style={[styles.summarySub, invalid && { color: Colors.danger }]}>
-            {invalid ? 'Before the pickup — move it later' : `${fmtDuration(length)} after pickup`}
+            {invalid ? `Before the ${fromLabel} — move it later` : `${fmtDuration(length)} after ${fromLabel}`}
           </Text>
         ) : lengthTimeOnly !== null ? (
           <Text style={styles.summarySub}>
-            {fmtDuration(lengthTimeOnly)} after pickup{splitTime(draft.time).h * 60 + splitTime(draft.time).m <= splitTime(from!.time).h * 60 + splitTime(from!.time).m ? ' · next morning' : ''}
+            {fmtDuration(lengthTimeOnly)} after {fromLabel}{splitTime(draft.time).h * 60 + splitTime(draft.time).m <= splitTime(from!.time).h * 60 + splitTime(from!.time).m ? ' · next morning' : ''}
           </Text>
         ) : null}
       </View>
+
+      {dayMode ? (
+        <View style={styles.quickRow}>
+          {Array.from({ length: Math.max(DAY_CHOICES, (draft.day ?? 0) + 1) }, (_, d) => {
+            const on = (draft.day ?? 0) === d;
+            return (
+              <TouchableOpacity
+                key={`day${d}`}
+                onPress={() => (tap(), setDraft((v) => ({ ...v, day: d })))}
+                style={[styles.quick, on && styles.dayOn]}
+                activeOpacity={0.7}
+                accessibilityState={{ selected: on }}
+              >
+                <Text style={[styles.quickText, on && styles.dayOnText]}>{`Day ${d + 1}`}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      ) : null}
 
       <View style={styles.quickRow}>
         {quick.map((q) => (
@@ -279,6 +326,8 @@ const styles = StyleSheet.create({
   quickRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 6, marginVertical: Spacing.sm },
   quick: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.full, backgroundColor: Colors.gray100 },
   quickText: { fontSize: 13, fontWeight: '600', color: Colors.charcoal },
+  dayOn: { backgroundColor: Colors.primary },
+  dayOnText: { color: Colors.white },
   wheels: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: Spacing.sm, marginTop: Spacing.xs },
   band: { position: 'absolute', left: 0, right: 0, top: PAD, height: ROW, borderRadius: 12, backgroundColor: Colors.gray100 },
   row: { height: ROW, justifyContent: 'center', paddingHorizontal: 8 },
@@ -291,3 +340,6 @@ const styles = StyleSheet.create({
   done: { flex: 2, paddingVertical: 14, borderRadius: 14, backgroundColor: Colors.primary, alignItems: 'center' },
   doneText: { fontSize: 15, fontWeight: '700', color: Colors.white },
 });
+
+/** For other wheel sheets (TransitSheet) so they look the same. */
+export { styles as wheelSheetStyles };

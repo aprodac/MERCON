@@ -1,0 +1,259 @@
+import { dayInZone, monthlySetDay, shiftDay } from './monthlySet';
+import { customerPlaceName } from './updateHeadline';
+import { formatFleetStatusMessage, statusHeadline, type StatusTrip } from './statusMessage';
+
+/**
+ * Monthly "daily sets" — the grouping, counts, chips and WhatsApp text, shared
+ * by the web Monthly trips page and the operator app's "Monthly sets" screen so
+ * both group a day's roster the same way. Works on the GET /trips/monthly shape.
+ */
+export interface MonthlyBoardTrip {
+  id: string;
+  ref_id: string | null;
+  status: string;
+  /** Local YYYY-MM-DD the trip sits on. */
+  date: string;
+  planned_start: string | null;
+  planned_end: string | null;
+  actual_start: string | null;
+  actual_end: string | null;
+  driver_workflow_state?: string | null;
+  /** Driver screenshots still waiting for their time to be checked. */
+  to_check?: number;
+  date_is_inferred: boolean;
+  driver: { id: string; ref_id: string | null; name: string; phone_primary: string | null; avatar_url?: string | null } | null;
+  vehicle: { id: string; ref_id: string | null; plate_number: string; asset_type: string } | null;
+  vehicle_type: string | null;
+  rate_category: string | null;
+  billing_type: string | null;
+  origin: string | null;
+  destination: string | null;
+  /** Stops finished / total (for the stop dots). */
+  stops?: { done: number; total: number } | null;
+}
+
+export interface MonthlyBoardCompany {
+  /** `logo_url`: the customer's logo (GET /trips/monthly sends it; inline data, so not repeated elsewhere). */
+  customer: { id: string; name: string; logo_url?: string | null };
+  days: { date: string; trips: MonthlyBoardTrip[] }[];
+}
+
+/** A monthly-billed trip (the board's billing_type carries "Monthly"). */
+export const isMonthlyTrip = (t: Pick<MonthlyBoardTrip, 'billing_type'>): boolean =>
+  /^\s*monthly\s*$/i.test(t.billing_type ?? '');
+
+/** A trip with no planned start sits on the board by its (inferred) calendar day. */
+export function setDayOf(t: MonthlyBoardTrip, tz: string): string {
+  return t.planned_start ? monthlySetDay(t.planned_start, tz) : t.date;
+}
+
+
+/** Monthly, non-cancelled trips of one customer in one day's set, by loading time. */
+export function tripsInSet(
+  companies: MonthlyBoardCompany[], customerId: string, day: string, tz: string,
+): MonthlyBoardTrip[] {
+  const out: MonthlyBoardTrip[] = [];
+  const seen = new Set<string>();
+  for (const c of companies) {
+    if (c.customer.id !== customerId) continue;
+    for (const d of c.days) {
+      for (const t of d.trips) {
+        if (seen.has(t.id) || t.status === 'Cancelled' || !isMonthlyTrip(t)) continue;
+        if (setDayOf(t, tz) !== day) continue;
+        seen.add(t.id);
+        out.push(t);
+      }
+    }
+  }
+  return out.sort((a, b) => (a.planned_start ? Date.parse(a.planned_start) : 0) - (b.planned_start ? Date.parse(b.planned_start) : 0) || a.id.localeCompare(b.id));
+}
+
+const DONE = new Set(['Completed', 'Invoiced']);
+const RUNNING = new Set(['Loading', 'InTransit', 'Delayed']);
+
+export interface SetCounts { total: number; done: number; running: number; scheduled: number }
+
+export function setCounts(trips: MonthlyBoardTrip[]): SetCounts {
+  const c: SetCounts = { total: trips.length, done: 0, running: 0, scheduled: 0 };
+  for (const t of trips) {
+    if (DONE.has(t.status)) c.done += 1;
+    // Delayed but never started is late to start, not running (TestFlight 13 Nov: Safi Ullah's
+    // 20:00 duty, "not started yet but showing in Running" — 6 running, 0 to start).
+    else if (RUNNING.has(t.status) && !(t.status === 'Delayed' && !t.actual_start)) c.running += 1;
+    else c.scheduled += 1;
+  }
+  return c;
+}
+
+const RETURN_STATES = new Set(['RETURN_LOADING', 'IN_TRANSIT_RETURN', 'ARRIVED_AT_FINAL_DELIVERY']);
+
+export type SetChipTone = 'neutral' | 'blue' | 'amber' | 'green' | 'red';
+
+/** The status chip for a row, from trip status + driver workflow state. */
+export function setStatusChip(t: MonthlyBoardTrip, tz: string): { label: string; tone: SetChipTone } {
+  const done = (t.actual_end && fmtClock(t.actual_end, tz)) || '';
+  if (DONE.has(t.status)) return { label: done ? `Done · ${done}` : 'Done', tone: 'green' };
+  if (t.status === 'Delayed') return { label: 'Delayed', tone: 'red' };
+  if (t.status === 'Loading') return { label: 'Loading', tone: 'amber' };
+  if (t.status === 'InTransit') {
+    return RETURN_STATES.has(t.driver_workflow_state ?? '')
+      ? { label: 'Leg 2 · returning', tone: 'blue' }
+      : { label: 'On the road', tone: 'blue' };
+  }
+  return { label: 'Scheduled', tone: 'neutral' };
+}
+
+export function fmtClock(iso: string, tz: string): string {
+  return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
+}
+
+/** Loading time of a row and whether it is past midnight (the "+1 day" tag). */
+export function loadingTime(t: MonthlyBoardTrip, day: string, tz: string): { time: string; nextDay: boolean } | null {
+  if (!t.planned_start) return null;
+  return { time: fmtClock(t.planned_start, tz), nextDay: dayInZone(t.planned_start, tz) !== day };
+}
+
+/** First → last loading time of the set. */
+export function loadingSpan(trips: MonthlyBoardTrip[], day: string, tz: string) {
+  const timed = trips.filter((t) => t.planned_start);
+  if (!timed.length) return null;
+  return { first: loadingTime(timed[0], day, tz)!, last: loadingTime(timed[timed.length - 1], day, tz)! };
+}
+
+/** Previous day's set when it still has trips that are not done. */
+export function previousSetBanner(
+  companies: MonthlyBoardCompany[], customerId: string, day: string, tz: string,
+) {
+  const prevDay = shiftDay(day, -1);
+  const trips = tripsInSet(companies, customerId, prevDay, tz);
+  const counts = setCounts(trips);
+  if (!trips.length || counts.done === counts.total) return null;
+  return { day: prevDay, counts, unfinished: trips.filter((t) => !DONE.has(t.status)) };
+}
+
+const placeCode = (s: string | null) => {
+  if (!s) return null;
+  const str = s.replace(/🔁\s*/g, '').trim();
+  const [code, name] = str.includes(' — ') ? str.split(' — ') : [null, str];
+  // "Riyadh load 1" → "Riyadh": a duty's stops are numbered for the office only.
+  return customerPlaceName((code || name || '').split(',')[0].trim()) || null;
+};
+
+/** One-line route headline for a row (same wording as the WhatsApp message). */
+export function setHeadline(t: MonthlyBoardTrip): string {
+  return statusHeadline({
+    from: placeCode(t.origin),
+    to: placeCode(t.destination),
+    local: !!t.origin && t.origin === t.destination,
+    vehicleClass: t.vehicle_type,
+    lineType: t.rate_category && /round/i.test(t.rate_category) ? 'Round trip' : t.rate_category && /single/i.test(t.rate_category) ? 'Single trip' : t.rate_category,
+  });
+}
+
+/** The shared dispatch/status message for exactly these trips. */
+export function setWhatsAppMessage(trips: MonthlyBoardTrip[], customerName: string, tz: string): string {
+  const entries: StatusTrip[] = trips.map((t) => ({
+    from: placeCode(t.origin),
+    to: placeCode(t.destination),
+    local: !!t.origin && t.origin === t.destination,
+    vehicleClass: t.vehicle_type,
+    lineType: t.rate_category && /round/i.test(t.rate_category) ? 'Round trip' : t.rate_category && /single/i.test(t.rate_category) ? 'Single trip' : t.rate_category,
+    driverName: t.driver?.name ?? null,
+    driverPhone: t.driver?.phone_primary ?? null,
+    plate: t.vehicle?.plate_number ?? null,
+    status: t.status,
+    startsAt: t.planned_start ? fmtClock(t.planned_start, tz) : null,
+    deliveredAt: t.actual_end ? fmtClock(t.actual_end, tz) : null,
+  }));
+  const allNotStarted = trips.every((t) => t.status === 'Draft' || t.status === 'Scheduled');
+  return formatFleetStatusMessage(entries, { tag: customerName, billing: allNotStarted ? 'MONTHLY' : null });
+}
+
+/** Customer with the most monthly trips (default picker value). */
+export function busiestMonthlyCustomer(companies: MonthlyBoardCompany[]): string | null {
+  let best: { id: string; n: number } | null = null;
+  for (const c of companies) {
+    const n = c.days.reduce((s, d) => s + d.trips.filter(isMonthlyTrip).length, 0);
+    if (n > 0 && (!best || n > best.n)) best = { id: c.customer.id, n };
+  }
+  return best?.id ?? null;
+}
+
+export type SetStatusKind = 'done' | 'leg2' | 'road' | 'loading' | 'delayed' | 'scheduled';
+
+/** Machine-readable twin of setStatusChip (drives colours and the ring segments). */
+export function setStatusKind(t: Pick<MonthlyBoardTrip, 'status' | 'driver_workflow_state'>): SetStatusKind {
+  if (DONE.has(t.status)) return 'done';
+  if (t.status === 'Delayed') return 'delayed';
+  if (t.status === 'Loading') return 'loading';
+  if (t.status === 'InTransit') return RETURN_STATES.has(t.driver_workflow_state ?? '') ? 'leg2' : 'road';
+  return 'scheduled';
+}
+
+/** Ring segments: how many trips are in each state (done / leg 2 / on road / loading / scheduled). */
+export function setKindCounts(trips: Pick<MonthlyBoardTrip, 'status' | 'driver_workflow_state'>[]): Record<SetStatusKind, number> {
+  const c: Record<SetStatusKind, number> = { done: 0, leg2: 0, road: 0, loading: 0, delayed: 0, scheduled: 0 };
+  for (const t of trips) c[setStatusKind(t)] += 1;
+  return c;
+}
+
+/** Index in `trips` (loading-time order) of the first trip loading after midnight, or -1. */
+export function firstAfterMidnightIndex(trips: MonthlyBoardTrip[], day: string, tz: string): number {
+  return trips.findIndex((t) => !!t.planned_start && dayInZone(t.planned_start, tz) !== day);
+}
+
+/**
+ * Extra (not monthly) trips that load on a calendar day — no 06:00 shift: Lazin (9 Nov,
+ * #8954) "Extra is one category, Monthly another"; extra trips are few, by their own date.
+ * One customer's, or everyone's when `customerId` is null.
+ */
+export function extraTripsOn(
+  companies: MonthlyBoardCompany[], day: string, tz: string, customerId: string | null = null,
+): MonthlyBoardTrip[] {
+  const out: MonthlyBoardTrip[] = [];
+  const seen = new Set<string>();
+  for (const c of companies) {
+    if (customerId && c.customer.id !== customerId) continue;
+    for (const d of c.days) {
+      for (const t of d.trips) {
+        if (seen.has(t.id) || t.status === 'Cancelled' || isMonthlyTrip(t)) continue;
+        if ((t.planned_start ? dayInZone(t.planned_start, tz) : t.date) !== day) continue;
+        seen.add(t.id);
+        out.push(t);
+      }
+    }
+  }
+  return out.sort((a, b) => (a.planned_start ? Date.parse(a.planned_start) : 0) - (b.planned_start ? Date.parse(b.planned_start) : 0) || a.id.localeCompare(b.id));
+}
+
+/** The customer each trip belongs to (for "All customers" lists). */
+export function customerOfTrip(companies: MonthlyBoardCompany[]): Map<string, { id: string; name: string }> {
+  const m = new Map<string, { id: string; name: string }>();
+  for (const c of companies) for (const d of c.days) for (const t of d.trips) m.set(t.id, c.customer);
+  return m;
+}
+
+export interface MonthlySetSummary {
+  /** `logo_url`: the customer's logo (GET /trips/monthly sends it; inline data, so not repeated elsewhere). */
+  customer: { id: string; name: string; logo_url?: string | null };
+  day: string;
+  counts: SetCounts;
+  kinds: Record<SetStatusKind, number>;
+  /** Trucks of this set loading after midnight. */
+  afterMidnight: number;
+}
+
+/** Home's Monthly list: every customer with a monthly set on `day`, most trucks first. */
+export function monthlySetSummaries(companies: MonthlyBoardCompany[], day: string, tz: string): MonthlySetSummary[] {
+  return companies
+    .map((c) => {
+      const trips = tripsInSet(companies, c.customer.id, day, tz);
+      return {
+        customer: c.customer, day,
+        counts: setCounts(trips), kinds: setKindCounts(trips),
+        afterMidnight: trips.filter((t) => !!t.planned_start && dayInZone(t.planned_start, tz) !== day).length,
+      };
+    })
+    .filter((s) => s.counts.total > 0)
+    .sort((a, b) => b.counts.total - a.counts.total || a.customer.name.localeCompare(b.customer.name));
+}

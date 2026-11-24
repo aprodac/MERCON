@@ -3,10 +3,13 @@ import { z } from 'zod';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { whatsappService } from '../services/whatsappService';
+import { MAX_COLLAGE_PHOTOS, writeCollage } from '../services/shareCollage';
 import {
-  SHARE_LINK_TTL_DAYS, buildShareMessage, loadDocumentExpiries, loadDriverUpdates, loadTripDriverUpdates,
+  MARKED_READ_CHANNEL, SHARE_LINK_TTL_DAYS, buildShareMessage, loadDocumentExpiries, loadDriverUpdates, loadTripDriverUpdates,
   newShareToken, updateHeadline,
 } from '../services/operatorInbox';
+import { MAX_CARDS, loadDriverCards, loadTripCards } from '../services/tripCards';
+import { isUuid } from '../utils/uuid';
 
 /** GET /operator-inbox/driver-updates — recent driver photo/video batches with who forwarded them. */
 export const getDriverUpdates = async (_req: Request, res: Response) => {
@@ -61,7 +64,48 @@ export const shareDriverUpdateBody = z.object({
   recipient: z.enum(['customer_contact', 'customer_group', 'internal', 'other']),
   recipient_phone: z.string().trim().max(32).optional().nullable(),
   channel: z.enum(['link', 'whatsapp_api']),
+  /** The message as the operator edited it; without it the standard one is used. WhatsApp caps captions at 1024 characters. */
+  caption: z.string().trim().max(1024).optional().nullable(),
+  /** Send 2–4 photos as one combined picture (one image + the message under it). */
+  combine: z.boolean().optional(),
 });
+
+export const markDriverUpdatesReadBody = z.object({
+  updates: z.array(z.object({
+    trip_id: z.string().uuid(),
+    update_key: z.string().min(1).max(120),
+  })).min(1).max(100),
+});
+
+export const driverUpdateCollageBody = z.object({
+  trip_id: z.string().uuid(),
+  update_key: z.string().min(1).max(120),
+  media_ids: z.array(z.string().uuid()).min(2).max(MAX_COLLAGE_PHOTOS),
+});
+
+/**
+ * POST /operator-inbox/driver-updates/collage
+ *
+ * The chosen photos as one picture, for the phone's share menu: WhatsApp then
+ * gets one image with the message as its caption, instead of the text on the
+ * first photo (Android) or as a separate message (iPhone).
+ */
+export const driverUpdateCollage = async (req: Request, res: Response) => {
+  const body = req.body as z.infer<typeof driverUpdateCollageBody>;
+  try {
+    const update = (await loadTripDriverUpdates(prisma, body.trip_id)).find((u) => u.key === body.update_key);
+    if (!update) return res.status(404).json({ success: false, error: { message: 'That update no longer exists' } });
+    const chosen = body.media_ids.map((id) => update.items.find((i) => i.id === id)).filter((i): i is NonNullable<typeof i> => !!i);
+    if (chosen.length !== body.media_ids.length || chosen.some((i) => i.kind === 'video')) {
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Only photos of this update can be combined' } });
+    }
+    const { url } = await writeCollage(chosen.map((i) => i.url));
+    res.status(201).json({ success: true, data: { url } });
+  } catch (error: any) {
+    logger.error({ err: error }, 'driver update collage failed');
+    res.status(502).json({ success: false, error: { message: error?.message || 'Could not combine the photos' } });
+  }
+};
 
 /**
  * POST /operator-inbox/driver-updates/share
@@ -93,13 +137,22 @@ export const shareDriverUpdate = async (req: Request, res: Response) => {
 
     const token = newShareToken();
     const shareUrl = `${trackingBaseUrl(req)}/s/${token}`;
-    const text = buildShareMessage(update, chosen, shareUrl);
+    const text = body.caption || buildShareMessage(update, chosen, shareUrl);
 
     if (body.channel === 'whatsapp_api') {
-      // Images first, the summary as the first caption — the order a customer reads them in.
-      for (const [i, item] of chosen.entries()) {
-        const mediaId = await whatsappService.uploadMedia(item.url, item.mime || (item.kind === 'video' ? 'video/mp4' : 'image/jpeg'));
-        await whatsappService.sendMediaMessage(phone, mediaId, item.kind === 'video' ? 'video' : 'image', i === 0 ? text : '');
+      const photosOnly = chosen.every((i) => i.kind !== 'video');
+      if (body.combine && photosOnly && chosen.length >= 2 && chosen.length <= MAX_COLLAGE_PHOTOS) {
+        // One combined picture with the message under it — the photos always arrive together.
+        const collage = await writeCollage(chosen.map((i) => i.url));
+        const mediaId = await whatsappService.uploadMedia(collage.filePath, 'image/jpeg');
+        await whatsappService.sendMediaMessage(phone, mediaId, 'image', text);
+      } else {
+        // Photos first, the message on the LAST one, so it sits under all of them
+        // (it was on the first, which read as one photo + text, then the rest apart).
+        for (const [i, item] of chosen.entries()) {
+          const mediaId = await whatsappService.uploadMedia(item.url, item.mime || (item.kind === 'video' ? 'video/mp4' : 'image/jpeg'));
+          await whatsappService.sendMediaMessage(phone, mediaId, item.kind === 'video' ? 'video' : 'image', i === chosen.length - 1 ? text : '');
+        }
       }
     }
 
@@ -135,6 +188,45 @@ export const shareDriverUpdate = async (req: Request, res: Response) => {
 };
 
 /**
+ * POST /operator-inbox/driver-updates/mark-read
+ *
+ * "Mark as read": the sets leave "To send" for every operator without being
+ * sent to anyone. Logged in the share log (channel `marked_read`) with the
+ * items they held, so photos the driver adds later bring the set back.
+ */
+export const markDriverUpdatesRead = async (req: Request, res: Response) => {
+  const body = req.body as z.infer<typeof markDriverUpdatesReadBody>;
+  try {
+    const userId = (req as { user?: { id?: unknown } }).user?.id;
+    const byTrip = new Map<string, string[]>();
+    for (const u of body.updates) byTrip.set(u.trip_id, [...(byTrip.get(u.trip_id) ?? []), u.update_key]);
+    let marked = 0;
+    for (const [tripId, keys] of byTrip) {
+      const updates = (await loadTripDriverUpdates(prisma, tripId)).filter((u) => keys.includes(u.key));
+      for (const u of updates) {
+        await prisma.tripUpdateShare.create({
+          data: {
+            tripId,
+            update_key: u.key,
+            media_ids: u.items.map((i) => i.id),
+            token: newShareToken(),
+            channel: MARKED_READ_CHANNEL,
+            recipient: 'internal',
+            shared_by: typeof userId === 'string' ? userId : null,
+            expiresAt: new Date(),
+          },
+        });
+        marked += 1;
+      }
+    }
+    res.json({ success: true, data: { marked } });
+  } catch (error) {
+    logger.error({ err: error }, 'mark driver updates read failed');
+    res.status(500).json({ success: false, error: { message: 'Could not mark as read' } });
+  }
+};
+
+/**
  * GET /public/shares/:token — the photo page behind a forwarded link. No login:
  * the unguessable token is the permission, and it shows only the items chosen
  * for that forward, until the link expires.
@@ -145,7 +237,7 @@ export const getPublicShare = async (req: Request, res: Response) => {
     const share = token.length >= 16 && token.length <= 64
       ? await prisma.tripUpdateShare.findUnique({ where: { token } })
       : null;
-    if (!share) return res.status(404).json({ success: false, error: { message: 'This link is not valid' } });
+    if (!share || share.channel === MARKED_READ_CHANNEL) return res.status(404).json({ success: false, error: { message: 'This link is not valid' } });
     if (share.expiresAt < new Date()) return res.status(410).json({ success: false, error: { message: 'This link has expired' } });
 
     const update = (await loadTripDriverUpdates(prisma, share.tripId)).find((u) => u.key === share.update_key);
@@ -193,6 +285,24 @@ export const getTripDriverUpdates = async (req: Request, res: Response) => {
     res.json({ success: true, data: { updates, whatsapp_api_available: whatsappService.isConfigured() } });
   } catch (error) {
     logger.error({ err: error }, 'trip driver updates failed');
+    res.status(500).json({ success: false, error: { message: 'Internal server error' } });
+  }
+};
+
+/**
+ * GET /operator-inbox/cards?trips=<id,id…>&drivers=<id,id…> — the faces and
+ * tags the Notifications tabs show for each row (services/tripCards).
+ */
+export const getCards = async (req: Request, res: Response) => {
+  const list = (v: unknown) => [...new Set(String(v ?? '').split(',').map((x) => x.trim()).filter(isUuid))].slice(0, MAX_CARDS);
+  try {
+    const [trips, drivers] = await Promise.all([
+      loadTripCards(prisma, list(req.query.trips)),
+      loadDriverCards(prisma, list(req.query.drivers)),
+    ]);
+    res.json({ success: true, data: { trips, drivers } });
+  } catch (error) {
+    logger.error({ err: error }, 'operator inbox cards failed');
     res.status(500).json({ success: false, error: { message: 'Internal server error' } });
   }
 };

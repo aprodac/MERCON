@@ -70,7 +70,7 @@ export default function PushLogScreen() {
               <Stat label="Sent" value={String(sum.total)} />
               <Stat label="Arrived" value={String(sum.arrived)} tone="green" />
               <Stat label="Failed" value={String(sum.failed)} tone={sum.failed ? 'red' : undefined} />
-              <Stat label="Typical delay" value={sum.typicalDelayMs != null ? formatDelay(sum.typicalDelayMs) : '—'} />
+              <Stat label="Delay" value={sum.typicalDelayMs != null ? formatDelay(sum.typicalDelayMs) : '—'} />
               <Stat label="Slow" value={String(sum.slow)} tone={sum.slow ? 'amber' : undefined} />
             </View>
           ) : log.isLoading ? <SkeletonCard rows={1} /> : null}

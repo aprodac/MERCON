@@ -1,5 +1,4 @@
-/** "Today" in the deployment timezone, shared by Home's ring and Up next. Pure. */
-import type { ActionSources } from '../actions/actionModel';
+/** "Today" in the deployment timezone: the day key, Home's greeting and date. Pure. */
 
 export function dayKeyIn(tz: string, ms: number): string {
   try {
@@ -7,14 +6,6 @@ export function dayKeyIn(tz: string, ms: number): string {
   } catch {
     return new Date(ms).toDateString();
   }
-}
-
-/** Draft / Scheduled trips planned for today, soonest first. */
-export function toStartToday(trips: ActionSources['unassigned'], tz: string, now: number) {
-  const today = dayKeyIn(tz, now);
-  return trips
-    .filter((t) => t.planned_start && ['Draft', 'Scheduled'].includes(t.status) && dayKeyIn(tz, new Date(t.planned_start).getTime()) === today)
-    .sort((a, b) => new Date(a.planned_start!).getTime() - new Date(b.planned_start!).getTime());
 }
 
 /** "Good morning" / "Good afternoon" / "Good evening" by the hour in `tz`. */

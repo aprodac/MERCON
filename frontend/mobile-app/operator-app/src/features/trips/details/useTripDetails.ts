@@ -7,9 +7,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { autoTrackingUrl, operatorService, type DriverUpdate, type OperatorTripDetail, type TrackingLinkInfo, type TripOverview } from '../../../lib/operator';
-import { phaseOf, remainingTo, sortedStops, stopName, type Remaining } from './tripDetailsModel';
+import { legDestinationStop, phaseOf, remainingTo, stopName, type Remaining } from './tripDetailsModel';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTIVE_REFRESH_MS = 20_000;
@@ -24,7 +25,10 @@ export function useTripDetails(id: string | undefined) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The trip was deleted (not a network hiccup): no Retry.
+  const [deleted, setDeleted] = useState(false);
   const inFlight = useRef(false);
+  const queryClient = useQueryClient();
 
   const load = useCallback(async (mode: 'initial' | 'pull' | 'silent') => {
     if (!id || inFlight.current) return;
@@ -50,6 +54,7 @@ export function useTripDetails(id: string | undefined) {
       }
     } catch (e) {
       if (mode !== 'silent') setError(getApiErrorMessage(e));
+      if ((e as { response?: { data?: { error?: { code?: string } } } })?.response?.data?.error?.code === 'TRIP_DELETED') setDeleted(true);
     } finally {
       inFlight.current = false;
       setLoading(false);
@@ -73,11 +78,12 @@ export function useTripDetails(id: string | undefined) {
   // message and the map chip. Re-asked only when the truck has moved ~1 km.
   const [remaining, setRemaining] = useState<Remaining | null>(null);
   const pos = overview?.unit?.position;
-  const stops = trip ? sortedStops(trip) : [];
-  const dest = stops.length ? stops[stops.length - 1] : null;
+  // The end of the current leg: a round trip on its way out is heading to the turn-around point.
+  const target = trip ? legDestinationStop(trip) : null;
+  const dest = target?.stop ?? null;
   const posKey = pos && phase === 'active' ? `${pos.lat.toFixed(2)},${pos.lng.toFixed(2)}` : null;
   const destKey = dest && Number.isFinite(dest.location_lat) && (dest.location_lat || dest.location_lng) ? `${dest.location_lat},${dest.location_lng}` : null;
-  const destName = dest ? (dest.location?.city || stopName(dest, stops.length - 1)).toUpperCase() : '';
+  const destName = dest ? (dest.location?.city || stopName(dest, target!.index)).toUpperCase() : '';
 
   useEffect(() => {
     if (!posKey || !destKey) return;
@@ -152,7 +158,13 @@ export function useTripDetails(id: string | undefined) {
     loading,
     refreshing,
     error,
+    deleted,
     refresh: () => { setTrackingTick((n) => n + 1); return load('pull'); },
-    reload: () => load('silent'),
+    // A check / save on the trip also refreshes Home's and Notifications' "to do" counts
+    // (TestFlight 7 Nov: "saved time for 2, still showing 6").
+    reload: () => {
+      void queryClient.invalidateQueries({ queryKey: ['dashboard', 'actions'] });
+      return load('silent');
+    },
   };
 }

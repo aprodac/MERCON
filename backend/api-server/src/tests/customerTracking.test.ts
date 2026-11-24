@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   ETA_STALE_MS, TRACKING_AFTER_END_DAYS, buildPublicTracking, firstName, lateMinutes, optionsOf, placeName, routeLabel, trackingLinkState, truckSeconds, waDigits,
   type TrackingOptions, type TrackingTripMeta,
+  townOf,
 } from '../services/tracking/customerTracking';
 import { deliveredTripFilter, fleetTripFilter, sortFleet, summarizeMonth, toDeliveredTrip, toFleetTruck } from '../services/tracking/customerFleetTracking';
 import { renderPreviewTags, tripPreview } from '../services/tracking/trackingPreview';
@@ -35,6 +36,8 @@ function overview(over: Partial<TripOverview> = {}, posAgeMs = 30_000): TripOver
     },
     path: [[46.7, 24.6], [45, 23.5], [43.98, 22.12]],
     path_distance_m: 400_000,
+    halts: [],
+    time_split: null,
     checks: null,
     ...over,
   };
@@ -376,4 +379,11 @@ test('visitor place: only public addresses are looked up; records map to city an
   assert.equal(placeLabel('Jeddah', 'SA'), 'Jeddah, SA');
   assert.equal(placeLabel(null, 'SA'), 'SA');
   assert.equal(placeLabel(null, null), null);
+});
+
+test('townOf: the customer sees the town the truck is near, not the road', () => {
+  assert.equal(townOf('Route 40, near Al Quwayiyah'), 'Al Quwayiyah');
+  assert.equal(townOf('Near Al Quwayiyah'), 'Al Quwayiyah');
+  assert.equal(townOf('King Fahd Road'), 'King Fahd Road');
+  assert.equal(townOf(null), null);
 });

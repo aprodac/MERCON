@@ -1,0 +1,380 @@
+/**
+ * Route: /monthly-sets — one customer's monthly roster for one day as ONE set,
+ * including trucks that load after midnight (00:00–05:59 is still the previous
+ * day's set). Header with day arrows, a progress ring and driver avatars; one
+ * card per trip (by loading time); "Send set on WhatsApp" in the sticky footer.
+ * Data: GET /trips/monthly. Grouping/status logic: @mercon/shared-types.
+ */
+import React, { useEffect, useMemo, useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, RefreshControl, ActivityIndicator, Linking, Alert } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import Svg, { Circle } from 'react-native-svg';
+import { AlertTriangle, CalendarCheck, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, MessageCircle, Moon, Phone, Send, Truck, Zap } from 'lucide-react-native';
+import * as Haptics from 'expo-haptics';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
+import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
+import { ErrorState } from '@mercon/mobile-shared/ui';
+import { safeSecureStore } from '@mercon/mobile-shared/lib/secure-store';
+import { shiftDay } from '@mercon/shared-types';
+import { operatorService } from '../../../lib/operator';
+import { AppTopBar } from '@/components/AppTopBar';
+import { useNow } from '../list/useTripList';
+import { DriverAvatar } from '../../drivers/components/DriverAvatar';
+import { CompanyAvatar, initialsOf, niceName } from '../create/components/ui';
+import { EmptyState } from '@/ui';
+import { shareMultipleCombinedToWhatsApp } from '../../dashboard/components/ActiveTripsSection';
+import {
+  buildSetView, closesLabel, dayTitle, defaultSetDay, monthsForDay, pickCustomer, type SetMode, type SetRow, type SetStatusKind,
+} from './monthlySetsModel';
+import { dayInZone } from '@mercon/shared-types';
+
+const INK = '#3E3C3D';
+const MUTED = '#5F5F6E';
+const KEY = 'operator_monthly_sets_customer_v1';
+const MODE_KEY = 'operator_sets_mode_v1';
+const tap = () => Haptics.selectionAsync().catch(() => {});
+
+const KIND: Record<SetStatusKind, { color: string; label: string }> = {
+  done: { color: '#1F9D55', label: 'Done' },
+  leg2: { color: '#7651D6', label: 'Leg 2' },
+  road: { color: '#2F5FD0', label: 'On road' },
+  loading: { color: '#F08A24', label: 'Loading' },
+  delayed: { color: '#D92D20', label: 'Delayed' },
+  scheduled: { color: '#9898A4', label: 'Scheduled' },
+};
+const RING_ORDER: SetStatusKind[] = ['done', 'leg2', 'road', 'loading', 'delayed'];
+
+function Ring({ kinds, total, size = 64 }: { kinds: Record<SetStatusKind, number>; total: number; size?: number }) {
+  const r = (size - 10) / 2;
+  const c = 2 * Math.PI * r;
+  let offset = 0;
+  return (
+    <View style={{ width: size, height: size }}>
+      <Svg width={size} height={size} style={{ transform: [{ rotate: '-90deg' }] }}>
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke="#EEF0F3" strokeWidth={7} fill="none" />
+        {total > 0 ? RING_ORDER.filter((k) => kinds[k] > 0).map((k) => {
+          const len = (kinds[k] / total) * c;
+          const el = <Circle key={k} cx={size / 2} cy={size / 2} r={r} stroke={KIND[k].color} strokeWidth={7} fill="none" strokeDasharray={`${len} ${c - len}`} strokeDashoffset={-offset} />;
+          offset += len;
+          return el;
+        }) : null}
+      </Svg>
+      <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
+        <Text style={s.ringNum}>{kinds.done}/{total}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** "MUHAMMED ABRAR" → "Muhammed Abrar"; mixed case is left alone. */
+const titleCase = (t: string | null | undefined) => {
+  const v = (t ?? '').trim();
+  return v && v === v.toUpperCase() ? v.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()) : v;
+};
+/** "RUH-2>>>RUH-2(LOCAL)" → "RUH-2 → RUH-2 (LOCAL)". */
+const cleanRoute = (t: string) => t.replace(/\s*>{2,}\s*/g, ' → ').replace(/(\S)\(/g, '$1 (');
+
+/**
+ * One trip of the set (owner, 22 Nov: "the border colour and stuff is cheap — upgrade it"): no
+ * coloured side border; the loading time leads, the driver's face is ringed in the trip's status
+ * colour, chips for truck / status / to confirm, then a stop bar with call and WhatsApp.
+ */
+function Card({ row, onOpen, onCheck, onActions, showCustomer }: { row: SetRow; onOpen: () => void; onCheck: () => void; onActions: () => void; showCustomer?: boolean }) {
+  const started = row.kind !== 'scheduled';
+  const phone = row.driverPhone;
+  const k = KIND[row.kind];
+  const name = titleCase(row.driverName) || 'No driver yet';
+  return (
+    <TouchableOpacity style={s.card} onPress={() => { tap(); onOpen(); }} onLongPress={onActions} activeOpacity={0.85} accessibilityRole="button"
+      accessibilityLabel={`${row.time}, ${name}, ${row.headline}, ${row.chip.label}`}>
+      <View style={s.cardTop}>
+        {/* Face first, then who and where; the loading time on the right (owner, 22 Nov: time left of the photo read badly). */}
+        <View style={[s.faceRing, { borderColor: k.color }]}>
+          <DriverAvatar initials={initialsOf(row.driverName)} avatarUrl={row.avatarUrl} size={40} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.name} numberOfLines={1}>{name}</Text>
+          <Text style={s.route} numberOfLines={2}>{showCustomer && row.customerName ? `${niceName(row.customerName)} · ` : ''}{cleanRoute(row.headline)}</Text>
+        </View>
+        <View style={s.timeCol}>
+          <Text style={[s.time, { color: k.color }]}>{row.time}</Text>
+          {row.afterMidnight ? <Text style={s.nextDay}>+1 day</Text> : null}
+        </View>
+      </View>
+      <View style={s.metaRow}>
+        {row.plate ? <View style={s.plate}><Truck size={12} color={MUTED} /><Text style={s.plateText} numberOfLines={1}>{row.plate}</Text></View> : null}
+        <View style={[s.statePill, { backgroundColor: `${k.color}18` }]}>
+          <View style={[s.stateDot, { backgroundColor: k.color }]} />
+          <Text style={[s.stateText, { color: k.color }]} numberOfLines={1}>{row.statusLine}</Text>
+        </View>
+        {/* Screenshots waiting for their time (TestFlight 14 Nov: "show if any time stamp should be confirmed"). */}
+        {row.trip.to_check ? (
+          <TouchableOpacity style={[s.statePill, { backgroundColor: '#FDF0D5' }]} onPress={() => { tap(); onCheck(); }} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${row.trip.to_check} to confirm, check them`}>
+            <Clock3 size={12} color="#9A5B05" />
+            <Text style={[s.stateText, { color: '#9A5B05' }]} numberOfLines={1}>{row.trip.to_check} to confirm</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+      {started && (row.stopsTotal > 0 || phone) ? (
+        <View style={s.cardBottom}>
+          {row.stopsTotal > 0 ? (
+            <View style={s.stopsWrap}>
+              <View style={s.stopBar}>
+                {Array.from({ length: row.stopsTotal }, (_, i) => (
+                  <View key={i} style={[s.stopSeg, { backgroundColor: i < row.stopsDone ? KIND.done.color : i === row.stopsDone && row.kind !== 'done' ? `${k.color}66` : '#E6E7EB' }]} />
+                ))}
+              </View>
+              <Text style={s.dotsText}>{row.stopsDone}/{row.stopsTotal} stops</Text>
+            </View>
+          ) : <View style={{ flex: 1 }} />}
+          {phone ? (
+            <View style={s.quick}>
+              <TouchableOpacity style={s.qbtn} onPress={() => Linking.openURL(`tel:${phone}`).catch(() => {})} accessibilityLabel={`Call ${name}`} hitSlop={6}><Phone size={15} color="#146C3C" /></TouchableOpacity>
+              <TouchableOpacity style={s.qbtn} onPress={() => Linking.openURL(`https://wa.me/${phone.replace(/[^0-9]/g, '')}`).catch(() => {})} accessibilityLabel={`WhatsApp ${name}`} hitSlop={6}><MessageCircle size={15} color="#0F6B37" /></TouchableOpacity>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </TouchableOpacity>
+  );
+}
+
+export default function MonthlySetsScreen() {
+  const router = useRouter();
+  const now = useNow();
+  const [tz, setTz] = useState('Asia/Riyadh');
+  // Opened from Home's Monthly | Extra card: the mode, customer and day come along.
+  const params = useLocalSearchParams<{ mode?: string; customer?: string; day?: string }>();
+  const linkedDay = params.day && /^\d{4}-\d{2}-\d{2}$/.test(params.day) ? params.day : null;
+  const [day, setDay] = useState<string>(() => linkedDay ?? defaultSetDay(Date.now(), 'Asia/Riyadh'));
+  const [dayTouched, setDayTouched] = useState(!!linkedDay);
+  const [remembered, setRemembered] = useState<string | null>(params.customer ?? null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [actionsFor, setActionsFor] = useState<SetRow | null>(null);
+  const [mode, setMode] = useState<SetMode>(params.mode === 'extra' ? 'extra' : 'monthly');
+  const [extraCustomer, setExtraCustomer] = useState<string | null>(null);
+  useEffect(() => {
+    if (!params.mode) safeSecureStore.getItemAsync(MODE_KEY).then((v) => { if (v === 'extra' || v === 'monthly') setMode(v); }).catch(() => {});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const switchMode = (m: SetMode) => {
+    tap();
+    setMode(m);
+    safeSecureStore.setItemAsync(MODE_KEY, m).catch(() => {});
+    // Extra trips go by calendar day: before 06:00 "today" is today, not yesterday's set.
+    if (!dayTouched) setDay(m === 'extra' ? dayInZone(new Date(now), tz) : defaultSetDay(now, tz));
+  };
+
+  useEffect(() => {
+    operatorService.deploymentTimezone().then((z) => { setTz(z); if (!dayTouched) setDay(defaultSetDay(Date.now(), z)); }).catch(() => {});
+    if (!params.customer) safeSecureStore.getItemAsync(KEY).then((v) => { if (v) setRemembered(v); }).catch(() => {});
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const months = useMemo(() => monthsForDay(day), [day]);
+  const q = useQuery({ queryKey: ['trips', 'monthly-sets', months.join(',')], queryFn: () => operatorService.monthlyBoards(months) });
+  const companies = useMemo(() => q.data ?? [], [q.data]);
+  const customerId = useMemo(() => pickCustomer(companies, remembered), [companies, remembered]);
+  const picked = companies.find((c) => c.customer.id === (mode === 'extra' ? extraCustomer : customerId))?.customer ?? null;
+  const customerName = picked?.name ?? (mode === 'extra' ? 'All customers' : 'Pick a customer');
+  const extra = mode === 'extra';
+  const viewCustomer = extra ? extraCustomer : customerId;
+  const view = useMemo(() => (extra || customerId ? buildSetView(companies, viewCustomer, day, tz, now, mode) : null), [companies, customerId, viewCustomer, day, tz, now, mode, extra]);
+
+  const go = (delta: number) => { tap(); setDayTouched(true); setDay((d) => shiftDay(d, delta)); };
+  const choose = (id: string | null) => {
+    if (mode === 'extra') setExtraCustomer(id);
+    else if (id) { setRemembered(id); safeSecureStore.setItemAsync(KEY, id).catch(() => {}); }
+    setPickerOpen(false);
+  };
+
+  const send = async () => {
+    if (!view || !view.tripIds.length || sending) return;
+    setSending(true);
+    try { await shareMultipleCombinedToWhatsApp(view.tripIds.map((id) => ({ id }) as any)); }
+    catch { Alert.alert('Unable to Share', 'Could not open WhatsApp.'); }
+    finally { setSending(false); }
+  };
+
+  const customers = companies.filter((c) => c.days.some((d) => d.trips.length));
+  const span = view?.span;
+
+  return (
+    <SafeAreaView style={s.safe} edges={['top']}>
+      <AppTopBar title={extra ? 'Extra trips' : 'Monthly sets'} onBack={() => router.back()} />
+
+      {/* Plain, readable controls (owner, 11 Nov: no gradient band). */}
+      <View style={s.controls}>
+        {/* Monthly | Extra (Lazin, 9 Nov: "Extra is one category, Monthly another"). */}
+        <View style={s.seg} accessibilityRole="radiogroup">
+          {([['monthly', 'Monthly', CalendarDays], ['extra', 'Extra', Zap]] as const).map(([m, label, Icon]) => (
+            <TouchableOpacity key={m} style={[s.segBtn, mode === m && s.segOn]} onPress={() => switchMode(m)} accessibilityRole="radio" accessibilityState={{ selected: mode === m }}>
+              <Icon size={15} color={mode === m ? '#fff' : MUTED} />
+              <Text style={[s.segText, mode === m && { color: '#fff' }]}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        {/* Customer and day in one bar (22 Nov redesign). */}
+        <View style={s.bar}>
+          <TouchableOpacity style={s.picker} onPress={() => { tap(); setPickerOpen(true); }} accessibilityRole="button" accessibilityLabel={`Customer: ${customerName}. Change`}>
+            {picked ? <CompanyAvatar name={picked.name} url={(picked as { logo_url?: string | null }).logo_url ?? null} size={30} /> : null}
+            <Text style={s.pickerText} numberOfLines={1}>{niceName(customerName) || customerName}</Text>
+            <ChevronDown size={15} color={MUTED} />
+          </TouchableOpacity>
+          <View style={s.barLine} />
+          <View style={s.dayNav}>
+            <TouchableOpacity style={s.dayBtn} onPress={() => go(-1)} hitSlop={6} accessibilityLabel="Previous day"><ChevronLeft size={18} color={INK} /></TouchableOpacity>
+            <Text style={s.dayText} numberOfLines={1}>{dayTitle(day)}</Text>
+            <TouchableOpacity style={s.dayBtn} onPress={() => go(1)} hitSlop={6} accessibilityLabel="Next day"><ChevronRight size={18} color={INK} /></TouchableOpacity>
+          </View>
+        </View>
+      </View>
+
+      {q.isLoading ? <ActivityIndicator style={{ marginTop: 40 }} color={Colors.primary} /> : q.isError ? (
+        <ErrorState message="Couldn't load the monthly trips." onRetry={() => q.refetch()} />
+      ) : (
+        <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 110 }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}>
+          {view && view.counts.total > 0 ? (
+            <View style={s.summary}>
+              <View style={s.summaryBox}>
+                <Ring kinds={view.kinds} total={view.counts.total} />
+                <View style={s.stats}>
+                  {([['Done', view.counts.done, KIND.done.color], ['Running', view.counts.running, KIND.road.color], ['To start', view.counts.scheduled, KIND.scheduled.color]] as const).map(([label, n, c]) => (
+                    <View key={label} style={s.stat}>
+                      <Text style={[s.statNum, !n && { color: '#B4B4BE' }]}>{n}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <View style={[s.stateDot, { backgroundColor: n ? c : '#C9CAD2' }]} />
+                        <Text style={s.statLabel}>{label}</Text>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              </View>
+              <Text style={s.closes} numberOfLines={1}>
+                {[
+                  extra ? `${view.counts.total} extra trip${view.counts.total === 1 ? '' : 's'}` : `${view.counts.total} trucks`,
+                  span ? `${span.first.time} → ${span.last.time}${span.last.nextDay ? ' +1' : ''}` : null,
+                  extra ? 'by calendar day' : `closes ${closesLabel(day)}`,
+                ].filter(Boolean).join('  ·  ')}
+              </Text>
+            </View>
+          ) : null}
+          {view?.banner ? (
+            <TouchableOpacity style={s.banner} onPress={() => go(-1)} accessibilityRole="button">
+              <AlertTriangle size={16} color="#B26A00" />
+              <Text style={s.bannerText}>{`${dayTitle(view.banner.day)}’s set still`} has {view.banner.unfinished.length} unfinished trip{view.banner.unfinished.length === 1 ? '' : 's'}</Text>
+              <ChevronRight size={16} color="#B26A00" />
+            </TouchableOpacity>
+          ) : null}
+          {view && view.rows.length === 0 ? (
+            // Create from here (TestFlight 14 Nov, an empty JDL set: "Create option needed").
+            <EmptyState icon={extra ? Zap : CalendarCheck} tone={extra ? 'amber' : 'violet'} title={extra ? 'No extra trips this day' : 'No trips in this set'}
+              action={extra ? 'Create an extra trip' : 'Create monthly trips'}
+              onAction={() => router.push({ pathname: '/create-trip', params: { ...(customerId ? { customerId } : {}), billingType: extra ? 'Extra' : 'Monthly' } })} />
+          ) : null}
+          {!extra && !customerId && !q.isLoading ? <EmptyState icon={CalendarCheck} tone="violet" title="No monthly trips yet" text="Trips priced per month show up here, one set per day." /> : null}
+          {view?.rows.map((r) => (
+            <React.Fragment key={r.trip.id}>
+              {r.dividerBefore ? (
+                <View style={s.divider}><Moon size={13} color={MUTED} /><Text style={s.dividerText}>{`After midnight · still ${dayTitle(day)}’s set`}</Text></View>
+              ) : null}
+              <Card row={r} showCustomer={extra && !extraCustomer} onOpen={() => router.push({ pathname: '/trip-details', params: { id: r.trip.id } })}
+                onCheck={() => router.push({ pathname: '/trip-details', params: { id: r.trip.id, tab: 'stops', times: '1' } })} onActions={() => setActionsFor(r)} />
+            </React.Fragment>
+          ))}
+        </ScrollView>
+      )}
+
+      {/* Only when there is something to send — no big disabled button on an empty set. */}
+      {view?.tripIds.length ? <View style={s.footer}>
+        <TouchableOpacity style={[s.sendBtn, (!view?.tripIds.length || sending) && { opacity: 0.5 }]} onPress={send} disabled={!view?.tripIds.length || sending} accessibilityRole="button" accessibilityLabel="Send set on WhatsApp">
+          {sending ? <ActivityIndicator color="#fff" /> : <Send size={18} color="#fff" />}
+          <Text style={s.sendText}>{extra ? 'Send these trips on WhatsApp' : 'Send set on WhatsApp'}</Text>
+        </TouchableOpacity>
+      </View> : null}
+
+      <AppModal visible={pickerOpen} onClose={() => setPickerOpen(false)} type="bottom-sheet" title="Customer">
+        <View>
+          {extra ? (
+            <TouchableOpacity style={s.pickRow} onPress={() => choose(null)}>
+              <Text style={[s.pickText, !extraCustomer && { color: Colors.primary }]}>All customers</Text>
+            </TouchableOpacity>
+          ) : null}
+          {customers.map((c) => (
+            <TouchableOpacity key={c.customer.id} style={s.pickRow} onPress={() => choose(c.customer.id)}>
+              <Text style={[s.pickText, c.customer.id === viewCustomer && { color: Colors.primary }]}>{c.customer.name}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </AppModal>
+      <AppModal visible={!!actionsFor} onClose={() => setActionsFor(null)} type="bottom-sheet" title={actionsFor?.trip.ref_id ?? 'Trip'}>
+        <View>
+          {actionsFor?.driverPhone ? (
+            <>
+              <TouchableOpacity style={s.pickRow} onPress={() => { Linking.openURL(`tel:${actionsFor.driverPhone}`).catch(() => {}); setActionsFor(null); }}><Text style={s.pickText}>Call {actionsFor.driverName ?? 'driver'}</Text></TouchableOpacity>
+              <TouchableOpacity style={s.pickRow} onPress={() => { Linking.openURL(`https://wa.me/${(actionsFor.driverPhone ?? '').replace(/[^0-9]/g, '')}`).catch(() => {}); setActionsFor(null); }}><Text style={s.pickText}>WhatsApp driver</Text></TouchableOpacity>
+            </>
+          ) : null}
+          <TouchableOpacity style={s.pickRow} onPress={() => { const id = actionsFor?.trip.id; setActionsFor(null); if (id) router.push({ pathname: '/trip-details', params: { id } }); }}><Text style={s.pickText}>Open trip</Text></TouchableOpacity>
+        </View>
+      </AppModal>
+    </SafeAreaView>
+  );
+}
+
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: '#F4F5F8' },
+  controls: { paddingHorizontal: 14, paddingTop: 6, paddingBottom: 10, gap: 10 },
+  seg: { flexDirection: 'row', backgroundColor: '#E9EAEE', borderRadius: 12, padding: 3, gap: 3 },
+  segBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 8, borderRadius: 10 },
+  segOn: { backgroundColor: INK },
+  segText: { color: MUTED, fontWeight: '800', fontSize: 14 },
+  bar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 16, paddingLeft: 10, paddingRight: 6, height: 54 },
+  picker: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  pickerText: { color: INK, fontWeight: '800', fontSize: 15.5, flexShrink: 1 },
+  barLine: { width: 1, height: 28, backgroundColor: '#ECECEF', marginHorizontal: 6 },
+  dayNav: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  dayBtn: { width: 34, height: 40, alignItems: 'center', justifyContent: 'center' },
+  dayText: { color: INK, fontSize: 14.5, fontWeight: '800', minWidth: 78, textAlign: 'center' },
+  summary: { backgroundColor: '#fff', borderRadius: 20, padding: 14, gap: 10, marginBottom: 12 },
+  summaryBox: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  stats: { flex: 1, flexDirection: 'row', gap: 6 },
+  stat: { flex: 1, alignItems: 'center', borderRadius: 12, paddingVertical: 8, gap: 2, backgroundColor: '#F5F5F7' },
+  statNum: { color: INK, fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  statLabel: { color: MUTED, fontSize: 11.5, fontWeight: '700' },
+  closes: { color: MUTED, fontSize: 12, fontWeight: '600' },
+  ringNum: { color: INK, fontWeight: '800', fontSize: 14 },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF6E5', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 11, marginBottom: 12 },
+  bannerText: { flex: 1, color: '#8A4B00', fontWeight: '700', fontSize: 13 },
+  divider: { flexDirection: 'row', alignItems: 'center', gap: 6, marginVertical: 8 },
+  dividerText: { color: MUTED, fontSize: 12, fontWeight: '700' },
+  card: { backgroundColor: '#fff', borderRadius: 18, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: '#ECECEF' },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  timeCol: { alignItems: 'flex-end', alignSelf: 'flex-start', paddingTop: 2 },
+  time: { color: INK, fontWeight: '800', fontSize: 18, fontVariant: ['tabular-nums'] },
+  nextDay: { color: '#7651D6', fontSize: 10.5, fontWeight: '800', marginTop: 1 },
+  faceRing: { width: 48, height: 48, borderRadius: 24, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
+  name: { color: INK, fontWeight: '800', fontSize: 15 },
+  route: { color: MUTED, fontSize: 12.5, fontWeight: '600', marginTop: 2, lineHeight: 17 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap' },
+  plate: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#F1F1F4', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
+  plateText: { color: INK, fontSize: 12, fontWeight: '800', letterSpacing: 0.3, fontVariant: ['tabular-nums'] },
+  statePill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, flexShrink: 1 },
+  stateDot: { width: 7, height: 7, borderRadius: 4 },
+  stateText: { fontSize: 12.5, fontWeight: '800', flexShrink: 1 },
+  cardBottom: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F1F3' },
+  stopsWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stopBar: { flex: 1, maxWidth: 140, flexDirection: 'row', gap: 3 },
+  stopSeg: { flex: 1, height: 6, borderRadius: 3 },
+  dotsText: { color: MUTED, fontSize: 12, fontWeight: '700' },
+  quick: { flexDirection: 'row', gap: 8 },
+  qbtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#E8F5EE', alignItems: 'center', justifyContent: 'center' },
+  footer: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 14, paddingBottom: 22, backgroundColor: '#F4F5F8' },
+  sendBtn: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1F9D55', borderRadius: 16, paddingVertical: 14 },
+  sendText: { color: '#fff', fontWeight: '800', fontSize: 15 },
+  pickRow: { paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#EEF0F4' },
+  pickText: { color: INK, fontWeight: '700', fontSize: 15 },
+});

@@ -7,6 +7,7 @@
 import type { LiveStop, LiveUnit } from '@/services/fleetLiveService';
 import type { Trip, TripStop } from '@/services/tripService';
 import { isOffline } from '@/lib/fleetLive';
+import { TRANSIT_GRACE_MIN, nextStopVerdict } from '@mercon/shared-types';
 
 export type OpsTab = 'active' | 'attention' | 'scheduled' | 'fleet' | 'done';
 
@@ -189,9 +190,10 @@ export function attentionReasons(t: Trip, unit: LiveUnit | null, now = Date.now(
   const start = t.planned_start ? new Date(t.planned_start).getTime() : null;
   if (t.status === 'Scheduled' && start != null && start < now) out.push('late_start');
   if (active) {
-    const i = nextStopIndex(t.stops ?? []);
-    const s = i == null ? null : t.stops![i];
-    if (s?.planned_arrival && new Date(s.planned_arrival).getTime() < now) out.push('overdue_stop');
+    // Overdue by the transit time (shared-types tripTransit): a deadline past the grace, or a stop in
+    // between so far behind pace that the leg's last stop is projected late.
+    const n = nextStopVerdict(t as any, now);
+    if (n && (n.verdict.role === 'pace' ? (n.projection?.lateMin ?? 0) > TRANSIT_GRACE_MIN : n.verdict.state === 'late')) out.push('overdue_stop');
   }
   const soon = start == null || start - now < UNASSIGNED_WINDOW_H * 3600_000;
   if ((active || (t.status === 'Scheduled' && soon)) && !isThirdParty(t) && (!t.driver || !t.vehicle)) out.push('unassigned');

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { tripEnds } from '@mercon/shared-types';
 import {
   View, Text, StyleSheet, StatusBar, Image, TouchableOpacity, ScrollView, Share, Animated, ActivityIndicator,
 } from 'react-native';
@@ -14,6 +15,10 @@ import { useScheduledTrips } from '../hooks/use-scheduled-trips';
 import { safeSecureStore as SecureStore } from '@mercon/mobile-shared/lib/secure-store';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
+import { RoundBreakRow, RoundTimeline } from '../components/RoundTimeline';
+import { buildRoundTripSummary, roundTimes } from '../services/roundTimes';
+import { companyDayKey, inCompanyZone } from '@mercon/mobile-shared/lib/dates';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 const FILE_BASE = API_URL ? API_URL.replace(/\/api\/?$/, '') : '';
 
@@ -73,12 +78,14 @@ const TripCompletedScreen = () => {
         const targetId = finished?.id;
         const targetRefId = finished?.ref_id;
 
+        // Only this trip's own saved photos. The "last_*" keys hold the
+        // previous trip's photos — used whenever the server had none for a
+        // stage, they made "Photos saved" read 7 for a trip with 4 (TRP-0050).
         const pickupKeys = [
           targetId ? `pickup_completed_photos_${targetId}` : null,
           targetId ? `pickup_draft_photos_${targetId}` : null,
           targetRefId ? `pickup_completed_photos_${targetRefId}` : null,
-          lastTripId ? `pickup_completed_photos_${lastTripId}` : null,
-          'last_pickup_photos',
+          !targetId ? 'last_pickup_photos' : null,
         ].filter(Boolean) as string[];
 
         for (const key of pickupKeys) {
@@ -96,8 +103,7 @@ const TripCompletedScreen = () => {
           targetId ? `delivery_completed_photos_${targetId}` : null,
           targetId ? `delivery_draft_photos_${targetId}` : null,
           targetRefId ? `delivery_completed_photos_${targetRefId}` : null,
-          lastTripId ? `delivery_completed_photos_${lastTripId}` : null,
-          'last_delivery_photos',
+          !targetId ? 'last_delivery_photos' : null,
         ].filter(Boolean) as string[];
 
         for (const key of deliveryKeys) {
@@ -114,8 +120,7 @@ const TripCompletedScreen = () => {
         const returnPickupKeys = [
           targetId ? `return_pickup_completed_photos_${targetId}` : null,
           targetRefId ? `return_pickup_completed_photos_${targetRefId}` : null,
-          lastTripId ? `return_pickup_completed_photos_${lastTripId}` : null,
-          'last_return_pickup_photos',
+          !targetId ? 'last_return_pickup_photos' : null,
         ].filter(Boolean) as string[];
 
         for (const key of returnPickupKeys) {
@@ -132,8 +137,7 @@ const TripCompletedScreen = () => {
         const returnDeliveryKeys = [
           targetId ? `return_delivery_completed_photos_${targetId}` : null,
           targetRefId ? `return_delivery_completed_photos_${targetRefId}` : null,
-          lastTripId ? `return_delivery_completed_photos_${lastTripId}` : null,
-          'last_return_delivery_photos',
+          !targetId ? 'last_return_delivery_photos' : null,
         ].filter(Boolean) as string[];
 
         for (const key of returnDeliveryKeys) {
@@ -177,6 +181,19 @@ const TripCompletedScreen = () => {
   const returnPodList = apiReturnPod.length > 0 ? apiReturnPod : localReturnDeliveryPhotos;
 
   const isRound = isRoundTrip(activeTrip);
+  // Round trips: what was done in each round and when, and the break between them.
+  const [roundLocal, setRoundLocal] = useState<{ round1DoneAt: string | null; round2StartedAt: string | null } | null>(null);
+  useEffect(() => {
+    if (!isRound || !activeTrip?.id) return;
+    let cancelled = false;
+    roundTimes.get(activeTrip.id).then((v) => {
+      if (!cancelled) setRoundLocal(v);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isRound, activeTrip?.id]);
+  const roundSummary = isRound && activeTrip && roundLocal ? buildRoundTripSummary(activeTrip, roundLocal) : null;
 
   const rawRef = activeTrip?.ref_id || (activeTrip?.id ? activeTrip.id.slice(0, 8) : '');
   const tripIdDisplay = rawRef ? (rawRef.startsWith('TRP-') ? rawRef : `TRP-${rawRef}`) : '—';
@@ -186,13 +203,16 @@ const TripCompletedScreen = () => {
 
   const sortedStops = [...(activeTrip?.stops ?? [])].sort((x, y) => x.stop_sequence - y.stop_sequence);
   const firstStop = sortedStops[0];
-  const lastStop = sortedStops[sortedStops.length - 1];
+  // A round trip reads "Riyadh → Jeddah · round trip", not Riyadh → Riyadh.
+  const doneEnds = tripEnds(sortedStops as any[], (activeTrip as any)?.rate_category);
+  const lastStop = (doneEnds.round ? (doneEnds.to as typeof sortedStops[number] | null) : null) ?? sortedStops[sortedStops.length - 1];
   const originName = stopLabel(firstStop) || activeTrip?.origin || null;
   const destinationName = stopLabel(lastStop) || activeTrip?.destination || null;
-  const routeText = originName && destinationName ? `${originName} → ${destinationName}` : destinationName || originName;
+  const routeText = (originName && destinationName ? `${originName} → ${destinationName}` : destinationName || originName)
+    + (doneEnds.round ? ` · ${t('label_round_trip_back', 'round trip')}` : '');
 
   const fmtDateTime = (v?: string | null) =>
-    v ? new Date(v).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '—';
+    v ? new Date(v).toLocaleString('en-US', inCompanyZone({ month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })) : '—';
   const startIso = (activeTrip as any)?.actual_pickup || activeTrip?.actual_start || null;
   const endIso = activeTrip?.actual_end || null;
   const formattedLoadingDate = fmtDateTime(startIso);
@@ -209,9 +229,9 @@ const TripCompletedScreen = () => {
   const distanceKm = activeTrip?.planned_distance ?? (activeTrip as any)?.distance_km ?? null;
 
   const endDate = endIso ? new Date(endIso) : null;
-  const endTime = endDate ? endDate.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }) : null;
-  const endIsToday = endDate ? endDate.toDateString() === new Date().toDateString() : false;
-  const dayText = endDate ? endDate.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
+  const endTime = endDate ? endDate.toLocaleTimeString(undefined, inCompanyZone({ hour: '2-digit', minute: '2-digit', hour12: false })) : null;
+  const endIsToday = endDate ? companyDayKey(endDate) === companyDayKey(Date.now()) : false;
+  const dayText = endDate ? endDate.toLocaleDateString('en-GB', inCompanyZone({ day: 'numeric', month: 'short', year: 'numeric' })) : null;
   const completedPill = endTime
     ? (endIsToday
       ? (language === 'ur' ? `آج ${endTime} پر مکمل` : `Completed today at ${endTime}`)
@@ -229,9 +249,10 @@ const TripCompletedScreen = () => {
     if (!nextTrip) return null;
     const st = [...(nextTrip.stops ?? [])].sort((x, y) => x.stop_sequence - y.stop_sequence);
     const from = stopLabel(st[0]) || nextTrip.origin;
-    const to = stopLabel(st[st.length - 1]) || nextTrip.destination;
+    const nextEnds = tripEnds(st as any[], (nextTrip as any).rate_category);
+    const to = stopLabel((nextEnds.round ? (nextEnds.to as typeof st[number] | null) : null) ?? st[st.length - 1]) || nextTrip.destination;
     const when = nextTrip.planned_start
-      ? new Date(nextTrip.planned_start).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false })
+      ? new Date(nextTrip.planned_start).toLocaleString(undefined, inCompanyZone({ weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }))
       : null;
     return [from && to ? `${from} → ${to}` : from || to, when].filter(Boolean).join(' · ');
   })();
@@ -263,7 +284,7 @@ const TripCompletedScreen = () => {
             if (available && typeof expoSharing.shareAsync === 'function') {
               await expoSharing.shareAsync(snapshotUri, {
                 mimeType: 'image/png',
-                dialogTitle: `MERCON Trip ${tripIdDisplay}`,
+                dialogTitle: brandText(`MERCON Trip ${tripIdDisplay}`),
                 UTI: 'public.png',
               });
               sharedViaExpo = true;
@@ -275,7 +296,7 @@ const TripCompletedScreen = () => {
 
         if (!sharedViaExpo) {
           await Share.share({
-            title: `MERCON Trip ${tripIdDisplay}`,
+            title: brandText(`MERCON Trip ${tripIdDisplay}`),
             url: snapshotUri,
             message: `Trip ${tripIdDisplay} delivered${customerName ? ` to ${activeTrip?.customer?.name}` : ''}.${routeText ? ` Route: ${routeText}` : ''}`,
           });
@@ -286,7 +307,7 @@ const TripCompletedScreen = () => {
           routeText ? `Route: ${routeText}` : null,
           endIso ? `Completed: ${formattedDeliveryDate}` : null,
         ].filter(Boolean);
-        await Share.share({ title: `MERCON Trip ${tripIdDisplay}`, message: lines.join('\n') });
+        await Share.share({ title: brandText(`MERCON Trip ${tripIdDisplay}`), message: lines.join('\n') });
       }
     } catch {
       // silent
@@ -380,6 +401,16 @@ const TripCompletedScreen = () => {
               </View>
             ) : null}
           </View>
+
+          {/* Round trips: each round's steps and times, and the break in between */}
+          {roundSummary ? (
+            <View style={styles.roundsBlock}>
+              <Text style={styles.roundsTitle}>{t('label_rounds', 'Rounds')}</Text>
+              <RoundTimeline title={t('label_round_1', 'Round 1')} round={roundSummary.round1} />
+              <RoundBreakRow start={roundSummary.breakStart} end={roundSummary.breakEnd} minutes={roundSummary.breakMinutes} />
+              <RoundTimeline title={t('label_round_2', 'Round 2')} round={roundSummary.round2} />
+            </View>
+          ) : null}
 
           {/* What's next */}
           {nextTrip && nextTripText ? (
@@ -841,6 +872,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
     gap: 20,
   },
+  roundsBlock: { gap: 10, marginTop: 16 },
+  roundsTitle: { fontSize: 13, fontWeight: '800', color: '#64748B', letterSpacing: 0.4, textTransform: 'uppercase' },
   detailCard: {
     backgroundColor: '#F8FAFC',
     borderWidth: 1,

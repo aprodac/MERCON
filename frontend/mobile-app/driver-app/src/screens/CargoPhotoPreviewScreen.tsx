@@ -8,6 +8,8 @@ import { X, Share2, Image as ImageIcon, FileText } from 'lucide-react-native';
 import { GoogleMapsGeotagPreview } from '../components/GoogleMapsGeotagPreview';
 import { generateGeotaggedEvidenceImage } from '../utils/geotagImageGenerator';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
+import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 export interface CargoPhotoPreviewScreenProps {
   photoUri?: string;
@@ -48,7 +50,7 @@ export const CargoPhotoPreviewScreen: React.FC<CargoPhotoPreviewScreenProps> = (
   const coordsLabel = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
   const fullAddress = (params.fullAddress as string) || propsAddr || coordsLabel;
   const locationName = (params.locationName as string) || propsLoc || fullAddress.split(',')[0] || coordsLabel;
-  const companyName = (params.companyName as string) || propsComp || 'MERCON Logistics';
+  const companyName = (params.companyName as string) || propsComp || brandText('MERCON Logistics');
   const timestamp = (params.timestamp as string) || propsTime || new Date().toISOString();
 
   const handleClose = () => {
@@ -126,7 +128,7 @@ export const CargoPhotoPreviewScreen: React.FC<CargoPhotoPreviewScreenProps> = (
           if (available && typeof expoSharing.shareAsync === 'function') {
             await expoSharing.shareAsync(targetUri, {
               mimeType: targetUri.endsWith('.svg') ? 'image/svg+xml' : 'image/png',
-              dialogTitle: 'Share MERCON Cargo Geotagged Evidence',
+              dialogTitle: brandText('Share MERCON Cargo Geotagged Evidence'),
               UTI: targetUri.endsWith('.svg') ? 'public.svg-image' : 'public.png',
             });
             sharedViaExpo = true;
@@ -140,12 +142,12 @@ export const CargoPhotoPreviewScreen: React.FC<CargoPhotoPreviewScreenProps> = (
       if (!sharedViaExpo) {
         await Share.share(
           {
-            title: 'MERCON Geotagged Cargo Evidence',
+            title: brandText('MERCON Geotagged Cargo Evidence'),
             url: targetUri,
           },
           {
             dialogTitle: 'Share Geotagged Evidence Image',
-            subject: 'MERCON Geotagged Cargo Evidence',
+            subject: brandText('MERCON Geotagged Cargo Evidence'),
           }
         );
       }
@@ -163,11 +165,11 @@ export const CargoPhotoPreviewScreen: React.FC<CargoPhotoPreviewScreenProps> = (
     try {
       setSharing(true);
       const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${latitude},${longitude}`;
-      const dateStr = new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: '2-digit', year: 'numeric' });
-      const timeStr = new Date(timestamp).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true });
+      const dateStr = new Date(timestamp).toLocaleDateString('en-US', inCompanyZone({ month: 'short', day: '2-digit', year: 'numeric' }));
+      const timeStr = new Date(timestamp).toLocaleTimeString('en-US', inCompanyZone({ hour: '2-digit', minute: '2-digit', hour12: true }));
 
       const shareMessage = 
-        `📷 MERCON CARGO PROOF OF EVIDENCE\n\n` +
+        brandText(`📷 MERCON CARGO PROOF OF EVIDENCE\n\n`) +
         `🏢 Customer: ${companyName}\n` +
         `📍 Location: ${locationName}\n` +
         `📮 Address: ${fullAddress.replace(/\n/g, ' ')}\n` +
@@ -176,7 +178,7 @@ export const CargoPhotoPreviewScreen: React.FC<CargoPhotoPreviewScreenProps> = (
         `🗺️ Google Maps Location:\n${mapsUrl}`;
 
       await Share.share({
-        title: 'MERCON Cargo Proof Evidence',
+        title: brandText('MERCON Cargo Proof Evidence'),
         message: shareMessage,
       });
     } catch (error) {

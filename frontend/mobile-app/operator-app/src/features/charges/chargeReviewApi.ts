@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@mercon/mobile-shared/lib/api';
 import { safeSecureStore } from '@mercon/mobile-shared/lib/secure-store';
+import { splitLegs } from '../trips/tripLegs';
 import { normalizeAssistantConfig, type AssistantConfig, type ChargeRuleLike, type ChargeReviewTripLike, type CustomerChargeHabit } from '@mercon/shared-types';
 
 export interface ChargeReviewTrip extends ChargeReviewTripLike {
@@ -22,8 +23,9 @@ export interface ChargeReviewTrip extends ChargeReviewTripLike {
   driver: { first_name: string; last_name: string | null; avatar_url: string | null } | null;
   vehicle: { plate_number: string } | null;
   subcontract: { driverName: string | null; vehiclePlate: string | null; provider: { name: string } | null } | null;
-  stops: (ChargeReviewTripLike['stops'][number] & { stop_sequence: number })[];
+  stops: (ChargeReviewTripLike['stops'][number] & { stop_sequence: number; leg_index?: number | null })[];
   charges: { id: string; charge_type: string; amount: number | string }[];
+  rate_category?: string | null;
 }
 
 export interface NewSubCharge {
@@ -42,9 +44,13 @@ const SNOOZE_KEY = 'mercon_charge_review_snoozed_v1';
 export const tripRef = (t: ChargeReviewTrip) => t.ref_id || `Trip ${t.id.slice(0, 8)}`;
 export const routeLabel = (t: ChargeReviewTrip) => {
   const name = (s?: ChargeReviewTrip['stops'][number]) => s?.location?.name || s?.location_name || '';
-  const from = name(t.stops.find((s) => s.stop_type === 'Pickup') || t.stops[0]);
-  const to = name([...t.stops].reverse().find((s) => s.stop_type === 'Dropoff') || t.stops[t.stops.length - 1]);
-  return from && to ? `${from} → ${to}` : from || to || 'Route not set';
+  // A round trip reads as its way out ("Riyadh → Jeddah · round trip"), not first → last stop.
+  const legs = splitLegs(t.stops, t.rate_category);
+  const stops = legs.round ? legs.outbound : t.stops;
+  const from = name(stops.find((s) => s.stop_type === 'Pickup') || stops[0]);
+  const to = name([...stops].reverse().find((s) => s.stop_type === 'Dropoff') || stops[stops.length - 1]);
+  const route = from && to ? `${from} → ${to}` : from || to || 'Route not set';
+  return legs.round ? `${route} · round trip` : route;
 };
 export const driverLabel = (t: ChargeReviewTrip) =>
   t.is_third_party
@@ -68,10 +74,13 @@ export function useChargeReviewQueue(enabled = true) {
     });
   }, []);
 
+  // Put-off trips are left out on the server, so the page and the count are both the trips still to
+  // answer (TestFlight 15 Nov: the button said 53 and opened on "That's everything").
+  const snoozedIds = useMemo(() => Object.entries(snoozed).filter(([, until]) => until > Date.now()).map(([id]) => id).sort(), [snoozed]);
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: QUEUE_KEY,
+    queryKey: [...QUEUE_KEY, snoozedIds.join(',')],
     queryFn: async (): Promise<Queue> => {
-      const { data: res } = await api.get('/trips/unsettled');
+      const { data: res } = await api.get('/trips/unsettled', snoozedIds.length ? { params: { exclude: snoozedIds.join(',') } } : undefined);
       return { trips: res.data ?? [], count: res.count ?? (res.data ?? []).length, habits: res.habits ?? {} };
     },
     refetchInterval: 60_000,
@@ -84,7 +93,7 @@ export function useChargeReviewQueue(enabled = true) {
   const hidden = Math.max(0, (data?.count ?? 0) - (data?.trips.length ?? 0));
 
   const drop = useCallback((tripId: string) => {
-    qc.setQueryData<Queue>(QUEUE_KEY, (old) => (old ? { ...old, trips: old.trips.filter((t) => t.id !== tripId), count: Math.max(0, old.count - 1) } : old));
+    qc.setQueriesData<Queue>({ queryKey: QUEUE_KEY }, (old) => (old ? { ...old, trips: old.trips.filter((t) => t.id !== tripId), count: Math.max(0, old.count - 1) } : old));
   }, [qc]);
 
   const mutation = useMutation({

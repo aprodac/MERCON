@@ -37,6 +37,7 @@
     "expo-web-browser": "~57.0.2",
     "lucide-react-native": "^1.23.0",
     "nativewind": "^4.2.6",
+    "pdf-lib": "^1.17.1",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "react-native": "0.86.0",
@@ -47,6 +48,7 @@
     "react-native-share": "^12.3.1",
     "react-native-svg": "15.15.4",
     "react-native-web": "~0.21.0",
+    "react-native-webview": "^13.16.1",
     "react-native-worklets": "0.10.0",
     "supercluster": "^8.0.1",
     "tailwindcss": "^3.4.19"

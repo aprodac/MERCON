@@ -184,7 +184,7 @@ export default function ZatcaSettingsPage() {
             )}
             {step === 'details' && <DetailsStep status={status} settingsDefaults={settings} onSaved={onStatus} />}
             {step === 'connect' && <ConnectStep status={status} onConnected={onStatus} />}
-            {step === 'checks' && <ChecksStep status={status} />}
+            {step === 'checks' && <ChecksStep status={status} onChecked={onStatus} />}
             {step === 'live' && <LiveStep status={status} onActivated={onStatus} />}
           </div>
         )}
@@ -423,7 +423,20 @@ function ConnectStep({ status, onConnected }: { status: ZatcaStatus; onConnected
 
 /* ─── Step 3: compliance checks ────────────────────────────────────────── */
 
-function ChecksStep({ status }: { status: ZatcaStatus }) {
+function ChecksStep({ status, onChecked }: { status: ZatcaStatus; onChecked: (s: ZatcaStatus) => void }) {
+  const queryClient = useQueryClient();
+  const run = useMutation({
+    mutationFn: () => zatcaService.runComplianceChecks(),
+    onSuccess: (next) => {
+      toast[next.status === 'ComplianceChecked' ? 'success' : 'error'](next.status === 'ComplianceChecked' ? 'All checks passed — request the production certificate' : 'Some checks failed — see the reasons');
+      onChecked(next);
+    },
+    onError: (err) => {
+      toast.error(extractApiErrorMessage(err));
+      queryClient.invalidateQueries({ queryKey: ['zatca'] });
+    },
+  });
+  const canRun = status.status === 'ComplianceIssued' || status.status === 'ComplianceChecked';
   const types = status.profile.invoiceTypes;
   const required = [
     ...(types[0] === '1' ? ['Standard invoice', 'Standard credit note', 'Standard debit note'] : []),
@@ -453,10 +466,21 @@ function ChecksStep({ status }: { status: ZatcaStatus }) {
           );
         })}
       </ul>
-      <Notice tone="info" title="Runs automatically in the next update" className="mt-4 mb-0">
-        These samples need the invoice signing engine (UBL XML, digital signature, QR code), which is being built next.
-        Once it ships, this step runs by itself, with nothing to fill in.
-      </Notice>
+      {(status.complianceChecks ?? []).filter((c) => !c.passed && c.messages?.length).map((c) => (
+        <Notice key={c.documentType} tone="error" title={`${c.documentType} failed`} className="mt-4 mb-0">
+          {(c.messages ?? []).join(' · ')}
+        </Notice>
+      ))}
+      <p className="mt-4 text-xs text-[#6E6E80]">Runs by itself right after connecting. Run it again after changing the business details or reconnecting.</p>
+      {canRun && (
+        <Btn
+          label={status.complianceChecks?.length ? 'Run the checks again' : 'Run the checks'}
+          icon={<ClipboardCheck size={14} />}
+          isLoading={run.isPending}
+          onClick={() => run.mutate()}
+          className="mt-3"
+        />
+      )}
     </StepCard>
   );
 }

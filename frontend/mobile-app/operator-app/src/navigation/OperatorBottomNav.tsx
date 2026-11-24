@@ -1,16 +1,18 @@
 /**
  * Operator App Bottom Navigation
  * Dark floating pill, 4 items + centre FAB (white circle, orange plus, orange border)
- * Items: Home | Trips | [FAB] | Drivers | Profile
+ * Items: Home | Trips | [FAB] | Ledger | Profile
+ * (Ledger replaced Drivers on 30 Oct — TestFlight: "make this the trip ledger instead of drivers";
+ * Drivers stays in the side menu.)
  * The active item is marked by an orange capsule behind its icon.
  */
 import React, { useEffect, useRef } from 'react';
-import { View, TouchableOpacity, StyleSheet, Animated } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
-import { House, Truck, User, Users, Plus, type LucideIcon } from 'lucide-react-native';
+import { BookOpen, House, Truck, User, Plus, type LucideIcon } from 'lucide-react-native';
 import { Colors, Spacing, Radius, Shadows } from '@mercon/mobile-shared/theme/tokens';
 
-export type OperatorTab = 'Home' | 'Trips' | 'Drivers' | 'Profile';
+export type OperatorTab = 'Home' | 'Trips' | 'Ledger' | 'Profile';
 
 interface OperatorBottomNavProps {
   activeTab?: OperatorTab | string;
@@ -21,7 +23,7 @@ interface OperatorBottomNavProps {
 const DEFAULT_FAB_ROUTE = '/create-trip';
 
 const LEFT_TABS:  { label: 'Home' | 'Trips'; Icon: LucideIcon }[]   = [{ label: 'Home', Icon: House }, { label: 'Trips', Icon: Truck }];
-const RIGHT_TABS: { label: 'Drivers' | 'Profile'; Icon: LucideIcon }[] = [{ label: 'Drivers', Icon: Users }, { label: 'Profile', Icon: User }];
+const RIGHT_TABS: { label: 'Ledger' | 'Profile'; Icon: LucideIcon }[] = [{ label: 'Ledger', Icon: BookOpen }, { label: 'Profile', Icon: User }];
 
 const INACTIVE = 'rgba(238, 241, 246, 0.65)'; // Light Cool Gray (#EEF1F6) matching web dashboard sidebar text
 
@@ -43,7 +45,7 @@ export function OperatorBottomNav({ activeTab: explicitActive, onTabPress, onFab
   };
 
   const renderTab = ({ label, Icon }: { label: OperatorTab; Icon: LucideIcon }) => {
-    const route = label === 'Home' ? '/' : label === 'Trips' ? '/trips' : label === 'Drivers' ? '/drivers' : '/profile';
+    const route = label === 'Home' ? '/' : label === 'Trips' ? '/trips' : label === 'Ledger' ? '/ledger' : '/profile';
     const active = explicitActive
       ? explicitActive === label
       : route === '/' ? pathname === '/' : pathname.startsWith(route);
@@ -57,14 +59,17 @@ export function OperatorBottomNav({ activeTab: explicitActive, onTabPress, onFab
     };
 
     return (
-      <TouchableOpacity key={label} onPress={handlePress} activeOpacity={0.7} style={styles.tab}>
+      <TouchableOpacity key={label} onPress={handlePress} activeOpacity={0.7} style={styles.tab}
+        accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected: active }}>
         {active ? (
           <Animated.View style={[styles.capsule, capsuleStyle]}>
-            <Icon size={22} color={Colors.white} strokeWidth={2.4} />
+            <Icon size={20} color={Colors.white} strokeWidth={2.4} />
           </Animated.View>
         ) : (
-          <Icon size={24} color={INACTIVE} strokeWidth={2} />
+          <View style={styles.iconSlot}><Icon size={22} color={INACTIVE} strokeWidth={2} /></View>
         )}
+        {/* Every icon says what it is (UI/UX plan phase 4: "a truck, a book — what are they?"). */}
+        <Text style={[styles.label, active && styles.labelOn]} numberOfLines={1}>{label}</Text>
       </TouchableOpacity>
     );
   };
@@ -81,6 +86,8 @@ export function OperatorBottomNav({ activeTab: explicitActive, onTabPress, onFab
               onPress={onFabPress ?? (() => router.push(DEFAULT_FAB_ROUTE as any))}
               activeOpacity={0.85}
               style={styles.fab}
+              accessibilityRole="button"
+              accessibilityLabel="Create a trip"
             >
               <Plus size={26} color={Colors.primary} strokeWidth={2.8} />
             </TouchableOpacity>
@@ -115,7 +122,8 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    height: 50,
+    height: 54,
+    gap: 3,
   },
   capsule: {
     alignItems: 'center',
@@ -123,8 +131,11 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primary, // #FA634E Coral Red accent (flat, no glow)
     borderRadius: Radius.full,
     paddingHorizontal: Spacing.base,
-    paddingVertical: Spacing.sm + 2,
+    height: 30,
   },
+  iconSlot: { height: 30, alignItems: 'center', justifyContent: 'center' },
+  label: { fontSize: 10.5, fontWeight: '600', color: INACTIVE, letterSpacing: 0.2 },
+  labelOn: { color: Colors.white, fontWeight: '800' },
   fabSlot: { flex: 1, alignItems: 'center' },
   fab: {
     width: 52,

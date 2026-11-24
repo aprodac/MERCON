@@ -32,6 +32,10 @@ MERCON API ──▶ Expo push service (exp.host) ──▶ Apple APNs ──▶
 Certificates, Identifiers & Profiles → **Identifiers**:
 1. Open `tech.merconapp.driver` → **Capabilities** → tick **Push Notifications** → **Save**.
 2. Do the same for `tech.mercon.operator` (the operator app has push since 2026-10-05).
+3. On `tech.merconapp.driver` also tick **Time Sensitive Notifications** (since 2026-10-06:
+   trip pushes are sent as Time Sensitive so a Focus such as Driving or the Scheduled
+   Summary doesn't hold them back). Xcode Cloud makes a fresh profile on its own; a local
+   Xcode / EAS build needs its profile regenerated (A2). Without the tick, signing fails.
 
 If an identifier doesn't exist yet, create it (App IDs → App, explicit bundle ID) with
 Push Notifications ticked.
@@ -226,15 +230,12 @@ Firebase project `mercon-driver` with an Android app for `tech.mercon.driver`, i
 `google-services.json` in `driver-app/`, and the FCM v1 key in the Expo project. Set up and
 tested on a real phone (2026-10-03).
 
-The operator app (`tech.mercon.operator`) is **not** in Firebase yet — without it Android
-operator phones get no push token at all. To add it:
-
-1. Firebase console → project `mercon-driver` → Add app → Android → package
-   `tech.mercon.operator`. Download its `google-services.json` into `operator-app/`
-   (its `app.config.ts` reads it from there, or from the `GOOGLE_SERVICES_JSON` env var).
-2. Upload the Firebase **FCM v1 service-account key** to the operator app's Expo project
-   (expo.dev → project → Credentials → Android → FCM V1) — after `eas init` below.
-3. New Android build, sign in, check the phone appears in the `user_devices` table with a token.
+The operator app (`tech.mercon.operator`) was added to the same Firebase project on 2026-10-16;
+its `google-services.json` is in `operator-app/` (it lists both apps — the build picks the
+matching package). Still needed once: upload the Firebase **FCM v1 service-account key** to the
+operator app's Expo project (expo.dev → `@alan32/mercon-operator` → Credentials → Android →
+FCM V1) — the same key file as the driver app. Then a new Android build, sign in, and check the
+phone appears in `user_devices` with a token.
 
 ## Operator app push
 
@@ -305,3 +306,17 @@ member's phones ("no phone signed in" = gets no pushes), and every push of the l
 
 The phone's API address is saved at sign-in (`user_devices.api_base`) so the extension
 reports to the server that phone uses. Migration `20261006120000_push_receipts` (additive).
+
+### Operator app keys (recorded 2026-10-05)
+
+- **Do not run `eas init` again** for the operator app — from another Expo login it would
+  create a second, unrelated project. The project ID is already in `operator-app/app.config.ts`.
+- APNs push key: Key ID `7SN8FSMQGT`, Team `Z83Y9VJTKH` (the `.p8` itself never goes in git or chat).
+  The driver app (`tech.merconapp.driver`) already has its own push key on its Expo project.
+- Android signing (EAS default keystore for `tech.mercon.operator`): upload certificate
+  **SHA-1 `31:FF:48:2F:42:CF:72:6B:07:6E:58:4F:DF:19:53:EE:C2:08:25:97`**. Never change it;
+  check every operator AAB with `keytool -printcert -jarfile <file>` before uploading to Play.
+- Expo access for other developers: `alan32` is a personal Expo account and can't add members —
+  create an Expo organisation, invite them, transfer both projects and update `owner` in both
+  `app.config.ts` files.
+

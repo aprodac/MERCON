@@ -36,7 +36,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { TruckMotion, CheckBadge, RouteLine, ClockIcon, RiskAlert } from '@/components/ui/kpi-icons';
-import { parseTripRouteNodes, getLegEndpoints } from '@mercon/shared-types';
+import { parseTripRouteNodes, getLegEndpoints, legLabel, liveLegOf, splitLegs, isLateToStart, delayedStatusLabel } from '@mercon/shared-types';
 
 import { format, subDays, addDays } from 'date-fns';
 import { DateRange } from 'react-day-picker';
@@ -503,7 +503,11 @@ const tripsToExportRowsWithTotals = (trips: Trip[], tz: string = 'Asia/Riyadh') 
   return [...rows, totalsRow];
 };
 
-type TripStatusFilter = TripStatus | 'All' | 'Active' | 'Issues' | 'Completed,Invoiced';
+/**
+ * 'All', a group from the KPI cards ('Active', 'Issues'), one status, or several picked in the
+ * Filters menu as a comma list ("Scheduled,Delayed") — the backend's `status` takes the same list.
+ */
+type TripStatusFilter = TripStatus | 'All' | 'Active' | 'Issues' | 'Completed,Invoiced' | (string & {});
 
 const STATUS_TABS: { label: string; value: TripStatusFilter }[] = [
   { label: 'All', value: 'All' },
@@ -519,6 +523,8 @@ const STATUS_DOT: Record<string, string> = {
   Loading: 'bg-sky-500',
   InTransit: 'bg-amber-500',
   Delayed: 'bg-rose-400',
+  StartingLate: 'bg-orange-400',
+  LateOnRoad: 'bg-rose-500',
   Completed: 'bg-emerald-500',
   Invoiced: 'bg-emerald-600',
   Cancelled: 'bg-rose-500',
@@ -534,6 +540,9 @@ const STATUS_LABELS: Record<string, string> = {
   AtPickup: 'Loading',
   InTransit: 'In Transit',
   Delayed: 'Delayed',
+  // Delayed in two halves, as the operator app shows them (owner, 31 Oct).
+  StartingLate: 'Starting late',
+  LateOnRoad: 'Late on the road',
   AtDelivery: 'At Delivery',
   Completed: 'Completed',
   Invoiced: 'Invoiced',
@@ -552,14 +561,54 @@ const EXACT_SERVER_STATUSES = new Set<TripStatusFilter>([
   'Dispatched',
   'AtPickup',
   'AtDelivery',
+  'StartingLate',
+  'LateOnRoad',
 ]);
 
-const getServerStatusFilter = (status: TripStatusFilter) => (
-  EXACT_SERVER_STATUSES.has(status) ? status : undefined
-);
+/**
+ * Statuses the Filters menu offers to tick (several at once). Delayed is ticked as its two
+ * halves — not started yet / late on the road — so "Not started" and "On the road" match the
+ * operator app; the API's ?status= takes StartingLate and LateOnRoad.
+ */
+const STATUS_CHOICES = ['Draft', 'Scheduled', 'StartingLate', 'Loading', 'InTransit', 'LateOnRoad', 'Completed', 'Invoiced', 'Cancelled'] as const;
+const DELAYED_HALVES = ['StartingLate', 'LateOnRoad'];
 
-const matchesTripStatusFilter = (trip: Trip, filter: TripStatusFilter) => {
+/** Ready-made picks above the ticks. */
+const STATUS_PRESETS: { label: string; statuses: string[] }[] = [
+  { label: 'Not started', statuses: ['Draft', 'Scheduled', 'StartingLate'] },
+  { label: 'On the road', statuses: ['Loading', 'InTransit', 'LateOnRoad'] },
+  { label: 'Open', statuses: ['Draft', 'Scheduled', 'StartingLate', 'Loading', 'InTransit', 'LateOnRoad'] },
+  { label: 'Finished', statuses: ['Completed', 'Invoiced'] },
+];
+
+/** The ticked statuses a filter stands for ('All' → none ticked; KPI groups → their members). */
+const statusesOf = (filter: TripStatusFilter): string[] => {
+  if (filter === 'All') return [];
+  if (filter === 'Active') return ['Scheduled', 'Loading', 'InTransit', ...DELAYED_HALVES];
+  if (filter === 'Issues') return [...DELAYED_HALVES, 'Cancelled'];
+  // A link's ?status=Delayed ticks both halves.
+  return String(filter).split(',').filter(Boolean).flatMap((st) => (st === 'Delayed' ? DELAYED_HALVES : [st]));
+};
+
+/** Back from ticks to a filter value: nothing ticked is 'All'. */
+const filterOf = (statuses: string[]): TripStatusFilter => {
+  const picked = STATUS_CHOICES.filter((st) => statuses.includes(st));
+  return picked.length === 0 ? 'All' : picked.join(',');
+};
+
+const statusFilterLabel = (filter: TripStatusFilter) =>
+  STATUS_LABELS[filter] || statusesOf(filter).map((st) => STATUS_LABELS[st] || st).join(', ');
+
+const getServerStatusFilter = (status: TripStatusFilter) => {
+  if (EXACT_SERVER_STATUSES.has(status)) return status;
+  // Several statuses: the server filters on the list (`status=Scheduled,Delayed`).
+  const parts = String(status).split(',');
+  return parts.length > 1 && parts.every((p) => EXACT_SERVER_STATUSES.has(p as TripStatusFilter)) ? parts.join(',') : undefined;
+};
+
+const matchesTripStatusFilter = (trip: Trip, filter: TripStatusFilter): boolean => {
   if (filter === 'All') return true;
+  if (String(filter).includes(',')) return String(filter).split(',').some((part) => matchesTripStatusFilter(trip, part));
   if (filter === 'Active') {
     return ['Scheduled', 'Loading', 'InTransit', 'Delayed', 'Dispatched', 'AtPickup', 'AtDelivery'].includes(trip.status);
   }
@@ -573,6 +622,8 @@ const matchesTripStatusFilter = (trip: Trip, filter: TripStatusFilter) => {
     return trip.status === 'Completed' || trip.status === 'AtDelivery' || trip.status === 'Invoiced';
   }
   if (filter === 'Issues') return trip.status === 'Cancelled' || trip.status === 'Delayed';
+  if (filter === 'StartingLate') return isLateToStart(trip as any);
+  if (filter === 'LateOnRoad') return trip.status === 'Delayed' && !isLateToStart(trip as any);
   return trip.status === filter;
 };
 
@@ -780,7 +831,8 @@ export default function TripListPage() {
     const searchParam = searchParams.get('search') || searchParams.get('vehicle') || searchParams.get('vehicle_name') || searchParams.get('plate_number');
     const statusParam = searchParams.get('status') as TripStatusFilter | null;
 
-    if (statusParam && EXACT_SERVER_STATUSES.has(statusParam as any)) {
+    // ?status=Delayed or several: ?status=Scheduled,Delayed
+    if (statusParam && statusParam.split(',').every((st) => EXACT_SERVER_STATUSES.has(st as any))) {
       setSelectedStatus(statusParam);
     }
 
@@ -1416,14 +1468,16 @@ export default function TripListPage() {
       accessor: (row: Trip) => {
         const pickup = getPickupInfo(row);
         const dropoff = getDropoffInfo(row);
-        const stops = row.stops || [];
+        // A round trip shows its way out (Riyadh → Jeddah) and "back to Riyadh", not Riyadh → … → Riyadh.
+        const legs = splitLegs(row.stops || [], row.rate_category);
+        const stops = legs.round ? legs.outbound : row.stops || [];
+        const placeOf = (s?: any) =>
+          (s?.location_name || s?.location?.name || s?.location_address || s?.location?.address || '').replace(/🔁\s*/g, '').replace(/\[RETURN:.*?\]/gi, '').trim();
+        const backTo = legs.round ? placeOf(legs.ret[legs.ret.length - 1]) || placeOf(stops[0]) : '';
+        // A late trip that never started is on no leg yet (owner, 31 Oct: web said "Leg 1").
+        const liveLeg = liveLegOf(legs, row.status, row as any);
 
-        const stopNames = stops
-          .map((s) => {
-            const n = s.location_name || s.location?.name || s.location_address || s.location?.address || '';
-            return n.replace(/🔁\s*/g, '').replace(/\[RETURN:.*?\]/gi, '').trim();
-          })
-          .filter(Boolean);
+        const stopNames = stops.map(placeOf).filter(Boolean);
 
         const firstStop = stopNames[0] || pickup.name || '—';
         const lastStop = stopNames.length > 1 ? stopNames[stopNames.length - 1] : dropoff.name || '—';
@@ -1437,7 +1491,7 @@ export default function TripListPage() {
           intermediateList = [dropoff.name];
         }
 
-        const fullRouteDisplay = [firstStop, ...intermediateList, lastStop].filter(Boolean).join(' → ');
+        const fullRouteDisplay = [firstStop, ...intermediateList, lastStop].filter(Boolean).join(' → ') + (backTo ? ` · round trip, back to ${backTo}` : '');
 
         return (
           <div className="flex flex-col min-w-0 py-0.5 space-y-1" title={fullRouteDisplay}>
@@ -1476,6 +1530,17 @@ export default function TripListPage() {
                 {lastStop}
               </span>
             </div>
+            {backTo && (
+              <div className="flex items-center gap-1.5 min-w-0 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                <span aria-hidden>↺</span>
+                <span className="truncate">Round trip · back to {backTo}</span>
+                {liveLeg && (
+                  <span className="shrink-0 rounded-full bg-blue-50 dark:bg-blue-950/50 px-1.5 text-[10px] font-bold text-blue-700 dark:text-blue-300">
+                    {legLabel(liveLeg)}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         );
       },
@@ -1668,7 +1733,8 @@ export default function TripListPage() {
       className: 'w-[105px] shrink-0',
       mobilePriority: 'primary' as const,
       accessor: (row: Trip) => (
-        <StatusBadge status={row.status} />
+        // Delayed reads "Starting late" / "Late arriving", as in the operator app.
+        <StatusBadge status={row.status} label={delayedStatusLabel(row as any) ?? undefined} />
       ),
     },
     {
@@ -1948,32 +2014,69 @@ export default function TripListPage() {
                     <ChevronDown className="w-2.5 h-2.5 text-slate-400" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-64 p-3.5 shadow-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl space-y-3 z-50">
+                <DropdownMenuContent align="start" className="w-72 p-3.5 shadow-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl space-y-3 z-50">
                   <DropdownMenuLabel className="text-[10px] font-bold tracking-wider uppercase text-slate-400 p-0">
                     Filter Trips
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator className="my-1 border-slate-100 dark:border-slate-850" />
                   
                   <div className="space-y-2.5">
-                    {/* Status Group / Exact State Filter */}
-                    <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Status</label>
-                      <select
-                        value={selectedStatus}
-                        onChange={(e) => {
-                          setSelectedStatus(e.target.value as any);
-                          setCurrentPage(1);
-                        }}
-                        className="w-full h-8 px-2 py-1 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none cursor-pointer"
-                      >
-                        <option value="All">All Statuses</option>
-                        <option value="Scheduled">Scheduled</option>
-                        <option value="Loading">Loading</option>
-                        <option value="InTransit">In Transit</option>
-                        <option value="Delayed">Delayed</option>
-                        <option value="Completed">Completed</option>
-                        <option value="Cancelled">Cancelled</option>
-                      </select>
+                    {/* Status — tick several (Scheduled + Delayed …) or use a ready-made pick */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Status</label>
+                        {selectedStatus !== 'All' && (
+                          <button
+                            type="button"
+                            onClick={() => { setSelectedStatus('All'); setCurrentPage(1); }}
+                            className="text-[10px] font-bold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                          >
+                            Any status
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1">
+                        {STATUS_PRESETS.map((pr) => {
+                          const on = filterOf(pr.statuses) === filterOf(statusesOf(selectedStatus));
+                          return (
+                            <button
+                              key={pr.label}
+                              type="button"
+                              onClick={() => { setSelectedStatus(on ? 'All' : filterOf(pr.statuses)); setCurrentPage(1); }}
+                              className={cn(
+                                'h-6 px-2 rounded-full border text-[10px] font-bold transition-colors cursor-pointer',
+                                on
+                                  ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:border-slate-400 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+                              )}
+                              aria-pressed={on}
+                            >
+                              {pr.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-0.5" role="group" aria-label="Statuses">
+                        {STATUS_CHOICES.map((st) => {
+                          const ticked = statusesOf(selectedStatus).includes(st);
+                          return (
+                            <label key={st} className="flex items-center gap-2 h-7 px-1.5 rounded-md hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer text-xs font-semibold text-slate-700 dark:text-slate-200">
+                              <input
+                                type="checkbox"
+                                checked={ticked}
+                                onChange={() => {
+                                  const now = statusesOf(selectedStatus);
+                                  setSelectedStatus(filterOf(ticked ? now.filter((x) => x !== st) : [...now, st]));
+                                  setCurrentPage(1);
+                                }}
+                                className="size-3.5 accent-[#FA634E] cursor-pointer"
+                              />
+                              <span className={cn('w-2 h-2 rounded-full shrink-0', STATUS_DOT[st] || 'bg-slate-400')} />
+                              {STATUS_LABELS[st] || st}
+                            </label>
+                          );
+                        })}
+                      </div>
                     </div>
 
                     {/* Company Filter */}
@@ -2170,7 +2273,7 @@ export default function TripListPage() {
                     <TripKanbanBoard
                       ref={kanbanBoardRef}
                       trips={trips}
-                      statusFilter={selectedStatus !== 'All' ? (selectedStatus as string) : undefined}
+                      statusFilter={selectedStatus !== 'All' && !String(selectedStatus).includes(',') ? (selectedStatus as string) : undefined}
                       focusedStage={stageParam}
                       onStageFocusChange={handleStageFocusChange}
                       onStatusChange={handleKanbanStatusChange}
@@ -2211,7 +2314,7 @@ export default function TripListPage() {
                       <div className="flex items-center gap-2">
                         <Filter className="h-3.5 w-3.5 text-brand shrink-0" />
                         <span>
-                          Filtered by status: <strong className="underline decoration-brand text-slate-900 dark:text-slate-100 font-bold">{STATUS_LABELS[selectedStatus] || selectedStatus}</strong> ({trips.length} trip{trips.length === 1 ? '' : 's'} matching)
+                          Filtered by status: <strong className="underline decoration-brand text-slate-900 dark:text-slate-100 font-bold">{statusFilterLabel(selectedStatus)}</strong> ({trips.length} trip{trips.length === 1 ? '' : 's'} matching)
                         </span>
                       </div>
                       <button

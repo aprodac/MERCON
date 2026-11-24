@@ -35,6 +35,8 @@ interface TripStep1UnifiedWorkspaceProps {
   handleSlotLocationChange: (slotId: string, field: 'origin' | 'destination', locName: string, locObj: any) => void;
   handleUpdateTripSlot: (slotId: string, patch: any) => void;
   handleRemoveSlotIntermediate: (slotId: string, index: number) => void;
+  handleMoveSlotIntermediate?: (slotId: string, from: number, to: number) => void;
+  handleMoveSlotReturnIntermediate?: (slotId: string, from: number, to: number) => void;
   handleUpdateSlotIntermediate: (slotId: string, index: number, locName: string) => void;
   handleAddSlotReturnIntermediate?: (slotId: string) => void;
   handleRemoveSlotReturnIntermediate?: (slotId: string, index: number) => void;
@@ -74,6 +76,8 @@ interface TripStep1UnifiedWorkspaceProps {
   fieldErrors?: Record<string, boolean>;
   isEditMode?: boolean;
   isRouteLocked?: boolean;
+  canEditStops?: boolean;
+  reachedStops?: { outbound: boolean[]; returnLeg: boolean[]; outboundClosed: boolean };
   isScheduleLocked?: boolean;
   isAssignmentLocked?: boolean;
   isBaseBillingLocked?: boolean;
@@ -118,6 +122,8 @@ export const TripStep1UnifiedWorkspace: React.FC<TripStep1UnifiedWorkspaceProps>
   handleSlotLocationChange,
   handleUpdateTripSlot,
   handleRemoveSlotIntermediate,
+  handleMoveSlotIntermediate,
+  handleMoveSlotReturnIntermediate,
   handleUpdateSlotIntermediate,
   handleAddSlotReturnIntermediate,
   handleRemoveSlotReturnIntermediate,
@@ -157,6 +163,8 @@ export const TripStep1UnifiedWorkspace: React.FC<TripStep1UnifiedWorkspaceProps>
   fieldErrors = {},
   isEditMode = false,
   isRouteLocked = false,
+  canEditStops = false,
+  reachedStops,
   isScheduleLocked = false,
   isAssignmentLocked = false,
   isBaseBillingLocked = false,
@@ -221,6 +229,7 @@ export const TripStep1UnifiedWorkspace: React.FC<TripStep1UnifiedWorkspaceProps>
             {contractSlots.map((slot) => (
               <RouteWorkspace
                 part="schedule"
+                firstOperatingDay={[...selectedDates].sort()[0]}
                 highlightSchedule={nextSection === 'when'}
                 lastLaneTime={lastLaneTime}
                 key={`when-${slot.id}`}
@@ -237,12 +246,16 @@ export const TripStep1UnifiedWorkspace: React.FC<TripStep1UnifiedWorkspaceProps>
                 handleSlotLocationChange={handleSlotLocationChange}
                 handleUpdateTripSlot={handleUpdateTripSlot}
                 handleRemoveSlotIntermediate={handleRemoveSlotIntermediate}
+                handleMoveSlotIntermediate={handleMoveSlotIntermediate}
+                handleMoveSlotReturnIntermediate={handleMoveSlotReturnIntermediate}
                 handleUpdateSlotIntermediate={handleUpdateSlotIntermediate}
                 handleAddSlotReturnIntermediate={handleAddSlotReturnIntermediate}
                 handleRemoveSlotReturnIntermediate={handleRemoveSlotReturnIntermediate}
                 handleUpdateSlotReturnIntermediate={handleUpdateSlotReturnIntermediate}
                 fieldErrors={fieldErrors}
                 isRouteLocked={isRouteLocked}
+                canEditStops={canEditStops}
+                reachedStops={reachedStops}
                 autoFillArrival={!isEditMode}
               />
             ))}
@@ -269,12 +282,16 @@ export const TripStep1UnifiedWorkspace: React.FC<TripStep1UnifiedWorkspaceProps>
                 handleSlotLocationChange={handleSlotLocationChange}
                 handleUpdateTripSlot={handleUpdateTripSlot}
                 handleRemoveSlotIntermediate={handleRemoveSlotIntermediate}
+                handleMoveSlotIntermediate={handleMoveSlotIntermediate}
+                handleMoveSlotReturnIntermediate={handleMoveSlotReturnIntermediate}
                 handleUpdateSlotIntermediate={handleUpdateSlotIntermediate}
                 handleAddSlotReturnIntermediate={handleAddSlotReturnIntermediate}
                 handleRemoveSlotReturnIntermediate={handleRemoveSlotReturnIntermediate}
                 handleUpdateSlotReturnIntermediate={handleUpdateSlotReturnIntermediate}
                 fieldErrors={fieldErrors}
                 isRouteLocked={isRouteLocked}
+                canEditStops={canEditStops}
+                reachedStops={reachedStops}
                 autoFillArrival={!isEditMode}
               />
             ))}

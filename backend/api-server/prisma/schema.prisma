@@ -192,6 +192,17 @@ model Customer {
   whatsapp_number          String?
   whatsapp_group_link      String?
   whatsapp_group_name      String?
+  // Printed in the tax invoice's "Invoice To" box (the customer's own VAT registration).
+  vat_number               String?
+  billing_address          String?  @db.Text
+  attention                String?
+  // National address and CR for ZATCA e-invoices (buyer address is mandatory on B2B invoices: BR-KSA-63)
+  cr_number                String?
+  building_number          String?
+  street_name              String?
+  district                 String?
+  city                     String?
+  postal_code              String?
 
   driver_workflow DriverWorkflow @default(NATIVE)
 
@@ -218,6 +229,7 @@ model Customer {
 
   trips           Trip[]
   quotations      Quotation[]
+  routeTransits   CustomerRouteTransit[]
   surchargeRules  SurchargeRule[]
   reportTemplates ReportTemplate[]
   locations       Location[]
@@ -854,6 +866,11 @@ model TripLocation {
   accuracy_m Float?
   recordedAt DateTime @db.Timestamptz
   createdAt  DateTime @default(now()) @db.Timestamptz
+  // Which GPS sent it: "driver" (the driver app) or "vehicle" (the truck's
+  // tracker, saved during a trip by services/icces/fleetPoller.ts so a trip
+  // has a path and its stops/breaks even when the phone isn't sending).
+  // Readers that mean the phone filter on "driver".
+  source     String   @default("driver")
 
   @@index([tripId, recordedAt])
 }
@@ -1258,6 +1275,18 @@ model Expense {
   // date, if that; the paid date only exists once it's settled.
   bill_issued_date DateTime? @db.Timestamptz
   bill_paid_date   DateTime? @db.Timestamptz
+
+  // Fuel log (category "Fuel"), copied in from the Petro app: what was filled, at what
+  // price, at which odometer and where — amount = litres × price per litre. Null on other expenses.
+  fuel_litres          Decimal? @db.Decimal(10, 2)
+  fuel_price_per_litre Decimal? @db.Decimal(10, 3)
+  odometer_km          Float?
+  station              String?
+  // Receipt photo (/uploads/…).
+  receipt_url          String?
+  // Where it was entered: 'web' | 'operator_app'. Fuel is copied in by the office
+  // from the Petro app (no integration — owner, 17 Nov).
+  entered_via          String   @default("web")
 
   created_by String?   @db.Uuid
   updated_by String?   @db.Uuid
@@ -1665,6 +1694,17 @@ model Invoice {
   // Shown on the printed invoice
   notes        String?
   terms        String?
+  // The customer's purchase order number, printed as "PO No" on the tax invoice.
+  po_number    String?
+  // ZATCA e-invoice: what was sent and what ZATCA answered (null until submitted)
+  zatca_uuid         String?   @db.Uuid
+  zatca_icv          Int?
+  zatca_hash         String?
+  zatca_status       String?   // CLEARED | REPORTED | REJECTED
+  zatca_qr           String?   @db.Text
+  zatca_xml          String?   @db.Text
+  zatca_messages     Json?
+  zatca_submitted_at DateTime? @db.Timestamptz
 
   lines    InvoiceLine[]
   payments InvoicePayment[]
@@ -1728,6 +1768,16 @@ model CreditNote {
   total_amount Decimal  @db.Decimal(12, 2)
   journalEntryId String? @db.Uuid
   voidedAt     DateTime? @db.Timestamptz
+
+  // ZATCA e-invoice: what was sent and what ZATCA answered (null until submitted)
+  zatca_uuid         String?   @db.Uuid
+  zatca_icv          Int?
+  zatca_hash         String?
+  zatca_status       String?   // CLEARED | REPORTED | REJECTED
+  zatca_qr           String?   @db.Text
+  zatca_xml          String?   @db.Text
+  zatca_messages     Json?
+  zatca_submitted_at DateTime? @db.Timestamptz
 
   lines CreditNoteLine[]
 
@@ -2167,6 +2217,16 @@ model Settings {
   // Pre-filled on new invoices; each invoice keeps its own copy
   invoiceDefaultNotes  String?
   invoiceDefaultTerms  String?
+  // Tax invoice letterhead: the company's own header / footer artwork and stamp (uploaded
+  // images), and the details printed when there is no artwork. All optional.
+  invoiceHeaderUrl String?
+  invoiceFooterUrl String?
+  invoiceStampUrl  String?
+  companyNameAr    String?
+  companyAddress   String?
+  companyPhone     String?
+  companyEmail     String?
+  companyWebsite   String?
 
   // Module keys this deployment shows/allows.
   enabledModules        String[] @default([])
@@ -2186,6 +2246,12 @@ model Settings {
   // Lowest driver-app version allowed to work ("1.2.0"). Older installs see an
   // "update required" screen. Null = no check (the default).
   driverAppMinVersion String?
+
+  /// The company's diesel price per litre (SAR): prefilled on a fuel entry, and used to
+  /// estimate fuel on trips with no receipt yet. Null = not set.
+  fuelPricePerLitre    Decimal?  @db.Decimal(10, 3)
+  fuelPriceUpdatedAt   DateTime? @db.Timestamptz
+  fuelPriceUpdatedBy   String?   @db.Uuid
 
   /// Ops WhatsApp number customers reach from the tracking page ("Ask us"). Digits with country code.
   supportWhatsapp String?
@@ -2290,6 +2356,10 @@ model Notification {
   is_read     Boolean @default(false)
   entity_type String? // "Trip", "Driver", "Vehicle"
   entity_id   String? @db.Uuid
+  // Where inside the entity a tap should open, e.g. {"tab":"stops","stopId":"…"}
+  // or {"tab":"stops","documentId":"…"} for the photos a driver sent. Null = the
+  // entity's page as before. Shape: NotificationTarget (notificationController).
+  target      Json?
 
   // Driver notifications only: when the driver tapped the push (opened_at) and
   // when they first saw it in the app (read_at). is_read stays for old clients.
@@ -2336,6 +2406,8 @@ model DriverDevice {
   low_power_mode       Boolean?
   network_type         String? // wifi | cellular | none | unknown
   health_reported_at   DateTime? @db.Timestamptz
+  // The app's language (en | ur | ur-en) — pushes to this phone are written in it.
+  language             String?
 
   pushDeliveries PushDelivery[]
 
@@ -2582,4 +2654,85 @@ model VehicleCompatibilityRule {
   updatedAt                  DateTime @default(now()) @updatedAt @db.Timestamptz
 
   @@index([serviceVehicleClassCode])
+}
+
+// What the ETA said, and when, for a stop not yet reached — kept to measure
+// how good ETAs are (System health → ETA accuracy): once the truck arrives,
+// predicted vs actual arrival per stop, by how far ahead it was predicted.
+// Written by services/tracking/etaWatcher.ts at most every 10 min per stop;
+// rows older than 120 days are removed there. No relations on purpose: a
+// deleted trip just leaves rows the report no longer joins to.
+model EtaPrediction {
+  id               String   @id @default(uuid()) @db.Uuid
+  tripId           String   @db.Uuid
+  stopId           String   @db.Uuid
+  predictedAt      DateTime @default(now()) @db.Timestamptz
+  predictedArrival DateTime @db.Timestamptz
+  // Road distance left, metres.
+  distanceMeters   Int
+  // True when there was no road route and the ETA was a straight-line estimate.
+  approx           Boolean  @default(false)
+
+  @@index([stopId])
+  @@index([predictedAt])
+}
+
+// Place names for map points ("Route 40, near Al Quwayiyah"), so a break on a
+// trip reads as a place, not coordinates. Looked up once per ~100 m (key:
+// lat,lng to 3 decimals) from OpenStreetMap and kept (services/geo/placeNames.ts).
+model PlaceName {
+  key       String   @id
+  name      String
+  createdAt DateTime @default(now()) @db.Timestamptz
+}
+
+// The planned drive time of one leg of a customer's route for one truck class —
+// set from Transit times ("Use actual as the planned time"). Create trip plans
+// new trips with it instead of the live distance estimate; trips that already
+// exist keep their own planned times.
+model CustomerRouteTransit {
+  id              String   @id @default(uuid()) @db.Uuid
+  customerId      String   @db.Uuid
+  customer        Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  // Lower-cased, trimmed place names of the leg (see services/transitTimes routeKey).
+  origin_key      String
+  destination_key String
+  // 'out' for the way there, 'return' for the way back of a round trip.
+  leg             String   @default("out")
+  // One of TRUCK_CLASSES ("5 TON").
+  truck_class     String
+  planned_minutes Int
+  updated_by      String?  @db.Uuid
+  createdAt       DateTime @default(now()) @db.Timestamptz
+  updatedAt       DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  @@unique([customerId, origin_key, destination_key, leg, truck_class])
+  @@index([customerId])
+  @@map("customer_route_transits")
+}
+
+// One Gemini call and what it cost — the AI usage page (Settings → AI usage).
+// The cost is worked out when the call is made, from the model's list price per
+// million tokens at that time (services/aiUsage.ts PRICES), so a later price
+// change doesn't rewrite past months.
+model AiUsage {
+  id            String   @id @default(uuid()) @db.Uuid
+  createdAt     DateTime @default(now()) @db.Timestamptz
+  // What it was for: screenshot_read (customer-app screenshots) | document_ocr.
+  feature       String
+  // What started it: upload | auto_fill | read_button | document_import | bulk_ocr.
+  source        String?
+  model         String
+  input_tokens  Int      @default(0)
+  output_tokens Int      @default(0)
+  cost_usd      Decimal  @default(0) @db.Decimal(12, 6)
+  tripId        String?  @db.Uuid
+  documentId    String?  @db.Uuid
+  // The office user who tapped it; null for reads started by an upload.
+  userId        String?  @db.Uuid
+
+  @@index([createdAt])
+  @@index([feature, createdAt])
+  @@index([tripId])
+  @@map("ai_usage")
 }

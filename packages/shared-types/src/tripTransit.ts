@@ -1,0 +1,280 @@
+/**
+ * Transit time (TT): one rule for every screen, report and alert.
+ *
+ * The owner, 15 Nov: the TT the operator sets is the promise to the customer, from leaving the
+ * loading place to reaching the leg's last stop (JD / iMile judge exactly that). So:
+ *
+ *  - A leg is the way out (its first stop, the loading, to its last stop) and, on a round trip,
+ *    the way back. A 10 / 12 hours duty has no legs (its clock is `dutyEndsAt`).
+ *  - The leg's TT is its last stop's planned arrival minus its loading's planned time (what Create
+ *    trip and Edit trip save). Nothing else sets it: no map estimate, no stop times in between.
+ *  - Only the leg's LAST stop has a deadline: the departure from the loading + the TT, never
+ *    earlier than its booked time (a truck that loads late and drives the TT is on time).
+ *  - The loading itself is due at its booked time.
+ *  - A stop in between has a PACE, not a deadline: the TT, less 30 min at each stop in between,
+ *    split over the road in proportion to the distance (the map's hours are wrong for a truck, its
+ *    proportions are not). Behind pace is a warning ("1 h behind"), never "late". TestFlight 14 Nov,
+ *    TRP-0344: "the TT given for the whole trip was 14 hours, in between stops no time was
+ *    mentioned, but it shows due … which will show delay".
+ *  - Once the truck reaches a stop in between, the leg's last stop is projected from there:
+ *    "Projected Jeddah 15:10 · 1 h 10 late" — the warning that matters while there is time to act.
+ *  - Late means more than TRANSIT_GRACE_MIN past due, everywhere.
+ *  - A finished leg took from leaving the loading (else arriving there) to reaching its last stop;
+ *    over the TT by more than the grace, the trip was "completed with delay" (TestFlight 11 Nov).
+ */
+import { haversineKm } from './fleetRules';
+import { isDutyCategory } from './tripRoute';
+
+/** Minutes past due before anything counts as late — one number for every screen and alert. */
+export const TRANSIT_GRACE_MIN = 15;
+/** Time allowed at each stop in between when the TT is split over the road. */
+export const STOP_ALLOWANCE_MIN = 30;
+
+type When = Date | string | null | undefined;
+
+export interface TransitStop {
+  id?: string;
+  stop_sequence?: number | null;
+  stop_type?: string | null;
+  leg_index?: number | null;
+  planned_arrival?: When;
+  actual_arrival?: When;
+  actual_departure?: When;
+  location_lat?: number | null;
+  location_lng?: number | null;
+  /** A Location row; its lat / lng are used when the stop has no pin of its own. */
+  location?: object | null;
+}
+
+export interface TransitTrip {
+  stops?: TransitStop[] | null;
+  rate_category?: string | null;
+  planned_start?: When;
+  actual_start?: When;
+}
+
+export type TransitRole = 'load' | 'pace' | 'deadline';
+
+export interface StopPlan {
+  /** Index in the trip's stops, in route order. */
+  index: number;
+  leg: 0 | 1;
+  role: TransitRole;
+  /** When it is expected: due (load / deadline) or on pace (stop in between). Null with no TT. */
+  due: Date | null;
+  /** Its own booked time, if any. */
+  booked: Date | null;
+}
+
+export interface LegPlan {
+  leg: 0 | 1;
+  /** Indexes into the trip's stops, in route order. */
+  indexes: number[];
+  /** The leg's TT in minutes, or null when the loading or the last stop has no planned time. */
+  ttMin: number | null;
+  /** When the leg really started: leaving the loading, else arriving there (else the trip's start, way out). */
+  startedAt: Date | null;
+  /** Reached its last stop. */
+  arrivedAt: Date | null;
+  /** Start → last stop, minutes, once both happened. */
+  actualMin: number | null;
+}
+
+const ms = (v: When): number | null => {
+  if (!v) return null;
+  const t = (v instanceof Date ? v : new Date(v)).getTime();
+  return Number.isNaN(t) ? null : t;
+};
+const MIN = 60_000;
+const at = (t: number | null) => (t == null ? null : new Date(t));
+
+/** The stops in route order. */
+export function routeStops<S extends TransitStop>(stops: S[] | null | undefined): S[] {
+  return [...(stops ?? [])].map((s, i) => ({ s, k: s.stop_sequence ?? i })).sort((a, b) => a.k - b.k).map((x) => x.s);
+}
+
+function pointOf(s: TransitStop) {
+  const loc = (s.location ?? null) as { lat?: number | null; lng?: number | null } | null;
+  const lat = s.location_lat ?? loc?.lat;
+  const lng = s.location_lng ?? loc?.lng;
+  return lat != null && lng != null && (lat !== 0 || lng !== 0) ? { lat, lng } : null;
+}
+
+/** The legs of a trip: the way out, and the way back on a round trip. None for a 10 / 12 h duty. */
+export function transitLegs(trip: TransitTrip): LegPlan[] {
+  if (isDutyCategory(trip.rate_category)) return [];
+  const st = routeStops(trip.stops);
+  const legs: LegPlan[] = [];
+  for (const leg of [0, 1] as const) {
+    const indexes = st.map((s, i) => ((s.leg_index ?? 0) === leg ? i : -1)).filter((i) => i >= 0);
+    if (indexes.length < 2) continue;
+    const first = st[indexes[0]];
+    const last = st[indexes[indexes.length - 1]];
+    const loadPlanned = ms(first.planned_arrival) ?? (leg === 0 ? ms(trip.planned_start) : null);
+    const lastPlanned = ms(last.planned_arrival);
+    const ttMin = loadPlanned != null && lastPlanned != null && lastPlanned > loadPlanned ? Math.round((lastPlanned - loadPlanned) / MIN) : null;
+    const startedAt = ms(first.actual_departure) ?? ms(first.actual_arrival) ?? (leg === 0 ? ms(trip.actual_start) : null);
+    const arrivedAt = ms(last.actual_arrival);
+    const actualMin = startedAt != null && arrivedAt != null && arrivedAt >= startedAt ? Math.round((arrivedAt - startedAt) / MIN) : null;
+    legs.push({ leg, indexes, ttMin, startedAt: at(startedAt), arrivedAt: at(arrivedAt), actualMin });
+  }
+  return legs;
+}
+
+/**
+ * When each stop is expected. The loading: its booked time. The last stop: the leg's start + the TT
+ * (never earlier than booked). A stop in between: on pace — the leg's start (else its booked start)
+ * + its share of the TT. Indexes are the trip's stops in route order.
+ */
+export function transitPlan(trip: TransitTrip): StopPlan[] {
+  const st = routeStops(trip.stops);
+  const out: StopPlan[] = st.map((s, i) => ({ index: i, leg: ((s.leg_index ?? 0) === 1 ? 1 : 0) as 0 | 1, role: 'pace' as TransitRole, due: null, booked: at(ms(s.planned_arrival)) }));
+  for (const L of transitLegs(trip)) {
+    const [firstIdx, ...rest] = L.indexes;
+    const lastIdx = L.indexes[L.indexes.length - 1];
+    const middle = rest.slice(0, -1);
+    const first = st[firstIdx];
+    const bookedStart = ms(first.planned_arrival) ?? (L.leg === 0 ? ms(trip.planned_start) : null);
+    out[firstIdx] = { ...out[firstIdx], role: 'load', due: at(bookedStart) };
+    const base = L.startedAt?.getTime() ?? bookedStart;
+    const bookedLast = ms(st[lastIdx].planned_arrival);
+    const lastDue = base != null && L.ttMin != null ? Math.max(base + L.ttMin * MIN, bookedLast ?? 0) : bookedLast;
+    out[lastIdx] = { ...out[lastIdx], role: 'deadline', due: at(lastDue) };
+    if (!middle.length) continue;
+    if (base == null || L.ttMin == null) {
+      // No TT to pace by: a stop in between keeps its booked time, as a pace only.
+      for (const i of middle) out[i] = { ...out[i], role: 'pace', due: out[i].booked };
+      continue;
+    }
+    const drive = Math.max(0, L.ttMin - middle.length * STOP_ALLOWANCE_MIN);
+    const shares = roadShares(L.indexes.map((i) => st[i]));
+    middle.forEach((i, k) => {
+      const share = shares[k + 1];
+      out[i] = { ...out[i], role: 'pace', due: new Date(base + (drive * share + k * STOP_ALLOWANCE_MIN) * MIN) };
+    });
+  }
+  return out;
+}
+
+/**
+ * How far along the road each stop of a leg is, 0 at the loading to 1 at the last stop — by the
+ * straight-line distance between pins, else evenly when a pin is missing.
+ */
+export function roadShares(legStops: TransitStop[]): number[] {
+  const pts = legStops.map(pointOf);
+  const n = legStops.length;
+  if (pts.every(Boolean)) {
+    const seg = pts.slice(1).map((p, i) => haversineKm(pts[i]!, p!));
+    const total = seg.reduce((a, b) => a + b, 0);
+    if (total > 1) {
+      let run = 0;
+      return [0, ...seg.map((d) => (run += d) / total)];
+    }
+  }
+  return legStops.map((_, i) => (n > 1 ? i / (n - 1) : 0));
+}
+
+export type StopState = 'on_time' | 'late' | 'behind' | 'early' | 'no_plan' | 'not_yet';
+
+export interface StopVerdict {
+  role: TransitRole;
+  state: StopState;
+  /** Minutes past due (negative = early); null without a due time. For a stop not reached: minutes overdue now. */
+  minutes: number | null;
+  due: Date | null;
+}
+
+/**
+ * A stop's verdict: a deadline or the loading is late past the grace, a stop in between is only
+ * behind pace. Not reached yet: overdue counts against now.
+ */
+export function stopVerdict(trip: TransitTrip, index: number, now: number = Date.now(), plan: StopPlan[] = transitPlan(trip)): StopVerdict {
+  const p = plan[index];
+  if (!p) return { role: 'pace', state: 'no_plan', minutes: null, due: null };
+  const st = routeStops(trip.stops)[index];
+  if (!p.due) return { role: p.role, state: 'no_plan', minutes: null, due: null };
+  const arrived = ms(st.actual_arrival);
+  const when = arrived ?? now;
+  const minutes = Math.round((when - p.due.getTime()) / MIN);
+  const over = minutes > TRANSIT_GRACE_MIN;
+  if (arrived == null) return { role: p.role, state: over ? (p.role === 'pace' ? 'behind' : 'late') : 'not_yet', minutes: over ? minutes : null, due: p.due };
+  const state: StopState = over ? (p.role === 'pace' ? 'behind' : 'late') : minutes < -TRANSIT_GRACE_MIN ? 'early' : 'on_time';
+  return { role: p.role, state, minutes, due: p.due };
+}
+
+export interface LegProjection {
+  leg: 0 | 1;
+  /** The leg's last stop, index in the trip's stops. */
+  lastIndex: number;
+  /** When it should reach the last stop going on as it is, and how late that is (≤ 0: on time). */
+  projected: Date;
+  lateMin: number;
+}
+
+/**
+ * Once the truck reached a stop in between, where it ends up: its arrival there + what the plan left
+ * for the rest of the leg. Null before it reached one, after it reached the last stop, or with no TT.
+ */
+export function projectLeg(trip: TransitTrip, leg: 0 | 1, plan: StopPlan[] = transitPlan(trip)): LegProjection | null {
+  const L = transitLegs(trip).find((x) => x.leg === leg);
+  if (!L || L.ttMin == null || L.arrivedAt) return null;
+  const st = routeStops(trip.stops);
+  const lastIndex = L.indexes[L.indexes.length - 1];
+  const lastDue = plan[lastIndex]?.due;
+  if (!lastDue) return null;
+  const reached = L.indexes.slice(1, -1).filter((i) => ms(st[i].actual_arrival) != null).pop();
+  if (reached == null) return null;
+  const pace = plan[reached]?.due;
+  const arrived = ms(st[reached].actual_arrival);
+  if (!pace || arrived == null) return null;
+  const projected = arrived + (lastDue.getTime() - pace.getTime());
+  return { leg, lastIndex, projected: new Date(projected), lateMin: Math.round((projected - lastDue.getTime()) / MIN) };
+}
+
+export interface TripTransitVerdict {
+  /** Every leg that has both a TT and an actual time. */
+  legs: Array<{ leg: 0 | 1; ttMin: number; actualMin: number; overMin: number }>;
+  /** A leg took longer than its TT by more than the grace. */
+  delayed: boolean;
+  /** The most any leg went over its TT, minutes (0 when none did). */
+  overMin: number;
+}
+
+/** A trip's finished legs against their TT — "Completed · 1 h over TT" (TestFlight 11 Nov, TRP-0214). */
+export function tripTransitVerdict(trip: TransitTrip): TripTransitVerdict {
+  const legs = transitLegs(trip)
+    .filter((L) => L.ttMin != null && L.actualMin != null)
+    .map((L) => ({ leg: L.leg, ttMin: L.ttMin!, actualMin: L.actualMin!, overMin: L.actualMin! - L.ttMin! }));
+  const overMin = Math.max(0, ...legs.map((l) => l.overMin));
+  return { legs, delayed: overMin > TRANSIT_GRACE_MIN, overMin };
+}
+
+/** The way out's TT in minutes (what the driver app and the trips list show), else null. */
+export function plannedTTMin(trip: TransitTrip, leg: 0 | 1 = 0): number | null {
+  return transitLegs(trip).find((L) => L.leg === leg)?.ttMin ?? null;
+}
+
+/**
+ * The trip's next stop not reached yet and whether it is overdue now — what a list, a map card or
+ * the delay monitor flags. A stop in between counts only when the projected last stop is late.
+ */
+export function nextStopVerdict(trip: TransitTrip, now: number = Date.now()): { index: number; verdict: StopVerdict; projection: LegProjection | null } | null {
+  const st = routeStops(trip.stops);
+  let reached = -1;
+  st.forEach((s, i) => { if (s.actual_arrival || s.actual_departure) reached = i; });
+  const index = st.findIndex((s, i) => i > reached && !s.actual_arrival);
+  if (index < 0) return null;
+  const plan = transitPlan(trip);
+  const verdict = stopVerdict(trip, index, now, plan);
+  let projection = projectLeg(trip, plan[index].leg, plan);
+  // Not at the stop in between yet and already behind its pace: the last stop slips by as much.
+  if (verdict.role === 'pace' && verdict.state === 'behind' && verdict.minutes != null) {
+    const L = transitLegs(trip).find((x) => x.leg === plan[index].leg);
+    const lastIndex = L ? L.indexes[L.indexes.length - 1] : -1;
+    const lastDue = lastIndex >= 0 ? plan[lastIndex]?.due : null;
+    if (lastDue && (!projection || projection.lateMin < verdict.minutes)) {
+      projection = { leg: plan[index].leg, lastIndex, projected: new Date(lastDue.getTime() + verdict.minutes * MIN), lateMin: verdict.minutes };
+    }
+  }
+  return { index, verdict, projection };
+}

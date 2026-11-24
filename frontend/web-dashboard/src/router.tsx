@@ -46,6 +46,7 @@ const TripEvidencePublicGalleryPage = lazyWithRetry(() => import('@/pages/public
 const SharedUpdatePage = lazyWithRetry(() => import('@/pages/public/SharedUpdatePage'));
 const TrackingPage = lazyWithRetry(() => import('@/pages/public/TrackingPage'));
 const FleetTrackingPage = lazyWithRetry(() => import('@/pages/public/FleetTrackingPage'));
+const PartnerPage = lazyWithRetry(() => import('@/pages/public/PartnerPage'));
 const ThirdPartyListPage      = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyListPage'));
 const ThirdPartyDetailsPage   = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyDetailsPage'));
 
@@ -136,6 +137,9 @@ const FleetPerformancePage        = lazyWithRetry(() => import('@/pages/reports/
 const RevenueReportsPage          = lazyWithRetry(() => import('@/pages/reports/RevenueReportsPage'));
 const CustomReportPage            = lazyWithRetry(() => import('@/pages/reports/CustomReportPage'));
 const DelayReportPage             = lazyWithRetry(() => import('@/pages/reports/DelayReportPage'));
+const ReportsHubPage              = lazyWithRetry(() => import('@/pages/reports/ReportsHubPage'));
+const DailyDelayReportPage        = lazyWithRetry(() => import('@/pages/reports/DailyDelayReportPage'));
+const CustomerSheetsPage          = lazyWithRetry(() => import('@/pages/reports/CustomerSheetsPage'));
 
 // Smart Report Builder
 const ReportBuilderLandingPage   = lazyWithRetry(() => import('@/pages/report-builder/ReportBuilderLandingPage'));
@@ -159,6 +163,7 @@ const AuditLogPage            = lazyWithRetry(() => import('@/pages/settings/Aud
 const ModuleGovernancePage    = lazyWithRetry(() => import('@/pages/settings/ModuleGovernancePage'));
 const ZatcaSettingsPage       = lazyWithRetry(() => import('@/pages/settings/ZatcaSettingsPage'));
 const ErrorConsolePage        = lazyWithRetry(() => import('@/pages/settings/ErrorConsolePage'));
+const AiUsagePage             = lazyWithRetry(() => import('@/pages/settings/AiUsagePage'));
 const ErrorEventDetailPage    = lazyWithRetry(() => import('@/pages/settings/ErrorEventDetailPage'));
 const RecycleBinPage          = lazyWithRetry(() => import('@/pages/recycle-bin/RecycleBinPage'));
 
@@ -198,6 +203,7 @@ function TrackingHostRouter() {
           <Route path="/t/:token" element={page(<TrackingPage />)} />
           <Route path="/c/:token" element={page(<FleetTrackingPage />)} />
           <Route path="/s/:token" element={page(<SharedUpdatePage />)} />
+          <Route path="/p/:token" element={page(<PartnerPage />)} />
           <Route path="*" element={<LinkNotFound />} />
         </Routes>
       </ErrorBoundary>
@@ -252,6 +258,15 @@ export default function AppRouter() {
             element={
               <Suspense fallback={<FullPageSpinner />}>
                 <SharedUpdatePage />
+              </Suspense>
+            }
+          />
+          {/* A third-party driver's one-trip page: Arrived / Left with a photo (sent by the office on WhatsApp). */}
+          <Route
+            path="/p/:token"
+            element={
+              <Suspense fallback={<FullPageSpinner />}>
+                <PartnerPage />
               </Suspense>
             }
           />
@@ -422,9 +437,12 @@ export default function AppRouter() {
             <Route path="/custom-report"            element={<RequireModule moduleKey="reports"><CustomReportPage /></RequireModule>} />
             <Route path="/reports/custom"          element={<RequireModule moduleKey="reports"><CustomReportPage /></RequireModule>} />
 
-            {/* Reports (legacy) -> Report builder */}
-            <Route path="/reports/*"                element={<Navigate to="/report-builder" replace />} />
-            <Route path="/reports"                  element={<Navigate to="/report-builder" replace />} />
+            {/* Reports: every report in one place; old /reports/* links land on the hub */}
+            <Route path="/reports"                  element={<RequireModule moduleKey="reports"><ReportsHubPage /></RequireModule>} />
+            <Route path="/reports/daily-delays"     element={<RequireModule moduleKey="reports"><DailyDelayReportPage /></RequireModule>} />
+            <Route path="/reports/stop-delays"      element={<RequireModule moduleKey="reports"><DelayReportPage /></RequireModule>} />
+            <Route path="/reports/customer-sheets"  element={<RequireModule moduleKey="reports"><CustomerSheetsPage /></RequireModule>} />
+            <Route path="/reports/*"                element={<Navigate to="/reports" replace />} />
 
             {/* Company Excel reports now live on the customer (Excel exports tab) and the invoice (Trip sheet button) */}
             <Route path="/company-reports"          element={<Navigate to="/customers" replace />} />
@@ -455,6 +473,7 @@ export default function AppRouter() {
               <Route path="/settings/module-governance" element={<RequireRole roles={['SuperAdmin']}><ModuleGovernancePage /></RequireRole>} />
               <Route path="/settings/zatca"           element={<RequireRole roles={['Admin']}><RequireModule moduleKey="zatca"><ZatcaSettingsPage /></RequireModule></RequireRole>} />
               <Route path="/settings/error-console"     element={<RequireRole roles={['Admin']}><ErrorConsolePage /></RequireRole>} />
+              <Route path="/settings/ai-usage"          element={<RequireRole roles={['Admin']}><AiUsagePage /></RequireRole>} />
               <Route path="/settings/error-console/:id" element={<RequireRole roles={['Admin']}><ErrorEventDetailPage /></RequireRole>} />
               <Route path="/settings/recycle-bin"     element={<RequireModule moduleKey="recycle-bin"><RecycleBinPage /></RequireModule>} />
               {/* Locations */}

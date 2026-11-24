@@ -230,14 +230,13 @@ function TruckCard({ group, text, fleetToken }: { group: TruckGroup; text: Track
   const { t, clock, duration } = text;
   const x = group.current;
   const status = x.phase === 'planned' ? <Chip tone="violet">{t.scheduled}</Chip>
-    : quiet(x) ? <Chip tone="slate">{t.notReporting}</Chip>
     : x.position?.fresh && !x.position.moving ? <Chip tone="amber">{t.stopped}</Chip>
     : <Chip tone="blue">{t.onTheWay}</Chip>;
 
   let when: string;
   if (x.eta) when = `${x.phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} ${x.next_stop_name ?? ''} · ${clock(x.eta.arrival)}`;
   else if (x.phase === 'planned') when = x.planned_start ? `${t.startsAt} ${clock(x.planned_start)}` : t.soon;
-  else if (quiet(x) && x.position) when = `${t.lastSeen} ${text.ago(x.position.recorded_at)}`;
+  else if (quiet(x) && x.position) when = [x.next_stop_name && `${t.to} ${x.next_stop_name}`, x.position.place ? t.nearAt(x.position.place, clock(x.position.recorded_at)) : t.updatedAtShort(clock(x.position.recorded_at))].filter(Boolean).join(' · ');
   else when = x.next_stop_name ? `${t.to} ${x.next_stop_name}` : t.onTheWay;
 
   return (
@@ -259,7 +258,7 @@ function TruckCard({ group, text, fleetToken }: { group: TruckGroup; text: Track
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
           <span>{t.stopsDone(x.stops_done, x.stops_total)}</span>
           {x.driver_first_name && <span>· {t.driver} {x.driver_first_name}</span>}
-          {x.position?.fresh && <span>· {t.updatedAgo(text.ago(x.position.recorded_at))}</span>}
+          {x.position?.fresh && <span>· {t.updatedAtShort(clock(x.position.recorded_at))}</span>}
           {x.punctuality && (x.punctuality.late_min > 0
             ? <span className="inline-flex items-center gap-1 font-medium text-rose-700"><Clock className="size-3" /> {t.expectedLate(duration(x.punctuality.late_min * 60))}</span>
             : <span className="font-medium text-emerald-700">· {t.onTime}</span>)}

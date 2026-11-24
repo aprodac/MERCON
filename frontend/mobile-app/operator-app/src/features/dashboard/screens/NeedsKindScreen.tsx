@@ -12,22 +12,31 @@ import { Toast } from '@mercon/mobile-shared/components/Toast';
 import { AppTopBar } from '@/components/AppTopBar';
 import { EmptyState, SectionLabel, SkeletonCard, BG, p } from '../../notifications/components/parts';
 import { useDashboardRefresh } from '../hooks';
+import { useCards } from '../../notifications/hooks/useCards';
 import { useActionInbox } from '../actions/useActionInbox';
 import { useActionIntent } from '../actions/useActionIntent';
 import { ActionRow, worstFirst } from '../actions/NeedsAction';
 import type { ActionKind, Urgency } from '../actions/actionModel';
 import { TILE_LABEL } from '../home/needsTiles';
+import TimeChecksScreen from '../timeChecks/TimeChecksScreen';
 
 const SECTIONS: { urgency: Urgency; title: string }[] = [
   { urgency: 'now', title: 'Urgent' },
-  { urgency: 'today', title: 'Today' },
+  // Not "Today": the items aren't from today, they need doing soon (TestFlight 7 Nov).
+  { urgency: 'today', title: 'To do' },
   { urgency: 'watch', title: 'Can wait' },
 ];
 
 export default function NeedsKindScreen() {
-  const router = useRouter();
   const params = useLocalSearchParams<{ kind?: string }>();
-  const kind = (Object.keys(TILE_LABEL) as ActionKind[]).find((k) => k === params.kind) ?? null;
+  // Stop times to check have their own screen: trip cards, and the check opens right there.
+  if (params.kind === 'time-check') return <TimeChecksScreen />;
+  return <KindList kind={params.kind} />;
+}
+
+function KindList({ kind: param }: { kind?: string }) {
+  const router = useRouter();
+  const kind = (Object.keys(TILE_LABEL) as ActionKind[]).find((k) => k === param) ?? null;
 
   // Ticks each minute so "12m late" stays current.
   const [now, setNow] = useState(() => Date.now());
@@ -40,6 +49,10 @@ export default function NeedsKindScreen() {
   const { onIntent, openTrip, toast, setToast } = useActionIntent();
   const { refreshing, refresh } = useDashboardRefresh();
   const items = useMemo(() => inbox.items.filter((i) => i.kind === kind), [inbox.items, kind]);
+  // Faces, trip tags and route on each row — the same cards Notifications → To do uses (22 Nov).
+  const tripIds = useMemo(() => items.map((i) => i.tripId), [items]);
+  const driverIds = useMemo(() => items.map((i) => i.driverId), [items]);
+  const cards = useCards(tripIds, driverIds);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   return (
@@ -62,7 +75,7 @@ export default function NeedsKindScreen() {
                 <SectionLabel title={sec.title} count={list.length} tone={sec.urgency === 'now' ? 'red' : undefined} />
                 <View style={p.card}>
                   {list.map((item, i) => (
-                    <ActionRow key={item.key} item={item} first={i === 0} now={now} onIntent={onIntent} onOpenTrip={(id) => openTrip(id)} />
+                    <ActionRow key={item.key} item={item} first={i === 0} now={now} cards={cards} onIntent={onIntent} onOpenTrip={(id) => openTrip(id)} />
                   ))}
                 </View>
               </View>

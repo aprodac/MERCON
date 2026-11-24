@@ -1,3 +1,4 @@
+import { linkInlineImage } from '../services/inlineImages';
 import { getValidUuid } from '../utils/uuid';
 import { Request, Response } from 'express';
 import { prisma } from '../db';
@@ -85,6 +86,9 @@ export const getVehicles = async (req: Request, res: Response) => {
     }
 
     if (req.query.mode === 'lookup') {
+      // `images=1` (the fuel / cost forms' truck dropdown): the truck's photo and its driver's,
+      // as short signed links — never the inline picture itself.
+      const withImages = req.query.images === '1';
       const [vehicles, total] = await Promise.all([
         prisma.vehicle.findMany({
           where: whereClause,
@@ -105,6 +109,7 @@ export const getVehicles = async (req: Request, res: Response) => {
             asset_type: true,
             status: true,
             capacity_kg: true,
+            has_tailgate: true,
             current_odometer: true,
             icces_device_id: true,
             createdAt: true,
@@ -114,6 +119,7 @@ export const getVehicles = async (req: Request, res: Response) => {
             last_speed_kph: true,
             last_heading: true,
             last_status: true,
+            ...(withImages ? { image_url: true } : {}),
             assignedDriver: {
               select: { id: true, ref_id: true, first_name: true, last_name: true, phone_primary: true, avatar_url: true }
             }
@@ -121,6 +127,13 @@ export const getVehicles = async (req: Request, res: Response) => {
         }),
         prisma.vehicle.count({ where: whereClause })
       ]);
+      if (withImages) {
+        const now = Date.now();
+        for (const v of vehicles as any[]) {
+          linkInlineImage(v, 'vehicle', now);
+          linkInlineImage(v.assignedDriver, 'driver', now);
+        }
+      }
 
       return res.json({
         success: true,
@@ -158,7 +171,9 @@ export const getVehicles = async (req: Request, res: Response) => {
               },
               customer: { select: { name: true } },
               stops: {
-                select: { stop_type: true, location_name: true, location_address: true, stop_sequence: true },
+                // leg_index + arrival/departure: a round trip reads "Riyadh → Jeddah ↺ · Leg 2", not Riyadh → Riyadh.
+                where: { deletedAt: null },
+                select: { stop_type: true, location_name: true, location_address: true, stop_sequence: true, leg_index: true, actual_arrival: true, actual_departure: true },
                 orderBy: { stop_sequence: 'asc' },
               },
             },
@@ -208,8 +223,21 @@ export const getVehicles = async (req: Request, res: Response) => {
           records.find((r: any) => r.status === 'Scheduled') ??
           null;
         const { maintenanceRecords: _mr, ...rest } = v;
-        const resolved_location = await resolveVehicleLocation(v, prisma);
-        return { ...rest, active_maintenance: active ?? null, resolved_location };
+        const [resolved_location, last_trip] = await Promise.all([
+          resolveVehicleLocation(v, prisma),
+          // A free truck's last finished trip — the list says when and where it last ran (TestFlight).
+          v.trips?.length
+            ? null
+            : prisma.trip.findFirst({
+                where: { vehicleId: v.id, deletedAt: null, status: { in: ['Completed', 'Invoiced'] as any[] } },
+                orderBy: [{ actual_end: { sort: 'desc', nulls: 'last' } }, { planned_start: 'desc' }],
+                select: {
+                  id: true, ref_id: true, actual_end: true, planned_start: true,
+                  stops: { where: { deletedAt: null }, select: { location_name: true, stop_sequence: true, actual_arrival: true }, orderBy: { stop_sequence: 'asc' } },
+                },
+              }),
+        ]);
+        return { ...rest, active_maintenance: active ?? null, resolved_location, last_trip };
       })
     );
 

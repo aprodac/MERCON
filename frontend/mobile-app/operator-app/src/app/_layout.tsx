@@ -9,6 +9,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 
 import { AuthProvider, useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { queryClient } from '@mercon/mobile-shared/lib/query-client';
+import { loadCompanyTimeZone } from '@mercon/mobile-shared/lib/dates';
 import { OperatorBottomNav } from '@/navigation/OperatorBottomNav';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
@@ -17,11 +18,12 @@ import { ThemeProvider } from '@mercon/mobile-shared/lib/theme-context';
 import { OPERATOR_APP_ROLES, signInOperator } from '@/lib/auth';
 import { registerOperatorPush, unregisterOperatorPush } from '@/lib/push';
 import { OperatorPushManager } from '@/components/OperatorPushManager';
+import { BRAND } from '@mercon/mobile-shared/lib/brand';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const TAB_ROUTES = [
-  '/', '/trips', '/drivers', '/vehicles', '/invoices',
+  '/', '/trips', '/ledger', '/drivers', '/vehicles', '/invoices',
   '/more', '/profile', '/customers',
   '/quotations', '/third-party', '/maintenance',
   '/expenses', '/documents', '/notifications', '/user-management', '/push-log', '/links',
@@ -31,6 +33,11 @@ function RootNavigator() {
   const router = useRouter();
   const { isLoggedIn, isLoading } = useAuth();
   const pathname = usePathname();
+
+  // Photo time stamps show in the company's time zone; Riyadh until this answers.
+  useEffect(() => {
+    void loadCompanyTimeZone();
+  }, []);
 
   // Keep the native splash visible until the session is restored,
   // so the user never sees a flash of the wrong screen.
@@ -51,7 +58,7 @@ function RootNavigator() {
     return (
       <View style={styles.splashContainer}>
         <Image
-          source={require('@mercon/mobile-shared/assets/images/merconclosed-logo.webp')}
+          source={BRAND.markWebp}
           style={styles.splashLogo}
           resizeMode="contain"
         />
@@ -82,8 +89,10 @@ function RootNavigator() {
         <Stack.Screen name="documents" options={{ animation: 'none' }} />
         <Stack.Screen name="notifications" options={{ animation: 'none' }} />
         <Stack.Screen name="fleet-map" />
+        <Stack.Screen name="trip-live" options={{ presentation: 'fullScreenModal', animation: 'slide_from_bottom' }} />
         <Stack.Screen name="needs-action" />
         <Stack.Screen name="driver-details" />
+        <Stack.Screen name="driver-activity" />
         <Stack.Screen name="driver-edit" />
         <Stack.Screen name="vehicle-details" />
         <Stack.Screen name="vehicle-edit" />
@@ -101,6 +110,12 @@ function RootNavigator() {
         <Stack.Screen name="third-party-details" />
         <Stack.Screen name="third-party-edit" />
         <Stack.Screen name="profile" options={{ animation: 'none' }} />
+        <Stack.Screen name="expense-add" />
+        <Stack.Screen name="expense-details" />
+        <Stack.Screen name="invoice-create" />
+        <Stack.Screen name="invoice-details" />
+        <Stack.Screen name="zatca" />
+        <Stack.Screen name="invoice-layout" />
       </Stack>
 
       {showBottomNav && (

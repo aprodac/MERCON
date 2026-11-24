@@ -1,6 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
-import { Calendar as CalendarIcon, Clock, ChevronLeft, ChevronRight, Check } from 'lucide-react-native';
+import { Calendar as CalendarIcon, Clock, ChevronDown, ChevronLeft, ChevronRight, Check } from 'lucide-react-native';
 import { Colors, Spacing, Radius, Typography } from '../../theme/tokens';
 import { AppModal } from './AppModal';
 import { Button } from '../Button';
@@ -11,6 +11,10 @@ interface DatePickerModalProps {
   onClose: () => void;
   selectedDate: string; // DD/MM/YYYY
   onSelectDate: (formattedDate: string) => void;
+  /** What is being picked, e.g. "Licence expiry". */
+  title?: string;
+  /** Today / Tomorrow shortcuts — off for dates far away, like an expiry. */
+  showPresets?: boolean;
 }
 
 interface TimePickerModalProps {
@@ -27,6 +31,8 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
   onClose,
   selectedDate,
   onSelectDate,
+  title = 'Select date',
+  showPresets = true,
 }) => {
   // Parse initial date from DD/MM/YYYY or default to today
   const initialDateObj = useMemo(() => {
@@ -45,6 +51,17 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
   }, [selectedDate]);
 
   const [currentMonth, setCurrentMonth] = useState<Date>(initialDateObj);
+  // Tapping the title shows the year with its 12 months (pick one, back to the days); tapping it
+  // again shows a grid of years. An expiry years away is a few taps, not a slide per month (TestFlight).
+  const [mode, setMode] = useState<'days' | 'months' | 'years'>('days');
+  const pickYear = mode === 'years';
+  const [yearPage, setYearPage] = useState(() => initialDateObj.getFullYear() - 5);
+  useEffect(() => {
+    if (!visible) return;
+    setCurrentMonth(initialDateObj);
+    setMode('days');
+    setYearPage(initialDateObj.getFullYear() - 5);
+  }, [visible, initialDateObj]);
 
   const year = currentMonth.getFullYear();
   const month = currentMonth.getMonth();
@@ -97,9 +114,9 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
   }, []);
 
   return (
-    <AppModal visible={visible} onClose={onClose} type="dialog" title="Select Departure Date">
+    <AppModal visible={visible} onClose={onClose} type="dialog" title={title}>
       {/* Quick Presets */}
-      <View style={styles.presetsRow}>
+      {showPresets ? <View style={styles.presetsRow}>
         <TouchableOpacity
           style={[styles.presetChip, selectedDate === todayStr && styles.presetChipActive]}
           onPress={() => {
@@ -122,21 +139,74 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
             Tomorrow
           </Text>
         </TouchableOpacity>
-      </View>
+      </View> : null}
 
       {/* Month Header Navigation */}
       <View style={styles.monthNavRow}>
-        <TouchableOpacity style={styles.navBtn} onPress={handlePrevMonth}>
+        <TouchableOpacity
+          style={styles.navBtn}
+          onPress={pickYear ? () => setYearPage((y) => y - 12) : mode === 'months' ? () => setCurrentMonth(new Date(year - 1, month, 1)) : handlePrevMonth}
+          accessibilityLabel={pickYear ? 'Earlier years' : mode === 'months' ? 'Previous year' : 'Previous month'}
+        >
           <ChevronLeft size={20} color={Colors.gray700} style={flipInRTL} />
         </TouchableOpacity>
-        <View style={styles.monthTitleContainer}>
+        <TouchableOpacity
+          style={styles.monthTitleContainer}
+          onPress={() => {
+            if (mode === 'days') setMode('months');
+            else if (mode === 'months') { setYearPage(year - 5); setMode('years'); }
+            else setMode('days');
+          }}
+          accessibilityLabel={mode === 'days' ? 'Change month' : mode === 'months' ? 'Change year' : 'Back to days'}
+          hitSlop={8}
+        >
           <CalendarIcon size={16} color={Colors.primary} />
-          <Text style={styles.monthTitleText}>{monthLabel}</Text>
-        </View>
-        <TouchableOpacity style={styles.navBtn} onPress={handleNextMonth}>
+          <Text style={styles.monthTitleText}>{pickYear ? `${yearPage} – ${yearPage + 11}` : mode === 'months' ? String(year) : monthLabel}</Text>
+          <ChevronDown size={16} color={Colors.gray600} style={mode !== 'days' ? { transform: [{ rotate: '180deg' }] } : undefined} />
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.navBtn}
+          onPress={pickYear ? () => setYearPage((y) => y + 12) : mode === 'months' ? () => setCurrentMonth(new Date(year + 1, month, 1)) : handleNextMonth}
+          accessibilityLabel={pickYear ? 'Later years' : mode === 'months' ? 'Next year' : 'Next month'}
+        >
           <ChevronRight size={20} color={Colors.gray700} style={flipInRTL} />
         </TouchableOpacity>
       </View>
+
+      {pickYear ? (
+        <View style={styles.yearGrid}>
+          {Array.from({ length: 12 }, (_, i) => yearPage + i).map((y) => (
+            <TouchableOpacity
+              key={y}
+              style={[styles.yearCell, y === year && styles.selectedGridCell]}
+              onPress={() => {
+                setCurrentMonth(new Date(y, month, 1));
+                setMode('months');
+              }}
+            >
+              <Text style={[styles.dayText, y === year && styles.selectedDayText]}>{y}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : mode === 'months' ? (
+        <View style={styles.yearGrid}>
+          {Array.from({ length: 12 }, (_, i) => i).map((m) => (
+            <TouchableOpacity
+              key={m}
+              style={[styles.yearCell, m === month && styles.selectedGridCell]}
+              onPress={() => {
+                setCurrentMonth(new Date(year, m, 1));
+                setMode('days');
+              }}
+              accessibilityLabel={new Date(year, m, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+            >
+              <Text style={[styles.dayText, m === month && styles.selectedDayText]}>
+                {new Date(2000, m, 1).toLocaleDateString('en-US', { month: 'short' })}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      ) : <>
 
       {/* Weekday Column Headers */}
       <View style={styles.weekdaysRow}>
@@ -177,6 +247,7 @@ export const DatePickerModal: React.FC<DatePickerModalProps> = ({
           );
         })}
       </View>
+      </>}
     </AppModal>
   );
 };
@@ -359,6 +430,18 @@ const styles = StyleSheet.create({
   },
   weekendText: {
     color: Colors.gray400,
+  },
+  yearGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginTop: Spacing.sm,
+  },
+  yearCell: {
+    width: '25%',
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: Radius.md,
   },
   gridContainer: {
     flexDirection: 'row',

@@ -11,6 +11,8 @@ import {
   stopName, stopProgress, type AttentionReason,
 } from '@/lib/liveOps';
 import TripStatusMenu from './TripStatusMenu';
+import { liveLegOf, splitLegs } from '@mercon/shared-types';
+import { stopTransitTiming } from '@/components/trips/details/stopEvidence';
 
 interface Props {
   trip: Trip;
@@ -50,13 +52,19 @@ const OpsTripCard = forwardRef<HTMLDivElement, Props>(function OpsTripCard(
   ref,
 ) {
   const stops = trip.stops ?? [];
-  const first = stops[0];
-  const last = stops.length > 1 ? stops[stops.length - 1] : null;
+  // A round trip shows its way out and "↺" — not Riyadh → Riyadh.
+  const legs = splitLegs(stops, trip.rate_category);
+  const routeStops = legs.round ? legs.outbound : stops;
+  const first = routeStops[0];
+  const last = routeStops.length > 1 ? routeStops[routeStops.length - 1] : null;
   const progress = stopProgress(trip);
   const active = isActiveTrip(trip);
+  const liveLeg = active ? liveLegOf(legs, trip.status, trip as any) : null;
   const nextIdx = active ? nextStopIndex(stops) : null;
   const next = nextIdx == null ? null : stops[nextIdx];
-  const nextLate = next ? minutesPast(next.planned_arrival) : null;
+  // Due by the transit time; a stop in between is only expected, so it never reads "late".
+  const nextTiming = next ? stopTransitTiming(trip as any, next.id) : null;
+  const nextLate = next && nextTiming && !nextTiming.pace ? minutesPast(nextTiming.due ?? next.planned_arrival) : null;
   const startPast = minutesPast(trip.planned_start);
   const name = driverName(trip);
   const phone = driverPhone(trip);
@@ -120,7 +128,12 @@ const OpsTripCard = forwardRef<HTMLDivElement, Props>(function OpsTripCard(
               <span className="min-w-0 truncate">{stopName(last)}</span>
             </>
           )}
-          {stops.length > 2 && <span className="shrink-0 text-[11px] text-muted-foreground">+{stops.length - 2}</span>}
+          {routeStops.length > 2 && <span className="shrink-0 text-[11px] text-muted-foreground">+{routeStops.length - 2}</span>}
+          {legs.round && (
+            <span className="shrink-0 rounded bg-violet-50 px-1 text-[10px] font-semibold text-violet-700 dark:bg-violet-950/50 dark:text-violet-300" title="Round trip">
+              ↺{liveLeg ? ` leg ${liveLeg}` : ''}
+            </span>
+          )}
         </div>
       )}
 

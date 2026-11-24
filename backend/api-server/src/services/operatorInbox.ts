@@ -1,3 +1,4 @@
+import { customerRoute, updateHeadline as sharedUpdateHeadline } from '@mercon/shared-types';
 /**
  * The operator inbox beside the dashboard map.
  *
@@ -22,6 +23,11 @@ const MAX_UPDATES = 80;
 
 export type ShareRecipient = 'customer_contact' | 'customer_group' | 'internal' | 'other';
 export type ShareChannel = 'link' | 'whatsapp_api';
+/**
+ * A share-log row with this channel is not a forward: an operator marked the
+ * set as read without sending it (TestFlight feedback "Add mark as read").
+ */
+export const MARKED_READ_CHANNEL = 'marked_read';
 
 export interface InboxCustomer {
   name: string;
@@ -42,13 +48,14 @@ export interface DriverUpdateShare {
 }
 
 export interface DriverUpdate {
-  /** `<stop id | trip>:<stage>` — stable across refreshes. */
+  /** `<stop id | trip>:<stage>`, or `log:<entry>` for a trip log send — stable across refreshes. */
   key: string;
   trip: { id: string; ref_id: string | null; status: string; route: string };
   customer: InboxCustomer | null;
   vehicle_plate: string | null;
   driver: { name: string; phone: string | null } | null;
-  stop: { id: string; name: string; type: string; sequence: number } | null;
+  /** `leg`: 1 going / 2 returning on a round trip, null on a one-way trip. */
+  stop: { id: string; name: string; type: string; sequence: number; leg: 1 | 2 | null } | null;
   stage: LiveMediaStage;
   items: LiveMediaItem[];
   delay_note: string | null;
@@ -58,12 +65,19 @@ export interface DriverUpdate {
   sent_ids: string[];
   /** Items not included in any forward yet. */
   unsent_count: number;
+  /** Marked as read without sending — every item in the set at the time (new photos bring it back). */
+  marked_read: { by: string | null; at: string } | null;
+  /** Trip log send: where the phone was (no stop yet). */
+  place?: string | null;
+  /** Trip log send: screenshots of the customer's app (a customer-app trip), else photos of the cargo. */
+  screenshots?: boolean;
 }
 
 interface TripRowForUpdates {
   id: string;
   ref_id: string | null;
   status: string;
+  driver_workflow?: string | null;
   customer: {
     name: string;
     whatsapp_number: string | null;
@@ -75,7 +89,9 @@ interface TripRowForUpdates {
   } | null;
   vehicle: { plate_number: string } | null;
   driver: { first_name: string; last_name: string; phone_primary: string | null } | null;
-  stops: Array<TripMediaStopRow & { stop_type: string; location_name: string | null; location_address: string | null }>;
+  /** A third-party trip's partner driver (no MERCON driver account). */
+  subcontract?: { driverName: string | null; driverPhone: string | null } | null;
+  stops: Array<TripMediaStopRow & { stop_type: string; location_name: string | null; location_address: string | null; leg_index?: number | null }>;
 }
 
 interface ShareRow {
@@ -93,13 +109,26 @@ function stopName(s: { location_name: string | null; location_address: string | 
   return s.location_name || s.location_address || `Stop ${s.stop_sequence}`;
 }
 
-function routeOf(stops: TripRowForUpdates['stops']): string {
+/** "Riyadh → Jeddah"; a round trip is its way out plus "round trip" — not "Riyadh → Riyadh". */
+export function routeOf(stops: TripRowForUpdates['stops']): string {
   const ordered = [...stops].sort((a, b) => a.stop_sequence - b.stop_sequence);
   if (ordered.length === 0) return '';
-  const first = stopName(ordered[0]);
-  const last = stopName(ordered[ordered.length - 1]);
-  return ordered.length === 1 ? first : `${first} → ${last}`;
+  const out = ordered.filter((s) => (s.leg_index ?? 0) === 0);
+  const round = out.length > 0 && out.length < ordered.length;
+  const legOut = round ? out : ordered;
+  const first = stopName(legOut[0]);
+  const last = stopName(legOut[legOut.length - 1]);
+  if (legOut.length === 1) return first;
+  return round ? `${first} → ${last} · round trip` : `${first} → ${last}`;
 }
+
+/**
+ * A photo set still waits to be sent while none of it has gone out. Usually
+ * one photo of a set reaches the customer; the rest are kept (and shown as
+ * not sent on the trip) without asking again.
+ */
+export const needsSending = (u: Pick<DriverUpdate, 'items' | 'sent_ids'> & { marked_read?: DriverUpdate['marked_read'] }): boolean =>
+  u.items.length > 0 && u.sent_ids.length === 0 && !u.marked_read;
 
 /**
  * Turns trips + their recent uploads + the share log into one row per batch
@@ -122,6 +151,8 @@ export function buildDriverUpdates(
     if (docs.length === 0) continue;
     const media = groupTripMedia(t.stops, docs);
     const stopById = new Map(t.stops.map((s) => [s.id, s]));
+    // Round trip: the photos say which leg they are from (TestFlight 23 Oct).
+    const roundTrip = t.stops.some((s) => (s.leg_index ?? 0) > 0);
     const customer: InboxCustomer | null = t.customer
       ? {
           name: t.customer.name,
@@ -136,7 +167,11 @@ export function buildDriverUpdates(
       trip: { id: t.id, ref_id: t.ref_id, status: t.status, route: routeOf(t.stops) },
       customer,
       vehicle_plate: t.vehicle?.plate_number ?? null,
-      driver: t.driver ? { name: `${t.driver.first_name} ${t.driver.last_name}`.trim(), phone: t.driver.phone_primary } : null,
+      driver: t.driver
+        ? { name: `${t.driver.first_name} ${t.driver.last_name}`.trim(), phone: t.driver.phone_primary }
+        : t.subcontract?.driverName || t.subcontract?.driverPhone
+          ? { name: `${t.subcontract.driverName?.trim() || 'Partner driver'} (3PL)`, phone: t.subcontract.driverPhone ?? null }
+          : null,
     };
 
     const batches: Array<{ stopId: string | null; delayNote: string | null; items: LiveMediaItem[] }> = [
@@ -145,17 +180,27 @@ export function buildDriverUpdates(
     ];
 
     for (const b of batches) {
-      const byStage = new Map<LiveMediaStage, LiveMediaItem[]>();
-      for (const it of b.items) byStage.set(it.stage, [...(byStage.get(it.stage) ?? []), it]);
-      for (const [stage, items] of byStage) {
-        const key = `${b.stopId ?? 'trip'}:${stage}`;
-        const rows = sharesByKey.get(`${t.id}|${key}`) ?? [];
+      // One row per step; a trip log's sends are one row each, keyed by the send
+      // (not the stop) so a row the office already sent stays sent once it becomes a stop.
+      const byStage = new Map<string, LiveMediaItem[]>();
+      for (const it of b.items) {
+        const g = it.stage === 'log' && it.log_entry ? `log:${it.log_entry}` : it.stage;
+        byStage.set(g, [...(byStage.get(g) ?? []), it]);
+      }
+      for (const [group, items] of byStage) {
+        const stage: LiveMediaStage = items[0].stage;
+        const key = group.startsWith('log:') ? group : `${b.stopId ?? 'trip'}:${stage}`;
+        const all = sharesByKey.get(`${t.id}|${key}`) ?? [];
+        const rows = all.filter((r) => r.channel !== MARKED_READ_CHANNEL);
         const sent = new Set(rows.flatMap((r) => r.media_ids));
+        const readMark = all
+          .filter((r) => r.channel === MARKED_READ_CHANNEL && items.every((i) => r.media_ids.includes(i.id)))
+          .sort((a, z) => new Date(z.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
         const s = b.stopId ? stopById.get(b.stopId) : undefined;
         out.push({
           ...base,
           key,
-          stop: s ? { id: s.id, name: stopName(s), type: s.stop_type, sequence: s.stop_sequence } : null,
+          stop: s ? { id: s.id, name: stopName(s), type: s.stop_type, sequence: s.stop_sequence, leg: roundTrip ? ((s.leg_index ?? 0) > 0 ? 2 : 1) : null } : null,
           stage,
           items,
           delay_note: stage === 'delay' ? b.delayNote : null,
@@ -172,6 +217,10 @@ export function buildDriverUpdates(
             })),
           sent_ids: items.filter((i) => sent.has(i.id)).map((i) => i.id),
           unsent_count: items.filter((i) => !sent.has(i.id)).length,
+          marked_read: readMark
+            ? { by: readMark.sharedBy?.name || readMark.sharedBy?.username || null, at: new Date(readMark.createdAt).toISOString() }
+            : null,
+          ...(stage === 'log' ? { place: items.find((i) => i.place)?.place ?? null, screenshots: t.driver_workflow === 'EXTERNAL_APP' } : {}),
         });
       }
     }
@@ -179,24 +228,16 @@ export function buildDriverUpdates(
 
   return out
     .sort((a, b) => {
-      const au = a.unsent_count > 0 ? 1 : 0;
-      const bu = b.unsent_count > 0 ? 1 : 0;
+      const au = needsSending(a) ? 1 : 0;
+      const bu = needsSending(b) ? 1 : 0;
       return bu - au || b.latest_at.localeCompare(a.latest_at);
     })
     .slice(0, MAX_UPDATES);
 }
 
-const STAGE_PHRASE: Record<LiveMediaStage, string> = {
-  loaded: 'Loaded at',
-  arrived: 'Arrived at',
-  stop: 'Stop at',
-  delivered: 'Delivered at',
-  delay: 'Delay on the way to',
-  other: 'Photos from',
-};
-
-export function updateHeadline(u: Pick<DriverUpdate, 'stage' | 'stop'>): string {
-  return u.stop ? `${STAGE_PHRASE[u.stage]} ${u.stop.name}` : u.stage === 'delay' ? 'Delay reported' : 'Trip photos';
+/** The message's first line, in the customer's words (shared-types updateHeadline, same as the operator app's caption). */
+export function updateHeadline(u: Pick<DriverUpdate, 'stage' | 'stop' | 'place'>): string {
+  return sharedUpdateHeadline(u);
 }
 
 /** The WhatsApp message. Kept short — operators forward many of these a day. */
@@ -206,11 +247,12 @@ export function buildShareMessage(u: DriverUpdate, items: LiveMediaItem[], share
   const what = [photos ? `${photos} photo${photos > 1 ? 's' : ''}` : '', videos ? `${videos} video${videos > 1 ? 's' : ''}` : '']
     .filter(Boolean)
     .join(' + ');
+  // One fact per labelled line — run together, they wrapped into a jumble on a phone (TestFlight).
   const lines = [`*${[u.trip.ref_id, updateHeadline(u)].filter(Boolean).join(' · ')}*`];
-  const sub = [u.customer?.name, u.trip.route].filter(Boolean).join(' · ');
-  if (sub) lines.push(sub);
-  const who = [u.vehicle_plate ? `Truck ${u.vehicle_plate}` : '', u.driver?.name ? `Driver ${u.driver.name}` : ''].filter(Boolean).join(' · ');
-  if (who) lines.push(who);
+  if (u.customer?.name) lines.push(`Customer: ${u.customer.name}`);
+  if (u.trip.route) lines.push(`Route: ${customerRoute(u.trip.route)}`);
+  if (u.vehicle_plate) lines.push(`Truck: ${u.vehicle_plate}`);
+  if (u.driver?.name) lines.push(`Driver: ${u.driver.name}`);
   if (u.delay_note) lines.push(`Reason: ${u.delay_note}`);
   lines.push('', `${what || 'Media'}: ${shareUrl}`);
   return lines.join('\n');
@@ -260,6 +302,7 @@ async function loadUpdatesWhere(
         id: true,
         ref_id: true,
         status: true,
+        driver_workflow: true,
         customer: {
           select: {
             name: true, whatsapp_number: true, primary_contact_person: true, primary_contact_phone: true,
@@ -268,10 +311,11 @@ async function loadUpdatesWhere(
         },
         vehicle: { select: { plate_number: true } },
         driver: { select: { first_name: true, last_name: true, phone_primary: true } },
+        subcontract: { select: { driverName: true, driverPhone: true } },
         stops: {
           where: { deletedAt: null },
           select: {
-            id: true, stop_sequence: true, stop_type: true, location_name: true, location_address: true,
+            id: true, stop_sequence: true, stop_type: true, location_name: true, location_address: true, leg_index: true,
             actual_arrival: true, delay_reason: true, delay_note: true, delay_logged_at: true,
           },
         },

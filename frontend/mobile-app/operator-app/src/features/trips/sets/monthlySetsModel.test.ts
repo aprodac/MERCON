@@ -1,0 +1,86 @@
+/**
+ * Monthly sets: JDL's whole journey on 9 Nov. Run: npx tsx src/features/trips/sets/monthlySetsModel.test.ts
+ * (ACCEPTANCE test for [288]).
+ */
+import { setWhatsAppMessage } from '@mercon/shared-types';
+import { buildSetView, closesLabel, defaultSetDay, monthsForDay, pickCustomer, type MonthlyBoardCompany, type MonthlyBoardTrip } from './monthlySetsModel';
+
+declare const require: (m: string) => any; // node's fs (this file runs under tsx)
+const { readFileSync } = require('node:fs');
+let failed = 0;
+function check(name: string, ok: boolean, detail?: unknown) {
+  if (!ok) { failed++; console.error(`✗ ${name}`, detail ?? ''); } else console.log(`✓ ${name}`);
+}
+
+const TZ = 'Asia/Riyadh';
+const at = (day: string, hm: string) => new Date(`${day}T${hm}:00+03:00`).toISOString();
+let n = 0;
+const trip = (day: string, hm: string, over: Partial<MonthlyBoardTrip> = {}): MonthlyBoardTrip => ({
+  id: `t${++n}`, ref_id: `TRP-${n}`, status: 'Scheduled', date: day, planned_start: at(day, hm), planned_end: null,
+  actual_start: null, actual_end: null, date_is_inferred: false,
+  driver: { id: `d${n}`, ref_id: null, name: `Driver ${n}`, phone_primary: '0510785259', avatar_url: null },
+  vehicle: { id: `v${n}`, ref_id: null, plate_number: `PLT-${n}`, asset_type: 'Truck' },
+  vehicle_type: '10 TON', rate_category: 'Round Trip', billing_type: 'Monthly',
+  origin: 'RUH — Riyadh', destination: 'HOF — Hofuf', stops: { done: 0, total: 3 }, ...over,
+});
+const co = (id: string, trips: MonthlyBoardTrip[]): MonthlyBoardCompany => {
+  const days = new Map<string, MonthlyBoardTrip[]>();
+  for (const t of trips) days.set(t.date, [...(days.get(t.date) ?? []), t]);
+  return { customer: { id, name: id.toUpperCase() }, days: [...days].map(([date, ts]) => ({ date, trips: ts })) };
+};
+
+const a = trip('2026-11-09', '11:00', { status: 'Completed', actual_end: at('2026-11-09', '18:40') });
+const b = trip('2026-11-09', '14:00', { status: 'InTransit', planned_end: at('2026-11-09', '23:10') });
+const c = trip('2026-11-09', '20:00', { status: 'InTransit', driver_workflow_state: 'IN_TRANSIT_RETURN' });
+const d = trip('2026-11-09', '22:00', { status: 'Loading' });
+const late = trip('2026-11-10', '02:00'); // board date 10 Nov, planned 02:00 Riyadh → 9 Nov set, +1 day
+const next = trip('2026-11-10', '06:00'); // 10 Nov set
+const extra = trip('2026-11-09', '15:00', { billing_type: 'Extra' });
+const other = trip('2026-11-09', '12:00');
+const companies = [co('jdl', [a, b, c, d, late, next, extra]), co('acme', [other])];
+const NOW = Date.parse(at('2026-11-09', '13:00'));
+
+// Open Monthly sets → JDL is picked (most monthly trips), 9 Nov.
+check('picks the customer with the most monthly trips', pickCustomer(companies, null) === 'jdl');
+check('remembers the last pick', pickCustomer(companies, 'acme') === 'acme');
+check('forgets a pick that is no longer there', pickCustomer(companies, 'gone') === 'jdl');
+const v9 = buildSetView(companies, 'jdl', '2026-11-09', TZ, NOW);
+
+check('02:00 on 10 Nov is in the 9 Nov set', v9.tripIds.includes(late.id), v9.tripIds);
+const lateRow = v9.rows.find((r) => r.trip.id === late.id)!;
+check('…marked after midnight, +1 day in its status line', lateRow.afterMidnight && lateRow.statusLine.startsWith('+1 day'), lateRow.statusLine);
+check('…and it is the last row, with the After-midnight divider above it only', v9.rows[v9.rows.length - 1].trip.id === late.id && v9.rows.filter((r) => r.dividerBefore).map((r) => r.trip.id).join() === late.id);
+check('rows are by loading time', v9.rows.map((r) => r.time).join() === '11:00,14:00,20:00,22:00,02:00');
+check('06:00 on 10 Nov is NOT in the 9 Nov set', !v9.tripIds.includes(next.id));
+const v10 = buildSetView(companies, 'jdl', '2026-11-10', TZ, NOW);
+check('06:00 on 10 Nov is in the 10 Nov set (and 02:00 is not)', v10.tripIds.join() === next.id, v10.tripIds);
+check('extra-billed and other customers\' trips are excluded', !v9.tripIds.includes(extra.id) && !v9.tripIds.includes(other.id));
+
+// Counts match the statuses.
+check('done / running / scheduled counts', v9.counts.total === 5 && v9.counts.done === 1 && v9.counts.running === 3 && v9.counts.scheduled === 1, v9.counts);
+check('ring segments: done 1, leg 2 = 1, on road 1, loading 1', v9.kinds.done === 1 && v9.kinds.leg2 === 1 && v9.kinds.road === 1 && v9.kinds.loading === 1 && v9.kinds.scheduled === 1, v9.kinds);
+check('status lines', v9.rows[0].statusLine === 'Done 18:40' && v9.rows[1].statusLine === 'ETA 23:10', v9.rows.map((r) => r.statusLine));
+check('chips: Done / On the road / Leg 2 / Loading / Scheduled', v9.rows.map((r) => r.chip.label.split(' ·')[0]).join() === 'Done,On the road,Leg 2,Loading,Scheduled', v9.rows.map((r) => r.chip.label));
+
+// Previous-set banner on 10 Nov: the 9 Nov set is unfinished.
+check('previous-set banner when unfinished', v10.banner?.day === '2026-11-09' && v10.banner.unfinished.length === 4);
+check('no banner when nothing precedes', v9.banner === null);
+
+// Send set on WhatsApp: exactly this set's trips, in one message.
+check('send = exactly the set trips', v9.tripIds.join() === [a, b, c, d, late].map((t) => t.id).join());
+const msg = setWhatsAppMessage(v9.rows.map((r) => r.trip), 'JDL', TZ);
+check('one message names all five and no other trip', [a, b, c, d, late].every((t) => msg.includes(t.vehicle!.plate_number)) && ![next, extra, other].some((t) => msg.includes(t.vehicle!.plate_number)));
+
+// Days & loading.
+check('set day before 06:00 is the previous day', defaultSetDay(Date.parse(at('2026-11-10', '01:00')), TZ) === '2026-11-09' && defaultSetDay(Date.parse(at('2026-11-10', '07:00')), TZ) === '2026-11-10');
+check('months loaded cover the month ends', monthsForDay('2026-11-30').join() === '2026-11,2026-12' && monthsForDay('2026-12-01').join() === '2026-11,2026-12');
+check('closes label', closesLabel('2026-11-09') === '06:00 Tue', closesLabel('2026-11-09'));
+
+// Trips screen keeps Now / Schedule / History; Monthly sets is a header button, not a tab.
+const trips = readFileSync('src/features/trips/list/TripsScreen.tsx', 'utf8');
+check('Trips keeps Now / Schedule / History tabs', /id: 'now'/.test(trips) && /id: 'schedule'/.test(trips) && /id: 'history'/.test(trips) && !/id: 'monthly/.test(trips));
+check('Monthly sets is a header button that opens /monthly-sets', /label: 'Monthly sets', onPress: \(\) => router\.push\('\/monthly-sets'/.test(trips));
+const screen = readFileSync('src/features/trips/sets/MonthlySetsScreen.tsx', 'utf8');
+check('Send set button hands the set trip ids to the existing WhatsApp share', /shareMultipleCombinedToWhatsApp\(view\.tripIds/.test(screen));
+
+if (failed) { console.error(`${failed} failed`); process.exit(1); }

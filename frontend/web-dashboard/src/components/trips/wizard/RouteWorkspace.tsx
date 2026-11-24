@@ -1,6 +1,7 @@
 import React from 'react';
 import { StopRoleDot, StopRoleBadge, stopRoleStyle } from '@/components/trips/StopRole';
-import { Plus, Trash2, Calendar, Clock, RotateCcw, AlertCircle, Lock, ArrowDown, Route as RouteIcon } from 'lucide-react';
+import { ArrowLeftRight, Plus, Trash2, Calendar, Clock, RotateCcw, AlertCircle, Lock, ArrowDown, Route as RouteIcon } from 'lucide-react';
+import { SortableList, DragGrip } from '@/components/ui/SortableList';
 import { Button } from '@/components/ui/button';
 import LocationCombobox from '@/components/quotations/LocationCombobox';
 import { DateTimePicker } from '@/components/ui/date-time-picker';
@@ -12,7 +13,7 @@ import { isDateTimeInPast } from '@/utils/pastDateTripUtils';
 import { useDeploymentTimezone } from '@/lib/datetime';
 import { dutyShiftMinutes } from '@/services/travelTimeService';
 import { cn, isUuid } from '@/lib/utils';
-import { formatQuotationRef, STOP_ROLE_COLORS } from '@mercon/shared-types';
+import { addDaysToDateStr, daysBetween, dropoffDayOffset, formatQuotationRef, returnLegDayOffsets, STOP_ROLE_COLORS, stopKindAt, type StopKind } from '@mercon/shared-types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { locationService, type Location } from '@/services/locationService';
 import PinChip, { isExactPin } from '@/components/locations/PinChip';
@@ -34,12 +35,19 @@ interface RouteWorkspaceProps {
   handleSlotLocationChange: (slotId: string, field: 'origin' | 'destination', locName: string, locObj: any) => void;
   handleUpdateTripSlot: (slotId: string, patch: any) => void;
   handleRemoveSlotIntermediate: (slotId: string, idx: number) => void;
+  /** Drag a stop in between to another place (optional: without it there is no grip). */
+  handleMoveSlotIntermediate?: (slotId: string, from: number, to: number) => void;
+  handleMoveSlotReturnIntermediate?: (slotId: string, from: number, to: number) => void;
   handleUpdateSlotIntermediate: (slotId: string, idx: number, val: string) => void;
   handleAddSlotReturnIntermediate?: (slotId: string) => void;
   handleRemoveSlotReturnIntermediate?: (slotId: string, idx: number) => void;
   handleUpdateSlotReturnIntermediate?: (slotId: string, idx: number, val: string) => void;
   fieldErrors?: Record<string, boolean>;
   isRouteLocked?: boolean;
+  /** Running trip: origin/destination stay locked but stops not reached yet can be added or removed. */
+  canEditStops?: boolean;
+  /** Which existing intermediate stops the driver has reached (shown locked). */
+  reachedStops?: { outbound: boolean[]; returnLeg: boolean[]; outboundClosed: boolean };
   /** Fill the arrival from the travel-time estimate (create only — never over a saved trip). */
   autoFillArrival?: boolean;
   handleUpdateSlotIntermediateFee?: (slotId: string, idx: number, val: string) => void;
@@ -50,6 +58,63 @@ interface RouteWorkspaceProps {
   highlightSchedule?: boolean;
   /** The pickup time used last time on this lane, offered as a one-click fill. */
   lastLaneTime?: { date: string; time: string; label: string } | null;
+  /** Monthly: the first operating day picked on step 2 — the run's days are then shown as real dates. */
+  firstOperatingDay?: string;
+}
+
+/** Load or Offload at a stop in between; click to switch (WhatsApp 5 Nov #8135). */
+function StopKindToggle({ kind, disabled, onChange }: { kind: StopKind; disabled?: boolean; onChange: (k: StopKind) => void }) {
+  const load = kind === 'Pickup';
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => onChange(load ? 'Dropoff' : 'Pickup')}
+      title={`${load ? 'Load' : 'Offload'} here — click to switch to ${load ? 'Offload' : 'Load'}`}
+      aria-label={`${load ? 'Load' : 'Offload'} here. Click to switch to ${load ? 'Offload' : 'Load'}`}
+      className={cn(
+        'inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-2 text-[10px] font-bold',
+        load
+          ? 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-300'
+          : 'border-orange-200 bg-orange-50 text-amber-700 dark:border-orange-900 dark:bg-orange-950/40 dark:text-orange-300',
+        disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:brightness-95',
+      )}
+    >
+      <ArrowLeftRight className="h-3 w-3" />
+      {load ? 'Load' : 'Offload'}
+    </button>
+  );
+}
+
+/** "Fri 9 Oct" for a YYYY-MM-DD (calendar date — no timezone involved). */
+function shortDate(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  if (!y || !m || !d) return date;
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** Any fixed date: a monthly trip's return is timed from it to count whole days. */
+const DAY_ANCHOR = '2000-01-01';
+const DAY_CHOICES = 5;
+
+/** "Day 1 / Day 2 …" — which day of each monthly run an event falls on (0 = the pickup day). */
+function DaySelect({ value, onChange, label, baseDate }: { value: number; onChange: (day: number) => void; label: string; baseDate?: string }) {
+  const count = Math.max(DAY_CHOICES, value + 1);
+  const dateOf = (d: number) => (baseDate ? shortDate(addDaysToDateStr(baseDate, d)) : '');
+  return (
+    <Select value={String(value)} onValueChange={(v) => onChange(Number(v))}>
+      <SelectTrigger aria-label={label} className="h-9 w-auto min-w-[84px] shrink-0 rounded-xl border-slate-200 bg-white shadow-2xs text-xs font-semibold">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {Array.from({ length: count }, (_, d) => (
+          <SelectItem key={d} value={String(d)} className="text-xs">
+            Day {d + 1}{baseDate ? ` · ${dateOf(d)}` : ''}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
 }
 
 export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
@@ -66,20 +131,29 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
   handleSlotLocationChange,
   handleUpdateTripSlot,
   handleRemoveSlotIntermediate,
+  handleMoveSlotIntermediate,
+  handleMoveSlotReturnIntermediate,
   handleUpdateSlotIntermediate,
   handleAddSlotReturnIntermediate,
   handleRemoveSlotReturnIntermediate,
   handleUpdateSlotReturnIntermediate,
   fieldErrors = {},
   isRouteLocked = false,
+  canEditStops = false,
+  reachedStops,
   autoFillArrival = true,
   handleUpdateSlotIntermediateFee,
   handleUpdateSlotReturnIntermediateFee,
   part = 'all',
   highlightSchedule = false,
   lastLaneTime = null,
+  firstOperatingDay,
 }) => {
   const showRoute = part !== 'schedule';
+  // A locked route (running trip) still takes stops the driver has not reached yet.
+  const stopsOpen = !isRouteLocked || canEditStops;
+  const outLocked = (idx: number) => !stopsOpen || !!reachedStops?.outbound[idx];
+  const retLocked = (idx: number) => !stopsOpen || !!reachedStops?.returnLeg[idx];
   const showSchedule = part !== 'route';
   const tz = useDeploymentTimezone();
   // A route filled by a quotation folds into one line; "Edit route" opens it.
@@ -192,7 +266,43 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
   const returnDropoffIso = toIso(slot.returnDropoffDate, slot.returnDropoffTime);
   const dropoffDateObj = dropoffIsoValue ? new Date(dropoffIsoValue) : undefined;
   const returnPickupDateObj = returnPickupIso ? new Date(returnPickupIso) : undefined;
+  // Monthly round trip: which day of each run the return loading and arrival home are on (dates don't apply).
+  const returnDays = returnLegDayOffsets(
+    isMonthly ? { ...slot, returnPickupDate: '', returnDropoffDate: '' } : { ...slot, dropoffDay: undefined, returnPickupDay: undefined, returnDropoffDay: undefined },
+  );
   const returnFrom = (slot.returnOrigin || slot.destination || '').trim();
+  const returnToName = ((!slot.returnDestination || isUuid(slot.returnDestination)) ? slot.origin : slot.returnDestination || '').trim();
+
+  // The whole run on one line — which day each step falls on, as a date when one is known.
+  const runPlan = React.useMemo(() => {
+    if (!slot.pickupTime) return null;
+    const toMin = (t: string) => {
+      const [h, m] = String(t).slice(0, 5).split(':').map(Number);
+      return h * 60 + m;
+    };
+    const base: string | undefined = isMonthly ? firstOperatingDay : slot.date;
+    const when = (day: number, time: string) => `${base ? shortDate(addDaysToDateStr(base, day)) : `Day ${day + 1}`} ${String(time).slice(0, 5)}`;
+    const name = (n?: string) => (n && !isUuid(n) ? n.split(',')[0].trim() : '');
+    // Same day count the saved trips use (useTripSubmission → slotScheduleFor → buildTripRows).
+    const dropDay = slot.dropoffTime ? dropoffDayOffset(isMonthly ? slot : { ...slot, dropoffDay: undefined }) : 0;
+    const events: { label: string; when: string; at: number }[] = [
+      { label: `Pickup ${name(slot.origin)}`.trim(), when: when(0, slot.pickupTime), at: toMin(slot.pickupTime) },
+    ];
+    if (slot.dropoffTime) events.push({ label: `${isRoundTrip ? 'Drop' : 'Arrive'} ${name(slot.destination)}`.trim(), when: when(dropDay, slot.dropoffTime), at: dropDay * 1440 + toMin(slot.dropoffTime) });
+    if (isRoundTrip && slot.returnPickupTime && returnDays.pickup != null) {
+      events.push({ label: `Load ${name(returnFrom)}`.trim(), when: when(returnDays.pickup, slot.returnPickupTime), at: returnDays.pickup * 1440 + toMin(slot.returnPickupTime) });
+      if (slot.returnDropoffTime && returnDays.arrival != null) {
+        events.push({ label: `Back ${name(returnToName)}`.trim(), when: when(returnDays.arrival, slot.returnDropoffTime), at: returnDays.arrival * 1440 + toMin(slot.returnDropoffTime) });
+      }
+    }
+    if (events.length < 2) return null;
+    const total = events[events.length - 1].at - events[0].at;
+    const d = Math.floor(total / 1440);
+    const h = Math.floor((total % 1440) / 60);
+    const m = total % 60;
+    const totalText = total > 0 ? [d ? `${d} d` : '', h ? `${h} h` : '', m ? `${m} min` : ''].filter(Boolean).join(' ') : null;
+    return { events, total: total > 0 ? total : null, totalText, overADay: total >= 1440, dated: Boolean(base), base };
+  }, [slot, isMonthly, isRoundTrip, firstOperatingDay, returnDays.pickup, returnDays.arrival, returnFrom, returnToName]);
   const returnTo = ((!slot.returnDestination || isUuid(slot.returnDestination)) ? slot.origin : slot.returnDestination || '').trim();
 
   const pickupDateObj = React.useMemo(() => {
@@ -445,16 +555,36 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
           {/* INTERMEDIATE STOPS (IF ANY) */}
           {slot.intermediateLocations?.length > 0 && (
             <div className="pl-3 border-l-2 border-dashed space-y-1.5 py-0.5" style={{ borderColor: stopRoleStyle('stop').soft }}>
-              {slot.intermediateLocations.map((stopVal: string, idx: number) => (
-                <div key={idx} className="flex items-center gap-2">
+              <SortableList
+                items={slot.intermediateLocations as string[]}
+                idOf={(_v, i) => `out-${slot.id}-${i}`}
+                className="space-y-1.5"
+                canDrag={(_v, i) => !!handleMoveSlotIntermediate && slot.intermediateLocations.length > 1 && !outLocked(i)}
+                onMove={(from, to) => {
+                  // A stop the driver reached stays where it is: no drop across one.
+                  for (let k = Math.min(from, to); k <= Math.max(from, to); k++) if (outLocked(k)) return;
+                  handleMoveSlotIntermediate?.(slot.id, from, to);
+                }}
+                renderItem={(stopVal: string, idx: number, handle) => (
+                <div className="flex items-center gap-2">
+                  <DragGrip handle={handle} disabled={!handleMoveSlotIntermediate || slot.intermediateLocations.length < 2 || outLocked(idx)} label={`Drag stop #${idx + 1} to reorder`} />
                   <StopRoleBadge role="stop">
                     Stop #{idx + 1}
                   </StopRoleBadge>
+                  <StopKindToggle
+                    kind={stopKindAt(slot.intermediateStopTypes, idx)}
+                    disabled={outLocked(idx)}
+                    onChange={(k) => {
+                      const kinds = Array.from({ length: slot.intermediateLocations.length }, (_, i) => stopKindAt(slot.intermediateStopTypes, i));
+                      kinds[idx] = k;
+                      handleUpdateTripSlot(slot.id, { intermediateStopTypes: kinds });
+                    }}
+                  />
                   <div className="flex-1">
                     <LocationCombobox
                       customerId={contractCustomer}
                       value={stopVal}
-                      disabled={isRouteLocked}
+                      disabled={outLocked(idx)}
                       onChange={(locId, locObj) => {
                         const val = locObj?.name || locObj?.address || (isUuid(locId) ? '' : locId);
                         handleUpdateSlotIntermediate(slot.id, idx, val);
@@ -462,7 +592,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                       placeholder={`Search intermediate stop #${idx + 1}...`}
                       triggerClassName={cn(
                         "h-8 text-xs font-semibold",
-                        isRouteLocked && "bg-slate-100/90 dark:bg-slate-800/60 text-slate-400 cursor-not-allowed pointer-events-none border-slate-200 dark:border-slate-800"
+                        outLocked(idx) && "bg-slate-100/90 dark:bg-slate-800/60 text-slate-400 cursor-not-allowed pointer-events-none border-slate-200 dark:border-slate-800"
                       )}
                     />
                   </div>
@@ -473,14 +603,17 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                       min="0"
                       inputMode="decimal"
                       aria-label="Stop fee"
-                      disabled={isRouteLocked || !handleUpdateSlotIntermediateFee}
+                      disabled={outLocked(idx) || !handleUpdateSlotIntermediateFee}
                       value={slot.intermediateStopFees?.[idx] ?? ''}
                       onChange={(e) => handleUpdateSlotIntermediateFee?.(slot.id, idx, e.target.value)}
                       placeholder="Fee"
                       className="min-w-0 flex-1 bg-transparent text-right text-xs font-semibold tabular-nums outline-none"
                     />
                   </label>
-                  {!isRouteLocked && (
+                  {outLocked(idx) && reachedStops?.outbound[idx] && (
+                    <span className="text-[10px] font-bold text-slate-400 shrink-0">Reached</span>
+                  )}
+                  {!outLocked(idx) && (
                     <button
                       type="button"
                       aria-label="Remove stop"
@@ -491,11 +624,12 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                     </button>
                   )}
                 </div>
-              ))}
+                )}
+              />
             </div>
           )}
 
-          {!isRouteLocked && (
+          {stopsOpen && !reachedStops?.outboundClosed && (
             <div className="flex items-center gap-2">
               <Button
                 type="button"
@@ -601,7 +735,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
             </div>
 
             <div className="flex items-center gap-2 pt-1">
-              {handleAddSlotReturnIntermediate && !isRouteLocked && (
+              {handleAddSlotReturnIntermediate && stopsOpen && (
                 <Button
                   type="button"
                   variant="outline"
@@ -617,16 +751,36 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
             {/* RETURN INTERMEDIATE STOPS */}
             {slot.returnIntermediateLocations?.length > 0 && (
               <div className="pl-3 border-l-2 border-dashed space-y-1.5 py-1" style={{ borderColor: stopRoleStyle('stop').soft }}>
-                {slot.returnIntermediateLocations.map((rStop: string, rIdx: number) => (
-                  <div key={rIdx} className="flex items-center gap-2">
+                <SortableList
+                  items={(slot.returnIntermediateLocations || []) as string[]}
+                  idOf={(_v, i) => `ret-${slot.id}-${i}`}
+                  className="space-y-1.5"
+                  canDrag={(_v, i) => !!handleMoveSlotReturnIntermediate && (slot.returnIntermediateLocations || []).length > 1 && !retLocked(i)}
+                  onMove={(from, to) => {
+                    for (let k = Math.min(from, to); k <= Math.max(from, to); k++) if (retLocked(k)) return;
+                    handleMoveSlotReturnIntermediate?.(slot.id, from, to);
+                  }}
+                  renderItem={(rStop: string, rIdx: number, handle) => (
+                  <div className="flex items-center gap-2">
+                    <DragGrip handle={handle} disabled={!handleMoveSlotReturnIntermediate || (slot.returnIntermediateLocations || []).length < 2 || retLocked(rIdx)} label={`Drag return stop #${rIdx + 1} to reorder`} />
                     <StopRoleBadge role="stop">
                       Return Stop #{rIdx + 1}
                     </StopRoleBadge>
+                    <StopKindToggle
+                      kind={stopKindAt(slot.returnIntermediateStopTypes, rIdx)}
+                      disabled={retLocked(rIdx)}
+                      onChange={(k) => {
+                        const n = (slot.returnIntermediateLocations || []).length;
+                        const kinds = Array.from({ length: n }, (_, i) => stopKindAt(slot.returnIntermediateStopTypes, i));
+                        kinds[rIdx] = k;
+                        handleUpdateTripSlot(slot.id, { returnIntermediateStopTypes: kinds });
+                      }}
+                    />
                     <div className="flex-1">
                       <LocationCombobox
                         customerId={contractCustomer}
                         value={rStop}
-                        disabled={isRouteLocked}
+                        disabled={retLocked(rIdx)}
                         onChange={(locId, locObj) => {
                           const val = locObj?.name || locObj?.address || (isUuid(locId) ? '' : locId);
                           handleUpdateSlotReturnIntermediate && handleUpdateSlotReturnIntermediate(slot.id, rIdx, val);
@@ -634,7 +788,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                         placeholder={`Search return stop #${rIdx + 1}...`}
                         triggerClassName={cn(
                           "h-8 text-xs font-semibold",
-                          isRouteLocked && "bg-slate-100/90 dark:bg-slate-800/60 text-slate-400 cursor-not-allowed pointer-events-none border-slate-200 dark:border-slate-800"
+                          retLocked(rIdx) && "bg-slate-100/90 dark:bg-slate-800/60 text-slate-400 cursor-not-allowed pointer-events-none border-slate-200 dark:border-slate-800"
                         )}
                       />
                     </div>
@@ -645,14 +799,14 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                       min="0"
                       inputMode="decimal"
                       aria-label="Stop fee"
-                      disabled={isRouteLocked || !handleUpdateSlotReturnIntermediateFee}
+                      disabled={retLocked(rIdx) || !handleUpdateSlotReturnIntermediateFee}
                       value={slot.returnIntermediateStopFees?.[rIdx] ?? ''}
                       onChange={(e) => handleUpdateSlotReturnIntermediateFee?.(slot.id, rIdx, e.target.value)}
                       placeholder="Fee"
                       className="min-w-0 flex-1 bg-transparent text-right text-xs font-semibold tabular-nums outline-none"
                     />
                   </label>
-                    {handleRemoveSlotReturnIntermediate && !isRouteLocked && (
+                    {handleRemoveSlotReturnIntermediate && !retLocked(rIdx) && (
                       <button
                         type="button"
                         aria-label="Remove return stop"
@@ -663,7 +817,8 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                       </button>
                     )}
                   </div>
-                ))}
+                  )}
+                />
               </div>
             )}
           </div>
@@ -673,7 +828,9 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
       )}
 
       {showSchedule && (
-        <div className="space-y-2">
+        // @container: the fields lay out by the card's width, not the window's —
+        // beside the price panel the card is narrow even on a wide screen.
+        <div className="space-y-2 @container">
           {highlightSchedule && (
             <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
               <ArrowDown className="w-3.5 h-3.5" /> Next: when does it pick up?
@@ -685,7 +842,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
             </span>
           </div>
           {/* SCHEDULE ROW: PICKUP → TRAVEL TIME → ARRIVAL */}
-          <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2.5 items-end">
+          <div className="grid grid-cols-1 @md:grid-cols-2 gap-x-2.5 gap-y-2 items-end">
             {/* PICKUP */}
             <div id={`field-pickup-${slot.id}`} className="space-y-1 min-w-0">
               <label className="text-[10px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center justify-between h-4">
@@ -718,7 +875,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                       ...(!timeStr ? { dropoffTime: '' } : {}),
                     });
                   }}
-                  placeholder="Select pickup time..."
+                  placeholder="Pickup time"
                   buttonClassName={cn(
                     "h-9 rounded-xl border-slate-200 bg-white shadow-2xs font-semibold text-xs text-slate-800 px-3 w-full",
                     (fieldErrors?.[`pickup-${slot.id}`] || fieldErrors?.[`schedule-${slot.id}`]) && "border-red-500 ring-2 ring-red-500/30 bg-red-50/20 text-red-900"
@@ -757,7 +914,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                 </div>
               )}
             </div>
-            <div className="hidden md:flex items-center justify-center pb-2">
+            <div className="col-span-full order-first flex min-w-0 items-center empty:hidden">
               {slot.origin && slot.destination ? (
                 <TransitTimeBadge
                   origin={slot.origin}
@@ -768,16 +925,21 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                   destinationLng={slot.destinationLng}
                   pickupDate={slot.date || slot.pickupDate}
                   pickupTime={slot.pickupTime || ''}
-                  intermediateStops={(slot.intermediateLocations || []).map((name: string) => ({ name }))}
+                  intermediateStops={(slot.intermediateLocations || []).map((name: string, i: number) => {
+                    const loc = slot.intermediateLocationIds?.[i] ? locationById.get(slot.intermediateLocationIds[i]) : undefined;
+                    return { name, lat: loc?.lat ?? null, lng: loc?.lng ?? null };
+                  })}
                   fixedDurationMinutes={dutyShiftMinutes(contractRateCategory)}
                   onAutoSetDropoffDateTime={(dDate, dTime, isOvernight, _estimate, stopOffsetsMinutes) => {
                     // Never overwrite an arrival the user set by hand, nor a saved trip's.
                     if (!autoFillArrival || slot.dropoffManual || isRouteLocked) return;
                     if (slot.pickupTime && slot.pickupTime.trim()) {
+                      const fromDay = slot.date || slot.pickupDate || new Date().toISOString().slice(0, 10);
                       handleUpdateTripSlot(slot.id, {
                         dropoffDate: dDate,
                         dropoffTime: dTime,
                         isOvernight,
+                        ...(isMonthly && isRoundTrip ? { dropoffDay: Math.max(0, daysBetween(fromDay, dDate)) } : {}),
                         // Planned time at each intermediate stop (see buildTripRows).
                         intermediateArrivalOffsets: stopOffsetsMinutes,
                       });
@@ -786,7 +948,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                   compact
                 />
               ) : (
-                <span className="text-slate-300 dark:text-slate-600">→</span>
+                null
               )}
             </div>
             {/* ARRIVAL — filled from the travel time, editable */}
@@ -808,20 +970,31 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                 )}
               </label>
               {isMonthly ? (
-                <TimePicker
-                  value={slot.dropoffTime || ''}
-                  onChange={(timeStr) => {
-                    handleUpdateTripSlot(slot.id, {
-                      dropoffTime: timeStr,
-                      dropoffManual: Boolean(timeStr),
-                    });
-                  }}
-                  placeholder="Select dropoff time..."
-                  buttonClassName={cn(
-                    "h-9 rounded-xl border-slate-200 bg-white shadow-2xs font-semibold text-xs text-slate-800 px-3 w-full",
-                    (scheduleError || fieldErrors?.[`dropoff-${slot.id}`] || fieldErrors?.[`schedule-${slot.id}`]) && "border-red-500 ring-1 ring-red-500"
+                <div className="flex gap-1.5 min-w-0">
+                  {isRoundTrip && (
+                    <DaySelect
+                      label="Outbound arrival day"
+                      baseDate={firstOperatingDay}
+                      value={dropoffDayOffset(slot)}
+                      onChange={(d) => handleUpdateTripSlot(slot.id, { dropoffDay: d, dropoffManual: true })}
+                    />
                   )}
-                />
+                  <TimePicker
+                    className="flex-1"
+                    value={slot.dropoffTime || ''}
+                    onChange={(timeStr) => {
+                      handleUpdateTripSlot(slot.id, {
+                        dropoffTime: timeStr,
+                        dropoffManual: Boolean(timeStr),
+                      });
+                    }}
+                    placeholder="Arrival time"
+                    buttonClassName={cn(
+                      "h-9 rounded-xl border-slate-200 bg-white shadow-2xs font-semibold text-xs text-slate-800 px-3 w-full",
+                      (scheduleError || fieldErrors?.[`dropoff-${slot.id}`] || fieldErrors?.[`schedule-${slot.id}`]) && "border-red-500 ring-1 ring-red-500"
+                    )}
+                  />
+                </div>
               ) : (
                 <DateTimePicker
                   value={dropoffIsoValue}
@@ -852,20 +1025,38 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
           </div>
           {/* ROUND TRIP: RETURN LOADING → TRAVEL TIME → ARRIVAL HOME */}
           {isRoundTrip && (
-            <div className="space-y-1.5 border-t border-dashed border-slate-200 dark:border-slate-700 pt-2.5">
+            <div className="space-y-1.5 border-t border-dashed border-slate-200 dark:border-slate-700 pt-2.5 @container">
               <span className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-300">
                 <RotateCcw className="w-3.5 h-3.5" /> Return · {returnFrom || 'destination'} → {returnTo || 'origin'}
               </span>
-              <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] gap-2.5 items-end">
+              <div className="grid grid-cols-1 @md:grid-cols-2 gap-x-2.5 gap-y-2 items-end">
                 <div className="space-y-1 min-w-0">
                   <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">Return loading</span>
                   {isMonthly ? (
-                    <TimePicker
-                      value={slot.returnPickupTime || ''}
-                      onChange={(t) => handleUpdateTripSlot(slot.id, { returnPickupTime: t, ...(!t ? { returnDropoffTime: '', returnDropoffManual: false } : {}) })}
-                      placeholder="Loading time"
-                      buttonClassName="h-9 rounded-xl border-slate-200 bg-white shadow-2xs font-semibold text-xs text-slate-800 px-3 w-full"
-                    />
+                    <div className="flex gap-1.5 min-w-0">
+                      <DaySelect
+                        label="Return loading day"
+                      baseDate={firstOperatingDay}
+                        value={returnDays.pickup ?? dropoffDayOffset(slot)}
+                        onChange={(d) => handleUpdateTripSlot(slot.id, { returnPickupDay: d })}
+                      />
+                      <TimePicker
+                        className="flex-1"
+                        value={slot.returnPickupTime || ''}
+                        onChange={(t) =>
+                          handleUpdateTripSlot(slot.id, {
+                            returnPickupTime: t,
+                            returnPickupDate: '',
+                            ...(!t ? { returnPickupDay: undefined, returnDropoffTime: '', returnDropoffDay: undefined, returnDropoffManual: false } : {}),
+                          })
+                        }
+                        placeholder="Loading time"
+                        buttonClassName={cn(
+                          "h-9 rounded-xl border-slate-200 bg-white shadow-2xs font-semibold text-xs text-slate-800 px-3 w-full",
+                          fieldErrors?.[`returnPickup-${slot.id}`] && "border-red-500 ring-1 ring-red-500"
+                        )}
+                      />
+                    </div>
                   ) : (
                     <DateTimePicker
                       value={returnPickupIso}
@@ -885,21 +1076,27 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                     />
                   )}
                 </div>
-                <div className="hidden md:flex items-center justify-center pb-2">
+                <div className="col-span-full order-first flex min-w-0 items-center empty:hidden">
                   {returnFrom && returnTo ? (
                     <TransitTimeBadge
                       origin={returnFrom}
                       destination={returnTo}
-                      pickupDate={slot.returnPickupDate || slot.dropoffDate || slot.date}
+                      // Monthly: no dates — time the drive from a fixed day and keep the day count.
+                      pickupDate={isMonthly ? DAY_ANCHOR : slot.returnPickupDate || slot.dropoffDate || slot.date}
                       pickupTime={slot.returnPickupTime || ''}
                       onAutoSetDropoffDateTime={(dDate, dTime) => {
                         if (!autoFillArrival || slot.returnDropoffManual || isRouteLocked || !slot.returnPickupTime) return;
+                        if (isMonthly) {
+                          const loadDay = returnDays.pickup ?? dropoffDayOffset(slot);
+                          handleUpdateTripSlot(slot.id, { returnDropoffDate: '', returnDropoffTime: dTime, returnDropoffDay: loadDay + Math.max(0, daysBetween(DAY_ANCHOR, dDate)) });
+                          return;
+                        }
                         handleUpdateTripSlot(slot.id, { returnDropoffDate: dDate, returnDropoffTime: dTime });
                       }}
                       compact
                     />
                   ) : (
-                    <span className="text-slate-300 dark:text-slate-600">→</span>
+                    null
                   )}
                 </div>
                 <div className="space-y-1 min-w-0">
@@ -917,12 +1114,24 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                     )}
                   </span>
                   {isMonthly ? (
-                    <TimePicker
-                      value={slot.returnDropoffTime || ''}
-                      onChange={(t) => handleUpdateTripSlot(slot.id, { returnDropoffTime: t, returnDropoffManual: Boolean(t) })}
-                      placeholder="Arrival time"
-                      buttonClassName="h-9 rounded-xl border-slate-200 bg-white shadow-2xs font-semibold text-xs text-slate-800 px-3 w-full"
-                    />
+                    <div className="flex gap-1.5 min-w-0">
+                      <DaySelect
+                        label="Arrival home day"
+                      baseDate={firstOperatingDay}
+                        value={returnDays.arrival ?? returnDays.pickup ?? dropoffDayOffset(slot)}
+                        onChange={(d) => handleUpdateTripSlot(slot.id, { returnDropoffDay: d, returnDropoffManual: true })}
+                      />
+                      <TimePicker
+                        className="flex-1"
+                        value={slot.returnDropoffTime || ''}
+                        onChange={(t) => handleUpdateTripSlot(slot.id, { returnDropoffTime: t, returnDropoffDate: '', returnDropoffManual: Boolean(t) })}
+                        placeholder="Arrival time"
+                        buttonClassName={cn(
+                          "h-9 rounded-xl border-slate-200 bg-white shadow-2xs font-semibold text-xs text-slate-800 px-3 w-full",
+                          fieldErrors?.[`returnDropoff-${slot.id}`] && "border-red-500 ring-1 ring-red-500"
+                        )}
+                      />
+                    </div>
                   ) : (
                     <DateTimePicker
                       value={returnDropoffIso}
@@ -951,6 +1160,38 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
               )}
               {!slot.returnPickupTime && (
                 <p className="text-[11px] text-slate-400">Optional — set it to plan the way back and when the truck is free again.</p>
+              )}
+              {isMonthly && (
+                <p className="text-[11px] text-slate-400">Day 1 is each operating day; Day 2 is the next day.</p>
+              )}
+            </div>
+          )}
+
+          {runPlan && (
+            <div className={cn('rounded-xl border px-3 py-2.5 space-y-1.5', runPlan.overADay && isMonthly ? 'border-rose-200 bg-rose-50/60 dark:border-rose-900 dark:bg-rose-950/30' : 'border-slate-200 bg-slate-50/70 dark:border-slate-700 dark:bg-slate-800/40')}>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                  {isMonthly ? (runPlan.dated ? `Each run · e.g. ${shortDate(runPlan.base!)}` : 'Each run') : 'This trip'}
+                </span>
+                {runPlan.total != null && <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">{runPlan.totalText}</span>}
+              </div>
+              <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
+                {runPlan.events.map((e, i) => (
+                  <li key={e.label} className="flex items-center gap-1.5">
+                    {i > 0 && <span className="text-slate-300 dark:text-slate-600">→</span>}
+                    <span className="rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-2 py-1">
+                      <span className="font-bold text-slate-800 dark:text-slate-100">{e.when}</span>
+                      <span className="text-slate-500 dark:text-slate-400"> · {e.label}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+              {isMonthly && !runPlan.dated && <p className="text-[11px] text-slate-400">Day 1 is each operating day you pick on step 2. Real dates show once days are picked.</p>}
+              {isMonthly && runPlan.overADay && (
+                <p className="flex items-start gap-1.5 text-[11px] font-semibold text-rose-700 dark:text-rose-300">
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" />
+                  Longer than a day: booked on back-to-back days, one driver and truck are still on the road when the next run starts. Rotate crews or leave days between runs on step 2.
+                </p>
               )}
             </div>
           )}

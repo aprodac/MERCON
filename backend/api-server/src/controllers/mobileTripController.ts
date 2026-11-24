@@ -4,7 +4,7 @@ import path from 'path';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { TripStatus, DocType } from '@prisma/client';
-import { isValidTransition, completeTripAndInvoice, stampStopTransition, stampWorkflowTransition, stampIntermediateStopVisit, resolveAuthoritativeActiveStop, type DelayDetection } from '../services/tripLifecycle';
+import { isValidTransition, markOnTrip, completeTripAndInvoice, stampStopTransition, stampWorkflowTransition, resolveIncomingWorkflowState, stampIntermediateStopVisit, resolveAuthoritativeActiveStop, type DelayDetection } from '../services/tripLifecycle';
 import { buildTripRouteTimeline, getLegEndpoints } from '../services/tripRouteTimeline';
 import { notifyOperatorsOfDelay } from './notificationController';
 import { recordDriverActivity } from '../services/driverPhone/activity';
@@ -13,10 +13,13 @@ import { publicBaseUrl } from './operatorInboxController';
 import { getDrivingRoute, RoutingUnavailableError } from '../services/routing/routeProvider';
 import { compressUploadedImage } from '../services/imageCompressor';
 import { queueVideoCompression } from '../services/media/videoCompressor';
+import { queueTripLogRead } from '../services/tripLogRead';
 import { calculateBackendTripFinancials } from '../utils/tripFinancials';
 import { splitDelayReason } from '../utils/delayReason';
 import { isUuid } from '../utils/uuid';
 import { deliveryPunctuality, historyFinishedAt } from '../services/driverPerformance';
+import { TRIP_LOG_OPERATION, TRIP_LOG_STATE, TRIP_LOG_UNDO_MINUTES, canUndoTripLogEntry, tripLogEntries, usesTripLog } from '@mercon/shared-types';
+import { DAY_QUEUE_STATUSES, deploymentTimezone, findTripAhead, findTripOnTheRoad, orderDriverQueue, tripAheadIn, tripLogFinishAllowed, tripLogFinishProblem, tripWaitingError } from '../services/sameDayTrips';
 
 /**
  * Everything the driver's app needs about a trip, in one shape.
@@ -30,7 +33,7 @@ import { deliveryPunctuality, historyFinishedAt } from '../services/driverPerfor
  * ("Jeddah"), while location_name/location_address/lat/lng are the exact yard
  * inside it that the driver actually drives to.
  */
-const tripInclude = {
+export const tripInclude = {
   customer: true,
   // Explicit select, never `vehicle: true`: Vehicle.image_url can hold a
   // base64 data-URL photo (2.5 MB on dev), and it was sent with every trip —
@@ -90,7 +93,7 @@ const formatMobileTrip = (trip: any) => {
   };
 };
 
-const attachTripDocuments = async (trip: any) => {
+export const attachTripDocuments = async (trip: any) => {
   if (!trip) return trip;
   let docs: any[] = [];
   try {
@@ -144,9 +147,11 @@ export const getCurrentTrip = async (req: Request, res: Response) => {
       orderBy: { updatedAt: 'desc' },
     });
 
-    // 2. Otherwise show the earliest next upcoming trip that is assigned (Scheduled or Draft)
+    // 2. Otherwise the next upcoming trip that is assigned (Scheduled or Draft):
+    // the earliest day, and on a day with two trips the one created first —
+    // the later one waits until it is done (services/sameDayTrips).
     if (!trip) {
-      trip = await prisma.trip.findFirst({
+      const upcoming = await prisma.trip.findMany({
         where: {
           driverId,
           deletedAt: null,
@@ -156,9 +161,12 @@ export const getCurrentTrip = async (req: Request, res: Response) => {
             { driver_workflow_state: { not: 'COMPLETED' } }
           ]
         },
-        include,
+        select: { id: true, planned_start: true, createdAt: true },
         orderBy: [{ planned_start: 'asc' }, { createdAt: 'asc' }],
+        take: 10,
       });
+      const first = orderDriverQueue(upcoming, await deploymentTimezone())[0];
+      trip = first ? await prisma.trip.findUnique({ where: { id: first.id }, include }) : null;
     }
 
     res.json({ success: true, data: trip ? await attachTripDocuments(trip) : null });
@@ -211,7 +219,7 @@ export const getTripHistory = async (req: Request, res: Response) => {
         .map((t: any) => ({
           ...formatMobileTrip(t),
           finished_at: finishedAt.get(t.id)!.toISOString(),
-          punctuality: t.status === TripStatus.Cancelled ? null : deliveryPunctuality(t.stops),
+          punctuality: t.status === TripStatus.Cancelled ? null : deliveryPunctuality(t.stops, undefined, t),
         })),
     });
   } catch (error) {
@@ -241,7 +249,20 @@ export const getScheduledTrips = async (req: Request, res: Response) => {
       take: 20,
     });
 
-    res.json({ success: true, data: trips.map(formatMobileTrip) });
+    // Two trips on one day: the one created first comes first, and the later
+    // one says which trip it waits for.
+    const tz = await deploymentTimezone();
+    const open = await prisma.trip.findMany({
+      where: { driverId, deletedAt: null, status: { in: DAY_QUEUE_STATUSES } },
+      select: { id: true, ref_id: true, status: true, planned_start: true, createdAt: true },
+    });
+    res.json({
+      success: true,
+      data: orderDriverQueue(trips, tz).map((t) => {
+        const ahead = tripAheadIn(t, open, tz);
+        return { ...formatMobileTrip(t), waiting_for: ahead ? { id: ahead.id, ref_id: ahead.ref_id } : null };
+      }),
+    });
   } catch (error) {
     logger.error({ err: error }, 'getScheduledTrips error:');
     res.status(500).json({ success: false, error: { message: 'Internal server error' } });
@@ -280,7 +301,7 @@ export const getMobileTripDetails = async (req: Request, res: Response) => {
 export const updateTripStatus = async (req: Request, res: Response) => {
   const driverId = (req as any).user?.driver_id;
   const id = req.params.id as string;
-  const { status, driver_workflow_state, reason, completed_stop_id } = req.body;
+  const { status, driver_workflow_state, reason, completed_stop_id, trip_id: claimedTripId } = req.body;
 
   if (!driverId) return res.status(403).json({ success: false, error: { message: 'Driver not authenticated' } });
   
@@ -296,8 +317,26 @@ export const updateTripStatus = async (req: Request, res: Response) => {
     if (!trip) {
       return res.status(404).json({ success: false, error: { message: 'Trip not found or not assigned to you' } });
     }
-    if (!isValidTransition(trip.status, status)) {
-      return res.status(400).json({ success: false, error: { message: 'That status change is not allowed from the trip\'s current state' } });
+    // Finish on a started trip log always goes through (tripLogFinishAllowed): its status may have
+    // drifted to Loading / Scheduled while the driver was on duty.
+    // A customer-app trip that never got its Start but already has the driver's screenshots
+    // (sent by an app build before the send started it): those sends say it ran.
+    const closedForLog: TripStatus[] = [TripStatus.Completed, TripStatus.Invoiced, TripStatus.Cancelled];
+    const logSends = status === TripStatus.Completed && usesTripLog(trip) && trip.driver_workflow_state !== TRIP_LOG_STATE && !closedForLog.includes(trip.status)
+      ? await prisma.document.count({ where: { entity_type: 'Trip', entity_id: id, deletedAt: null, ai_extracted_json: { path: ['operation'], equals: TRIP_LOG_OPERATION } } })
+      : 0;
+    const logFinish = status === TripStatus.Completed && (tripLogFinishAllowed(trip) || logSends > 0);
+    if (!isValidTransition(trip.status, status) && !logFinish) {
+      logger.warn({ driverId, tripId: id, from: trip.status, to: status, workflow: trip.driver_workflow_state }, 'driver status change refused');
+      return res.status(400).json({
+        success: false,
+        error: {
+          code: 'INVALID_TRANSITION',
+          message: status === TripStatus.Completed
+            ? `This trip can't be finished yet (it shows as ${trip.status}). Ask the office to check it.`
+            : 'That status change is not allowed from the trip\'s current state',
+        },
+      });
     }
     // ALLOWED_TRANSITIONS lets an operator reopen a finished trip or restore a
     // cancelled one from the dashboard. A driver never may: a stale or retried
@@ -305,6 +344,29 @@ export const updateTripStatus = async (req: Request, res: Response) => {
     const finishedForDriver: TripStatus[] = [TripStatus.Completed, TripStatus.Invoiced, TripStatus.Cancelled];
     if (finishedForDriver.includes(trip.status) && status !== trip.status) {
       return res.status(409).json({ success: false, error: { message: `This trip is already ${trip.status === TripStatus.Cancelled ? 'cancelled' : 'finished'}` } });
+    }
+    // A second trip on the same day starts only once the driver's earlier one
+    // (created first) is finished.
+    const notStarted = (trip.status === TripStatus.Scheduled || trip.status === TripStatus.Draft) && !trip.driver_workflow_state;
+    if (notStarted && status !== TripStatus.Cancelled) {
+      const ahead = await findTripAhead(trip, driverId);
+      if (ahead) {
+        return res.status(409).json({
+          success: false,
+          error: { code: 'TRIP_WAITING', message: `Finish ${ahead.ref_id ?? 'your earlier trip today'} first — this trip starts after it.` },
+        });
+      }
+      const onRoad = await findTripOnTheRoad(trip.id, driverId);
+      if (onRoad) return res.status(409).json({ success: false, error: tripWaitingError(onRoad) });
+    }
+
+    // Finish on a trip-log trip must be for the trip the driver is on.
+    if (status === TripStatus.Completed && usesTripLog(trip) && trip.status !== TripStatus.Completed) {
+      const problem = tripLogFinishProblem(logSends > 0 ? { ...trip, driver_workflow_state: TRIP_LOG_STATE } : trip, claimedTripId);
+      if (problem) {
+        logger.warn({ driverId, tripId: id, claimedTripId, problem }, 'trip-log Finish refused');
+        return res.status(409).json({ success: false, error: { code: 'WRONG_TRIP', message: 'This is not the trip you are on. Open the trip from Home and finish it there.' } });
+      }
     }
 
     // Completing a trip always goes through the shared helper — this is the
@@ -348,10 +410,13 @@ export const updateTripStatus = async (req: Request, res: Response) => {
     // slot (`updateStatus(id, 'Delayed', reason)`), so the reason was saved as
     // the trip's workflow state and lost as a reason. Workflow states are
     // UPPER_SNAKE_CASE; on a Delayed update anything else is the reason.
-    const { workflowState, delayReason } = splitDelayReason(status, driver_workflow_state, reason);
+    const split = splitDelayReason(status, driver_workflow_state, reason);
+    const { delayReason } = split;
 
     let delay: DelayDetection | null = null;
+    let workflowState = split.workflowState;
     const updatedTrip = await prisma.$transaction(async (tx) => {
+      if (workflowState) workflowState = await resolveIncomingWorkflowState(tx, id, workflowState);
       if (typeof completed_stop_id === 'string' && completed_stop_id) {
         await stampIntermediateStopVisit(tx, id, completed_stop_id);
       }
@@ -373,6 +438,10 @@ export const updateTripStatus = async (req: Request, res: Response) => {
             data: { delay_note: delayReason, delay_logged_at: new Date() },
           });
         }
+      }
+      // Loading / under way: the driver and truck are on the road now.
+      if (status === TripStatus.Loading || status === TripStatus.InTransit || status === TripStatus.Delayed) {
+        await markOnTrip(tx, trip);
       }
       return tx.trip.update({
         where: { id },
@@ -479,12 +548,40 @@ export const uploadTripPhoto = async (req: Request, res: Response) => {
     // picking up ordinary NATIVE-workflow cargo/POD photos.
     const isExternalAppEvidence = trip.driver_workflow === 'EXTERNAL_APP';
 
-    const { location_lat, location_lng, captured_at, leg_index, operation, stop_id } = req.body || {};
+    const { location_lat, location_lng, captured_at, leg_index, operation, stop_id, log_entry, place } = req.body || {};
+    // Trip log entry (customer-app trips, shared-types tripLog): a group of
+    // screenshots with no stop — the office makes stops from them later.
+    const logEntry = operation === TRIP_LOG_OPERATION && typeof log_entry === 'string' && /^[\w-]{6,64}$/.test(log_entry) ? log_entry : null;
+    const logPlace = logEntry && typeof place === 'string' && place.trim() ? place.trim().slice(0, 120) : null;
     const notes = (location_lat && location_lng)
       ? `📍 [GPS: ${location_lat}, ${location_lng}] Captured: ${captured_at || new Date().toISOString()}`
       : undefined;
 
-    const resolvedStopId = resolveTripPhotoStopId(trip, stop_id);
+    // A screenshot on a customer-app trip that was never started starts it (TRP-0222, 10–11 Nov:
+    // the driver's sends went onto today's trip while yesterday's was still open, so today's never
+    // started and its Finish was refused). Refused while another trip is still on the road, with
+    // the reason, so nothing lands on a trip the driver isn't on.
+    if (logEntry) {
+      const full = await prisma.trip.findFirst({ where: { id, driverId, deletedAt: null } });
+      const closed: TripStatus[] = [TripStatus.Completed, TripStatus.Invoiced, TripStatus.Cancelled];
+      if (full && usesTripLog(full) && full.driver_workflow_state !== TRIP_LOG_STATE && !closed.includes(full.status)) {
+        const begun = await beginTripLog(full, driverId);
+        if ('refused' in begun) {
+          fs.promises.unlink(req.file.path).catch(() => undefined);
+          logger.warn({ driverId, tripId: id, error: begun.refused.error }, 'trip-log send on a trip not started refused');
+          return res.status(begun.refused.status).json({ success: false, error: begun.refused.error });
+        }
+        logger.info({ driverId, tripId: id, from: full.status }, 'trip log started by its first send');
+        void notifyStaffOfTripStatus(driverId, id, {
+          fromStatus: full.status,
+          toStatus: begun.updated.status,
+          fromWorkflow: full.driver_workflow_state,
+          toWorkflow: TRIP_LOG_STATE,
+        }, publicBaseUrl(req));
+      }
+    }
+
+    const resolvedStopId = logEntry ? undefined : resolveTripPhotoStopId(trip, stop_id);
 
     // Compress image to save disk space & mobile data bandwidth
     await compressUploadedImage(req.file.path);
@@ -514,6 +611,8 @@ export const uploadTripPhoto = async (req: Request, res: Response) => {
           operation: operation || undefined,
           stop_id: resolvedStopId,
           source: isExternalAppEvidence ? 'external_app_screenshot' : undefined,
+          log_entry: logEntry ?? undefined,
+          place: logPlace ?? undefined,
         },
         created_by: isValidUuid ? userId : undefined,
       },
@@ -521,6 +620,8 @@ export const uploadTripPhoto = async (req: Request, res: Response) => {
 
     // Phone videos are 20–60 MB; shrink them in the background (keeps the original on failure).
     if (isVideo) queueVideoCompression(document.id, req.file.path);
+    // Customer-app trip log: read the stop and times off the screenshot in the background.
+    if (logEntry && !isVideo) queueTripLogRead(document.id);
 
     void recordDriverActivity(driverId, 'PhotoUploaded', {
       tripId: id,
@@ -528,7 +629,7 @@ export const uploadTripPhoto = async (req: Request, res: Response) => {
       lng: location_lng,
       metadata: { kind: isVideo ? 'video' : kind, operation: operation || null, documentId: document.id },
     });
-    void notifyStaffOfTripPhoto(driverId, id, { kind, isVideo, operation: operation || null, stopId: resolvedStopId ?? null }, publicBaseUrl(req));
+    void notifyStaffOfTripPhoto(driverId, id, { kind, isVideo, operation: operation || null, stopId: resolvedStopId ?? null, documentId: document.id, place: logPlace }, publicBaseUrl(req));
 
     res.status(201).json({ success: true, data: document });
   } catch (error: any) {
@@ -734,5 +835,132 @@ export const recordDriverLocation = async (req: Request, res: Response) => {
   } catch (error: any) {
     logger.error({ err: error }, 'recordDriverLocation error:');
     return res.status(500).json({ success: false, error: { message: error?.message || 'Failed to record driver location' } });
+  }
+};
+
+/**
+ * Start a customer-app trip as a trip log (shared-types tripLog): the driver
+ * then only sends screenshots, as often as the trip needs. No stop is stamped
+ * here — the stops aren't known yet; the office builds them from the log.
+ */
+/** A trip-log trip planned further ahead than this asks the driver to confirm before it starts. */
+const EARLY_START_MS = 3 * 60 * 60 * 1000;
+
+/**
+ * Put a trip on the road as a trip log for its driver (the core of Start). Only a
+ * trip not started yet waits for an earlier one; one the office already moved on
+ * (Loading / In transit) just switches to the trip log, keeping its stop times.
+ */
+async function beginTripLog(
+  trip: Awaited<ReturnType<typeof prisma.trip.findFirst>> & {},
+  driverId: string,
+): Promise<{ refused: { status: number; error: { code?: string; message: string } } } | { updated: any }> {
+  // Already on the road (the office marked the arrival or loading first — TRP-0092, 29 Oct:
+  // "Loading" was refused as "already finished"): it just switches to the trip log, keeping
+  // the stop times the office set. Only a trip not started yet waits for an earlier one.
+  const notStarted: TripStatus[] = [TripStatus.Draft, TripStatus.Scheduled];
+  const ahead = notStarted.includes(trip.status) ? await findTripAhead(trip, driverId) : null;
+  if (ahead) {
+    return { refused: { status: 409, error: { code: 'TRIP_WAITING', message: `Finish ${ahead.ref_id ?? 'your earlier trip today'} first — this trip starts after it.` } } };
+  }
+  const onRoad = await findTripOnTheRoad(trip.id, driverId);
+  if (onRoad) return { refused: { status: 409, error: tripWaitingError(onRoad) } };
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await markOnTrip(tx, trip);
+    return tx.trip.update({
+      where: { id: trip.id },
+      data: {
+        // A trip the office already sees as late stays Delayed.
+        status: trip.status === TripStatus.Delayed ? TripStatus.Delayed : TripStatus.InTransit,
+        driver_workflow_state: TRIP_LOG_STATE,
+        actual_start: trip.actual_start ?? new Date(),
+      },
+      include: tripInclude,
+    });
+  });
+  return { updated };
+}
+
+export const startTripLog = async (req: Request, res: Response) => {
+  const driverId = (req as any).user?.driver_id;
+  const id = req.params.id as string;
+  if (!driverId) return res.status(403).json({ success: false, error: { message: 'Driver not authenticated' } });
+
+  try {
+    const trip = await prisma.trip.findFirst({ where: { id, driverId, deletedAt: null } });
+    if (!trip) return res.status(404).json({ success: false, error: { message: 'Trip not found or not assigned to you' } });
+    if (trip.driver_workflow_state === TRIP_LOG_STATE) {
+      const full = await prisma.trip.findUnique({ where: { id }, include: tripInclude });
+      return res.json({ success: true, data: await attachTripDocuments(full) });
+    }
+    if (!usesTripLog(trip)) {
+      return res.status(409).json({ success: false, error: { code: 'NOT_TRIP_LOG', message: 'This trip uses the step-by-step screens' } });
+    }
+    const finished: TripStatus[] = [TripStatus.Completed, TripStatus.Invoiced, TripStatus.Cancelled];
+    if (finished.includes(trip.status)) {
+      return res.status(409).json({ success: false, error: { message: `This trip is already ${trip.status === TripStatus.Cancelled ? 'cancelled' : 'finished'}` } });
+    }
+    // Not started yet and planned more than 3 h ahead: only when the driver confirms (TestFlight 30 Oct,
+    // TRP-0095: a 14:00 trip showed "on the road" in the morning — Start had no check). Older app builds
+    // don't send the confirmation, so they get the message instead of starting the trip early.
+    const plannedStart = trip.planned_start?.getTime();
+    if (
+      (trip.status === TripStatus.Draft || trip.status === TripStatus.Scheduled) &&
+      plannedStart && plannedStart - Date.now() > EARLY_START_MS && req.body?.confirm_early !== true
+    ) {
+      return res.status(409).json({
+        success: false,
+        error: { code: 'TRIP_EARLY', message: 'This trip is planned for later. Start it closer to its time — or confirm to start it now.', planned_start: trip.planned_start },
+      });
+    }
+    const begun = await beginTripLog(trip, driverId);
+    if ('refused' in begun) return res.status(begun.refused.status).json({ success: false, error: begun.refused.error });
+    const updated = begun.updated;
+
+    void notifyStaffOfTripStatus(driverId, id, {
+      fromStatus: trip.status,
+      toStatus: updated.status,
+      fromWorkflow: trip.driver_workflow_state,
+      toWorkflow: TRIP_LOG_STATE,
+    }, publicBaseUrl(req));
+    void recordDriverActivity(driverId, 'TripStatusChanged', {
+      tripId: id,
+      metadata: { from: trip.status, to: updated.status, workflow: TRIP_LOG_STATE },
+    });
+    res.json({ success: true, data: await attachTripDocuments(updated) });
+  } catch (error: any) {
+    logger.error({ err: error }, 'startTripLog error:');
+    res.status(500).json({ success: false, error: { message: 'Failed to start the trip' } });
+  }
+};
+
+/** Take back a trip log entry sent by mistake — only shortly after sending, and only before the office used it. */
+export const undoTripLogEntry = async (req: Request, res: Response) => {
+  const driverId = (req as any).user?.driver_id;
+  const { id, entry } = req.params as { id: string; entry: string };
+  if (!driverId) return res.status(403).json({ success: false, error: { message: 'Driver not authenticated' } });
+
+  try {
+    const trip = await prisma.trip.findFirst({ where: { id, driverId, deletedAt: null }, select: { id: true, status: true } });
+    if (!trip) return res.status(404).json({ success: false, error: { message: 'Trip not found or not assigned to you' } });
+    // A finished trip's screenshots are the office's record (and its bill): no taking back.
+    if (trip.status === TripStatus.Completed) {
+      return res.status(409).json({ success: false, error: { code: 'TRIP_FINISHED', message: 'This trip is finished. Call the office to change it.' } });
+    }
+    const docs = await prisma.document.findMany({
+      where: { entity_type: 'Trip', entity_id: id, deletedAt: null, ai_extracted_json: { path: ['log_entry'], equals: entry } },
+      select: { id: true, file_url: true, createdAt: true, ai_extracted_json: true },
+    });
+    const [e] = tripLogEntries(docs);
+    if (!e) return res.status(404).json({ success: false, error: { message: 'That update is already gone' } });
+    if (!canUndoTripLogEntry(e)) {
+      return res.status(409).json({ success: false, error: { code: 'TOO_LATE', message: `Updates can only be taken back within ${TRIP_LOG_UNDO_MINUTES} minutes. Call the office.` } });
+    }
+    await prisma.document.updateMany({ where: { id: { in: e.docs.map((d) => d.id) } }, data: { deletedAt: new Date() } });
+    res.json({ success: true, data: { removed: e.docs.length } });
+  } catch (error: any) {
+    logger.error({ err: error }, 'undoTripLogEntry error:');
+    res.status(500).json({ success: false, error: { message: 'Failed to take the update back' } });
   }
 };

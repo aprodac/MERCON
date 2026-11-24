@@ -1,6 +1,10 @@
 import { lineTypeLabel, normalizeLineTypeToken, type TripReportFieldKey } from '@mercon/shared-types';
 import { prisma } from '../../../db';
 import { computeTripChargesTotal } from '../../../utils/tripFinancials';
+import { deploymentTimezone } from '../../sameDayTrips';
+import { dayStartInZone } from '../transitDelayReport';
+
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface TripReportFilters {
   startDate?: string;
@@ -43,12 +47,21 @@ export async function fetchTripRows(
   const { startDate, endDate, customerId, status, lineType, tripIds } = filters;
   const wantedLineType = lineType ? normalizeLineTypeToken(lineType) : '';
 
+  // Whole days in the deployment zone (Riyadh), not the server's clock: a trip loading at
+  // 01:00 belongs to that day's sheet, which matters for the one-day (daily) sheet.
   const dateRange: { gte?: Date; lte?: Date } = {};
-  if (startDate) dateRange.gte = new Date(startDate);
+  const tz = startDate || endDate ? await deploymentTimezone() : 'UTC';
+  if (startDate) dateRange.gte = YMD.test(String(startDate)) ? dayStartInZone(String(startDate), tz) : new Date(startDate);
   if (endDate) {
-    const end = new Date(endDate);
-    end.setHours(23, 59, 59, 999);
-    dateRange.lte = end;
+    if (YMD.test(String(endDate))) {
+      const next = new Date(`${String(endDate).slice(0, 10)}T12:00:00Z`);
+      next.setUTCDate(next.getUTCDate() + 1);
+      dateRange.lte = new Date(dayStartInZone(next.toISOString().slice(0, 10), tz).getTime() - 1);
+    } else {
+      const end = new Date(endDate);
+      end.setHours(23, 59, 59, 999);
+      dateRange.lte = end;
+    }
   }
 
   const whereClause: any = tripIds ? { id: { in: tripIds } } : { deletedAt: null };

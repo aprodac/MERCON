@@ -47,6 +47,8 @@ export interface PublicTrackingStop {
 export interface TrackingPosition {
   lat: number; lng: number; heading_deg: number | null; speed_kph: number | null;
   recorded_at: string; fresh: boolean; moving: boolean;
+  /** The nearest town ("Al Quwayiyah"), once the server has looked it up. */
+  place?: string | null;
 }
 
 export interface PublicTracking {

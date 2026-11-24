@@ -35,9 +35,10 @@ import { SUPPORT_EMAIL } from '../lib/support';
 
 import { useRouter } from 'expo-router';
 import { flipInRTL } from '../lib/rtl';
+import { BRAND } from '../lib/brand';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const logo = require('../assets/images/mercon-logo.png');
+const logo = BRAND.logo;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const heroBg = require('../assets/images/login-hero.webp');
 
@@ -277,7 +278,7 @@ const LoginScreen = ({ variant }: LoginScreenProps) => {
               {!keyboardOpen && (
                 <Text style={styles.subtitle}>
                   {isDriver
-                    ? t('subtitle_driver_login', 'Use the phone number your company registered and your password or licence number.')
+                    ? t('subtitle_driver_login', 'Your phone number and password or Iqama number.')
                     : t('subtitle_operator_login', 'Use the same account you use on the Mercon dashboard.')}
                 </Text>
               )}
@@ -321,7 +322,7 @@ const LoginScreen = ({ variant }: LoginScreenProps) => {
 
                 <Input
                   ref={secretRef}
-                  label={isDriver ? t('label_licence', 'Password or licence number') : t('label_password_only', 'Password')}
+                  label={isDriver ? t('label_licence', 'Password or Iqama number') : t('label_password_only', 'Password')}
                   value={secret}
                   onChangeText={(v) => {
                     setSecret(v);
@@ -329,7 +330,7 @@ const LoginScreen = ({ variant }: LoginScreenProps) => {
                   }}
                   placeholder={
                     isDriver
-                      ? t('placeholder_licence', 'Password or licence number')
+                      ? t('placeholder_licence', 'Password or Iqama number')
                       : t('placeholder_password_only', 'Your password')
                   }
                   // Never change what is typed: a password must reach the server exactly. The
@@ -339,7 +340,7 @@ const LoginScreen = ({ variant }: LoginScreenProps) => {
                   secureTextEntry={!showSecret}
                   state={fieldErrors.secret ? 'error' : 'default'}
                   errorText={fieldErrors.secret}
-                  helperText={isDriver ? t('hint_licence', "Type a password exactly. For a licence number, spaces and dashes don't matter.") : undefined}
+                  // No helper line for drivers: the label says what to type; "Can't sign in?" helps the rest.
                   iconLeft={<Lock size={20} color={Colors.gray400} />}
                   iconRight={
                     <TouchableOpacity
@@ -360,7 +361,7 @@ const LoginScreen = ({ variant }: LoginScreenProps) => {
                     textContentType: isDriver ? 'none' : 'password',
                     autoComplete: isDriver ? 'off' : 'current-password',
                     importantForAutofill: isDriver ? 'no' : 'yes',
-                    accessibilityLabel: isDriver ? 'Password or licence number' : 'Password',
+                    accessibilityLabel: isDriver ? 'Password or Iqama number' : 'Password',
                   }}
                 />
 

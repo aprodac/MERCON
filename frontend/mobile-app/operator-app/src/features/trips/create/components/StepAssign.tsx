@@ -1,6 +1,6 @@
 /** Step 3 — who: own driver and truck (or several, for a monthly contract), or a 3PL partner. */
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, TextInput, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, StyleSheet, ScrollView, Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { CalendarDays, ChevronRight, Clock3, Handshake, SlidersHorizontal, Sparkles, Truck, User, Users, X } from 'lucide-react-native';
 import { Colors, Spacing } from '@mercon/mobile-shared/theme/tokens';
@@ -32,6 +32,9 @@ import {
 
 type DriverTarget = { kind: 'master' } | { kind: 'co' } | { kind: 'rotation'; index: number } | { kind: 'day'; date: string };
 
+/** "Tailgate" / "No tailgate" — blank when the server didn't send it (older API). */
+const tailgateOf = (v: OperatorVehicleOption) => (typeof v.has_tailgate === 'boolean' ? (v.has_tailgate ? 'Tailgate' : 'No tailgate') : null);
+const truckLine = (v: OperatorVehicleOption) => [v.plate_number, truckClassOfVehicle(v), tailgateOf(v)].filter(Boolean).join(' · ');
 const fullName = (d?: { first_name?: string; last_name?: string } | null) => (d ? niceName(`${d.first_name || ''} ${d.last_name || ''}`.trim()) : '');
 
 function Avatar({ d, size }: { d?: OperatorDriverOption | null; size: number }) {
@@ -71,7 +74,7 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
         return {
           value: c.driver.id,
           label: fullName(c.driver) || 'Driver',
-          sub: truck ? `${truck.plate_number} · ${truckClassOfVehicle(truck)}` : 'No truck',
+          sub: truck ? truckLine(truck) : 'No truck',
           group: c.groupLabel,
           badge: { label: c.statusLabel, tone: c.statusLabel === 'Free' ? ('success' as const) : ('warning' as const) },
           chips: c.chips.slice(0, 4),
@@ -87,10 +90,12 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
       usualTruckId: form.driverId && form.driverId !== UNASSIGNED ? form.driverTruckId(form.driverId) : null,
       driverName: form.selectedDriver?.first_name ? niceName(form.selectedDriver.first_name) : undefined,
       selectedId: form.vehicleId,
+      clashes: form.truckClashes,
+      tz: form.tz,
     }).map((t) => ({
       value: t.vehicle.id,
       label: t.vehicle.plate_number,
-      sub: [niceName(t.vehicle.asset_type), t.cls].filter(Boolean).join(' · '),
+      sub: [niceName(t.vehicle.asset_type), t.cls, tailgateOf(t.vehicle)].filter(Boolean).join(' · '),
       group: truckGroupLabel(t.group, form.vehicleType),
       disabled: t.blocked,
       chips: t.chips,
@@ -102,6 +107,26 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
   const onPickDriver = (id: string) => {
     const t = driverTarget;
     if (!t) return;
+    // Too little rest, licence expired, off duty…: the operator may still book them once they've
+    // seen why (TestFlight 31 Oct: "assign driver anyway .. just give warning").
+    const choice = choices.find((c) => c.driver.id === id);
+    if (choice?.warnOnly && id !== form.driverId) {
+      const name = fullName(choice.driver) || 'This driver';
+      const why = choice.rec?.unavailabilityReason ?? '';
+      Alert.alert(
+        choice.resting ? 'Not enough rest' : 'Check before assigning',
+        `${choice.resting ? `${name} hasn't had enough rest before this trip.` : `${name}: ${why}.`} ${choice.resting ? why : ''}\n\nAssign anyway?`.replace(/ +\n/, '\n').trim(),
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Assign anyway', style: 'destructive', onPress: () => applyDriver(t, id) },
+        ],
+      );
+      return;
+    }
+    applyDriver(t, id);
+  };
+
+  const applyDriver = (t: NonNullable<typeof driverTarget>, id: string) => {
     if (t.kind === 'master') form.selectDriver(id);
     else if (t.kind === 'co') form.setCoDriverId(id);
     else if (t.kind === 'rotation') {
@@ -113,7 +138,7 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
 
   const own = form.assignmentType === 'own';
   const later = form.driverId === UNASSIGNED;
-  const rotation = form.isMonthly && form.monthlyMode === 'rotation';
+  const rotation = form.daysMode && form.monthlyMode === 'rotation';
   const { picks: top, best: topIsBest } = topPicks(choices);
 
   return (
@@ -191,8 +216,8 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
         </Section>
       ) : (
         <>
-          {form.isMonthly ? (
-            <Section icon={CalendarDays} tone="blue" title="Month plan">
+          {form.daysMode ? (
+            <Section icon={CalendarDays} tone="blue" title={form.isMonthly ? 'Month plan' : 'Days plan'}>
               <Segmented
                 options={[
                   { value: 'single', label: 'Same driver' },
@@ -218,7 +243,7 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
             <Section
               icon={User}
               tone="violet"
-              title={form.isMonthly && form.monthlyMode === 'per_day' ? 'Default driver' : 'Assigned'}
+              title={form.daysMode && form.monthlyMode === 'per_day' ? 'Default driver' : 'Assigned'}
               action={{ label: 'Change', onPress: () => setDriverTarget({ kind: 'master' }) }}
             >
               <AssignedBody
@@ -258,7 +283,7 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
                         {c.rec?.score ? <Text style={styles.score}>{c.rec.score}</Text> : null}
                       </View>
                       <Text style={styles.driverSub} numberOfLines={1}>
-                        {truck ? `${truck.plate_number} · ${truckClassOfVehicle(truck)}` : 'No truck'}
+                        {truck ? truckLine(truck) : 'No truck'}
                       </Text>
                       <ChipRow chips={c.chips.slice(0, 3)} style={{ marginTop: 5 }} />
                     </View>
@@ -278,13 +303,24 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
             </Section>
           )}
 
-          {form.isMonthly && form.monthlyMode === 'per_day' ? (
+          {form.daysMode && form.monthlyMode === 'per_day' ? (
             <Section icon={CalendarDays} tone="blue" title="Per day">
               <DayTiles form={form} onPick={(date) => setDriverTarget({ kind: 'day', date })} />
             </Section>
           ) : null}
         </>
       )}
+
+      {own && form.runCheck.clashDates.length > 0 ? (
+        <Card tone="warning">
+          <Text style={styles.warnText}>
+            Runs overlap on {form.runCheck.clashDates.map((d) => fmtDay(d)).join(', ')}
+          </Text>
+          <Text style={styles.warnNote}>
+            {form.runCheck.minutes ? `Each run takes ${runLength(form.runCheck.minutes)}, so the` : 'The'} same driver or truck is still on the previous run when the next one starts. Rotate drivers and trucks, or leave days between runs.
+          </Text>
+        </Card>
+      ) : null}
 
       {payoutIssue && own ? (
         <Card tone="warning">
@@ -401,6 +437,7 @@ function AssignedBody({
           {truck ? truck.plate_number : 'No truck yet'}
         </Text>
         {truck ? <Chip label={truckClass || ''} tone={truckClass === tripClass ? 'neutral' : 'warning'} /> : null}
+        {truck && tailgateOf(truck) ? <Chip label={tailgateOf(truck)!} /> : null}
         <Text style={styles.link}>{truck ? 'Change' : 'Choose'}</Text>
       </TouchableOpacity>
       {truck && truckClass !== tripClass ? <Text style={styles.warnNote}>This trip is priced for {tripClass}.</Text> : null}
@@ -497,7 +534,7 @@ function RotationEditor({
                 <Text style={[styles.driverName, !d && { color: Colors.gray400, fontWeight: '400' }]} numberOfLines={1}>
                   {d ? fullName(d) : `Choose driver ${i + 1}`}
                 </Text>
-                {d ? <Text style={styles.driverSub}>{truck ? `${truck.plate_number} · ${truckClassOfVehicle(truck)}` : 'No truck'}</Text> : null}
+                {d ? <Text style={styles.driverSub}>{truck ? truckLine(truck) : 'No truck'}</Text> : null}
               </View>
             </TouchableOpacity>
             {form.rotationDrivers.length > 2 ? (
@@ -530,9 +567,10 @@ function DayTiles({ form, onPick }: { form: CreateTripForm; onPick?: (date: stri
       <View style={styles.tiles}>
         {dates.map((date) => {
           const { d, later, changed } = whoFor(date);
+          const clash = form.runCheck.clashDates.includes(date);
           const [dow, day] = fmtDay(date).replace(',', '').split(' ');
           return (
-            <TouchableOpacity key={date} disabled={!onPick} onPress={() => onPick?.(date)} activeOpacity={0.7} style={[styles.tile, changed && styles.tileChanged]}>
+            <TouchableOpacity key={date} disabled={!onPick} onPress={() => onPick?.(date)} activeOpacity={0.7} style={[styles.tile, changed && styles.tileChanged, clash && styles.tileClash]}>
               <Text style={styles.tileDate}>
                 {dow} {day}
               </Text>
@@ -546,6 +584,14 @@ function DayTiles({ form, onPick }: { form: CreateTripForm; onPick?: (date: stri
       </View>
     </View>
   );
+}
+
+/** 1915 → "1 d 7 h 55 min". */
+export function runLength(m: number): string {
+  const d = Math.floor(m / 1440);
+  const h = Math.floor((m % 1440) / 60);
+  const min = m % 60;
+  return [d ? `${d} d` : '', h ? `${h} h` : '', min ? `${min} min` : ''].filter(Boolean).join(' ') || '0 min';
 }
 
 const styles = StyleSheet.create({
@@ -610,6 +656,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.gray100,
   },
   tileChanged: { borderColor: Colors.primary, backgroundColor: Colors.primaryLight },
+  tileClash: { borderColor: Colors.danger, backgroundColor: '#FEF3F2' },
   tileDate: { fontSize: 11, fontWeight: '600', color: Colors.gray600 },
   tileName: { fontSize: 11, color: Colors.charcoal, maxWidth: '90%' },
 });

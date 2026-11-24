@@ -1,4 +1,5 @@
 import { resolveFileUrl } from '@/lib/documents';
+import { routeStops, stopVerdict, transitPlan, type TransitTrip } from '@mercon/shared-types';
 import type { LiveMediaItem, LiveMediaStage } from '@/services/fleetLiveService';
 import type { LightboxPhotoItem } from '@/components/trips/EvidenceLightboxModal';
 
@@ -8,6 +9,7 @@ export const STAGE_LABEL: Record<LiveMediaStage, string> = {
   stop: 'Stop',
   delivered: 'Delivered',
   delay: 'Delay',
+  log: 'Trip update',
   other: 'Photos',
 };
 
@@ -88,4 +90,20 @@ export function toLightboxItems(
 export function minutesLate(planned: string | null, actual: string | null): number | null {
   if (!planned || !actual) return null;
   return Math.round((new Date(actual).getTime() - new Date(planned).getTime()) / 60000);
+}
+
+/**
+ * A stop against the transit time (shared-types tripTransit): minutes late at a deadline (the
+ * loading, a leg's last stop — negative = early) and minutes behind pace at a stop in between,
+ * which is never "late" on its own. Both null when there is nothing to judge by or it isn't reached.
+ */
+export function stopTransitTiming(trip: TransitTrip, stopId: string): { late: number | null; behind: number | null; due: string | null; pace: boolean } {
+  const all = routeStops(trip.stops);
+  const i = all.findIndex((x) => (x as { id?: string }).id === stopId);
+  if (i < 0) return { late: null, behind: null, due: null, pace: false };
+  const plan = transitPlan(trip);
+  const v = stopVerdict(trip, i, Date.now(), plan);
+  const pace = plan[i].role === 'pace';
+  const minutes = all[i].actual_arrival && v.due ? v.minutes : null;
+  return { late: pace ? null : minutes, behind: pace ? minutes : null, due: plan[i].due?.toISOString() ?? null, pace };
 }

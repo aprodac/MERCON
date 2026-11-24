@@ -2,19 +2,19 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, TextInput, ScrollView, Alert } from 'react-native';
 import {
-  FileText, Link2, MapPin, Pencil, Send, TriangleAlert, Package, ShieldAlert, Trash2, Truck, XCircle, type LucideIcon,
+  FileText, Link2, MapPin, Pencil, Send, TriangleAlert, Package, ShieldAlert, Trash2, Truck, Undo2, XCircle, type LucideIcon,
 } from 'lucide-react-native';
 import { SUGGESTED_CHARGE_TYPES, SUGGESTED_UNIT_BY_CHARGE_TYPE } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
-import { operatorService, type OperatorTripCharge, type OperatorTripDetail, type TripDocKind } from '../../../../lib/operator';
+import { operatorService, type OperatorTripCharge, type OperatorTripDetail, type TripDocKind, type TripHalt } from '../../../../lib/operator';
 import { TONE, activitySteps, canCancel, canEditTrip, sar, type Formatters, type QuickKind } from '../tripDetailsModel';
 import { ACTION, Divider, INK, MUTED, SheetRow } from './parts';
 
 // ── More ──────────────────────────────────────────────────────────────────────
 
 export function MoreSheet({
-  visible, trip, active, assignment, onClose, onEdit, onCancel, onQuick, tracking,
+  visible, trip, active, assignment, onClose, onEdit, onCancel, onQuick, tracking, onStepBack, onDelete,
 }: {
   visible: boolean;
   trip: OperatorTripDetail;
@@ -27,6 +27,10 @@ export function MoreSheet({
   onCancel: () => void;
   /** The customer tracking link row — absent when the trip has no link (draft, cancelled, tracking off). */
   tracking?: { sub: string; onPress: () => void } | null;
+  /** "Undo driver's step" — absent when there's no driver progress to take back. */
+  onStepBack?: () => void;
+  /** "Delete trip" — absent while the trip runs or once it is invoiced. */
+  onDelete?: () => void;
 }) {
   const go = (fn: () => void) => () => { onClose(); setTimeout(fn, 250); };
   return (
@@ -47,10 +51,19 @@ export function MoreSheet({
             <SheetRow icon={TriangleAlert} tint="#FFF3D6" fg="#7A4F00" label="Send delay notice" sub="Tell the customer about a delay" onPress={go(() => onQuick('delay'))} />
           </>
         ) : null}
+        {onStepBack ? (
+          <SheetRow icon={Undo2} tint="#F1F3F7" fg={INK} label="Driver's steps" sub="Undo a step, or mark the next one done" onPress={go(onStepBack)} />
+        ) : null}
         {canCancel(trip) ? (
           <>
             <Divider style={{ marginVertical: 6 }} />
             <SheetRow icon={XCircle} tint={TONE.red.bg} fg="#B42318" label="Cancel trip" sub="Frees the driver and truck" danger onPress={go(onCancel)} />
+          </>
+        ) : null}
+        {onDelete ? (
+          <>
+            {canCancel(trip) ? null : <Divider style={{ marginVertical: 6 }} />}
+            <SheetRow icon={Trash2} tint={TONE.red.bg} fg="#B42318" label="Delete trip" sub="Made by mistake? Remove it from every list" danger onPress={go(onDelete)} />
           </>
         ) : null}
       </View>
@@ -81,8 +94,8 @@ export function UploadSheet({ visible, onClose, onPick }: { visible: boolean; on
 
 // ── Activity log ──────────────────────────────────────────────────────────────
 
-export function ActivitySheet({ visible, trip, f, onClose }: { visible: boolean; trip: OperatorTripDetail; f: Formatters; onClose: () => void }) {
-  const steps = activitySteps(trip, f);
+export function ActivitySheet({ visible, trip, f, onClose, halts }: { visible: boolean; trip: OperatorTripDetail; f: Formatters; onClose: () => void; halts?: TripHalt[] | null }) {
+  const steps = activitySteps(trip, f, halts);
   return (
     <AppModal visible={visible} onClose={onClose} type="bottom-sheet" title="Activity log" maxHeight="85%">
       <ScrollView contentContainerStyle={{ paddingBottom: 12 }}>

@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useState, useRef } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity,
-  StyleSheet, StatusBar, RefreshControl, ActivityIndicator, Dimensions,
+  StyleSheet, StatusBar, RefreshControl, ActivityIndicator, Dimensions, Modal,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -11,7 +11,7 @@ import {
   MapPin, Globe, Clock, ChevronRight, ChevronDown, Building2, Navigation,
   Play, CheckCircle2, Wallet, MoreVertical, ArrowRight, ArrowLeft, Route, House, Camera, Settings, RotateCcw, Check,
 } from 'lucide-react-native';
-import { getTimelineProgress } from '@mercon/shared-types';
+import { dutyHours, isDutyCategory, tripEnds, tripLogEntries, usesTripLog, TRIP_LOG_STATE, TRANSIT_GRACE_MIN } from '@mercon/shared-types';
 import { Colors, Spacing, Radius, Typography, Shadows } from '@mercon/mobile-shared/theme/tokens';
 import { Badge } from '@mercon/mobile-shared/components/Badge';
 import { DelayReportModal } from '../components/DelayReportModal';
@@ -20,13 +20,18 @@ import { NotificationBell } from '../components/NotificationBell';
 import { showToast } from '../components/AppToast';
 import { BilingualText } from '@mercon/mobile-shared/components/BilingualText';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
+import { driverTimelineProgress, driverWorkflowState } from '../utils/driverWorkflow';
 import { useCurrentTrip } from '../hooks/use-current-trip';
 import { useScheduledTrips } from '../hooks/use-scheduled-trips';
-import { tripService, statusLabel, stopAddress, stopLabel, isRoundTrip, getEffectiveWorkflowState, parseStopWorkflowState, getTripChargeValue, getMonthlyDriverPayout, DRIVER_WORKFLOW_STATES, type TripStatus, type MobileTrip } from '@mercon/mobile-shared/lib/trips';
+import { workflowStateStore, tripService, plannedRouteText, statusLabel, stopAddress, stopLabel, isRoundTrip, parseStopWorkflowState, getTripChargeValue, getMonthlyDriverPayout, plannedTransitMinutes, transitText, DRIVER_WORKFLOW_STATES, type TripStatus, type MobileTrip } from '@mercon/mobile-shared/lib/trips';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { useLanguage, getLocalizedStatus, bilingual, translate } from '@mercon/mobile-shared/lib/language-context';
 import { parseTripRouteNodes, getIntermediateStops, getOutboundIntermediateStops, getReturnIntermediateStops, targetFromWorkflowState, type TimelineStop } from '../utils/routeParser';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
+import { companyDayKey, inCompanyZone } from '@mercon/mobile-shared/lib/dates';
+import { useNotifications } from '../hooks/use-notifications';
+import { localizeNotification } from '../utils/notificationText';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 
 const WORKFLOW_URDU_LABEL: Record<string, string> = {
@@ -94,6 +99,10 @@ function HeaderWaveBg({ width = SCREEN_WIDTH, height = 310 }: { width?: number; 
 }
 
 /** Badge colour by trip status. */
+/** The trip's duty line type ("10_HRS" / "12_HRS") if it is a 10 / 12 hours duty, else null. */
+const dutyCategoryOf = (t: MobileTrip): string | null =>
+  [t.rate_category, t.quotation_line_type, t.trip_type].find((c) => isDutyCategory(c)) ?? null;
+
 function statusVariant(s: TripStatus): 'warning' | 'success' | 'info' | 'neutral' {
   if (s === 'InTransit') return 'warning';
   if (s === 'Completed') return 'success';
@@ -106,7 +115,7 @@ function shortWhen(iso?: string | null, fallback = 'Scheduled'): string {
   if (!iso) return fallback;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return fallback;
-  return d.toLocaleString(undefined, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString(undefined, inCompanyZone({ day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }));
 }
 
 /** "14:05" for a planned/actual stop time, or null when there is none. */
@@ -114,18 +123,55 @@ function fmtTime(value?: Date | string | null): string | null {
   if (!value) return null;
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return null;
-  return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false });
+  return d.toLocaleTimeString(undefined, inCompanyZone({ hour: '2-digit', minute: '2-digit', hour12: false }));
 }
+
+/**
+ * The day of a planned time when it isn't today (company zone): "Tomorrow" or
+ * "Fri 31 Oct" — else null, the time alone is enough.
+ */
+function plannedDay(value: Date | string | null | undefined, tomorrowWord: string): string | null {
+  if (!value) return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  const day = companyDayKey(d);
+  if (day === companyDayKey(Date.now())) return null;
+  if (day === companyDayKey(Date.now() + 24 * 60 * 60 * 1000)) return tomorrowWord;
+  return d.toLocaleDateString('en-GB', inCompanyZone({ weekday: 'short', day: 'numeric', month: 'short' }));
+}
+
+/**
+ * How long until a planned time, for the next-stop card (TestFlight 30 Oct: "also show
+ * how many hours and days remaining"): "45 min", "3 h 20 min", "1 day 8 h"; null once it has passed.
+ */
+function timeLeft(value: Date | string | null | undefined, now: number, ur: boolean): string | null {
+  if (!value) return null;
+  const mins = Math.floor((new Date(value).getTime() - now) / 60000);
+  if (!Number.isFinite(mins) || mins < 1) return null;
+  const d = Math.floor(mins / 1440);
+  const h = Math.floor((mins % 1440) / 60);
+  const m = mins % 60;
+  if (ur) {
+    if (d) return `${d} دن${h ? ` ${h} گھنٹے` : ''}`;
+    return h ? `${h} گھنٹے${m ? ` ${m} منٹ` : ''}` : `${m} منٹ`;
+  }
+  if (d) return `${d} day${d > 1 ? 's' : ''}${h ? ` ${h} h` : ''}`;
+  return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`;
+}
+
+/** A customer-app trip planned further ahead than this asks before it starts (same as the server). */
+const EARLY_START_MS = 3 * 60 * 60 * 1000;
 
 /** Minutes the pickup is overdue (planned start passed, driver not there yet), else 0. */
 function minutesLate(trip: MobileTrip): number {
-  const ws = getEffectiveWorkflowState(trip);
+  const ws = driverWorkflowState(trip);
   if (ws !== 'ASSIGNED' && ws !== 'GOING_TO_PICKUP') return 0;
   if (!trip.planned_start) return 0;
   const due = new Date(trip.planned_start).getTime();
   if (Number.isNaN(due)) return 0;
   const late = Math.floor((Date.now() - due) / 60000);
-  return late >= 5 ? late : 0;
+  // The one grace for "late" (shared-types tripTransit), the same as the office's.
+  return late > TRANSIT_GRACE_MIN ? late : 0;
 }
 
 function formatCharge(val?: number | string | null): string {
@@ -155,9 +201,34 @@ const HomeScreen = () => {
   const { language, openLanguageModal, t } = useLanguage();
   /** Short UI text in the driver's language (bilingual mode shows both). */
   const L = (en: string, ur: string) => (language === 'ur' ? ur : language === 'ur-en' ? bilingual(ur, en) : en);
+  // The office undid a step (or moved the trip on): say so on Home until read,
+  // so what Start does next is no surprise (TestFlight feedback after an undo).
+  const { items: notes, markRead: markNoteRead } = useNotifications();
+  // The office undid a step while the app was closed: drop the step this phone saved for that
+  // trip (else "Not started" comes back as the old step, e.g. "Next stop"), mark it seen and
+  // refetch. No banner — telling drivers about it only confused them (TestFlight 31 Oct 17:25).
+  useEffect(() => {
+    const undone = notes.filter((n) => n.type === 'TripSteppedBack' && !n.is_read);
+    if (!undone.length) return;
+    void (async () => {
+      for (const n of undone) {
+        if (n.entity_id) await workflowStateStore.clearState(n.entity_id);
+        markNoteRead(n.id);
+      }
+      await refetch();
+    })();
+  }, [notes, markNoteRead, refetch]);
   /** Same, but one language only — for small pills where both would not fit. */
   const LS = (en: string, ur: string) => (language === 'ur' ? ur : en);
   const [activeTab, setActiveTab] = useState('Home');
+  /** A trip-log trip the driver tapped Start on well before its time: asked to confirm first. */
+  const [earlyStart, setEarlyStart] = useState<MobileTrip | null>(null);
+  // Ticks each minute so "in 3 h 20 min" on the next-stop card stays current.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
   const [advancing, setAdvancing] = useState(false);
   const [delayModalVisible, setDelayModalVisible] = useState(false);
   const router = useRouter();
@@ -233,11 +304,49 @@ const HomeScreen = () => {
   interface WorkflowStateInfo {
     badgeLabel: string;
     btnLabel: string;
+    /** Urdu button text when it isn't the workflow state's own label. */
+    urLabel?: string;
     onPress: () => void;
   }
 
+  const startLog = async (t: MobileTrip, confirmEarly: boolean) => {
+    setEarlyStart(null);
+    setAdvancing(true);
+    try {
+      setTrip(await tripService.startTripLog(t.id, { confirmEarly }));
+      router.push({ pathname: '/trip/external-app', params: { tripId: t.id } } as any);
+    } catch (err) {
+      // The server's clock says it's still early (the phone's may be off): ask, as above.
+      const code = (err as { response?: { data?: { error?: { code?: string } } } })?.response?.data?.error?.code;
+      if (code === 'TRIP_EARLY' && !confirmEarly) setEarlyStart(t);
+      else showToast(getApiErrorMessage(err), 'error');
+    } finally {
+      setAdvancing(false);
+    }
+  };
+
   const getWorkflowStateInfo = (t: MobileTrip): WorkflowStateInfo => {
-    const ws = getEffectiveWorkflowState(t);
+    // Customer-app trips: Start, then the stop-by-stop screen (one screenshot per stop).
+    if (usesTripLog(t)) {
+      if (t.driver_workflow_state === TRIP_LOG_STATE) {
+        if (dutyCategoryOf(t)) {
+          return { badgeLabel: 'On duty', btnLabel: 'Open duty', urLabel: 'ڈیوٹی کھولیں', onPress: () => router.push({ pathname: '/trip/external-app', params: { tripId: t.id } } as any) };
+        }
+        return { badgeLabel: 'On the road', btnLabel: 'Next stop', urLabel: 'اگلا اسٹاپ', onPress: () => router.push({ pathname: '/trip/external-app', params: { tripId: t.id } } as any) };
+      }
+      return {
+        badgeLabel: 'Assigned',
+        btnLabel: 'Start Trip',
+        urLabel: 'ٹرپ شروع کریں',
+        onPress: () => {
+          // Planned more than 3 h ahead: ask first (TestFlight 30 Oct, TRP-0095 showed "on the road" hours early).
+          const at = t.planned_start ? Date.parse(t.planned_start) : NaN;
+          if (at - Date.now() > EARLY_START_MS) setEarlyStart(t);
+          else void startLog(t, false);
+        },
+      };
+    }
+    const ws = driverWorkflowState(t);
     const isRound = isRoundTrip(t);
     const outboundStops = getOutboundIntermediateStops(t);
     const returnStops = getReturnIntermediateStops(t);
@@ -286,7 +395,11 @@ const HomeScreen = () => {
         return {
           badgeLabel: 'Round 1 of 2 completed',
           btnLabel: 'Start Round 2 of 2',
-          onPress: () => router.push('/trip/pickup'),
+          // The server is already in RETURN_LOADING here, whose Urdu label reads
+          // "complete return loading" — wrong while the driver is on a break.
+          urLabel: 'راؤنڈ 2 از 2 شروع کریں',
+          // Round 1 page (times, break, Start Round 2); it forwards to loading once round 2 has started.
+          onPress: () => router.push('/trip/round-done' as any),
         };
       }
       if (ws === 'ARRIVED_AT_PICKUP' || ws === 'LOADING') {
@@ -473,8 +586,8 @@ const HomeScreen = () => {
               <View style={styles.cardHeaderRow}>
                 <View style={styles.cardTitleCol}>
                   <BilingualText
-                    ur={getEffectiveWorkflowState(displayTrip) === 'ASSIGNED' || displayTrip.status === 'Draft' ? 'اگلا شیڈول شدہ ٹرپ' : 'موجودہ ٹرپ'}
-                    en={getEffectiveWorkflowState(displayTrip) === 'ASSIGNED' || displayTrip.status === 'Draft' ? 'Next Scheduled Trip' : 'Ongoing Trip'}
+                    ur={driverWorkflowState(displayTrip) === 'ASSIGNED' || displayTrip.status === 'Draft' ? 'اگلا شیڈول شدہ ٹرپ' : 'موجودہ ٹرپ'}
+                    en={driverWorkflowState(displayTrip) === 'ASSIGNED' || displayTrip.status === 'Draft' ? 'Next Scheduled Trip' : 'Ongoing Trip'}
                     primaryStyle={styles.cardTitleUrduPrimary}
                     subStyle={styles.cardTitleSubEn}
                   />
@@ -484,7 +597,8 @@ const HomeScreen = () => {
                   {(() => {
                     const stops = displayTrip.stops || [];
                     const stopsCount = stops.length;
-                    if (stopsCount > 2) {
+                    // A trip log isn't followed stop by stop.
+                    if (stopsCount > 2 && displayTrip.driver_workflow_state !== TRIP_LOG_STATE) {
                       const isRound = isRoundTrip(displayTrip);
                       const returnStops = stops.filter((s) => (s.leg_index ?? 0) === 1);
                       const outboundStops = stops.filter((s) => (s.leg_index ?? 0) === 0);
@@ -531,7 +645,7 @@ const HomeScreen = () => {
                   <View style={styles.inProgressBadge}>
                     <View style={styles.coralDot} />
                     <Text style={styles.inProgressText} numberOfLines={1} ellipsizeMode="tail">
-                      {getLocalizedStatus(displayTrip.driver_workflow_state || displayTrip.status, language)}
+                      {getLocalizedStatus((displayTrip.driver_workflow_state !== TRIP_LOG_STATE && displayTrip.driver_workflow_state) || displayTrip.status, language)}
                     </Text>
                   </View>
                 </View>
@@ -547,6 +661,31 @@ const HomeScreen = () => {
                 </Text>
               </View>
 
+              {/* Whose load and how long the drive is planned (Lazin, 14 Nov #9571 / #9572). */}
+              {(() => {
+                const company = displayTrip.customer?.name;
+                const transit = plannedTransitMinutes(displayTrip);
+                if (!company && !transit) return null;
+                return (
+                  <View style={styles.tripFactsRow}>
+                    {company ? (
+                      <View style={styles.tripFact}>
+                        <Building2 size={13} color="#64748B" strokeWidth={2.2} />
+                        <Text style={styles.tripFactCompany} numberOfLines={1}>{company}</Text>
+                      </View>
+                    ) : null}
+                    {transit ? (
+                      <View style={styles.tripFact}>
+                        <Clock size={13} color="#64748B" strokeWidth={2.2} />
+                        <Text style={styles.tripFactText} numberOfLines={1}>
+                          {L(`Transit ${transitText(transit)}`, `سفر ${transitText(transit, true)}`)}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })()}
+
               <View style={styles.cardDivider} />
 
               {/* Route: next stop highlighted, then every stop in a horizontal row */}
@@ -554,12 +693,73 @@ const HomeScreen = () => {
                 const timelineStops = parseTripRouteNodes(displayTrip);
 
                 const handleStopPress = (st: TimelineStop) => {
-                  if (st.isIntermediate) {
+                  if (displayTrip.driver_workflow_state === TRIP_LOG_STATE) {
+                    router.push({ pathname: '/trip/external-app', params: { tripId: displayTrip.id } } as any);
+                  } else if (st.isIntermediate) {
                     router.push({ pathname: '/trip/stop', params: { legIndex: String(st.legIndex ?? 0) } } as any);
                   } else {
                     router.push('/trip/navigate');
                   }
                 };
+
+                // 10 / 12 hours duty: no stops, just how many screenshots so far.
+                const dutyCat = displayTrip.driver_workflow_state === TRIP_LOG_STATE ? dutyCategoryOf(displayTrip) : null;
+                if (dutyCat) {
+                  const sent = tripLogEntries(displayTrip.documents ?? []).length;
+                  const hours = dutyHours(dutyCat);
+                  // The city, not the office's stop notes ("Riyadh load 1 → Riyadh offload 1…").
+                  const firstStop = [...(displayTrip.stops ?? [])].sort((a, b) => a.stop_sequence - b.stop_sequence)[0];
+                  const city = (firstStop ? stopLabel(firstStop) : null) || displayTrip.origin || '';
+                  return (
+                    <View style={styles.routeContainer}>
+                      <TouchableOpacity style={styles.nextStopBox} activeOpacity={0.85} onPress={() => router.push({ pathname: '/trip/external-app', params: { tripId: displayTrip.id } } as any)}>
+                        <View style={styles.nextStopHeader}>
+                          <Text style={styles.nextStopLabel}>{L(`${hours ?? ''} HOURS DUTY`.trim(), `${hours ?? ''} گھنٹے ڈیوٹی`.trim())}</Text>
+                          <Text style={styles.nextStopMeta}>{L(`${sent} sent`, `${sent} بھیجے گئے`)}</Text>
+                        </View>
+                        <View style={styles.nextStopRow}>
+                          <View style={styles.nextStopIcon}>
+                            <Camera size={20} color="#FFFFFF" strokeWidth={2.2} />
+                          </View>
+                          <View style={styles.routeTextCol}>
+                            <Text style={styles.nextStopType} numberOfLines={1}>{L('Screenshot at every load & offload', 'ہر لوڈ اور ان لوڈ پر اسکرین شاٹ')}</Text>
+                            <Text style={styles.routePlaceName} numberOfLines={1}>{city}</Text>
+                          </View>
+                        </View>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                }
+
+                // Customer-app trip: the next stop without a screenshot yet, and how many are done.
+                if (displayTrip.driver_workflow_state === TRIP_LOG_STATE) {
+                  const log = tripLogEntries(displayTrip.documents ?? []);
+                  const stops = [...(displayTrip.stops ?? [])].sort((a, b) => a.stop_sequence - b.stop_sequence);
+                  const isDone = (id: string, arrived?: string | null) => !!arrived || log.some((e) => e.stop_id === id);
+                  const lastDone = stops.reduce((n, st, i) => (isDone(st.id, st.actual_arrival) ? i : n), -1);
+                  const nextStop = stops[lastDone + 1];
+                  return (
+                    <View style={styles.routeContainer}>
+                      <TouchableOpacity style={styles.nextStopBox} activeOpacity={0.85} onPress={() => router.push({ pathname: '/trip/external-app', params: { tripId: displayTrip.id } } as any)}>
+                        <View style={styles.nextStopHeader}>
+                          <Text style={styles.nextStopLabel}>{L('NEXT STOP', 'اگلا اسٹاپ')}</Text>
+                          <Text style={styles.nextStopMeta}>{L(`${lastDone + 1} of ${stops.length} done`, `${stops.length} میں سے ${lastDone + 1} مکمل`)}</Text>
+                        </View>
+                        <View style={styles.nextStopRow}>
+                          <View style={styles.nextStopIcon}>
+                            <Camera size={20} color="#FFFFFF" strokeWidth={2.2} />
+                          </View>
+                          <View style={styles.routeTextCol}>
+                            <Text style={styles.nextStopType} numberOfLines={1}>
+                              {nextStop ? L('Send one screenshot there', 'وہاں ایک اسکرین شاٹ بھیجیں') : L('All stops done — finish the trip', 'تمام اسٹاپس مکمل — ٹرپ ختم کریں')}
+                            </Text>
+                            <Text style={styles.routePlaceName} numberOfLines={1}>{nextStop ? stopLabel(nextStop) ?? plannedRouteText(displayTrip) : plannedRouteText(displayTrip)}</Text>
+                          </View>
+                        </View>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                }
 
                 if (timelineStops.length === 0) {
                   const fallbackOrigin = (displayTrip as any).quotation?.name?.split(/→|->|–|-/)[0]?.trim() || displayTrip.origin;
@@ -584,12 +784,16 @@ const HomeScreen = () => {
 
                 // Same progress rule as the web trip page: a stop is done once the
                 // driver has left it; the current one is next (or "here" once arrived).
-                const progress = getTimelineProgress(timelineStops, false);
+                // Never ahead of his own step (the office can type times in early).
+                const progress = driverTimelineProgress(displayTrip, timelineStops);
                 const currentIdx = Math.max(0, progress.indexOf('current'));
                 const nextStop = timelineStops[currentIdx];
-                const atNextStop = !!nextStop.actualArrival && !nextStop.actualDeparture;
+                const atNextStop = !!nextStop.actualArrival;
                 const stopType = (st: TimelineStop) => (language === 'ur' ? st.typeUrdu : st.typeEn);
-                const plannedAt = fmtTime(nextStop.plannedArrival);
+                // TestFlight 29 Oct: "show the date .. it's scheduled for tomorrow and it's not visible".
+                const plannedTime = fmtTime(nextStop.plannedArrival);
+                const plannedOn = plannedDay(nextStop.plannedArrival, LS('Tomorrow', 'کل'));
+                const plannedAt = plannedTime && plannedOn ? `${plannedOn} · ${plannedTime}` : plannedTime;
                 const scrollStops = timelineStops.length > 4;
 
                 const stepItems = timelineStops.map((st, idx) => {
@@ -632,7 +836,16 @@ const HomeScreen = () => {
                     <TouchableOpacity style={styles.nextStopBox} activeOpacity={0.85} onPress={() => handleStopPress(nextStop)}>
                       <View style={styles.nextStopHeader}>
                         <Text style={styles.nextStopLabel}>{atNextStop ? L('YOU ARE HERE', 'آپ یہاں ہیں') : L('NEXT STOP', 'اگلا اسٹاپ')}</Text>
-                        {plannedAt ? <Text style={styles.nextStopMeta}>{L(`Planned ${plannedAt}`, `متوقع ${plannedAt}`)}</Text> : null}
+                        {plannedAt ? (
+                          <View style={styles.nextStopWhen}>
+                            <Text style={styles.nextStopMeta}>{L(`Planned ${plannedAt}`, `متوقع ${plannedAt}`)}</Text>
+                            {!atNextStop && timeLeft(nextStop.plannedArrival, now, false) ? (
+                              <Text style={styles.nextStopLeft}>
+                                {L(`in ${timeLeft(nextStop.plannedArrival, now, false)}`, `${timeLeft(nextStop.plannedArrival, now, true)} میں`)}
+                              </Text>
+                            ) : null}
+                          </View>
+                        ) : null}
                       </View>
                       <View style={styles.nextStopRow}>
                         <View style={styles.nextStopIcon}>
@@ -669,7 +882,8 @@ const HomeScreen = () => {
               {/* Primary Action CTA & Secondary Delay Button Below */}
               {(() => {
                 const info = getWorkflowStateInfo(displayTrip);
-                const late = minutesLate(displayTrip);
+                // A trip log has no pickup arrival to wait for once started.
+                const late = displayTrip.driver_workflow_state === TRIP_LOG_STATE ? 0 : minutesLate(displayTrip);
                 const lateText = late >= 60 ? `${Math.floor(late / 60)} h ${late % 60} min` : `${late} min`;
                 return (
                   <View style={styles.actionsContainer}>
@@ -695,7 +909,9 @@ const HomeScreen = () => {
                       ) : (
                         <View style={styles.ctaContentRow}>
                           <BilingualText
-                            ur={WORKFLOW_URDU_LABEL[displayTrip.driver_workflow_state || 'ASSIGNED'] || 'ٹرپ شروع کریں'}
+                            // Same state as the button's action: after the office undoes a step the stored
+                            // state and the stop times can differ, and the label said "Start" while the tap did more.
+                            ur={info.urLabel || WORKFLOW_URDU_LABEL[driverWorkflowState(displayTrip)] || 'ٹرپ شروع کریں'}
                             en={info.btnLabel || 'Start Trip'}
                             align="center"
                             primaryStyle={styles.ctaUrduPrimary}
@@ -750,10 +966,13 @@ const HomeScreen = () => {
             {remainingScheduled.map((st) => {
               const sortedStStops = [...(st.stops ?? [])].sort((a, b) => a.stop_sequence - b.stop_sequence);
               const p = sortedStStops.find((s) => s.stop_type === 'Pickup') ?? sortedStStops[0];
-              const d = [...sortedStStops].reverse().find((s) => s.stop_type === 'Dropoff') ?? sortedStStops[sortedStStops.length - 1];
+              // A round trip lists where it goes (Jeddah) and says it comes back — not Riyadh → Riyadh.
+              const stEnds = tripEnds(sortedStStops as any[], (st as any).rate_category);
+              const d = (stEnds.round ? (stEnds.to as typeof sortedStStops[number] | null) : null)
+                ?? [...sortedStStops].reverse().find((s) => s.stop_type === 'Dropoff') ?? sortedStStops[sortedStStops.length - 1];
               const quoNameParts = (st as any).quotation?.name ? (st as any).quotation.name.split(/\s*(?:→|->|–|-)\s*/).map((s: string) => s.trim()).filter(Boolean) : [];
               const originLabel = stopLabel(p) || (st.stops?.length ? null : quoNameParts[0]) || st.origin || 'Pickup';
-              const destLabel = stopLabel(d) || (st.stops?.length ? null : quoNameParts[1]) || st.destination || 'Delivery';
+              const destLabel = `${stopLabel(d) || (st.stops?.length ? null : quoNameParts[1]) || st.destination || 'Delivery'}${stEnds.round ? ` · ${t('label_round_trip_back', 'round trip')}` : ''}`;
               const tripRef = st.ref_id
                 ? (st.ref_id.startsWith('TRP-') ? st.ref_id : `TRP-${st.ref_id}`)
                 : `TRP-${st.id.slice(0, 8)}`;
@@ -766,7 +985,7 @@ const HomeScreen = () => {
                     </View>
                     <View style={styles.customerMetaCol}>
                       <Text style={styles.scheduledCustomerName} numberOfLines={1}>
-                        {st.customer?.name || 'MERCON Customer'}
+                        {st.customer?.name || brandText('MERCON Customer')}
                       </Text>
                       <Text style={styles.scheduledTripIdText}>{t('label_trip_id', 'Trip ID')} · {tripRef}</Text>
                     </View>
@@ -784,7 +1003,10 @@ const HomeScreen = () => {
                   <View style={styles.scheduledCardFooter}>
                     <View style={styles.footerTimeRow}>
                       <Clock size={13} color="#64748B" />
-                      <Text style={styles.footerTimeText}>{shortWhen(st.planned_start, 'Scheduled')}</Text>
+                      <Text style={styles.footerTimeText}>
+                        {shortWhen(st.planned_start, 'Scheduled')}
+                        {plannedTransitMinutes(st) ? ` · ${L(`Transit ${transitText(plannedTransitMinutes(st)!)}`, `سفر ${transitText(plannedTransitMinutes(st)!, true)}`)}` : ''}
+                      </Text>
                     </View>
                     {/* View, not Start: only the current trip (card above) can be started,
                         so a driver can no longer start the wrong trip from this list. */}
@@ -803,6 +1025,27 @@ const HomeScreen = () => {
         )}
       </ScrollView>
 
+      <Modal visible={!!earlyStart} transparent animationType="fade" onRequestClose={() => setEarlyStart(null)}>
+        <View style={styles.earlyOverlay}>
+          <View style={styles.earlyCard}>
+            <Text style={styles.earlyTitle}>{L('Start this trip now?', 'کیا یہ ٹرپ ابھی شروع کریں؟')}</Text>
+            <Text style={styles.earlyBody}>
+              {earlyStart
+                ? L(
+                    `${earlyStart.ref_id ?? 'This trip'} is planned for ${plannedDay(earlyStart.planned_start, 'Tomorrow') ?? 'today'} · ${fmtTime(earlyStart.planned_start) ?? ''}${timeLeft(earlyStart.planned_start, now, false) ? ` (in ${timeLeft(earlyStart.planned_start, now, false)})` : ''}. Once you start, the office sees it on the road.`,
+                    `${earlyStart.ref_id ?? 'یہ ٹرپ'} ${plannedDay(earlyStart.planned_start, 'کل') ?? 'آج'} · ${fmtTime(earlyStart.planned_start) ?? ''} کے لیے ہے۔ شروع کرنے پر دفتر اسے سڑک پر دیکھے گا۔`,
+                  )
+                : ''}
+            </Text>
+            <TouchableOpacity style={styles.earlyLater} onPress={() => setEarlyStart(null)} activeOpacity={0.85}>
+              <Text style={styles.earlyLaterText}>{L('Not yet', 'ابھی نہیں')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.earlyGo} onPress={() => earlyStart && void startLog(earlyStart, true)} activeOpacity={0.85}>
+              <Text style={styles.earlyGoText}>{L('Start now anyway', 'پھر بھی ابھی شروع کریں')}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
       <DelayReportModal
         visible={delayModalVisible}
         tripId={displayTrip?.id ?? null}
@@ -1128,6 +1371,30 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     color: '#3E3C3D',
+  },
+  tripFactsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 14,
+    marginTop: 8,
+  },
+  tripFact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    maxWidth: '100%',
+  },
+  tripFactCompany: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: '#3E3C3D',
+    flexShrink: 1,
+  },
+  tripFactText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#64748B',
   },
   cardDivider: {
     height: 1,
@@ -1521,6 +1788,23 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
     color: '#C2410C',
   },
+  earlyOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 24 },
+  earlyCard: { backgroundColor: '#FFFFFF', borderRadius: 20, padding: 20, gap: 12 },
+  earlyTitle: { fontSize: 20, fontWeight: '800', color: '#1C1B1F' },
+  earlyBody: { fontSize: 15, lineHeight: 22, color: '#57534E' },
+  earlyLater: { backgroundColor: '#F26A4F', borderRadius: 14, paddingVertical: 14, alignItems: 'center', marginTop: 4 },
+  earlyLaterText: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  earlyGo: { borderRadius: 14, paddingVertical: 12, alignItems: 'center', borderWidth: 1, borderColor: '#E7E5E4' },
+  earlyGoText: { color: '#B42318', fontSize: 15, fontWeight: '700' },
+  nextStopWhen: {
+    alignItems: 'flex-end',
+  },
+  nextStopLeft: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#C2410C',
+    marginTop: 2,
+  },
   nextStopMeta: {
     fontSize: 12,
     fontWeight: '700',
@@ -1636,6 +1920,19 @@ const styles = StyleSheet.create({
   stepTagTextCurrent: {
     color: '#C2410C',
   },
+  officeBanner: {
+    backgroundColor: '#EEF2FF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+    gap: 2,
+  },
+  officeBannerTitle: { fontSize: 14, fontWeight: '800', color: '#312E81' },
+  officeBannerText: { fontSize: 13, fontWeight: '500', color: '#3730A3' },
+  officeBannerHint: { fontSize: 11, color: '#6366F1', marginTop: 2 },
   lateBanner: {
     flexDirection: 'row',
     alignItems: 'center',

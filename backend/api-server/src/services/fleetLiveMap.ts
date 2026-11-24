@@ -17,6 +17,7 @@
  * pin on a city centre.
  */
 import { Prisma, type PrismaClient } from '@prisma/client';
+import { dutyEndsAt, dutyHours, isDelayedNotStarted } from '@mercon/shared-types';
 
 interface LatestTripFix {
   tripId: string;
@@ -68,6 +69,8 @@ export interface LiveStop {
   planned_arrival: string | null;
   actual_arrival: string | null;
   actual_departure: string | null;
+  /** 0 the way out, 1 the way back (round trip). */
+  leg_index?: number | null;
 }
 
 export interface LiveUnit {
@@ -95,10 +98,24 @@ export interface LiveUnit {
     ref_id: string | null;
     status: string;
     phase: LiveTripPhase;
+    /**
+     * False for a trip that is late but never started (Delayed, nothing
+     * reached): it is waiting to start, not on the road.
+     */
+    started: boolean;
     customer_id: string | null;
     customer_name: string | null;
+    /** The customer's logo (uploads path or URL), for the map's cards. */
+    customer_logo_url: string | null;
+    /** 10 / 12 for a 10 / 12 hours duty ("local"): no route to show, only hours. */
+    duty_hours: 10 | 12 | null;
+    /** A duty's end: its real start + its hours once started (shared-types dutyEndsAt). */
+    duty_ends_at: string | null;
     planned_start: string | null;
     planned_end: string | null;
+    /** When it really started, and its line type: what the transit time is judged by (shared-types tripTransit). */
+    actual_start: string | null;
+    rate_category: string | null;
     stops: LiveStop[];
     /** Index into `stops` of the first stop not yet reached; null when all are. */
     next_stop_index: number | null;
@@ -154,11 +171,14 @@ export interface LiveTripRow {
   ref_id: string | null;
   status: string;
   vehicleId: string | null;
+  actual_start?: Date | null;
+  driver_workflow_state?: string | null;
   planned_start: Date | null;
   planned_end: Date | null;
   updatedAt: Date;
   customerId?: string | null;
-  customer: { name: string } | null;
+  rate_category?: string | null;
+  customer: { name: string; logo_url: string | null } | null;
   driver: LiveDriverRow | null;
   stops: Array<{
     id: string;
@@ -171,6 +191,7 @@ export interface LiveTripRow {
     planned_arrival: Date | null;
     actual_arrival: Date | null;
     actual_departure: Date | null;
+    leg_index?: number | null;
   }>;
 }
 
@@ -275,6 +296,7 @@ export function tripOut(t: LiveTripRow | undefined): LiveUnit['trip'] {
       planned_arrival: iso(s.planned_arrival),
       actual_arrival: iso(s.actual_arrival),
       actual_departure: iso(s.actual_departure),
+      leg_index: s.leg_index ?? null,
     }));
   // Same rule the driver app routes by: the first stop not yet arrived at.
   const next = stops.findIndex((s) => s.actual_arrival === null);
@@ -283,10 +305,16 @@ export function tripOut(t: LiveTripRow | undefined): LiveUnit['trip'] {
     ref_id: t.ref_id,
     status: t.status,
     phase: t.status === 'Delayed' ? 'delayed' : t.status === 'Scheduled' ? 'upcoming' : 'active',
+    started: t.status !== 'Scheduled' && !isDelayedNotStarted(t),
     customer_id: t.customerId ?? null,
     customer_name: t.customer?.name ?? null,
+    customer_logo_url: t.customer?.logo_url ?? null,
+    duty_hours: dutyHours(t.rate_category ?? null),
+    duty_ends_at: dutyHours(t.rate_category ?? null) ? dutyEndsAt(t, dutyHours(t.rate_category ?? null)) : null,
     planned_start: iso(t.planned_start),
     planned_end: iso(t.planned_end),
+    actual_start: iso(t.actual_start ?? null),
+    rate_category: t.rate_category ?? null,
     stops,
     next_stop_index: next === -1 ? null : next,
   };
@@ -404,6 +432,8 @@ export const DRIVER_SELECT = {
  * Latest phone fix per trip, with when it stopped moving (see LatestTripFix).
  */
 export async function loadLatestTripFixes(db: PrismaClient, tripIds: string[]): Promise<LatestTripFix[]> {
+  // The driver app's fixes only (source 'driver'): the tracker's history rows are
+  // the vehicle feed, which the live map takes from the vehicle itself.
   // Latest phone fix per trip. Prisma's `distinct` runs in memory — it read every
   // GPS ping of every live trip (thousands per multi-day trip) on each 15 s map
   // refresh. One index-backed LIMIT 1 per trip instead.
@@ -416,10 +446,10 @@ export async function loadLatestTripFixes(db: PrismaClient, tripIds: string[]): 
     ? await db.$queryRaw<LatestTripFix[]>(Prisma.sql`
         SELECT l."tripId", l.lat, l.lng, l.speed_kph, l.heading, l.accuracy_m, l."recordedAt",
           (SELECT min(p."recordedAt") FROM "TripLocation" p
-            WHERE p."tripId" = t.id
+            WHERE p."tripId" = t.id AND p."source" = 'driver'
               AND p."recordedAt" > COALESCE(
                 (SELECT max(q."recordedAt") FROM "TripLocation" q
-                  WHERE q."tripId" = t.id
+                  WHERE q."tripId" = t.id AND q."source" = 'driver'
                     AND q."recordedAt" > l."recordedAt" - ${lookback}
                     AND power(q.lat - l.lat, 2) + power((q.lng - l.lng) * cos(radians(l.lat)), 2) > ${stopDeg * stopDeg}),
                 l."recordedAt" - ${lookback})
@@ -428,7 +458,7 @@ export async function loadLatestTripFixes(db: PrismaClient, tripIds: string[]): 
         CROSS JOIN LATERAL (
           SELECT "tripId", lat, lng, speed_kph, heading, accuracy_m, "recordedAt"
           FROM "TripLocation"
-          WHERE "tripId" = t.id
+          WHERE "tripId" = t.id AND "source" = 'driver'
           ORDER BY "recordedAt" DESC
           LIMIT 1
         ) l
@@ -465,10 +495,13 @@ export async function loadLiveUnits(db: PrismaClient): Promise<LiveUnit[]> {
         status: true,
         vehicleId: true,
         customerId: true,
+        rate_category: true,
+        actual_start: true,
+        driver_workflow_state: true,
         planned_start: true,
         planned_end: true,
         updatedAt: true,
-        customer: { select: { name: true } },
+        customer: { select: { name: true, logo_url: true } },
         driver: { select: DRIVER_SELECT },
         stops: {
           where: { deletedAt: null },
@@ -483,6 +516,7 @@ export async function loadLiveUnits(db: PrismaClient): Promise<LiveUnit[]> {
             planned_arrival: true,
             actual_arrival: true,
             actual_departure: true,
+            leg_index: true,
           },
         },
       },
@@ -504,7 +538,7 @@ export async function loadLiveUnits(db: PrismaClient): Promise<LiveUnit[]> {
 export type LiveMediaKind = 'pod' | 'photo' | 'video';
 
 /** What the photo is of, from the driver app's `operation` tag. */
-export type LiveMediaStage = 'loaded' | 'arrived' | 'stop' | 'delivered' | 'delay' | 'other';
+export type LiveMediaStage = 'loaded' | 'arrived' | 'stop' | 'delivered' | 'delay' | 'log' | 'other';
 
 export interface LiveMediaItem {
   id: string;
@@ -512,7 +546,17 @@ export interface LiveMediaItem {
   stage: LiveMediaStage;
   url: string;
   mime: string | null;
+  /** When the photo was taken (the phone's GPS fix time), else when it was uploaded. */
   captured_at: string;
+  /** When it reached the server. */
+  uploaded_at?: string;
+  /** Where the phone was when the photo was taken (geotag), if the app sent it. */
+  gps?: { lat: number; lng: number } | null;
+  /** Set when the office moved it here while taking the trip back a step (services/tripStepBack). */
+  moved_at?: string | null;
+  /** Trip log screenshots (shared-types tripLog): which send it came in, and where. */
+  log_entry?: string | null;
+  place?: string | null;
 }
 
 export interface LiveStopMedia {
@@ -561,6 +605,7 @@ function mediaKind(docType: string | null, url: string, mime: string | null): Li
  */
 export function mediaStage(operation: unknown, docType: string | null): LiveMediaStage {
   const op = typeof operation === 'string' ? operation.toLowerCase() : '';
+  if (op === 'log') return 'log';
   if (op.includes('delay')) return 'delay';
   if (op.includes('arrival')) return 'arrived';
   if (op.includes('intermediate') || op === 'stop') return 'stop';
@@ -606,11 +651,25 @@ export function groupTripMedia(stops: TripMediaStopRow[], docs: TripMediaDocRow[
   const unplaced: LiveMediaItem[] = [];
 
   for (const d of [...docs].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())) {
-    const meta = (d.ai_extracted_json ?? {}) as { stop_id?: unknown; operation?: unknown; gps?: { captured_at?: unknown } };
+    const meta = (d.ai_extracted_json ?? {}) as {
+      stop_id?: unknown; operation?: unknown; log_entry?: unknown; place?: unknown;
+      gps?: { captured_at?: unknown; latitude?: unknown; longitude?: unknown };
+      moved_by_step_back?: { at?: unknown };
+      moved_by_office?: { at?: unknown };
+    };
     const captured = typeof meta.gps?.captured_at === 'string' ? meta.gps.captured_at : iso(d.createdAt)!;
     const stage = mediaStage(meta.operation, d.doc_type);
+    const lat = Number(meta.gps?.latitude);
+    const lng = Number(meta.gps?.longitude);
+    const gps = Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0) ? { lat, lng } : null;
+    const movedAt = typeof meta.moved_by_office?.at === 'string' ? meta.moved_by_office.at
+      : typeof meta.moved_by_step_back?.at === 'string' ? meta.moved_by_step_back.at : null;
     const item = (id: string, url: string, mime: string | null): LiveMediaItem => ({
       id, kind: mediaKind(d.doc_type, url, mime), stage, url, mime, captured_at: captured,
+      uploaded_at: iso(d.createdAt)!, gps, moved_at: movedAt,
+      ...(stage === 'log' && typeof meta.log_entry === 'string'
+        ? { log_entry: meta.log_entry, place: typeof meta.place === 'string' ? meta.place : null }
+        : {}),
     });
     const items = [item(d.id, d.file_url, d.mime_type), ...d.files.map((f) => item(f.id, f.file_url, f.mime_type))];
 

@@ -14,8 +14,9 @@ import { formatQuotationRef } from '@mercon/shared-types';
 import { ActivityIndicator, Alert, View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, Share } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Copy, History, Share2, SquarePen, Tag, TrendingDown, TrendingUp, Truck, TruckIcon } from 'lucide-react-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
+import { ArrowLeft, Copy, History, Share2, SquarePen, Tag, Trash2, TrendingDown, TrendingUp, Truck, TruckIcon } from 'lucide-react-native';
 import { EmptyHint, PageTitle, SectionLabel, FactRow } from '@/components/pageCues';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { EmptyState, ErrorState, SkeletonBlock } from '@mercon/mobile-shared/ui';
@@ -80,6 +81,30 @@ export default function QuotationDetailsScreen() {
   const reload = () => { refresh(); chargesQ.refetch(); tripsQ.refetch(); historyQ.refetch(); };
 
   const [pdfBusy, setPdfBusy] = useState(false);
+  const queryClient = useQueryClient();
+  const [deleting, setDeleting] = useState(false);
+  const askDelete = (qid: string) => {
+    Alert.alert('Delete this quotation?', 'This cannot be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          setDeleting(true);
+          try {
+            await quotationsApi.remove(qid);
+            await queryClient.invalidateQueries();
+            router.back();
+          } catch (e) {
+            const used = (e as { response?: { status?: number } })?.response?.status === 409;
+            Alert.alert('Not deleted', used ? 'Trips use this quotation. Set it inactive instead, or delete it on the web.' : getApiErrorMessage(e));
+          } finally {
+            setDeleting(false);
+          }
+        },
+      },
+    ]);
+  };
   const sendPdf = async (x: QuotationListItem) => {
     if (pdfBusy) return;
     setPdfBusy(true);
@@ -213,6 +238,11 @@ export default function QuotationDetailsScreen() {
           <TouchableOpacity style={s.action} activeOpacity={0.8} disabled={pdfBusy} onPress={() => askShare(q)} accessibilityRole="button">
             {pdfBusy ? <ActivityIndicator size="small" color={INK} /> : <Share2 size={16} color={INK} strokeWidth={2.3} />}
             <Text style={s.actionText}>Share</Text>
+          </TouchableOpacity>
+          {/* Delete from here too (owner 2 Nov: add / edit / delete quotations from the customer's page). */}
+          <TouchableOpacity style={[s.action, s.actionDanger]} activeOpacity={0.8} disabled={deleting} onPress={() => askDelete(q.id)} accessibilityRole="button">
+            {deleting ? <ActivityIndicator size="small" color="#B42318" /> : <Trash2 size={16} color="#B42318" strokeWidth={2.3} />}
+            <Text style={[s.actionText, { color: '#B42318' }]}>Delete</Text>
           </TouchableOpacity>
         </View>
 
@@ -402,6 +432,7 @@ function PriceChange({ label, from, to, cur }: { label: string; from: number | n
 }
 
 const s = StyleSheet.create({
+  actionDanger: { borderColor: '#FECDCA', backgroundColor: '#FEF3F2' },
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 8 },
   barBtn: { width: 40, height: 40, borderRadius: 13, backgroundColor: Colors.white, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E9E9EC' },
   barTitle: { fontSize: 16, fontWeight: '700', color: INK },

@@ -2,12 +2,16 @@
  * Who to offer on step 3, and why — the web wizard's rules
  * (useCreateTripForm driverOptions / vehicleOptions):
  *  - drivers keep the server ranking's order and groups (rankDrivers), with its
- *    "why" chips; only "can't take this trip" (clash, rest) blocks a driver.
- *    Still running another trip only warns (owner decision 2026-10-03).
+ *    "why" chips; only a booking clash blocks a driver (the API refuses it too).
+ *    Every other "can't take this trip" reason — too little rest, licence
+ *    expired, off duty, truck in the workshop — asks "are you sure?" and can be
+ *    booked anyway (TestFlight 2026-10-16 for rest; 2026-10-31 build 141:
+ *    "should be able to assign driver anyway .. just give warning"); still
+ *    running another trip only warns (owner decision 2026-10-03).
  *  - trucks follow the class compatibility rules (preferred / allowed); a truck
  *    on another trip warns, one in the workshop or out of service is blocked.
  */
-import { DISPATCH_RULES, DRIVER_GROUP_LABELS, normalizeTruckClass, truckClassOfVehicle, type DriverGroup } from '@mercon/shared-types';
+import { DRIVER_GROUP_LABELS, normalizeTruckClass, truckClassOfVehicle, type DriverGroup } from '@mercon/shared-types';
 import type { OperatorDriverOption, OperatorVehicleOption, RecommendedDriver, VehicleCompatibilityRule } from '../../../lib/operator';
 
 export type ChipTone = 'neutral' | 'success' | 'warning' | 'accent';
@@ -21,6 +25,10 @@ export interface DriverChoice {
   group: DriverGroup;
   groupLabel: string;
   blocked: boolean;
+  /** Unavailable only for too little rest. */
+  resting: boolean;
+  /** Unavailable for a reason other than a booking clash — pickable after a confirm naming it. */
+  warnOnly: boolean;
   /** "Free", "On a trip", "Booked", "Resting", "Unavailable". */
   statusLabel: string;
   chips: FactChip[];
@@ -46,7 +54,8 @@ export function driverChoices(
   const rank = new Map(recommended.map((r, i) => [r.driverId, i]));
   const recOf = new Map(recommended.map((r) => [r.driverId, r]));
   const bestLabel = opts.origin && opts.destination ? `Best for ${opts.origin} → ${opts.destination}` : DRIVER_GROUP_LABELS.best;
-  const unavailableLabel = `${DRIVER_GROUP_LABELS.unavailable} · needs ${DISPATCH_RULES.minRestHours} h rest and ${DISPATCH_RULES.bufferHours} h between trips`;
+  // Each row's chip says why (rest, licence, booked…); the header no longer claims it is always rest.
+  const unavailableLabel = `${DRIVER_GROUP_LABELS.unavailable} · tap to assign anyway (not if booked)`;
 
   return drivers
     .filter((d) => d.id && !`${d.first_name || ''} ${d.last_name || ''}`.toLowerCase().includes('audit'))
@@ -58,7 +67,9 @@ export function driverChoices(
       const openTrips = rec?.openTrips ?? [];
       const chips: FactChip[] = [];
       if (unavailable && rec?.unavailabilityReason) {
-        chips.push({ label: rec.clashStart ? `Booked ${fmtClash(rec.clashStart, opts.tz)}` : rec.unavailabilityReason, tone: 'warning' });
+        // "Only 3 h rest before pickup (needs 6 h)" → "Rested 3 h of 6 h" — short enough to read in the list.
+        const rest = rec.unavailabilityReason.match(/^Only ([\d.]+) h rest .*needs ([\d.]+) h/);
+        chips.push({ label: rec.clashStart ? `Booked${rec.clashRef ? ` on ${rec.clashRef}` : ''} ${fmtClash(rec.clashStart, opts.tz)}` : rest ? `Rested ${rest[1]} h of ${rest[2]} h` : rec.unavailabilityReason, tone: 'warning' });
       }
       if (!unavailable && openTrips.length) {
         const first = openTrips[0];
@@ -69,12 +80,17 @@ export function driverChoices(
       }
       (rec?.reasons ?? []).forEach((r) => chips.push({ label: r.text, tone: toneOf(r.tone) }));
       const reason = rec?.unavailabilityReason || '';
+      const resting = unavailable && reason.startsWith('Only');
+      const clash = unavailable && (reason.startsWith('Already') || !!rec?.clashStart);
+      const warnOnly = unavailable && !clash;
       return {
         driver: d,
         group,
         groupLabel: group === 'best' ? bestLabel : group === 'unavailable' ? unavailableLabel : DRIVER_GROUP_LABELS[group],
-        blocked: unavailable && d.id !== opts.keepId,
-        statusLabel: unavailable ? (reason.startsWith('Only') ? 'Resting' : reason.startsWith('Already') ? 'Booked' : 'Unavailable') : openTrips.length ? 'On a trip' : 'Free',
+        blocked: clash && d.id !== opts.keepId,
+        resting,
+        warnOnly,
+        statusLabel: unavailable ? (resting ? 'Resting' : reason.startsWith('Already') ? 'Booked' : 'Unavailable') : openTrips.length ? 'On a trip' : 'Free',
         chips,
         rec,
       };
@@ -84,7 +100,7 @@ export function driverChoices(
 
 /** Up to three drivers to offer straight away: the best matches, else the first free ranked ones. */
 export function topPicks(choices: DriverChoice[]): { picks: DriverChoice[]; best: boolean } {
-  const ranked = choices.filter((c) => c.rec && !c.blocked);
+  const ranked = choices.filter((c) => c.rec && !c.blocked && !c.warnOnly);
   const best = ranked.filter((c) => c.group === 'best');
   return best.length ? { picks: best.slice(0, 3), best: true } : { picks: ranked.slice(0, 3), best: false };
 }
@@ -101,7 +117,12 @@ const GROUP_ORDER = ['Recommended', 'Preferred', 'Allowed alternatives', 'Other 
 
 export function truckChoices(
   vehicles: OperatorVehicleOption[],
-  opts: { tripClass: string; rules: VehicleCompatibilityRule[]; usualTruckId?: string | null; driverName?: string; selectedId?: string },
+  opts: {
+    tripClass: string; rules: VehicleCompatibilityRule[]; usualTruckId?: string | null; driverName?: string; selectedId?: string;
+    /** Trucks booked on another open trip in this trip's window, with that trip. */
+    clashes?: Map<string, { ref: string | null; start: string }>;
+    tz?: string;
+  },
 ): TruckChoice[] {
   const want = normalizeTruckClass(opts.tripClass);
   const rule = opts.rules.find((r) => r.isActive !== false && normalizeTruckClass(r.serviceVehicleClassCode) === want && r.allowedVehicleClassCodes?.length);
@@ -130,11 +151,14 @@ export function truckChoices(
     const onTrip = status === 'OnTrip';
     const isSelected = v.id === opts.selectedId;
     const chips: FactChip[] = [];
-    if (onTrip && !isSelected) chips.push({ label: 'On another trip', tone: 'warning' });
+    // Booked over the same hours: Create would be refused, so it can't be picked.
+    const clash = opts.clashes?.get(v.id);
+    if (clash) chips.push({ label: `Booked on ${clash.ref ?? 'another trip'} · ${opts.tz ? fmtClash(clash.start, opts.tz) : ''}`.replace(/ · $/, ''), tone: 'warning' });
+    else if (onTrip && !isSelected) chips.push({ label: 'On another trip', tone: 'warning' });
     if (!free && !onTrip) chips.push({ label: status === 'Maintenance' ? 'In the workshop' : status === 'Inactive' ? 'Out of service' : status, tone: 'neutral' });
     if (isUsual) chips.push({ label: `Usual truck${opts.driverName ? ` for ${opts.driverName}` : ''}`, tone: 'success' });
     else if (group === 'Allowed alternatives') chips.push({ label: 'Allowed alternative', tone: 'neutral' });
-    return { vehicle: v, cls, group, blocked: !free && !onTrip && !isSelected, chips };
+    return { vehicle: v, cls, group, blocked: (!free && !onTrip && !isSelected) || (!!clash && !isSelected), chips };
   });
   return out.sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group) || (a.vehicle.plate_number || '').localeCompare(b.vehicle.plate_number || ''));
 }

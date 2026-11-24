@@ -6,18 +6,19 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Linking, Image } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
-  Check, ChevronRight, FileText, ListOrdered, Phone, Plus, Receipt, Smartphone, Truck, UploadCloud, X,
+  Check, ChevronRight, FileText, Files, ListOrdered, Phone, Plus, Receipt, Smartphone, Truck, UploadCloud, X,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
+import { dutyEndsAt, transitLegs } from '@mercon/shared-types';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { DriverAvatar } from '../../../drivers/components/DriverAvatar';
+import { PhoneActivityRow } from '../../../drivers/phone/PhoneActivityRow';
+import { CrewDocuments } from './CrewDocuments';
 import { initialsOf, niceName } from '../../create/components/ui';
+import { transitText } from '../../create/components/TransitSheet';
 import type { LiveGpsFix, OperatorTripDetail, OperatorTripDocument, TripOverview, TripPhase } from '../../../../lib/operator';
-import {
-  ON_TIME_GRACE_MIN, TONE, type Tone, ago, billingLabel, canChangeAssignment, formatDuration, lineType, minutesLate, moneyOf, sar, sortedStops,
-  type Formatters,
-} from '../tripDetailsModel';
+import { ON_TIME_GRACE_MIN, TONE, type Tone, ago, billingLabel, canChangeAssignment, formatDuration, lineType, moneyOf, runTimes, sar, sortedStops, stopTiming, transitTripOf, tripOverTT, type Formatters, tripLegsOf, stopName, dutyOf } from '../tripDetailsModel';
 import { Card, Chip, Divider, INK, InfoRow, MUTED, SectionHead } from './parts';
 
 interface Props {
@@ -29,13 +30,61 @@ interface Props {
   onCharges: () => void;
   onUpload: () => void;
   onActivity: () => void;
-  onOpenDoc: (doc: OperatorTripDocument) => void;
+  /** Opens one paperwork document in the viewer; the rest of the list is a swipe away. */
+  onOpenDoc: (doc: OperatorTripDocument, all: OperatorTripDocument[]) => void;
+}
+
+/**
+ * When the trip runs. A round trip gets one line per leg with real dates —
+ * its way back often starts the next day (out Thu 04:00 → 16:53, back Thu
+ * 23:00 → Fri 11:53).
+ */
+function scheduleRows(trip: OperatorTripDetail, f: Formatters): { label: string; value: string }[] {
+  const legs = tripLegsOf(trip);
+  const span = (a?: string | null, b?: string | null) =>
+    a && b ? `${f.dayTime(a)} → ${f.dayKey(a) === f.dayKey(b) ? f.time(b) : f.dayTime(b)}` : a ? f.dayTime(a) : b ? `by ${f.dayTime(b)}` : '—';
+  // The planned transit time, as set on Create / Edit trip (TestFlight 24 Oct: "transit time should be shown").
+  const tt = (a?: string | null, b?: string | null) => {
+    const min = a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 60_000) : NaN;
+    return Number.isFinite(min) && min > 0 ? transitText(min) : null;
+  };
+  const duty = dutyOf(trip);
+  if (duty) {
+    return [
+      { label: trip.actual_start ? 'Started' : 'Starts', value: (trip.actual_start || trip.planned_start) ? f.dayTime(trip.actual_start || trip.planned_start!) : '—' },
+      ...(dutyEndsAt(trip, duty) ? [{ label: trip.actual_start ? 'Duty ends' : 'Duty ends (planned)', value: f.dayTime(dutyEndsAt(trip, duty)!) }] : []),
+      { label: 'Duty', value: `${duty} hours` },
+    ];
+  }
+  if (!legs.round) {
+    const st = sortedStops(trip);
+    const time = tt(st[0]?.planned_arrival || trip.planned_start, st[st.length - 1]?.planned_arrival || trip.planned_end);
+    return [
+      { label: 'Scheduled', value: trip.planned_start ? f.dayTime(trip.planned_start) : '—' },
+      ...(trip.planned_end ? [{ label: 'Due by', value: f.dayTime(trip.planned_end) }] : []),
+      ...(time ? [{ label: 'Transit time', value: time }] : []),
+    ];
+  }
+  const out = legs.outbound;
+  const back = legs.ret;
+  const going = [out[0]?.planned_arrival || trip.planned_start, out[out.length - 1]?.planned_arrival] as const;
+  // The way back's own times only — it used to borrow the way out's end ("by Tue 10 Nov 23:00", TRP-0214).
+  const returning = [back[0]?.planned_arrival, back[back.length - 1]?.planned_arrival] as const;
+  const ttLegs = transitLegs(transitTripOf(trip));
+  const ttOf = (leg: 0 | 1) => { const m = ttLegs.find((L) => L.leg === leg)?.ttMin; return m ? transitText(m) : null; };
+  const ttGoing = ttOf(0) ?? tt(...going);
+  const ttBack = ttOf(1);
+  return [
+    { label: 'Leg 1 · going', value: span(...going) },
+    { label: 'Leg 2 · returning', value: returning[0] || returning[1] ? span(...returning) : 'No time set · Edit trip to add it' },
+    ...(ttGoing || ttBack ? [{ label: 'Transit time', value: [ttGoing ? `${ttGoing} going` : null, ttBack ? `${ttBack} back` : null].filter(Boolean).join(' · ') }] : []),
+  ];
 }
 
 export function DetailsTab({ trip, phase, overview, f, onChange, onCharges, onUpload, onActivity, onOpenDoc }: Props) {
   const paperwork = (trip.documents ?? []).filter((d) => !['POD', 'Waybill', 'Emergency'].includes(d.doc_type ?? ''));
   const info: { label: string; value: string; mono?: boolean }[] = [
-    { label: 'Scheduled', value: trip.planned_start ? f.dayTime(trip.planned_start) : '—' },
+    ...scheduleRows(trip, f),
     { label: 'Line type', value: lineType(trip) },
     { label: 'Billing', value: billingLabel(trip) },
     ...(trip.awb_number ? [{ label: 'AWB', value: trip.awb_number, mono: true }] : []),
@@ -54,8 +103,18 @@ export function DetailsTab({ trip, phase, overview, f, onChange, onCharges, onUp
       ) : null}
 
       <Section title="Truck and driver" icon={Truck} tone="blue">
-        <Assignment trip={trip} phase={phase} overview={overview} onChange={onChange} />
+        <Assignment trip={trip} phase={phase} overview={overview} f={f} onChange={onChange} />
       </Section>
+
+      {!trip.is_third_party && (trip.driver || trip.vehicle) ? (
+        <Section title="Driver & truck documents" icon={Files} tone="sky">
+          <CrewDocuments
+            driver={trip.driver ? { kind: 'Driver', id: trip.driver.id, name: niceName(`${trip.driver.first_name} ${trip.driver.last_name}`), avatarUrl: trip.driver.avatar_url } : null}
+            truck={trip.vehicle ? { kind: 'Vehicle', id: trip.vehicle.id, name: trip.vehicle.plate_number || 'Truck' } : null}
+            trip={{ ref: trip.ref_id, route: routeLine(trip), date: trip.planned_start ? f.dayTime(trip.planned_start) : null }}
+          />
+        </Section>
+      ) : null}
 
       <Section title="Financials" icon={Receipt} tone="green">
         <MoneyCard trip={trip} onCharges={onCharges} />
@@ -71,7 +130,7 @@ export function DetailsTab({ trip, phase, overview, f, onChange, onCharges, onUp
       <Card style={{ paddingVertical: 4 }}>
         {paperwork.length === 0 ? <Text style={[s.muted, { paddingVertical: 12 }]}>No paperwork yet. Driver photos are on the Updates tab.</Text> : (
           paperwork.map((d) => (
-            <TouchableOpacity key={d.id} style={s.doc} activeOpacity={0.6} onPress={() => onOpenDoc(d)}>
+            <TouchableOpacity key={d.id} style={s.doc} activeOpacity={0.6} onPress={() => onOpenDoc(d, paperwork)}>
               <FileText size={18} color={MUTED} />
               <View style={{ flex: 1 }}>
                 <Text style={s.docName} numberOfLines={1}>{d.documentType?.name || d.title || d.doc_type || 'Document'}</Text>
@@ -150,17 +209,32 @@ function PreTripChecks({ checks, f }: { checks: NonNullable<TripOverview['checks
 /** How the finished trip actually ran: when, how long, how far, how punctual, and whether it's been invoiced. */
 function TripSummary({ trip, overview, f }: { trip: OperatorTripDetail; overview: TripOverview | null; f: Formatters }) {
   const stops = sortedStops(trip);
-  const judged = stops.map((st) => minutesLate(st.planned_arrival, st.actual_arrival)).filter((m): m is number => m != null);
+  // Judged where there is a deadline (the loading, a leg's last stop): a stop in between is a pace only.
+  const judged = stops.map((st) => stopTiming(trip, st).late).filter((m): m is number => m != null);
+  const tt = tripOverTT(trip);
   const onTime = judged.filter((m) => m <= ON_TIME_GRACE_MIN).length;
   const late = judged.length - onTime;
-  const durationSec = trip.actual_start && trip.actual_end ? (new Date(trip.actual_end).getTime() - new Date(trip.actual_start).getTime()) / 1000 : null;
+  const run = runTimes(trip);
   const meters = overview?.path_distance_m ?? 0;
   const invoiced = trip.status === 'Invoiced';
 
   const rows: { label: string; value: string; color?: string }[] = [
-    { label: 'Started', value: trip.actual_start ? f.dateTime(trip.actual_start) : 'Not recorded' },
-    { label: 'Delivered', value: trip.actual_end ? f.dateTime(trip.actual_end) : 'Not recorded' },
-    { label: 'Time taken', value: durationSec && durationSec > 0 ? formatDuration(durationSec) : 'Not recorded' },
+    { label: 'Started', value: run.start ? f.dateTime(run.start) : 'Not recorded' },
+    { label: 'Delivered', value: run.end ? f.dateTime(run.end) : 'Not recorded' },
+    { label: 'Time taken', value: run.sec ? formatDuration(run.sec) : 'Not recorded' },
+    // The booked transit time beside the real one (TestFlight 31 Oct 20:27: "show allowed transit time").
+    ...(run.allowed ? [{
+      label: 'Allowed transit',
+      value: formatDuration(run.allowed),
+      color: run.sec ? (run.sec <= run.allowed ? TONE.green.fg : TONE.red.fg) : undefined,
+    }] : []),
+    ...run.legs.map((l) => ({ label: l.label, value: `${formatDuration(l.sec)}${l.allowed ? ` · allowed ${formatDuration(l.allowed)}` : ''}` })),
+    // Against the transit time, said plainly (TestFlight 11 Nov: "TT 5 h, driver took 6 h, not evident he's late").
+    ...(tt.legs.length ? [{
+      label: 'Against TT',
+      value: tt.delayed ? `Completed with delay · ${formatDuration(tt.overMin * 60)} over` : 'Within the TT',
+      color: tt.delayed ? TONE.red.fg : TONE.green.fg,
+    }] : []),
     // Under 1 km means the truck's GPS never reported the drive, not that it didn't move.
     { label: 'Distance driven', value: meters >= 1000 ? `${Math.round(meters / 1000)} km` : 'No GPS record' },
     {
@@ -197,7 +271,7 @@ function Feed({ icon: Icon, label, fix, missing }: { icon: typeof Truck; label: 
   );
 }
 
-function Assignment({ trip, phase, overview, onChange }: { trip: OperatorTripDetail; phase: TripPhase; overview: TripOverview | null; onChange: (w: 'driver' | 'truck') => void }) {
+function Assignment({ trip, phase, overview, f, onChange }: { trip: OperatorTripDetail; phase: TripPhase; overview: TripOverview | null; f: Formatters; onChange: (w: 'driver' | 'truck') => void }) {
   const router = useRouter();
   const d = trip.driver;
   const v = trip.vehicle;
@@ -247,6 +321,9 @@ function Assignment({ trip, phase, overview, onChange }: { trip: OperatorTripDet
         </View>
         {changeBtn('driver')}
       </TouchableOpacity>
+      {d && !tp ? (
+        <PhoneActivityRow driverId={d.id} driverName={driverName} tripId={trip.id} tripRef={trip.ref_id} compact style={s.phoneRow} />
+      ) : null}
       {co && !tp ? (
         <View style={s.coRow}>
           <DriverAvatar initials={initialsOf(`${co.first_name} ${co.last_name}`)} avatarUrl={co.avatar_url} size={28} />
@@ -266,6 +343,14 @@ function Assignment({ trip, phase, overview, onChange }: { trip: OperatorTripDet
       ) : null}
     </Card>
   );
+}
+
+/** "Riyadh → Jeddah → Riyadh" for the details page of a document pack (Driver & truck documents → One PDF). */
+function routeLine(trip: OperatorTripDetail): string | null {
+  const stops = sortedStops(trip);
+  if (!stops.length) return null;
+  const names = stops.map((st, i) => stopName(st, i)).filter((n, i, a) => n !== a[i - 1]);
+  return names.length > 4 ? `${names[0]} → … → ${names[names.length - 1]}` : names.join(' → ');
 }
 
 // ── Money ─────────────────────────────────────────────────────────────────────
@@ -363,6 +448,8 @@ const s = StyleSheet.create({
   change: { backgroundColor: '#F1F3F7', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
   changeText: { fontSize: 13, fontWeight: '600', color: INK },
   coRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: '#F8F9FB' },
+  phoneRow: { paddingHorizontal: 14, paddingTop: 0, paddingBottom: 10 },
+  off: { opacity: 0.4 },
   coText: { flex: 1, fontSize: 13, fontWeight: '700', color: INK },
   feeds: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: '#F8F9FB', borderBottomLeftRadius: 18, borderBottomRightRadius: 18 },
   feed: { flexDirection: 'row', alignItems: 'center', gap: 5 },

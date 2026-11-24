@@ -14,7 +14,8 @@ export function useFleetUtilization(period: FleetPeriod) {
       const range = periodRange(period);
       const [vehicles, tripCounts] = await Promise.all([
         dashboardApi.getVehicles(),
-        dashboardApi.getFleetTripCounts(range),
+        // Fails → the figures fall back to "on a trip now".
+        dashboardApi.getFleetTripCounts(range).catch(() => null),
       ]);
       return buildFleetUtilization(vehicles, tripCounts);
     },

@@ -3,7 +3,9 @@
  * it (the warning pills), a one-line route, stop progress, and day buckets in
  * the deployment's timezone.
  */
+import { TRANSIT_GRACE_MIN, dutyHours, isDutyCategory, isLateToStart as sharedIsLateToStart, nextStopVerdict, plannedTTMin, routeStops } from '@mercon/shared-types';
 import type { OperatorTrip } from '../../../lib/operator';
+import { liveLegOf, splitLegs } from '../tripLegs';
 
 export type Phase = 'draft' | 'planned' | 'running' | 'delayed' | 'done' | 'cancelled';
 
@@ -31,8 +33,18 @@ export const PHASE_STYLE: Record<Phase, { label: string; bg: string; fg: string;
   cancelled: { label: 'Cancelled', bg: '#F1F1F3', fg: '#6E6E80', dot: '#B8BCC8' },
 };
 
+/**
+ * Delayed, but no stop reached yet: waiting to start, not on the road — also when
+ * the driver tapped Start but hasn't got to the first pickup (TestFlight 25 Oct:
+ * TRP-0066 "not started yet and it's showing arriving late instead of starting late").
+ */
+export const isLateToStart = (t: OperatorTrip) => sharedIsLateToStart(t as any);
+
 export const statusText = (t: OperatorTrip) =>
-  t.status === 'Loading' ? 'Loading' : t.status === 'Invoiced' ? 'Invoiced' : PHASE_STYLE[phaseOf(t.status)].label;
+  t.status === 'Loading' ? 'Loading'
+  : t.status === 'Invoiced' ? 'Invoiced'
+  : t.status === 'Delayed' ? (isLateToStart(t) ? 'Starting late' : 'Late arriving')
+  : PHASE_STYLE[phaseOf(t.status)].label;
 
 interface Stop {
   id: string;
@@ -42,7 +54,9 @@ interface Stop {
   location?: { name?: string | null; code?: string | null } | null;
   planned_arrival: string | null;
   actual_arrival: string | null;
+  actual_departure?: string | null;
   delay_reason?: string | null;
+  leg_index?: number | null;
 }
 
 const stopsOf = (t: OperatorTrip): Stop[] => [...((t.stops ?? []) as Stop[])].sort((a, b) => a.stop_sequence - b.stop_sequence);
@@ -56,10 +70,34 @@ export function placeName(s: Stop | undefined): string {
 }
 
 /** "Riyadh DC → Jeddah Port" with how many stops sit in between. */
-export function routeOf(t: OperatorTrip): { from: string; to: string; via: number } {
+export interface TripRoute {
+  from: string;
+  to: string;
+  /** Stops in between (a round trip: on both legs, not counting where it turns back). */
+  via: number;
+  /** Round trip: where it ends after the way back (usually `from`). */
+  back: string | null;
+  /** Round trip under way: 1 on the way out, 2 on the way back (null before it starts / once done). */
+  leg: 1 | 2 | null;
+}
+
+/** A round trip shows its way out (Riyadh → Jeddah) and "back to Riyadh" — not "Riyadh → Riyadh". */
+export function routeOf(t: OperatorTrip): TripRoute {
   const st = stopsOf(t);
-  if (st.length === 0) return { from: '—', to: '—', via: 0 };
-  return { from: placeName(st[0]), to: placeName(st[st.length - 1]), via: Math.max(0, st.length - 2) };
+  if (st.length === 0) return { from: '—', to: '—', via: 0, back: null, leg: null };
+  const legs = splitLegs(st, t.rate_category);
+  if (!legs.round) return { from: placeName(st[0]), to: placeName(st[st.length - 1]), via: Math.max(0, st.length - 2), back: null, leg: null };
+  const out = legs.outbound;
+  const ret = legs.ret;
+  return {
+    from: placeName(out[0]),
+    to: placeName(out[out.length - 1]),
+    via: Math.max(0, out.length - 2) + Math.max(0, ret.length - 2),
+    back: ret.length ? placeName(ret[ret.length - 1]) : placeName(out[0]),
+    // A trip the driver never started isn't on a leg yet (TestFlight 24 Oct: "starting late
+    // should show as delayed / to start, not on the road" — its card said "Leg 1 going").
+    leg: isLateToStart(t) ? null : liveLegOf(legs, t.status),
+  };
 }
 
 export function progressOf(t: OperatorTrip): { done: number; total: number; nextIdx: number; next: string | null } {
@@ -91,6 +129,35 @@ export function shortDuration(min: number): string {
   return `${Math.round(h / 24)}d`;
 }
 
+/**
+ * The planned transit time of the trip's first leg, in minutes: from the first stop's
+ * planned time (or the trip's start) to the leg's last stop. null when not planned.
+ */
+export function plannedTransitMin(t: OperatorTrip): number | null {
+  // The way out's TT, by the one rule (shared-types tripTransit).
+  return plannedTTMin(transitOf(t));
+}
+
+/** The trip as the transit-time rules read it. */
+const transitOf = (t: OperatorTrip) => ({ rate_category: t.rate_category ?? null, planned_start: t.planned_start ?? null, actual_start: t.actual_start ?? null, stops: stopsOf(t) });
+
+/**
+ * The next stop's lateness by the transit time: a deadline (loading, a leg's last stop) late past
+ * the grace, or a stop in between behind pace — then said as the leg's last stop projected late.
+ */
+function transitLate(t: OperatorTrip, now: number): { label: string; minutes: number } | null {
+  const tr = transitOf(t);
+  const n = nextStopVerdict(tr, now);
+  if (!n) return null;
+  const st = routeStops(tr.stops);
+  const place = placeName(st[n.index]);
+  if (n.verdict.role !== 'pace') {
+    return n.verdict.state === 'late' && n.verdict.minutes != null ? { label: `Late to ${place}`, minutes: n.verdict.minutes } : null;
+  }
+  const p = n.projection;
+  return p && p.lateMin > TRANSIT_GRACE_MIN ? { label: `Behind pace · ${placeName(st[p.lastIndex])} late`, minutes: p.lateMin } : null;
+}
+
 /** What's wrong with a trip — the pills on its card, most serious first. */
 export function flagsOf(t: OperatorTrip, now = Date.now()): Flag[] {
   const flags: Flag[] = [];
@@ -106,11 +173,17 @@ export function flagsOf(t: OperatorTrip, now = Date.now()): Flag[] {
   if (phase === 'planned' && start != null && now - start > 15 * 60000) {
     flags.push({ key: 'late', label: `Not started · ${shortDuration(minutes(now - start))} late`, tone: 'red' });
   }
-  if (phase === 'running' || phase === 'delayed') {
-    const next = st.find((s) => !s.actual_arrival);
-    if (next?.planned_arrival && now > new Date(next.planned_arrival).getTime() + 5 * 60000) {
-      flags.push({ key: 'overdue', label: `Late to ${placeName(next)} · ${shortDuration(minutes(now - new Date(next.planned_arrival).getTime()))}`, tone: 'amber' });
-    }
+  const duty = isDutyCategory(t.rate_category) ? dutyHours(t.rate_category) ?? 12 : null;
+  if ((phase === 'running' || phase === 'delayed') && duty) {
+    // A 10 / 12 hours duty has no stop to be "late to": the truck works at the place for its
+    // hours (TestFlight 7 Nov: started 19:43 for 22:00, still "Late to Riyadh 2h 21m").
+    // What matters is running past its hours, counted from when it really started.
+    const from = Date.parse(t.actual_start ?? t.planned_start ?? '');
+    const over = Number.isFinite(from) ? now - (from + duty * 3600_000) : NaN;
+    if (over > 5 * 60000) flags.push({ key: 'overdue', label: `Over ${duty} h duty · ${shortDuration(minutes(over))}`, tone: 'amber' });
+  } else if (phase === 'running' || phase === 'delayed') {
+    const late = transitLate(t, now);
+    if (late) flags.push({ key: 'overdue', label: `${late.label} · ${shortDuration(late.minutes)}`, tone: 'amber' });
   }
   if (open && !t.is_third_party && !t.driver) flags.push({ key: 'no-driver', label: 'No driver', tone: 'red' });
   if (open && !t.is_third_party && !t.vehicle) flags.push({ key: 'no-truck', label: 'No truck', tone: 'red' });
@@ -120,9 +193,58 @@ export function flagsOf(t: OperatorTrip, now = Date.now()): Flag[] {
 }
 
 /** The reason the driver gave for the delay, in words ("Traffic Jam"). */
+/** "45 min", "3 h", "3 h 20 min", "1 d 4 h". */
+export function lateFor(min: number): string {
+  const m = Math.max(0, Math.round(min));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h >= 24) return `${Math.floor(h / 24)} d ${h % 24} h`;
+  return m % 60 >= 5 ? `${h} h ${m % 60} min` : `${h} h`;
+}
+
+/**
+ * How late a delayed trip is and where, for its card (owner, 23 Oct: "Late
+ * arriving" said neither): "3 h late · due 05:11 at Jeddah", "Not started ·
+ * 17 h past start". Null when it isn't behind its plan.
+ */
+export function lateLineOf(t: OperatorTrip, now: number, time: (iso: string) => string): string | null {
+  if (phaseOf(t.status) !== 'delayed') return null;
+  if (isLateToStart(t)) {
+    // The driver did start; only the first stop isn't reached / checked yet — "Not started" was
+    // wrong for those (TestFlight 6 Nov: "Showing not started" while the trip page said Running).
+    if (t.actual_start) {
+      const first = stopsOf(t)[0];
+      const due = first?.planned_arrival ? Date.parse(first.planned_arrival) : NaN;
+      const late = Number.isFinite(due) && due < now ? ` · ${lateFor((now - due) / 60000)} late to ${placeName(first)}` : '';
+      return `Started ${time(t.actual_start)}${late}`;
+    }
+    const start = t.planned_start ? Date.parse(t.planned_start) : NaN;
+    return Number.isFinite(start) && start < now ? `Not started · ${lateFor((now - start) / 60000)} past start` : 'Not started';
+  }
+  // The stop after the furthest one reached — one the truck left counts even without an
+  // arrival time (TestFlight 24 Oct: TRP-0013 left Jeddah 20:30, still "due 20:00 at Jeddah").
+  // By the transit time (shared-types tripTransit): one that left counts as reached even without an
+  // arrival time (TestFlight 24 Oct, TRP-0013); a stop in between only through the leg's projection.
+  const late = transitLate(t, now);
+  if (late) return `${lateFor(late.minutes)} late · ${late.label.replace(/^Late to /, 'to ')}`;
+  const end = t.planned_end ? Date.parse(t.planned_end) : NaN;
+  return Number.isFinite(end) && end < now ? `${lateFor((now - end) / 60000)} past planned end` : null;
+}
+
 export function delayReasonOf(t: OperatorTrip): string | null {
   const reason = stopsOf(t).find((s) => s.delay_reason)?.delay_reason;
   return reason ? String(reason).replace(/([a-z])([A-Z])/g, '$1 $2') : null;
+}
+
+/**
+ * What makes a trip "need attention", in words for its card — the red / amber flags
+ * a card doesn't already show another way (delays have their own late line).
+ */
+export function attentionOf(t: OperatorTrip, now = Date.now()): string[] {
+  const phase = phaseOf(t.status);
+  return flagsOf(t, now)
+    .filter((x) => (x.tone === 'red' || x.tone === 'amber') && x.key !== 'delayed' && !(phase === 'delayed' && x.key === 'overdue'))
+    .map((x) => x.label);
 }
 
 export const needsAttention = (t: OperatorTrip, now = Date.now()) =>
@@ -162,6 +284,12 @@ export function makeTime(tz: string) {
 export type TimeFmt = ReturnType<typeof makeTime>;
 
 export const tripDayIso = (t: OperatorTrip) => t.planned_start || t.createdAt || null;
+/**
+ * History files a trip under the day it started — a trip out on 19 Oct and
+ * delivered on the 20th is one of the 19th's trips (TestFlight 21 Oct). The
+ * planned day when it never started (cancelled trips).
+ */
+export const historyDayIso = (t: OperatorTrip) => t.actual_start || tripDayIso(t);
 
 /** "Today", "Tomorrow", "Yesterday" or "Fri 26 Sep". */
 export function dayLabel(key: string, todayKey: string, f: TimeFmt): string {
@@ -188,22 +316,55 @@ export function dayRange(todayKey: string, before: number, after: number): strin
   return out;
 }
 
-/** Groups trips into day sections (newest day first for history, soonest first otherwise). */
-export function groupByDay(trips: OperatorTrip[], f: TimeFmt, todayKey: string, newestFirst: boolean) {
-  const map = new Map<string, OperatorTrip[]>();
-  for (const t of trips) {
-    const iso = tripDayIso(t);
-    const key = iso ? f.dayKey(iso) : 'none';
-    map.set(key, [...(map.get(key) ?? []), t]);
-  }
-  const keys = [...map.keys()].sort((a, b) => (newestFirst ? b.localeCompare(a) : a.localeCompare(b)));
-  return keys.map((k) => ({
-    key: k,
-    title: k === 'none' ? 'No date' : dayLabel(k, todayKey, f),
-    data: map.get(k)!.sort((a, b) => {
-      const ta = new Date(tripDayIso(a) ?? 0).getTime();
-      const tb = new Date(tripDayIso(b) ?? 0).getTime();
-      return newestFirst ? tb - ta : ta - tb;
-    }),
-  }));
+/** Whole days from `a` to `b` (YYYY-MM-DD keys); negative when b is before a. */
+export function daysBetween(a: string, b: string): number {
+  const toDate = (k: string) => {
+    const [y, m, d] = k.split('-').map(Number);
+    return Date.UTC(y, m - 1, d);
+  };
+  return Math.round((toDate(b) - toDate(a)) / 86400000);
 }
+
+/**
+ * Open trips that double-book a driver or truck: planned windows that overlap
+ * (a trip with no end counts as 4 h). Returns trip id → "Overlaps TRP-0026 · same driver".
+ */
+export function clashesOf(trips: OperatorTrip[]): Map<string, string> {
+  const HOUR = 3_600_000;
+  const open = trips.filter((t) => {
+    const p = phaseOf(t.status);
+    return (p === 'draft' || p === 'planned' || p === 'running' || p === 'delayed') && t.planned_start && !t.is_third_party;
+  });
+  const span = (t: OperatorTrip) => {
+    const a = Date.parse(t.planned_start!);
+    return [a, t.planned_end ? Date.parse(t.planned_end) : a + 4 * HOUR] as const;
+  };
+  const out = new Map<string, string>();
+  for (let i = 0; i < open.length; i++) {
+    for (let j = i + 1; j < open.length; j++) {
+      const a = open[i];
+      const b = open[j];
+      const sameDriver = !!a.driver?.id && a.driver.id === b.driver?.id;
+      const sameTruck = !!a.vehicle?.id && a.vehicle.id === b.vehicle?.id;
+      if (!sameDriver && !sameTruck) continue;
+      const [as, ae] = span(a);
+      const [bs, be] = span(b);
+      if (as >= be || bs >= ae) continue;
+      const what = sameDriver && sameTruck ? 'same driver and truck' : sameDriver ? 'same driver' : 'same truck';
+      if (!out.has(a.id)) out.set(a.id, `Overlaps ${b.ref_id ?? 'another trip'} · ${what}`);
+      if (!out.has(b.id)) out.set(b.id, `Overlaps ${a.ref_id ?? 'another trip'} · ${what}`);
+    }
+  }
+  return out;
+}
+
+/** Monthly contract (quotation "Per Month") or an extra trip; null when the server doesn't say. */
+export function billingOf(t: OperatorTrip): 'monthly' | 'extra' | null {
+  const pb = t.quotation?.pricing_basis ?? t.financials?.quotation_pricing_basis;
+  if (t.quotation?.pricing_basis === undefined && t.financials === undefined) return null;
+  return /^per[\s_]*month$/i.test(String(pb ?? '').trim()) ? 'monthly' : 'extra';
+}
+
+/** The truck size it was quoted for ("10 TON"), when known. */
+export const sizeOf = (t: OperatorTrip): string | null =>
+  (t.quotation?.vehicle_class ?? t.financials?.quotation_vehicle_class ?? null)?.trim() || null;

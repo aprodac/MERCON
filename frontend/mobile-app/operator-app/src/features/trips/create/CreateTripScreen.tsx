@@ -3,10 +3,12 @@
  * trip's money always visible at the bottom.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ScrollLock } from '@/components/DragReorder';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, StatusBar, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, ChevronLeft, MessageCircle } from 'lucide-react-native';
+import type { SameDayConflict } from '@mercon/shared-types';
 import { Colors, Spacing, Radius } from '@mercon/mobile-shared/theme/tokens';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
@@ -16,7 +18,7 @@ import { StepSchedule } from './components/StepSchedule';
 import { StepAssign } from './components/StepAssign';
 import { ReviewSheet } from './components/ReviewSheet';
 import { PayoutMissingSheet } from './components/PayoutMissingSheet';
-import { getQuotationRoute, type OperatorQuotation } from '../../../lib/operator';
+import { getQuotationRoute, operatorService, type OperatorQuotation, type OperatorTrip } from '../../../lib/operator';
 import { SkeletonRows, fmtSar } from './components/ui';
 import { WA } from '../details/components/parts';
 
@@ -31,6 +33,8 @@ export default function CreateTripScreen() {
   const params = useLocalSearchParams<{
     customerId?: string; billingType?: string; assignment?: string; vehicleId?: string; quotationId?: string;
     from?: string; fromLat?: string; fromLng?: string; to?: string; toLat?: string; toLng?: string;
+    /** Start from this trip (Repeat trips › Edit): customer, quotation or route, truck and driver. */
+    copyTripId?: string;
   }>();
   const form = useCreateTrip({
     customerId: params.customerId, billingType: params.billingType, assignment: params.assignment, vehicleId: params.vehicleId, quotationId: params.quotationId,
@@ -48,9 +52,22 @@ export default function CreateTripScreen() {
   );
   const [showErrors, setShowErrors] = useState<Record<CreateTripStep, boolean>>({ 1: false, 2: false, 3: false });
   const [reviewOpen, setReviewOpen] = useState(false);
+  // The page holds still while a stop is dragged (DragReorder).
+  const [scrollLocked, setScrollLocked] = useState(false);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
   // After creating: offer the assignment message to the customer's group before leaving.
   const [created, setCreated] = useState<{ tripIds: string[]; message: string } | null>(null);
+  const copiedFrom = useRef<string | null>(null);
+  const { copyTrip } = form;
+  useEffect(() => {
+    const id = params.copyTripId ? String(params.copyTripId) : null;
+    if (!id || copiedFrom.current === id) return;
+    copiedFrom.current = id;
+    operatorService
+      .tripById(id)
+      .then((t) => copyTrip(t as unknown as OperatorTrip))
+      .catch(() => setToast({ message: 'Couldn’t load that trip to copy', type: 'error' }));
+  }, [params.copyTripId, copyTrip]);
 
   // Driver payout missing: ask once as soon as a quotation without one is picked,
   // and again whenever the user tries to move on to Review.
@@ -72,6 +89,15 @@ export default function CreateTripScreen() {
     setPayoutOpen(false);
   };
 
+  // Opened a step from Review's "Change": Next goes straight back to Review (TestFlight 12 Nov:
+  // "in Review we should be able to edit vehicle type, route type, driver — now I go back to step 1").
+  const [fromReview, setFromReview] = useState(false);
+  const editFromReview = (s: CreateTripStep) => {
+    setReviewOpen(false);
+    setFromReview(true);
+    setTimeout(() => goTo(s), 250);
+  };
+
   const goTo = (s: CreateTripStep) => {
     form.setStep(s);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
@@ -84,7 +110,7 @@ export default function CreateTripScreen() {
       setToast({ message: issues[0].message, type: 'error' });
       return;
     }
-    if (form.step < 3) goTo((form.step + 1) as CreateTripStep);
+    if (form.step < 3 && !fromReview) goTo((form.step + 1) as CreateTripStep);
     else if (form.payoutMissing) setPayoutOpen(true);
     else {
       // Everything, including what earlier steps leave for the end (driver payout).
@@ -96,13 +122,33 @@ export default function CreateTripScreen() {
         if (owner !== 3) goTo(owner as CreateTripStep);
         return;
       }
+      setFromReview(false);
       setReviewOpen(true);
     }
   };
 
   const back = () => (form.step > 1 ? goTo((form.step - 1) as CreateTripStep) : router.back());
 
-  const confirm = async (pastChoice: 'Completed' | 'Incomplete') => {
+  // The driver already has a trip that day: the review sheet shows a warning
+  // with "Create anyway" (red) and "Cancel" instead of creating straight away.
+  const [sameDay, setSameDay] = useState<SameDayConflict[] | null>(null);
+  const [checking, setChecking] = useState(false);
+  const closeReview = () => {
+    setReviewOpen(false);
+    setSameDay(null);
+  };
+
+  const confirm = async (pastChoice: 'Completed' | 'Incomplete', anyway = false) => {
+    if (!anyway) {
+      setChecking(true);
+      const conflicts = await form.checkSameDay();
+      setChecking(false);
+      if (conflicts.length > 0) {
+        setSameDay(conflicts);
+        return;
+      }
+    }
+    setSameDay(null);
     const res = await form.submit(pastChoice);
     if (!res.ok) {
       setToast({ message: res.message, type: 'error' });
@@ -170,8 +216,10 @@ export default function CreateTripScreen() {
         </View>
       ) : (
         <KeyboardAvoidingView style={styles.body} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+          <ScrollLock.Provider value={setScrollLocked}>
           <ScrollView
             ref={scrollRef}
+            scrollEnabled={!scrollLocked}
             contentContainerStyle={styles.scroll}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
@@ -181,13 +229,14 @@ export default function CreateTripScreen() {
             {/* No Reanimated entering/layout animations here: on iOS they could leave the
                 step parked off-screen, so the form opened blank (iPhone 14 Pro). */}
             <View key={form.step}>
-              {form.step === 1 ? <StepJob form={form} showErrors={showErrors[1]} /> : null}
+              {form.step === 1 ? <StepJob form={form} showErrors={showErrors[1]} onSetPayout={() => setPayoutOpen(true)} /> : null}
               {form.step === 2 ? <StepSchedule form={form} showErrors={showErrors[2]} /> : null}
               {form.step === 3 ? (
                 form.fleetLoading ? <SkeletonRows rows={3} height={96} /> : <StepAssign form={form} showErrors={showErrors[3]} />
               ) : null}
             </View>
           </ScrollView>
+          </ScrollLock.Provider>
 
           <View style={styles.bar}>
             <View style={styles.moneyRow}>
@@ -199,13 +248,13 @@ export default function CreateTripScreen() {
               </View>
             </View>
             <TouchableOpacity style={styles.next} onPress={next} activeOpacity={0.85}>
-              <Text style={styles.nextText}>{STEPS[form.step].next}</Text>
+              <Text style={styles.nextText}>{fromReview ? 'Back to review' : STEPS[form.step].next}</Text>
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>
       )}
 
-      <ReviewSheet form={form} visible={reviewOpen} onClose={() => setReviewOpen(false)} onConfirm={confirm} />
+      <ReviewSheet form={form} visible={reviewOpen} onClose={closeReview} onConfirm={confirm} sameDay={sameDay} checking={checking} onEdit={editFromReview} />
       <PayoutMissingSheet
         visible={payoutOpen}
         quotationLabel={payoutLabel}

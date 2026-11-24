@@ -29,7 +29,7 @@ export const extractSingleDocumentOcr = async (req: Request, res: Response) => {
       });
     }
 
-    const ocrResult = await analyzeDocumentWithAI(localPath);
+    const ocrResult = await analyzeDocumentWithAI(localPath, undefined, { source: 'bulk_ocr', documentId: document.id, userId: (req as any).user?.id ?? null });
 
     const updateData: any = {
       doc_type: ocrResult.doc_type,
@@ -132,7 +132,7 @@ export const extractAllDocumentsOcr = async (req: Request, res: Response) => {
           }
 
           try {
-            const ocrResult = await analyzeDocumentWithAI(localPath);
+            const ocrResult = await analyzeDocumentWithAI(localPath, undefined, { source: 'bulk_ocr', documentId: doc.id, userId: (req as any).user?.id ?? null });
 
             const updateData: any = {
               doc_type: ocrResult.doc_type,

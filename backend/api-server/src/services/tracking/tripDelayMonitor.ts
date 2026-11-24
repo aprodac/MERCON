@@ -2,7 +2,9 @@ import { TripStatus, StopType, Role } from '@prisma/client';
 import { prisma } from '../../db';
 import { logger } from '../../utils/logger';
 import { DELAY_THRESHOLD_MINUTES } from '../tripLifecycle';
+import { nextStopVerdict } from '@mercon/shared-types';
 import { notifyOperatorsOfDelay, createNotification, createDriverNotification } from '../../controllers/notificationController';
+import { TRIP_LOG_STATE, isDutyCategory } from '@mercon/shared-types';
 
 let monitorInterval: NodeJS.Timeout | null = null;
 /** Trips already marked Delayed still get the driver prompt only this long after the stop was due. */
@@ -160,8 +162,10 @@ export async function checkTripsStartingSoon(now: Date = new Date()): Promise<nu
  *    operational start/arrival, transitions Trip.status to 'Delayed' in the database.
  * 3. Loading Trips: Once actual arrival is stamped, pickup-arrival deadline is satisfied.
  *    Will NOT immediately re-mark as Delayed based on pickup planned_arrival.
- * 4. InTransit Trips: Evaluates the first incomplete stop (actual_arrival == null) in sequence.
+ * 4. InTransit Trips: Evaluates the next stop after the furthest one reached (arrived or left).
  *    If >= DELAY_THRESHOLD_MINUTES past planned arrival, transitions Trip.status to 'Delayed'.
+ * 5. A Delayed trip on the road (InTransit / Loading stage) whose next stop is no longer late
+ *    goes back to that stage; one not started whose start was moved later is Scheduled again.
  */
 export async function checkTripsForDelay(now: Date = new Date()): Promise<number> {
   if (isChecking) {
@@ -189,15 +193,35 @@ export async function checkTripsForDelay(now: Date = new Date()): Promise<number
           where: { deletedAt: null },
           orderBy: { stop_sequence: 'asc' },
         },
+        quotation: { select: { line_type: true } },
+        financials: { select: { quotation_line_type: true } },
       },
     });
 
     for (const trip of activeTrips) {
+      // Every trip runs as a trip log now, with Arrived and the send stamping each stop's
+      // arrival and departure, so it is judged like any trip (owner 30 Oct). A 10 / 12 hours
+      // duty on the road has no route to be late on: only its start is checked.
+      // The line type is also kept on the trip's financials (a trip made without a quotation link).
+      const duty = isDutyCategory(trip.rate_category) || isDutyCategory(trip.quotation?.line_type) || isDutyCategory(trip.financials?.quotation_line_type);
+      if (trip.driver_workflow_state === TRIP_LOG_STATE && duty) {
+        // Late to start, then started: it is on duty now, not "Starting late" any more. Left Delayed
+        // it read "Not started · 3 h 58 min past start" in the list while its page said "Running"
+        // (TestFlight 6 Nov, TRP-0169). Over its hours is shown by the apps from actual_start.
+        if (trip.status === TripStatus.Delayed) {
+          await prisma.trip.update({ where: { id: trip.id }, data: { status: TripStatus.InTransit } });
+          logger.info({ tripId: trip.id, refId: trip.ref_id }, '[TripDelayMonitor] Duty started: no longer late to start');
+        }
+        continue;
+      }
       const alreadyDelayed = trip.status === TripStatus.Delayed;
       // A Delayed trip is judged like the stage it is really at.
       const firstPickup = trip.stops.find((s) => s.stop_type === StopType.Pickup) || trip.stops[0];
+      // "Loading" after the first pickup was already left is a later loading (a round
+      // trip's way back): judged like a trip on the road, by its first stop not reached
+      // yet. Judged by the first pickup alone, TRP-0020 was never late (TestFlight 22 Oct).
       const stage: TripStatus = !alreadyDelayed
-        ? trip.status
+        ? (trip.status === TripStatus.Loading && firstPickup?.actual_departure ? TripStatus.InTransit : trip.status)
         : !firstPickup || firstPickup.actual_arrival === null
           ? TripStatus.Scheduled
           : firstPickup.actual_departure === null
@@ -207,7 +231,7 @@ export async function checkTripsForDelay(now: Date = new Date()): Promise<number
       let delayMinutes = 0;
       let targetStop: (typeof trip.stops)[number] | null = trip.stops[0] || null;
       // Every case below is "not there yet", except a pickup that was reached but not left.
-      let situation: 'not_arrived' | 'not_departed' = 'not_arrived';
+      let situation: 'not_arrived' | 'not_departed' | 'not_started' = 'not_arrived';
 
       if (stage === TripStatus.Scheduled) {
         const pickupStop = trip.stops.find((s) => s.stop_type === StopType.Pickup) || trip.stops[0];
@@ -221,6 +245,7 @@ export async function checkTripsForDelay(now: Date = new Date()): Promise<number
               isDelayed = true;
               delayMinutes = diffMinutes;
               targetStop = pickupStop || null;
+              if (!trip.actual_start && (!trip.driver_workflow_state || trip.driver_workflow_state === 'ASSIGNED')) situation = 'not_started';
             }
           }
 
@@ -271,19 +296,54 @@ export async function checkTripsForDelay(now: Date = new Date()): Promise<number
           }
         }
       } else if (stage === TripStatus.InTransit) {
-        // Evaluate the first unreached stop in sequence
-        const pendingStop = trip.stops.find((s) => s.actual_arrival === null);
-        const plannedTime = pendingStop?.planned_arrival || trip.planned_end;
-
-        if (plannedTime) {
-          const diffMs = now.getTime() - plannedTime.getTime();
-          const diffMinutes = Math.round(diffMs / 60000);
+        // Judged by the transit time (shared-types tripTransit, owner 15 Nov): the next stop not
+        // reached yet — the loading by its booked time, the leg's last stop by leaving the loading +
+        // the TT. A stop in between is a pace, not a deadline: the trip is late only when the leg's
+        // last stop is projected late (behind pace by as much). A stop the truck left counts as
+        // reached even without an arrival time (TestFlight 24 Oct, TRP-0013).
+        let reached = -1;
+        trip.stops.forEach((s, i) => { if (s.actual_arrival !== null || s.actual_departure !== null) reached = i; });
+        const pendingStop = trip.stops.slice(reached + 1).find((s) => s.actual_arrival === null) ?? null;
+        const next = nextStopVerdict(trip, now.getTime());
+        if (next && next.verdict.state !== 'no_plan') {
+          const { verdict, projection } = next;
+          const minutes = verdict.role === 'pace' ? projection?.lateMin ?? null : verdict.state === 'late' ? verdict.minutes : null;
+          if (minutes != null && minutes >= DELAY_THRESHOLD_MINUTES) {
+            isDelayed = true;
+            delayMinutes = minutes;
+            targetStop = pendingStop;
+          }
+        } else if (pendingStop && (pendingStop.leg_index ?? 0) === 0 && trip.planned_end) {
+          // No plan for the stop at all: the trip's planned end is the last word, way out only
+          // (a way-back stop with no time has no deadline — TestFlight 25 Oct, TRP-0066).
+          const diffMinutes = Math.round((now.getTime() - trip.planned_end.getTime()) / 60000);
           if (diffMinutes >= DELAY_THRESHOLD_MINUTES) {
             isDelayed = true;
             delayMinutes = diffMinutes;
-            targetStop = pendingStop || null;
+            targetStop = pendingStop;
           }
         }
+      }
+
+      // A Delayed trip that hasn't started, whose start was moved later so it isn't late any more,
+      // is Scheduled again. It stayed "Delayed" after its 11:00 start was edited to 13:00, at 11:48
+      // (TestFlight 15 Nov, TRP-0346), and the boards counted it as running.
+      if (alreadyDelayed && !isDelayed && stage === TripStatus.Scheduled && !trip.actual_start) {
+        await prisma.trip.update({ where: { id: trip.id }, data: { status: TripStatus.Scheduled } });
+        logger.info({ tripId: trip.id, refId: trip.ref_id }, '[TripDelayMonitor] Start moved later: Scheduled again');
+        continue;
+      }
+
+      // A Delayed trip on the road whose next stop isn't late any more (it left the
+      // late stop, or the plan was moved) is back on time: it returns to its stage.
+      if (alreadyDelayed && !isDelayed && (stage === TripStatus.InTransit || stage === TripStatus.Loading)) {
+        // A started trip log is on the road the whole time (the driver sends screenshots, there is no
+        // "loading" step): back on time it is In transit. Put back to Loading, its driver's Finish
+        // was refused (Umair's 12 h duty, 9–11 Nov).
+        const back = trip.driver_workflow_state === TRIP_LOG_STATE ? TripStatus.InTransit : stage;
+        await prisma.trip.update({ where: { id: trip.id }, data: { status: back } });
+        logger.info({ tripId: trip.id, refId: trip.ref_id, status: back }, '[TripDelayMonitor] Trip back on time');
+        continue;
       }
 
       // An already-Delayed trip only still owes its driver the prompt, and only

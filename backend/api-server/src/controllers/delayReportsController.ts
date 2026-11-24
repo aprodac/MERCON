@@ -22,6 +22,7 @@ import { DelayReason, StopType } from '@prisma/client';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { DELAY_THRESHOLD_MINUTES } from '../services/tripLifecycle';
+import { stopVerdict } from '@mercon/shared-types';
 import { getEnabledModules } from './settingsController';
 
 /** Upper bound on stops pulled into memory for one report. */
@@ -171,11 +172,18 @@ async function loadRecords(
         select: {
           id: true,
           ref_id: true,
+          rate_category: true,
+          planned_start: true,
+          actual_start: true,
           customer: { select: { id: true, name: true } },
           driver: { select: { id: true, first_name: true, last_name: true } },
           vehicle: { select: { id: true, plate_number: true } },
           stops: {
-            select: { stop_type: true, location_name: true, location_lat: true, location_lng: true },
+            where: { deletedAt: null },
+            select: {
+              id: true, stop_sequence: true, leg_index: true, stop_type: true, location_name: true, location_lat: true, location_lng: true,
+              planned_arrival: true, actual_arrival: true, actual_departure: true,
+            },
             orderBy: { stop_sequence: 'asc' },
           },
         },
@@ -195,9 +203,13 @@ async function loadRecords(
     const routeLabel =
       pickup && dropoff ? `${stopName(pickup)} → ${stopName(dropoff)}` : 'Unknown route';
 
-    const delayMinutes = Math.round(
-      (s.actual_arrival!.getTime() - s.planned_arrival!.getTime()) / 60000,
-    );
+    // Late by the transit time (shared-types tripTransit): the loading against its booked time,
+    // the leg's last stop against leaving the loading + the TT. A stop in between is paced from
+    // the TT: it can be behind pace, but it is never "late" on its own.
+    const at = trip.stops.findIndex((x) => x.id === s.id);
+    const v = at >= 0 ? stopVerdict(trip, at) : null;
+    const plannedAt = v?.due ?? s.planned_arrival!;
+    const delayMinutes = v?.minutes ?? Math.round((s.actual_arrival!.getTime() - s.planned_arrival!.getTime()) / 60000);
     const dwellMinutes = s.actual_departure
       ? Math.round((s.actual_departure.getTime() - s.actual_arrival!.getTime()) / 60000)
       : null;
@@ -208,9 +220,9 @@ async function loadRecords(
       tripRef: trip.ref_id,
       stopType: s.stop_type,
       arrivedAt: s.actual_arrival!,
-      plannedAt: s.planned_arrival!,
+      plannedAt,
       delayMinutes,
-      isLate: delayMinutes >= DELAY_THRESHOLD_MINUTES,
+      isLate: v?.role !== 'pace' && delayMinutes > DELAY_THRESHOLD_MINUTES,
       dwellMinutes,
       routeLabel,
       customerId: trip.customer?.id ?? null,

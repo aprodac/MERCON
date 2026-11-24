@@ -22,6 +22,8 @@ export interface RoutePoint {
   coords: { lat: number; lng: number } | null;
   /** A round trip's drop-off where the return load is picked up too. */
   alsoReturnPickup?: boolean;
+  /** A stop in between where the truck loads (else it offloads there). */
+  load?: boolean;
 }
 
 export interface RouteLegEstimate {
@@ -59,7 +61,8 @@ export function routePoints(slot: TripSlotDraft, isRound: boolean, locations: Op
   const pts: RoutePoint[] = [];
   pts.push({ name: slot.origin, kind: 'pickup', coords: coordsOf(slot.origin, slot.originLocationId, slot.originLat, slot.originLng) });
   slot.intermediateLocations.forEach((n, i) => {
-    if (n?.trim()) pts.push({ name: n, kind: 'stop', coords: coordsOf(n, slot.intermediateLocationIds?.[i]) });
+    const pin = slot.intermediateStopPins?.[i];
+    if (n?.trim()) pts.push({ name: n, kind: 'stop', load: slot.intermediateStopTypes?.[i] === 'Pickup', coords: coordsOf(n, slot.intermediateLocationIds?.[i], pin?.lat, pin?.lng) });
   });
   pts.push({ name: slot.destination, kind: 'dropoff', coords: coordsOf(slot.destination, slot.destinationLocationId, slot.destinationLat, slot.destinationLng) });
 
@@ -73,7 +76,8 @@ export function routePoints(slot: TripSlotDraft, isRound: boolean, locations: Op
     if (!sameAsDrop) pts.push({ name: retStart.n, kind: 'returnPickup', coords: retStart.c });
     else pts[pts.length - 1] = { ...pts[pts.length - 1], alsoReturnPickup: true };
     (slot.returnIntermediateLocations || []).forEach((n, i) => {
-      if (n?.trim()) pts.push({ name: n, kind: 'returnStop', coords: coordsOf(n, slot.returnIntermediateLocationIds?.[i]) });
+      const pin = slot.returnIntermediateStopPins?.[i];
+      if (n?.trim()) pts.push({ name: n, kind: 'returnStop', load: slot.returnIntermediateStopTypes?.[i] === 'Pickup', coords: coordsOf(n, slot.returnIntermediateLocationIds?.[i], pin?.lat, pin?.lng) });
     });
     pts.push({ name: retEnd.n, kind: 'finalDrop', coords: retEnd.c });
   }
@@ -81,7 +85,7 @@ export function routePoints(slot: TripSlotDraft, isRound: boolean, locations: Op
 }
 
 export function routeKeyOf(points: RoutePoint[]): string {
-  return points.map((p) => `${p.kind}:${p.name.trim().toLowerCase()}:${p.coords ? `${p.coords.lat.toFixed(4)},${p.coords.lng.toFixed(4)}` : '-'}`).join('|');
+  return points.map((p) => `${p.kind}${p.load ? '+load' : ''}:${p.name.trim().toLowerCase()}:${p.coords ? `${p.coords.lat.toFixed(4)},${p.coords.lng.toFixed(4)}` : '-'}`).join('|');
 }
 
 /**

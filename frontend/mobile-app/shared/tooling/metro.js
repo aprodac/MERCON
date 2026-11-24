@@ -42,6 +42,11 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       filePath: path.join(lucideDir, 'dist/esm', moduleName.slice(LUCIDE_DEEP_PREFIX.length)),
     };
   }
+  // Web only (Expo web, used for local screenshots): Metro picks tslib's ESM build, whose default
+  // export is undefined, and pdf-lib then fails with "Cannot destructure '__extends' of tslib.default".
+  if (platform === 'web' && moduleName === 'tslib') {
+    return { type: 'sourceFile', filePath: require.resolve('tslib/tslib.js', { paths: [projectRoot, mobileRoot] }) };
+  }
   return (defaultResolveRequest || context.resolveRequest)(context, moduleName, platform);
 };
 

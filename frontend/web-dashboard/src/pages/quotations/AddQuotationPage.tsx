@@ -54,6 +54,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
+import { SortableList, DragGrip, arrayMove } from '@/components/ui/SortableList';
 
 export interface QuotationLineItem {
   id: string;
@@ -368,6 +369,13 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
             }
           : line
       )
+    );
+  };
+
+  /** Drag a via stop to another place on the route (TestFlight 31 Oct: "dragging … some stop"). */
+  const handleMoveViaStop = (lineIndex: number, from: number, to: number) => {
+    setLineItems((prev) =>
+      prev.map((line, idx) => (idx === lineIndex ? { ...line, viaStops: arrayMove(line.viaStops, from, to) } : line))
     );
   };
 
@@ -1110,9 +1118,15 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                         </Button>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {line.viaStops.map((via, viaIdx) => (
-                          <div key={via.id} className="flex items-center gap-2 bg-white dark:bg-[#2D2B2C] p-1.5 rounded-lg border border-slate-200/80 dark:border-slate-800">
+                      <SortableList
+                        items={line.viaStops}
+                        idOf={(via) => String(via.id)}
+                        layout="grid"
+                        className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+                        onMove={(from, to) => handleMoveViaStop(index, from, to)}
+                        renderItem={(via, viaIdx, handle) => (
+                          <div className="flex items-center gap-2 bg-white dark:bg-[#2D2B2C] p-1.5 rounded-lg border border-slate-200/80 dark:border-slate-800">
+                            <DragGrip handle={handle} disabled={line.viaStops.length < 2} label={`Drag via #${viaIdx + 1} to reorder`} />
                             <span className="text-[10px] font-bold text-[#FA634E] shrink-0">Via #{viaIdx + 1}</span>
                             <div className="flex-1 min-w-0">
                               <LocationCombobox
@@ -1133,8 +1147,8 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                               <X size={13} />
                             </button>
                           </div>
-                        ))}
-                      </div>
+                        )}
+                      />
                     </div>
                   )}
 

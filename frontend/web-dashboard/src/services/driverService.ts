@@ -1,4 +1,5 @@
 import { api, ApiResponse } from '@/lib/api';
+import type { AssignmentPreview } from '@mercon/shared-types';
 import { Vehicle } from './vehicleService';
 import type { ImportSummary } from '@/components/fleet/ExcelImportDialog';
 
@@ -23,6 +24,29 @@ export interface Driver {
   documents?: Document[];
   /** Lifetime driver payout across every trip (not just the in-progress ones `trips` carries). */
   total_trip_charges?: number;
+  /** What the driver is doing, from their trips (Drivers list only) — see components/drivers/DriverDuty. */
+  duty?: DriverDuty;
+}
+
+/** A trip as the Drivers list shows it (backend services/driverDuty.ts). */
+export interface DriverDutyTrip {
+  id: string;
+  ref_id: string | null;
+  status: string;
+  /** When it starts / when the driver is free again (round trip: back home). */
+  start: string | null;
+  end: string | null;
+  from: string | null;
+  to: string | null;
+  round: boolean;
+  leg: 1 | 2 | null;
+  co_driver: boolean;
+}
+
+export interface DriverDuty {
+  on_trip: DriverDutyTrip | null;
+  /** Booked (Scheduled) trips, soonest first, up to two weeks ahead. */
+  upcoming: DriverDutyTrip[];
 }
 
 export interface CreateDriverPayload {
@@ -145,6 +169,21 @@ export const driverService = {
 
   async update(id: string, payload: Partial<CreateDriverPayload & { status: DriverStatus }>): Promise<Driver> {
     const res = await api.patch<ApiResponse<Driver>>(`/drivers/${id}`, payload);
+    return res.data.data;
+  },
+
+  /**
+   * Which truck a driver drives: { driver_id, vehicle_id } pairs them; vehicle_id null takes the
+   * driver off their truck; driver_id null empties the truck. Preview first to show the knock-on
+   * effects (the other truck left empty, the other driver left without a truck).
+   */
+  async previewTruckAssignment(body: { driver_id: string | null; vehicle_id: string | null }): Promise<AssignmentPreview> {
+    const res = await api.post<ApiResponse<AssignmentPreview>>('/drivers/truck-assignment/preview', body);
+    return res.data.data;
+  },
+
+  async applyTruckAssignment(body: { driver_id: string | null; vehicle_id: string | null }): Promise<AssignmentPreview> {
+    const res = await api.post<ApiResponse<AssignmentPreview>>('/drivers/truck-assignment', body);
     return res.data.data;
   },
 

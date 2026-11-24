@@ -7,14 +7,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, TextInput, Image, ScrollView, Linking, Alert, Switch, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Check, MessageCircle, Play } from 'lucide-react-native';
+import { Check, ChevronDown, MessageCircle, Play } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
-import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
+import { API_URL, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type ShareRecipient, type TripPhase } from '../../../../lib/operator';
-import { customerContacts, digits, quickMessage, sortedStops, stopName, updateTitle, waLink, withTag, type Formatters, type QuickKind, type Remaining, type TagPerson } from '../tripDetailsModel';
+import { customerContacts, digits, quickMessage, sortedStops, stopDueIso, stopName, waLink, withTag, type Formatters, type QuickKind, type Remaining, type TagPerson } from '../tripDetailsModel';
 import { INK, MUTED, WA, tap } from './parts';
+import { customerRoute, updateHeadline } from '@mercon/shared-types';
+import { niceName } from '../../create/components/ui';
 import { shareMediaFiles } from '../shareMedia';
 import { batchMessage, batchSingle, loadBatch, type Batch } from '../assignmentBatch';
 
@@ -37,6 +39,32 @@ interface Props {
 
 type Who = 'customer_group' | 'customer_contact' | 'driver' | 'internal' | 'other';
 
+/**
+ * How a quick message goes out (owner, TestFlight 22 Oct): with the tracking
+ * link (WhatsApp shows its preview picture above it), as that picture with the
+ * message under it and no link, or as text only.
+ */
+type Attach = 'link' | 'picture' | 'text';
+const ATTACH: { id: Attach; label: string; detail: string }[] = [
+  { id: 'link', label: 'Link', detail: 'Live link · WhatsApp shows the picture above it' },
+  { id: 'picture', label: 'Picture', detail: 'The picture with the message under it · no link' },
+  { id: 'text', label: 'Text', detail: 'Just the message' },
+];
+
+/** The message without its "Track live: …" line. */
+const withoutLink = (msg: string) => msg.replace(/\n*^Track live: \S+[ \t]*$/gm, '').replace(/\s+$/, '');
+
+/**
+ * The preview card the server draws for a trip link (GET /public/og/t/:token/card.png,
+ * trackingController) — the picture WhatsApp shows above the link. Renewed
+ * every 10 minutes like the link's own preview.
+ */
+export function trackingCardUrl(trackingUrl: string | null): string | null {
+  const token = trackingUrl ? /\/t\/([^/?#]+)/.exec(trackingUrl)?.[1] : null;
+  if (!token || !API_URL) return null;
+  return `${API_URL.replace(/\/+$/, '')}/public/og/t/${token}/card.png?v=${Math.floor(Date.now() / 600_000)}`;
+}
+
 const QUICK_TITLE: Record<QuickKind, string> = { status: 'Send status', eta: 'Send ETA', location: 'Send location', delay: 'Send delay notice', assignment: 'Send assignment' };
 
 export function ShareSheet({ target, onClose, trip, phase, f, position, remaining, trackingUrl, onNeedTracking, whatsappApi, onShared }: Props) {
@@ -52,7 +80,16 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
   const [withNext, setWithNext] = useState(true);
   const [viaCompany, setViaCompany] = useState(true);
   const [text, setText] = useState('');
+  // Photo message: null = the standard one (follows the photos / next-stop switch); a string = edited by hand.
+  const [captionEdit, setCaptionEdit] = useState<string | null>(null);
+  // 2–4 photos go as one combined picture so WhatsApp shows them together with the message under them.
+  const [combine, setCombine] = useState(true);
   const [sending, setSending] = useState(false);
+  const [attach, setAttach] = useState<Attach>('link');
+  const [toOpen, setToOpen] = useState(false);
+  const [cardFailed, setCardFailed] = useState(false);
+  // The quick message was typed over (shows Reset).
+  const [textEdited, setTextEdited] = useState(false);
   // Assignment message: who at the customer gets @tagged — a saved contact, someone typed in, or nobody.
   const contacts = useMemo(() => customerContacts(trip), [trip]);
   const [tagPick, setTagPick] = useState<number | 'none' | 'other'>(0);
@@ -77,7 +114,7 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
   const stops = sortedStops(trip);
   const nextIdx = stops.findIndex((s) => !s.actual_arrival);
   const nextLine = phase === 'active' && nextIdx >= 0
-    ? `Next: ${stopName(stops[nextIdx], nextIdx)}${stops[nextIdx].planned_arrival ? ` · due ${f.smart(stops[nextIdx].planned_arrival)}` : ''}`
+    ? `Next: ${stopName(stops[nextIdx], nextIdx)}${stopDueIso(trip, stops[nextIdx]) ? ` · due ${f.smart(stopDueIso(trip, stops[nextIdx])!)}` : ''}`
     : null;
 
   // The last message written for the operator — declared before the reset
@@ -94,17 +131,24 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
   function resetFor(target: ShareTarget) {
     // Customer messages go to the customer's WhatsApp group unless the operator picks someone else.
     setWho('customer_group');
+    setToOpen(false);
     setOtherPhone('');
     setTagPick(contacts.length ? 0 : 'none');
     setOtherTag('');
     setViaCompany(true);
     setWithNext(true);
     if (target.type === 'update') {
-      const unsent = target.update.items.filter((m) => !target.update.sent_ids.includes(m.id)).map((m) => m.id);
-      setChosen(new Set(unsent.length ? unsent : target.update.items.map((m) => m.id)));
+      // One photo is usually enough (most sets have three): start with the first not yet sent; tap others to add them.
+      const firstUnsent = target.update.items.find((m) => !target.update.sent_ids.includes(m.id)) ?? target.update.items[0];
+      setChosen(new Set(firstUnsent ? [firstUnsent.id] : []));
+      setCaptionEdit(null);
+      setCombine(true);
       setText('');
     } else {
       const first = target.kind === 'assignment' && contacts.length ? contacts[0] : null;
+      setAttach('link');
+      setTextEdited(false);
+      setCardFailed(false);
       setOneByOne(false);
       setStep(0);
       // Batch: the message is written once the trips have loaded.
@@ -116,18 +160,20 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
     }
   }
 
-  // The tracking link (and the distance / ETA) can arrive after the sheet opened —
-  // rewrite the message with them, unless the operator has already edited it.
+  // The tracking link (and the distance / ETA) can arrive after the sheet opened — and the trip
+  // reloads with a delay reason just picked (Notify → reason first) — so rewrite the message with
+  // them, unless the operator has already edited it.
   useEffect(() => {
     if (!target || target.type !== 'quick' || isBatch) return;
     if (text !== generated.current) return;
-    const msg = quickMessage(target.kind, { trip, phase, f, position, remaining, trackingUrl, tag });
+    const full = quickMessage(target.kind, { trip, phase, f, position, remaining, trackingUrl, tag });
+    const msg = attach === 'link' ? full : withoutLink(full);
     if (msg !== text) {
       generated.current = msg;
       setText(msg);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trackingUrl, remaining, position, phase]);
+  }, [trackingUrl, remaining, position, phase, trip]);
 
   // Load the batch's trips once; write the numbered message as soon as they arrive.
   useEffect(() => {
@@ -185,6 +231,20 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
     return o;
   }, [trip, customerPhone, driverPhone, groupName]);
 
+  const cardUrl = !update && !isBatch && !cardFailed ? trackingCardUrl(trackingUrl) : null;
+  // Picture / Text only make sense while there's a link to leave out.
+  const canAttach = !update && !isBatch && !!trackingUrl;
+  const mode: Attach = canAttach ? attach : 'text';
+  const switchAttach = (next: Attach) => {
+    tap();
+    setAttach(next);
+    const msg = next === 'link'
+      ? (/^Track live: /m.test(text) || !trackingUrl ? text : `${text}\n\nTrack live: ${trackingUrl}`)
+      : withoutLink(text);
+    if (text === generated.current) generated.current = msg;
+    setText(msg);
+  };
+
   const current = options.find((o) => o.id === who) ?? options[0];
   const needsNumber = who === 'other' || (who === 'customer_contact' && !customerPhone);
   const phone = needsNumber ? otherPhone.trim() : current.phone;
@@ -201,18 +261,48 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
   // Same wording as the server's message (services/operatorInbox.ts), minus its link — the photos go as files.
   const caption = update
     ? [
-        `*${[trip.ref_id, updateTitle(update)].filter(Boolean).join(' · ')}${update.stop ? ` · ${update.stop.name}` : ''}*`,
-        [trip.customer?.name, update.trip.route].filter(Boolean).join(' · '),
-        [update.vehicle_plate ? `Truck ${update.vehicle_plate}` : '', update.driver?.name ? `Driver ${update.driver.name}` : ''].filter(Boolean).join(' · '),
+        // The customer's words: "Loaded at Riyadh", not our "Customer-app screenshots · Stop 2 ·
+        // Riyadh load 2 · Loading" (Lazin, 11 Nov #9164). Same line as the server's message.
+        `*${[trip.ref_id, updateHeadline({ ...update, stop: update.stop ? { ...update.stop, name: niceName(update.stop.name) || update.stop.name } : null })].filter(Boolean).join(' · ')}*`,
+        // One labelled fact per line (TestFlight: "make the message aligned, it's mixed").
+        trip.customer?.name ? `Customer: ${trip.customer.name}` : null,
+        update.trip.route ? `Route: ${customerRoute(update.trip.route)}` : null,
+        update.vehicle_plate ? `Truck: ${update.vehicle_plate}` : null,
+        update.driver?.name ? `Driver: ${update.driver.name}` : null,
         update.delay_note ? `Reason: ${update.delay_note}` : null,
         withNext && nextLine ? nextLine : null,
         trackingUrl ? `\nTrack live: ${trackingUrl}` : null,
       ].filter(Boolean).join('\n')
     : '';
+  const message = captionEdit ?? caption;
+  /** WhatsApp has no albums: several photos only arrive "together, text under them" as one picture. */
+  const canCombine = chosenItems.length >= 2 && chosenItems.length <= 4 && videoCount === 0;
+  const combined = canCombine && combine;
+  const edited = captionEdit !== null && captionEdit !== caption;
 
   const send = async () => {
     if (needsNumber && !digits(otherPhone)) {
       Alert.alert('Enter the WhatsApp number');
+      return;
+    }
+    if (!update && mode === 'picture') {
+      if (!cardUrl) {
+        Alert.alert('No picture yet', 'The tracking picture isn’t ready. Send the link or the text instead.');
+        return;
+      }
+      setSending(true);
+      try {
+        // The picture as a file, the message as its caption — no link in the chat.
+        const r = await shareMediaFiles([{
+          id: `track-card-${/\/card\.png\?v=(\d+)/.exec(cardUrl)?.[1] ?? '0'}-${trip.id.slice(0, 8)}`,
+          kind: 'photo', stage: 'other', url: cardUrl, mime: 'image/png', captured_at: new Date().toISOString(),
+        }], text);
+        if (!r.dismissed) onClose();
+      } catch (e) {
+        Alert.alert('Could not send', getApiErrorMessage(e));
+      } finally {
+        setSending(false);
+      }
       return;
     }
     if (!update) {
@@ -239,6 +329,9 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
       recipient: (who === 'driver' ? 'other' : who) as ShareRecipient,
       recipient_phone: digits(phone) || null,
       channel,
+      // Edited by hand: the company WhatsApp sends this text instead of the standard one.
+      caption: edited && message.trim() ? message.trim() : null,
+      combine: combined,
     });
     try {
       if (direct) {
@@ -250,7 +343,18 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
         return;
       }
       // The images themselves go through the share sheet; pick WhatsApp and the chat there.
-      const r = await shareMediaFiles(chosenItems, caption);
+      // One picture + caption: WhatsApp keeps the text on it (several files get the text on the first or apart).
+      const files = combined
+        ? [{
+            id: `combined-${chosenItems.map((m) => m.id.slice(0, 8)).join('-')}`,
+            kind: 'photo' as const,
+            stage: chosenItems[0].stage,
+            url: await operatorService.driverUpdateCollage({ trip_id: trip.id, update_key: update.key, media_ids: chosenItems.map((m) => m.id) }),
+            mime: 'image/jpeg',
+            captured_at: chosenItems[0].captured_at,
+          }]
+        : chosenItems;
+      const r = await shareMediaFiles(files, message);
       if (r.dismissed) return;
       // Marked as sent only once they actually went out.
       await record('link').catch(() => {});
@@ -278,33 +382,41 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
   };
 
   return (
-    <AppModal visible={!!target} onClose={onClose} type="bottom-sheet" title={update ? `Send · ${updateTitle(update)}` : target?.type === 'quick' ? QUICK_TITLE[target.kind] : ''} maxHeight="92%">
+    <AppModal visible={!!target} onClose={onClose} type="bottom-sheet" title={update ? `Send · ${updateHeadline({ ...update, stop: update.stop ? { ...update.stop, name: niceName(update.stop.name) || update.stop.name } : null })}` : target?.type === 'quick' ? QUICK_TITLE[target.kind] : ''} maxHeight="92%">
       {/* flexShrink lets the options scroll while the send button below stays on screen */}
       <ScrollView style={{ flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 12, paddingBottom: 8 }}>
         <Text style={s.label}>To</Text>
-        <View style={{ gap: 6 }}>
-          {options.map((o) => {
+        {/* A drop-down: one line for who gets it, the list only while choosing (owner, 22 Oct). */}
+        <View style={s.drop}>
+          <TouchableOpacity style={s.dropHead} activeOpacity={0.8} onPress={() => { tap(); setToOpen((v) => !v); }} accessibilityRole="button" accessibilityLabel={`To: ${current.label}`} accessibilityState={{ expanded: toOpen }}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={[s.dropLabel, toOpen && { color: MUTED }]} numberOfLines={1}>{toOpen ? 'Send to…' : current.label}</Text>
+              {toOpen ? null : <Text style={s.optDetail} numberOfLines={1}>{current.detail}</Text>}
+            </View>
+            {!toOpen && current.id === 'customer_group' && !groupName && trip.customer?.id ? (
+              <TouchableOpacity
+                style={s.addGroup}
+                hitSlop={6}
+                onPress={() => { const id = trip.customer!.id; onClose(); router.push({ pathname: '/customer-edit', params: { id } }); }}
+                accessibilityLabel="Add the customer's WhatsApp group"
+              >
+                <Text style={s.addGroupText}>Add group</Text>
+              </TouchableOpacity>
+            ) : null}
+            <ChevronDown size={18} color={MUTED} style={toOpen ? { transform: [{ rotate: '180deg' }] } : undefined} />
+          </TouchableOpacity>
+          {toOpen ? options.map((o) => {
             const on = o.id === who;
             return (
-              <TouchableOpacity key={o.id} style={[s.opt, on && s.optOn]} activeOpacity={0.8} onPress={() => { tap(); setWho(o.id); }}>
-                <View style={[s.radio, on && s.radioOn]} />
-                <View style={{ flex: 1 }}>
-                  <Text style={s.optLabel} numberOfLines={1}>{o.label}</Text>
+              <TouchableOpacity key={o.id} style={s.dropItem} activeOpacity={0.7} onPress={() => { tap(); setWho(o.id); setToOpen(false); }} accessibilityRole="radio" accessibilityState={{ selected: on }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={[s.dropItemText, on && { color: '#0F6B37' }]} numberOfLines={1}>{o.label}</Text>
                   <Text style={s.optDetail} numberOfLines={1}>{o.detail}</Text>
                 </View>
-                {o.id === 'customer_group' && !groupName && trip.customer?.id ? (
-                  <TouchableOpacity
-                    style={s.addGroup}
-                    hitSlop={6}
-                    onPress={() => { const id = trip.customer!.id; onClose(); router.push({ pathname: '/customer-edit', params: { id } }); }}
-                    accessibilityLabel="Add the customer's WhatsApp group"
-                  >
-                    <Text style={s.addGroupText}>Add group</Text>
-                  </TouchableOpacity>
-                ) : null}
+                {on ? <Check size={16} color={WA} strokeWidth={3} /> : null}
               </TouchableOpacity>
             );
-          })}
+          }) : null}
         </View>
         {needsNumber ? (
           <TextInput
@@ -320,6 +432,7 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
         {update ? (
           <>
             <Text style={s.label}>Photos · {chosen.size} of {update.items.length}</Text>
+            {update.items.length > 1 ? <Text style={[s.optDetail, { marginTop: -6 }]}>One is usually enough · tap more to add them. The rest stay on the trip as not sent.</Text> : null}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
               {update.items.map((m) => {
                 const on = chosen.has(m.id);
@@ -337,6 +450,19 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
                 );
               })}
             </ScrollView>
+            {canCombine ? (
+              <View style={s.switchRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.switchText}>Send as one picture</Text>
+                  <Text style={s.optDetail}>
+                    {combine
+                      ? `The ${chosenItems.length} photos together, the message under them`
+                      : 'Separate photos — WhatsApp may put the message on one photo or apart'}
+                  </Text>
+                </View>
+                <Switch value={combine} onValueChange={setCombine} trackColor={{ true: WA }} />
+              </View>
+            ) : null}
             {nextLine ? (
               <View style={s.switchRow}>
                 <Text style={s.switchText}>Add next stop & time</Text>
@@ -369,10 +495,31 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
                     );
                   })}
                 </View>
-                <Text style={s.bubbleCaption}>{caption}</Text>
+                <TextInput
+                  style={[s.bubbleCaption, s.captionInput]}
+                  value={message}
+                  onChangeText={setCaptionEdit}
+                  multiline
+                  scrollEnabled={false}
+                  maxLength={1024}
+                  textAlignVertical="top"
+                  accessibilityLabel="Message sent with the photos"
+                />
               </View>
             </View>
-            {!direct ? <Text style={[s.optDetail, { textAlign: 'center' }]}>{attached || 'Nothing'} sent as files. Pick WhatsApp and the chat in the share menu.</Text> : null}
+            <View style={s.editRow}>
+              <Text style={[s.optDetail, { flex: 1 }]}>{edited ? 'Edited · sent as you wrote it' : 'Tap the message to edit it'}</Text>
+              {edited ? (
+                <TouchableOpacity onPress={() => { tap(); setCaptionEdit(null); }} hitSlop={8}>
+                  <Text style={s.resetText}>Reset</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+            {!direct ? (
+              <Text style={[s.optDetail, { textAlign: 'center' }]}>
+                {combined ? `${attached} sent as one picture with the message.` : `${attached || 'Nothing'} sent as files.`} Pick WhatsApp and the chat in the share menu.
+              </Text>
+            ) : null}
           </>
         ) : (
           <>
@@ -406,14 +553,56 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
                 <Switch value={oneByOne} onValueChange={switchOneByOne} trackColor={{ true: WA }} disabled={!batchData} />
               </View>
             ) : null}
-            <Text style={s.label}>{isBatch && oneByOne ? `Message · trip ${step + 1} of ${batchIds.length}` : 'Message'}</Text>
+            {canAttach ? (
+              <>
+                <Text style={s.label}>Send as</Text>
+                <View style={s.seg}>
+                  {ATTACH.map((a) => (
+                    <TouchableOpacity key={a.id} style={[s.segBtn, mode === a.id && s.segOn]} onPress={() => switchAttach(a.id)} accessibilityRole="radio" accessibilityState={{ selected: mode === a.id }}>
+                      <Text style={[s.segText, mode === a.id && s.segTextOn]}>{a.label}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <Text style={[s.optDetail, { marginTop: -6 }]}>{ATTACH.find((a) => a.id === mode)?.detail}</Text>
+              </>
+            ) : null}
+            <Text style={s.label}>{isBatch && oneByOne ? `Message · trip ${step + 1} of ${batchIds.length}` : isBatch ? 'Message' : 'Preview'}</Text>
             {isBatch && !batchData ? (
               batchError
                 ? <Text style={s.optDetail}>Couldn’t load the trips: {batchError}</Text>
                 : <View style={[s.input, s.message, { alignItems: 'center', justifyContent: 'center' }]}><ActivityIndicator color={WA} /></View>
-            ) : (
+            ) : isBatch ? (
               <TextInput style={[s.input, s.message]} value={text} onChangeText={setText} multiline textAlignVertical="top" />
+            ) : (
+              // As it lands in WhatsApp: the picture on top (the link's preview, or the picture itself), the message under it.
+              <View style={s.chat}>
+                <View style={s.bubbleWrap}>
+                  {mode !== 'text' && cardUrl ? (
+                    <View style={mode === 'link' ? s.linkCard : null}>
+                      <Image source={{ uri: cardUrl }} style={s.cardImg} resizeMode="cover" onError={() => setCardFailed(true)} accessibilityLabel="Tracking preview picture" />
+                      {mode === 'link' && trackingUrl ? <Text style={s.linkHost} numberOfLines={1}>{trackingUrl.replace(/^https?:\/\//, '').split('/')[0]}</Text> : null}
+                    </View>
+                  ) : null}
+                  <TextInput
+                    style={[s.bubbleCaption, s.captionInput]}
+                    value={text}
+                    onChangeText={(v) => { setText(v); setTextEdited(true); }}
+                    multiline
+                    scrollEnabled={false}
+                    textAlignVertical="top"
+                    accessibilityLabel="Message"
+                  />
+                </View>
+              </View>
             )}
+            {!isBatch && textEdited ? (
+              <View style={s.editRow}>
+                <Text style={[s.optDetail, { flex: 1 }]}>Edited · sent as you wrote it</Text>
+                <TouchableOpacity onPress={() => { tap(); setText(mode === 'link' ? generated.current : withoutLink(generated.current)); setTextEdited(false); }} hitSlop={8}>
+                  <Text style={s.resetText}>Reset</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
             {isAssignment && tag ? (
               <Text style={s.optDetail}>If @{tag.name} shows as plain text in WhatsApp, type @ and pick the name before sending.</Text>
             ) : null}
@@ -425,7 +614,7 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
       <View style={s.footer}>
         <TouchableOpacity style={[s.sendBtn, sending && { opacity: 0.7 }]} activeOpacity={0.85} onPress={send} disabled={sending}>
           <MessageCircle size={19} color={Colors.white} strokeWidth={2.3} />
-          <Text style={s.sendText}>{sending ? (update && !direct ? 'Getting photos ready…' : 'Sending…') : update ? (direct ? `Send ${attached}` : `Share ${attached || 'photos'}`) : isBatch && oneByOne ? `Open WhatsApp · ${step + 1} of ${batchIds.length}` : 'Open WhatsApp'}</Text>
+          <Text style={s.sendText}>{sending ? (update && !direct ? 'Getting photos ready…' : 'Sending…') : update ? (direct ? `Send ${attached}` : `Share ${attached || 'photos'}`) : isBatch && oneByOne ? `Open WhatsApp · ${step + 1} of ${batchIds.length}` : mode === 'picture' ? 'Share picture' : 'Open WhatsApp'}</Text>
         </TouchableOpacity>
         {update ? <Text style={[s.optDetail, { textAlign: 'center' }]}>Marked as sent for everyone, so nothing goes out twice</Text> : null}
       </View>
@@ -437,11 +626,6 @@ const s = StyleSheet.create({
   addGroup: { paddingHorizontal: 10, height: 28, borderRadius: 8, justifyContent: 'center', backgroundColor: '#E3F7EA' },
   addGroupText: { fontSize: 12, fontWeight: '800', color: '#0F6B37' },
   label: { fontSize: 12, fontWeight: '800', color: '#3B3B44' },
-  opt: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 11, borderRadius: 14, borderWidth: 1.5, borderColor: '#EEF0F4' },
-  optOn: { borderColor: WA, backgroundColor: '#F2FBF5' },
-  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: '#B8BCC8' },
-  radioOn: { borderWidth: 6, borderColor: WA },
-  optLabel: { fontSize: 14, fontWeight: '700', color: INK },
   optDetail: { fontSize: 12, color: MUTED },
   input: { minHeight: 46, borderRadius: 12, backgroundColor: '#F5F6F9', paddingHorizontal: 12, fontSize: 14, color: INK },
   message: { minHeight: 150, paddingTop: 12, lineHeight: 20 },
@@ -451,6 +635,11 @@ const s = StyleSheet.create({
   pickCheck: { position: 'absolute', top: 4, right: 4, width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: Colors.white, backgroundColor: 'rgba(0,0,0,0.25)', alignItems: 'center', justifyContent: 'center' },
   pickSent: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(20,20,26,0.55)', color: Colors.white, fontSize: 9, fontWeight: '700', textAlign: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  drop: { borderRadius: 14, borderWidth: 1.5, borderColor: '#E4E7EE', overflow: 'hidden' },
+  dropHead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  dropLabel: { fontSize: 14, fontWeight: '700', color: INK },
+  dropItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#EEF0F4' },
+  dropItemText: { fontSize: 14, fontWeight: '600', color: INK },
   chip: { borderRadius: 999, borderWidth: 1.5, borderColor: '#E4E7EE', paddingHorizontal: 12, paddingVertical: 8, maxWidth: '100%' },
   chipOn: { borderColor: WA, backgroundColor: '#F2FBF5' },
   chipText: { fontSize: 13, fontWeight: '700', color: INK },
@@ -460,6 +649,10 @@ const s = StyleSheet.create({
   chat: { backgroundColor: '#E9E2D6', borderRadius: 16, padding: 12 },
   bubble: { backgroundColor: '#D9FDD3', borderRadius: 12, borderBottomRightRadius: 4, padding: 10, marginLeft: 30, fontSize: 13, lineHeight: 19, color: INK },
   bubbleCaption: { paddingHorizontal: 6, paddingVertical: 5, fontSize: 13, lineHeight: 19, color: INK },
+  // Editable in place: a faint dashed edge says the bubble's text can be changed.
+  captionInput: { minHeight: 60, borderRadius: 8, borderWidth: 1, borderStyle: 'dashed', borderColor: 'rgba(0,0,0,0.18)', marginTop: 4 },
+  editRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: -4 },
+  resetText: { fontSize: 12, fontWeight: '700', color: '#B42318' },
   bubbleWrap: { marginLeft: 30, backgroundColor: '#D9FDD3', borderRadius: 12, borderBottomRightRadius: 4, padding: 4, gap: 2 },
   bubbleMedia: { flexDirection: 'row', flexWrap: 'wrap', gap: 3 },
   bubbleThumb: { width: '49%', aspectRatio: 1, borderRadius: 9, overflow: 'hidden', backgroundColor: '#C9E9C2' },
@@ -467,6 +660,14 @@ const s = StyleSheet.create({
   bubbleMore: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
   bubbleMoreText: { color: Colors.white, fontSize: 20, fontWeight: '800' },
   footer: { gap: 8, paddingTop: 10 },
+  seg: { flexDirection: 'row', backgroundColor: '#F1F2F6', borderRadius: 12, padding: 3, gap: 3 },
+  segBtn: { flex: 1, height: 36, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  segOn: { backgroundColor: Colors.white, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  segText: { fontSize: 13, fontWeight: '700', color: MUTED },
+  segTextOn: { color: INK },
+  linkCard: { borderRadius: 9, overflow: 'hidden', backgroundColor: '#C9E9C2' },
+  cardImg: { width: '100%', aspectRatio: 1200 / 630, borderRadius: 9, backgroundColor: '#C9E9C2' },
+  linkHost: { fontSize: 11, color: '#4B5563', paddingHorizontal: 8, paddingVertical: 5 },
   sendBtn: { height: 52, borderRadius: 14, backgroundColor: WA, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 4 },
   sendText: { color: Colors.white, fontSize: 16, fontWeight: '800' },
 });

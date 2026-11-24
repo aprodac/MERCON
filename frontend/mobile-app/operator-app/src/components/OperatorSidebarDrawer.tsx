@@ -19,14 +19,16 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
   Map as MapIcon,
-  Bell, BellRing, Building2, CreditCard, FileText, FolderOpen, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Truck, UserCog, Users, Wrench, X,
+  BarChart3, Bell, BellRing, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, Receipt, FolderOpen, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wrench, X,
   type LucideIcon,
+  Trash2,
 } from 'lucide-react-native';
 import { useNotifications } from '@/features/notifications/hooks/useNotifications';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
-import { operatorService } from '@/lib/operator';
+import { isOnRoad, operatorService } from '@/lib/operator';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TONE, type Tone } from '@/features/trips/details/tripDetailsModel';
+import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
 
 const ZINC = {
   fg: '#3E3C3D',
@@ -78,6 +80,8 @@ const GROUPS: MenuGroup[] = [
     tone: 'blue',
     items: [
       { Icon: MapIcon, label: 'Fleet map', route: '/fleet-map', badges: ['fleetMap'], keywords: 'live map trucks location gps tracking' },
+      { Icon: Fuel, label: 'Fuel log', route: '/fuel', keywords: 'fuel diesel petro app litres km per litre odometer station price' },
+      { Icon: Timer, label: 'Transit times', route: '/transit', keywords: 'tt routes lanes given transit time planned actual late map quotations' },
       { Icon: Truck, label: 'Vehicles', route: '/vehicles', keywords: 'trucks trailers' },
       { Icon: Building2, label: '3rd party fleet', route: '/third-party', keywords: 'subcontractors providers 3pl' },
       // Hidden until these screens can do more than list (owner, 2026-09-26).
@@ -89,14 +93,21 @@ const GROUPS: MenuGroup[] = [
     tone: 'amber',
     items: [
       { Icon: Tag, label: 'Quotations', route: '/quotations', keywords: 'rates lanes' },
-      // { Icon: FileText, label: 'Invoices', route: '/invoices', badges: ['invoices'], keywords: 'billing payments' },
-      // { Icon: CreditCard, label: 'Expenses', route: '/expenses', keywords: 'costs receipts' },
+      { Icon: Receipt, label: 'Costs', route: '/costs', keywords: 'expenses tolls parking tyres fees maintenance workshop receipts' },
+      { Icon: FileText, label: 'Invoices', route: '/invoices', badges: ['invoices'], keywords: 'billing payments bill customers owe overdue ready to bill vat' },
+      { Icon: Palette, label: 'Invoice layout', route: '/invoice-layout', adminOnly: true, keywords: 'tax invoice template letterhead header footer stamp logo pdf print bank' },
+      { Icon: ShieldCheck, label: 'ZATCA e-invoicing', route: '/zatca', adminOnly: true, keywords: 'zatca fatoora e-invoice einvoice vat tax certificate otp csid phase 2' },
+      { Icon: BarChart3, label: 'Financial reports', route: '/finance-reports', keywords: 'profit loss p&l balance sheet cash flow ageing owe owed receivable payable vat return trial balance accounts statements margin' },
+      { Icon: FileClock, label: 'Bills to pay', route: '/bills', keywords: 'bills payable suppliers vendors approve pay owe ap workshop' },
+      { Icon: Landmark, label: 'Bank & cash', route: '/bank', keywords: 'bank cash balance accounts transfer move money petty cash statement transactions' },
+      { Icon: CreditCard, label: 'Expenses', route: '/expenses', keywords: 'costs receipts salary rent utilities office bills pending payee' },
     ],
   },
   {
     title: 'Records',
     tone: 'sky',
     items: [
+      { Icon: FileBarChart, label: 'Reports', route: '/reports', keywords: 'delay report late trucks on time excel export download daily sheet monthly sheet statement' },
       { Icon: FolderOpen, label: 'Documents', route: '/documents', badges: ['documents'], keywords: 'compliance files licence expiry papers' },
       { Icon: SquareUserRound, label: 'Customers', route: '/customers', keywords: 'clients contacts' },
       { Icon: Link2, label: 'Customer links', route: '/links', keywords: 'tracking links share whatsapp expiry opened revoke' },
@@ -108,6 +119,7 @@ const GROUPS: MenuGroup[] = [
     items: [
       { Icon: UserCog, label: 'User management', route: '/user-management', keywords: 'users accounts drivers passwords logins admin operator' },
       { Icon: BellRing, label: 'Push log', route: '/push-log', adminOnly: true, keywords: 'notifications alerts delivered failed delay phones audit' },
+      { Icon: Trash2, label: 'Recycle bin', route: '/recycle-bin', keywords: 'deleted trash restore undo remove permanently' },
     ],
   },
 ];
@@ -132,7 +144,7 @@ function useMenuBadges(enabled: boolean): { badges: Record<BadgeKey, Badge | nul
   return useMemo(() => {
     const unread = (notifications.data ?? []).filter((n) => !n.is_read).length;
     const units = live.data ?? [];
-    const running = units.filter((u) => u.trip && u.trip.phase !== 'upcoming').length;
+    const running = units.filter(isOnRoad).length;
     const delayed = units.filter((u) => u.trip?.phase === 'delayed').length;
     const upcoming = units.filter((u) => u.trip?.phase === 'upcoming').length;
     const moving = units.filter((u) => u.motion === 'moving').length;
@@ -246,10 +258,10 @@ export function OperatorSidebarDrawer({ visible, onClose, side = 'right' }: Oper
           <View style={styles.header}>
             <View style={styles.brandTile}>
               {/* Same mark as the web dashboard's sidebar (merconclosed.png). */}
-              <Image source={require('@mercon/mobile-shared/assets/images/merconclosed.png')} style={styles.mark} resizeMode="contain" accessibilityLabel="MERCON" />
+              <Image source={BRAND.mark} style={styles.mark} resizeMode="contain" accessibilityLabel={brandText("MERCON")} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.brand}>MERCON</Text>
+              <Text style={styles.brand}>{BRAND.wordmark}</Text>
               <Text style={styles.brandSub}>Operations</Text>
             </View>
             <TouchableOpacity onPress={onClose} style={styles.iconBtn} accessibilityLabel="Close menu" hitSlop={6}>

@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { Image, Text, View, StyleSheet, type ImageSourcePropType, type ViewStyle } from 'react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
-import { SkeletonBlock } from '@mercon/mobile-shared/ui';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { DriverStatusIndicator } from './DriverStatusIndicator';
 import type { DriverDisplayStatus } from '../types';
@@ -36,7 +35,13 @@ function resolveAvatarSource(avatarUrl?: string | null, imageUri?: ImageSourcePr
 export function DriverAvatar({ initials, avatarUrl, imageUri, status, size = 40, style }: DriverAvatarProps) {
   const [hasError, setHasError] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const source = !hasError ? resolveAvatarSource(avatarUrl, imageUri) : null;
+  // Kept stable across renders: a new { uri } object makes the image start loading again, which
+  // sets isLoading, re-renders, and loops (seen in the web build's truck picker).
+  const resolved = useMemo(() => resolveAvatarSource(avatarUrl, imageUri), [avatarUrl, imageUri]);
+  const source = !hasError ? resolved : null;
+  const onStart = useCallback(() => setIsLoading(true), []);
+  const onEnd = useCallback(() => setIsLoading(false), []);
+  const onFail = useCallback(() => { setHasError(true); setIsLoading(false); }, []);
   const halfSize = Math.round(size / 2);
 
   return (
@@ -53,30 +58,21 @@ export function DriverAvatar({ initials, avatarUrl, imageUri, status, size = 40,
           },
         ]}
       >
+        {/* Initials always underneath, the photo on top once it arrives: a slow or failed photo
+            (4G, 27 cards of faces) never leaves a blank pink circle (TestFlight 21 Nov). */}
+        <Text style={[styles.initialsText, { fontSize: Math.round(size * 0.38) }]}>
+          {initials}
+        </Text>
         {source ? (
-          <>
-            {isLoading && (
-              <View style={styles.skeletonContainer}>
-                <SkeletonBlock width={size} height={size} radius={halfSize} />
-              </View>
-            )}
-            <Image
-              source={source}
-              resizeMode="cover"
-              onLoadStart={() => setIsLoading(true)}
-              onLoadEnd={() => setIsLoading(false)}
-              onError={() => {
-                setHasError(true);
-                setIsLoading(false);
-              }}
-              style={{ width: size, height: size, borderRadius: halfSize }}
-            />
-          </>
-        ) : (
-          <Text style={[styles.initialsText, { fontSize: Math.round(size * 0.38) }]}>
-            {initials}
-          </Text>
-        )}
+          <Image
+            source={source}
+            resizeMode="cover"
+            onLoadStart={onStart}
+            onLoadEnd={onEnd}
+            onError={onFail}
+            style={{ position: 'absolute', top: 0, left: 0, width: size, height: size, borderRadius: halfSize, opacity: isLoading ? 0 : 1 }}
+          />
+        ) : null}
       </View>
       {status && (
         <View style={styles.statusContainer}>

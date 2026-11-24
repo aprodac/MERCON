@@ -12,16 +12,18 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { CircleUser, IdCard, KeyRound, Activity } from 'lucide-react-native';
+import { CircleUser, IdCard, KeyRound, Activity, Truck, CheckCircle2, CircleDashed } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { FilterChip } from '@mercon/mobile-shared/components/Badge';
 import { DatePickerModal } from '@mercon/mobile-shared/components/common/DateTimePickerModal';
-import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
-import {
+import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
+import { DeleteRecord } from '@/components/DeleteRecord';
+import { invalidateOperatorVehicles,
   operatorService, invalidateOperatorDrivers, useOperatorDriverById,
   type OperatorDriver, type UpdateDriverInput,
 } from '../../../lib/operator';
 import { Field, FormHeader, PasswordField, SaveBar, Section, formStyles } from '@/features/users/components/FormKit';
+import { AssignmentImpact, TruckPicker } from '@/features/vehicles/components/TruckAssignment';
 
 const STATUSES: NonNullable<UpdateDriverInput['status']>[] = ['Available', 'OnTrip', 'OffDuty', 'Inactive'];
 const STATUS_LABELS: Record<string, string> = {
@@ -33,6 +35,8 @@ const STATUS_LABELS: Record<string, string> = {
 
 // Same rules as the backend's createDriverBody / updateDriverBody.
 const PHONE_RE = /^(\+966|00966|0)?5\d{8}$/;
+/** How the backend stores the phone (and the driver's app username): no spaces or dashes. */
+const cleanPhone = (v: string) => v.replace(/[\s-]/g, '');
 const LICENSE_RE = /^[12]\d{9}$/;
 
 function toDDMMYYYY(iso?: string | null): string {
@@ -91,6 +95,12 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
   const [status, setStatus] = useState<UpdateDriverInput['status']>((driver?.status as UpdateDriverInput['status']) ?? 'Available');
   const [password, setPassword] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
+  // The truck they usually drive — changed through the assignment rule (see "When you save").
+  const originalTruckId = driver?.assignedVehicleId ?? driver?.assignedVehicle?.id ?? null;
+  const [truckId, setTruckId] = useState<string | null>(originalTruckId);
+  const [truckLabel, setTruckLabel] = useState(driver?.assignedVehicle?.plate_number ?? '');
+  const [truckPickerOpen, setTruckPickerOpen] = useState(false);
+  const truckChanged = truckId !== originalTruckId;
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
 
@@ -98,8 +108,15 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
     const e: Errors = {};
     if (!firstName.trim()) e.firstName = 'Required';
     if (!lastName.trim()) e.lastName = 'Required';
-    if (!PHONE_RE.test(phone.replace(/[\s-]/g, ''))) e.phone = 'Saudi mobile, e.g. 0501234567';
-    if (!LICENSE_RE.test(licenseNumber.trim())) e.license = '10 digits starting with 1 or 2';
+    if (!PHONE_RE.test(cleanPhone(phone))) e.phone = 'Saudi mobile, e.g. 0501234567';
+    // Say what's wrong with it, not just the rule (TestFlight 7 Nov: "??" under a 9-digit number).
+    const lic = licenseNumber.trim();
+    if (!LICENSE_RE.test(lic)) {
+      e.license = !lic ? 'Required'
+        : /\D/.test(lic) ? 'Numbers only'
+          : lic.length !== 10 ? `It has ${lic.length} digit${lic.length === 1 ? '' : 's'} — a Saudi licence / Iqama number has 10`
+            : 'It should start with 1 (Saudi) or 2 (Iqama)';
+    }
     const expiry = parseDDMMYYYY(licenseExpiry);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -120,10 +137,11 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
       const expiryIso = parseDDMMYYYY(licenseExpiry)!.toISOString();
       let driverId = driver?.id;
       if (isNew) {
+        // A new driver's truck is set after they exist, through the same rule as an edit.
         const created = await operatorService.createDriver({
           first_name: firstName.trim(),
           last_name: lastName.trim(),
-          phone_primary: phone.trim(),
+          phone_primary: cleanPhone(phone),
           license_number: licenseNumber.trim(),
           license_expiry: expiryIso,
         });
@@ -132,17 +150,28 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
         const payload: UpdateDriverInput = {};
         if (firstName.trim() !== driver.first_name) payload.first_name = firstName.trim();
         if (lastName.trim() !== driver.last_name) payload.last_name = lastName.trim();
-        if (phone.trim() !== (driver.phone_primary ?? '')) payload.phone_primary = phone.trim();
+        if (cleanPhone(phone) !== (driver.phone_primary ?? '')) payload.phone_primary = cleanPhone(phone);
         if (licenseNumber.trim() !== driver.license_number) payload.license_number = licenseNumber.trim();
         if (licenseExpiry !== initialExpiry) payload.license_expiry = expiryIso;
         if (status !== driver.status) payload.status = status;
         if (Object.keys(payload).length) await operatorService.updateDriver(driver.id, payload);
       }
 
+      if (truckChanged && driverId) {
+        try {
+          await operatorService.applyTruckAssignment({ driver_id: driverId, vehicle_id: truckId });
+        } catch (err) {
+          Alert.alert('Driver saved, truck not changed', getApiErrorMessage(err));
+        }
+        await queryClient.invalidateQueries({ queryKey: ['vehicles'] });
+      }
+
+      let passwordFailed = false;
       if (password && driverId) {
         try {
           await operatorService.setDriverPassword(driverId, password.trim());
         } catch (err) {
+          passwordFailed = true;
           Alert.alert('Driver saved, password not set', getApiErrorMessage(err));
         }
       }
@@ -150,6 +179,8 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
       invalidateOperatorDrivers();
       await queryClient.invalidateQueries({ queryKey: ['user-management', 'drivers'] });
       await queryClient.invalidateQueries({ queryKey: ['drivers'] });
+      // When editing, stay on the form so the password can be fixed and saved again.
+      if (passwordFailed && !isNew) return;
       onDone();
     } catch (err) {
       Alert.alert(isNew ? 'Could not add driver' : 'Could not save driver', getApiErrorMessage(err));
@@ -157,6 +188,10 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
       setSaving(false);
     }
   };
+
+  // `hasAccountPassword` comes from GET /drivers/:id; older servers only sent `user`.
+  const hasPassword = Boolean(driver?.hasAccountPassword ?? driver?.user);
+  const loginPhone = cleanPhone(phone) || driver?.user?.username || '';
 
   const clear = (k: keyof Errors) => errors[k] && setErrors((prev) => ({ ...prev, [k]: undefined }));
 
@@ -194,11 +229,15 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
             keyboardType="number-pad"
             maxLength={10}
             placeholder="10 digits"
+            hint={licenseNumber.trim() ? `${licenseNumber.trim().length} of 10 digits` : undefined}
             error={errors.license}
           />
+          {/* Licence and Iqama share the number but not the date (TestFlight 7 Nov: "which expiry?").
+              This is the driving licence's; the Iqama's goes on its document under Documents. */}
           <Field
-            label="Licence expiry"
+            label="Driving licence expiry"
             required
+            hint="The date on the driving licence card, not the Iqama. Add the Iqama with its own expiry under the driver’s Documents."
             value={licenseExpiry}
             placeholder="Select date"
             onPressBox={() => setPickerOpen(true)}
@@ -216,31 +255,103 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
           </Section>
         )}
 
+        <Section title="Truck" Icon={Truck} note="Optional">
+          <Field label="Usual truck" value={truckLabel} placeholder="No truck" onPressBox={() => setTruckPickerOpen(true)} />
+          <AssignmentImpact driverId={driver?.id ?? null} vehicleId={truckId} changed={!isNew && truckChanged} />
+          {isNew && truckChanged ? (
+            <AssignmentImpact driverId={null} vehicleId={truckId} changed />
+          ) : null}
+        </Section>
+
         <Section
           title="App login"
           Icon={KeyRound}
-          note={isNew ? 'Optional' : driver?.user ? 'Password is set' : 'No password yet'}
+          note={isNew ? 'Optional' : hasPassword ? 'Password is set' : 'No password yet'}
         >
+          <SignInMethods phone={loginPhone} license={licenseNumber.trim()} hasPassword={!isNew && hasPassword} />
+          <Field
+            label="Username (driver app)"
+            value={loginPhone}
+            editable={false}
+            hint="Always the mobile number above — change the number to change the username."
+          />
           <PasswordField
-            label={isNew || !driver?.user ? 'Password' : 'New password'}
+            label={isNew || !hasPassword ? 'Password' : 'New password'}
             value={password}
             onChangeText={(v) => { setPassword(v); clear('password'); }}
             error={errors.password}
-            placeholder={isNew || !driver?.user ? 'Optional' : 'Leave blank to keep'}
+            placeholder={isNew || !hasPassword ? 'Optional' : 'Leave blank to keep'}
           />
         </Section>
+        {driver ? (
+          <DeleteRecord
+            label="Delete driver"
+            name={`${driver.first_name} ${driver.last_name}`.trim()}
+            consequence="The driver leaves the active list and can no longer sign in to the driver app. Their past trips, documents and pay stay. Admins can restore them from Trash."
+            needsPassword
+            run={(password) => api.delete(`/drivers/${driver.id}`, { data: { password } })}
+            backTo="/drivers"
+            onDeleted={() => { invalidateOperatorDrivers(); invalidateOperatorVehicles(); }}
+          />
+        ) : null}
       </ScrollView>
 
       <SaveBar label={isNew ? 'Add driver' : 'Save changes'} onPress={handleSave} saving={saving} />
 
+      <TruckPicker
+        visible={truckPickerOpen}
+        driverId={driver?.id ?? null}
+        selectedId={truckId}
+        onPick={(nextId, truck) => { setTruckId(nextId); setTruckLabel(truck?.plate_number ?? ''); setTruckPickerOpen(false); }}
+        onClose={() => setTruckPickerOpen(false)}
+      />
+
       <DatePickerModal
         visible={pickerOpen}
         onClose={() => setPickerOpen(false)}
+        title="Driving licence expiry"
+        showPresets={false}
         selectedDate={licenseExpiry || toDDMMYYYY(new Date().toISOString())}
         onSelectDate={(d) => { setLicenseExpiry(d); clear('expiry'); setPickerOpen(false); }}
       />
     </KeyboardAvoidingView>
   );
 }
+
+/**
+ * How the driver signs in to the driver app, in plain words: mobile number + licence number
+ * always works; an app password works too once the office has set one. Passwords are stored
+ * scrambled (hashed), so nobody — office included — can read one back; setting a new one is the fix.
+ */
+export function SignInMethods({ phone, license, hasPassword }: { phone: string; license: string; hasPassword: boolean }) {
+  return (
+    <View style={signIn.box}>
+      <Text style={signIn.title}>How the driver signs in</Text>
+      <View style={signIn.row}>
+        <CheckCircle2 size={16} color="#15803D" />
+        <Text style={signIn.text}>
+          Mobile <Text style={signIn.mono}>{phone || '—'}</Text> + Iqama (licence) number <Text style={signIn.mono}>{license || '—'}</Text>
+          <Text style={signIn.muted}> — always works</Text>
+        </Text>
+      </View>
+      <View style={signIn.row}>
+        {hasPassword ? <CheckCircle2 size={16} color="#15803D" /> : <CircleDashed size={16} color="#9898A4" />}
+        <Text style={signIn.text}>
+          {hasPassword ? 'Mobile + app password — set' : 'App password — not set'}
+          <Text style={signIn.muted}>{hasPassword ? ' (hidden for safety; type a new one below to change it)' : ' — only the Iqama (licence) number works for now'}</Text>
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+const signIn = {
+  box: { backgroundColor: '#F8FAFC', borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0', padding: 12, gap: 8 } as const,
+  title: { fontSize: 12, fontWeight: '800' as const, letterSpacing: 0.5, color: '#52525B', textTransform: 'uppercase' as const },
+  row: { flexDirection: 'row' as const, alignItems: 'flex-start' as const, gap: 8 },
+  text: { flex: 1, fontSize: 14, lineHeight: 20, color: '#3E3C3D' },
+  mono: { fontWeight: '700' as const, fontVariant: ['tabular-nums' as const] },
+  muted: { color: '#6B6B76' },
+};
 
 export default DriverEditScreen;

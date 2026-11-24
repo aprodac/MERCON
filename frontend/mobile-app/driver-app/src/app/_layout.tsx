@@ -8,6 +8,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 
 import { AuthProvider, useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { queryClient } from '@mercon/mobile-shared/lib/query-client';
+import { loadCompanyTimeZone } from '@mercon/mobile-shared/lib/dates';
 import { DriverBottomNav } from '@/navigation/DriverBottomNav';
 
 import { LanguageProvider, type LanguageMode } from '@mercon/mobile-shared/lib/language-context';
@@ -17,8 +18,9 @@ import { DriverNotificationManager } from '@/components/DriverNotificationManage
 import { AppToastHost } from '@/components/AppToast';
 import { AcknowledgeTripsPrompt } from '@/components/AcknowledgeTripsPrompt';
 import { PhoneHealthWatcher, PhoneSetupBanner, UpdateRequiredScreen } from '@/components/PhoneHealthManager';
-import { PhoneSetupGuide } from '@/components/PhoneSetupGuide';
+import { PhoneSetupGuide, PhoneSetupReminder } from '@/components/PhoneSetupGuide';
 import { signInDriver, syncPushToken, unregisterPushToken } from '@/services/auth';
+import { BRAND } from '@mercon/mobile-shared/lib/brand';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -33,6 +35,11 @@ function RootNavigator() {
   const router = useRouter();
   const { isLoggedIn, isLoading } = useAuth();
   const pathname = usePathname();
+
+  // Trip times show in the company's time zone; Riyadh until this answers.
+  useEffect(() => {
+    void loadCompanyTimeZone();
+  }, []);
 
   // Keep the native splash visible until the session is restored,
   // so the user never sees a flash of the wrong screen.
@@ -53,7 +60,7 @@ function RootNavigator() {
     return (
       <View style={styles.splashContainer}>
         <Image
-          source={require('@mercon/mobile-shared/assets/images/merconclosed-logo.webp')}
+          source={BRAND.markWebp}
           style={styles.splashLogo}
           resizeMode="contain"
         />
@@ -81,6 +88,7 @@ function RootNavigator() {
         <Stack.Screen name="trip/navigate" />
         <Stack.Screen name="trip/stop" />
         <Stack.Screen name="trip/delivery" />
+        <Stack.Screen name="trip/round-done" />
         <Stack.Screen name="trip/completed" />
         <Stack.Screen name="cargo-pod-photos" />
       </Stack>
@@ -95,6 +103,7 @@ function RootNavigator() {
       {showBottomNav && (
         <View style={styles.floatingNavOverlay} pointerEvents="box-none">
           <PhoneSetupBanner />
+          <PhoneSetupReminder />
           <View style={{ height: 10 }} />
           <DriverBottomNav />
         </View>

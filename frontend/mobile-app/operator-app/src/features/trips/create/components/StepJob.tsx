@@ -1,17 +1,21 @@
 /** Step 1 — customer, their quotations, route and price. */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, TextInput, StyleSheet, FlatList } from 'react-native';
-import { ArrowRight, Building2, CheckCircle2, Clock, FileText, MapPin, Pencil, Repeat, RotateCcw, Route, Search, X, Receipt, Plus, ChevronDown, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeftRight, ArrowRight, Building2, CheckCircle2, Clock, FileText, GripVertical, MapPin, Pencil, Repeat, RotateCcw, Route, Search, X, Receipt, Plus, ChevronDown, Timer, type LucideIcon } from 'lucide-react-native';
+import { DragReorder, type DragHandle } from '@/components/DragReorder';
 import { Colors, Spacing, Radius } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
-import { TRUCK_CLASSES, lineTypeLabel, filterQuotationsBySearch, pricingFromQuotation } from '@mercon/shared-types';
+import { TRUCK_CLASSES, lineTypeLabel, filterQuotationsBySearch, normalizeLineTypeToken, pricingFromQuotation, stopKindAt, type StopKind } from '@mercon/shared-types';
 import { PriceHistory } from './PriceHistory';
+import { RecentTripPicker } from './RecentTripPicker';
 import { PinPickerSheet, type PickedPin } from '../../details/components/PinSheet';
-import { getQuotationRoute, type OperatorQuotation, type OperatorSurchargeRule } from '../../../../lib/operator';
-import { quotationBilling, quotationClass, quotationLineType, type CreateTripForm, type LocationPick } from '../useCreateTrip';
+import { getQuotationRoute, getQuotationVia, type OperatorQuotation, type OperatorSurchargeRule } from '../../../../lib/operator';
+import { quotationBilling, quotationClass, quotationLineType, type CreateTripForm, type LocationPick, type RecentRoute } from '../useCreateTrip';
 import { Chip, CompanyAvatar, ErrorText, FieldButton, Label, LinkButton, PickerSheet, Section, SkeletonRows, TextField, fmtSar, niceName, tap, ui } from './ui';
+import { transitText } from './TransitSheet';
 
-const CHARGE_PRESETS = ['Waiting', 'Loading / unloading', 'Toll', 'Night stay', 'Extra stop'];
+// Jack trolley and Labour: TestFlight 12 Nov ("how to add extra charges of jack trolley, labour etc.?").
+const CHARGE_PRESETS = ['Labour', 'Jack trolley', 'Waiting', 'Loading / unloading', 'Toll', 'Night stay', 'Extra stop'];
 
 type LocationTarget =
   | { kind: 'origin' }
@@ -22,12 +26,21 @@ type LocationTarget =
 
 type Sheet = 'customer' | 'quotes' | 'lineType' | 'class' | 'billing' | 'charge' | null;
 
-/** What the pin sheet is for: a new place typed in the picker, or a pickup / drop-off without a pin. */
+/** What the pin sheet is for: a new place typed in the picker, or the exact spot of this trip's pickup / drop-off. */
 type PinTarget =
   | { kind: 'new'; name: string; target: LocationTarget }
-  | { kind: 'endpoint'; which: 'origin' | 'destination'; name: string; locationId: string | null };
+  | { kind: 'endpoint'; which: 'origin' | 'destination'; name: string; start: { lat: number; lng: number } | null }
+  | { kind: 'stop'; leg: 0 | 1; index: number; name: string; start: { lat: number; lng: number } | null };
 
-export function StepJob({ form, showErrors }: { form: CreateTripForm; showErrors: boolean }) {
+/** How well a pickup / drop-off is pinned: not at all, roughly (e.g. the city centre), or on the gate. */
+export type PinState = 'none' | 'approx' | 'exact';
+
+export function StepJob({ form, showErrors, onSetPayout }: {
+  form: CreateTripForm;
+  showErrors: boolean;
+  /** Opens the driver payout sheet (this trip, or saved on the quotation). */
+  onSetPayout?: () => void;
+}) {
   const [sheet, setSheet] = useState<Sheet>(null);
   const [locationTarget, setLocationTarget] = useState<LocationTarget | null>(null);
   const [pinTarget, setPinTarget] = useState<PinTarget | null>(null);
@@ -43,20 +56,54 @@ export function StepJob({ form, showErrors }: { form: CreateTripForm; showErrors
   const priceEdited = Boolean(
     quoted && (Number(form.slot.billingAmount) !== Number(quoted.billingAmount) || Number(form.slot.driverPayout || 0) !== Number(quoted.driverPayout || 0)),
   );
+  // Back to the quotation's own price (Reset, or another quotation): nothing new to save.
+  const { setSaveEditedQuotation } = form;
+  useEffect(() => { if (!priceEdited) setSaveEditedQuotation(false); }, [priceEdited, setSaveEditedQuotation]);
 
-  const [billingFilter, setBillingFilter] = useState<BillingFilter>(form.isMonthly ? 'Monthly' : 'ALL');
+  // One list for recent routes and quotations (TestFlight 30 Oct: "combine recent routes and quotations").
+  // A recent route that used a quotation is shown on that quotation's card; one without a quotation gets
+  // its own route card. "Recent" (the last 30 days) is the first filter when there is any.
+  const [showAll, setShowAll] = useState(false);
+  const [pickedFilter, setPickedFilter] = useState<ListFilter | null>(null);
+  const recentOfQuote = useMemo(() => {
+    const m = new Map<string, RecentRoute>();
+    form.recentRoutes.forEach((r) => {
+      if (r.quotationId && (!m.has(r.quotationId) || m.get(r.quotationId)!.count < r.count)) m.set(r.quotationId, r);
+    });
+    return m;
+  }, [form.recentRoutes]);
+  const routeOnly = useMemo(
+    () => form.recentRoutes.filter((r) => !r.quotationId || !form.quotations.some((q) => q.id === r.quotationId)),
+    [form.recentRoutes, form.quotations],
+  );
+  const recentCount = form.quotations.filter((q) => recentOfQuote.has(q.id)).length + routeOnly.length;
+  const listFilter: ListFilter = pickedFilter ?? (recentCount ? 'RECENT' : form.isMonthly ? 'Monthly' : 'ALL');
+  const billingFilter: BillingFilter = listFilter === 'RECENT' ? 'ALL' : listFilter;
+  const setBillingFilter = (v: ListFilter) => { setPickedFilter(v); setShowAll(false); };
   const filtered = useMemo(
     () => (billingFilter === 'ALL' ? form.quotations : form.quotations.filter((q) => quotationBilling(q) === billingFilter)),
     [form.quotations, billingFilter],
   );
-  // The three most useful quotations: those fitting the route entered, then the ones this
-  // customer used most on recent trips, then the rest.
-  const preview = useMemo(() => {
-    const used = (q: OperatorQuotation) => form.quotationUse.get(q.id) || 0;
+  type ListItem = { kind: 'quote'; q: OperatorQuotation; recent?: RecentRoute } | { kind: 'route'; r: RecentRoute };
+  const items = useMemo<ListItem[]>(() => {
+    const score = (i: ListItem) => {
+      const r = i.kind === 'quote' ? i.recent : i.r;
+      return r ? r.count * 1e13 + r.lastUsed : 0;
+    };
+    const recentItems: ListItem[] = [
+      ...filtered.filter((q) => recentOfQuote.has(q.id)).map((q) => ({ kind: 'quote' as const, q, recent: recentOfQuote.get(q.id) })),
+      ...routeOnly.filter((r) => billingFilter === 'ALL' || r.billingType === billingFilter).map((r) => ({ kind: 'route' as const, r })),
+    ].sort((a, b) => score(b) - score(a));
+    if (listFilter === 'RECENT') return recentItems;
+    // Fitting the route entered first, then the recent ones, then the rest by use.
     const fitting = form.routeMatches.filter((q) => filtered.includes(q));
-    const rest = filtered.filter((q) => !fitting.includes(q)).sort((a, b) => used(b) - used(a));
-    return [...fitting, ...rest].slice(0, 3);
-  }, [form.routeMatches, filtered, form.quotationUse]);
+    const fitItems: ListItem[] = fitting.map((q) => ({ kind: 'quote', q, recent: recentOfQuote.get(q.id) }));
+    const rest = filtered
+      .filter((q) => !fitting.includes(q) && !recentOfQuote.has(q.id))
+      .map((q): ListItem => ({ kind: 'quote', q }));
+    return [...fitItems, ...recentItems.filter((i) => i.kind === 'route' || !fitting.includes(i.q)), ...rest];
+  }, [filtered, recentOfQuote, routeOnly, billingFilter, listFilter, form.routeMatches]);
+  const preview = showAll && listFilter === 'RECENT' ? items : items.slice(0, 3);
 
   const placeTo = (t: LocationTarget, loc: LocationPick) => {
     if (t.kind === 'origin' || t.kind === 'destination') form.setEndpoint(t.kind, loc);
@@ -73,10 +120,10 @@ export function StepJob({ form, showErrors }: { form: CreateTripForm; showErrors
     if (!t) return;
     if (t.kind === 'new') {
       placeTo(t.target, await form.createPinnedLocation(t.name, pin));
-    } else if (t.locationId) {
-      await form.pinSavedLocation(t.locationId, pin);
+    } else if (t.kind === 'stop') {
+      await form.setStopPin(t.leg, t.index, pin);
     } else {
-      form.setEndpoint(t.which, await form.createPinnedLocation(t.name, pin));
+      await form.setEndpointPin(t.which, pin);
     }
     setPinTarget(null);
   };
@@ -86,15 +133,57 @@ export function StepJob({ form, showErrors }: { form: CreateTripForm; showErrors
     if (t?.kind === 'new') placeTo(t.target, { name: t.name, locationId: null });
     setPinTarget(null);
   };
-  const endpointPin = (which: 'origin' | 'destination') => {
-    const name = which === 'origin' ? form.slot.origin : form.slot.destination;
-    const lat = which === 'origin' ? form.slot.originLat : form.slot.destinationLat;
-    const lng = which === 'origin' ? form.slot.originLng : form.slot.destinationLng;
-    if (!name?.trim() || hasPin(lat, lng)) return undefined;
-    const locationId = (which === 'origin' ? form.slot.originLocationId : form.slot.destinationLocationId) ?? null;
-    return () => setPinTarget({ kind: 'endpoint', which, name, locationId });
+  /** The chip for a stop: how it is pinned now (this trip's own pin first, else its saved place's), and "open the pin sheet". */
+  const pinChip = (
+    name: string,
+    own: { lat?: number | null; lng?: number | null; precision?: string | null; address?: string | null },
+    locationId: string | null | undefined,
+    open: (start: { lat: number; lng: number } | null) => void,
+  ): EndpointPin | undefined => {
+    if (!name?.trim()) return undefined;
+    const place = locationId ? form.locations.find((l) => l.id === locationId) : undefined;
+    const ownPin = hasPin(own.lat, own.lng);
+    const lat = ownPin ? own.lat : place?.lat;
+    const lng = ownPin ? own.lng : place?.lng;
+    const pinned = hasPin(lat, lng);
+    const precision = (ownPin ? own.precision : null) || place?.coordinate_precision;
+    return {
+      state: !pinned ? 'none' : precision === 'EXACT' ? 'exact' : 'approx',
+      address: (ownPin ? own.address : null) || undefined,
+      open: () => open(pinned ? { lat: Number(lat), lng: Number(lng) } : null),
+    };
   };
 
+  /**
+   * Any stop can be pinned for this trip — the quotation may only say "Riyadh"
+   * while the truck loads at the customer's warehouse there.
+   */
+  const endpointPin = (which: 'origin' | 'destination'): EndpointPin | undefined => {
+    const { slot } = form;
+    const name = which === 'origin' ? slot.origin : slot.destination;
+    return pinChip(
+      name,
+      which === 'origin'
+        ? { lat: slot.originLat, lng: slot.originLng, precision: slot.originPrecision, address: slot.originAddress }
+        : { lat: slot.destinationLat, lng: slot.destinationLng, precision: slot.destinationPrecision, address: slot.destinationAddress },
+      which === 'origin' ? slot.originLocationId : slot.destinationLocationId,
+      (start) => setPinTarget({ kind: 'endpoint', which, name, start }),
+    );
+  };
+
+  const stopPin = (leg: 0 | 1, index: number): EndpointPin | undefined => {
+    const { slot } = form;
+    const name = (leg === 0 ? slot.intermediateLocations : slot.returnIntermediateLocations || [])[index] || '';
+    const own = (leg === 0 ? slot.intermediateStopPins : slot.returnIntermediateStopPins)?.[index];
+    const locationId = (leg === 0 ? slot.intermediateLocationIds : slot.returnIntermediateLocationIds)?.[index];
+    return pinChip(name, own ?? {}, locationId, (start) => setPinTarget({ kind: 'stop', leg, index, name, start }));
+  };
+
+  /** The route's saved Given TT for a quotation's way out (TestFlight 30 Oct: "show TT of the route if added"). */
+  const ttOf = (q: OperatorQuotation) => {
+    const r = getQuotationRoute(q);
+    return form.givenTT(r.origin, r.dest, quotationClass(q));
+  };
   const applyCard = (q: OperatorQuotation) => {
     tap();
     form.applyQuotation(q, { fillRoute: true });
@@ -112,7 +201,7 @@ export function StepJob({ form, showErrors }: { form: CreateTripForm; showErrors
           </TouchableOpacity>
         </View>
       ))}
-      <LinkButton label="+ Add charge" onPress={() => setSheet('charge')} />
+      <LinkButton label="+ Add extra charge (labour, jack trolley…)" onPress={() => setSheet('charge')} />
     </>
   );
 
@@ -134,10 +223,26 @@ export function StepJob({ form, showErrors }: { form: CreateTripForm; showErrors
       action={{ label: 'Change', onPress: form.clearQuotation }}
     >
       <View style={styles.chipRow}>
-        <InfoChip label={lineTypeLabel(form.rateCategory)} />
-        <InfoChip label={form.vehicleType} />
-        <InfoChip label={form.isMonthly ? 'Monthly' : 'Extra'} />
+        {/* Trip type, truck type and billing can still change for this trip with a quotation picked
+            (TestFlight feedback, and 29 Oct for type / billing); the price stays the quotation's. */}
+        <SelectChip label={lineTypeLabel(form.rateCategory)} onPress={() => setSheet('lineType')} />
+        <SelectChip label={form.vehicleType} onPress={() => setSheet('class')} />
+        <SelectChip label={form.isMonthly ? 'Monthly' : 'Extra'} onPress={() => setSheet('billing')} />
       </View>
+      {(() => {
+        if (!applied) return null;
+        const differs = [
+          quotationClass(applied) && quotationClass(applied) !== form.vehicleType ? quotationClass(applied) : null,
+          quotationLineType(applied) !== form.rateCategory ? lineTypeLabel(quotationLineType(applied)) : null,
+          quotationBilling(applied) !== form.billingType ? quotationBilling(applied) : null,
+        ].filter(Boolean);
+        if (differs.length) {
+          return <Text style={styles.note}>{`The quotation is for ${differs.join(' · ')}. Its price is kept for this trip — tap Edit price if it differs.`}</Text>;
+        }
+        return form.quotationKept ? (
+          <Text style={styles.note}>Trip changed for this trip only (stops). The quotation and its price are kept — tap Edit price if it differs.</Text>
+        ) : null;
+      })()}
 
       {editingPrice ? (
         <>
@@ -170,7 +275,18 @@ export function StepJob({ form, showErrors }: { form: CreateTripForm; showErrors
               warn={form.payoutMissing}
             />
           </View>
-          {form.payoutMissing ? <Text style={styles.warnNote}>This quotation has no driver payout. Tap Edit price to add it.</Text> : null}
+          {/* TestFlight 29 Oct: after the payout was set and removed again there was no way back to set it. */}
+          {form.payoutMissing ? (
+            <>
+              <Text style={styles.warnNote}>No driver payout on this trip yet.</Text>
+              {onSetPayout ? (
+                <TouchableOpacity style={styles.setPayoutBtn} onPress={() => { tap(); onSetPayout(); }} activeOpacity={0.8}>
+                  <Plus size={14} color={Colors.white} strokeWidth={2.6} />
+                  <Text style={styles.setPayoutText}>Set driver payout</Text>
+                </TouchableOpacity>
+              ) : null}
+            </>
+          ) : null}
           <View style={styles.priceActions}>
             <TouchableOpacity
               style={styles.editBtn}
@@ -185,20 +301,30 @@ export function StepJob({ form, showErrors }: { form: CreateTripForm; showErrors
             </TouchableOpacity>
             {priceEdited ? (
               <>
-                <Chip label="Edited for this trip" tone="accent" />
+                <Chip label={form.saveEditedQuotation ? 'New quotation' : 'Edited for this trip'} tone="accent" />
                 <LinkButton label="Reset" onPress={() => form.updateSlot({ billingAmount: quoted!.billingAmount, driverPayout: quoted!.driverPayout })} />
               </>
             ) : null}
           </View>
+          {/* An edited price: this trip only, or a new quotation at this price (TestFlight 31 Oct 17:46). */}
+          {priceEdited ? (
+            <PriceSaveChoice save={form.saveEditedQuotation} onChange={form.setSaveEditedQuotation} saveLabel="Save as new quotation" />
+          ) : null}
         </>
       )}
       {charges}
     </Section>
   ) : form.priceState === 'define' && form.customerId ? (
-    <Section icon={Receipt} tone="amber" title="Price" highlight="warning" badge={<Chip label="New quotation" tone="warning" />}>
-      <Text style={styles.sectionHint}>No quotation covers this route. Set the trip and price; it is saved for this customer when the trip is created.</Text>
+    <Section icon={Receipt} tone="amber" title="Price" highlight="warning" badge={<Chip label={form.saveQuotation ? "New quotation" : "This trip only"} tone="warning" />}>
+      <Text style={styles.sectionHint}>
+        {form.saveQuotation
+          ? 'No quotation covers this route. Set the trip and price; it is saved for this customer when the trip is created.'
+          : 'No quotation covers this route. This price is for this trip only — no quotation is saved.'}
+      </Text>
       {tripSelects}
       <PriceInputs form={form} err={err} />
+      {/* TestFlight 29 Oct / 31 Oct 18:30: "only for this trip" or saved as the customer's quotation — two clear choices, not a tick box. */}
+      <PriceSaveChoice save={form.saveQuotation} onChange={form.setSaveQuotation} saveLabel="Save as quotation" />
       {charges}
     </Section>
   ) : (
@@ -211,6 +337,7 @@ export function StepJob({ form, showErrors }: { form: CreateTripForm; showErrors
 
   return (
     <View style={{ gap: Spacing.sm }}>
+      {!form.customerId ? <RecentTripPicker onPick={form.copyTrip} /> : null}
       <Section icon={Building2} tone="blue" title="Customer">
         <FieldButton
           icon={form.selectedCustomer ? <CompanyAvatar name={form.selectedCustomer.name} url={form.selectedCustomer.logo_url || form.selectedCustomer.avatar_url} size={28} /> : undefined}
@@ -229,23 +356,37 @@ export function StepJob({ form, showErrors }: { form: CreateTripForm; showErrors
         <Section
           icon={FileText}
           tone="violet"
-          title="Quotations"
-          badge={form.quotations.length ? <Chip label={String(form.quotations.length)} /> : undefined}
-          action={filtered.length > 3 ? { label: `See all ${filtered.length}`, onPress: () => setSheet('quotes') } : undefined}
+          title="Routes & quotations"
+          action={
+            listFilter === 'RECENT'
+              ? items.length > 3 ? { label: showAll ? 'Show less' : `See all ${items.length}`, onPress: () => setShowAll((v) => !v) } : undefined
+              : filtered.length > 3 ? { label: `See all ${filtered.length}`, onPress: () => setSheet('quotes') } : undefined
+          }
         >
           {form.quotationsLoading ? (
             <SkeletonRows rows={3} />
-          ) : form.quotations.length === 0 ? (
-            <Text style={styles.sectionHint}>No quotations for this customer yet. Enter the route below.</Text>
+          ) : form.quotations.length === 0 && routeOnly.length === 0 ? (
+            <Text style={styles.sectionHint}>No quotations or recent trips for this customer yet. Enter the route below.</Text>
           ) : (
             <>
-              <BillingFilterChips quotations={form.quotations} value={billingFilter} onChange={setBillingFilter} />
+              <BillingFilterChips quotations={form.quotations} recentCount={recentCount} value={listFilter} onChange={setBillingFilter} />
+              {listFilter === 'RECENT' ? <Text style={styles.sectionHint}>Routes this customer ran in the last 30 days, most used first.</Text> : null}
               {preview.length === 0 ? (
                 <Text style={styles.sectionHint}>No {billingFilter === 'Monthly' ? 'monthly' : 'extra'} quotations for this customer.</Text>
               ) : (
-                preview.map((q, i) => (
-                  <QuotationCard key={q.id} q={q} first={i === 0} fits={form.routeMatches.includes(q)} used={form.quotationUse.get(q.id)} onPress={() => applyCard(q)} />
-                ))
+                preview.map((it, i) =>
+                  it.kind === 'quote' ? (
+                    <QuotationCard key={it.q.id} q={it.q} first={i === 0} fits={form.routeMatches.includes(it.q)} recent={it.recent} used={form.quotationUse.get(it.q.id)} tt={ttOf(it.q)} onPress={() => applyCard(it.q)} />
+                  ) : (
+                    <RecentRouteCard
+                      key={it.r.key}
+                      r={it.r}
+                      first={i === 0}
+                      tt={form.givenTT(it.r.origin.name, it.r.destination.name, it.r.size)}
+                      onPress={() => { tap(); form.applyRecentRoute(it.r); }}
+                    />
+                  ),
+                )
               )}
             </>
           )}
@@ -253,34 +394,7 @@ export function StepJob({ form, showErrors }: { form: CreateTripForm; showErrors
       ) : null}
 
       <Section icon={Route} tone="coral" title="Route" action={{ label: '+ Stop', onPress: () => setLocationTarget({ kind: 'stop', leg: 0 }) }}>
-        {!applied && !form.slot.origin.trim() && !form.slot.destination.trim() && form.recentRoutes.length > 0 ? (
-          <View style={styles.recentWrap}>
-            <View style={styles.recentHead}>
-              <RotateCcw size={12} color={Colors.gray500} />
-              <Text style={styles.recentTitle}>Recent routes</Text>
-            </View>
-            <View style={styles.chipRow}>
-              {form.recentRoutes.map((r) => (
-                <TouchableOpacity
-                  key={r.key}
-                  onPress={() => {
-                    tap();
-                    form.applyRecentRoute(r);
-                  }}
-                  style={styles.recentChip}
-                  activeOpacity={0.75}
-                >
-                  <Text style={styles.recentText} numberOfLines={1}>
-                    {niceName(r.origin.name)} → {niceName(r.destination.name)}
-                    {r.stops.length ? ` · ${r.stops.length} stop${r.stops.length > 1 ? 's' : ''}` : ''}
-                  </Text>
-                  {r.count > 1 ? <Text style={styles.recentCount}>{r.count}×</Text> : null}
-                </TouchableOpacity>
-              ))}
-            </View>
-          </View>
-        ) : null}
-        <RouteTimeline form={form} err={err} onPick={setLocationTarget} onPin={endpointPin} />
+        <RouteTimeline form={form} err={err} onPick={setLocationTarget} onPin={endpointPin} onStopPin={stopPin} />
       </Section>
 
       {!applied ? priceSection : null}
@@ -301,6 +415,7 @@ export function StepJob({ form, showErrors }: { form: CreateTripForm; showErrors
         searchPlaceholder="Search customers"
       />
       <QuotationSheet
+        ttOf={ttOf}
         visible={sheet === 'quotes'}
         quotations={form.quotations}
         lineTypes={form.lineTypeOptions}
@@ -375,7 +490,8 @@ export function StepJob({ form, showErrors }: { form: CreateTripForm; showErrors
       />
       <PinPickerSheet
         visible={pinTarget !== null}
-        title={`Pin · ${niceName(pinTarget?.name)}`}
+        title={pinTarget && pinTarget.kind !== 'new' ? `Exact location · ${niceName(pinTarget.name)}` : `Pin · ${niceName(pinTarget?.name)}`}
+        start={pinTarget && pinTarget.kind !== 'new' ? pinTarget.start : null}
         initialQuery={pinTarget?.kind === 'new' ? pinTarget.name : ''}
         saveLabel={pinTarget?.kind === 'new' ? 'Save place' : 'Save pin'}
         onSave={savePin}
@@ -455,12 +571,15 @@ function RouteTimeline({
   err,
   onPick,
   onPin,
+  onStopPin,
 }: {
   form: CreateTripForm;
   err: (f: string) => string | undefined;
   onPick: (t: LocationTarget) => void;
-  /** Opens "set pin" for a pickup / drop-off that has none (undefined when it has one). */
-  onPin: (which: 'origin' | 'destination') => (() => void) | undefined;
+  /** The pin chip of a pickup / drop-off (undefined until it has a place). */
+  onPin: (which: 'origin' | 'destination') => EndpointPin | undefined;
+  /** The same for a stop in between (leg 0 = outbound, 1 = return). */
+  onStopPin: (leg: 0 | 1, index: number) => EndpointPin | undefined;
 }) {
   const { slot } = form;
   const fees = slot.intermediateStopFees || [];
@@ -469,14 +588,22 @@ function RouteTimeline({
   const same = (a?: string | null, b?: string | null) => (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
   const returnStart = slot.returnOrigin?.trim() || slot.destination;
   const returnEnd = slot.returnDestination?.trim() || slot.origin;
+  // Drag the stops in between to reorder them (TestFlight 29 Oct: "drag option to change location"), with 2+ of them.
+  const indexed = (names: string[]) => names.map((name, i) => ({ name, i }));
 
   return (
     <View style={tl.wrap}>
       <View style={tl.rail} />
       <Stop dot="start" value={niceName(slot.origin)} placeholder="Pickup" onPress={() => onPick({ kind: 'origin' })} onPin={onPin('origin')} error={Boolean(err('origin'))} />
-      {slot.intermediateLocations.map((name, i) => (
-        <Stop key={`o-${i}`} dot="stop" value={niceName(name)} fee={fees[i] ?? ''} onFee={(v) => form.setStopFee(0, i, fee(v))} onRemove={() => form.removeStop(0, i)} />
-      ))}
+      <DragReorder
+        items={indexed(slot.intermediateLocations)}
+        keyOf={(x) => `o-${x.i}`}
+        onMove={(from, to) => form.moveStop(0, from, to)}
+        renderRow={({ name }, i, handle) => (
+          <Stop dot="stop" value={niceName(name)} kind={stopKindAt(slot.intermediateStopTypes, i)} onKind={(k) => form.setStopKind(0, i, k)} onPin={onStopPin(0, i)} fee={fees[i] ?? ''} onFee={(v) => form.setStopFee(0, i, fee(v))} onRemove={() => form.removeStop(0, i)}
+            grip={slot.intermediateLocations.length > 1 ? handle : undefined} />
+        )}
+      />
       <Stop dot="end" value={niceName(slot.destination)} placeholder="Drop-off" onPress={() => onPick({ kind: 'destination' })} onPin={onPin('destination')} error={Boolean(err('destination'))} />
 
       {form.isRound ? (
@@ -491,9 +618,15 @@ function RouteTimeline({
             onPress={() => onPick({ kind: 'returnOrigin' })}
             onRemove={same(returnStart, slot.destination) ? undefined : () => form.setReturnEndpoint('returnOrigin', null)}
           />
-          {(slot.returnIntermediateLocations || []).map((name, i) => (
-            <Stop key={`r-${i}`} dot="stop" muted value={niceName(name)} fee={returnFees[i] ?? ''} onFee={(v) => form.setStopFee(1, i, fee(v))} onRemove={() => form.removeStop(1, i)} />
-          ))}
+          <DragReorder
+            items={indexed(slot.returnIntermediateLocations || [])}
+            keyOf={(x) => `r-${x.i}`}
+            onMove={(from, to) => form.moveStop(1, from, to)}
+            renderRow={({ name }, i, handle) => (
+              <Stop dot="stop" muted value={niceName(name)} kind={stopKindAt(slot.returnIntermediateStopTypes, i)} onKind={(k) => form.setStopKind(1, i, k)} onPin={onStopPin(1, i)} fee={returnFees[i] ?? ''} onFee={(v) => form.setStopFee(1, i, fee(v))} onRemove={() => form.removeStop(1, i)}
+                grip={(slot.returnIntermediateLocations || []).length > 1 ? handle : undefined} />
+            )}
+          />
           <AddRow label="+ Add return stop" onPress={() => onPick({ kind: 'stop', leg: 1 })} />
           <Stop
             dot="end"
@@ -523,6 +656,9 @@ function Stop({
   fee,
   onFee,
   onPin,
+  grip,
+  kind,
+  onKind,
 }: {
   dot: 'start' | 'stop' | 'end';
   value: string;
@@ -535,49 +671,115 @@ function Stop({
   /** A stop's fee, billed on top of the rate. */
   fee?: string;
   onFee?: (v: string) => void;
-  /** Shown as "Set pin" when the place has no map pin. */
-  onPin?: () => void;
+  /** The stop's pin chip: "Set pin", "Set exact" or "Exact". */
+  onPin?: EndpointPin;
+  /** Drag handle: hold and drag to move this stop among the stops in between. */
+  grip?: DragHandle;
+  /** A stop in between: Load or Offload there; tap to switch (WhatsApp 5 Nov #8135). */
+  kind?: StopKind;
+  onKind?: (k: StopKind) => void;
 }) {
   const color = dot === 'start' ? Colors.success : dot === 'end' ? Colors.primary : Colors.gray400;
+  const kindChip = kind && onKind ? (
+    <TouchableOpacity
+      onPress={() => onKind(kind === 'Pickup' ? 'Dropoff' : 'Pickup')}
+      hitSlop={6}
+      style={[tl.kind, kind === 'Pickup' ? tl.kindLoad : tl.kindOffload]}
+      accessibilityRole="button"
+      accessibilityLabel={`${kind === 'Pickup' ? 'Load' : 'Offload'} here. Tap to switch to ${kind === 'Pickup' ? 'Offload' : 'Load'}`}
+    >
+      <ArrowLeftRight size={11} color={kind === 'Pickup' ? '#1D4ED8' : '#B45309'} strokeWidth={2.4} />
+      <Text style={[tl.kindText, { color: kind === 'Pickup' ? '#1D4ED8' : '#B45309' }]}>{kind === 'Pickup' ? 'Load' : 'Offload'}</Text>
+    </TouchableOpacity>
+  ) : null;
+  const feeBox = onFee ? (
+    <View style={tl.fee}>
+      <Text style={tl.feePrefix}>SAR</Text>
+      <TextInput
+        value={fee}
+        onChangeText={onFee}
+        placeholder="Fee"
+        placeholderTextColor={Colors.gray400}
+        keyboardType="decimal-pad"
+        style={tl.feeInput}
+      />
+    </View>
+  ) : null;
+  const gripBox = grip ? (
+    <View {...grip.handlers} style={tl.grip} accessibilityLabel="Hold and drag to move this stop">
+      <GripVertical size={18} color={grip.active ? Colors.gray700 : Colors.gray400} />
+    </View>
+  ) : null;
+  const removeBtn = onRemove ? (
+    <TouchableOpacity onPress={onRemove} hitSlop={8} style={tl.remove}>
+      <X size={16} color={Colors.gray500} />
+    </TouchableOpacity>
+  ) : null;
+  // A stop in between has more to set (Load / Offload, fee, order): two lines, so the
+  // name and Set pin line up with the pickup / drop-off rows (TestFlight 161: "Fix alignment").
+  const twoLines = Boolean(kindChip || feeBox);
   return (
     <View style={tl.row}>
-      <View style={[tl.dot, { backgroundColor: color }, dot === 'stop' && tl.dotSmall, muted && { opacity: 0.55 }]} />
+      <View style={[tl.dot, { backgroundColor: color }, dot === 'stop' && tl.dotSmall, twoLines && tl.dotTop, muted && { opacity: 0.55 }]} />
       <TouchableOpacity
         activeOpacity={onPress ? 0.75 : 1}
         disabled={!onPress && !onRemove}
         onPress={onPress}
-        style={[tl.box, muted && tl.boxMuted, error && { borderColor: Colors.danger }]}
+        style={[tl.box, twoLines && tl.boxTwo, muted && tl.boxMuted, error && { borderColor: Colors.danger }]}
       >
-        <Text style={[tl.text, !value && tl.placeholder, muted && { color: Colors.gray600 }]} numberOfLines={1}>
-          {value || placeholder}
-        </Text>
-        {tag ? <Text style={tl.tag}>{tag}</Text> : null}
-        {onPin ? (
-          <TouchableOpacity onPress={onPin} hitSlop={6} style={tl.pin}>
-            <MapPin size={12} color={Colors.warning} />
-            <Text style={tl.pinText}>Set pin</Text>
-          </TouchableOpacity>
-        ) : null}
-        {onFee ? (
-          <View style={tl.fee}>
-            <Text style={tl.feePrefix}>SAR</Text>
-            <TextInput
-              value={fee}
-              onChangeText={onFee}
-              placeholder="Fee"
-              placeholderTextColor={Colors.gray400}
-              keyboardType="decimal-pad"
-              style={tl.feeInput}
-            />
+        <View style={tl.line}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[tl.text, !value && tl.placeholder, muted && { color: Colors.gray600 }]} numberOfLines={1}>
+              {value || placeholder}
+            </Text>
+            {onPin?.address ? (
+              <Text style={tl.address} numberOfLines={1}>
+                {onPin.address}
+              </Text>
+            ) : null}
           </View>
-        ) : null}
-        {onRemove ? (
-          <TouchableOpacity onPress={onRemove} hitSlop={8}>
-            <X size={16} color={Colors.gray500} />
-          </TouchableOpacity>
+          {tag ? <Text style={tl.tag}>{tag}</Text> : null}
+          {onPin ? <PinChip pin={onPin} /> : null}
+          {twoLines ? null : gripBox}
+          {twoLines ? null : removeBtn}
+        </View>
+        {twoLines ? (
+          <View style={[tl.line, tl.line2]}>
+            {kindChip}
+            {feeBox}
+            <View style={{ flex: 1 }} />
+            {gripBox}
+            {removeBtn}
+          </View>
         ) : null}
       </TouchableOpacity>
     </View>
+  );
+}
+
+/** What the route shows for a stop's pin, and what tapping it opens. */
+interface EndpointPin {
+  state: PinState;
+  /** The spot's address, when this trip has its own pin (pasted link / search). */
+  address?: string;
+  open: () => void;
+}
+
+function PinChip({ pin }: { pin: EndpointPin }) {
+  const exact = pin.state === 'exact';
+  // "Exact · change": the exact pin can be changed too (TestFlight 16 Nov: it read like a done badge).
+  const label = pin.state === 'none' ? 'Set pin' : exact ? 'Exact · change' : 'Set exact';
+  return (
+    <TouchableOpacity
+      onPress={pin.open}
+      hitSlop={6}
+      style={[tl.pin, exact && tl.pinExact]}
+      accessibilityRole="button"
+      accessibilityLabel={exact ? 'Exact location set — change it' : 'Set the exact location'}
+    >
+      {exact ? <CheckCircle2 size={12} color={Colors.success} /> : <MapPin size={12} color={Colors.warning} />}
+      <Text style={[tl.pinText, exact && { color: Colors.success }]}>{label}</Text>
+    </TouchableOpacity>
   );
 }
 
@@ -592,14 +794,6 @@ function AddRow({ label, onPress }: { label: string; onPress: () => void }) {
   );
 }
 
-function InfoChip({ label }: { label: string }) {
-  return (
-    <View style={styles.infoChip}>
-      <Text style={styles.infoChipText}>{label}</Text>
-    </View>
-  );
-}
-
 function SelectChip({ label, onPress }: { label: string; onPress: () => void }) {
   return (
     <TouchableOpacity onPress={onPress} style={styles.selectChip} activeOpacity={0.75}>
@@ -610,6 +804,8 @@ function SelectChip({ label, onPress }: { label: string; onPress: () => void }) 
 }
 
 type BillingFilter = 'ALL' | 'Extra' | 'Monthly';
+/** The list's filter: recent routes (last 30 days) or quotations by billing. */
+type ListFilter = BillingFilter | 'RECENT';
 
 /** Trip type → icon and colour, so a card's shape reads at a glance. */
 function typeLook(lineType: string): { Icon: LucideIcon; bg: string; fg: string } {
@@ -619,12 +815,21 @@ function typeLook(lineType: string): { Icon: LucideIcon; bg: string; fg: string 
 }
 
 /** One quotation as a card — also used on the customer details screen. */
-export function QuotationCard({ q, fits, first, used, onPress }: { q: OperatorQuotation; fits?: boolean; first?: boolean; used?: number; onPress?: () => void }) {
+export function QuotationCard({ q, fits, first, used, recent, tt, onPress }: {
+  q: OperatorQuotation;
+  fits?: boolean;
+  first?: boolean;
+  used?: number;
+  /** This quotation's route run in the last 30 days: "6 trips · latest today". */
+  recent?: RecentRoute;
+  tt?: number | null;
+  onPress?: () => void;
+}) {
   const route = getQuotationRoute(q);
   const lineType = quotationLineType(q);
   const monthly = quotationBilling(q) === 'Monthly';
   const cls = quotationClass(q);
-  const stopsCount = Math.max(0, (q.stops || []).filter((s: any) => (s.leg_index ?? 0) === 0).length - 2);
+  const via = getQuotationVia(q);
   const rate = Number(q.rate) || 0;
   const { Icon, bg, fg } = typeLook(lineType);
   return (
@@ -633,15 +838,15 @@ export function QuotationCard({ q, fits, first, used, onPress }: { q: OperatorQu
         <Icon size={16} color={fg} strokeWidth={2.2} />
       </View>
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={styles.quoteRoute} numberOfLines={1}>
-          {niceName(route.origin)} → {niceName(route.dest)}
+        <Text style={styles.quoteRoute} numberOfLines={2}>
+          {[route.origin, ...via, route.dest].map(niceName).join(' → ')}
         </Text>
         <View style={styles.quoteTags}>
           <View style={[styles.tag, monthly ? styles.tagMonthly : styles.tagExtra]}>
             <Text style={[styles.tagText, monthly ? styles.tagMonthlyText : styles.tagExtraText]}>{monthly ? 'Monthly' : 'Extra'}</Text>
           </View>
           <Text style={styles.quoteMeta} numberOfLines={1}>
-            {[lineTypeLabel(lineType), cls, stopsCount > 0 ? `${stopsCount} stop${stopsCount > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}
+            {[lineTypeLabel(lineType), cls, via.length > 0 ? `${via.length} stop${via.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}
           </Text>
         </View>
         {fits ? (
@@ -649,12 +854,19 @@ export function QuotationCard({ q, fits, first, used, onPress }: { q: OperatorQu
             <CheckCircle2 size={12} color={Colors.success} />
             <Text style={styles.fitsText}>Fits this route</Text>
           </View>
-        ) : used ? (
+        ) : null}
+        {recent ? (
+          <View style={styles.fitsRow}>
+            <RotateCcw size={11} color={Colors.gray500} />
+            <Text style={styles.usedText}>{recent.count} trip{recent.count > 1 ? 's' : ''} · latest {ago(recent.lastUsed)}</Text>
+          </View>
+        ) : used && !fits ? (
           <View style={styles.fitsRow}>
             <RotateCcw size={11} color={Colors.gray500} />
             <Text style={styles.usedText}>Used on {used} recent trip{used > 1 ? 's' : ''}</Text>
           </View>
         ) : null}
+        <TTLine tt={tt} />
       </View>
       <View style={{ alignItems: 'flex-end' }}>
         <Text style={styles.quoteRate}>
@@ -670,10 +882,87 @@ export function QuotationCard({ q, fits, first, used, onPress }: { q: OperatorQu
   );
 }
 
+/** "Given TT 13 h" under a card, when the route has a saved transit time. */
+function TTLine({ tt }: { tt?: number | null }) {
+  if (!tt) return null;
+  return (
+    <View style={styles.fitsRow}>
+      <Timer size={11} color={Colors.info} />
+      <Text style={styles.ttText}>Given TT {transitText(tt)}</Text>
+    </View>
+  );
+}
+
+const ago = (ms: number) => {
+  const days = Math.floor((Date.now() - ms) / 86_400_000);
+  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+};
+
+/** A route this customer ran in the last 30 days, laid out like a quotation card: the latest trip's type, size and money. */
+function RecentRouteCard({ r, quote, first, tt, onPress }: { r: RecentRoute; quote?: OperatorQuotation; first?: boolean; tt: number | null; onPress: () => void }) {
+  const lineType = normalizeLineTypeToken(r.category) || (r.round ? 'ROUND_TRIP' : 'SINGLE_TRIP');
+  const { Icon, bg, fg } = typeLook(lineType);
+  const monthly = r.billingType === 'Monthly';
+  return (
+    <TouchableOpacity activeOpacity={0.7} onPress={onPress} style={[styles.quote, first && { marginTop: 0 }]}>
+      <View style={[styles.quoteIcon, { backgroundColor: bg }]}>
+        <Icon size={16} color={fg} strokeWidth={2.2} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.quoteRoute} numberOfLines={2}>
+          {[r.origin.name, ...r.stops.map((m) => m.name), r.destination.name].map(niceName).join(' → ')}
+        </Text>
+        <View style={styles.quoteTags}>
+          {r.billingType ? (
+            <View style={[styles.tag, monthly ? styles.tagMonthly : styles.tagExtra]}>
+              <Text style={[styles.tagText, monthly ? styles.tagMonthlyText : styles.tagExtraText]}>{r.billingType}</Text>
+            </View>
+          ) : null}
+          <Text style={styles.quoteMeta} numberOfLines={1}>
+            {[lineTypeLabel(lineType), r.size, r.stops.length ? `${r.stops.length} stop${r.stops.length > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}
+          </Text>
+        </View>
+        <View style={styles.fitsRow}>
+          <RotateCcw size={11} color={Colors.gray500} />
+          <Text style={styles.usedText}>{r.count} trip{r.count > 1 ? 's' : ''} · latest {ago(r.lastUsed)}</Text>
+        </View>
+        <TTLine tt={tt} />
+      </View>
+      <View style={{ alignItems: 'flex-end' }}>
+        {r.billing != null ? (
+          <Text style={styles.quoteRate}>
+            {fmtSar(r.billing)}
+            <Text style={styles.quoteRateUnit}> SAR</Text>
+          </Text>
+        ) : quote && Number(quote.rate) > 0 ? (
+          // A monthly trip carries no amount of its own: show its quotation's rate.
+          <Text style={styles.quoteRate}>
+            {fmtSar(Number(quote.rate))}
+            <Text style={styles.quoteRateUnit}>{quotationBilling(quote) === 'Monthly' ? ' /mo' : ' SAR'}</Text>
+          </Text>
+        ) : (
+          <Text style={styles.quoteSub}>No billing</Text>
+        )}
+        <Text style={[styles.quoteSub, r.payout == null && { color: Colors.warning }]}>
+          {r.payout != null ? `Driver ${fmtSar(r.payout)}` : 'No driver payout'}
+        </Text>
+        <Text style={styles.quoteSub}>last trip</Text>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
 /** All / Extra / Monthly with how many quotations each holds. */
-function BillingFilterChips({ quotations, value, onChange }: { quotations: OperatorQuotation[]; value: BillingFilter; onChange: (v: BillingFilter) => void }) {
+function BillingFilterChips({ quotations, recentCount, value, onChange }: {
+  quotations: OperatorQuotation[];
+  /** With a count, a "Recent" chip comes first. */
+  recentCount?: number;
+  value: ListFilter;
+  onChange: (v: ListFilter) => void;
+}) {
   const monthly = quotations.filter((q) => quotationBilling(q) === 'Monthly').length;
-  const options: { value: BillingFilter; label: string; count: number }[] = [
+  const options: { value: ListFilter; label: string; count: number }[] = [
+    ...(recentCount ? [{ value: 'RECENT' as const, label: 'Recent', count: recentCount }] : []),
     { value: 'ALL', label: 'All', count: quotations.length },
     { value: 'Extra', label: 'Extra', count: quotations.length - monthly },
     { value: 'Monthly', label: 'Monthly', count: monthly },
@@ -704,6 +993,7 @@ function BillingFilterChips({ quotations, value, onChange }: { quotations: Opera
 }
 
 function QuotationSheet({
+  ttOf,
   visible,
   quotations,
   lineTypes,
@@ -716,17 +1006,37 @@ function QuotationSheet({
   quotations: OperatorQuotation[];
   lineTypes: string[];
   billing: BillingFilter;
-  onBillingChange: (v: BillingFilter) => void;
+  onBillingChange: (v: ListFilter) => void;
   onPick: (q: OperatorQuotation) => void;
   onClose: () => void;
+  ttOf: (q: OperatorQuotation) => number | null;
 }) {
   const [search, setSearch] = useState('');
+  // From / To match the route's two ends separately — one search box couldn't
+  // tell "Riyadh → Jeddah" from "Jeddah → Riyadh" (TestFlight feedback).
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [type, setType] = useState('ALL');
+  // Truck size (TestFlight 29 Oct: "vehicle ton type filter"): the sizes these quotations hold.
+  const [size, setSize] = useState('ALL');
+  const sizes = useMemo(
+    () => TRUCK_CLASSES.filter((c) => quotations.some((q) => quotationClass(q) === c)),
+    [quotations],
+  );
   const list = useMemo(() => {
     const byBilling = billing === 'ALL' ? quotations : quotations.filter((q) => quotationBilling(q) === billing);
-    const byType = type === 'ALL' ? byBilling : byBilling.filter((q) => quotationLineType(q) === type);
-    return search.trim() ? (filterQuotationsBySearch(byType as any[], search) as OperatorQuotation[]) : byType;
-  }, [quotations, billing, search, type]);
+    const bySize = size === 'ALL' ? byBilling : byBilling.filter((q) => quotationClass(q) === size);
+    const byType = type === 'ALL' ? bySize : bySize.filter((q) => quotationLineType(q) === type);
+    const has = (place: string, typed: string) => !typed.trim() || place.toLowerCase().includes(typed.trim().toLowerCase());
+    const byRoute = from.trim() || to.trim()
+      ? byType.filter((q) => {
+        const r = getQuotationRoute(q);
+        // "To" also finds a place the route passes on the way (Jeddah → At Ta'if → Makkah for "Ta'if").
+        return has(r.origin, from) && [r.dest, ...getQuotationVia(q)].some((p) => has(p, to));
+      })
+      : byType;
+    return search.trim() ? (filterQuotationsBySearch(byRoute as any[], search) as OperatorQuotation[]) : byRoute;
+  }, [quotations, billing, search, type, size, from, to]);
   return (
     <AppModal visible={visible} onClose={onClose} type="bottom-sheet" title="Quotations" maxHeight="90%">
       <View style={ui.searchBar}>
@@ -737,6 +1047,19 @@ function QuotationSheet({
             <X size={16} color={Colors.gray500} />
           </TouchableOpacity>
         ) : null}
+      </View>
+      <View style={styles.fromToRow}>
+        {([['From', from, setFrom], ['To', to, setTo]] as const).map(([label, value, set]) => (
+          <View key={label} style={[ui.searchBar, styles.fromToField]}>
+            <Text style={styles.fromToLabel}>{label}</Text>
+            <TextInput style={ui.searchInput} value={value} onChangeText={set} placeholder="Any city" placeholderTextColor={Colors.gray400} autoCorrect={false} />
+            {value ? (
+              <TouchableOpacity onPress={() => set('')} hitSlop={8} accessibilityLabel={`Clear ${label}`}>
+                <X size={14} color={Colors.gray500} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ))}
       </View>
       <BillingFilterChips quotations={quotations} value={billing} onChange={onBillingChange} />
       <View style={styles.typeRow}>
@@ -751,6 +1074,18 @@ function QuotationSheet({
           );
         })}
       </View>
+      {sizes.length > 1 ? (
+        <View style={styles.typeRow}>
+          {['ALL', ...sizes].map((c) => {
+            const on = size === c;
+            return (
+              <TouchableOpacity key={c} onPress={() => setSize(c)} style={[styles.typeChip, on && styles.typeChipOn]}>
+                <Text style={[styles.typeChipText, on && { color: Colors.primaryDark }]}>{c === 'ALL' ? 'All sizes' : c}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      ) : null}
       <Text style={styles.resultCount}>
         {list.length} of {quotations.length}
       </Text>
@@ -759,7 +1094,7 @@ function QuotationSheet({
         keyExtractor={(q) => q.id}
         style={{ maxHeight: 440 }}
         keyboardShouldPersistTaps="handled"
-        renderItem={({ item, index }) => <QuotationCard q={item} first={index === 0} onPress={() => onPick(item)} />}
+        renderItem={({ item, index }) => <QuotationCard q={item} first={index === 0} tt={ttOf(item)} onPress={() => onPick(item)} />}
         ListEmptyComponent={<Text style={[styles.muted, { textAlign: 'center', paddingVertical: Spacing.lg }]}>No quotation matches these filters.</Text>}
       />
     </AppModal>
@@ -852,6 +1187,7 @@ function ChargeSheet({
 }
 
 const tl = StyleSheet.create({
+  grip: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
   wrap: { position: 'relative', paddingLeft: 22 },
   rail: { position: 'absolute', left: 6, top: 22, bottom: 22, borderLeftWidth: 1.5, borderColor: Colors.gray300, borderStyle: 'dashed' },
   row: { position: 'relative', justifyContent: 'center', marginTop: 6 },
@@ -859,9 +1195,7 @@ const tl = StyleSheet.create({
   dotSmall: { left: -19, width: 8, height: 8, borderRadius: 4, borderWidth: 0 },
   dotHollow: { position: 'absolute', left: -19, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: Colors.gray300, backgroundColor: Colors.white },
   box: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    justifyContent: 'center',
     minHeight: 46,
     paddingHorizontal: Spacing.md,
     borderRadius: 12,
@@ -870,16 +1204,49 @@ const tl = StyleSheet.create({
     backgroundColor: Colors.gray100,
   },
   boxMuted: { backgroundColor: Colors.white, borderColor: Colors.gray200, borderStyle: 'dashed' },
-  text: { flex: 1, fontSize: 14, color: Colors.charcoal, fontWeight: '500' },
+  text: { fontSize: 14, color: Colors.charcoal, fontWeight: '500' },
   placeholder: { color: Colors.gray400, fontWeight: '400' },
   tag: { fontSize: 11, color: Colors.gray500 },
   legLabel: { fontSize: 11, fontWeight: '700', color: Colors.gray500, marginTop: Spacing.md, marginBottom: 2 },
   pin: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 999, backgroundColor: Colors.warningLight },
   pinText: { fontSize: 11, fontWeight: '700', color: Colors.warning },
+  pinExact: { backgroundColor: Colors.successLight },
+  address: { fontSize: 11, color: Colors.gray500, marginTop: 1 },
   fee: { flexDirection: 'row', alignItems: 'center', gap: 3, width: 82, height: 30, paddingHorizontal: 7, borderRadius: 8, backgroundColor: Colors.white, borderWidth: 1, borderColor: Colors.gray200 },
+  kind: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 30, paddingHorizontal: 9, borderRadius: 8, borderWidth: 1 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  line2: { marginTop: 8 },
+  boxTwo: { paddingVertical: 10 },
+  dotTop: { top: 21 },
+  remove: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
+  kindLoad: { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' },
+  kindOffload: { backgroundColor: '#FFF7ED', borderColor: '#FED7AA' },
+  kindText: { fontSize: 11, fontWeight: '700' },
   feePrefix: { fontSize: 10, color: Colors.gray500, fontWeight: '600' },
   feeInput: { flex: 1, fontSize: 13, color: Colors.charcoal, paddingVertical: 0 },
 });
+
+/** "Only this trip" | "Save as quotation": where a typed price goes when the trip is created. */
+function PriceSaveChoice({ save, onChange, saveLabel }: { save: boolean; onChange: (save: boolean) => void; saveLabel: string }) {
+  const opt = (on: boolean, label: string, value: boolean) => (
+    <TouchableOpacity
+      style={[styles.choiceOpt, on && styles.choiceOn]}
+      onPress={() => { tap(); onChange(value); }}
+      activeOpacity={0.8}
+      accessibilityRole="radio"
+      accessibilityState={{ selected: on }}
+    >
+      {on ? <CheckCircle2 size={14} color={Colors.white} /> : null}
+      <Text style={[styles.choiceText, on && styles.choiceTextOn]} numberOfLines={1}>{label}</Text>
+    </TouchableOpacity>
+  );
+  return (
+    <View style={styles.choice} accessibilityRole="radiogroup">
+      {opt(!save, 'Only this trip', false)}
+      {opt(save, saveLabel, true)}
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
   link: { fontSize: 13, color: Colors.primary, fontWeight: '600' },
@@ -887,8 +1254,6 @@ const styles = StyleSheet.create({
   rowStart: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
   cardTitle: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: Spacing.sm },
-  infoChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.full, backgroundColor: Colors.white },
-  infoChipText: { fontSize: 12, fontWeight: '600', color: Colors.gray700 },
   selectChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -932,12 +1297,7 @@ const styles = StyleSheet.create({
   fitsRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
   fitsText: { fontSize: 11, fontWeight: '700', color: Colors.success },
   usedText: { fontSize: 11, fontWeight: '600', color: Colors.gray500 },
-  recentWrap: { marginBottom: Spacing.sm },
-  recentHead: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  recentTitle: { fontSize: 11, fontWeight: '700', color: Colors.gray500 },
-  recentChip: { flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '100%', paddingHorizontal: 11, paddingVertical: 7, borderRadius: 10, backgroundColor: Colors.gray100 },
-  recentText: { fontSize: 12, fontWeight: '600', color: Colors.charcoal, flexShrink: 1 },
-  recentCount: { fontSize: 11, fontWeight: '700', color: Colors.gray500 },
+  ttText: { fontSize: 11.5, fontWeight: '700', color: Colors.info },
   standing: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -969,11 +1329,25 @@ const styles = StyleSheet.create({
   priceActions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: Spacing.sm },
   editBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: Colors.white, borderWidth: 1, borderColor: Colors.gray200 },
   editText: { fontSize: 13, fontWeight: '700', color: Colors.charcoal },
+  saveQuoteRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
+  choice: { flexDirection: 'row', gap: 6, marginTop: 10, padding: 3, borderRadius: 12, backgroundColor: Colors.gray100 },
+  choiceOpt: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 38, borderRadius: 9, paddingHorizontal: 8 },
+  choiceOn: { backgroundColor: Colors.success },
+  choiceText: { fontSize: 13, fontWeight: '700', color: Colors.gray700 },
+  choiceTextOn: { color: Colors.white },
+  saveQuoteBox: { width: 20, height: 20, borderRadius: 6, borderWidth: 2, borderColor: Colors.gray300, alignItems: 'center', justifyContent: 'center' },
+  saveQuoteBoxOn: { backgroundColor: Colors.success, borderColor: Colors.success },
+  saveQuoteText: { fontSize: 14, fontWeight: '600', color: Colors.gray800 },
+  setPayoutBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 14, paddingVertical: 9, borderRadius: Radius.full, backgroundColor: Colors.warning },
+  setPayoutText: { fontSize: 13, fontWeight: '800', color: Colors.white },
   doneBtn: { marginTop: Spacing.md, alignSelf: 'flex-end', paddingHorizontal: 18, paddingVertical: 9, borderRadius: 999, backgroundColor: Colors.charcoal },
   doneText: { fontSize: 13, fontWeight: '700', color: Colors.white },
   sectionHint: { fontSize: 12, color: Colors.gray600, lineHeight: 17, marginTop: 2 },
   warnNote: { fontSize: 12, color: Colors.warning, fontWeight: '600', marginTop: 6 },
   note: { fontSize: 12, color: Colors.gray600, marginTop: Spacing.sm },
+  fromToRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  fromToField: { flex: 1, marginTop: 0 },
+  fromToLabel: { fontSize: 12, fontWeight: '700', color: Colors.gray600 },
   chargeRow: {
     flexDirection: 'row',
     alignItems: 'center',

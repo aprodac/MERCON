@@ -4,24 +4,28 @@
  * Documents · Service) so each screenful answers one question.
  */
 import React, { useMemo, useState } from 'react';
+import { MonthLateCard } from '../../reports/MonthLateCard';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, Image, Linking, Alert } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, ChevronRight, FileText, MapPin, MessageCircle, Navigation, Phone, Satellite, SquarePen, Truck, UserRoundCog, Wrench, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeft, ChevronRight, FileText, MapPin, MessageCircle, Navigation, Phone, Satellite, Send, SquarePen, Truck, UserRoundCog, Wrench, type LucideIcon } from 'lucide-react-native';
 import { EmptyHint, SectionLabel, TabIcon, Tile, FactRow } from '@/components/pageCues';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { truckClassOfVehicle } from '@mercon/shared-types';
 import { DriverAvatar } from '../../drivers/components/DriverAvatar';
+import { DocumentPackSheet } from '../../documents/DocumentPackSheet';
+import { DocumentViewer, type ViewerDocument } from '../../documents/DocumentViewer';
 import { operatorService, type OperatorDriverOption } from '../../../lib/operator';
-import { SAUDI_CITY_COORDS } from '../../trips/services/travelTimeService';
-import { TONE, statusChip, haversineKm, type Tone } from '../../trips/details/tripDetailsModel';
+import { nearestCity, nearestCityWithin } from '../services/place';
+import { TONE, statusChip, type Tone } from '../../trips/details/tripDetailsModel';
 import { Card, Chip, INK, MUTED, PAGE, tap } from '../../trips/details/components/parts';
 import { PickerSheet, SkeletonRows, fmtDay, fmtSar, initialsOf, niceName } from '../../trips/create/components/ui';
 import { VehicleLocationMap, mapsUrl } from './VehicleLocationMap';
 import { daysUntil, slotState, useVehicleDetail } from './useVehicleDetail';
-import type { VehicleDocSlot, VehicleTrip } from './vehicleDetailApi';
+import { vehicleDetailApi, type VehicleDocSlot, type VehicleTrip } from './vehicleDetailApi';
+import { WorkshopSheet } from './WorkshopSheet';
 
 type Tab = 'overview' | 'trips' | 'documents' | 'service';
 
@@ -42,26 +46,6 @@ const waNumber = (p?: string | null) => {
   return d.length === 9 ? `966${d}` : d;
 };
 
-/** The nearest known city and how far it is. Never invents a street address. */
-function nearestCityWithin(lat: number, lng: number): { name: string; km: number } | null {
-  let best: { name: string; km: number } | null = null;
-  const seen = new Set<string>();
-  for (const [key, [clat, clng]] of Object.entries(SAUDI_CITY_COORDS)) {
-    const id = `${clat},${clng}`;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const km = haversineKm({ lat, lng }, { lat: clat, lng: clng });
-    if (!best || km < best.km) best = { name: niceName(key.replace(/_/g, ' ')), km };
-  }
-  return best;
-}
-
-/** "Near Riyadh" within 80 km — used for the short map pill. */
-function nearestCity(lat: number, lng: number): string | null {
-  const c = nearestCityWithin(lat, lng);
-  return c && c.km <= 80 ? c.name : null;
-}
-
 const routeOf = (t: VehicleTrip) => {
   const stops = [...(t.stops ?? [])].sort((a, b) => (a.stop_sequence ?? 0) - (b.stop_sequence ?? 0));
   const out = stops.filter((s) => (s.leg_index ?? 0) === 0);
@@ -80,8 +64,12 @@ export default function VehicleDetailsScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState<Tab>('overview');
   const [driverSheet, setDriverSheet] = useState(false);
+  const [packOpen, setPackOpen] = useState(false);
+  /** The truck's documents in the in-app viewer (PDF or photo, swipe to the next). */
+  const [docView, setDocView] = useState<{ docs: ViewerDocument[]; index: number } | null>(null);
   const [drivers, setDrivers] = useState<OperatorDriverOption[] | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const [workshopOpen, setWorkshopOpen] = useState(false);
 
   const vehicle = v.vehicle;
 
@@ -148,6 +136,20 @@ export default function VehicleDetailsScreen() {
 
   const goBack = () => (router.canGoBack() ? router.back() : router.replace('/vehicles'));
 
+  const backInService = () => {
+    if (!vehicle) return;
+    Alert.alert('Back in service?', `${vehicle.plate_number} leaves the workshop and can be picked for trips again.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Back in service',
+        onPress: () =>
+          vehicleDetailApi.backInService(vehicle.id)
+            .then(() => { setToast({ message: `${vehicle.plate_number} is back in service.`, type: 'success' }); return v.refresh(); })
+            .catch((e: any) => setToast({ message: e?.response?.data?.error?.message || 'Not saved.', type: 'error' })),
+      },
+    ]);
+  };
+
   if (v.loading || !vehicle) {
     return (
       <View style={[s.page, { paddingTop: insets.top + 8 }]}>
@@ -189,10 +191,10 @@ export default function VehicleDetailsScreen() {
   const place = !hasPos ? null : !city ? coords : city.km <= 80 ? `Near ${city.name}` : `${Math.round(city.km / 10) * 10} km from ${city.name}`;
   // Tracker state, from real fields only: no device id = none fitted; a fresh tracker fix = connected; otherwise it has gone quiet.
   const gps: { label: string; tone: Tone; note: string } = !vehicle.icces_device_id
-    ? { label: 'Not installed', tone: 'gray', note: 'This truck has no GPS tracker.' }
+    ? { label: 'Not installed', tone: 'gray', note: 'None fitted' }
     : loc?.source === 'PHYSICAL_GPS' && fresh
-      ? { label: 'Connected', tone: 'green', note: 'The tracker is reporting now.' }
-      : { label: 'Not connected', tone: 'red', note: loc?.source === 'PHYSICAL_GPS' && loc.formatted_time_ago ? `Last signal ${loc.formatted_time_ago}.` : 'No signal from the tracker.' };
+      ? { label: 'Connected', tone: 'green', note: 'Reporting now' }
+      : { label: 'Not connected', tone: 'red', note: loc?.source === 'PHYSICAL_GPS' && loc.formatted_time_ago ? `Last signal ${loc.formatted_time_ago}.` : 'No signal' };
   const driver = vehicle.assignedDriver;
   const phone = driver?.phone_primary || null;
   const openTrip = (tripId: string) => router.push({ pathname: '/trip-details', params: { id: tripId } });
@@ -205,6 +207,15 @@ export default function VehicleDetailsScreen() {
     { key: 'map', label: 'Directions', icon: Navigation, onPress: hasPos ? () => Linking.openURL(mapsUrl(loc!.latitude!, loc!.longitude!)).catch(() => {}) : undefined },
     { key: 'driver', label: driver ? 'Change driver' : 'Assign driver', icon: UserRoundCog, onPress: openDriverSheet },
   ];
+
+  // Workshop: send the truck in, or bring it back (TestFlight: "how to mark the vehicle as gone for maintenance").
+  const inMaintenance = inWorkshop || vehicle.status === 'Maintenance';
+  const workshopButton = (vehicle.status === 'OnTrip' || v.trips.current) && !inMaintenance ? null : (
+    <TouchableOpacity style={[s.workshopBtn, inMaintenance && s.workshopBtnBack]} activeOpacity={0.8} onPress={() => { tap(); if (inMaintenance) backInService(); else setWorkshopOpen(true); }} accessibilityRole="button">
+      <Wrench size={16} color={inMaintenance ? '#fff' : INK} strokeWidth={2.3} />
+      <Text style={[s.workshopBtnText, inMaintenance && { color: '#fff' }]}>{inMaintenance ? 'Back in service' : 'Send to workshop'}</Text>
+    </TouchableOpacity>
+  );
 
   const tabs: { id: Tab; label: string; badge?: number }[] = [
     { id: 'overview', label: 'Overview' },
@@ -300,7 +311,7 @@ export default function VehicleDetailsScreen() {
                     <Text style={s.sub} numberOfLines={1}>
                       {hasPos
                         ? [fromDriver ? 'Driver’s phone' : 'Truck GPS', place !== coords ? coords : null].filter(Boolean).join('  ·  ')
-                        :'Neither the truck nor its driver has sent a position.'}
+                        : 'No GPS, no driver phone'}
                     </Text>
                   </View>
                 </View>
@@ -342,8 +353,10 @@ export default function VehicleDetailsScreen() {
                     {niceName(workshop.workshop_name)} · since {fmtDay(workshop.start_date.slice(0, 10))}
                     {workshop.end_date ? ` · until ${fmtDay(workshop.end_date.slice(0, 10))}` : ''}
                   </Text>
+                  {workshopButton}
                 </Card>
               ) : null}
+              {!(inWorkshop && workshop) ? workshopButton : null}
               {liveTrip ? <TripNow trip={liveTrip} upcoming={!v.trips.current} onOpen={() => openTrip(liveTrip.id)} /> : null}
 
               {/* This month */}
@@ -367,6 +380,8 @@ export default function VehicleDetailsScreen() {
                 )}
               </Card>
 
+              <MonthLateCard kind="truck" id={vehicle.id} />
+
               {/* The truck itself */}
               <Card style={{ paddingVertical: 4 }}>
                 <TouchableOpacity disabled={!odoStale} onPress={editVehicle} activeOpacity={0.6}>
@@ -379,6 +394,7 @@ export default function VehicleDetailsScreen() {
                   </TouchableOpacity>
                 ) : null}
                 <FactRow label="Capacity" value={`${cls}  ·  ${(vehicle.capacity_kg || 0).toLocaleString('en-US')} kg`} />
+                <FactRow label="Tailgate" value={vehicle.has_tailgate ? 'Yes' : 'No'} />
                 {vehicle.trailer_number ? (
                   <FactRow
                     label="Trailer"
@@ -430,6 +446,11 @@ export default function VehicleDetailsScreen() {
           ) : null}
 
           {tab === 'documents' ? (
+            <>
+            <TouchableOpacity style={s.sendDocs} onPress={() => { tap(); setPackOpen(true); }} activeOpacity={0.85}>
+              <Send size={16} color={Colors.white} strokeWidth={2.3} />
+              <Text style={s.sendDocsText}>Send documents as one PDF</Text>
+            </TouchableOpacity>
             <Card style={s.listCard}>
               {v.docSlotsLoading ? (
                 <View style={s.listEmpty}><SkeletonRows rows={3} height={32} /></View>
@@ -438,12 +459,32 @@ export default function VehicleDetailsScreen() {
               ) : v.docSlots.length === 0 ? (
                 <EmptyHint>No document types are set up for trucks.</EmptyHint>
               ) : (
-                v.docSlots.map((x, i) => <DocRow key={x.documentType.id} slot={x} first={i === 0} />)
+                v.docSlots.map((x, i) => (
+                  <DocRow
+                    key={x.documentType.id}
+                    slot={x}
+                    first={i === 0}
+                    onOpen={() => {
+                      const filed = v.docSlots.filter((y) => fileOfSlot(y));
+                      const docs: ViewerDocument[] = filed.map((y) => ({
+                        id: y.document!.id,
+                        url: fileOfSlot(y)!,
+                        title: y.documentType.name,
+                        subtitle: [vehicle.plate_number, y.document?.expiry_date ? `Expires ${fmtDay(y.document.expiry_date.slice(0, 10))}` : null].filter(Boolean).join(' · '),
+                      }));
+                      const index = filed.indexOf(x);
+                      if (index >= 0) setDocView({ docs, index });
+                    }}
+                  />
+                ))
               )}
             </Card>
+            </>
           ) : null}
 
           {tab === 'service' ? (
+            <>
+            {workshopButton}
             <Card style={s.listCard}>
               {v.maintenanceLoading ? (
                 <View style={s.listEmpty}><SkeletonRows rows={2} height={32} /></View>
@@ -470,9 +511,22 @@ export default function VehicleDetailsScreen() {
                 })
               )}
             </Card>
+            </>
           ) : null}
         </View>
       </ScrollView>
+      <WorkshopSheet
+        visible={workshopOpen}
+        vehicleId={vehicle.id}
+        plate={vehicle.plate_number}
+        odometer={vehicle.current_odometer ?? 0}
+        onClose={() => setWorkshopOpen(false)}
+        onDone={(message) => { setToast({ message, type: 'success' }); v.refresh(); }}
+      />
+      <DocumentViewer docs={docView?.docs ?? null} startIndex={docView?.index ?? 0} onClose={() => setDocView(null)} />
+      {vehicle && packOpen ? (
+        <DocumentPackSheet visible onClose={() => setPackOpen(false)} kind="Vehicle" ownerId={vehicle.id} ownerName={vehicle.plate_number || 'Truck'} />
+      ) : null}
 
       {/* Back and edit, floating over the map */}
       <TouchableOpacity style={[s.float, s.floatLeft, { top: insets.top + 8 }]} onPress={goBack} accessibilityLabel="Back">
@@ -558,7 +612,9 @@ function TripNow({ trip, upcoming, onOpen }: { trip: VehicleTrip; upcoming: bool
 }
 
 /** One document type and the current document filed under it — the same rows the web's vehicle documents page shows. */
-function DocRow({ slot, first }: { slot: VehicleDocSlot; first: boolean }) {
+const fileOfSlot = (slot: VehicleDocSlot) => slot.document?.file_url || slot.document?.files?.[0]?.file_url || null;
+
+function DocRow({ slot, first, onOpen }: { slot: VehicleDocSlot; first: boolean; onOpen: () => void }) {
   const st = slotState(slot);
   const days = daysUntil(slot.document?.expiry_date);
   const tone: Tone = st === 'expired' || st === 'missing' ? 'red' : st === 'expiring' ? 'amber' : 'green';
@@ -575,7 +631,7 @@ function DocRow({ slot, first }: { slot: VehicleDocSlot; first: boolean }) {
   const url = resolveMediaUrl(slot.document?.file_url || slot.document?.files?.[0]?.file_url);
   const quiet = st === 'missing';
   return (
-    <TouchableOpacity style={[s.line, !first && s.lineBorder]} disabled={!url} activeOpacity={0.6} onPress={() => url && Linking.openURL(url)}>
+    <TouchableOpacity style={[s.line, !first && s.lineBorder]} disabled={!url} activeOpacity={0.6} onPress={onOpen}>
       <View style={[s.iconTile, { backgroundColor: quiet ? '#F4F4F5' : TONE[tone].bg }]}>
         <FileText size={16} color={quiet ? MUTED : TONE[tone].fg} strokeWidth={2.2} />
       </View>
@@ -629,6 +685,9 @@ const s = StyleSheet.create({
   link: { fontSize: 13, fontWeight: '700', color: Colors.primary },
 
   accentCard: { overflow: 'hidden', gap: 8 },
+  workshopBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 46, borderRadius: 14, borderWidth: 1, borderColor: '#D4D4D8', backgroundColor: Colors.white },
+  workshopBtnBack: { backgroundColor: '#15803D', borderColor: '#15803D' },
+  workshopBtnText: { fontSize: 14.5, fontWeight: '800', color: INK },
   accent: { position: 'absolute', left: 0, top: 0, bottom: 0, width: 4 },
   steps: { flexDirection: 'row', gap: 3 },
   step: { width: 14, height: 5, borderRadius: 3 },
@@ -646,6 +705,8 @@ const s = StyleSheet.create({
   hintText: { fontSize: 12.5, fontWeight: '600', color: TONE.amber.fg },
 
   listCard: { paddingVertical: 4 },
+  sendDocs: { height: 46, borderRadius: 14, backgroundColor: Colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  sendDocsText: { color: Colors.white, fontSize: 15, fontWeight: '700' },
   listEmpty: { paddingVertical: 12 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 11 },
   lineBorder: { borderTopWidth: 1, borderTopColor: '#F1F1F3' },

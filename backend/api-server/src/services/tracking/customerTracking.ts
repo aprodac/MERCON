@@ -21,12 +21,14 @@
 import type { PrismaClient } from '@prisma/client';
 import { logger } from '../../utils/logger';
 import { getDrivingRouteThrough, MAX_ROUTE_POINTS, RoutingUnavailableError, type GeoPoint, type RouteResult } from '../routing/routeProvider';
+import { getRouteAhead } from '../routing/routeAhead';
 import { SHARE_LINK_TTL_DAYS, newShareToken } from '../operatorInbox';
 import { loadTripOverview, thinPath, type TripOverview, type TripPhase } from '../tripOverview';
 import { loadTripMedia, type LiveStop, type LiveTripMedia } from '../fleetLiveMap';
 import { publicImage } from './publicImages';
-import { whatsAppGroupUrl } from '@mercon/shared-types';
+import { whatsAppGroupUrl, TRUCK_MAX_KPH, truckDriveSeconds, transitPlan, isDutyCategory, TRANSIT_GRACE_MIN } from '@mercon/shared-types';
 import { logLinkOpen } from './linkOpens';
+import { namesFor, placeKey } from '../geo/placeNames';
 
 export const TRACKING_UPDATE_KEY = 'tracking';
 export const TRACKING_CHANNEL = 'tracking_link';
@@ -35,13 +37,15 @@ export const TRACKING_AFTER_END_DAYS = 7;
 /**
  * The routing provider times a car. A loaded truck averages less, so an ETA
  * never assumes a faster average than this — a customer holds us to the time
- * we show, and arriving early is fine where arriving late is not.
+ * we show, and arriving early is fine where arriving late is not. The one
+ * shared number (@mercon/shared-types fleetRules), same as every map.
  */
-export const TRUCK_MAX_AVG_KMH = 80;
+export const TRUCK_MAX_AVG_KMH = TRUCK_MAX_KPH;
 /** Past this, a position is too old to base an ETA on. */
 export const ETA_STALE_MS = 30 * 60_000;
 /** Minutes of slack before an arrival counts as late — same as the dashboard. */
-export const LATE_GRACE_MIN = 5;
+// The one grace for "late" (owner, 15 Nov), the same as every other screen.
+export const LATE_GRACE_MIN = TRANSIT_GRACE_MIN;
 const MAX_PUBLIC_PATH_POINTS = 400;
 const MAX_PUBLIC_ROUTE_POINTS = 600;
 const MAX_PHOTOS_PER_STOP = 12;
@@ -136,6 +140,8 @@ export interface PublicTracking {
     recorded_at: string;
     fresh: boolean;
     moving: boolean;
+    /** The nearest town ("Al Quwayiyah"), once looked up — null until then. */
+    place?: string | null;
   } | null;
   /** Drive to the next stop (to the pickup for a trip that hasn't started). */
   eta: { stop_index: number; arrival: string; seconds: number; distance_m: number } | null;
@@ -161,6 +167,8 @@ export interface TrackingTripMeta {
   ref_id: string | null;
   status: string;
   vehicle_type: string | null;
+  /** The line type: a 10 / 12 h duty has no transit time to judge stops by. */
+  rate_category?: string | null;
   planned_start: Date | null;
   actual_start: Date | null;
   actual_end: Date | null;
@@ -198,10 +206,7 @@ const optionsKey = (o: TrackingOptions) =>
 // ── Pure helpers ────────────────────────────────────────────────────────────
 
 /** Drive time a truck needs: the provider's time, but never faster than TRUCK_MAX_AVG_KMH on average. */
-export function truckSeconds(distanceMeters: number, providerSeconds: number): number {
-  const floor = distanceMeters / (TRUCK_MAX_AVG_KMH / 3.6);
-  return Math.round(Math.max(providerSeconds, floor));
-}
+export const truckSeconds = truckDriveSeconds;
 
 export function firstName(full: string | null | undefined): string | null {
   const f = (full ?? '').trim().split(/\s+/)[0];
@@ -331,6 +336,8 @@ export function buildPublicTracking(input: {
   all: RouteResult | null;
   media?: LiveTripMedia | null;
   customer?: { name: string; logo_url: string | null } | null;
+  /** The nearest town to the truck's position (see truckPlace). */
+  place?: string | null;
   now: Date;
 }): PublicTracking {
   const { overview, meta, ahead, all, now, options } = input;
@@ -367,11 +374,31 @@ export function buildPublicTracking(input: {
     progress = { done_m: Math.round(all.distanceMeters), total_m: Math.round(all.distanceMeters), pct: 100 };
   }
 
+  // Due by the transit time (shared-types tripTransit): the loading at its booked time, a leg's last
+  // stop at leaving the loading + the TT. A stop in between has no deadline for the customer to see —
+  // its booked time was only spread out from the TT (TestFlight 14 Nov, TRP-0344).
+  const plan = transitPlan({
+    rate_category: meta.rate_category ?? null,
+    planned_start: meta.planned_start,
+    actual_start: meta.actual_start,
+    stops: overview.stops.map((s) => ({
+      stop_sequence: s.sequence, stop_type: s.type, leg_index: s.leg_index, planned_arrival: s.planned_arrival,
+      actual_arrival: s.actual_arrival, actual_departure: s.actual_departure, location_lat: s.lat, location_lng: s.lng,
+    })),
+  });
+  const dueOf = (i: number): string | null => {
+    const p = plan[i];
+    if (!p) return overview.stops[i]?.planned_arrival ?? null;
+    if (p.role === 'pace' && !isDutyCategory(meta.rate_category)) return null;
+    const booked = overview.stops[i]?.planned_arrival ?? null;
+    if (!p.due || (booked && Date.parse(booked) === p.due.getTime())) return booked;
+    return p.due.toISOString();
+  };
   const stops: PublicTrackingStop[] = overview.stops.map((s, i) => {
     const state: PublicTrackingStop['state'] = phase === 'done' || s.actual_arrival
       ? 'done'
       : i === nextIdx && phase !== 'cancelled' ? 'next' : 'upcoming';
-    const due = options.show_deadline ? s.planned_arrival : null;
+    const due = options.show_deadline ? dueOf(i) : null;
     return {
       name: stopName(s, i),
       type: s.type,
@@ -387,7 +414,7 @@ export function buildPublicTracking(input: {
   });
 
   const nextStop = nextIdx != null ? overview.stops[nextIdx] : null;
-  const punctualityMin = options.show_deadline && eta && nextStop ? lateMinutes(eta.arrival, nextStop.planned_arrival) : null;
+  const punctualityMin = options.show_deadline && eta && nextStop && nextIdx != null && dueOf(nextIdx) ? lateMinutes(eta.arrival, dueOf(nextIdx)) : null;
   const delayReason = options.show_delay_reason && live && nextStop
     ? media?.stops.find((m) => m.stop_id === nextStop.id)?.delay?.reason ?? null
     : null;
@@ -425,6 +452,7 @@ export function buildPublicTracking(input: {
       recorded_at: pos.recorded_at,
       fresh: pos.fresh,
       moving: pos.fresh && (pos.speed_kph ?? 0) > 3,
+      place: input.place ?? null,
     } : null,
     eta,
     eta_gap,
@@ -443,11 +471,11 @@ export function buildPublicTracking(input: {
 // ── Routes and payloads, cached ─────────────────────────────────────────────
 // A tracking page is polled by every customer who has it open, and the
 // customer-wide page asks for every truck at once. Routing goes to a
-// third-party provider, so answers are cached: the road ahead per ~1 km of
-// truck movement, the whole-trip route per trip, and the finished payload per
+// third-party provider, so answers are cached: the road to the next stop is
+// the operators' shared route (routeAhead.ts), the routes through the stops
+// are kept per trip, and the finished payload per
 // trip for a few seconds.
 
-const AHEAD_TTL_MS = 5 * 60_000;
 const ALL_TTL_MS = 6 * 60 * 60_000;
 const PAYLOAD_TTL_MS = 20_000;
 const CACHE_MAX = 500;
@@ -472,6 +500,41 @@ async function cachedRoute(key: string, ttl: number, points: GeoPoint[]): Promis
   return route;
 }
 
+/**
+ * The truck's road through its remaining stops, as the customer sees it. To
+ * the next stop it is the operators' own shared route (routeAhead.ts: one
+ * route per trip, started in the truck's heading, trimmed as it drives, the
+ * arrival held steady) — so the customer's ETA is the very one on the
+ * operators' maps. From there on, the route through the later stops (cached
+ * per trip). Null when the next stop can't be routed.
+ */
+async function roadAhead(
+  tripId: string,
+  pos: { lat: number; lng: number; heading_deg: number | null; speed_kph: number | null; accuracy_m: number | null },
+  remaining: LiveStop[],
+  now: Date,
+): Promise<RouteResult | null> {
+  const next = remaining[0];
+  if (!next || next.lat == null || next.lng == null || (next.lat === 0 && next.lng === 0)) return null;
+  let first;
+  try {
+    first = await getRouteAhead(tripId, pos, { id: next.id, lat: next.lat, lng: next.lng }, now.getTime());
+  } catch (err) {
+    if (!(err instanceof RoutingUnavailableError)) logger.warn({ err }, '[tracking] road ahead failed');
+    return null;
+  }
+  const later = remaining.map(pointOf).filter((p): p is GeoPoint => !!p);
+  const restKey = `rest:${tripId}:${later.map((p) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`).join(';')}`;
+  const rest = later.length >= 2 ? await cachedRoute(restKey, ALL_TTL_MS, later) : null;
+  return {
+    geometry: [...first.geometry, ...(rest?.geometry.slice(1) ?? [])],
+    distanceMeters: first.distanceMeters + (rest?.distanceMeters ?? 0),
+    durationSeconds: first.durationSeconds + (rest?.durationSeconds ?? 0),
+    legs: [{ distanceMeters: first.distanceMeters, durationSeconds: first.durationSeconds }, ...(rest?.legs ?? [])],
+    provider: first.provider,
+  };
+}
+
 /** For tests. */
 export function clearTrackingCaches(): void {
   routeCache.clear();
@@ -487,7 +550,7 @@ export const CUSTOMER_TRACKING_SELECT = {
 
 const META_SELECT = {
   created_by: true,
-  ref_id: true, status: true, vehicle_type: true, planned_start: true, actual_start: true, actual_end: true, updatedAt: true, is_third_party: true,
+  ref_id: true, status: true, vehicle_type: true, rate_category: true, planned_start: true, actual_start: true, actual_end: true, updatedAt: true, is_third_party: true,
   vehicle: { select: { id: true, plate_number: true, asset_type: true, image_url: true } },
   driver: { select: { id: true, first_name: true, avatar_url: true } },
   subcontract: { select: { vehiclePlate: true, vehicleType: true, driverName: true } },
@@ -549,12 +612,10 @@ export async function buildTripTracking(
   const pos = overview.unit?.position;
   if (pos && (overview.phase === 'active' || overview.phase === 'planned')) {
     const from = overview.phase === 'planned' ? 0 : overview.next_stop_index;
-    const remaining = from == null ? [] : overview.stops.slice(from).map(pointOf).filter((p): p is GeoPoint => !!p);
-    if (remaining.length) {
-      const key = `ahead:${tripId}:${from}:${pos.lat.toFixed(2)},${pos.lng.toFixed(2)}`;
-      ahead = await cachedRoute(key, AHEAD_TTL_MS, [{ lat: pos.lat, lng: pos.lng }, ...remaining]);
-    }
+    ahead = from == null ? null : await roadAhead(tripId, pos, overview.stops.slice(from), now);
   }
+
+  const place = pos && (overview.phase === 'active' || overview.phase === 'planned') ? await truckPlace(db, pos) : null;
 
   // Photos go out as links only — an inline (base64) image is moved to a file first.
   const [logo, avatar, truckPhoto] = await Promise.all([
@@ -574,9 +635,28 @@ export async function buildTripTracking(
     ask_group_url: whatsAppGroupUrl(meta.customer?.whatsapp_group_link),
     support_whatsapp: (await teamWhatsApp(db, meta.created_by)) ?? ctx.brand.support_whatsapp,
   };
-  const data = buildPublicTracking({ overview, meta: linkedMeta, brand, timezone: ctx.timezone, options, ahead, all, media, customer, now });
+  const data = buildPublicTracking({ overview, meta: linkedMeta, brand, timezone: ctx.timezone, options, ahead, all, media, customer, place, now });
   remember(payloadCache, cacheKey, { at: now.getTime(), data });
   return data;
+}
+
+/**
+ * The town the truck is near, for the customer page ("Near Al Quwayiyah ·
+ * 15:32"). Looked up per ~1 km (two decimals), so a moving truck asks for a
+ * new name at most once a kilometre; an unknown spot is named in the
+ * background and shows on the next refresh.
+ */
+async function truckPlace(db: PrismaClient, pos: { lat: number; lng: number }): Promise<string | null> {
+  const pt = { lat: Number(pos.lat.toFixed(2)), lng: Number(pos.lng.toFixed(2)) };
+  const names = await namesFor(db, [pt]);
+  return townOf(names.get(placeKey(pt.lat, pt.lng)) ?? null);
+}
+
+/** "Route 40, near Al Quwayiyah" → "Al Quwayiyah" — the customer sees the town, not the road. Exported for tests. */
+export function townOf(name: string | null): string | null {
+  if (!name) return null;
+  const near = /(?:^|,\s*)near\s+(.+)$/i.exec(name);
+  return (near ? near[1] : name).trim() || null;
 }
 
 export type TrackingLookup =
