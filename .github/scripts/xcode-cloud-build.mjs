@@ -86,6 +86,22 @@ if (!workflow) {
 }
 if (workflow.attributes.isEnabled === false) fail(`Workflow "${workflowName}" is disabled in App Store Connect.`);
 
+// 2b. App extensions need their own App ID before Xcode Cloud can sign them —
+// its automatic signing can't register one ("Automatic signing cannot register
+// bundle identifier"). Register any that are missing (no capabilities needed).
+const EXTENSIONS = {
+  'com.linaul.operator': ['com.linaul.operator.NotificationService'],
+};
+for (const identifier of EXTENSIONS[bundleId] || []) {
+  const found = await api(`/v1/bundleIds?filter[identifier]=${encodeURIComponent(identifier)}&limit=200`);
+  if (found.data.some((b) => b.attributes.identifier === identifier)) continue;
+  await api('/v1/bundleIds', {
+    method: 'POST',
+    body: JSON.stringify({ data: { type: 'bundleIds', attributes: { identifier, name: identifier.replace(/\./g, ' '), platform: 'IOS' } } }),
+  });
+  summary(`Registered App ID \`${identifier}\` (app extension) with Apple.`);
+}
+
 // 3. The branch, as Xcode Cloud knows it.
 const repo = await api(`/v1/ciWorkflows/${workflow.id}/repository`);
 const refs = await all(`/v1/scmRepositories/${repo.data.id}/gitReferences?limit=200`);
