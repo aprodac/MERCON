@@ -73,6 +73,11 @@ move the stack there and point the DNS record at it.
 3. TestFlight → create an internal group for each app and add testers.
 
 ### 3. Xcode Cloud workflows (Hysam, on the Mac, ~20 min per app)
+**Done 2026-11-24:** products LinaulDriver + LinaulOperator, App Store Connect apps
+"LinaulDriver" / "LinaulOperator" (created by Xcode), workflow `Internal TestFlight Build`
+(manual start, Archive → TestFlight internal). The auto-made `Default` workflows are switched off.
+No TestFlight tester groups yet — add them in App Store Connect → TestFlight.
+
 Same as Mercon's in `docs/XCODE_CLOUD_SETUP.md`, but on the Linaul project:
 1. Pull the branch that has `ios-linaul/`, then
    `cd frontend/mobile-app && npm ci`.
@@ -80,7 +85,7 @@ Same as Mercon's in `docs/XCODE_CLOUD_SETUP.md`, but on the Linaul project:
    generated; this only adds Pods).
 3. Open `driver-app/ios-linaul/LinaulDriver.xcworkspace` → Integrate → Create
    Workflow. Product **LinaulDriver**, app *Linaul Driver*.
-   - Name exactly `TestFlight`. Start condition: manual only.
+   - Name `Internal TestFlight Build` (what Xcode's distribution setup names it; the GitHub button looks for that name on `com.linaul.*`). Start condition: manual only.
    - Archive action: iOS, scheme `LinaulDriver`, distribution TestFlight
      (internal testing). Post-action: TestFlight internal group.
    - No environment variables needed (to point a build at another server,
