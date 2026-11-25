@@ -19,7 +19,7 @@ import { splitDelayReason } from '../utils/delayReason';
 import { isUuid } from '../utils/uuid';
 import { deliveryPunctuality, historyFinishedAt } from '../services/driverPerformance';
 import { TRIP_LOG_OPERATION, TRIP_LOG_STATE, TRIP_LOG_UNDO_MINUTES, canUndoTripLogEntry, tripLogEntries, usesTripLog } from '@mercon/shared-types';
-import { DAY_QUEUE_STATUSES, deploymentTimezone, findTripAhead, findTripOnTheRoad, orderDriverQueue, tripAheadIn, tripLogFinishAllowed, tripLogFinishProblem, tripWaitingError } from '../services/sameDayTrips';
+import { DAY_QUEUE_STATUSES, deploymentTimezone, findTripAhead, findTripOnTheRoad, isOnTheRoad, isWaitingToStart, orderDriverQueue, tripAheadIn, tripLogFinishAllowed, tripLogFinishProblem, tripWaitingError } from '../services/sameDayTrips';
 
 /**
  * Everything the driver's app needs about a trip, in one shape.
@@ -130,8 +130,10 @@ export const getCurrentTrip = async (req: Request, res: Response) => {
   const include = tripInclude;
 
   try {
-    // 1. Prefer an active in-progress / loading / transit trip.
-    let trip = await prisma.trip.findFirst({
+    // 1. Prefer a trip on the road. A Delayed trip that was never started is
+    // only late to start: it waits in the queue below like a Scheduled one, so
+    // Home shows the trip the driver is allowed to start (#9570).
+    const active = await prisma.trip.findMany({
       where: {
         driverId,
         deletedAt: null,
@@ -146,9 +148,12 @@ export const getCurrentTrip = async (req: Request, res: Response) => {
           { driver_workflow_state: { not: 'COMPLETED' } }
         ]
       },
-      include,
+      select: { id: true, status: true, actual_start: true, driver_workflow_state: true },
       orderBy: { updatedAt: 'desc' },
+      take: 20,
     });
+    const onRoad = active.find(isOnTheRoad);
+    let trip = onRoad ? await prisma.trip.findUnique({ where: { id: onRoad.id }, include }) : null;
 
     // 2. Otherwise the next upcoming trip that is assigned (Scheduled or Draft):
     // the earliest day, and on a day with two trips the one created first —
@@ -158,17 +163,18 @@ export const getCurrentTrip = async (req: Request, res: Response) => {
         where: {
           driverId,
           deletedAt: null,
-          status: { in: [TripStatus.Scheduled, TripStatus.Draft] },
+          status: { in: [TripStatus.Scheduled, TripStatus.Draft, TripStatus.Delayed] },
           OR: [
             { driver_workflow_state: null },
             { driver_workflow_state: { not: 'COMPLETED' } }
           ]
         },
-        select: { id: true, planned_start: true, createdAt: true },
+        select: { id: true, status: true, actual_start: true, driver_workflow_state: true, planned_start: true, createdAt: true },
         orderBy: [{ planned_start: 'asc' }, { createdAt: 'asc' }],
-        take: 10,
+        take: 20,
       });
-      const first = orderDriverQueue(upcoming, await deploymentTimezone())[0];
+      const waiting = upcoming.filter((t) => t.status !== TripStatus.Delayed || isWaitingToStart(t));
+      const first = orderDriverQueue(waiting, await deploymentTimezone())[0];
       trip = first ? await prisma.trip.findUnique({ where: { id: first.id }, include }) : null;
     }
 
@@ -241,7 +247,8 @@ export const getScheduledTrips = async (req: Request, res: Response) => {
       where: {
         driverId,
         deletedAt: null,
-        status: { in: [TripStatus.Draft, TripStatus.Scheduled] },
+        // Delayed: late to start but not started yet — still upcoming (#9570).
+        status: { in: [TripStatus.Draft, TripStatus.Scheduled, TripStatus.Delayed] },
         OR: [
           { driver_workflow_state: null },
           { driver_workflow_state: { not: 'COMPLETED' } }
@@ -250,7 +257,7 @@ export const getScheduledTrips = async (req: Request, res: Response) => {
       include: tripInclude,
       orderBy: [{ planned_start: 'asc' }, { createdAt: 'asc' }],
       take: 20,
-    });
+    }).then((rows) => rows.filter((t) => t.status !== TripStatus.Delayed || isWaitingToStart(t)));
 
     // Two trips on one day: the one created first comes first, and the later
     // one says which trip it waits for.
@@ -349,8 +356,8 @@ export const updateTripStatus = async (req: Request, res: Response) => {
       return res.status(409).json({ success: false, error: { message: `This trip is already ${trip.status === TripStatus.Cancelled ? 'cancelled' : 'finished'}` } });
     }
     // A second trip on the same day starts only once the driver's earlier one
-    // (created first) is finished.
-    const notStarted = (trip.status === TripStatus.Scheduled || trip.status === TripStatus.Draft) && !trip.driver_workflow_state;
+    // (created first) is finished. A trip Delayed before it started is still waiting (#9570).
+    const notStarted = isWaitingToStart(trip);
     if (notStarted && status !== TripStatus.Cancelled) {
       const ahead = await findTripAhead(trip, driverId);
       if (ahead) {
@@ -861,8 +868,9 @@ async function beginTripLog(
   // Already on the road (the office marked the arrival or loading first — TRP-0092, 29 Oct:
   // "Loading" was refused as "already finished"): it just switches to the trip log, keeping
   // the stop times the office set. Only a trip not started yet waits for an earlier one.
-  const notStarted: TripStatus[] = [TripStatus.Draft, TripStatus.Scheduled];
-  const ahead = notStarted.includes(trip.status) ? await findTripAhead(trip, driverId) : null;
+  // A trip Delayed before it was started is still waiting too (#9570).
+  const waiting = trip.status === TripStatus.Draft || trip.status === TripStatus.Scheduled || isWaitingToStart(trip);
+  const ahead = waiting ? await findTripAhead(trip, driverId) : null;
   if (ahead) {
     return { refused: { status: 409, error: { code: 'TRIP_WAITING', message: `Finish ${ahead.ref_id ?? 'your earlier trip today'} first — this trip starts after it.` } } };
   }
