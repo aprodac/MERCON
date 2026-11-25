@@ -47,6 +47,10 @@ const SharedUpdatePage = lazyWithRetry(() => import('@/pages/public/SharedUpdate
 const TrackingPage = lazyWithRetry(() => import('@/pages/public/TrackingPage'));
 const FleetTrackingPage = lazyWithRetry(() => import('@/pages/public/FleetTrackingPage'));
 const PartnerPage = lazyWithRetry(() => import('@/pages/public/PartnerPage'));
+// Job orders (opt-in module)
+const OrderListPage           = lazyWithRetry(() => import('@/pages/orders/OrderListPage'));
+const CreateOrderPage         = lazyWithRetry(() => import('@/pages/orders/CreateOrderPage'));
+const OrderDetailsPage        = lazyWithRetry(() => import('@/pages/orders/OrderDetailsPage'));
 const ThirdPartyListPage      = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyListPage'));
 const ThirdPartyDetailsPage   = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyDetailsPage'));
 
@@ -326,6 +330,11 @@ export default function AppRouter() {
             <Route path="/trips/new"                element={<RequireModule moduleKey="trips"><CreateTripPage /></RequireModule>} />
             {/* Literal path before /trips/:id, which would otherwise match it. */}
             <Route path="/trips/monthly"            element={<RequireModule moduleKey="trips"><MonthlyTripsPage /></RequireModule>} />
+            {/* Job orders */}
+            <Route path="/orders"                   element={<RequireModule moduleKey="job-orders"><OrderListPage /></RequireModule>} />
+            <Route path="/orders/new"               element={<RequireModule moduleKey="job-orders"><CreateOrderPage /></RequireModule>} />
+            <Route path="/orders/:id"               element={<RequireModule moduleKey="job-orders"><WithIdKey Page={OrderDetailsPage} /></RequireModule>} />
+            <Route path="/orders/:id/edit"          element={<RequireModule moduleKey="job-orders"><WithIdKey Page={CreateOrderPage} /></RequireModule>} />
             <Route path="/trips/monthly/new"        element={<Navigate to="/trips/new?mode=monthly" replace />} />
             <Route path="/trips/:id"                element={<RequireModule moduleKey="trips"><WithIdKey Page={TripDetailsPage} /></RequireModule>} />
             <Route path="/trips/:id/edit"           element={<RequireModule moduleKey="trips"><WithIdKey Page={EditTripPage} /></RequireModule>} />

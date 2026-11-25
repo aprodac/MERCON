@@ -5,9 +5,9 @@ import {
   FolderTree, CalendarCheck, BarChart3, FileBarChart, Coins, TrendingUp,
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
-  ArrowLeftRight, Percent, Banknote, Eraser, Sparkles,
+  ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, ClipboardList,
 } from 'lucide-react';
-import type { ModuleKey } from '@mercon/shared-types';
+import { OPT_IN_MODULE_KEYS, type ModuleKey } from '@mercon/shared-types';
 
 /**
  * Single source of truth for the app's navigation. The sidebar, the ⌘K palette, the "+ New" menu,
@@ -149,6 +149,7 @@ export const NAV_PAGES: NavPage[] = [
     id: 'trips', label: 'Trips', path: '/trips', icon: Truck, section: 'operations', moduleKey: 'trips', keywords: ['dispatch', 'shipments'],
     match: (p) => p === '/trips' || (p.startsWith('/trips/') && !p.startsWith('/trips/monthly')),
   },
+  { id: 'job-orders', label: 'Orders', path: '/orders', icon: ClipboardList, section: 'operations', moduleKey: 'job-orders', keywords: ['job orders', 'customer orders', 'services'] },
   { id: 'monthly-trips', label: 'Monthly trips', path: '/trips/monthly', icon: CalendarRange, section: 'operations', moduleKey: 'trips', keywords: ['agreement', 'contract'] },
   {
     id: 'quotations', label: 'Quotations', path: '/quotations', icon: Calculator, section: 'operations', moduleKey: 'quotations', permissionKey: 'quotations.view',
@@ -214,6 +215,7 @@ export const NAV_PAGES: NavPage[] = [
 
 export const NAV_ACTIONS: NavAction[] = [
   { id: 'new-trip', label: 'New trip', path: '/trips/new', icon: Truck, section: 'operations', moduleKey: 'trips', shortcut: 'Alt+T' },
+  { id: 'new-job-order', label: 'New order', path: '/orders/new', icon: ClipboardList, section: 'operations', moduleKey: 'job-orders' },
   { id: 'new-quotation', label: 'New quotation', path: '/quotations/new', icon: Calculator, section: 'operations', moduleKey: 'quotations', permissionKey: 'quotations.view' },
   { id: 'new-customer', label: 'New customer', path: '/customers/new', icon: Building2, section: 'operations', moduleKey: 'customers' },
   { id: 'new-vehicle', label: 'New vehicle', path: '/vehicles/new', icon: Car, section: 'fleet', moduleKey: 'vehicles' },
@@ -281,6 +283,11 @@ export function resolveNavAccess(entry: NavAccessFields, ctx: NavAccessContext):
   if (entry.superAdminOnly && !ctx.isSuperAdmin) return 'hidden';
   if (entry.adminOnly && !(ctx.isSuperAdmin || ctx.userRole === 'Admin')) return 'hidden';
   if (entry.permissionKey && !ctx.can(entry.permissionKey)) return 'hidden';
+  // Opt-in modules (job orders) stay out of the menu until switched on — for super admins too,
+  // so a deployment that doesn't use them (Mercon) looks exactly as before.
+  if (entry.moduleKey && OPT_IN_MODULE_KEYS.includes(entry.moduleKey) && !(ctx.enabledModules ?? []).includes(entry.moduleKey)) {
+    return 'hidden';
+  }
   if (entry.moduleKey && !ctx.isSuperAdmin && Array.isArray(ctx.enabledModules) && !ctx.enabledModules.includes(entry.moduleKey)) {
     return ctx.hiddenModules?.includes(entry.moduleKey) ? 'hidden' : 'locked';
   }

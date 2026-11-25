@@ -258,8 +258,20 @@ export const MODULE_KEYS = [
   'recycle-bin',
   'finance',
   'zatca',
+  'job-orders',
 ] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
+
+/**
+ * Modules a client must turn on deliberately (Settings → Module governance).
+ * They are left out of a new deployment's defaults and out of the seed's
+ * "add new keys" backfill, so an existing deployment (Mercon) never gains
+ * them by itself.
+ */
+export const OPT_IN_MODULE_KEYS: readonly ModuleKey[] = ['job-orders'];
+
+/** What a deployment has switched on unless someone changes it. */
+export const DEFAULT_MODULE_KEYS: ModuleKey[] = MODULE_KEYS.filter((k) => !OPT_IN_MODULE_KEYS.includes(k));
 
 export type AccountType = 'Asset' | 'Liability' | 'Equity' | 'Revenue' | 'Expense';
 export type CashFlowCategory = 'Operating' | 'Investing' | 'Financing';

@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 
 /** Areas the list is grouped by — the same sections the sidebar uses. */
 const MODULE_GROUPS: { label: string; keys: ModuleKey[] }[] = [
-  { label: 'Operations', keys: ['dashboard', 'quotations', 'trips', 'customers', 'locations'] },
+  { label: 'Operations', keys: ['dashboard', 'quotations', 'trips', 'job-orders', 'customers', 'locations'] },
   { label: 'Fleet', keys: ['drivers', 'vehicles', 'maintenance', 'third-party'] },
   { label: 'Finance', keys: ['invoices', 'expenses', 'finance', 'zatca'] },
   { label: 'Documents & reports', keys: ['documents', 'reports', 'company-reports', 'report-builder'] },
@@ -31,6 +31,7 @@ const MODULE_DESCRIPTIONS: Record<string, { label: string; desc: string }> = {
   dashboard: { label: 'Dashboard', desc: 'Home page with today’s numbers and alerts.' },
   quotations: { label: 'Quotations', desc: 'Price quotes, rate agreements and AI rate import.' },
   trips: { label: 'Trips', desc: 'Creating, dispatching and tracking trips.' },
+  'job-orders': { label: 'Job orders', desc: 'One customer order with several services; transport lines create trips. Off unless turned on here.' },
   customers: { label: 'Customers', desc: 'Customer records, contacts and billing details.' },
   locations: { label: 'Locations', desc: 'Pickup and delivery places, with map pins.' },
   drivers: { label: 'Drivers', desc: 'Driver records, licences, documents and app accounts.' },

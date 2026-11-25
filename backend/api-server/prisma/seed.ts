@@ -1,6 +1,6 @@
 import { PrismaClient, Role, DocOwnerType, DocRequirement, DocType } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { MODULE_KEYS } from '@mercon/shared-types';
+import { DEFAULT_MODULE_KEYS } from '@mercon/shared-types';
 
 const prisma = new PrismaClient();
 
@@ -103,7 +103,7 @@ async function main() {
     },
     create: {
       id: 'singleton',
-      enabledModules: [...MODULE_KEYS],
+      enabledModules: [...DEFAULT_MODULE_KEYS],
       vatNumber: '312709215800003',
       crNumber: '1009152862',
     },
@@ -113,7 +113,7 @@ async function main() {
   // The upsert above only sets enabledModules on first creation, so an
   // existing production row never gains a module key added later — this is
   // a one-shot, single-key backfill for 'company-reports' specifically, not
-  // a general union with MODULE_KEYS (which would silently re-enable any
+  // a general union with DEFAULT_MODULE_KEYS (which would silently re-enable any
   // module an owner had deliberately turned off). No owner could have
   // disabled a key that didn't exist yet, so this stays safe and idempotent.
   await backfillCompanyReportsModule();
@@ -223,7 +223,9 @@ async function backfillDocumentsModule() {
 async function backfillNewModuleKeys() {
   const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
   if (settings) {
-    const missingKeys = MODULE_KEYS.filter((k) => !settings.enabledModules.includes(k));
+    // Opt-in modules (OPT_IN_MODULE_KEYS, e.g. job orders) are never added here:
+    // a client turns them on in Module governance.
+    const missingKeys = DEFAULT_MODULE_KEYS.filter((k) => !settings.enabledModules.includes(k));
     if (missingKeys.length > 0) {
       const updatedModules = Array.from(new Set([...settings.enabledModules, ...missingKeys]));
       await prisma.settings.update({

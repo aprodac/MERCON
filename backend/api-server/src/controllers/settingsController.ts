@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '../db';
-import { MODULE_KEYS, COMMON_TIMEZONES, normalizeAssistantConfig } from '@mercon/shared-types';
+import { DEFAULT_MODULE_KEYS, COMMON_TIMEZONES, normalizeAssistantConfig } from '@mercon/shared-types';
 
 const SINGLETON_ID = 'singleton';
 
@@ -15,7 +15,7 @@ const DEFAULT_SETTINGS = {
   timezone: 'Asia/Riyadh',
   defaultCountryCode: 'SA',
   defaultCountryDialCode: '+966',
-  enabledModules: [...MODULE_KEYS],
+  enabledModules: [...DEFAULT_MODULE_KEYS],
   hiddenModules: [],
   defaultRedirectModule: 'quotations',
   themeColors: null,
@@ -44,9 +44,9 @@ export async function getCompanyLegalName(): Promise<string> {
 export async function getEnabledModules(): Promise<Set<string>> {
   try {
     const settings = await getOrCreateSettings();
-    return new Set(settings?.enabledModules || MODULE_KEYS);
+    return new Set(settings?.enabledModules || DEFAULT_MODULE_KEYS);
   } catch {
-    return new Set(MODULE_KEYS);
+    return new Set(DEFAULT_MODULE_KEYS);
   }
 }
 
@@ -63,7 +63,7 @@ async function getOrCreateSettings() {
       update: {},
       create: { 
         id: SINGLETON_ID, 
-        enabledModules: [...MODULE_KEYS], 
+        enabledModules: [...DEFAULT_MODULE_KEYS], 
         hiddenModules: [], 
         defaultRedirectModule: 'quotations',
         vatNumber: '312709215800003',

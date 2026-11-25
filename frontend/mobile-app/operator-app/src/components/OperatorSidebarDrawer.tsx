@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
   Map as MapIcon,
-  BarChart3, Bell, BellRing, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wrench, X,
+  BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wrench, X,
   type LucideIcon,
   Trash2,
 } from 'lucide-react-native';
@@ -29,6 +29,7 @@ import { isOnRoad, operatorService } from '@/lib/operator';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TONE, type Tone } from '@/features/trips/details/tripDetailsModel';
 import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
+import { jobOrdersEnabled } from '@/features/orders/ordersApi';
 
 const ZINC = {
   fg: '#3E3C3D',
@@ -55,6 +56,8 @@ interface MenuItem {
   tone?: Tone | 'brand';
   /** Only Admins see it (the server refuses everyone else too). */
   adminOnly?: boolean;
+  /** Only when this opt-in module is switched on for the deployment (Settings → Modules on the web). */
+  optInModule?: 'job-orders';
 }
 
 interface MenuGroup {
@@ -71,6 +74,7 @@ const GROUPS: MenuGroup[] = [
     items: [
       { Icon: House, label: 'Home', route: '/', keywords: 'dashboard needs action', tone: 'brand' },
       { Icon: Route, label: 'Trips', route: '/trips', badges: ['trips', 'tripsLate'], keywords: 'schedule history', tone: 'violet' },
+      { Icon: ClipboardList, label: 'Orders', route: '/orders', optInModule: 'job-orders', keywords: 'job orders customer orders services', tone: 'violet' },
       { Icon: Users, label: 'Drivers', route: '/drivers', tone: 'green' },
       { Icon: Bell, label: 'Notifications', route: '/notifications', badges: ['notifications'], keywords: 'alerts', tone: 'amber' },
     ],
@@ -223,11 +227,14 @@ export function OperatorSidebarDrawer({ visible, onClose, side = 'right' }: Oper
   }, [visible, hidden, mounted, slideAnim, backdropAnim]);
 
   const { role } = useAuth();
+  const jobOrders = useQuery({ queryKey: ['settings', 'job-orders-on'], queryFn: jobOrdersEnabled, enabled: visible, staleTime: 5 * 60_000 });
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const visible = (i: MenuItem) => (!i.adminOnly || role === 'Admin') && (!q || `${i.label} ${i.keywords ?? ''}`.toLowerCase().includes(q));
+    const visible = (i: MenuItem) => (!i.adminOnly || role === 'Admin')
+      && (!i.optInModule || jobOrders.data === true)
+      && (!q || `${i.label} ${i.keywords ?? ''}`.toLowerCase().includes(q));
     return GROUPS.map((g) => ({ ...g, items: g.items.filter(visible) })).filter((g) => g.items.length);
-  }, [query, role]);
+  }, [query, role, jobOrders.data]);
 
   const go = (route: string) => {
     onClose();
