@@ -72,6 +72,8 @@ export const tripInclude = {
     include: { location: { select: { id: true, name: true, address: true, code: true } } },
   },
   subcontract: true,
+  // Job orders (Linaul): which order this trip belongs to, shown on the driver's trip card.
+  jobOrderLine: { select: { line_no: true, quantity: true, order: { select: { ref_id: true } } } },
 };
 
 const formatMobileTrip = (trip: any) => {
@@ -90,6 +92,7 @@ const formatMobileTrip = (trip: any) => {
     // the app should render this directly instead of re-deriving its own
     // route timeline from raw stops.
     route_timeline: buildTripRouteTimeline(trip),
+    job_order_ref: trip.jobOrderLine?.order?.ref_id ?? null,
   };
 };
 
