@@ -84,6 +84,7 @@ import {
 } from './fleetModel';
 import { useLiveFleet } from './useLiveFleet';
 import { useTripRoute } from './useTripRoute';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
@@ -802,7 +803,7 @@ const s = StyleSheet.create({
   suggestHead: { fontSize: 11, fontWeight: '700', color: MUTED, textTransform: 'uppercase', letterSpacing: 0.5, paddingVertical: 4 },
   suggestRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 9 },
   suggestText: { flex: 1, fontSize: 14, color: INK },
-  suggestLink: { color: '#FA634E', textDecorationLine: 'underline' },
+  suggestLink: { color: Colors.primary, textDecorationLine: 'underline' },
 
   pickBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 8, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: LINE },
   pickText: { fontSize: 14, fontWeight: '700', color: INK },

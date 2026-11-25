@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
   Map as MapIcon,
-  BarChart3, Bell, BellRing, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, Receipt, FolderOpen, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wrench, X,
+  BarChart3, Bell, BellRing, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wrench, X,
   type LucideIcon,
   Trash2,
 } from 'lucide-react-native';
@@ -93,14 +93,13 @@ const GROUPS: MenuGroup[] = [
     tone: 'amber',
     items: [
       { Icon: Tag, label: 'Quotations', route: '/quotations', keywords: 'rates lanes' },
-      { Icon: Receipt, label: 'Costs', route: '/costs', keywords: 'expenses tolls parking tyres fees maintenance workshop receipts' },
       { Icon: FileText, label: 'Invoices', route: '/invoices', badges: ['invoices'], keywords: 'billing payments bill customers owe overdue ready to bill vat' },
       { Icon: Palette, label: 'Invoice layout', route: '/invoice-layout', adminOnly: true, keywords: 'tax invoice template letterhead header footer stamp logo pdf print bank' },
       { Icon: ShieldCheck, label: 'ZATCA e-invoicing', route: '/zatca', adminOnly: true, keywords: 'zatca fatoora e-invoice einvoice vat tax certificate otp csid phase 2' },
       { Icon: BarChart3, label: 'Financial reports', route: '/finance-reports', keywords: 'profit loss p&l balance sheet cash flow ageing owe owed receivable payable vat return trial balance accounts statements margin' },
       { Icon: FileClock, label: 'Bills to pay', route: '/bills', keywords: 'bills payable suppliers vendors approve pay owe ap workshop' },
       { Icon: Landmark, label: 'Bank & cash', route: '/bank', keywords: 'bank cash balance accounts transfer move money petty cash statement transactions' },
-      { Icon: CreditCard, label: 'Expenses', route: '/expenses', keywords: 'costs receipts salary rent utilities office bills pending payee' },
+      { Icon: CreditCard, label: 'Expenses', route: '/expenses', keywords: 'costs tolls parking tyres fees maintenance workshop service fuel receipts salary rent utilities office bills pending payee' },
     ],
   },
   {

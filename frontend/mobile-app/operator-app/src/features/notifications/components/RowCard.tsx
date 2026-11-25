@@ -159,7 +159,7 @@ export function RouteLine({ card }: { card: TripCard }) {
   const extra = Math.max(0, card.stops - (card.round ? 3 : 2));
   return (
     <View style={f.route}>
-      <MapPin size={13} color="#FA634E" strokeWidth={2.4} />
+      <MapPin size={13} color={Colors.primary} strokeWidth={2.4} />
       <Text style={f.routeText} numberOfLines={1}>
         {card.duty_hours ? from || to : (
           <>

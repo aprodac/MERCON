@@ -9,6 +9,7 @@ import { useActiveTrips } from '../hooks';
 import type { Trip } from '../types';
 import { deriveVehicleCardStatus } from '../services/dashboardService';
 import { buildStatusMessages } from '../../share/statusShare';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 interface ActiveTripsSectionProps {
   onViewAll?: () => void;
@@ -352,7 +353,7 @@ export function ActiveTripsSection({ onViewAll, onTripPress, className }: Active
               <View className="bg-gray-50 rounded-2xl p-4 border border-gray-200 gap-2">
                 <View className="flex-row items-center justify-between">
                   <View className="flex-row items-center gap-2">
-                    <Truck size={16} color="#FA634E" />
+                    <Truck size={16} color={Colors.primary} />
                     <Text className="text-sm font-black text-[#3E3C3D]">
                       {(selectedTrips[currentQueueIndex].vehicle?.ref_id || selectedTrips[currentQueueIndex].vehicle?.plate_number || 'N/A').toUpperCase()}
                     </Text>

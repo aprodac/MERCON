@@ -248,7 +248,8 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
         {!isNew && (
           <Section title="Status" Icon={Activity}>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {STATUSES.map((s) => (
+              {/* On Trip comes from a running trip, not from here; shown only while it is the current status. */}
+              {STATUSES.filter((x) => x !== 'OnTrip' || status === 'OnTrip').map((s) => (
                 <FilterChip key={s} label={STATUS_LABELS[s]} active={status === s} onPress={() => setStatus(s)} />
               ))}
             </View>

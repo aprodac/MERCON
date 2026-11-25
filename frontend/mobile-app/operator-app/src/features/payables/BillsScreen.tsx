@@ -20,7 +20,7 @@ import { ListSearch } from '@/components/ListSearch';
 import { niceName, tap } from '../trips/create/components/ui';
 import { Face } from '../reports/reportUi';
 import { C } from '../costs/formUi';
-import { Fab, Hero, HeroStat, MONO, Tag, money, shadow, u, ymdText } from '../finance/financeUi';
+import { Hero, HeroStat, MONO, Tag, money, shadow, u, ymdText } from '../finance/financeUi';
 import { payablesApi, type Bill } from './payablesApi';
 import { DUE_GROUPS, billTag, dueGroup, dueIn, dueLine, isOpen, isOverdue } from './billModel';
 
@@ -65,7 +65,7 @@ export default function BillsScreen() {
 
   return (
     <SafeAreaView style={s.page} edges={['top']}>
-      <AppTopBar title="Bills to pay" />
+      <AppTopBar title="Bills to pay" actions={[{ icon: Plus, label: 'New bill', onPress: () => router.push('/bill-create') }]} />
       <ScrollView
         contentContainerStyle={[s.body, { paddingBottom: 170 + insets.bottom }]}
         keyboardShouldPersistTaps="handled"
@@ -110,7 +110,6 @@ export default function BillsScreen() {
           ))
         )}
       </ScrollView>
-      <Fab label="Bill" onPress={() => router.push('/bill-create')} />
     </SafeAreaView>
   );
 }

@@ -19,10 +19,11 @@ import { agoText, formatCurrency, marginOf, outboundStops } from '../services/qu
 import type { QuotationListItem } from '../types';
 import { CompanyLogo } from './CompanyLogo';
 import { QuotationBadges } from './QuotationBadges';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
-const BRAND = '#FA634E';
+const BRAND = Colors.primary;
 
 /** The route as one line of text: ends in ink, stops in between in grey. */
 export function RoutePath({ q, dim, size = 16 }: { q: QuotationListItem; dim?: boolean; size?: number }) {

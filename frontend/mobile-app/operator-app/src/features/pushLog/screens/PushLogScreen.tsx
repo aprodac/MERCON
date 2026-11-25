@@ -61,7 +61,7 @@ export default function PushLogScreen() {
       <AppTopBar title="Push log" />
       <ScrollView
         contentContainerStyle={{ paddingTop: 12, paddingBottom: 120, gap: 20 }}
-        refreshControl={<RefreshControl refreshing={log.isRefetching} onRefresh={() => log.refetch()} tintColor="#FA634E" />}
+        refreshControl={<RefreshControl refreshing={log.isRefetching} onRefresh={() => log.refetch()} tintColor={Colors.primary} />}
       >
         <View style={s.pad}>
           <SectionLabel title="Last 24 hours" />

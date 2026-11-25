@@ -71,20 +71,22 @@ export function Chips<T extends string>({ value, onChange, options }: { value: T
 
 /* ───────── Page shell ───────── */
 
-export function ReportShell({ title, subtitle, query, children, top }: {
+export function ReportShell({ title, subtitle, query, children, top, hub }: {
   title: string;
   subtitle?: string | null;
   query: { isLoading: boolean; isRefetching: boolean; error: unknown; refetch: () => unknown; data?: unknown };
   /** Chips above the report, shown while loading too. */
   top?: React.ReactNode;
   children: React.ReactNode;
+  /** The hub, opened from the side menu: ☰ instead of ←. */
+  hub?: boolean;
 }) {
   const router = useRouter();
   const err = query.error as any;
   const locked = err?.response?.status === 403;
   return (
     <SafeAreaView style={s.page} edges={['top']}>
-      <AppTopBar title={title} subtitle={subtitle} onBack={() => (router.canGoBack() ? router.back() : router.replace('/finance-reports'))} />
+      <AppTopBar title={title} subtitle={subtitle} onBack={hub ? undefined : () => (router.canGoBack() ? router.back() : router.replace('/finance-reports'))} />
       <ScrollView
         contentContainerStyle={s.body}
         refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
