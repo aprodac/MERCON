@@ -141,12 +141,14 @@ function AdvanceSheet({ a, onClose, onVoided, onError }: { a: Advance; onClose: 
   const d = q.data ?? a;
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const canVoid = d.status !== 'Void' && d.applied <= 0.005;
   const doVoid = async () => {
     setConfirm(false);
     setBusy(true);
+    setErr(null);
     try { await driverPayApi.voidAdvance(d.id); onVoided(`${d.ref_id ?? 'Advance'} voided`); }
-    catch (e) { onError((e as Error).message); }
+    catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }
   };
   return (
@@ -187,6 +189,7 @@ function AdvanceSheet({ a, onClose, onVoided, onError }: { a: Advance; onClose: 
             {d.party_type === 'Employee' && d.status !== 'Void' && d.remaining > 0 ? (
               <Text style={s.hint}>Comes off this driver’s next pay.</Text>
             ) : null}
+            {err ? <Text style={s.err}>{err}</Text> : null}
             {canVoid ? (
               <TouchableOpacity style={s.voidBtn} onPress={() => { tap(); setConfirm(true); }} disabled={busy} accessibilityRole="button">
                 {busy ? <ActivityIndicator color={C.bad} /> : <Text style={s.voidText}>Void this advance</Text>}
@@ -239,4 +242,5 @@ const s = StyleSheet.create({
   hint: { fontSize: 12.5, fontWeight: '600', color: C.sub, textAlign: 'center' },
   voidBtn: { height: 46, borderRadius: 14, borderWidth: 1.5, borderColor: C.badSoft, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   voidText: { fontSize: 14.5, fontWeight: '800', color: C.bad },
+  err: { fontSize: 13, fontWeight: '700', color: C.bad, textAlign: 'center' },
 });

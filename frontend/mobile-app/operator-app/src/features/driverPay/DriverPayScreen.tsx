@@ -190,6 +190,8 @@ function PaySheet({ row, onClose, onPaid, onError }: { row: OwedRow; onClose: ()
   const [payAccState, setPayAcc] = useState('');
   const [day, setDay] = useState(todayYmd());
   const [busy, setBusy] = useState(false);
+  // Shown in the sheet itself: a toast would sit behind it.
+  const [err, setErr] = useState<string | null>(null);
   const d = payable.data;
 
   const picked = useMemo(() => pickedState ?? new Set((d?.trips ?? []).map(key)), [pickedState, d]);
@@ -220,6 +222,7 @@ function PaySheet({ row, onClose, onPaid, onError }: { row: OwedRow; onClose: ()
   const pay = async () => {
     if (problem || busy) return;
     setBusy(true);
+    setErr(null);
     try {
       const days = chosen.map((t) => t.day).sort();
       const r = await driverPayApi.pay({
@@ -235,7 +238,7 @@ function PaySheet({ row, onClose, onPaid, onError }: { row: OwedRow; onClose: ()
       ['bank-accounts', 'advances', 'finance-reports'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onPaid(`${niceName(row.driver_name)} paid ${money(r.net)}${r.ref_id ? ` · ${r.ref_id}` : ''}`);
     } catch (e) {
-      onError((e as Error).message);
+      setErr((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -334,7 +337,7 @@ function PaySheet({ row, onClose, onPaid, onError }: { row: OwedRow; onClose: ()
             onPrimary={pay}
             busy={busy}
             disabled={Boolean(problem) || !d}
-            note={problem}
+            note={err ?? problem}
             figures={[{ label: 'Trip pay', value: amt(tot.gross) }, { label: 'Advances', value: tot.deducted ? `− ${amt(tot.deducted)}` : '0.00' }, { label: 'Hand over', value: amt(tot.net) }]}
           />
           <View style={{ height: insets.bottom ? 0 : 0 }} />
@@ -350,12 +353,14 @@ function SettlementSheet({ id, onClose, onVoided, onError }: { id: string; onClo
   const q = useQuery({ queryKey: ['driver-pay', 'settlement', id], queryFn: () => driverPayApi.settlement(id) });
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const d = q.data;
   const doVoid = async () => {
     setConfirm(false);
     setBusy(true);
+    setErr(null);
     try { await driverPayApi.voidSettlement(id); onVoided(`${d?.ref_id ?? 'Payment'} voided — its trips are owed again`); }
-    catch (e) { onError((e as Error).message); }
+    catch (e) { setErr((e as Error).message); }
     finally { setBusy(false); }
   };
   return (
@@ -389,6 +394,7 @@ function SettlementSheet({ id, onClose, onVoided, onError }: { id: string; onClo
                   </View>
                 ))}
               </View>
+              {err ? <Text style={s.err}>{err}</Text> : null}
               {d.status === 'Paid' ? (
                 <TouchableOpacity style={s.voidBtn} onPress={() => { tap(); setConfirm(true); }} disabled={busy} accessibilityRole="button">
                   {busy ? <ActivityIndicator color={C.bad} /> : <Text style={s.voidText}>Void this payment</Text>}
@@ -455,4 +461,5 @@ const s = StyleSheet.create({
   figValue: { fontSize: 16, fontWeight: '800', color: C.text, marginTop: 2 },
   voidBtn: { height: 46, borderRadius: 14, borderWidth: 1.5, borderColor: C.badSoft, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   voidText: { fontSize: 14.5, fontWeight: '800', color: C.bad },
+  err: { fontSize: 13, fontWeight: '700', color: C.bad, textAlign: 'center' },
 });

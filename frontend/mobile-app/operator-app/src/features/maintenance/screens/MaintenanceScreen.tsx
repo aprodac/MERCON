@@ -72,6 +72,7 @@ export default function MaintenanceScreen() {
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const [tab, setTab] = useState<Tab>('workshop');
+  const [now] = useState(() => Date.now());
   const [viewId, setViewId] = useState<string | null>(null);
   const [backFor, setBackFor] = useState<Job | null>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
@@ -90,7 +91,8 @@ export default function MaintenanceScreen() {
   }, [history.data]);
 
   const o = ov.data;
-  const dueCount = o ? o.due.overdue + o.due.due_soon : 0;
+  // Overdue, due soon and never done all need booking (only 'ok' rows are left out of the list).
+  const dueCount = due.data ? dueRows.length : o ? o.due.overdue + o.due.due_soon + o.due.never : 0;
   const refresh = () => { ov.refetch(); inShop.refetch(); if (tab === 'due') due.refetch(); if (tab === 'history') history.refetch(); };
   const current = tab === 'workshop' ? inShop : tab === 'due' ? due : history;
 
@@ -144,7 +146,7 @@ export default function MaintenanceScreen() {
         ) : tab === 'workshop' ? (
           shop.length ? (
             <View style={{ gap: 10 }}>
-              {shop.map((j) => <ShopCard key={j.id} j={j} onOpen={() => { tap(); setViewId(j.id); }} onBack={() => { tap(); setBackFor(j); }} />)}
+              {shop.map((j) => <ShopCard key={j.id} j={j} now={now} onOpen={() => { tap(); setViewId(j.id); }} onBack={() => { tap(); setBackFor(j); }} />)}
             </View>
           ) : <EmptyState title="No truck in the workshop" subtitle="Trucks sent in show here with their days in." Icon={Warehouse} />
         ) : tab === 'due' ? (
@@ -190,9 +192,10 @@ function TypeTile({ type, size = 40 }: { type: string; size?: number }) {
   return <View style={[s.tile, { width: size, height: size, borderRadius: size / 3, backgroundColor: TONES[t.tone].bg }]}><t.icon size={size * 0.45} color={TONES[t.tone].fg} strokeWidth={2.2} /></View>;
 }
 
-function ShopCard({ j, onOpen, onBack }: { j: Job; onOpen: () => void; onBack: () => void }) {
+function ShopCard({ j, now, onOpen, onBack }: { j: Job; now: number; onOpen: () => void; onBack: () => void }) {
   const today = todayYmd();
-  const days = Math.max(0, daysBetween(j.start_date.slice(0, 10), today));
+  // Same count as the server's overview (started days, at least 1), so the card and the dark card agree.
+  const days = Math.max(1, Math.ceil((now - new Date(j.start_date).getTime()) / 86_400_000));
   const late = j.expected_end_date ? daysBetween(j.expected_end_date.slice(0, 10), today) : null;
   const dayTone = days > 7 ? { bg: C.badSoft, fg: C.bad } : days > 3 ? { bg: C.warnSoft, fg: C.warn } : { bg: C.field, fg: C.text };
   return (
@@ -277,7 +280,7 @@ function JobSheet({ id, onClose, onBack }: { id: string; onClose: () => void; on
             {j ? <TypeTile type={j.maintenance_type} /> : <View style={{ width: 40 }} />}
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={s.sheetTitle} numberOfLines={1}>{j ? `${j.vehicle?.plate_number ?? 'Truck'} · ${typeOf(j.maintenance_type).label}` : '…'}</Text>
-              <Text style={s.meta} numberOfLines={1}>{j ? [j.ref_id, ymdText((j.service_date || j.start_date).slice(0, 10))].filter(Boolean).join('  ·  ') : ''}</Text>
+              <Text style={s.meta} numberOfLines={1}>{j ? [j.ref_id, j.status === 'In_Progress' ? `In since ${ymdText(j.start_date.slice(0, 10), false)}` : ymdText((j.service_date || j.start_date).slice(0, 10))].filter(Boolean).join('  ·  ') : ''}</Text>
             </View>
             <TouchableOpacity style={s.close} onPress={onClose} accessibilityLabel="Close"><X size={18} color={C.ink} /></TouchableOpacity>
           </View>
