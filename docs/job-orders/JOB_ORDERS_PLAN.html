@@ -1,0 +1,553 @@
+<title>Linaul Job Orders</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a single reading column for the plan, with full-width "screen" frames for each mockup. */
+:root{
+  --bg:#F6F5F3; --surface:#FFFFFF; --sunk:#EFEDEA; --line:#E2DFDA; --fg:#24211F; --muted:#6E6863;
+  --accent:#FD4D03; --accent-soft:#FFEDE4; --accent-ink:#C23A00;
+  --ok:#1E8E4E; --ok-soft:#E3F4EA; --warn:#B26A00; --warn-soft:#FDF1DC; --info:#2A62C9; --info-soft:#E5EDFB; --grey-soft:#ECEAE7;
+  --sans:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'Geist Mono',ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#161413; --surface:#201E1C; --sunk:#2A2725; --line:#3A3633; --fg:#F1EEEB; --muted:#A39C96;
+  --accent:#FF6A2B; --accent-soft:#3A2116; --accent-ink:#FF9A6E;
+  --ok:#4CC484; --ok-soft:#173326; --warn:#E6A84A; --warn-soft:#352813; --info:#7DA6F0; --info-soft:#1B2740; --grey-soft:#2E2B28;
+  color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#161413; --surface:#201E1C; --sunk:#2A2725; --line:#3A3633; --fg:#F1EEEB; --muted:#A39C96;
+  --accent:#FF6A2B; --accent-soft:#3A2116; --accent-ink:#FF9A6E;
+  --ok:#4CC484; --ok-soft:#173326; --warn:#E6A84A; --warn-soft:#352813; --info:#7DA6F0; --info-soft:#1B2740; --grey-soft:#2E2B28;
+  color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:15px;line-height:1.6;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:40px 80px}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:56px}
+.prose{max-width:720px}
+h1,h2,h3{text-wrap:balance;line-height:1.2;margin:0}
+h1{font-size:clamp(30px,5vw,44px);font-weight:800;letter-spacing:-.02em}
+h2{font-size:26px;font-weight:800;letter-spacing:-.01em}
+h3{font-size:17px;font-weight:700}
+p{margin:0}
+.eyebrow{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent-ink)}
+.lede{font-size:18px;color:var(--muted);max-width:680px}
+section{display:flex;flex-direction:column;gap:18px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+code{font-family:var(--mono);font-size:.88em;background:var(--sunk);padding:1px 6px;border-radius:5px}
+ul.clean{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+
+/* hierarchy diagram */
+.tree{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.tier{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.tier .k{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.tier.hi{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.tier .ex{font-size:13px;color:var(--muted)}
+.arrow{color:var(--accent);font-weight:800}
+
+/* phases */
+.phases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.phase{border-top:3px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.phase.now{border-top-color:var(--accent)}
+.phase .tag{font-size:12px;font-weight:700;color:var(--muted)}
+.phase.now .tag{color:var(--accent-ink)}
+
+/* mockup frames */
+.frame{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 18px 40px -28px rgba(0,0,0,.35)}
+.frame-bar{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--sunk);font-size:12px;color:var(--muted)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--line)}
+.scroll{overflow-x:auto}
+.app{display:grid;grid-template-columns:190px minmax(0,1fr);min-width:900px}
+.side{border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:2px;font-size:13px}
+.brand{font-weight:800;font-size:18px;letter-spacing:-.02em;padding:0 8px 14px}
+.brand b{color:var(--accent)}
+.nav{padding:7px 10px;border-radius:8px;color:var(--muted)}
+.nav.sub{padding-left:24px}
+.nav.on{background:var(--accent-soft);color:var(--accent-ink);font-weight:700}
+.nav.new::after{content:"new";margin-left:6px;font-size:10px;font-weight:700;color:var(--accent-ink);background:var(--accent-soft);padding:1px 6px;border-radius:99px}
+.main{padding:20px 22px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.crumb{font-size:12px;color:var(--muted)}
+.headrow{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap}
+.headrow h3{font-size:22px;font-weight:800}
+.btn{display:inline-flex;align-items:center;gap:6px;font:600 13px var(--sans);padding:8px 14px;border-radius:9px;border:1px solid var(--line);background:var(--surface);color:var(--fg);white-space:nowrap}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.kpi{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.kpi .l{font-size:12px;color:var(--muted)}
+.kpi .v{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+.filters{display:flex;gap:8px;flex-wrap:wrap}
+.chipf{font-size:12px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;color:var(--muted);background:var(--surface)}
+.chipf.search{flex:1;min-width:180px}
+table.t{width:100%;border-collapse:collapse;font-size:13px}
+.t th{text-align:left;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.t td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+.t td.r,.t th.r{text-align:right;font-variant-numeric:tabular-nums}
+.t tr.parent td{background:var(--accent-soft)}
+.t tr.child td:first-child{padding-left:30px}
+.pill{display:inline-block;font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.p-ok{background:var(--ok-soft);color:var(--ok)}
+.p-warn{background:var(--warn-soft);color:var(--warn)}
+.p-info{background:var(--info-soft);color:var(--info)}
+.p-grey{background:var(--grey-soft);color:var(--muted)}
+.p-acc{background:var(--accent-soft);color:var(--accent-ink)}
+.svc{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.svc i{width:8px;height:8px;border-radius:2px;background:var(--accent);display:inline-block}
+.svc.eq i{background:var(--info)}
+.svc.mp i{background:var(--ok)}
+.margin{color:var(--ok);font-weight:700}
+.later{opacity:.55}
+
+/* create order */
+.steps{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--muted)}
+.steps .s{display:flex;align-items:center;gap:6px}
+.steps .n{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;background:var(--sunk)}
+.steps .on .n{background:var(--accent);color:#fff}
+.steps .on{color:var(--fg);font-weight:700}
+.cgrid{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:16px}
+.card{border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.card h4{margin:0;font-size:14px;font-weight:700}
+.fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.fields.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.f{display:flex;flex-direction:column;gap:4px;min-width:0}
+.f label{font-size:11px;color:var(--muted);font-weight:600}
+.f .in{border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:13px;background:var(--surface);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.f .in.ph{color:var(--muted)}
+.lines{display:flex;flex-direction:column;gap:8px}
+.line{display:grid;grid-template-columns:28px minmax(0,1.6fr) minmax(0,1.2fr) 60px minmax(0,1fr) 90px 80px;gap:10px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:9px 10px;font-size:13px}
+.line.head{border:0;padding-block:0;font-size:11px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.line .idx{font-weight:700;color:var(--muted)}
+.line .sub{font-size:12px;color:var(--muted)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;font-size:12px}
+.seg span{padding:4px 8px}
+.seg .on{background:var(--accent);color:#fff;font-weight:700}
+.addrow{display:flex;gap:8px;flex-wrap:wrap}
+.addrow .btn{border-style:dashed}
+.sum{display:flex;flex-direction:column;gap:8px;font-size:13px}
+.sum .row{display:flex;justify-content:space-between;gap:8px}
+.sum .row b{font-variant-numeric:tabular-nums}
+.sum .tot{border-top:1px solid var(--line);padding-top:8px;font-weight:800}
+.note{font-size:12px;color:var(--muted);background:var(--sunk);border-radius:8px;padding:8px 10px}
+
+/* order detail */
+.ohead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;border:1px solid var(--line);border-radius:12px;padding:14px}
+.ohead .meta{display:flex;gap:22px;flex-wrap:wrap;font-size:13px}
+.ohead .meta div{display:flex;flex-direction:column}
+.ohead .meta span{font-size:11px;color:var(--muted)}
+.tabs{display:flex;gap:18px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted)}
+.tabs span{padding:8px 0}
+.tabs .on{color:var(--accent-ink);font-weight:700;border-bottom:2px solid var(--accent)}
+.bottom{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.bar{height:8px;border-radius:99px;background:var(--sunk);overflow:hidden;display:flex}
+.bar i{display:block;height:100%}
+
+/* phones */
+.phones{display:flex;gap:24px;flex-wrap:wrap;justify-content:center}
+.phone{width:300px;max-width:100%;border:10px solid var(--fg);border-radius:36px;background:var(--bg);overflow:hidden}
+.ph-top{padding:14px 16px 10px;background:var(--surface);border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
+.ph-top b{font-size:18px}
+.ph-body{padding:12px;display:flex;flex-direction:column;gap:10px;min-height:440px}
+.oc{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;font-size:13px}
+.oc .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.oc .svcs{display:flex;gap:6px;flex-wrap:wrap}
+.oc .money{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.tripcard{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:6px;font-size:13px}
+.tripcard .ord{font-size:12px;color:var(--accent-ink);font-weight:700}
+.bigbtn{background:var(--accent);color:#fff;border-radius:12px;padding:12px;text-align:center;font-weight:700}
+
+/* data model */
+.models{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.model{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;min-width:0}
+.model .mh{padding:10px 12px;font-family:var(--mono);font-weight:500;border-bottom:1px solid var(--line);background:var(--sunk);display:flex;justify-content:space-between;gap:8px}
+.model .mh em{font-style:normal;font-size:11px;color:var(--accent-ink);font-family:var(--sans);font-weight:700}
+.model ul{list-style:none;margin:0;padding:8px 12px;display:flex;flex-direction:column;gap:4px;font-size:12.5px}
+.model li{display:flex;justify-content:space-between;gap:10px}
+.model li span:first-child{font-family:var(--mono)}
+.model li span:last-child{color:var(--muted);text-align:right}
+.model li.add span:first-child{color:var(--accent-ink)}
+
+.qa{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.q{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:6px}
+.q b{font-size:14px}
+.q p{font-size:13.5px;color:var(--muted)}
+.cap{font-size:13px;color:var(--muted)}
+
+@media (max-width:820px){
+  .tree,.phases,.models,.qa{grid-template-columns:minmax(0,1fr)}
+}
+</style>
+
+<div class="wrap">
+
+<header class="prose" style="display:flex;flex-direction:column;gap:14px">
+  <span class="eyebrow">Linaul · plan for review · 25 Nov 2026</span>
+  <h1>Job orders</h1>
+  <p class="lede">One customer request, many services. A job order groups the trucks, equipment and people a customer asked for, and shows the price, the cost and the margin of the whole job in one place.</p>
+  <p class="muted">Built for MMT first (from the "MMT – Specific Modules" proposal), as a Linaul module. Mercon's screens and data stay exactly as they are: the module is off there.</p>
+</header>
+
+<section>
+  <span class="eyebrow">The idea</span>
+  <h2>Order → service lines → the work that gets done</h2>
+  <div class="tree">
+    <div class="tier hi">
+      <span class="k">Job order</span>
+      <h3>ORD-2026-0021</h3>
+      <p class="ex">Customer, who asked, which division, their reference, dates, files. Status and money roll up from the lines.</p>
+    </div>
+    <div class="tier">
+      <span class="k"><span class="arrow">→</span> Service lines</span>
+      <h3>"3 × 10 t truck, Riyadh → Jeddah"</h3>
+      <p class="ex">What was sold: service, type, quantity, quotation and price, own fleet or a partner.</p>
+    </div>
+    <div class="tier">
+      <span class="k"><span class="arrow">→</span> Fulfilments</span>
+      <h3>TRP-2048, TRP-2049, TRP-2050</h3>
+      <p class="ex">The real work. For transport these are today's trips, unchanged: driver app, stops, photos, delays, invoicing.</p>
+    </div>
+  </div>
+  <p class="prose">The important choice: <b>a transport line does not invent a new kind of job.</b> It creates normal trips with a link back to the line. Everything that already works on trips (dispatch, the driver flow, tracking links, delay reports, invoices, profit reports) keeps working, and the order just adds them up.</p>
+</section>
+
+<section>
+  <span class="eyebrow">Phases</span>
+  <h2>What ships when</h2>
+  <div class="phases">
+    <div class="phase now">
+      <span class="tag">Phase 1 · first</span>
+      <h3>Orders with transport lines</h3>
+      <ul class="clean">
+        <li>Create order, orders list, order details (web)</li>
+        <li>Transport lines create trips</li>
+        <li>Order status and margin from its trips</li>
+        <li>Orders list + details in the operator app</li>
+        <li>Driver app shows the order number on the trip</li>
+      </ul>
+    </div>
+    <div class="phase">
+      <span class="tag">Phase 2</span>
+      <h3>Equipment and manpower lines</h3>
+      <ul class="clean">
+        <li>Crane / forklift jobs with hours on site</li>
+        <li>Labour lines: headcount, shift, site</li>
+        <li>Cost per line from the resource or partner</li>
+      </ul>
+    </div>
+    <div class="phase">
+      <span class="tag">Phase 3</span>
+      <h3>Service catalogue</h3>
+      <ul class="clean">
+        <li>Company's own services and types (Packaging, Courier…)</li>
+        <li>Custom fields per type (material, size, fragile)</li>
+        <li>Invoice a whole order in one go</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Mockup 1 · web</span>
+  <h2>Orders list</h2>
+  <p class="prose muted">A new <b>Orders</b> item under Trips. Each order opens to show its lines; a transport line shows how many of its trips are done. Example data.</p>
+  <div class="frame">
+    <div class="frame-bar"><i class="dot"></i><i class="dot"></i><i class="dot"></i><span style="margin-left:8px">demo.linaul.com/orders</span></div>
+    <div class="scroll"><div class="app">
+      <aside class="side">
+        <div class="brand">lin<b>a</b>ul</div>
+        <span class="nav">Dashboard</span>
+        <span class="nav">Trips</span>
+        <span class="nav sub on new">Orders</span>
+        <span class="nav sub">Monthly board</span>
+        <span class="nav">Quotations</span>
+        <span class="nav">Customers</span>
+        <span class="nav">Drivers</span>
+        <span class="nav">Vehicles</span>
+        <span class="nav">Finance</span>
+        <span class="nav">Reports</span>
+      </aside>
+      <div class="main">
+        <div class="headrow">
+          <div><div class="crumb">Trips / Orders</div><h3>Orders</h3></div>
+          <div style="display:flex;gap:8px"><span class="btn">Export</span><span class="btn pri">+ New order</span></div>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><div class="l">Open orders</div><div class="v">18</div></div>
+          <div class="kpi"><div class="l">In progress</div><div class="v">7</div></div>
+          <div class="kpi"><div class="l">Order value, Nov</div><div class="v">SAR 214,600</div></div>
+          <div class="kpi"><div class="l">Margin, Nov</div><div class="v">38%</div></div>
+        </div>
+        <div class="filters"><span class="chipf search">Search order no., customer reference, trip…</span><span class="chipf">All customers ▾</span><span class="chipf">All statuses ▾</span><span class="chipf">Nov 2026 ▾</span></div>
+        <table class="t">
+          <thead><tr><th>Order / line</th><th>Customer</th><th>Route / site</th><th>Progress</th><th class="r">Price</th><th class="r">Cost</th><th class="r">Margin</th><th>Status</th></tr></thead>
+          <tbody>
+            <tr class="parent"><td><b class="mono">▾ ORD-2026-0021</b><div class="muted" style="font-size:12px">Ref OTH-PO-00921 · 2 lines</div></td><td>Othaim</td><td>Riyadh → Jeddah</td><td>2 of 4 trips</td><td class="r">SAR 6,500</td><td class="r">SAR 1,480</td><td class="r margin">SAR 5,020</td><td><span class="pill p-acc">In progress</span></td></tr>
+            <tr class="child"><td><span class="svc"><i></i>Transport</span> · 3 × 10 t closed body</td><td class="muted">Own fleet</td><td>Riyadh → Jeddah</td><td>2 of 3 done</td><td class="r">SAR 4,500</td><td class="r">SAR 900</td><td class="r margin">SAR 3,600</td><td><span class="pill p-info">In progress</span></td></tr>
+            <tr class="child"><td><span class="svc"><i></i>Transport</span> · 1 × reefer −18 °C</td><td class="muted">Partner: Al Noor</td><td>Riyadh → Jubail</td><td>0 of 1</td><td class="r">SAR 2,000</td><td class="r">SAR 580</td><td class="r margin">SAR 1,420</td><td><span class="pill p-grey">Scheduled</span></td></tr>
+            <tr class="child later"><td><span class="svc eq"><i></i>Equipment</span> · crane 50 t <span class="pill p-grey">phase 2</span></td><td class="muted">—</td><td>Jeddah site A</td><td>—</td><td class="r">—</td><td class="r">—</td><td class="r">—</td><td></td></tr>
+            <tr><td><b class="mono">▸ ORD-2026-0020</b><div class="muted" style="font-size:12px">Ref SAB-7781 · 1 line</div></td><td>SABIC</td><td>Jubail → Dammam</td><td>5 of 5 trips</td><td class="r">SAR 8,500</td><td class="r">SAR 5,100</td><td class="r margin">SAR 3,400</td><td><span class="pill p-ok">Completed</span></td></tr>
+            <tr><td><b class="mono">▸ ORD-2026-0019</b><div class="muted" style="font-size:12px">Ref RSG-0412 · 3 lines</div></td><td>Red Sea Global</td><td>Jeddah → Umluj</td><td>0 of 6 trips</td><td class="r">SAR 6,200</td><td class="r">SAR 3,900</td><td class="r margin">SAR 2,300</td><td><span class="pill p-warn">Confirmed</span></td></tr>
+            <tr><td><b class="mono">▸ ORD-2026-0018</b><div class="muted" style="font-size:12px">Draft · not sent to dispatch</div></td><td>Ma'aden</td><td>Ras Al-Khair</td><td>—</td><td class="r">SAR 7,800</td><td class="r">—</td><td class="r">—</td><td><span class="pill p-grey">Draft</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div></div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Mockup 2 · web</span>
+  <h2>New order</h2>
+  <p class="prose muted">Two steps: fill the order, then review and confirm. Confirming creates the trips (as Scheduled, or unassigned if no driver is picked yet). A draft creates nothing.</p>
+  <div class="frame">
+    <div class="frame-bar"><i class="dot"></i><i class="dot"></i><i class="dot"></i><span style="margin-left:8px">demo.linaul.com/orders/new</span></div>
+    <div class="scroll"><div class="app">
+      <aside class="side">
+        <div class="brand">lin<b>a</b>ul</div>
+        <span class="nav">Dashboard</span>
+        <span class="nav">Trips</span>
+        <span class="nav sub on">Orders</span>
+        <span class="nav sub">Monthly board</span>
+        <span class="nav">Quotations</span>
+        <span class="nav">Customers</span>
+      </aside>
+      <div class="main">
+        <div class="headrow">
+          <div><div class="crumb">Trips / Orders / New</div><h3>New order</h3></div>
+          <div class="steps"><span class="s on"><span class="n">1</span>Order</span><span>—</span><span class="s"><span class="n">2</span>Review &amp; confirm</span></div>
+          <div style="display:flex;gap:8px"><span class="btn">Save draft</span><span class="btn pri">Next →</span></div>
+        </div>
+        <div class="cgrid">
+          <div style="display:flex;flex-direction:column;gap:14px;min-width:0">
+            <div class="card">
+              <h4>Order</h4>
+              <div class="fields">
+                <div class="f"><label>Customer *</label><div class="in">Othaim</div></div>
+                <div class="f"><label>Requested by</label><div class="in">Ahmed Al-Qahtani</div></div>
+                <div class="f"><label>Division</label><div class="in">Central warehouse</div></div>
+                <div class="f"><label>Customer reference</label><div class="in mono">OTH-PO-00921</div></div>
+              </div>
+              <div class="fields three">
+                <div class="f"><label>Order date</label><div class="in">25 Nov 2026</div></div>
+                <div class="f"><label>Needed by</label><div class="in">27 Nov 2026</div></div>
+                <div class="f"><label>Files</label><div class="in ph">PO.pdf · 1 file</div></div>
+              </div>
+            </div>
+            <div class="card">
+              <h4>Services in this order</h4>
+              <div class="lines">
+                <div class="line head"><span>#</span><span>Service</span><span>Quotation</span><span>Qty</span><span>When</span><span>Who</span><span style="text-align:right">Price</span></div>
+                <div class="line">
+                  <span class="idx">1</span>
+                  <div><span class="svc"><i></i>Transport</span><div class="sub">10 t closed body · Single trip</div></div>
+                  <div><span class="mono">QUO-12</span><div class="sub">Riyadh → Jeddah · SAR 1,500/trip</div></div>
+                  <span class="num">3</span>
+                  <div>26 Nov 08:00<div class="sub">one per day</div></div>
+                  <span class="seg"><span class="on">Own</span><span>Partner</span></span>
+                  <b class="num" style="text-align:right">4,500</b>
+                </div>
+                <div class="line">
+                  <span class="idx">2</span>
+                  <div><span class="svc"><i></i>Transport</span><div class="sub">Reefer −18 °C · Single trip</div></div>
+                  <div><span class="mono">QUO-31</span><div class="sub">Riyadh → Jubail · SAR 2,000/trip</div></div>
+                  <span class="num">1</span>
+                  <div>26 Nov 14:00</div>
+                  <span class="seg"><span>Own</span><span class="on">Partner</span></span>
+                  <b class="num" style="text-align:right">2,000</b>
+                </div>
+              </div>
+              <div class="addrow"><span class="btn">+ Transport</span><span class="btn later">+ Equipment · phase 2</span><span class="btn later">+ Manpower · phase 2</span></div>
+              <div class="note">Picking a quotation fills route, stops, vehicle class, line type and price, the same way Create trip does today. Drivers and trucks can be picked per trip on the next step, or left for dispatch.</div>
+            </div>
+          </div>
+          <div class="card" style="align-self:start">
+            <h4>Order summary</h4>
+            <div class="sum">
+              <div class="row"><span>Lines</span><b>2</b></div>
+              <div class="row"><span>Trips to create</span><b>4</b></div>
+              <div class="row"><span>Customer price</span><b>SAR 6,500</b></div>
+              <div class="row"><span>Driver pay (quotations)</span><b>SAR 900</b></div>
+              <div class="row"><span>Partner cost</span><b>SAR 580</b></div>
+              <div class="row tot"><span>Expected margin</span><b class="margin">SAR 5,020 · 77%</b></div>
+            </div>
+            <div class="note">Expected only. The real margin uses each trip's final price, extra charges, driver pay and expenses.</div>
+          </div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Mockup 3 · web</span>
+  <h2>Order details</h2>
+  <p class="prose muted">Everything about one order. Each trip row links to the trip page that exists today.</p>
+  <div class="frame">
+    <div class="frame-bar"><i class="dot"></i><i class="dot"></i><i class="dot"></i><span style="margin-left:8px">demo.linaul.com/orders/ORD-2026-0021</span></div>
+    <div class="scroll"><div class="app">
+      <aside class="side">
+        <div class="brand">lin<b>a</b>ul</div>
+        <span class="nav">Dashboard</span>
+        <span class="nav">Trips</span>
+        <span class="nav sub on">Orders</span>
+        <span class="nav">Quotations</span>
+      </aside>
+      <div class="main">
+        <div class="crumb">Trips / Orders / ORD-2026-0021</div>
+        <div class="ohead">
+          <div style="display:flex;flex-direction:column;gap:10px;min-width:0">
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3 class="mono" style="font-size:20px">ORD-2026-0021</h3><span class="pill p-acc">In progress</span></div>
+            <div class="meta">
+              <div><span>Customer</span>Othaim</div>
+              <div><span>Requested by</span>Ahmed Al-Qahtani</div>
+              <div><span>Division</span>Central warehouse</div>
+              <div><span>Their ref</span><b class="mono">OTH-PO-00921</b></div>
+              <div><span>Needed by</span>27 Nov 2026</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:flex-start"><span class="btn">More ▾</span><span class="btn pri">Edit order</span></div>
+        </div>
+        <div class="tabs"><span class="on">Services</span><span>Money</span><span>Timeline</span><span>Files (2)</span><span>Notes</span></div>
+        <table class="t">
+          <thead><tr><th>Line / trip</th><th>Driver · truck</th><th>Route</th><th>Arrived</th><th>Unloaded</th><th class="r">Price</th><th class="r">Cost</th><th>Status</th></tr></thead>
+          <tbody>
+            <tr class="parent"><td><span class="svc"><i></i>1 · Transport</span> 3 × 10 t closed body</td><td class="muted">Own fleet</td><td>Riyadh → Jeddah</td><td></td><td></td><td class="r">SAR 4,500</td><td class="r">SAR 900</td><td><span class="pill p-info">2 of 3</span></td></tr>
+            <tr class="child"><td class="mono">TRP-2048</td><td>Ahmed · 7064 EXA</td><td>Riyadh → Jeddah</td><td class="num">26 Nov 18:40</td><td class="num">26 Nov 20:05</td><td class="r">SAR 1,500</td><td class="r">SAR 300</td><td><span class="pill p-ok">Completed</span></td></tr>
+            <tr class="child"><td class="mono">TRP-2049</td><td>Saeed · 6984 KSA</td><td>Riyadh → Jeddah</td><td class="num">27 Nov 17:55</td><td class="num">27 Nov 19:10</td><td class="r">SAR 1,500</td><td class="r">SAR 300</td><td><span class="pill p-ok">Completed</span></td></tr>
+            <tr class="child"><td class="mono">TRP-2050</td><td>Faisal · 7120 EXA</td><td>Riyadh → Jeddah</td><td class="muted">—</td><td class="muted">—</td><td class="r">SAR 1,500</td><td class="r">SAR 300</td><td><span class="pill p-info">In transit</span></td></tr>
+            <tr class="parent"><td><span class="svc"><i></i>2 · Transport</span> 1 × reefer −18 °C</td><td class="muted">Partner: Al Noor</td><td>Riyadh → Jubail</td><td></td><td></td><td class="r">SAR 2,000</td><td class="r">SAR 580</td><td><span class="pill p-grey">0 of 1</span></td></tr>
+            <tr class="child"><td class="mono">TRP-2051</td><td>Partner driver</td><td>Riyadh → Jubail</td><td class="muted">—</td><td class="muted">—</td><td class="r">SAR 2,000</td><td class="r">SAR 580</td><td><span class="pill p-grey">Scheduled</span></td></tr>
+          </tbody>
+        </table>
+        <div class="bottom">
+          <div class="kpi"><div class="l">Progress</div><div class="v">2 of 4 trips</div><div class="bar" style="margin-top:6px"><i style="width:50%;background:var(--ok)"></i><i style="width:25%;background:var(--info)"></i></div></div>
+          <div class="kpi"><div class="l">Price</div><div class="v">SAR 6,500</div></div>
+          <div class="kpi"><div class="l">Cost so far</div><div class="v">SAR 1,480</div></div>
+          <div class="kpi"><div class="l">Margin</div><div class="v margin">SAR 5,020</div></div>
+        </div>
+      </div>
+    </div></div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Mockup 4 · phones</span>
+  <h2>Operator app and driver app</h2>
+  <p class="prose muted">Operators see orders on the phone (list and details; creating orders stays on the web in phase 1). Drivers keep the trip screen they know; the trip just says which order it belongs to.</p>
+  <div class="phones">
+    <div class="phone">
+      <div class="ph-top"><span class="muted" style="font-size:12px">Operator app</span><b>Orders</b></div>
+      <div class="ph-body">
+        <div class="filters"><span class="chipf" style="background:var(--accent-soft);color:var(--accent-ink);border-color:transparent">Open 18</span><span class="chipf">Done</span><span class="chipf">Drafts</span></div>
+        <div class="oc">
+          <div class="top"><b class="mono">ORD-2026-0021</b><span class="pill p-acc">In progress</span></div>
+          <div>Othaim · Riyadh → Jeddah</div>
+          <div class="svcs"><span class="pill p-grey">3 × 10 t</span><span class="pill p-grey">1 × reefer</span></div>
+          <div class="bar"><i style="width:50%;background:var(--ok)"></i><i style="width:25%;background:var(--info)"></i></div>
+          <div class="money"><span class="muted">2 of 4 trips</span><b class="margin">SAR 5,020</b></div>
+        </div>
+        <div class="oc">
+          <div class="top"><b class="mono">ORD-2026-0019</b><span class="pill p-warn">Confirmed</span></div>
+          <div>Red Sea Global · Jeddah → Umluj</div>
+          <div class="svcs"><span class="pill p-grey">6 × 20 t flatbed</span></div>
+          <div class="money"><span class="muted">0 of 6 trips · 4 need a driver</span><b class="margin">SAR 2,300</b></div>
+        </div>
+        <div class="oc">
+          <div class="top"><b class="mono">ORD-2026-0020</b><span class="pill p-ok">Completed</span></div>
+          <div>SABIC · Jubail → Dammam</div>
+          <div class="money"><span class="muted">5 of 5 trips</span><b class="margin">SAR 3,400</b></div>
+        </div>
+      </div>
+    </div>
+    <div class="phone">
+      <div class="ph-top"><span class="muted" style="font-size:12px">Driver app</span><b>Today</b></div>
+      <div class="ph-body">
+        <div class="tripcard">
+          <span class="ord">Order ORD-2026-0021 · trip 3 of 3</span>
+          <b class="mono" style="font-size:16px">TRP-2050</b>
+          <div>Riyadh warehouse → Jeddah industrial city</div>
+          <div class="muted">10 t closed body · 7120 EXA</div>
+          <div class="muted">Load 26 Nov 08:00 · deliver by 18:00</div>
+        </div>
+        <div class="bigbtn">Arrived at load point</div>
+        <p class="cap">Nothing else changes for the driver: same steps, photos and delays as today.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Under the hood</span>
+  <h2>Data</h2>
+  <p class="prose muted">Two new tables and one new column on trips. One additive migration: nothing existing is changed or removed, and Mercon's database just gets empty tables.</p>
+  <div class="models">
+    <div class="model">
+      <div class="mh">JobOrder <em>new</em></div>
+      <ul>
+        <li><span>ref_id</span><span>ORD-2026-0021</span></li>
+        <li><span>customerId</span><span>→ Customer</span></li>
+        <li><span>requested_by</span><span>text</span></li>
+        <li><span>division</span><span>text</span></li>
+        <li><span>customer_reference</span><span>text</span></li>
+        <li><span>order_date, needed_by</span><span>dates</span></li>
+        <li><span>status</span><span>Draft · Confirmed · Cancelled</span></li>
+        <li><span>notes</span><span>text</span></li>
+        <li><span>audit columns</span><span>like other tables</span></li>
+      </ul>
+    </div>
+    <div class="model">
+      <div class="mh">JobOrderLine <em>new</em></div>
+      <ul>
+        <li><span>orderId</span><span>→ JobOrder</span></li>
+        <li><span>service</span><span>Transport (phase 2: Equipment, Manpower)</span></li>
+        <li><span>quotationId</span><span>→ Quotation, optional</span></li>
+        <li><span>vehicle_class, line_type</span><span>from taxonomy</span></li>
+        <li><span>quantity</span><span>number of trips</span></li>
+        <li><span>unit_price</span><span>SAR</span></li>
+        <li><span>fulfilment</span><span>Own fleet · Partner</span></li>
+        <li><span>planned_start</span><span>date-time</span></li>
+        <li><span>specs</span><span>JSON, for phase 3 custom fields</span></li>
+      </ul>
+    </div>
+    <div class="model">
+      <div class="mh">Trip <em>one column added</em></div>
+      <ul>
+        <li class="add"><span>jobOrderLineId</span><span>→ JobOrderLine, optional</span></li>
+        <li><span>everything else</span><span>unchanged</span></li>
+      </ul>
+      <div class="mh" style="border-top:1px solid var(--line)">Settings</div>
+      <ul>
+        <li class="add"><span>module "job-orders"</span><span>off by default</span></li>
+      </ul>
+    </div>
+  </div>
+  <div class="prose" style="display:flex;flex-direction:column;gap:10px">
+    <h3>Rules</h3>
+    <ul class="clean">
+      <li><b>Status shown</b> is worked out, not typed: Draft and Cancelled are set by people; once confirmed it reads Confirmed → In progress (any trip started) → Completed (every trip completed or invoiced). Cancelled trips don't count.</li>
+      <li><b>Money</b> adds up the trips: price = each trip's billing amount + extra charges; cost = driver pay + partner cost + trip expenses. The same numbers the profit reports already use.</li>
+      <li><b>Confirming</b> creates the trips through the same code path as Create trip (quotation, stops, rate lookup, schedule clash check, driver notification). Changing a line's quantity later adds or cancels trips that haven't started.</li>
+      <li><b>Who</b>: Admin and Operator, checked on the server (<code>authorizeRoles</code> + <code>requireModuleEnabled('job-orders')</code>) and in the web menu. Drivers only see their trips.</li>
+      <li><b>Invoicing</b> stays per trip in phase 1, so the invoice screens don't change. "Invoice this order" is phase 3.</li>
+    </ul>
+    <h3>New endpoints</h3>
+    <ul class="clean">
+      <li><code>GET /job-orders</code> list with totals · <code>GET /job-orders/:id</code> with lines and trips</li>
+      <li><code>POST /job-orders</code> create (draft or confirm) · <code>PATCH /job-orders/:id</code> edit</li>
+      <li><code>POST /job-orders/:id/confirm</code> creates the trips · <code>POST /job-orders/:id/cancel</code></li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Before building</span>
+  <h2>Questions for the owner</h2>
+  <div class="qa">
+    <div class="q"><b>Order number format</b><p>MMT's mock-up uses ORD-OTH-2026-00921 (customer code inside). Customers have no short code today. Plain ORD-2026-0021 to start, or add a customer code field?</p></div>
+    <div class="q"><b>Division</b><p>Free text per order, or a fixed list kept on each customer?</p></div>
+    <div class="q"><b>Mercon</b><p>Keep the module off for Mercon (nothing changes there), or would Mercon use orders too?</p></div>
+    <div class="q"><b>Branches</b><p>MMT shows "Riyadh (Head Office)". Leave branches for later, or does the first order screen need them?</p></div>
+  </div>
+</section>
+
+</div>

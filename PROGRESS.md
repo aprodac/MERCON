@@ -747,6 +747,9 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ## 3. 🔜 What's next (remaining work)
 
+### Linaul modules + Job orders (MMT, owner 25 Nov) — ⬜ planned, nothing built
+Plan only: `docs/LINAUL_MODULES_PLAN.md` (module registry v2 with default-off keys, business-type packs, MMT screen-by-screen map against today's code) and `docs/job-orders/JOB_ORDERS_PLAN.html` (job orders: order → service lines → trips; phase 1 = transport lines that create normal trips, one additive migration `JobOrder` + `JobOrderLine` + `Trip.jobOrderLineId`, module `job-orders` off by default so Mercon is unchanged; web + phone mockups). Waiting on owner answers (order number format, division, branches, Mercon on/off) before building.
+
 ### Operator app: Bills to pay + Bank & cash (owner, 23 Nov: "focus on the operator app") — ✅ built 2026-11-23, not yet released (operator build only; no server change, no migration — uses the existing `/bills` and `/bank-accounts` endpoints, Admin + Operator, finance module on); typechecked + linted; walked through end to end in the web build against a local API — a bill paid (bank 319,500 → 310,530), a new bill approved (2,400 + 15% = 2,760), 5,000 moved bank → petty cash (both balances checked through the API); not yet tried on a phone
 
 - **Bills to pay** (`features/payables/`, `/bills`): what we owe suppliers, late, due in the next 7 days, drafts to approve; tabs To pay / Late / Drafts / Paid / All; search; on "To pay" grouped Late · Next 7 days · Later · No due date with each group's total; cards with paid bar and days late.
