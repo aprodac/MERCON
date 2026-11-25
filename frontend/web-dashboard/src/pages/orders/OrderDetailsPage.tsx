@@ -236,7 +236,27 @@ function FragmentRow({ children }: { children: React.ReactNode }) {
 function TripTable({ line, tz }: { line: JobOrderLine; tz: string }) {
   const dt = (v: string | null | undefined) => (v ? formatInDeploymentTz(v, tz, 'dd MMM HH:mm') : '—');
   const trips = line.trips ?? [];
-  if (!trips.length) return <p className="px-4 py-3 text-xs text-slate-500">The {line.quantity} trip{line.quantity === 1 ? '' : 's'} will be created when the order is confirmed.</p>;
+  if (!trips.length) {
+    const picks = line.assignments ?? [];
+    return (
+      <div className="px-4 py-3 flex flex-col gap-1 text-xs text-slate-500">
+        <p>The {line.quantity} trip{line.quantity === 1 ? '' : 's'} will be created when the order is confirmed.</p>
+        {line.fulfilment === 'OwnFleet' && (
+          <ul className="flex flex-col gap-0.5">
+            {Array.from({ length: line.quantity }, (_, i) => {
+              const a = picks[i];
+              const start = line.planned_start ? new Date(Date.parse(line.planned_start) + i * line.interval_hours * 3_600_000).toISOString() : null;
+              return (
+                <li key={i} className="tabular-nums">
+                  Trip {i + 1} · {dt(start)} · {a?.driver_name ? <span className="font-semibold text-slate-700 dark:text-slate-200">{a.driver_name}{a.vehicle_plate ? ` · ${a.vehicle_plate}` : ''}{a.co_driver_name ? ` + ${a.co_driver_name}` : ''}</span> : 'dispatch picks the driver'}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-[13px]">
@@ -302,8 +322,10 @@ export default function OrderDetailsPage() {
       const failed = res.trips?.failed ?? [];
       refresh(res.data);
       const made = [trips ? `${trips} trip${trips === 1 ? '' : 's'}` : '', work ? `${work} work entr${work === 1 ? 'y' : 'ies'}` : ''].filter(Boolean).join(' and ');
+      const unassigned = res.trips?.unassigned ?? [];
       if (failed.length) toast.warning(`${made || 'Nothing'} created. Service ${failed[0].line_no}, trip ${failed[0].trip_number}: ${failed[0].message}`);
       else toast.success(made ? `${made} created.` : 'Everything already exists.');
+      if (unassigned.length) toast.warning(`${unassigned.map((u) => u.ref_id ?? `Trip ${u.trip_number}`).join(', ')} created without the picked driver: ${unassigned[0].message}`, { duration: 10_000 });
     },
     onError: (err) => toast.error(apiError(err, 'Could not confirm the order')),
   });

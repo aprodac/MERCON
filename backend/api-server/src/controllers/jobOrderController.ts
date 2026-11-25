@@ -13,12 +13,14 @@ import { logger } from '../utils/logger';
 import { generateRefId } from '../utils/refId';
 import { isUuid } from '../utils/uuid';
 import { calculateBackendTripFinancials } from '../utils/tripFinancials';
-import { createTrip, updateTripStatus } from './tripController';
+import { createTrip, findScheduleClash, updateTripStatus } from './tripController';
 import {
   UNSTARTED_TRIP_STATUSES,
   WORK_AS_TRIP,
   addMoney,
+  cleanAssignments,
   emptyMoney,
+  internalClashes,
   lineProgress,
   nextFutureStart,
   orderStatus,
@@ -27,6 +29,7 @@ import {
   sumTrips,
   tripBodyFor,
   tripStart,
+  tripWindow,
   unitsFromTimes,
   wantedFor,
   workMoney,
@@ -35,7 +38,9 @@ import {
   type MoneyTrip,
   type OrderStatus,
   type PlanLine,
+  type PlannedSlot,
   type RateUnit,
+  type TripAssignment,
 } from '../services/jobOrders/engine';
 
 const MAX_LINES = 20;
@@ -58,6 +63,12 @@ const stopInput = z.object({
   lng: z.coerce.number().optional().nullable(),
 });
 
+const assignmentInput = z.object({
+  driver_id: z.string().uuid().optional().nullable(),
+  vehicle_id: z.string().uuid().optional().nullable(),
+  co_driver_id: z.string().uuid().optional().nullable(),
+});
+
 const lineInput = z.object({
   service: z.enum(['Transport', 'Equipment', 'Manpower']).default('Transport'),
   // Transport
@@ -69,6 +80,8 @@ const lineInput = z.object({
   line_type: optText(80),
   billing_type: optText(40),
   driver_payout: money.optional().nullable(),
+  /** Own fleet: who drives each trip, by trip number. */
+  assignments: z.array(assignmentInput.nullable()).max(MAX_PER_LINE).optional().nullable(),
   // Equipment / manpower
   resource_type: optText(120),
   rate_unit: z.enum(['Hour', 'Day', 'Job']).optional().nullable(),
@@ -88,6 +101,11 @@ const lineInput = z.object({
   if (l.service !== 'Manpower' && l.quantity > MAX_PER_LINE) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['quantity'], message: `At most ${MAX_PER_LINE} ${l.service === 'Transport' ? 'trips' : 'machines'} per line` });
   }
+  (l.assignments ?? []).forEach((a, i) => {
+    if (a?.driver_id && a.co_driver_id && a.driver_id === a.co_driver_id) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['assignments', i, 'co_driver_id'], message: `Trip ${i + 1}: the co-driver can't be the driver` });
+    }
+  });
   if (l.service !== 'Transport') {
     if (!l.resource_type) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['resource_type'], message: l.service === 'Equipment' ? 'Say which equipment' : 'Say which workers' });
     if (!l.rate_unit) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['rate_unit'], message: 'Price per hour, day or job?' });
@@ -156,6 +174,17 @@ export const listJobOrdersQuery = z.object({
   to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   page: z.coerce.number().int().min(1).default(1),
   per_page: z.coerce.number().int().min(1).max(500).default(25),
+});
+
+export const checkAssignmentsBody = z.object({
+  lines: z.array(z.object({
+    line_no: z.coerce.number().int().min(1),
+    planned_start: isoDate,
+    interval_hours: z.coerce.number().int().min(0).default(0),
+    duration_hours: z.coerce.number().min(0).optional().nullable(),
+    quantity: z.coerce.number().int().min(1).max(MAX_PER_LINE),
+    assignments: z.array(assignmentInput.nullable()).max(MAX_PER_LINE),
+  })).max(MAX_LINES),
 });
 
 export const suggestionsQuery = z.object({
@@ -233,6 +262,7 @@ async function resolveLine(tx: Prisma.TransactionClient, customerId: string, lin
       driver_payout: null,
       unit_cost: line.unit_cost ?? null,
       stops: Prisma.DbNull,
+      assignments: Prisma.DbNull,
     };
   }
 
@@ -277,6 +307,9 @@ async function resolveLine(tx: Prisma.TransactionClient, customerId: string, lin
     throw new OrderError(400, 'VALIDATION_ERROR', `Service ${lineNo}: pick a quotation with a route, or a from and to place.`);
   }
 
+  const assignments = own ? cleanAssignments(line.assignments as TripAssignment[] | null | undefined, line.quantity) : null;
+  if (assignments) await checkPeopleExist(tx, assignments, lineNo);
+
   return {
     ...common,
     quotationId: quotation?.id ?? null,
@@ -291,7 +324,22 @@ async function resolveLine(tx: Prisma.TransactionClient, customerId: string, lin
     driver_payout: own ? (line.driver_payout ?? num(quotation?.driver_payout)) : null,
     unit_cost: own ? null : (line.unit_cost ?? 0),
     stops: stops as unknown as Prisma.InputJsonValue,
+    assignments: assignments ? (assignments as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
   };
+}
+
+/** Every picked driver and truck must exist; inactive drivers can't be booked. */
+async function checkPeopleExist(tx: Prisma.TransactionClient, list: TripAssignment[], lineNo: number) {
+  const driverIds = [...new Set(list.flatMap((a) => [a.driver_id, a.co_driver_id]).filter((x): x is string => !!x))];
+  const vehicleIds = [...new Set(list.map((a) => a.vehicle_id).filter((x): x is string => !!x))];
+  const [drivers, vehicles] = await Promise.all([
+    driverIds.length ? tx.driver.findMany({ where: { id: { in: driverIds }, deletedAt: null }, select: { id: true, status: true, first_name: true, last_name: true } }) : [],
+    vehicleIds.length ? tx.vehicle.findMany({ where: { id: { in: vehicleIds }, deletedAt: null }, select: { id: true } }) : [],
+  ]);
+  if (drivers.length !== driverIds.length) throw new OrderError(400, 'VALIDATION_ERROR', `Service ${lineNo}: a picked driver no longer exists.`);
+  const inactive = drivers.find((d) => d.status === 'Inactive');
+  if (inactive) throw new OrderError(400, 'VALIDATION_ERROR', `Service ${lineNo}: ${`${inactive.first_name} ${inactive.last_name}`.trim()} is inactive.`);
+  if (vehicles.length !== vehicleIds.length) throw new OrderError(400, 'VALIDATION_ERROR', `Service ${lineNo}: a picked truck no longer exists.`);
 }
 
 function headerData(body: z.infer<typeof updateJobOrderBody>) {
@@ -385,7 +433,35 @@ function timelineOf(o: LoadedOrder): TimelineEvent[] {
   return ev.sort((a, b) => b.at.getTime() - a.at.getTime());
 }
 
-function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boolean) {
+type PeopleNames = { drivers: Map<string, string>; vehicles: Map<string, string> };
+
+function presentAssignments(raw: unknown, names: PeopleNames | null) {
+  const list = (Array.isArray(raw) ? raw : []) as TripAssignment[];
+  return list.map((a) => ({
+    driver_id: a?.driver_id ?? null,
+    vehicle_id: a?.vehicle_id ?? null,
+    co_driver_id: a?.co_driver_id ?? null,
+    driver_name: a?.driver_id ? names?.drivers.get(a.driver_id) ?? null : null,
+    vehicle_plate: a?.vehicle_id ? names?.vehicles.get(a.vehicle_id) ?? null : null,
+    co_driver_name: a?.co_driver_id ? names?.drivers.get(a.co_driver_id) ?? null : null,
+  }));
+}
+
+async function namesFor(lines: { assignments: unknown }[]): Promise<PeopleNames> {
+  const all = lines.flatMap((l) => (Array.isArray(l.assignments) ? l.assignments : []) as TripAssignment[]);
+  const driverIds = [...new Set(all.flatMap((a) => [a?.driver_id, a?.co_driver_id]).filter((x): x is string => !!x))];
+  const vehicleIds = [...new Set(all.map((a) => a?.vehicle_id).filter((x): x is string => !!x))];
+  const [drivers, vehicles] = await Promise.all([
+    driverIds.length ? prisma.driver.findMany({ where: { id: { in: driverIds } }, select: { id: true, first_name: true, last_name: true } }) : [],
+    vehicleIds.length ? prisma.vehicle.findMany({ where: { id: { in: vehicleIds } }, select: { id: true, plate_number: true } }) : [],
+  ]);
+  return {
+    drivers: new Map(drivers.map((d) => [d.id, `${d.first_name} ${d.last_name}`.trim()])),
+    vehicles: new Map(vehicles.map((v) => [v.id, v.plate_number])),
+  };
+}
+
+function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boolean, names: PeopleNames | null = null) {
   let actual = emptyMoney();
   let planned = emptyMoney();
   let needsDriver = 0;
@@ -426,6 +502,7 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
       duration_hours: l.duration_hours,
       stops,
       route: l.service === 'Transport' ? routeLabel(stops) : l.site_name,
+      assignments: presentAssignments(l.assignments, names),
       notes: l.notes,
       progress,
       needs_driver: unassigned,
@@ -523,8 +600,8 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
 async function loadOrder(id: string, full = true) {
   const o = await prisma.jobOrder.findFirst({ where: { id, deletedAt: null }, include: orderInclude });
   if (!o) throw new OrderError(404, 'NOT_FOUND', 'Order not found');
-  const expenses = await expensesByTrip(o.lines.flatMap((l) => l.trips.map((t) => t.id)));
-  return presentOrder(o, expenses, full);
+  const [expenses, names] = await Promise.all([expensesByTrip(o.lines.flatMap((l) => l.trips.map((t) => t.id))), namesFor(o.lines)]);
+  return presentOrder(o, expenses, full, names);
 }
 
 /* ─── Creating and cancelling trips and work ─────────────────────────────── */
@@ -544,6 +621,8 @@ async function callHandler(
 
 interface SyncResult {
   created: { line_no: number; trip_id: string; ref_id: string | null }[];
+  /** Trips created without the picked driver / truck because the pick was refused (clash, maintenance…). */
+  unassigned: { line_no: number; trip_number: number; ref_id: string | null; message: string }[];
   work_created: { line_no: number; work_id: string }[];
   failed: { line_no: number; trip_number: number; message: string }[];
 }
@@ -570,7 +649,7 @@ async function createMissing(req: Request, orderId: string): Promise<SyncResult>
     include: { lines: { orderBy: { line_no: 'asc' }, include: { trips: { where: { deletedAt: null }, select: { status: true } }, works: { select: { status: true, work_no: true } } } } },
   });
   if (!order) throw new OrderError(404, 'NOT_FOUND', 'Order not found');
-  const out: SyncResult = { created: [], work_created: [], failed: [] };
+  const out: SyncResult = { created: [], unassigned: [], work_created: [], failed: [] };
   const by = userId(req);
   for (const line of order.lines) {
     if (line.service !== 'Transport') {
@@ -589,12 +668,23 @@ async function createMissing(req: Request, orderId: string): Promise<SyncResult>
         quantity: line.quantity, unit_price: num(line.unit_price), driver_payout: num(line.driver_payout), unit_cost: num(line.unit_cost),
         fulfilment: line.fulfilment, providerId: line.providerId, planned_start: line.planned_start,
         interval_hours: line.interval_hours, duration_hours: line.duration_hours, stops: line.stops as unknown as LineStop[] | null,
+        assignments: line.assignments as unknown as TripAssignment[] | null,
       }, n);
-      const { code, payload } = await callHandler(createTrip, req, { body });
+      let { code, payload } = await callHandler(createTrip, req, { body });
+      // The picked driver / truck was refused (double booking, truck in the workshop…): make the
+      // trip anyway, left for dispatch, and say why — the order shouldn't stop on one busy driver.
+      const picked = 'driver_id' in body || 'vehicle_id' in body || 'co_driver_id' in body;
+      let refused: string | null = null;
+      if (picked && code !== 201 && (code === 409 || code === 400)) {
+        refused = payload?.error?.message || 'The driver or truck could not be booked';
+        const { driver_id: _d, vehicle_id: _v, co_driver_id: _c, ...bare } = body as Record<string, unknown>;
+        ({ code, payload } = await callHandler(createTrip, req, { body: bare }));
+      }
       const trip = payload?.data;
       if (code === 201 && trip?.id) {
         await prisma.trip.update({ where: { id: trip.id }, data: { jobOrderLineId: line.id } });
         out.created.push({ line_no: line.line_no, trip_id: trip.id, ref_id: trip.ref_id ?? null });
+        if (refused) out.unassigned.push({ line_no: line.line_no, trip_number: n + 1, ref_id: trip.ref_id ?? null, message: refused });
       } else {
         out.failed.push({ line_no: line.line_no, trip_number: n + 1, message: payload?.error?.message || 'The trip could not be created' });
         break; // the next trips of this line would fail the same way
@@ -701,6 +791,39 @@ export const getJobOrderSuggestions = async (req: Request, res: Response) => {
   }
 };
 
+/**
+ * POST /job-orders/check-assignments — before confirming: would any picked driver or truck be
+ * double-booked, by another trip or by this order's own trips? Same overlap rule as Create trip.
+ */
+export const checkJobOrderAssignments = async (req: Request, res: Response) => {
+  try {
+    const { lines } = req.body as z.infer<typeof checkAssignmentsBody>;
+    const slots: PlannedSlot[] = [];
+    for (const l of lines) {
+      const list = cleanAssignments(l.assignments as TripAssignment[], l.quantity) ?? [];
+      list.forEach((a, n) => {
+        if (!a.driver_id && !a.vehicle_id && !a.co_driver_id) return;
+        const w = tripWindow(new Date(l.planned_start), n, l.interval_hours, l.duration_hours ?? null);
+        slots.push({ line_no: l.line_no, trip_number: n + 1, ...w, driverIds: [a.driver_id, a.co_driver_id].filter((x): x is string => !!x), vehicleId: a.vehicle_id ?? null });
+      });
+    }
+    const problems: { line_no: number; trip_number: number; by: 'driver' | 'truck'; message: string }[] = [];
+    for (const sl of slots) {
+      const clash = await findScheduleClash({ tripId: null, start: sl.start, end: sl.end, driverIds: sl.driverIds, vehicleId: sl.vehicleId, bufferHours: 0 });
+      if (clash) problems.push({ line_no: sl.line_no, trip_number: sl.trip_number, by: clash.by, message: clash.message });
+    }
+    for (const c of internalClashes(slots)) {
+      problems.push({
+        line_no: c.b.line_no, trip_number: c.b.trip_number, by: c.by,
+        message: `Same ${c.by} as service ${c.a.line_no}, trip ${c.a.trip_number}, at the same time.`,
+      });
+    }
+    res.json({ success: true, data: problems });
+  } catch (err) {
+    fail(res, err, 'check the drivers');
+  }
+};
+
 /** GET /job-orders/:id (id or ORD-0001) */
 export const getJobOrder = async (req: Request, res: Response) => {
   try {
@@ -785,7 +908,9 @@ export const duplicateJobOrder = async (req: Request, res: Response) => {
           unit_cost: l.unit_cost,
           planned_start: l.planned_start ? nextFutureStart(l.planned_start, now) : null,
           interval_hours: l.interval_hours, duration_hours: l.duration_hours,
-          stops: (l.stops as Prisma.InputJsonValue | null) ?? Prisma.DbNull, specs: (l.specs as Prisma.InputJsonValue | null) ?? Prisma.DbNull, notes: l.notes,
+          stops: (l.stops as Prisma.InputJsonValue | null) ?? Prisma.DbNull,
+          assignments: (l.assignments as Prisma.InputJsonValue | null) ?? Prisma.DbNull,
+          specs: (l.specs as Prisma.InputJsonValue | null) ?? Prisma.DbNull, notes: l.notes,
         })),
       },
     }));

@@ -77,8 +77,19 @@ export interface JobOrderWork {
   cost: number;
 }
 
+/** Who drives trip n of a transport line (own fleet); nulls = left for dispatch. */
+export interface JobOrderAssignment {
+  driver_id: string | null;
+  vehicle_id: string | null;
+  co_driver_id: string | null;
+  driver_name?: string | null;
+  vehicle_plate?: string | null;
+  co_driver_name?: string | null;
+}
+
 export interface JobOrderLine {
   id: string;
+  assignments: JobOrderAssignment[];
   line_no: number;
   service: JobOrderService;
   resource_type: string | null;
@@ -161,6 +172,8 @@ export interface JobOrderLinePayload {
   quantity: number;
   unit_price?: number | null;
   driver_payout?: number | null;
+  /** Own-fleet transport: who drives each trip, by trip number. */
+  assignments?: Pick<JobOrderAssignment, 'driver_id' | 'vehicle_id' | 'co_driver_id'>[] | null;
   fulfilment: JobOrderFulfilment;
   provider_id?: string | null;
   unit_cost?: number | null;
@@ -185,6 +198,8 @@ export interface JobOrderPayload {
 export interface TripSyncResult {
   created: { line_no: number; trip_id: string; ref_id: string | null }[];
   work_created?: { line_no: number; work_id: string }[];
+  /** Trips made without the picked driver / truck, and why (clash, workshop…). */
+  unassigned?: { line_no: number; trip_number: number; ref_id: string | null; message: string }[];
   failed: { line_no: number; trip_number: number; message: string }[];
 }
 
@@ -232,6 +247,11 @@ export const jobOrderService = {
   },
   async cancel(id: string, reason?: string) {
     const res = await api.post<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/cancel`, { reason: reason || null });
+    return res.data.data;
+  },
+  /** Would any picked driver or truck be double-booked? Checked before confirming. */
+  async checkAssignments(lines: AssignmentCheckLine[]) {
+    const res = await api.post<ApiResponse<AssignmentProblem[]>>('/job-orders/check-assignments', { lines });
     return res.data.data;
   },
   async suggestions(customerId?: string) {
@@ -288,3 +308,14 @@ export function unitsText(unit: JobOrderRateUnit, n: number | null | undefined):
   const v = n ?? 0;
   return unit === 'Hour' ? `${v} h` : `${v} day${v === 1 ? '' : 's'}`;
 }
+
+export interface AssignmentCheckLine {
+  line_no: number;
+  planned_start: string;
+  interval_hours: number;
+  duration_hours?: number | null;
+  quantity: number;
+  assignments: Pick<JobOrderAssignment, 'driver_id' | 'vehicle_id' | 'co_driver_id'>[];
+}
+
+export interface AssignmentProblem { line_no: number; trip_number: number; by: 'driver' | 'truck'; message: string }

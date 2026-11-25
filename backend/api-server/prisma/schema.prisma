@@ -2863,6 +2863,9 @@ model JobOrderLine {
   duration_hours Float?
   /// Stops each trip gets, in the create-trip stop shape (snapshot from the quotation or the form).
   stops          Json?
+  /// Transport, own fleet: driver / truck / co-driver picked for each trip, by trip number
+  /// ([{ driver_id, vehicle_id, co_driver_id }, …]; a missing entry = left for dispatch).
+  assignments    Json?
   /// Custom fields per service type (phase 3).
   specs          Json?
   notes          String?

@@ -5,6 +5,8 @@ import {
   addWorkBody,
   cancelJobOrder,
   cancelJobOrderBody,
+  checkAssignmentsBody,
+  checkJobOrderAssignments,
   confirmJobOrder,
   createJobOrder,
   createJobOrderBody,
@@ -37,6 +39,7 @@ const workParams = z.object({ id: z.string().min(1).max(64), workId: z.string().
 
 router.get('/', validate({ query: listJobOrdersQuery }), listJobOrders);
 router.get('/suggestions', validate({ query: suggestionsQuery }), getJobOrderSuggestions);
+router.post('/check-assignments', validate({ body: checkAssignmentsBody }), checkJobOrderAssignments);
 router.post('/', validate({ body: createJobOrderBody }), createJobOrder);
 router.get('/:id', getJobOrder);
 router.patch('/:id', validate({ body: updateJobOrderBody }), updateJobOrder);

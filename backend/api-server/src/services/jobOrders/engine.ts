@@ -204,6 +204,50 @@ export function routeLabel(stops: LineStop[] | null | undefined): string | null 
   return pickup === drop ? name(pickup) : `${name(pickup)} → ${name(drop)}`;
 }
 
+/** Who drives trip n of a line (own fleet); a missing entry or nulls = left for dispatch. */
+export interface TripAssignment {
+  driver_id?: string | null;
+  vehicle_id?: string | null;
+  co_driver_id?: string | null;
+}
+
+/** Keeps only entries that pick someone, cut to the line's trip count; null when nobody is picked. */
+export function cleanAssignments(list: TripAssignment[] | null | undefined, quantity: number): TripAssignment[] | null {
+  if (!list?.length) return null;
+  const out = list.slice(0, quantity).map((a) => ({
+    driver_id: a?.driver_id || null,
+    vehicle_id: a?.vehicle_id || null,
+    co_driver_id: a?.co_driver_id && a.co_driver_id !== a.driver_id ? a.co_driver_id : null,
+  }));
+  return out.some((a) => a.driver_id || a.vehicle_id || a.co_driver_id) ? out : null;
+}
+
+export interface PlannedSlot { line_no: number; trip_number: number; start: Date; end: Date; driverIds: string[]; vehicleId: string | null }
+
+/**
+ * Trips of the same order that would put one driver or truck in two places at once.
+ * A trip without a planned end counts as 4 hours, like the schedule clash check.
+ */
+export function internalClashes(slots: PlannedSlot[]): { a: PlannedSlot; b: PlannedSlot; by: 'driver' | 'truck' }[] {
+  const out: { a: PlannedSlot; b: PlannedSlot; by: 'driver' | 'truck' }[] = [];
+  for (let i = 0; i < slots.length; i++) {
+    for (let j = i + 1; j < slots.length; j++) {
+      const a = slots[i]; const b = slots[j];
+      if (!(a.start < b.end && b.start < a.end)) continue;
+      if (a.driverIds.some((d) => b.driverIds.includes(d))) out.push({ a, b, by: 'driver' });
+      else if (a.vehicleId && a.vehicleId === b.vehicleId) out.push({ a, b, by: 'truck' });
+    }
+  }
+  return out;
+}
+
+/** Planned start and end of trip n of a line. */
+export function tripWindow(first: Date, n: number, intervalHours: number, durationHours: number | null): { start: Date; end: Date } {
+  const start = tripStart(first, n, intervalHours);
+  const hours = durationHours && durationHours > 0 ? durationHours : 4;
+  return { start, end: new Date(start.getTime() + hours * 3_600_000) };
+}
+
 export interface TripBodyLine extends PlanLine {
   quotationId: string | null;
   vehicle_type: string | null;
@@ -214,6 +258,7 @@ export interface TripBodyLine extends PlanLine {
   interval_hours: number;
   duration_hours: number | null;
   stops: LineStop[] | null;
+  assignments?: TripAssignment[] | null;
 }
 
 /** The create-trip request body for the n-th trip of a line (same shape the Create trip form sends). */
@@ -223,8 +268,12 @@ export function tripBodyFor(customerId: string, line: TripBodyLine, n: number) {
     ? new Date(start.getTime() + line.duration_hours * 3_600_000)
     : null;
   const thirdParty = line.fulfilment === 'ThirdParty';
+  const who = thirdParty ? undefined : line.assignments?.[n];
   return {
     customer_id: customerId,
+    ...(who?.driver_id ? { driver_id: who.driver_id } : {}),
+    ...(who?.vehicle_id ? { vehicle_id: who.vehicle_id } : {}),
+    ...(who?.co_driver_id ? { co_driver_id: who.co_driver_id } : {}),
     ...(line.quotationId ? { quotation_id: line.quotationId } : {}),
     ...(line.vehicle_type ? { vehicle_type: line.vehicle_type } : {}),
     ...(line.line_type ? { rate_category: line.line_type } : {}),

@@ -117,3 +117,30 @@ test('repeating an order moves past starts to the next day at the same time', ()
   assert.equal(nextFutureStart(new Date('2026-11-20T05:00:00Z'), now).toISOString(), '2026-11-27T05:00:00.000Z');
   assert.equal(nextFutureStart(new Date('2026-12-01T05:00:00Z'), now).toISOString(), '2026-12-01T05:00:00.000Z');
 });
+
+import { cleanAssignments, internalClashes, tripWindow } from './engine';
+
+test('picked drivers go on the right trips; empty picks are dropped', () => {
+  assert.equal(cleanAssignments([{}, { driver_id: null }], 2), null);
+  const a = cleanAssignments([{ driver_id: 'd1', vehicle_id: 'v1' }, { driver_id: 'd2', co_driver_id: 'd2' }, { driver_id: 'd3' }], 2)!;
+  assert.equal(a.length, 2);
+  assert.equal(a[1].co_driver_id, null); // a driver can't be their own co-driver
+  const l = line({ assignments: a });
+  assert.equal((tripBodyFor('c1', l, 0) as any).driver_id, 'd1');
+  assert.equal((tripBodyFor('c1', l, 0) as any).vehicle_id, 'v1');
+  assert.equal((tripBodyFor('c1', l, 1) as any).driver_id, 'd2');
+  assert.equal((tripBodyFor('c1', l, 2) as any).driver_id, undefined); // no pick: left for dispatch
+  assert.equal((tripBodyFor('c1', line({ assignments: a, fulfilment: 'ThirdParty' }), 0) as any).driver_id, undefined);
+});
+
+test('one driver on two overlapping trips of the same order is a clash', () => {
+  const first = new Date('2026-11-27T05:00:00Z');
+  const w0 = tripWindow(first, 0, 0, 10);
+  const w1 = tripWindow(first, 1, 24, null);
+  assert.equal(w0.end.toISOString(), '2026-11-27T15:00:00.000Z');
+  assert.equal(w1.end.toISOString(), '2026-11-28T09:00:00.000Z'); // no hours given: 4 h
+  const slot = (n: number, start: Date, end: Date, d: string, v: string | null) => ({ line_no: 1, trip_number: n, start, end, driverIds: [d], vehicleId: v });
+  assert.equal(internalClashes([slot(1, w0.start, w0.end, 'd1', 'v1'), slot(2, w0.start, w0.end, 'd1', 'v2')])[0].by, 'driver');
+  assert.equal(internalClashes([slot(1, w0.start, w0.end, 'd1', 'v1'), slot(2, w0.start, w0.end, 'd2', 'v1')])[0].by, 'truck');
+  assert.equal(internalClashes([slot(1, w0.start, w0.end, 'd1', 'v1'), slot(2, w1.start, w1.end, 'd1', 'v1')]).length, 0);
+});

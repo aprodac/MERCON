@@ -13,6 +13,7 @@ import { customerService } from '@/services/customerService';
 import { quotationService } from '@/services/quotationService';
 import { locationService } from '@/services/locationService';
 import { thirdPartyService } from '@/services/thirdPartyService';
+import { vehicleService } from '@/services/vehicleService';
 import {
   jobOrderService,
   RATE_UNIT_LABEL,
@@ -21,9 +22,11 @@ import {
   type JobOrderLinePayload,
   type JobOrderPayload,
   type JobOrderService,
+  type AssignmentCheckLine,
   type TripSyncResult,
 } from '@/services/jobOrderService';
 import { MarginText, ServiceBadge, SERVICE_META, apiError, sar } from './orderUi';
+import DriverPicks, { emptyPick, picksPayload, type DriverMode, type Pick, type VehicleLite } from './DriverPicks';
 
 type UnitChoice = 'Hour' | 'Day' | 'Job';
 
@@ -39,6 +42,9 @@ interface LineDraft {
   vehicle_type: string;
   line_type: string;
   driver_payout: string;
+  driverMode: DriverMode;
+  same: Pick;
+  each: Pick[];
   // equipment / manpower
   resource_type: string;
   site_name: string;
@@ -79,6 +85,7 @@ function blankLine(tz: string, service: JobOrderService): LineDraft {
     key: newKey(), service, open: true,
     routeMode: 'quotation', quotation_id: '', origin_location_id: '', destination_location_id: '',
     vehicle_type: '', line_type: '', driver_payout: '',
+    driverMode: 'later', same: emptyPick(), each: [],
     resource_type: '', site_name: '', rate_unit: service === 'Manpower' ? 'Day' : 'Hour', planned_units: service === 'Manpower' ? '1' : '8',
     quantity: service === 'Manpower' ? '5' : '1', unit_price: '', fulfilment: 'OwnFleet', provider_id: '', unit_cost: '',
     date: today(tz), time: '08:00', interval_hours: '0', duration_hours: '', notes: '',
@@ -163,8 +170,14 @@ export default function CreateOrderPage() {
     setLines(existing.lines.map((l) => {
       const pickup = l.stops.find((s) => s.stop_type === 'Pickup');
       const drop = [...l.stops].reverse().find((s) => s.stop_type === 'Dropoff');
+      const picks: Pick[] = (l.assignments ?? []).map((a) => ({ driver_id: a.driver_id ?? '', vehicle_id: a.vehicle_id ?? '', co_driver_id: a.co_driver_id ?? '' }));
+      const anyPick = picks.some((x) => x.driver_id || x.vehicle_id);
+      const allSame = anyPick && picks.length === l.quantity && l.quantity > 1 && picks.every((x) => JSON.stringify(x) === JSON.stringify(picks[0]));
       return {
         ...blankLine(tz, l.service),
+        driverMode: !anyPick ? 'later' : allSame || l.quantity === 1 ? 'same' : 'each',
+        same: anyPick ? picks[0] : emptyPick(),
+        each: picks,
         open: false,
         routeMode: l.service === 'Transport' && !l.quotation ? 'places' : 'quotation',
         quotation_id: l.quotation?.id ?? '',
@@ -207,6 +220,12 @@ export default function CreateOrderPage() {
     queryFn: async () => (await thirdPartyService.getAll({ is_active: true, per_page: 200 })).data,
     staleTime: 60_000,
   });
+  const { data: vehiclesRes } = useQuery({
+    queryKey: ['vehicles', 'order-picker'],
+    queryFn: () => vehicleService.getAll({ per_page: 500 }),
+    staleTime: 60_000,
+  });
+  const vehicles: VehicleLite[] = useMemo(() => ((vehiclesRes as any)?.data ?? []).map((v: any) => ({ id: v.id, plate_number: v.plate_number, asset_type: v.asset_type, status: v.status })), [vehiclesRes]);
   const { data: suggestions } = useQuery({
     queryKey: ['job-orders', 'suggestions', customerId],
     queryFn: () => jobOrderService.suggestions(customerId || undefined),
@@ -239,6 +258,33 @@ export default function CreateOrderPage() {
     const name = (id: string) => (locationList as any[]).find((x) => x.id === id)?.name;
     return l.origin_location_id && l.destination_location_id ? `${name(l.origin_location_id)} → ${name(l.destination_location_id)}` : null;
   };
+
+  /** The lane endpoints of a transport line, for ranking drivers who know the route. */
+  const endpointsOf = (l: LineDraft): { origin: string | null; destination: string | null } => {
+    if (l.routeMode === 'places') return { origin: l.origin_location_id || null, destination: l.destination_location_id || null };
+    const stops = ((quotationList.find((q: any) => q.id === l.quotation_id) as any)?.stops ?? []) as any[];
+    const id = (st: any) => st?.locationId ?? st?.location?.id ?? null;
+    return { origin: id(stops.find((st) => st.stop_type === 'Pickup') ?? stops[0]), destination: id([...stops].reverse().find((st) => st.stop_type === 'Dropoff') ?? stops[stops.length - 1]) };
+  };
+  const startIso = (l: LineDraft) => (l.date && l.time ? localDateTimeToUtcIso(l.date, l.time, tz) : null);
+
+  // Would any picked driver or truck be double-booked? Checked as picks change.
+  const checkLines: AssignmentCheckLine[] = useMemo(() => lines.flatMap((l, i) => {
+    if (l.service !== 'Transport' || l.fulfilment !== 'OwnFleet') return [];
+    const q = n(l.quantity) ?? 0;
+    const picks = picksPayload(l.driverMode, l.same, l.each, q);
+    const start = l.date && l.time ? localDateTimeToUtcIso(l.date, l.time, tz) : null;
+    if (!picks || !start || q < 1 || q > 50) return [];
+    return [{ line_no: i + 1, planned_start: start, interval_hours: Number(l.interval_hours) || 0, duration_hours: n(l.duration_hours), quantity: q, assignments: picks }];
+  }), [lines, tz]);
+  const { data: clashList } = useQuery({
+    queryKey: ['job-orders', 'check-assignments', checkLines],
+    queryFn: () => jobOrderService.checkAssignments(checkLines),
+    enabled: checkLines.length > 0,
+    staleTime: 15_000,
+  });
+  const clashes = checkLines.length ? (clashList ?? []) : [];
+  const clashesFor = (lineNo: number) => Object.fromEntries(clashes.filter((c) => c.line_no === lineNo).map((c) => [c.trip_number, c.message]));
 
   const setLine = (key: string, patch: Partial<LineDraft>) => setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const addLine = (service: JobOrderService) => setLines((prev) => [...prev.map((l) => ({ ...l, open: false })), blankLine(tz, service)]);
@@ -343,6 +389,7 @@ export default function CreateOrderPage() {
       vehicle_type: l.vehicle_type.trim() || null,
       line_type: l.line_type.trim() || null,
       driver_payout: l.fulfilment === 'OwnFleet' ? n(l.driver_payout) : null,
+      assignments: l.fulfilment === 'OwnFleet' ? picksPayload(l.driverMode, l.same, l.each, n(l.quantity) ?? 0) : null,
       unit_cost: l.fulfilment === 'ThirdParty' ? n(l.unit_cost) : null,
     };
   };
@@ -363,6 +410,10 @@ export default function CreateOrderPage() {
     queryClient.invalidateQueries({ queryKey: ['job-order'] });
     if (sync) {
       const made = [sync.created.length ? plural(sync.created.length, 'trip') : '', sync.work_created?.length ? plural(sync.work_created.length, 'work entry', 'work entries') : ''].filter(Boolean).join(' and ');
+      const unassigned = sync.unassigned ?? [];
+      if (unassigned.length) {
+        toast.warning(`${unassigned.map((u) => u.ref_id ?? `Trip ${u.trip_number}`).join(', ')} created without the picked driver: ${unassigned[0].message}`, { duration: 10_000 });
+      }
       if (sync.failed.length) {
         const f = sync.failed[0];
         toast.warning(`${order.ref_id} confirmed${made ? `, ${made} created` : ''}. Service ${f.line_no}, trip ${f.trip_number}: ${f.message}`);
@@ -597,6 +648,28 @@ export default function CreateOrderPage() {
                               <Combobox id={`prov-${l.key}`} options={providerOptions} value={l.provider_id} onChange={(v) => setLine(l.key, { provider_id: v })} placeholder="Pick a partner" emptyText="No partners yet" />
                             </Field>
                           )}
+                          {l.service === 'Transport' && l.fulfilment === 'OwnFleet' && (
+                            <div className="sm:col-span-2 lg:col-span-4">
+                              <DriverPicks
+                                idPrefix={l.key}
+                                tz={tz}
+                                customerId={customerId}
+                                originLocationId={endpointsOf(l).origin}
+                                destinationLocationId={endpointsOf(l).destination}
+                                vehicleClass={l.vehicle_type || null}
+                                firstStart={startIso(l)}
+                                intervalHours={Number(l.interval_hours) || 0}
+                                durationHours={n(l.duration_hours)}
+                                quantity={Math.min(50, Math.max(1, n(l.quantity) ?? 1))}
+                                vehicles={vehicles}
+                                mode={l.driverMode}
+                                same={l.same}
+                                each={l.each}
+                                problems={clashesFor(i + 1)}
+                                onChange={({ mode, ...rest }) => setLine(l.key, { ...rest, ...(mode ? { driverMode: mode } : {}) })}
+                              />
+                            </div>
+                          )}
                           <Field label="Note for this service" htmlFor={`note-${l.key}`} className={l.fulfilment === 'ThirdParty' ? '' : 'lg:col-span-2'}>
                             <Input id={`note-${l.key}`} value={l.notes} onChange={(e) => setLine(l.key, { notes: e.target.value })} placeholder="Optional" />
                           </Field>
@@ -636,6 +709,8 @@ export default function CreateOrderPage() {
               requestedBy={requestedBy} division={division} customerRef={customerRef} neededBy={neededBy} notes={notes}
               lines={lines} routeText={routeText}
               providerName={(id) => providerList.find((p) => p.id === id)?.name}
+              vehiclePlate={(id) => vehicles.find((v) => v.id === id)?.plate_number}
+              clashes={clashes}
               onBack={() => setStep('edit')}
             />
           )}
@@ -663,7 +738,7 @@ export default function CreateOrderPage() {
                 {problems.length > 5 && <li>• and {problems.length - 5} more</li>}
               </ul>
             )}
-            <p className="text-xs text-slate-500">Trips are created without a driver; assign them as usual.</p>
+            <p className="text-xs text-slate-500">Trips with no driver picked are left for dispatch to assign.</p>
           </aside>
         </div>
       </div>
@@ -671,10 +746,22 @@ export default function CreateOrderPage() {
   );
 }
 
-function ReviewStep({ customerName, requestedBy, division, customerRef, neededBy, notes, lines, routeText, providerName, onBack }: {
+function ReviewStep({ customerName, requestedBy, division, customerRef, neededBy, notes, lines, routeText, providerName, vehiclePlate, clashes, onBack }: {
   customerName: string; requestedBy: string; division: string; customerRef: string; neededBy: string; notes: string;
-  lines: LineDraft[]; routeText: (l: LineDraft) => string | null; providerName: (id: string) => string | undefined; onBack: () => void;
+  lines: LineDraft[]; routeText: (l: LineDraft) => string | null; providerName: (id: string) => string | undefined;
+  vehiclePlate: (id: string) => string | undefined; clashes: { line_no: number; trip_number: number; message: string }[]; onBack: () => void;
 }) {
+  /** "2 of 3 trips: ZZQA-7064, ZZQA-6984" — names come from the picker, so plates are what we know here. */
+  const driversText = (l: LineDraft) => {
+    if (l.service !== 'Transport') return '—';
+    if (l.fulfilment === 'ThirdParty') return 'Partner';
+    const q = n(l.quantity) ?? 0;
+    const picks = picksPayload(l.driverMode, l.same, l.each, q) ?? [];
+    const picked = picks.filter((x) => x.driver_id).length;
+    if (!picked) return 'Dispatch picks later';
+    const plates = [...new Set(picks.map((x) => (x.vehicle_id ? vehiclePlate(x.vehicle_id) : null)).filter(Boolean))];
+    return `${picked} of ${q} trip${q === 1 ? '' : 's'} picked${plates.length ? ` · ${plates.join(', ')}` : ''}`;
+  };
   return (
     <div className="flex flex-col gap-5 min-w-0">
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col gap-3">
@@ -699,6 +786,7 @@ function ReviewStep({ customerName, requestedBy, division, customerRef, neededBy
               <th className="px-3 py-2.5 font-bold">Where</th>
               <th className="px-3 py-2.5 font-bold">Starts</th>
               <th className="px-3 py-2.5 font-bold">Supplied by</th>
+              <th className="px-3 py-2.5 font-bold">Drivers</th>
               <th className="px-3 py-2.5 font-bold text-right">Price</th>
               <th className="px-3 py-2.5 font-bold text-right">Cost</th>
             </tr>
@@ -718,6 +806,12 @@ function ReviewStep({ customerName, requestedBy, division, customerRef, neededBy
                   <td className="px-3 py-2.5">{routeText(l) ?? '—'}</td>
                   <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{l.date} {l.time}</td>
                   <td className="px-3 py-2.5">{l.fulfilment === 'ThirdParty' ? `Partner${providerName(l.provider_id) ? `: ${providerName(l.provider_id)}` : ''}` : l.service === 'Transport' ? 'Own fleet' : 'Our own'}</td>
+                  <td className="px-3 py-2.5">
+                    {driversText(l)}
+                    {clashes.filter((c) => c.line_no === i + 1).map((c) => (
+                      <span key={c.trip_number} className="block text-xs text-rose-600 dark:text-rose-400">Trip {c.trip_number}: {c.message}</span>
+                    ))}
+                  </td>
                   <td className="px-3 py-2.5 text-right tabular-nums font-semibold">{sar(f.price)}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{sar(f.cost)}</td>
                 </tr>
@@ -726,7 +820,12 @@ function ReviewStep({ customerName, requestedBy, division, customerRef, neededBy
           </tbody>
         </table>
       </section>
-      <p className="text-xs text-slate-500">Confirming sends the transport trips to dispatch and lists the equipment and crews on the order page, ready to start.</p>
+      {clashes.length > 0 && (
+        <p className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
+          {clashes.length} trip{clashes.length === 1 ? '' : 's'} would double-book a driver or truck. If you confirm anyway, {clashes.length === 1 ? 'it is' : 'they are'} created without the driver and truck, for dispatch to assign. Go back to change the picks.
+        </p>
+      )}
+      <p className="text-xs text-slate-500">Confirming sends the transport trips to dispatch (picked drivers are told at once, as with Create trip) and lists the equipment and crews on the order page, ready to start.</p>
     </div>
   );
 }
