@@ -4,11 +4,16 @@ import { api, ApiResponse } from '@/lib/api';
 
 export type JobOrderStatus = 'Draft' | 'Confirmed' | 'InProgress' | 'Completed' | 'Cancelled';
 export type JobOrderFulfilment = 'OwnFleet' | 'ThirdParty';
+export type JobOrderService = 'Transport' | 'Equipment' | 'Manpower';
+export type JobOrderRateUnit = 'Trip' | 'Hour' | 'Day' | 'Job';
+export type JobOrderWorkStatus = 'Planned' | 'InProgress' | 'Done' | 'Cancelled';
 
 export interface JobOrderMoney {
   price: number;
   driver_pay: number;
   subcontract: number;
+  /** Own equipment / manpower running cost. */
+  operating: number;
   expenses: number;
   cost: number;
   margin: number;
@@ -51,10 +56,36 @@ export interface JobOrderTrip {
   cost: number;
 }
 
+/** One machine (equipment line) or one crew (manpower line). */
+export interface JobOrderWork {
+  id: string;
+  work_no: number;
+  status: JobOrderWorkStatus;
+  headcount: number;
+  planned_start: string | null;
+  planned_end: string | null;
+  actual_start: string | null;
+  actual_end: string | null;
+  actual_units: number | null;
+  billed_units: number;
+  resource_label: string | null;
+  operator_name: string | null;
+  reference: string | null;
+  notes: string | null;
+  late: boolean;
+  price: number;
+  cost: number;
+}
+
 export interface JobOrderLine {
   id: string;
   line_no: number;
-  service: 'Transport';
+  service: JobOrderService;
+  resource_type: string | null;
+  rate_unit: JobOrderRateUnit;
+  planned_units: number | null;
+  site_name: string | null;
+  needs_driver: number;
   quotation: { id: string; number: number | null; name: string } | null;
   vehicle_type: string | null;
   line_type: string | null;
@@ -75,7 +106,10 @@ export interface JobOrderLine {
   planned: JobOrderMoney;
   actual: JobOrderMoney;
   trips?: JobOrderTrip[];
+  works?: JobOrderWork[];
 }
+
+export interface JobOrderTimelineEvent { at: string; kind: string; text: string; ref?: string | null }
 
 export interface JobOrder {
   id: string;
@@ -94,8 +128,12 @@ export interface JobOrder {
   cancel_reason: string | null;
   createdAt: string;
   updatedAt: string;
+  services: JobOrderService[];
   lines: JobOrderLine[];
   progress: JobOrderProgress;
+  attention: { needs_driver: number; missing: number; overdue: boolean };
+  needs_attention: boolean;
+  timeline?: JobOrderTimelineEvent[];
   planned: JobOrderMoney;
   actual: JobOrderMoney;
   /** The trips' real figures once confirmed, the plan before. */
@@ -105,10 +143,16 @@ export interface JobOrder {
 export interface JobOrderListSummary {
   counts: Record<JobOrderStatus, number>;
   open: number;
+  attention: number;
   money: JobOrderMoney;
 }
 
 export interface JobOrderLinePayload {
+  service: JobOrderService;
+  resource_type?: string | null;
+  rate_unit?: Exclude<JobOrderRateUnit, 'Trip'> | null;
+  planned_units?: number | null;
+  site_name?: string | null;
   quotation_id?: string | null;
   origin_location_id?: string | null;
   destination_location_id?: string | null;
@@ -140,11 +184,13 @@ export interface JobOrderPayload {
 
 export interface TripSyncResult {
   created: { line_no: number; trip_id: string; ref_id: string | null }[];
+  work_created?: { line_no: number; work_id: string }[];
   failed: { line_no: number; trip_number: number; message: string }[];
 }
 
 export interface JobOrderListParams {
-  status?: JobOrderStatus | 'Open';
+  status?: JobOrderStatus | 'Open' | 'Attention';
+  service?: JobOrderService;
   customer_id?: string;
   search?: string;
   from?: string;
@@ -188,8 +234,57 @@ export const jobOrderService = {
     const res = await api.post<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/cancel`, { reason: reason || null });
     return res.data.data;
   },
+  async suggestions(customerId?: string) {
+    const res = await api.get<ApiResponse<JobOrderSuggestions>>('/job-orders/suggestions', { params: customerId ? { customer_id: customerId } : {} });
+    return res.data.data;
+  },
+  async duplicate(id: string) {
+    const res = await api.post<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/duplicate`);
+    return res.data.data;
+  },
+  async addWork(id: string, lineId: string, payload: { planned_start?: string | null; headcount?: number } = {}) {
+    const res = await api.post<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/lines/${lineId}/work`, payload);
+    return res.data.data;
+  },
+  async updateWork(id: string, workId: string, payload: WorkUpdatePayload) {
+    const res = await api.patch<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}`, payload);
+    return res.data.data;
+  },
   async setLineQuantity(id: string, lineId: string, quantity: number) {
     const res = await api.patch<WithTrips<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/lines/${lineId}`, { quantity });
     return res.data;
   },
 };
+
+export interface JobOrderSuggestions {
+  requested_by: string[];
+  division: string[];
+  equipment: string[];
+  manpower: string[];
+  sites: string[];
+}
+
+export interface WorkUpdatePayload {
+  action?: 'start' | 'finish' | 'cancel' | 'reopen';
+  actual_start?: string | null;
+  actual_end?: string | null;
+  actual_units?: number | null;
+  headcount?: number;
+  planned_start?: string | null;
+  resource_label?: string | null;
+  operator_name?: string | null;
+  reference?: string | null;
+  notes?: string | null;
+}
+
+export const SERVICE_LABEL: Record<JobOrderService, string> = { Transport: 'Transport', Equipment: 'Equipment', Manpower: 'Manpower' };
+export const RATE_UNIT_LABEL: Record<JobOrderRateUnit, string> = { Trip: 'trip', Hour: 'hour', Day: 'day', Job: 'job' };
+export const WORK_STATUS_LABEL: Record<JobOrderWorkStatus, string> = { Planned: 'Planned', InProgress: 'On site', Done: 'Done', Cancelled: 'Cancelled' };
+
+/** "8 h", "2 days", "whole job". */
+export function unitsText(unit: JobOrderRateUnit, n: number | null | undefined): string {
+  if (unit === 'Job') return 'whole job';
+  if (unit === 'Trip') return `${n ?? 0} trip${n === 1 ? '' : 's'}`;
+  const v = n ?? 0;
+  return unit === 'Hour' ? `${v} h` : `${v} day${v === 1 ? '' : 's'}`;
+}

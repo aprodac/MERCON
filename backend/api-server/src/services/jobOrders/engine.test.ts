@@ -72,3 +72,48 @@ test('route label goes from first pickup to last drop-off', () => {
   assert.equal(routeLabel(line({}).stops), 'Riyadh → Jeddah');
   assert.equal(routeLabel([]), null);
 });
+
+import { nextFutureStart, plannedUnitsOf, unitsFromTimes, wantedFor, workMoney, workPlannedEnd } from './engine';
+
+test('equipment and manpower are priced per hour / day / job times headcount', () => {
+  const crane = plannedMoney({ service: 'Equipment', quantity: 2, rate_unit: 'Hour', planned_units: 8, unit_price: 500, driver_payout: null, unit_cost: 300, fulfilment: 'OwnFleet' });
+  assert.deepEqual([crane.price, crane.operating, crane.subcontract, crane.margin], [8000, 4800, 0, 3200]);
+  const labour = plannedMoney({ service: 'Manpower', quantity: 10, rate_unit: 'Day', planned_units: 2, unit_price: 200, driver_payout: null, unit_cost: 120, fulfilment: 'ThirdParty' });
+  assert.deepEqual([labour.price, labour.subcontract, labour.operating, labour.margin], [4000, 2400, 0, 1600]);
+  const job = plannedMoney({ service: 'Equipment', quantity: 1, rate_unit: 'Job', planned_units: null, unit_price: 4500, driver_payout: null, unit_cost: 2100, fulfilment: 'OwnFleet' });
+  assert.deepEqual([job.price, job.cost], [4500, 2100]);
+  assert.equal(plannedUnitsOf({ rate_unit: 'Job', planned_units: 7 }), 1);
+});
+
+test('a work entry bills its actual units once entered, else the plan; cancelled work is free', () => {
+  const line = { service: 'Manpower' as const, quantity: 10, rate_unit: 'Hour' as const, planned_units: 8, unit_price: 25, driver_payout: null, unit_cost: 15, fulfilment: 'OwnFleet' as const };
+  assert.equal(workMoney(line, { status: 'Planned', headcount: 10, actual_units: null }).price, 2000);
+  const done = workMoney(line, { status: 'Done', headcount: 10, actual_units: 9.5 });
+  assert.deepEqual([done.price, done.operating, done.status], [2375, 1425, 'Completed']);
+  assert.equal(sumTrips([workMoney(line, { status: 'Cancelled', headcount: 10, actual_units: null })]).price, 0);
+});
+
+test('units from times: quarter hours, started days', () => {
+  const s = new Date('2026-11-26T08:00:00Z');
+  assert.equal(unitsFromTimes('Hour', s, new Date('2026-11-26T16:20:00Z')), 8.25);
+  assert.equal(unitsFromTimes('Day', s, new Date('2026-11-26T16:00:00Z')), 1);
+  assert.equal(unitsFromTimes('Day', s, new Date('2026-11-28T09:00:00Z')), 3);
+  assert.equal(unitsFromTimes('Job', s, new Date('2026-11-28T09:00:00Z')), 1);
+  assert.equal(workPlannedEnd(s, 'Hour', 8, null)?.toISOString(), '2026-11-26T16:00:00.000Z');
+  assert.equal(workPlannedEnd(s, 'Day', 2, null)?.toISOString(), '2026-11-28T08:00:00.000Z');
+  assert.equal(workPlannedEnd(s, 'Job', null, null), null);
+});
+
+test('a manpower line is one crew; extra shifts must finish too', () => {
+  assert.equal(wantedFor('Manpower', 10), 1);
+  assert.equal(wantedFor('Equipment', 2), 2);
+  const p = lineProgress(1, ['Completed', 'InTransit']);
+  assert.deepEqual([p.wanted, p.done, p.missing], [2, 1, 0]);
+  assert.equal(orderStatus('Confirmed', [p]), 'InProgress');
+});
+
+test('repeating an order moves past starts to the next day at the same time', () => {
+  const now = new Date('2026-11-26T10:00:00Z');
+  assert.equal(nextFutureStart(new Date('2026-11-20T05:00:00Z'), now).toISOString(), '2026-11-27T05:00:00.000Z');
+  assert.equal(nextFutureStart(new Date('2026-12-01T05:00:00Z'), now).toISOString(), '2026-12-01T05:00:00.000Z');
+});

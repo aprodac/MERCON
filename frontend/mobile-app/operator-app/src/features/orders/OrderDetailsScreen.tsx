@@ -1,50 +1,77 @@
 /**
- * Route: /order-details?id= — one job order: who asked, its services and the trips running
- * them, with price, cost and margin. A draft can be confirmed here (creates its trips); a
- * confirmed order whose trips failed to create can create the missing ones. Tap a trip to open it.
+ * Route: /order-details?id= — one job order: who asked, its services and how far each has got,
+ * with price, cost and margin. Transport lines list their trips (tap to open). Equipment and
+ * manpower lines list each machine / crew with Start and Finish for the person on site; finishing
+ * bills the hours or days between start and finish (exact hours can be corrected on the web).
+ * A draft can be confirmed here; a confirmed order whose trips failed can create the missing ones.
  */
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, ChevronRight, RefreshCw } from 'lucide-react-native';
+import { AlertTriangle, CheckCircle2, ChevronRight, Play, RefreshCw, RotateCcw, Square, X } from 'lucide-react-native';
 import { formatDay, formatDayTime } from '@mercon/mobile-shared/lib/dates';
 import { tap } from '../trips/create/components/ui';
 import { C, FormHeader } from '../costs/formUi';
 import { BigButton, Card, Heading, InfoRow, MONO, Tag, money, shadow } from '../finance/financeUi';
-import { ordersApi, STATUS_TEXT, STATUS_TONE, type OrderLine, type OrderTrip } from './ordersApi';
+import {
+  lineWhat, ordersApi, STATUS_TEXT, STATUS_TONE, unitsText, WORK_TEXT, WORK_TONE,
+  type Order, type OrderLine, type OrderTrip, type OrderWork,
+} from './ordersApi';
+import { ServiceLabel } from './orderBits';
 
 const TRIP_TONE: Record<string, 'good' | 'warn' | 'bad' | 'muted' | 'info'> = {
   Draft: 'muted', Scheduled: 'muted', Loading: 'info', InTransit: 'info', Delayed: 'warn', Completed: 'good', Invoiced: 'good', Cancelled: 'bad',
 };
 const TRIP_TEXT: Record<string, string> = { InTransit: 'In transit' };
 
+type WorkAction = 'start' | 'finish' | 'cancel' | 'reopen';
+const ACTION_DONE: Record<WorkAction, string> = { start: 'Started', finish: 'Marked done', cancel: 'Cancelled', reopen: 'Reopened' };
+
 export default function OrderDetailsScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
   const q = useQuery({ queryKey: ['job-orders', 'one', id], queryFn: () => ordersApi.get(String(id)), enabled: !!id });
   const o = q.data;
 
+  const store = (order: Order) => {
+    queryClient.setQueryData(['job-orders', 'one', id], order);
+    queryClient.invalidateQueries({ queryKey: ['job-orders', 'list'] });
+  };
+
   const confirm = async () => {
     if (!o) return;
-    setBusy(true);
+    setBusy('confirm');
     setNote(null);
     try {
       const r = await ordersApi.confirm(o.id);
-      queryClient.setQueryData(['job-orders', 'one', id], r.order);
-      queryClient.invalidateQueries({ queryKey: ['job-orders', 'list'] });
+      store(r.order);
       setNote(r.failed.length
-        ? { text: `${r.created} trip${r.created === 1 ? '' : 's'} created. Service ${r.failed[0].line_no}: ${r.failed[0].message}`, error: true }
-        : { text: r.created ? `${r.created} trip${r.created === 1 ? '' : 's'} created` : 'All trips already exist' });
+        ? { text: `${r.created} created. Service ${r.failed[0].line_no}: ${r.failed[0].message}`, error: true }
+        : { text: r.created ? `Confirmed: ${r.created} created` : 'Everything already exists' });
     } catch (e) {
       setNote({ text: (e as Error).message, error: true });
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  };
+
+  const workAction = async (w: OrderWork, action: WorkAction) => {
+    if (!o) return;
+    setBusy(w.id);
+    setNote(null);
+    try {
+      store(await ordersApi.work(o.id, w.id, { action }));
+      setNote({ text: ACTION_DONE[action] });
+    } catch (e) {
+      setNote({ text: (e as Error).message, error: true });
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -58,7 +85,15 @@ export default function OrderDetailsScreen() {
   }
 
   const draft = o.stored_status === 'Draft';
+  const running = o.stored_status === 'Confirmed';
   const m = o.money;
+  const costBits = [
+    m.driver_pay ? `Drivers ${money(m.driver_pay)}` : '',
+    m.subcontract ? `Partners ${money(m.subcontract)}` : '',
+    m.operating ? `Own equipment & crews ${money(m.operating)}` : '',
+    m.expenses ? `Expenses ${money(m.expenses)}` : '',
+  ].filter(Boolean);
+
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       <FormHeader title={o.ref_id} sub={o.customer.name} onBack={() => router.back()} right={<Tag text={STATUS_TEXT[o.status]} tone={STATUS_TONE[o.status]} />} />
@@ -70,20 +105,37 @@ export default function OrderDetailsScreen() {
         <Card>
           <View style={s.figures}>
             <Figure label={draft ? 'Expected price' : 'Price'} value={money(m.price)} />
-            <Figure label={draft ? 'Expected cost' : 'Cost so far'} value={money(m.cost)} />
+            <Figure label={draft ? 'Expected cost' : 'Cost'} value={money(m.cost)} />
             <Figure label="Margin" value={money(m.margin)} tone={m.margin < 0 ? C.bad : C.ok} />
           </View>
-          {!draft && o.stored_status !== 'Cancelled' ? (
-            <Text style={s.muted}>{`${o.progress.done} of ${o.progress.wanted} trips done${o.progress.missing ? ` · ${o.progress.missing} not created yet` : ''}`}</Text>
+          {costBits.length ? <Text style={s.muted}>{costBits.join(' · ')}</Text> : null}
+          {running ? (
+            <>
+              <View style={s.bar}>
+                <View style={{ flex: o.progress.done / Math.max(1, o.progress.wanted), backgroundColor: C.ok }} />
+                <View style={{ flex: Math.max(0, o.progress.started - o.progress.done) / Math.max(1, o.progress.wanted), backgroundColor: '#378ADD' }} />
+                <View style={{ flex: Math.max(0, 1 - o.progress.started / Math.max(1, o.progress.wanted)) }} />
+              </View>
+              <Text style={s.muted}>{`${o.progress.done} of ${o.progress.wanted} done${o.progress.missing ? ` · ${o.progress.missing} not created yet` : ''}`}</Text>
+            </>
           ) : null}
         </Card>
 
-        {draft || (o.stored_status === 'Confirmed' && o.progress.missing > 0) ? (
+        {running && o.needs_attention ? (
+          <View style={s.warn}>
+            <AlertTriangle size={16} color="#854F0B" />
+            <Text style={s.warnText}>
+              {[o.attention.needs_driver ? `${o.attention.needs_driver} trip${o.attention.needs_driver === 1 ? ' needs' : 's need'} a driver` : '', o.attention.missing ? `${o.attention.missing} not created` : '', o.attention.overdue ? 'past the needed-by date' : ''].filter(Boolean).join(' · ')}
+            </Text>
+          </View>
+        ) : null}
+
+        {draft || (running && o.progress.missing > 0) ? (
           <View style={{ flexDirection: 'row' }}>
             <BigButton
               icon={draft ? CheckCircle2 : RefreshCw}
-              label={draft ? `Confirm and create ${o.progress.wanted} trips` : `Create the ${o.progress.missing} missing trip${o.progress.missing === 1 ? '' : 's'}`}
-              busy={busy}
+              label={draft ? 'Confirm order' : `Create the ${o.progress.missing} missing`}
+              busy={busy === 'confirm'}
               onPress={confirm}
             />
           </View>
@@ -102,8 +154,12 @@ export default function OrderDetailsScreen() {
           {o.cancel_reason ? <InfoRow label="Cancelled" value={o.cancel_reason} last /> : null}
         </Card>
 
-        {o.lines.map((l) => <LineCard key={l.id} l={l} draft={draft} onTrip={(t) => router.push({ pathname: '/trip-details', params: { id: t.id } })} />)}
-        {draft ? <Text style={s.muted}>Nothing goes to dispatch until the order is confirmed. Trips are created without a driver; assign them as usual.</Text> : null}
+        {o.lines.map((l) => (
+          <LineCard key={l.id} l={l} draft={draft} running={running} busy={busy}
+            onTrip={(t) => router.push({ pathname: '/trip-details', params: { id: t.id } })}
+            onWork={workAction} />
+        ))}
+        {draft ? <Text style={s.muted}>Nothing goes out until the order is confirmed. Trips are created without a driver; assign them as usual.</Text> : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -118,22 +174,44 @@ function Figure({ label, value, tone }: { label: string; value: string; tone?: s
   );
 }
 
-function LineCard({ l, draft, onTrip }: { l: OrderLine; draft: boolean; onTrip: (t: OrderTrip) => void }) {
+function SmallButton({ label, icon: Icon, onPress, kind = 'ghost', disabled }: { label: string; icon: typeof Play; onPress: () => void; kind?: 'main' | 'ghost' | 'bad'; disabled?: boolean }) {
+  const fg = kind === 'main' ? '#fff' : kind === 'bad' ? C.bad : C.ink;
+  return (
+    <TouchableOpacity
+      style={[s.sBtn, kind === 'main' ? { backgroundColor: C.brand, borderColor: C.brand } : null, disabled && { opacity: 0.5 }]}
+      onPress={() => { tap(); onPress(); }} disabled={disabled} accessibilityRole="button" accessibilityLabel={label}>
+      <Icon size={14} color={fg} strokeWidth={2.4} />
+      <Text style={[s.sBtnText, { color: fg }]}>{label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+function LineCard({ l, draft, running, busy, onTrip, onWork }: {
+  l: OrderLine; draft: boolean; running: boolean; busy: string | null;
+  onTrip: (t: OrderTrip) => void; onWork: (w: OrderWork, a: WorkAction) => void;
+}) {
   const lm = draft ? l.planned : l.actual;
+  const crew = l.service === 'Manpower';
+  const supplied = l.fulfilment === 'ThirdParty' ? `Partner${l.provider ? `: ${l.provider.name}` : ''}` : l.service === 'Transport' ? 'Own fleet' : 'Our own';
   return (
     <View style={{ gap: 8 }}>
-      <Heading title={`${l.line_no} · Transport`} right={<Text style={[s.lineMoney, MONO]}>{money(lm.margin)}</Text>} />
+      <Heading title={`Service ${l.line_no}`} right={<Text style={[s.lineMoney, MONO, lm.margin < 0 && { color: C.bad }]}>{money(lm.margin)}</Text>} />
       <View style={s.card}>
-        <Text style={s.lineTitle}>{`${l.quantity} × ${l.vehicle_type || 'truck'}${l.line_type ? ` · ${l.line_type}` : ''}`}</Text>
-        <Text style={s.lineSub}>{`${l.route ?? '—'} · ${l.fulfilment === 'ThirdParty' ? `Partner${l.provider ? `: ${l.provider.name}` : ''}` : 'Own fleet'}${l.unit_price != null ? ` · ${money(l.unit_price)} a trip` : ''}`}</Text>
+        <ServiceLabel service={l.service} />
+        <Text style={s.lineTitle}>{lineWhat(l)}{l.line_type ? ` · ${l.line_type}` : ''}</Text>
+        <Text style={s.lineSub}>{`${l.route ?? '—'} · ${supplied}${l.unit_price != null ? ` · ${money(l.unit_price)} a ${crew ? 'person a ' : ''}${l.rate_unit.toLowerCase()}` : ''}`}</Text>
+        <View style={s.lineFigs}>
+          <Text style={s.lineFig}>{`Price ${money(lm.price)}`}</Text>
+          <Text style={s.lineFig}>{`Cost ${money(lm.cost)}`}</Text>
+          {running ? <Text style={s.lineFig}>{`${l.progress.done} of ${l.progress.wanted} done`}</Text> : null}
+        </View>
+
         {(l.trips ?? []).map((t) => (
-          <TouchableOpacity key={t.id} style={s.trip} onPress={() => { tap(); onTrip(t); }} accessibilityRole="button" accessibilityLabel={`Trip ${t.ref_id ?? ''}`}>
+          <TouchableOpacity key={t.id} style={s.row} onPress={() => { tap(); onTrip(t); }} accessibilityRole="button" accessibilityLabel={`Trip ${t.ref_id ?? ''}`}>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={s.tripRef}>{t.ref_id ?? 'Trip'}</Text>
-              <Text style={s.tripSub} numberOfLines={1}>
-                {t.is_third_party
-                  ? (t.partner?.name ?? 'Partner')
-                  : t.driver ? `${t.driver.name}${t.vehicle ? ` · ${t.vehicle.plate}` : ''}` : 'Needs a driver'}
+              <Text style={s.rowRef}>{t.ref_id ?? 'Trip'}</Text>
+              <Text style={[s.rowSub, !t.is_third_party && !t.driver && running && { color: '#854F0B', fontWeight: '800' }]} numberOfLines={1}>
+                {t.is_third_party ? (t.partner?.name ?? 'Partner') : t.driver ? `${t.driver.name}${t.vehicle ? ` · ${t.vehicle.plate}` : ''}` : 'Needs a driver'}
                 {` · ${formatDayTime(t.planned_start)}`}
               </Text>
             </View>
@@ -141,6 +219,42 @@ function LineCard({ l, draft, onTrip }: { l: OrderLine; draft: boolean; onTrip: 
             <ChevronRight size={15} color={C.faint} />
           </TouchableOpacity>
         ))}
+
+        {(l.works ?? []).map((w) => {
+          const working = busy === w.id;
+          return (
+            <View key={w.id} style={[s.row, { flexDirection: 'column', alignItems: 'stretch', gap: 8 }, w.status === 'Cancelled' && { opacity: 0.55 }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.rowRef}>{w.resource_label || `${crew ? 'Crew' : l.resource_type ?? 'Machine'} ${w.work_no}`}</Text>
+                  <Text style={s.rowSub} numberOfLines={2}>
+                    {[
+                      crew ? `${w.headcount} people` : w.operator_name ? `Operator ${w.operator_name}` : '',
+                      w.actual_start ? `Started ${formatDayTime(w.actual_start)}` : `Planned ${formatDayTime(w.planned_start)}`,
+                      w.actual_end ? `Done ${formatDayTime(w.actual_end)}` : '',
+                      `${unitsText(l.rate_unit, w.billed_units)} · ${money(w.price)}`,
+                    ].filter(Boolean).join(' · ')}
+                  </Text>
+                </View>
+                <Tag text={w.late ? 'Not started' : WORK_TEXT[w.status]} tone={w.late ? 'warn' : WORK_TONE[w.status]} />
+              </View>
+              {running ? (
+                <View style={s.actions}>
+                  {working ? <ActivityIndicator color={C.brand} /> : (
+                    <>
+                      {w.status === 'Planned' ? <SmallButton label="Start" icon={Play} kind="main" onPress={() => onWork(w, 'start')} /> : null}
+                      {w.status === 'InProgress' ? <SmallButton label="Finish" icon={Square} kind="main" onPress={() => onWork(w, 'finish')} /> : null}
+                      {w.status === 'Planned' ? <SmallButton label="Finish" icon={Square} onPress={() => onWork(w, 'finish')} /> : null}
+                      {w.status === 'Planned' || w.status === 'InProgress' ? <SmallButton label="Cancel" icon={X} kind="bad" onPress={() => onWork(w, 'cancel')} /> : null}
+                      {w.status === 'Done' || w.status === 'Cancelled' ? <SmallButton label="Reopen" icon={RotateCcw} onPress={() => onWork(w, 'reopen')} /> : null}
+                    </>
+                  )}
+                </View>
+              ) : null}
+            </View>
+          );
+        })}
+        {draft && l.service !== 'Transport' ? <Text style={s.rowSub}>{crew ? `A crew of ${l.quantity}` : `${l.quantity} machine${l.quantity === 1 ? '' : 's'}`} will be listed once the order is confirmed.</Text> : null}
       </View>
     </View>
   );
@@ -156,11 +270,19 @@ const s = StyleSheet.create({
   figures: { flexDirection: 'row', gap: 12 },
   figLabel: { fontSize: 11.5, fontWeight: '700', color: C.sub },
   figValue: { fontSize: 17, fontWeight: '800', color: C.ink, marginTop: 2 },
+  bar: { flexDirection: 'row', height: 6, borderRadius: 3, backgroundColor: C.field, overflow: 'hidden', marginTop: 10 },
+  warn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FAEEDA', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10 },
+  warnText: { flex: 1, fontSize: 13, fontWeight: '700', color: '#854F0B' },
   card: { backgroundColor: '#fff', borderRadius: 18, padding: 14, gap: 6, ...shadow },
-  lineTitle: { fontSize: 15, fontWeight: '800', color: C.ink },
-  lineSub: { fontSize: 12.5, fontWeight: '600', color: C.sub, marginBottom: 4 },
+  lineTitle: { fontSize: 15, fontWeight: '800', color: C.ink, marginTop: 4 },
+  lineSub: { fontSize: 12.5, fontWeight: '600', color: C.sub },
+  lineFigs: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 4 },
+  lineFig: { fontSize: 12.5, fontWeight: '700', color: C.ink },
   lineMoney: { fontSize: 13, fontWeight: '800', color: C.ok },
-  trip: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
-  tripRef: { fontSize: 14, fontWeight: '800', color: C.ink },
-  tripSub: { fontSize: 12.5, fontWeight: '600', color: C.sub, marginTop: 1 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
+  rowRef: { fontSize: 14, fontWeight: '800', color: C.ink },
+  rowSub: { fontSize: 12.5, fontWeight: '600', color: C.sub, marginTop: 1 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  sBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: C.line, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, minHeight: 38 },
+  sBtnText: { fontSize: 13, fontWeight: '800' },
 });

@@ -1,13 +1,20 @@
 /**
  * Job orders — the arithmetic, kept free of the database so it can be tested on its own.
  *
- * An order's lines are fulfilled by ordinary trips (Trip.jobOrderLineId). Money and status
- * are worked out from those trips with the same per-trip figures as Trip profitability
- * (services/tripProfitability): price = billing + extra charges; cost = driver pay (own fleet)
- * or the partner's cost (third party) + the trip's expenses net of VAT.
+ * An order's lines are fulfilled two ways:
+ *  - Transport: ordinary trips (Trip.jobOrderLineId). Money uses the same per-trip figures as
+ *    Trip profitability (services/tripProfitability): price = billing + extra charges; cost =
+ *    driver pay (own fleet) or the partner's cost (third party) + the trip's expenses net of VAT.
+ *  - Equipment / Manpower: work entries (JobOrderWork), one per machine or per crew. Price =
+ *    billable units × unit price × headcount; cost = billable units × unit cost × headcount,
+ *    our own running cost for own resources or the partner's price for a partner's.
  */
 
 export type OrderStatus = 'Draft' | 'Confirmed' | 'InProgress' | 'Completed' | 'Cancelled';
+export type Service = 'Transport' | 'Equipment' | 'Manpower';
+export type RateUnit = 'Trip' | 'Hour' | 'Day' | 'Job';
+export type Fulfilment = 'OwnFleet' | 'ThirdParty';
+export type WorkStatus = 'Planned' | 'InProgress' | 'Done' | 'Cancelled';
 
 /** Trip statuses that mean the work has started. */
 export const STARTED_TRIP_STATUSES = ['Loading', 'InTransit', 'Delayed', 'Completed', 'Invoiced'] as const;
@@ -16,11 +23,18 @@ export const DONE_TRIP_STATUSES = ['Completed', 'Invoiced'] as const;
 /** Trips an order may still cancel by itself (nothing has happened on them yet). */
 export const UNSTARTED_TRIP_STATUSES = ['Draft', 'Scheduled'] as const;
 
+/** A work entry's status in trip terms, so trips and work add up the same way. */
+export const WORK_AS_TRIP: Record<WorkStatus, string> = {
+  Planned: 'Scheduled', InProgress: 'InTransit', Done: 'Completed', Cancelled: 'Cancelled',
+};
+
 export interface MoneyTrip {
   status: string;
   price: number;
   driverPay: number;
   subcontract: number;
+  /** Own equipment / manpower running cost. */
+  operating?: number;
   expenses: number;
 }
 
@@ -28,6 +42,7 @@ export interface Money {
   price: number;
   driver_pay: number;
   subcontract: number;
+  operating: number;
   expenses: number;
   cost: number;
   margin: number;
@@ -37,78 +52,124 @@ export interface Money {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 export const pct = (part: number, whole: number) => (whole > 0.005 ? Math.round((part / whole) * 1000) / 10 : null);
 
-export function emptyMoney(): Money {
-  return { price: 0, driver_pay: 0, subcontract: 0, expenses: 0, cost: 0, margin: 0, margin_pct: null };
+function money(price: number, driver_pay: number, subcontract: number, operating: number, expenses: number): Money {
+  const cost = r2(driver_pay + subcontract + operating + expenses);
+  const margin = r2(price - cost);
+  return { price: r2(price), driver_pay: r2(driver_pay), subcontract: r2(subcontract), operating: r2(operating), expenses: r2(expenses), cost, margin, margin_pct: pct(margin, price) };
 }
 
-/** Adds up trips; cancelled trips don't count. */
+export function emptyMoney(): Money {
+  return money(0, 0, 0, 0, 0);
+}
+
+/** Adds up trips or work; cancelled ones don't count. */
 export function sumTrips(trips: MoneyTrip[]): Money {
   const live = trips.filter((t) => t.status !== 'Cancelled');
-  const price = r2(live.reduce((s, t) => s + t.price, 0));
-  const driver_pay = r2(live.reduce((s, t) => s + t.driverPay, 0));
-  const subcontract = r2(live.reduce((s, t) => s + t.subcontract, 0));
-  const expenses = r2(live.reduce((s, t) => s + t.expenses, 0));
-  const cost = r2(driver_pay + subcontract + expenses);
-  const margin = r2(price - cost);
-  return { price, driver_pay, subcontract, expenses, cost, margin, margin_pct: pct(margin, price) };
+  const add = (f: (t: MoneyTrip) => number) => live.reduce((s, t) => s + f(t), 0);
+  return money(add((t) => t.price), add((t) => t.driverPay), add((t) => t.subcontract), add((t) => t.operating ?? 0), add((t) => t.expenses));
 }
 
 export function addMoney(a: Money, b: Money): Money {
-  const price = r2(a.price + b.price);
-  const cost = r2(a.cost + b.cost);
-  const margin = r2(price - cost);
-  return {
-    price,
-    driver_pay: r2(a.driver_pay + b.driver_pay),
-    subcontract: r2(a.subcontract + b.subcontract),
-    expenses: r2(a.expenses + b.expenses),
-    cost,
-    margin,
-    margin_pct: pct(margin, price),
-  };
+  return money(a.price + b.price, a.driver_pay + b.driver_pay, a.subcontract + b.subcontract, a.operating + b.operating, a.expenses + b.expenses);
 }
 
 export interface PlanLine {
+  service?: Service;
   quantity: number;
+  rate_unit?: RateUnit;
+  /** Hours / days each machine or person is booked for (equipment / manpower). */
+  planned_units?: number | null;
   unit_price: number | null;
   driver_payout: number | null;
   unit_cost: number | null;
-  fulfilment: 'OwnFleet' | 'ThirdParty';
+  fulfilment: Fulfilment;
 }
 
-/** What the order was sold for, before any trip runs: quantity × the line's prices. */
+/** Units one machine / person is billed for: 1 for a whole-job price, else the booked hours or days. */
+export function plannedUnitsOf(line: Pick<PlanLine, 'rate_unit' | 'planned_units'>): number {
+  if (!line.rate_unit || line.rate_unit === 'Trip' || line.rate_unit === 'Job') return 1;
+  return Math.max(0, line.planned_units ?? 0);
+}
+
+/** What the order was sold for, before anything runs. */
 export function plannedMoney(line: PlanLine): Money {
   const q = Math.max(0, line.quantity);
-  const price = r2((line.unit_price ?? 0) * q);
   const own = line.fulfilment === 'OwnFleet';
-  const driver_pay = own ? r2((line.driver_payout ?? 0) * q) : 0;
-  const subcontract = own ? 0 : r2((line.unit_cost ?? 0) * q);
-  const cost = r2(driver_pay + subcontract);
-  const margin = r2(price - cost);
-  return { price, driver_pay, subcontract, expenses: 0, cost, margin, margin_pct: pct(margin, price) };
+  if (!line.service || line.service === 'Transport') {
+    const price = (line.unit_price ?? 0) * q;
+    return money(price, own ? (line.driver_payout ?? 0) * q : 0, own ? 0 : (line.unit_cost ?? 0) * q, 0, 0);
+  }
+  const units = plannedUnitsOf(line) * q;
+  const price = (line.unit_price ?? 0) * units;
+  const cost = (line.unit_cost ?? 0) * units;
+  return money(price, 0, own ? 0 : cost, own ? cost : 0, 0);
+}
+
+export interface WorkLike {
+  status: WorkStatus;
+  headcount: number;
+  actual_units: number | null;
+}
+
+/** Billable units of one work entry: what was entered when it finished, else the plan. */
+export function workUnits(line: Pick<PlanLine, 'rate_unit' | 'planned_units'>, w: Pick<WorkLike, 'actual_units'>): number {
+  if (line.rate_unit === 'Job' || line.rate_unit === 'Trip' || !line.rate_unit) return 1;
+  return Math.max(0, w.actual_units ?? line.planned_units ?? 0);
+}
+
+export function workMoney(line: PlanLine, w: WorkLike): MoneyTrip {
+  const units = workUnits(line, w) * Math.max(1, w.headcount);
+  const price = r2(units * (line.unit_price ?? 0));
+  const cost = r2(units * (line.unit_cost ?? 0));
+  const own = line.fulfilment === 'OwnFleet';
+  return { status: WORK_AS_TRIP[w.status], price, driverPay: 0, subcontract: own ? 0 : cost, operating: own ? cost : 0, expenses: 0 };
+}
+
+/** Units for a finished piece of work from its times: hours to the quarter hour, or started days. */
+export function unitsFromTimes(rate: RateUnit, start: Date, end: Date): number {
+  const hours = Math.max(0, (end.getTime() - start.getTime()) / 3_600_000);
+  if (rate === 'Hour') return Math.round(hours * 4) / 4;
+  if (rate === 'Day') return Math.max(1, Math.ceil(hours / 24 - 1e-9));
+  return 1;
+}
+
+/** Planned end of a piece of work: start + its booked hours / days, or the line's hours per job. */
+export function workPlannedEnd(start: Date, rate: RateUnit, plannedUnits: number | null, durationHours: number | null): Date | null {
+  const hours = rate === 'Hour' ? (plannedUnits ?? 0)
+    : rate === 'Day' ? (plannedUnits ?? 0) * 24
+      : (durationHours ?? 0);
+  return hours > 0 ? new Date(start.getTime() + hours * 3_600_000) : null;
 }
 
 export interface LineProgress {
-  /** Trips the line asks for. */
+  /** Trips / machines / crews the line asks for. */
   wanted: number;
-  /** Trips that exist and aren't cancelled. */
+  /** That exist and aren't cancelled. */
   active: number;
   started: number;
   done: number;
-  /** Trips still to be created (confirm again to create them). */
+  /** Still to be created (confirm again to create them). */
   missing: number;
 }
 
-export function lineProgress(quantity: number, tripStatuses: string[]): LineProgress {
+/** `statuses` in trip terms (see WORK_AS_TRIP). A manpower line wants one crew. */
+export function lineProgress(wantedBase: number, tripStatuses: string[]): LineProgress {
   const live = tripStatuses.filter((s) => s !== 'Cancelled');
   const started = live.filter((s) => (STARTED_TRIP_STATUSES as readonly string[]).includes(s)).length;
   const done = live.filter((s) => (DONE_TRIP_STATUSES as readonly string[]).includes(s)).length;
-  return { wanted: quantity, active: live.length, started, done, missing: Math.max(0, quantity - live.length) };
+  // Extra work added on top of the plan (another shift) has to finish too.
+  const wanted = Math.max(wantedBase, live.length);
+  return { wanted, active: live.length, started, done, missing: Math.max(0, wantedBase - live.length) };
+}
+
+/** How many trips / machines / crews a line asks for. */
+export function wantedFor(service: Service, quantity: number): number {
+  return service === 'Manpower' ? 1 : quantity;
 }
 
 /**
- * Draft and Cancelled are set by people. A confirmed order reads "In progress" once any of
- * its trips has started and "Completed" when every trip it asks for is done.
+ * Draft and Cancelled are set by people. A confirmed order reads "In progress" once anything
+ * has started and "Completed" when everything it asks for is done.
  */
 export function orderStatus(stored: 'Draft' | 'Confirmed' | 'Cancelled', lines: LineProgress[]): OrderStatus {
   if (stored !== 'Confirmed') return stored;
@@ -120,7 +181,7 @@ export function orderStatus(stored: 'Draft' | 'Confirmed' | 'Cancelled', lines: 
   return 'Confirmed';
 }
 
-/** Start of the n-th trip (0-based) of a line: the first start plus n × the interval. */
+/** Start of the n-th trip / machine (0-based): the first start plus n × the interval. */
 export function tripStart(first: Date, n: number, intervalHours: number): Date {
   return new Date(first.getTime() + n * Math.max(0, intervalHours) * 3_600_000);
 }
@@ -190,4 +251,11 @@ export function tripBodyFor(customerId: string, line: TripBodyLine, n: number) {
       ...(s.lng != null ? { lng: s.lng } : {}),
     })),
   };
+}
+
+/** Moves a past start forward by whole days until it is in the future (repeating an order). */
+export function nextFutureStart(start: Date, now: Date): Date {
+  if (start.getTime() > now.getTime()) return start;
+  const days = Math.floor((now.getTime() - start.getTime()) / 86_400_000) + 1;
+  return new Date(start.getTime() + days * 86_400_000);
 }

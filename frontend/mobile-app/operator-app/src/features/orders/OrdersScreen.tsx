@@ -1,14 +1,15 @@
 /**
- * Route: /orders — job orders (module `job-orders`): one customer order with several services,
- * each transport service run as normal trips. On top: open orders, their value and margin.
- * Tabs Open / Drafts / Done / All, search, then one card per order. Creating an order is on the web.
+ * Route: /orders — job orders (module `job-orders`): one customer order with several services —
+ * trucks (run as normal trips), equipment and manpower. On top: open orders, their value and
+ * margin. Tabs Open / Needs attention / Drafts / Done / All, search, then one card per order with
+ * its services, progress and what needs doing. Creating an order is on the web.
  */
 import React, { useMemo, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, ClipboardList } from 'lucide-react-native';
+import { AlertTriangle, ChevronRight, ClipboardList } from 'lucide-react-native';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
 import { matchesSearch } from '@mercon/mobile-shared/lib/search';
 import { formatDay } from '@mercon/mobile-shared/lib/dates';
@@ -20,17 +21,19 @@ import { niceName, tap } from '../trips/create/components/ui';
 import { Face } from '../reports/reportUi';
 import { C } from '../costs/formUi';
 import { Hero, HeroStat, MONO, Tag, money, shadow, u } from '../finance/financeUi';
-import { ordersApi, STATUS_TEXT, STATUS_TONE, type Order } from './ordersApi';
+import { lineWhat, ordersApi, STATUS_TEXT, STATUS_TONE, type Order } from './ordersApi';
+import { ServiceDot } from './orderBits';
 
-type Tab = 'open' | 'Draft' | 'done' | 'all';
+type Tab = 'open' | 'attention' | 'Draft' | 'done' | 'all';
 const TABS: { key: Tab; label: string; dot?: string }[] = [
   { key: 'open', label: 'Open', dot: Colors.warning },
+  { key: 'attention', label: 'Needs attention', dot: Colors.error },
   { key: 'Draft', label: 'Drafts', dot: '#9898A4' },
   { key: 'done', label: 'Done', dot: Colors.success },
   { key: 'all', label: 'All' },
 ];
 const isOpen = (o: Order) => o.status === 'Confirmed' || o.status === 'InProgress';
-const inTab = (o: Order, t: Tab) => (t === 'all' ? true : t === 'open' ? isOpen(o) : t === 'done' ? o.status === 'Completed' : o.status === t);
+const inTab = (o: Order, t: Tab) => (t === 'all' ? true : t === 'open' ? isOpen(o) : t === 'attention' ? isOpen(o) && o.needs_attention : t === 'done' ? o.status === 'Completed' : o.status === t);
 
 export default function OrdersScreen() {
   const router = useRouter();
@@ -46,9 +49,10 @@ export default function OrdersScreen() {
 
   const shown = useMemo(() => all
     .filter((o) => inTab(o, tab))
-    .filter((o) => matchesSearch(search, [o.ref_id, o.customer.name, o.customer_reference ?? '', o.division ?? '', ...o.lines.map((l) => l.route ?? '')])),
+    .filter((o) => matchesSearch(search, [o.ref_id, o.customer.name, o.customer_reference ?? '', o.division ?? '', ...o.lines.map((l) => `${l.route ?? ''} ${l.resource_type ?? ''} ${l.vehicle_type ?? ''}`)])),
   [all, tab, search]);
-  const counts: Record<Tab, number> = { open: open.length, Draft: all.filter((o) => o.status === 'Draft').length, done: all.filter((o) => o.status === 'Completed').length, all: all.length };
+  const attention = open.filter((o) => o.needs_attention).length;
+  const counts: Record<Tab, number> = { open: open.length, attention, Draft: all.filter((o) => o.status === 'Draft').length, done: all.filter((o) => o.status === 'Completed').length, all: all.length };
 
   return (
     <SafeAreaView style={s.page} edges={['top']}>
@@ -61,10 +65,10 @@ export default function OrdersScreen() {
         <Hero>
           <Text style={u.heroLabel}>Open orders</Text>
           <Text style={[u.heroAmount, MONO]}>{q.data ? money(openValue) : '…'}</Text>
-          <Text style={u.heroFoot}>{q.data ? `${open.length} order${open.length === 1 ? '' : 's'} · ${tripsLeft} trip${tripsLeft === 1 ? '' : 's'} still to run` : ' '}</Text>
+          <Text style={u.heroFoot}>{q.data ? `${open.length} order${open.length === 1 ? '' : 's'} · ${tripsLeft} still to do` : ' '}</Text>
           <View style={u.heroStats}>
             <HeroStat label="Margin" value={money(openMargin)} tone={openMargin < 0 ? 'bad' : 'good'} />
-            <HeroStat label="Drafts" value={String(counts.Draft)} />
+            <HeroStat label="Need attention" value={String(attention)} tone={attention ? 'warn' : undefined} />
             <HeroStat label="Done" value={String(counts.done)} />
           </View>
         </Hero>
@@ -79,7 +83,7 @@ export default function OrdersScreen() {
         ) : !shown.length ? (
           <View style={u.empty}>
             <View style={u.emptyIcon}><ClipboardList size={26} color={C.brand} /></View>
-            <Text style={u.emptyTitle}>{all.length ? (search ? 'Nothing matches' : 'No orders here') : 'No orders yet'}</Text>
+            <Text style={u.emptyTitle}>{all.length ? (search ? 'Nothing matches' : tab === 'attention' ? 'Nothing needs attention' : 'No orders here') : 'No orders yet'}</Text>
             <Text style={u.emptyText}>New orders are made on the web: Trips → Orders → New order.</Text>
           </View>
         ) : (
@@ -107,10 +111,19 @@ function OrderCard({ o, onPress }: { o: Order; onPress: () => void }) {
       <View style={s.chips}>
         {o.lines.map((l) => (
           <View key={l.id} style={s.chip}>
-            <Text style={s.chipText} numberOfLines={1}>{`${l.quantity} × ${l.vehicle_type || 'truck'}${l.route ? ` · ${l.route}` : ''}`}</Text>
+            <ServiceDot service={l.service} />
+            <Text style={s.chipText} numberOfLines={1}>{`${lineWhat(l)}${l.route ? ` · ${l.route}` : ''}`}</Text>
           </View>
         ))}
       </View>
+      {running && o.needs_attention ? (
+        <View style={s.warnRow}>
+          <AlertTriangle size={13} color="#854F0B" />
+          <Text style={s.warnText} numberOfLines={1}>
+            {[o.attention.needs_driver ? `${o.attention.needs_driver} need${o.attention.needs_driver === 1 ? 's' : ''} a driver` : '', o.attention.missing ? `${o.attention.missing} not created` : '', o.attention.overdue ? 'past needed-by' : ''].filter(Boolean).join(' · ')}
+          </Text>
+        </View>
+      ) : null}
       {running ? (
         <View style={s.bar}>
           <View style={{ flex: p.done / w, backgroundColor: C.ok }} />
@@ -119,7 +132,7 @@ function OrderCard({ o, onPress }: { o: Order; onPress: () => void }) {
         </View>
       ) : null}
       <View style={s.cardFoot}>
-        <Text style={s.footText}>{o.status === 'Draft' ? `${p.wanted} trips when confirmed` : o.status === 'Cancelled' ? (o.cancel_reason || 'Cancelled') : `${p.done} of ${p.wanted} trips done${p.missing ? ` · ${p.missing} not created` : ''}`}</Text>
+        <Text style={s.footText}>{o.status === 'Draft' ? `${p.wanted} to send out when confirmed` : o.status === 'Cancelled' ? (o.cancel_reason || 'Cancelled') : `${p.done} of ${p.wanted} done${p.missing ? ` · ${p.missing} not created` : ''}`}</Text>
         <Text style={[s.margin, MONO, o.money.margin < 0 && { color: C.bad }]}>{money(o.money.margin)}</Text>
         <ChevronRight size={15} color={C.faint} />
       </View>
@@ -135,8 +148,10 @@ const s = StyleSheet.create({
   rowTitle: { fontSize: 15, fontWeight: '700', color: C.ink },
   rowSub: { fontSize: 12.5, fontWeight: '600', color: C.sub, marginTop: 1 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: { backgroundColor: C.field, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, maxWidth: '100%' },
-  chipText: { fontSize: 12, fontWeight: '700', color: C.ink },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: C.field, borderRadius: 999, paddingLeft: 4, paddingRight: 10, paddingVertical: 3, maxWidth: '100%' },
+  chipText: { flexShrink: 1, fontSize: 12, fontWeight: '700', color: C.ink },
+  warnRow: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#FAEEDA', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
+  warnText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: '#854F0B' },
   bar: { flexDirection: 'row', height: 6, borderRadius: 3, backgroundColor: C.field, overflow: 'hidden' },
   cardFoot: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   footText: { flex: 1, fontSize: 12.5, fontWeight: '600', color: C.sub },
