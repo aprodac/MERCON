@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
   Map as MapIcon,
-  BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wrench, X,
+  BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, HandCoins, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wallet, Wrench, X,
   type LucideIcon,
   Trash2,
 } from 'lucide-react-native';
@@ -88,8 +88,8 @@ const GROUPS: MenuGroup[] = [
       { Icon: Timer, label: 'Transit times', route: '/transit', keywords: 'tt routes lanes given transit time planned actual late map quotations' },
       { Icon: Truck, label: 'Vehicles', route: '/vehicles', keywords: 'trucks trailers' },
       { Icon: Building2, label: '3rd party fleet', route: '/third-party', keywords: 'subcontractors providers 3pl' },
-      // Hidden until these screens can do more than list (owner, 2026-09-26).
-      // { Icon: Wrench, label: 'Maintenance', route: '/maintenance', keywords: 'service repair' },
+      // Back 25 Nov as the full hub (workshop, due, history) — hidden on 26 Sep while it only listed.
+      { Icon: Wrench, label: 'Maintenance', route: '/maintenance', keywords: 'service repair workshop due oil tyres breakdown back in service' },
     ],
   },
   {
@@ -102,6 +102,8 @@ const GROUPS: MenuGroup[] = [
       { Icon: ShieldCheck, label: 'ZATCA e-invoicing', route: '/zatca', adminOnly: true, keywords: 'zatca fatoora e-invoice einvoice vat tax certificate otp csid phase 2' },
       { Icon: BarChart3, label: 'Financial reports', route: '/finance-reports', keywords: 'profit loss p&l balance sheet cash flow ageing owe owed receivable payable vat return trial balance accounts statements margin' },
       { Icon: FileClock, label: 'Bills to pay', route: '/bills', keywords: 'bills payable suppliers vendors approve pay owe ap workshop' },
+      { Icon: Wallet, label: 'Driver pay', route: '/driver-pay', keywords: 'driver pay salary trip pay owed settle settlement wages payout' },
+      { Icon: HandCoins, label: 'Advances', route: '/advances', keywords: 'advance cash given driver supplier customer deposit prepaid loan' },
       { Icon: Landmark, label: 'Bank & cash', route: '/bank', keywords: 'bank cash balance accounts transfer move money petty cash statement transactions' },
       { Icon: CreditCard, label: 'Expenses', route: '/expenses', keywords: 'costs tolls parking tyres fees maintenance workshop service fuel receipts salary rent utilities office bills pending payee' },
     ],

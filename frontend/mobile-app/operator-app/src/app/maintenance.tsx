@@ -1,6 +1,2 @@
-/** Route: /maintenance — vehicle maintenance list. */
-import MaintenanceScreen from '@/features/maintenance/screens/MaintenanceScreen';
-
-export default function MaintenanceRoute() {
-  return <MaintenanceScreen />;
-}
+/** Route: /maintenance — the maintenance hub: in the workshop, due services, history. */
+export { default } from '@/features/maintenance/screens/MaintenanceScreen';
