@@ -436,7 +436,7 @@ export async function voidBill(billId: string, userId: string) {
     if (bill.status !== 'Approved') {
       if (bill.status === 'Paid' || bill.status === 'PartiallyPaid' || (bill.payments && bill.payments.length > 0)) {
         throw new AccountingError(
-          'Cannot void a bill that has recorded payments. Revert/delete payments first.',
+          'Cannot void a bill that has recorded payments. Reverse them first (open the bill → Payments → Reverse payment).',
           'CANNOT_VOID_PAID_BILL',
           400,
         );

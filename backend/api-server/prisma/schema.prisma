@@ -1558,6 +1558,7 @@ model Account {
   expensesPaidFrom Expense[] @relation("ExpensePaymentAccount")
   bankAccount BankAccount?
   advances Advance[]
+  customerRefunds CustomerRefund[]
   accountClosingBalances AccountClosingBalance[]
 
   created_by String?   @db.Uuid
@@ -1721,6 +1722,7 @@ model Invoice {
   lines    InvoiceLine[]
   payments InvoicePayment[]
   creditNotes CreditNote[]
+  creditApplications CreditNoteApplication[]
   advanceApplications AdvanceApplication[]
   trips    Trip[]
 
@@ -1791,6 +1793,13 @@ model CreditNote {
   journalEntryId String? @db.Uuid
   voidedAt     DateTime? @db.Timestamptz
 
+  // Where the credit went (sales return → refund flow). applied: taken off invoices (its own first,
+  // up to what it still owed, then others of the same customer); refunded: paid back to the customer.
+  // remaining = total − applied − refunded is customer credit still to use or refund.
+  applied_amount   Decimal @default(0.0) @db.Decimal(12, 2)
+  refunded_amount  Decimal @default(0.0) @db.Decimal(12, 2)
+  remaining_amount Decimal @default(0.0) @db.Decimal(12, 2)
+
   // ZATCA e-invoice: what was sent and what ZATCA answered (null until submitted)
   zatca_uuid         String?   @db.Uuid
   zatca_icv          Int?
@@ -1801,7 +1810,9 @@ model CreditNote {
   zatca_messages     Json?
   zatca_submitted_at DateTime? @db.Timestamptz
 
-  lines CreditNoteLine[]
+  lines        CreditNoteLine[]
+  applications CreditNoteApplication[]
+  refunds      CustomerRefund[]
 
   created_by String?  @db.Uuid
   createdAt  DateTime @default(now()) @db.Timestamptz
@@ -1822,6 +1833,54 @@ model CreditNoteLine {
   tax_amount   Decimal    @default(0) @db.Decimal(12, 2)
 
   @@index([creditNoteId])
+}
+
+/// Part of a credit note taken off an invoice of the same customer. No journal entry: the note
+/// already credited the receivable; this only says which invoice the credit settles.
+model CreditNoteApplication {
+  id           String     @id @default(uuid()) @db.Uuid
+  creditNoteId String     @db.Uuid
+  creditNote   CreditNote @relation(fields: [creditNoteId], references: [id], onDelete: Cascade)
+  invoiceId    String     @db.Uuid
+  invoice      Invoice    @relation(fields: [invoiceId], references: [id])
+  amount       Decimal    @db.Decimal(12, 2)
+  applied_date DateTime   @db.Timestamptz
+
+  created_by String?  @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz
+
+  @@index([creditNoteId])
+  @@index([invoiceId])
+}
+
+/// Money paid back to a customer out of a credit note's unused credit. Posts Dr receivable /
+/// Cr bank or cash; voiding reverses it and the credit is available again.
+model CustomerRefund {
+  id           String     @id @default(uuid()) @db.Uuid
+  ref_id       String?    @unique
+  customerId   String     @db.Uuid
+  creditNoteId String     @db.Uuid
+  creditNote   CreditNote @relation(fields: [creditNoteId], references: [id])
+  amount       Decimal    @db.Decimal(12, 2)
+  refund_date  DateTime   @db.Timestamptz
+  // The bank or cash GL account the refund was paid from
+  accountId      String   @db.Uuid
+  account        Account  @relation(fields: [accountId], references: [id])
+  payment_method String?
+  reference      String?
+  notes          String?  @db.Text
+  // Issued · Void
+  status         String   @default("Issued")
+  journalEntryId String?  @db.Uuid
+  voidedAt       DateTime? @db.Timestamptz
+
+  created_by String?  @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  updatedAt  DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  @@index([customerId])
+  @@index([creditNoteId])
+  @@index([status])
 }
 
 model InvoicePayment {

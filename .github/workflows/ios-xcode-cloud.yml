@@ -70,7 +70,8 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-          XCODE_CLOUD_WORKFLOW: ${{ vars.XCODE_CLOUD_WORKFLOW || 'TestFlight' }}
+          # Linaul's workflows were made by Xcode's distribution setup and keep its name.
+          XCODE_CLOUD_WORKFLOW: ${{ startsWith(matrix.bundle_id, 'com.linaul.') && 'Internal TestFlight Build' || vars.XCODE_CLOUD_WORKFLOW || 'TestFlight' }}
         run: >
           node .github/scripts/xcode-cloud-build.mjs
           "${{ matrix.bundle_id }}" "${{ github.ref_name }}"

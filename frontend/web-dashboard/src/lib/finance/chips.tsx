@@ -56,6 +56,12 @@ export const FIN_STATUS_REGISTRY: Record<string, RegistryItem> = {
   Active: { label: 'Active', tone: 'positive', icon: CheckCircle2 },
   Inactive: { label: 'Inactive', tone: 'neutral', icon: XCircle },
   Closed: { label: 'Closed', tone: 'neutral', icon: Lock },
+
+  // Credit note (sales return) display states — lib/finance/credits.creditDisplayStatus
+  CreditLeft: { label: 'Credit left', tone: 'info', icon: Wallet },
+  CreditUsed: { label: 'Used on invoices', tone: 'positive', icon: Check },
+  Refunded: { label: 'Refunded', tone: 'positive', icon: BadgeDollarSign },
+  UsedRefunded: { label: 'Used & refunded', tone: 'positive', icon: CheckCircle2 },
 };
 
 export function StatusChip({
@@ -97,6 +103,8 @@ export const SOURCE_TYPES_REGISTRY: Record<string, RegistryItem> = {
   Advance: { label: 'Advance', tone: 'brand', icon: ArrowRightLeft },
   AdvanceApplication: { label: 'Advance Application', tone: 'teal', icon: ArrowRightLeft },
   BankTransfer: { label: 'Bank Transfer', tone: 'info', icon: Building2 },
+  CreditNote: { label: 'Credit Note', tone: 'warning', icon: ReceiptText },
+  CustomerRefund: { label: 'Customer Refund', tone: 'negative', icon: BadgeDollarSign },
   TripSubcontract: { label: 'Trip Subcontract', tone: 'orange', icon: Truck },
   FiscalYearClosing: { label: 'Year Closing', tone: 'neutral', icon: Lock },
   IMPORT: { label: 'Import', tone: 'violet', icon: Upload },

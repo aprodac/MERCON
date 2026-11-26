@@ -331,11 +331,41 @@ export interface CreditNoteLine {
   tax_amount?: number;
 }
 
+export interface CreditNoteApplication {
+  id: string;
+  invoice_id: string;
+  invoice_ref: string | null;
+  amount: number;
+  applied_date: string;
+}
+
+/** Money paid back to a customer out of a credit note's unused credit. */
+export interface CustomerRefund {
+  id: string;
+  ref_id: string | null;
+  customer_id: string;
+  customer_name: string | null;
+  credit_note_id: string;
+  credit_note_ref: string | null;
+  invoice_ref: string | null;
+  amount: number;
+  refund_date: string;
+  account_id: string;
+  account_name: string | null;
+  payment_method: string | null;
+  reference: string | null;
+  notes: string | null;
+  status: 'Issued' | 'Void';
+  journal_entry_id: string | null;
+  voided_at: string | null;
+}
+
 export interface CreditNote {
   id: string;
   ref_id: string | null;
   invoice_id: string;
   invoice_ref: string | null;
+  customer_id: string;
   customer_name: string | null;
   credit_date: string;
   reason: string;
@@ -343,9 +373,17 @@ export interface CreditNote {
   subtotal: number;
   tax_amount: number;
   total_amount: number;
+  /** Taken off invoices (its own first). */
+  applied_amount: number;
+  refunded_amount: number;
+  /** Customer credit still to use on an invoice or refund. */
+  remaining_amount: number;
   journal_entry_id: string | null;
   voided_at: string | null;
+  zatca_status?: string | null;
   lines: CreditNoteLine[];
+  applications: CreditNoteApplication[];
+  refunds: CustomerRefund[];
 }
 
 export type VatBox = 'standard_sales' | 'zero_sales' | 'standard_purchases' | 'no_vat_purchases';
@@ -814,8 +852,24 @@ export const financeService = {
 
   /** VAT return boxes for a period, from invoices, credit notes and bills. */
   getVatReturn: async (from: string, to: string): Promise<VatReturn> => (await api.get('/finance/reports/vat-return', { params: { from, to } })).data.data,
-  getCreditNotes: async (params: { invoice_id?: string; customer_id?: string } = {}): Promise<CreditNote[]> => (await api.get('/invoices/credit-notes', { params })).data.data,
-  /** Issues a credit note on an issued invoice and posts it. */
+  getCreditNotes: async (params: { invoice_id?: string; customer_id?: string; open_credit?: 1 } = {}): Promise<CreditNote[]> => (await api.get('/invoices/credit-notes', { params })).data.data,
+  getCreditNote: async (id: string): Promise<CreditNote> => (await api.get(`/invoices/credit-notes/${id}`)).data.data,
+  /** Uses a credit note's customer credit on an open invoice of the same customer. */
+  applyCreditNote: async (id: string, body: { invoice_id: string; amount: number; applied_date: string }) => (await api.post(`/invoices/credit-notes/${id}/apply`, body)).data.data,
+  /** Takes a used credit back off its invoice. */
+  removeCreditApplication: async (applicationId: string) => (await api.delete(`/invoices/credit-applications/${applicationId}`)).data,
+  /** Pays unused credit back to the customer from a bank / cash account (posts Dr receivable · Cr bank). */
+  refundCreditNote: async (
+    id: string,
+    body: { amount: number; refund_date: string; account_id: string; payment_method?: string | null; reference?: string | null; notes?: string | null },
+  ): Promise<CustomerRefund> => (await api.post(`/invoices/credit-notes/${id}/refunds`, body)).data.data,
+  getRefunds: async (params: { customer_id?: string; status?: string } = {}): Promise<CustomerRefund[]> => (await api.get('/invoices/refunds', { params })).data.data,
+  voidRefund: async (id: string) => (await api.post(`/invoices/refunds/${id}/void`)).data,
+  /** Undo an invoice payment recorded by mistake: reverses its entry, puts the balance back (reason required). */
+  reverseInvoicePayment: async (paymentId: string, reason: string) => (await api.post(`/invoices/payments/${paymentId}/reverse`, { reason })).data,
+  /** Undo a bill payment recorded by mistake. */
+  reverseBillPayment: async (paymentId: string, reason: string) => (await api.post(`/bills/payments/${paymentId}/reverse`, { reason })).data,
+  /** Issues a credit note (sales return) on an issued, part-paid or paid invoice and posts it. */
   createCreditNote: async (invoiceId: string, body: { credit_date: string; reason: string; lines: CreditNoteLine[] }): Promise<CreditNote> =>
     (await api.post(`/invoices/${invoiceId}/credit-notes`, body)).data.data,
   voidCreditNote: async (id: string) => (await api.post(`/invoices/credit-notes/${id}/void`)).data,
@@ -967,7 +1021,7 @@ export interface InvoiceActivity {
   action: string;
   at: string;
   by: string | null;
-  details: { channel?: InvoiceShareChannel; amount?: number | string; ref_id?: string };
+  details: { channel?: InvoiceShareChannel; amount?: number | string; ref_id?: string; reason?: string; reversal_entry?: string };
 }
 
 export interface ProfitAndLossData {
@@ -1002,7 +1056,7 @@ export interface GetAgeingParams {
   customer_id?: string;
 }
 
-export type StatementLineType = 'Invoice' | 'Payment' | 'AdvanceApplied' | 'InvoiceVoided';
+export type StatementLineType = 'Invoice' | 'Payment' | 'AdvanceApplied' | 'InvoiceVoided' | 'CreditNote' | 'CreditNoteVoided' | 'Refund' | 'RefundVoided';
 
 export interface CustomerStatementLine {
   date: string;
@@ -1027,6 +1081,8 @@ export interface CustomerStatementLedger {
   closing_balance: number;
   ageing: { current: number; days_1_30: number; days_31_60: number; days_61_90: number; days_90_plus: number; total: number };
   unapplied_advances: number;
+  /** Credit notes with credit not yet used or refunded. */
+  unapplied_credits?: number;
 }
 
 export interface AgeingBillDetail {

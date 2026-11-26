@@ -5,6 +5,7 @@ import { postedExpenseIds } from '../utils/expenseLedger';
 import { nextBillRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
 import { approveBill, recordBillPayment, voidBill } from '../utils/billEngine';
+import { reverseBillPayment } from '../utils/paymentReversal';
 import { AccountingError } from '../utils/accountingEngine';
 import { logAuditEvent } from '../services/auditService';
 
@@ -668,5 +669,29 @@ export const voidBillHandler = async (req: Request<{ id: string }>, res: Respons
       error: 'FAILED_TO_VOID_BILL',
       message: error.message || 'An unexpected error occurred',
     });
+  }
+};
+
+/**
+ * POST /bills/payments/:paymentId/reverse { reason } — undo a bill payment recorded by mistake:
+ * reverses its journal entry, removes it, and puts the bill balance back (audit-logged on the bill).
+ */
+export const reverseBillPaymentHandler = async (req: Request<{ paymentId: string }>, res: Response) => {
+  try {
+    const r = await reverseBillPayment(req.params.paymentId, String((req.body as any)?.reason ?? ''), (req as any).user?.id);
+    await logAuditEvent({
+      req,
+      action: 'BILL_PAYMENT_REVERSED',
+      entityType: 'Bill',
+      entityId: r.billId,
+      metadata: { ref_id: r.billRef, reason: r.reason, payment: r.payment, journal_entry: r.entries?.original ?? null, reversal_entry: r.entries?.reversal ?? null },
+    });
+    return res.json({ success: true, data: r });
+  } catch (error: any) {
+    if (error instanceof AccountingError) {
+      return res.status(error.statusCode).json({ success: false, error: error.code, message: error.message });
+    }
+    logger.error('Error reversing bill payment:', error);
+    return res.status(500).json({ success: false, error: 'FAILED_TO_REVERSE_PAYMENT', message: error.message || 'An unexpected error occurred' });
   }
 };

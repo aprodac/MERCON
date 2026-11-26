@@ -329,7 +329,7 @@ Questions waiting on us: **E7** testers, **C3** monthly expenses split, **C6** m
 
 <p><img src="img/9570.jpg" width="230" alt="#9570 from Lazin, 2026-11-14"></p>
 
-**Where it stands:** Built 25 Nov (branch `claude/festive-sagan-qqm06n`), not yet released. Cause: a trip marked Delayed because it was late to start counted as “on the road”, so two late, unstarted trips blocked each other and Home showed the wrong one. Same report again on 25 Nov for TRP-0392. Server-only fix, no new app build.
+**Where it stands:** Live on production since 26 Nov 01:36 UTC (PR #413). Not yet confirmed by Lazin on a real trip. Cause: a trip marked Delayed because it was late to start counted as “on the road”, so two late, unstarted trips blocked each other and Home showed the wrong one. Same report again on 25 Nov for TRP-0392. Server-only fix, no new app build.
 
 ### A16
 

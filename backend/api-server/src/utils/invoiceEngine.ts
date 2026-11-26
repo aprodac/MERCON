@@ -413,6 +413,15 @@ export async function voidInvoice(invoiceId: string, userId: string) {
       throw new AccountingError('Invoice not found', 'NOT_FOUND', 404);
     }
 
+    // Payments first: on a paid invoice the useful answer is how to undo them, not its status
+    if (invoice.payments && invoice.payments.length > 0 && invoice.status !== 'Void' && invoice.status !== 'Draft') {
+      throw new AccountingError(
+        `Cannot void invoice ${invoice.ref_id || invoice.id} because it has ${invoice.payments.length} recorded payment(s). Reverse them first (Payments tab → ⋯ → Reverse payment).`,
+        'INVOICE_HAS_PAYMENTS',
+        400,
+      );
+    }
+
     if (invoice.status !== 'Issued') {
       throw new AccountingError(
         `Only 'Issued' invoices without payments can be voided (current status: '${invoice.status}')`,
@@ -423,7 +432,7 @@ export async function voidInvoice(invoiceId: string, userId: string) {
 
     if (invoice.payments && invoice.payments.length > 0) {
       throw new AccountingError(
-        `Cannot void invoice ${invoice.ref_id || invoice.id} because it has ${invoice.payments.length} recorded payment(s).`,
+        `Cannot void invoice ${invoice.ref_id || invoice.id} because it has ${invoice.payments.length} recorded payment(s). Reverse them first (Payments tab → ⋯ → Reverse payment).`,
         'INVOICE_HAS_PAYMENTS',
         400,
       );
@@ -431,7 +440,7 @@ export async function voidInvoice(invoiceId: string, userId: string) {
 
     if (new Prisma.Decimal(invoice.credited_amount).gt(0)) {
       throw new AccountingError(
-        `Cannot void invoice ${invoice.ref_id || invoice.id} while it has credit notes. Void its credit notes first.`,
+        `Cannot void invoice ${invoice.ref_id || invoice.id} while credit is taken off it. Void its credit notes, or remove credit used on it from another note, first.`,
         'INVOICE_HAS_CREDIT_NOTES',
         400,
       );

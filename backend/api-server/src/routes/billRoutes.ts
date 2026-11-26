@@ -8,6 +8,7 @@ import {
   approveBillHandler,
   recordBillPaymentHandler,
   voidBillHandler,
+  reverseBillPaymentHandler,
 } from '../controllers/billController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
@@ -19,6 +20,8 @@ router.use(authorizeRoles('Admin', 'Operator'));
 router.use(requireModuleEnabled('finance'));
 
 router.get('/', getBills);
+// Before '/:id' routes; undo a payment recorded by mistake (reason required, audit-logged)
+router.post('/payments/:paymentId/reverse', reverseBillPaymentHandler);
 router.post('/', createDraftBill);
 router.get('/:id', getBillById);
 router.patch('/:id', updateDraftBill);

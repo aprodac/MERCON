@@ -92,9 +92,9 @@ export function InvoiceActions({
               <BellRing className="size-3.5" /> Send reminder
             </DropdownMenuItem>
           )}
-          {open && (
+          {(open || state === 'paid') && (
             <DropdownMenuItem className="gap-2 text-xs" onClick={() => run('credit_note', invoice)}>
-              <FileMinus2 className="size-3.5" /> Issue credit note
+              <FileMinus2 className="size-3.5" /> {state === 'paid' ? 'Sales return / refund' : 'Issue credit note'}
             </DropdownMenuItem>
           )}
           {compact && !draft && state !== 'void' && (

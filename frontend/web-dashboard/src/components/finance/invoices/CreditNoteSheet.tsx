@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { AlertCircle, Loader2, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { AccountingPeriod, Invoice } from '@mercon/shared-types';
@@ -11,7 +12,7 @@ import { Label } from '@/components/ui/label';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
 import { financeService } from '@/services/financeService';
 import { todayIso } from '@/lib/expenses/expenseMeta';
-import { CREDIT_REASONS, creditFigures, creditProblems, wholeBalanceLine, type CreditLineDraft } from '@/lib/finance/creditNote';
+import { CREDIT_REASONS, creditFigures, creditProblems, creditableLeft, splitCredit, wholeBalanceLine, type CreditLineDraft } from '@/lib/finance/creditNote';
 import { formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
 
@@ -20,15 +21,18 @@ let seq = 0;
 const newKey = () => `cl-${++seq}`;
 
 /**
- * Issue a credit note on an issued invoice: credit its lines (or part of them), or the whole
- * balance. Posts Dr revenue / Dr VAT output / Cr receivable and lowers what the customer owes.
+ * Issue a credit note (sales return) on an issued, part-paid or paid invoice: credit its lines (or
+ * part of them), the balance, or the whole invoice. Posts Dr revenue / Dr VAT output / Cr receivable.
+ * It comes off what the invoice still owes; the rest becomes customer credit to refund or use later.
  */
 export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | null; onOpenChange: (open: boolean) => void }) {
   const open = invoice !== null;
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const full = useQuery({ queryKey: ['invoices', 'detail', invoice?.id], queryFn: () => financeService.getInvoiceById(invoice!.id), enabled: open });
   const inv = (full.data?.data as Invoice | undefined) ?? invoice;
   const { data: periodsRes } = useQuery({ queryKey: ['accountingPeriods'], queryFn: () => financeService.getAccountingPeriods(), enabled: open });
+  const { data: earlierNotes } = useQuery({ queryKey: ['credit-notes', invoice?.id], queryFn: () => financeService.getCreditNotes({ invoice_id: invoice!.id }), enabled: open });
 
   const [lines, setLines] = useState<CreditLineDraft[]>([]);
   const [reason, setReason] = useState('');
@@ -37,6 +41,8 @@ export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | 
   const [saving, setSaving] = useState(false);
 
   const balance = Number(inv?.balance_due ?? 0);
+  const earlierCredited = (earlierNotes ?? []).filter((x) => x.status === 'Issued').reduce((t, x) => t + Number(x.total_amount), 0);
+  const creditable = creditableLeft(Number(inv?.total_amount ?? 0), earlierCredited);
   const rate = Number(inv?.tax_rate ?? 0);
   const ref = inv?.ref_id ?? 'the invoice';
   useEffect(() => {
@@ -52,7 +58,8 @@ export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | 
     return ((periodsRes?.data ?? []) as AccountingPeriod[]).some((p) => p.status === 'Open' && d >= new Date(p.start_date) && d <= new Date(p.end_date));
   }, [date, periodsRes]);
   const figures = creditFigures(lines);
-  const problems = creditProblems({ lines, reason, balanceDue: balance, periodOpen });
+  const problems = creditProblems({ lines, reason, creditable, periodOpen });
+  const split = splitCredit(figures.total, balance);
   const creditedKeys = new Set(lines.map((l) => l.description));
 
   const addFromInvoiceLine = (l: NonNullable<Invoice['lines']>[number]) =>
@@ -72,7 +79,12 @@ export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | 
         reason: reason.trim(),
         lines: lines.map((l) => ({ description: l.description.trim(), amount: Number(l.amount), tax_rate: Number(l.taxRate) })),
       });
-      toast.success(`${note.ref_id} issued: SAR ${formatMoney(note.total_amount)} off ${ref}`);
+      toast.success(
+        Number(note.remaining_amount) > 0
+          ? `${note.ref_id} issued: SAR ${formatMoney(note.remaining_amount)} is now customer credit — refund it or use it on another invoice`
+          : `${note.ref_id} issued: SAR ${formatMoney(note.total_amount)} off ${ref}`,
+        { action: { label: 'Open', onClick: () => navigate(`/finance/credit-notes/${note.id}`) } },
+      );
       ['invoices', 'finance-reports', 'credit-notes', 'journalEntries'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
       onOpenChange(false);
     } catch (err: any) {
@@ -88,9 +100,11 @@ export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | 
     <Sheet open={open} onOpenChange={(o) => !saving && onOpenChange(o)}>
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-[600px]">
         <SheetHeader className="border-b p-5 pr-14">
-          <SheetTitle className="text-base">Credit note on {ref}</SheetTitle>
+          <SheetTitle className="text-base">Credit note / sales return on {ref}</SheetTitle>
           <SheetDescription className="text-xs">
-            {inv?.customer?.name ? `${inv.customer.name} · ` : ''}still owes <span className="fin-num font-medium text-foreground">SAR {formatMoney(balance)}</span>. A credit note lowers that and reverses the revenue and VAT.
+            {inv?.customer?.name ? `${inv.customer.name} · ` : ''}still owes <span className="fin-num font-medium text-foreground">SAR {formatMoney(balance)}</span>
+            {' · '}up to <span className="fin-num font-medium text-foreground">SAR {formatMoney(creditable)}</span> can be credited. A credit note reverses the revenue and VAT; anything
+            beyond what is still owed becomes customer credit you can refund or use on another invoice.
           </SheetDescription>
         </SheetHeader>
 
@@ -98,13 +112,24 @@ export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | 
           <div className="space-y-1.5">
             <p className={label}>Credit from the invoice</p>
             <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setLines([{ key: newKey(), ...wholeBalanceLine(balance, rate, ref) }])}
-                className="rounded-md border px-2 py-1 font-medium text-foreground hover:bg-muted/60"
-              >
-                Whole balance · {formatMoney(balance)}
-              </button>
+              {balance > 0.005 && (
+                <button
+                  type="button"
+                  onClick={() => setLines([{ key: newKey(), ...wholeBalanceLine(balance, rate, ref) }])}
+                  className="rounded-md border px-2 py-1 font-medium text-foreground hover:bg-muted/60"
+                >
+                  Whole balance · {formatMoney(balance)}
+                </button>
+              )}
+              {creditable - balance > 0.005 && (
+                <button
+                  type="button"
+                  onClick={() => setLines([{ key: newKey(), ...wholeBalanceLine(creditable, rate, ref), description: `Full return on ${ref}` }])}
+                  className="rounded-md border px-2 py-1 font-medium text-foreground hover:bg-muted/60"
+                >
+                  Everything left · {formatMoney(creditable)}
+                </button>
+              )}
               {invLines.slice(0, 12).map((l) => (
                 <button
                   key={l.id}
@@ -171,10 +196,24 @@ export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | 
               <div className="flex justify-between"><span className="text-muted-foreground">Before VAT</span><span className="fin-num">{formatMoney(figures.subtotal)}</span></div>
               <div className="flex justify-between"><span className="text-muted-foreground">VAT</span><span className="fin-num">{formatMoney(figures.tax)}</span></div>
               <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>Credit</span><span className="fin-num">SAR {formatMoney(figures.total)}</span></div>
-              <div className="flex justify-between text-muted-foreground">
-                <span>{ref} will still owe</span>
-                <span className={cn('fin-num font-medium', balance - figures.total < -0.005 ? TONE_CLASSES.negative.fg : 'text-foreground')}>{formatMoney(balance - figures.total)}</span>
-              </div>
+              {balance > 0.005 && (
+                <>
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Off {ref}'s balance</span>
+                    <span className="fin-num font-medium text-foreground">{formatMoney(split.applied)}</span>
+                  </div>
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>{ref} will still owe</span>
+                    <span className="fin-num font-medium text-foreground">{formatMoney(Math.max(0, balance - split.applied))}</span>
+                  </div>
+                </>
+              )}
+              {split.remaining > 0.005 && (
+                <div className={cn('flex justify-between rounded-md px-2 py-1', TONE_CLASSES.info.bg, TONE_CLASSES.info.fg)}>
+                  <span>Becomes customer credit (refund or use later)</span>
+                  <span className="fin-num font-semibold">{formatMoney(split.remaining)}</span>
+                </div>
+              )}
               <div className="space-y-0.5 border-t pt-1.5 text-[11px]">
                 <p className="flex justify-between"><span>Revenue</span><span className={cn('fin-num', TONE_CLASSES.positive.fg)}>Dr {formatMoney(figures.subtotal)}</span></p>
                 {figures.tax > 0 && <p className="flex justify-between"><span>VAT output</span><span className={cn('fin-num', TONE_CLASSES.positive.fg)}>Dr {formatMoney(figures.tax)}</span></p>}
