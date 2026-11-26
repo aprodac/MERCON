@@ -13,7 +13,7 @@ import { logger } from '../utils/logger';
 import { generateRefId } from '../utils/refId';
 import { isUuid } from '../utils/uuid';
 import { calculateBackendTripFinancials } from '../utils/tripFinancials';
-import { createTrip, findScheduleClash, updateTripStatus } from './tripController';
+import { createTrip, dispatchTrip, findScheduleClash, updateTripStatus } from './tripController';
 import {
   UNSTARTED_TRIP_STATUSES,
   WORK_AS_TRIP,
@@ -186,6 +186,14 @@ export const checkAssignmentsBody = z.object({
     assignments: z.array(assignmentInput.nullable()).max(MAX_PER_LINE),
   })).max(MAX_LINES),
 });
+
+export const assignTripsBody = z.object({
+  trip_ids: z.array(z.string().uuid()).min(1).max(MAX_PER_LINE),
+  driver_id: z.string().uuid().optional().nullable(),
+  vehicle_id: z.string().uuid().optional().nullable(),
+  /** The person saw the clash and wants it booked anyway. */
+  allow_clash: z.boolean().default(false),
+}).refine((b) => b.driver_id || b.vehicle_id, 'Pick a driver or a truck');
 
 export const suggestionsQuery = z.object({
   customer_id: z.string().uuid().optional(),
@@ -1135,6 +1143,64 @@ export const updateJobOrderWork = async (req: Request, res: Response) => {
     res.json({ success: true, data: await loadOrder(id) });
   } catch (err) {
     fail(res, err, 'update the work');
+  }
+};
+
+/** Trips the order page may (re)assign: not started yet. Running trips change driver on the trip page. */
+const ASSIGNABLE = ['Draft', 'Scheduled'];
+
+/**
+ * POST /job-orders/:id/assign — give one or more of the order's trips a driver and/or truck.
+ * Each trip is checked for double booking first (same rule as Create trip); a clash is skipped
+ * with the reason unless `allow_clash`. The assignment itself is the trip page's dispatch (driver
+ * alert, the replaced driver told), run in-process. Trips are done one by one, so giving one
+ * driver several overlapping trips of this order clashes from the second one on.
+ */
+export const assignJobOrderTrips = async (req: Request, res: Response) => {
+  try {
+    const id = await findOrderId(String(req.params.id));
+    const body = req.body as z.infer<typeof assignTripsBody>;
+    const order = await prisma.jobOrder.findUniqueOrThrow({ where: { id }, select: { status: true } });
+    if (order.status !== 'Confirmed') throw new OrderError(409, 'NOT_CONFIRMED', order.status === 'Draft' ? 'Confirm the order first, or pick drivers on the draft.' : 'This order is cancelled.');
+    const trips = await prisma.trip.findMany({
+      where: { id: { in: body.trip_ids }, deletedAt: null, jobOrderLine: { orderId: id } },
+      select: { id: true, ref_id: true, status: true, is_third_party: true, planned_start: true, planned_end: true, driverId: true, co_driver_id: true },
+      orderBy: { planned_start: 'asc' },
+    });
+    if (trips.length !== new Set(body.trip_ids).size) throw new OrderError(404, 'NOT_FOUND', 'Some of these trips are not on this order.');
+
+    if (body.driver_id) {
+      const d = await prisma.driver.findFirst({ where: { id: body.driver_id, deletedAt: null }, select: { status: true, first_name: true, last_name: true } });
+      if (!d) throw new OrderError(400, 'VALIDATION_ERROR', 'Driver not found.');
+      if (d.status === 'Inactive') throw new OrderError(400, 'VALIDATION_ERROR', `${`${d.first_name} ${d.last_name}`.trim()} is inactive.`);
+    }
+    if (body.vehicle_id && !(await prisma.vehicle.findFirst({ where: { id: body.vehicle_id, deletedAt: null }, select: { id: true } }))) {
+      throw new OrderError(400, 'VALIDATION_ERROR', 'Truck not found.');
+    }
+
+    const assigned: { trip_id: string; ref_id: string | null }[] = [];
+    const skipped: { trip_id: string; ref_id: string | null; code: string; message: string }[] = [];
+    for (const t of trips) {
+      if (t.is_third_party) { skipped.push({ trip_id: t.id, ref_id: t.ref_id, code: 'THIRD_PARTY', message: 'A partner runs this trip.' }); continue; }
+      if (!ASSIGNABLE.includes(t.status)) { skipped.push({ trip_id: t.id, ref_id: t.ref_id, code: 'STARTED', message: 'Already started: change the driver on the trip page.' }); continue; }
+      if (body.driver_id && t.co_driver_id === body.driver_id) { skipped.push({ trip_id: t.id, ref_id: t.ref_id, code: 'CO_DRIVER', message: 'This driver is the co-driver on it.' }); continue; }
+      if (!body.allow_clash) {
+        const clash = await findScheduleClash({
+          tripId: t.id, start: t.planned_start, end: t.planned_end,
+          driverIds: body.driver_id ? [body.driver_id] : [], vehicleId: body.vehicle_id ?? null, bufferHours: 0,
+        });
+        if (clash) { skipped.push({ trip_id: t.id, ref_id: t.ref_id, code: 'SCHEDULE_CLASH', message: clash.message }); continue; }
+      }
+      const { code, payload } = await callHandler(dispatchTrip, req, {
+        body: { ...(body.driver_id ? { driver_id: body.driver_id } : {}), ...(body.vehicle_id ? { vehicle_id: body.vehicle_id } : {}) },
+        params: { id: t.id },
+      });
+      if (code >= 300) skipped.push({ trip_id: t.id, ref_id: t.ref_id, code: payload?.error?.code ?? 'ERROR', message: payload?.error?.message || 'Could not assign this trip' });
+      else assigned.push({ trip_id: t.id, ref_id: t.ref_id });
+    }
+    res.json({ success: true, data: await loadOrder(id), assigned, skipped });
+  } catch (err) {
+    fail(res, err, 'assign the trips');
   }
 };
 

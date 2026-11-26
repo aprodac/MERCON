@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   AlertTriangle, ArrowLeft, CheckCircle2, Copy, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, XCircle,
-  CircleDot, Flag, Truck, Ban, PackageCheck,
+  CircleDot, Flag, Truck, Ban, PackageCheck, UserPlus,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
@@ -18,9 +18,13 @@ import {
   type JobOrder,
   type JobOrderLine,
   type JobOrderStatus,
+  type JobOrderTrip,
   type JobOrderWork,
   type WorkUpdatePayload,
 } from '@/services/jobOrderService';
+import { vehicleService } from '@/services/vehicleService';
+import AssignPanel from './AssignPanel';
+import type { VehicleLite } from './DriverPicks';
 import { AttentionChips, MarginText, OrderStatusPill, ProgressBar, ServiceBadge, TripStatusPill, WorkStatusPill, apiError, sar } from './orderUi';
 
 function Meta({ label, children }: { label: string; children: React.ReactNode }) {
@@ -233,9 +237,14 @@ function FragmentRow({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function TripTable({ line, tz }: { line: JobOrderLine; tz: string }) {
+const ASSIGNABLE = ['Draft', 'Scheduled'];
+
+function TripTable({ order, line, tz, vehicles, onChange }: { order: JobOrder; line: JobOrderLine; tz: string; vehicles: VehicleLite[]; onChange: (o: JobOrder) => void }) {
   const dt = (v: string | null | undefined) => (v ? formatInDeploymentTz(v, tz, 'dd MMM HH:mm') : '—');
   const trips = line.trips ?? [];
+  const [panel, setPanel] = useState<{ key: string; trips: JobOrderTrip[] } | null>(null);
+  const canAssign = (t: JobOrderTrip) => order.stored_status === 'Confirmed' && !t.is_third_party && ASSIGNABLE.includes(t.status);
+  const waiting = trips.filter((t) => canAssign(t) && !t.driver);
   if (!trips.length) {
     const picks = line.assignments ?? [];
     return (
@@ -257,8 +266,19 @@ function TripTable({ line, tz }: { line: JobOrderLine; tz: string }) {
       </div>
     );
   }
+  const panelFor = (key: string, list: JobOrderTrip[]) => (
+    <AssignPanel order={order} line={line} trips={list} vehicles={vehicles} onDone={onChange} onClose={() => setPanel(null)} />
+  );
   return (
     <div className="overflow-x-auto">
+      {waiting.length > 1 && panel?.key !== 'all' && (
+        <div className="px-3 pt-2">
+          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setPanel({ key: 'all', trips: waiting })}>
+            <UserPlus className="h-3.5 w-3.5" /> One driver for the {waiting.length} trips without one
+          </Button>
+        </div>
+      )}
+      {panel?.key === 'all' && <div className="px-3 pt-2">{panelFor('all', panel.trips)}</div>}
       <table className="w-full text-[13px]">
         <thead>
           <tr className="text-left text-[11px] uppercase tracking-wider text-slate-500 border-b border-slate-100 dark:border-slate-800">
@@ -268,14 +288,29 @@ function TripTable({ line, tz }: { line: JobOrderLine; tz: string }) {
         </thead>
         <tbody>
           {trips.map((t) => (
-            <tr key={t.id} className="border-b border-slate-100 dark:border-slate-800">
+            <FragmentRow key={t.id}>
+            <tr className="border-b border-slate-100 dark:border-slate-800">
               <td className="px-3 py-2"><Link to={`/trips/${t.id}`} className="font-mono font-semibold hover:text-brand">{t.ref_id ?? 'Trip'}</Link></td>
               <td className="px-3 py-2">
                 {t.is_third_party
                   ? <span className="text-slate-600 dark:text-slate-300">{t.partner?.name ?? 'Partner'}{t.partner?.driver ? ` · ${t.partner.driver}` : ''}{t.partner?.plate ? ` · ${t.partner.plate}` : ''}</span>
-                  : t.driver || t.vehicle
-                    ? <span>{t.driver?.name ?? 'No driver'}{t.vehicle ? ` · ${t.vehicle.plate}` : ''}</span>
-                    : <Link to={`/trips/${t.id}`} className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-semibold hover:underline"><AlertTriangle className="h-3.5 w-3.5" /> Assign a driver</Link>}
+                  : t.driver
+                    ? (
+                      <span className="inline-flex items-center gap-2">
+                        <span>{t.driver.name}{t.vehicle ? ` · ${t.vehicle.plate}` : ''}</span>
+                        {canAssign(t) && panel?.key !== t.id && (
+                          <button type="button" className="text-xs font-semibold text-brand hover:underline" onClick={() => setPanel({ key: t.id, trips: [t] })}>Change</button>
+                        )}
+                      </span>
+                    )
+                    : canAssign(t)
+                      ? (
+                        <button type="button" onClick={() => setPanel({ key: t.id, trips: [t] })}
+                          className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300 font-semibold hover:underline">
+                          <AlertTriangle className="h-3.5 w-3.5" /> Assign a driver{t.vehicle ? ` · ${t.vehicle.plate}` : ''}
+                        </button>
+                      )
+                      : <span className="text-slate-500">No driver{t.vehicle ? ` · ${t.vehicle.plate}` : ''}</span>}
               </td>
               <td className="px-3 py-2 tabular-nums whitespace-nowrap">{dt(t.planned_start)}</td>
               <td className="px-3 py-2 tabular-nums whitespace-nowrap">{dt(t.arrived_at)}</td>
@@ -284,6 +319,10 @@ function TripTable({ line, tz }: { line: JobOrderLine; tz: string }) {
               <td className="px-3 py-2 text-right tabular-nums">{sar(t.cost)}</td>
               <td className="px-3 py-2"><TripStatusPill status={t.status} /></td>
             </tr>
+            {panel?.key === t.id && (
+              <tr className="border-b border-slate-100 dark:border-slate-800"><td colSpan={8} className="px-3 py-2">{panelFor(t.id, panel.trips)}</td></tr>
+            )}
+            </FragmentRow>
           ))}
         </tbody>
       </table>
@@ -306,6 +345,8 @@ export default function OrderDetailsPage() {
   const [cancelReason, setCancelReason] = useState('');
 
   const { data: order, isLoading, isError } = useQuery({ queryKey: ['job-order', id], queryFn: () => jobOrderService.get(id) });
+  const { data: vehiclesRes } = useQuery({ queryKey: ['vehicles', 'order-picker'], queryFn: () => vehicleService.getAll({ per_page: 500 }), staleTime: 60_000 });
+  const vehicles: VehicleLite[] = ((vehiclesRes as any)?.data ?? []).map((v: any) => ({ id: v.id, plate_number: v.plate_number, asset_type: v.asset_type, status: v.status }));
 
   const refresh = (o: JobOrder, msg?: string) => {
     queryClient.setQueryData(['job-order', id], o);
@@ -508,7 +549,7 @@ export default function OrderDetailsPage() {
                       <MarginText margin={lm.margin} pct={lm.margin_pct} className="text-xs" />
                     </div>
                   </header>
-                  {l.service === 'Transport' ? <TripTable line={l} tz={tz} /> : <WorkTable order={order} line={l} tz={tz} onChange={refresh} />}
+                  {l.service === 'Transport' ? <TripTable order={order} line={l} tz={tz} vehicles={vehicles} onChange={(o) => refresh(o)} /> : <WorkTable order={order} line={l} tz={tz} onChange={refresh} />}
                 </section>
               );
             })}

@@ -43,20 +43,26 @@ interface Props {
   onChange: (patch: { mode?: DriverMode; same?: Pick; each?: Pick[] }) => void;
 }
 
-export default function DriverPicks(p: Props) {
-  const start = p.firstStart;
-  const end = start && p.durationHours ? new Date(Date.parse(start) + p.durationHours * 3_600_000).toISOString() : undefined;
+/**
+ * Drivers ranked for a trip (the same list Create trip shows: available first, busy / off with
+ * the reason), as picker options, plus each driver's usual truck plate.
+ */
+export function useDriverChoices(q: {
+  customerId?: string | null; originLocationId?: string | null; destinationLocationId?: string | null;
+  vehicleClass?: string | null; start?: string | null; end?: string | null; excludeTripId?: string | null; enabled?: boolean;
+}) {
   const { data: recs, isFetching } = useQuery({
-    queryKey: ['order-driver-recs', p.customerId, p.originLocationId, p.destinationLocationId, p.vehicleClass, start, end],
+    queryKey: ['order-driver-recs', q.customerId, q.originLocationId, q.destinationLocationId, q.vehicleClass, q.start, q.end, q.excludeTripId],
     queryFn: () => tripService.getRecommendedDrivers({
-      ...(p.customerId ? { customerId: p.customerId } : {}),
-      ...(p.originLocationId ? { originLocationId: p.originLocationId } : {}),
-      ...(p.destinationLocationId ? { destinationLocationId: p.destinationLocationId } : {}),
-      vehicleClass: p.vehicleClass || 'any',
-      ...(start ? { plannedStart: start } : {}),
-      ...(end ? { plannedEnd: end } : {}),
+      ...(q.customerId ? { customerId: q.customerId } : {}),
+      ...(q.originLocationId ? { originLocationId: q.originLocationId } : {}),
+      ...(q.destinationLocationId ? { destinationLocationId: q.destinationLocationId } : {}),
+      vehicleClass: q.vehicleClass || 'any',
+      ...(q.start ? { plannedStart: q.start } : {}),
+      ...(q.end ? { plannedEnd: q.end } : {}),
+      ...(q.excludeTripId ? { excludeTripId: q.excludeTripId } : {}),
     }),
-    enabled: p.mode !== 'later',
+    enabled: q.enabled !== false,
     staleTime: 30_000,
   });
 
@@ -78,9 +84,25 @@ export default function DriverPicks(p: Props) {
     };
   }), [recs]);
   const plateOf = useMemo(() => new Map((recs ?? []).map((r) => [r.driverId, r.vehiclePlate ?? null])), [recs]);
-  const vehicleOptions: ComboboxOption[] = useMemo(() => p.vehicles.map((v) => ({
+  const nameOf = (id: string) => (recs ?? []).find((r) => r.driverId === id)?.driverName;
+  return { recs, isFetching, driverOptions, plateOf, nameOf };
+}
+
+/** Trucks as picker options (plate · type · status when not available). */
+export function vehicleOptionsOf(vehicles: VehicleLite[]): ComboboxOption[] {
+  return vehicles.map((v) => ({
     value: v.id, label: `${v.plate_number}${v.asset_type ? ` · ${v.asset_type}` : ''}${v.status && v.status !== 'Available' ? ` · ${v.status}` : ''}`, keywords: v.plate_number,
-  })), [p.vehicles]);
+  }));
+}
+
+export default function DriverPicks(p: Props) {
+  const start = p.firstStart;
+  const end = start && p.durationHours ? new Date(Date.parse(start) + p.durationHours * 3_600_000).toISOString() : undefined;
+  const { recs, isFetching, driverOptions, plateOf, nameOf } = useDriverChoices({
+    customerId: p.customerId, originLocationId: p.originLocationId, destinationLocationId: p.destinationLocationId,
+    vehicleClass: p.vehicleClass, start, end, enabled: p.mode !== 'later',
+  });
+  const vehicleOptions: ComboboxOption[] = useMemo(() => vehicleOptionsOf(p.vehicles), [p.vehicles]);
 
   /** Picking a driver brings their usual truck along (still changeable). */
   const withDriver = (pick: Pick, driverId: string): Pick => {
@@ -92,8 +114,6 @@ export default function DriverPicks(p: Props) {
   const tripTime = (n: number) => (start ? formatInDeploymentTz(new Date(Date.parse(start) + n * p.intervalHours * 3_600_000), p.tz, 'dd MMM HH:mm') : '—');
   const each = Array.from({ length: p.quantity }, (_, i) => p.each[i] ?? emptyPick());
   const sameAtOnce = p.mode === 'same' && p.quantity > 1 && p.intervalHours === 0 && !!p.same.driver_id;
-  const nameOf = (id: string) => (recs ?? []).find((r) => r.driverId === id)?.driverName;
-
   const row = (pick: Pick, set: (x: Pick) => void, key: string) => (
     <>
       <Combobox id={`${p.idPrefix}-drv-${key}`} options={driverOptions} value={pick.driver_id} onChange={(v) => set(withDriver(pick, v))}

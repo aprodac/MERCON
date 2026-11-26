@@ -249,6 +249,11 @@ export const jobOrderService = {
     const res = await api.post<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/cancel`, { reason: reason || null });
     return res.data.data;
   },
+  /** Give confirmed trips of the order a driver / truck; clashes come back in `skipped` unless allowed. */
+  async assignTrips(id: string, payload: { trip_ids: string[]; driver_id?: string | null; vehicle_id?: string | null; allow_clash?: boolean }) {
+    const res = await api.post<ApiResponse<JobOrder> & { assigned: { trip_id: string; ref_id: string | null }[]; skipped: AssignSkip[] }>(`/job-orders/${encodeURIComponent(id)}/assign`, payload);
+    return res.data;
+  },
   /** Would any picked driver or truck be double-booked? Checked before confirming. */
   async checkAssignments(lines: AssignmentCheckLine[]) {
     const res = await api.post<ApiResponse<AssignmentProblem[]>>('/job-orders/check-assignments', { lines });
@@ -319,3 +324,5 @@ export interface AssignmentCheckLine {
 }
 
 export interface AssignmentProblem { line_no: number; trip_number: number; by: 'driver' | 'truck'; message: string }
+
+export interface AssignSkip { trip_id: string; ref_id: string | null; code: string; message: string }
