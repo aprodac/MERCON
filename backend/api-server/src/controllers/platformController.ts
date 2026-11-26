@@ -79,6 +79,11 @@ export const platformStatus = async (_req: Request, res: Response) => {
         server_time: new Date().toISOString(),
         database_ms: Date.now() - started,
         company: { name: settings?.appName ?? null, legal_name: settings?.companyLegalName ?? null, timezone: settings?.timezone ?? null },
+        // Current branding, for the Control Center's Branding tab (logo: a link, an /uploads path or an inline image).
+        branding: {
+          app_name: settings?.appName ?? null, legal_name: settings?.companyLegalName ?? null, legal_name_ar: settings?.companyNameAr ?? null,
+          logo_url: settings?.logoUrl ?? null, primary_color: settings?.primaryColor ?? null,
+        },
         counts: { users, drivers, trucks, trips_this_month: tripsThisMonth },
         modules: { enabled: settings?.enabledModules ?? [], hidden: settings?.hiddenModules ?? [], disabled_features: settings?.disabledFeatures ?? [] },
         maintenance: { on: settings?.maintenanceMode ?? false, banner: settings?.maintenanceBanner ?? null },
@@ -106,6 +111,12 @@ export const platformConfig = async (req: Request, res: Response) => {
   for (const k of CONFIG_KEYS) if (req.body?.[k] !== undefined) body[k] = req.body[k];
   if (typeof req.body?.pack === 'string') body.pack = req.body.pack;
   if (!Object.keys(body).length) return fail(res, 400, 'VALIDATION_ERROR', `Nothing to change. Allowed: ${CONFIG_KEYS.join(', ')}.`);
+  // A logo sent by the Control Center: a link, or a small inline image (kept in Settings like customer logos).
+  if (typeof body.logoUrl === 'string' && body.logoUrl.startsWith('data:')) {
+    if (!/^data:image\/(png|jpeg|webp|svg\+xml);base64,/i.test(body.logoUrl)) return fail(res, 400, 'VALIDATION_ERROR', 'The logo must be a PNG, JPG, WebP or SVG image.');
+    if (body.logoUrl.length > 400_000) return fail(res, 400, 'VALIDATION_ERROR', 'The logo is too big: keep it under 300 KB.');
+  }
+  if (body.primaryColor !== undefined && !/^#[0-9a-fA-F]{6}$/.test(String(body.primaryColor))) return fail(res, 400, 'VALIDATION_ERROR', 'Colour like #FD4D03.');
   req.body = body;
   (req as any).platformActor = `Linaul Control Center (${who.data.by})`;
   return updateSettings(req, res);

@@ -1,0 +1,5 @@
+[
+  { "name": "Owner (placeholder)", "email": "owner@linaul.local", "role": "Owner" },
+  { "name": "Support (placeholder)", "email": "support@linaul.local", "role": "Support" },
+  { "name": "Engineer (placeholder)", "email": "engineer@linaul.local", "role": "Engineer" }
+]
