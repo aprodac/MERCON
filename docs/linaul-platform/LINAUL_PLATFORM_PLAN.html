@@ -573,7 +573,7 @@ footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);paddin
         <li>The <code>superadmin</code> account stays until the Control Center issues sessions (staff use <code>scripts/platform/platform-call.mjs</code> meanwhile)</li>
         <li>Table: <code>PlatformSupportSession</code> (who, why, start, end)</li>
       </ul></div>
-    <div class="phase now"><span class="when">Phase 3 · built 28 Nov (branch ilan, not deployed)</span><h3>Control Center v1</h3>
+    <div class="phase"><span class="when">Phase 3 · built 28 Nov (branch ilan, not deployed)</span><h3>Control Center v1</h3>
       <div class="meta"><span class="pill warn">New app + its own DB</span><span class="pill info">2–3 weeks</span></div>
       <ul class="clean">
         <li><code>console.linaul.com</code>: clients list, client page (overview, modules, branding, activity)</li>
@@ -581,12 +581,13 @@ footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);paddin
         <li>Apply modules and branding, open as support, health and backups</li>
         <li>Mercon, dev and the demo registered as the first clients</li>
       </ul></div>
-    <div class="phase"><span class="when">Phase 4</span><h3>Onboarding and releases</h3>
+    <div class="phase now"><span class="when">Phase 4 · built 28 Nov (branch ilan, not released)</span><h3>Onboarding and releases</h3>
       <div class="meta"><span class="pill info">2 weeks</span></div>
       <ul class="clean">
-        <li>New-client wizard that runs <code>server-setup.sh</code>, secrets, DNS check and first deploy</li>
-        <li>First-admin invite instead of a seed password</li>
-        <li>Release rings and per-client version tracking</li>
+        <li>Built: first-admin invite instead of a seed password (one-time link, 72 hours), from the wizard or any company page</li>
+        <li>Built: every deploy reports its version (<code>YYYY.MM.DD-commit</code>); Releases page with pilot / everyone rings and who is behind</li>
+        <li>Built: the wizard checks the web address answers (DNS and certificate) as well as the API</li>
+        <li>Still to do: the wizard running <code>server-setup.sh</code> and the first deploy itself (servers are set up by hand meanwhile), and deploying to the pilot ring only</li>
       </ul></div>
     <div class="phase"><span class="when">Phase 5 and later</span><h3>Apps, plans, billing</h3>
       <div class="meta"><span class="pill info">Ongoing</span></div>

@@ -1,7 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, History, KeyRound, LogOut, Menu, Users, X } from 'lucide-react';
+import { Building2, History, KeyRound, LogOut, Menu, Rocket, Users, X } from 'lucide-react';
 import { api, token, type Staff } from './api';
 import { cn } from './ui';
 import SignInPage from './pages/SignInPage';
@@ -11,6 +11,7 @@ import NewCompanyPage from './pages/NewCompanyPage';
 import CompanyPage from './pages/CompanyPage';
 import StaffPage from './pages/StaffPage';
 import ActivityPage from './pages/ActivityPage';
+import ReleasesPage from './pages/ReleasesPage';
 
 const MeCtx = createContext<Staff | null>(null);
 /** The signed-in staff member (inside the signed-in layout only). */
@@ -21,6 +22,7 @@ export const can = {
   connect: (s: Staff) => s.role === 'Owner' || s.role === 'Engineer',
   support: (s: Staff) => s.role === 'Owner' || s.role === 'Support',
   archive: (s: Staff) => s.role === 'Owner',
+  invite: (s: Staff) => s.role === 'Owner' || s.role === 'Support' || s.role === 'Engineer',
 };
 
 export default function App() {
@@ -47,6 +49,7 @@ function SignedIn() {
           <Route path="/companies" element={<CompaniesPage />} />
           <Route path="/companies/new" element={<NewCompanyPage />} />
           <Route path="/companies/:id" element={<CompanyPage />} />
+          <Route path="/releases" element={<ReleasesPage />} />
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/staff" element={me.data.role === 'Owner' ? <StaffPage /> : <Navigate to="/companies" replace />} />
           <Route path="/account" element={<WelcomePage account />} />
@@ -66,6 +69,7 @@ function Shell({ children }: { children: ReactNode }) {
   const signOut = () => { token.set(null); qc.clear(); nav('/sign-in'); };
   const links = [
     { to: '/companies', label: 'Companies', Icon: Building2 },
+    { to: '/releases', label: 'Releases', Icon: Rocket },
     { to: '/activity', label: 'Activity', Icon: History },
     ...(me.role === 'Owner' ? [{ to: '/staff', label: 'Platform staff', Icon: Users }] : []),
     { to: '/account', label: 'My account', Icon: KeyRound },

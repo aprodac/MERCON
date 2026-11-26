@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, Copy, ExternalLink, LifeBuoy, Lock, RefreshCw, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Check, Copy, ExternalLink, LifeBuoy, Lock, RefreshCw, ShieldAlert, UserPlus } from 'lucide-react';
 import {
   BUSINESS_PACKS, MODULES, MODULE_GROUPS, checkModules, dependentsOf, packSelection, requirementsOf, type FeatureKey, type ModuleKey,
 } from '@mercon/shared-types';
-import { api, logoSrc, type Activity, type Company, type CompanyStatus, type SupportSession } from '../api';
+import { api, logoSrc, type Activity, type Company, type CompanyStatus, type Invite, type SupportSession } from '../api';
+import { InviteDialog } from '../invite';
 import { Page, can, useMe } from '../App';
 import { BrandForm, BrandPreview, type BrandDraft } from '../brand';
 import { ActivityList } from './ActivityPage';
@@ -27,6 +28,11 @@ export default function CompanyPage() {
     onSuccess: (c) => { qc.setQueryData(['company', id], c); qc.invalidateQueries({ queryKey: ['companies'] }); toast(c.last_check?.ok ? 'Checked: the system answers.' : 'Could not reach the system.', c.last_check?.ok ? 'ok' : 'bad'); },
   });
   const [supportOpen, setSupportOpen] = useState(false);
+  // The New company wizard hands over the first admin's invite link to show once.
+  const loc = useLocation();
+  const [firstInvite] = useState<Invite | null>(() => (loc.state as { invite?: Invite } | null)?.invite ?? null);
+  const [inviteOpen, setInviteOpen] = useState(!!firstInvite);
+  useEffect(() => { if (firstInvite) window.history.replaceState({}, ''); }, [firstInvite]);
   const c = q.data;
   if (q.isLoading) return <Page title="…"><div className="h-64 animate-pulse rounded-xl bg-sunk" /></Page>;
   if (!c) return <Page title="Company not found"><Link to="/companies" className="text-accent-ink">Back to companies</Link></Page>;
@@ -44,6 +50,7 @@ export default function CompanyPage() {
       actions={
         <>
           <Button kind="outline" onClick={() => refresh.mutate()} busy={refresh.isPending}><RefreshCw className="h-4 w-4" /> Check now</Button>
+          {can.invite(me) && <Button kind="outline" onClick={() => setInviteOpen(true)} disabled={c.status === 'Suspended' || !c.last_check?.ok}><UserPlus className="h-4 w-4" /> Invite an admin</Button>}
           {can.support(me) && <Button onClick={() => setSupportOpen(true)} disabled={c.status === 'Suspended' || !c.last_check?.ok}><LifeBuoy className="h-4 w-4" /> Open as support</Button>}
         </>
       }
@@ -63,6 +70,7 @@ export default function CompanyPage() {
       {tab === 'settings' && <SettingsTab c={c} />}
       {tab === 'activity' && <CompanyActivity c={c} />}
       <SupportDialog c={c} open={supportOpen} onClose={() => setSupportOpen(false)} />
+      <InviteDialog c={c} open={inviteOpen} initial={firstInvite} onClose={() => { setInviteOpen(false); qc.invalidateQueries({ queryKey: ['activity', c.id] }); }} />
     </Page>
   );
 }
@@ -92,7 +100,8 @@ function Overview({ c }: { c: Company }) {
         <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-2 text-[13px]">
           <dt className="text-muted">Short name</dt><dd className="font-mono">{c.key}</dd>
           <dt className="text-muted">Kind</dt><dd>{pack?.label ?? '—'}</dd>
-          <dt className="text-muted">Version</dt><dd className="font-mono">{st?.version ?? 'not reported'}</dd>
+          <dt className="text-muted">Version</dt><dd className="font-mono">{st?.version || 'not reported'}</dd>
+          <dt className="text-muted">Release ring</dt><dd>{c.ring === 'pilot' ? <Pill tone="accent">Pilot</Pill> : 'Everyone'}</dd>
           <dt className="text-muted">Database</dt><dd>{st ? `${st.database_ms} ms` : '—'}</dd>
           <dt className="text-muted">Time zone</dt><dd>{st?.company.timezone ?? '—'}</dd>
           <dt className="text-muted">Maintenance</dt><dd>{st?.maintenance.on ? <Pill tone="warn">On</Pill> : 'Off'}</dd>
@@ -366,10 +375,10 @@ function SettingsTab({ c }: { c: Company }) {
   const qc = useQueryClient();
   const toast = useToast();
   const editable = can.connect(me);
-  const [form, setForm] = useState({ name: c.name, status: c.status as CompanyStatus, notes: c.notes ?? '', web_base: c.web_base, api_base: c.api_base, platform_key: '' });
+  const [form, setForm] = useState({ name: c.name, status: c.status as CompanyStatus, ring: c.ring, notes: c.notes ?? '', web_base: c.web_base, api_base: c.api_base, platform_key: '' });
   const [archiveOpen, setArchiveOpen] = useState(false);
   const save = useMutation({
-    mutationFn: () => api<Company>(`/clients/${c.id}`, { method: 'PATCH', body: { name: form.name, status: form.status, notes: form.notes, web_base: form.web_base, api_base: form.api_base, ...(form.platform_key.trim() ? { platform_key: form.platform_key.trim() } : {}) } }),
+    mutationFn: () => api<Company>(`/clients/${c.id}`, { method: 'PATCH', body: { name: form.name, status: form.status, ring: form.ring, notes: form.notes, web_base: form.web_base, api_base: form.api_base, ...(form.platform_key.trim() ? { platform_key: form.platform_key.trim() } : {}) } }),
     onSuccess: (x) => { qc.setQueryData(['company', c.id], x); qc.invalidateQueries({ queryKey: ['companies'] }); setForm((f) => ({ ...f, platform_key: '' })); toast('Saved.'); },
     onError: (e) => toast((e as Error).message, 'bad'),
   });
@@ -384,6 +393,11 @@ function SettingsTab({ c }: { c: Company }) {
         <Field label="Status">
           <select id="set-status" className={inputCls} value={form.status} disabled={!editable} onChange={(e) => setForm({ ...form, status: e.target.value as CompanyStatus })}>
             {(['Live', 'Trial', 'Demo', 'Suspended'] as const).map((s) => <option key={s}>{s}</option>)}
+          </select>
+        </Field>
+        <Field label="Release ring" hint="Pilot companies get each release first; everyone else after it has run there." className="sm:col-span-2">
+          <select id="set-ring" className={inputCls} value={form.ring} disabled={!editable} onChange={(e) => setForm({ ...form, ring: e.target.value as Company['ring'] })}>
+            <option value="general">Everyone (gets releases after the pilot)</option><option value="pilot">Pilot (gets releases first)</option>
           </select>
         </Field>
         <Field label="Web address"><input id="set-web" className={inputCls} value={form.web_base} disabled={!editable} onChange={(e) => setForm({ ...form, web_base: e.target.value })} /></Field>

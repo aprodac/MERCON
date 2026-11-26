@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Boxes, Check, CheckCircle2, Copy, PlugZap, Server } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Boxes, Check, CheckCircle2, Copy, PlugZap, Server, TriangleAlert } from 'lucide-react';
 import { BUSINESS_PACKS, MODULES, packSelection } from '@mercon/shared-types';
-import { ApiError, api, type Company, type CompanyStatus } from '../api';
+import { ApiError, api, type Company, type CompanyStatus, type Invite } from '../api';
+import { slugUser } from '../invite';
 import { Page, can, useMe } from '../App';
 import { BrandForm, BrandPreview, type BrandDraft } from '../brand';
 import { Button, Card, Field, cn, inputCls, useToast } from '../ui';
 
-const STEPS = ['Company', 'Kind of business', 'Brand', 'Connect', 'Review'] as const;
+const STEPS = ['Company', 'Kind of business', 'Brand', 'Connect', 'First admin', 'Review'] as const;
 const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 const url = (s: string) => /^https?:\/\/[^\s/]+/.test(s.trim());
 
@@ -23,6 +24,7 @@ export default function NewCompanyPage() {
   const [key, setKey] = useState('');
   const [keyTouched, setKeyTouched] = useState(false);
   const [status, setStatus] = useState<CompanyStatus>('Live');
+  const [ring, setRing] = useState<Company['ring']>('general');
   const [notes, setNotes] = useState('');
   const [pack, setPack] = useState<string>('contract');
   const [brand, setBrand] = useState<BrandDraft>({ appName: '', legalName: '', color: '#FD4D03', logo: null });
@@ -30,7 +32,8 @@ export default function NewCompanyPage() {
   const [apiBase, setApiBase] = useState('');
   const [apiTouched, setApiTouched] = useState(false);
   const [platformKey, setPlatformKey] = useState('');
-  const [test, setTest] = useState<{ ok: boolean; text: string } | null>(null);
+  const [test, setTest] = useState<{ ok: boolean; text: string; web?: string | null } | null>(null);
+  const [admin, setAdmin] = useState({ on: true, name: '', username: '', email: '', phone: '' });
   const [testing, setTesting] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,21 +47,24 @@ export default function NewCompanyPage() {
     !!pack,
     brand.appName.trim().length > 0 && /^#[0-9a-fA-F]{6}$/.test(brand.color),
     url(web) && url(effectiveApi) && platformKey.trim().length >= 32 && test?.ok === true,
+    !admin.on || (admin.name.trim().length >= 2 && /^[a-z0-9._-]{3,40}$/.test(admin.username)),
     true,
   ];
 
   const runTest = async () => {
     setTesting(true); setTest(null);
     try {
-      const r = await api<{ client: string | null; company: { name: string | null }; version: string | null; counts: { drivers: number } }>('/clients/test', { body: { api_base: effectiveApi, platform_key: platformKey.trim() } });
-      setTest({ ok: true, text: `Connected to ${r.company.name ?? 'the system'}${r.client ? ` (${r.client})` : ''}${r.version ? `, version ${r.version}` : ''} · ${r.counts.drivers} drivers.` });
+      const r = await api<{ client: string | null; company: { name: string | null }; version: string | null; counts: { drivers: number }; web: { ok: boolean; status?: number; error?: string } | null }>('/clients/test', { body: { api_base: effectiveApi, platform_key: platformKey.trim(), web_base: web.replace(/\/+$/, '') } });
+      // The web address is only a warning: DNS or the certificate may still be on its way.
+      const webNote = r.web && !r.web.ok ? `The web address did not answer (${r.web.error ?? `status ${r.web.status}`}). Their team can't open the dashboard there yet.` : null;
+      setTest({ ok: true, text: `Connected to ${r.company.name ?? 'the system'}${r.client ? ` (${r.client})` : ''}${r.version ? `, version ${r.version}` : ''} · ${r.counts.drivers} drivers.`, web: webNote });
     } catch (e) { setTest({ ok: false, text: (e as Error).message }); } finally { setTesting(false); }
   };
 
   const create = async () => {
     setCreating(true); setError(null);
     try {
-      const c = await api<Company>('/clients', { body: { key, name: name.trim(), status, notes: notes.trim() || null, pack, api_base: effectiveApi, web_base: web.replace(/\/+$/, ''), platform_key: platformKey.trim() } });
+      const c = await api<Company>('/clients', { body: { key, name: name.trim(), status, ring, notes: notes.trim() || null, pack, api_base: effectiveApi, web_base: web.replace(/\/+$/, ''), platform_key: platformKey.trim() } });
       try {
         await api('/clients/' + c.id + '/config', {
           method: 'PUT',
@@ -72,8 +78,13 @@ export default function NewCompanyPage() {
       } catch (e) {
         toast(`${name} added, but its modules and brand were not applied: ${e instanceof ApiError ? e.message : 'try again from its page'}.`, 'bad');
       }
+      let invite: Invite | null = null;
+      if (admin.on) {
+        try { invite = await api<Invite>(`/clients/${c.id}/admin-invites`, { body: { name: admin.name.trim(), username: admin.username, email: admin.email.trim() || null, phone: admin.phone.trim() || null } }); }
+        catch (e) { toast(`The first admin was not invited: ${(e as Error).message}. Use “Invite an admin” on its page.`, 'bad'); }
+      }
       qc.invalidateQueries({ queryKey: ['companies'] });
-      nav(`/companies/${c.id}`);
+      nav(`/companies/${c.id}`, { state: invite ? { invite } : null });
     } catch (e) { setError((e as Error).message); } finally { setCreating(false); }
   };
 
@@ -101,6 +112,11 @@ export default function NewCompanyPage() {
             <Field label="Status">
               <div role="radiogroup" aria-label="Status" className="inline-flex flex-wrap gap-1 self-start rounded-lg bg-sunk p-1">
                 {(['Live', 'Trial', 'Demo'] as const).map((s) => <button key={s} type="button" role="radio" aria-checked={status === s} onClick={() => setStatus(s)} className={cn('rounded-md px-3 py-1.5 text-[13px] font-semibold', status === s ? 'bg-surface shadow-sm' : 'text-muted')}>{s}</button>)}
+              </div>
+            </Field>
+            <Field label="Release ring" hint="Pilot companies get each new release first, before everyone else.">
+              <div role="radiogroup" aria-label="Release ring" className="inline-flex flex-wrap gap-1 self-start rounded-lg bg-sunk p-1">
+                {([['general', 'Everyone'], ['pilot', 'Pilot']] as const).map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={ring === v} onClick={() => setRing(v)} className={cn('rounded-md px-3 py-1.5 text-[13px] font-semibold', ring === v ? 'bg-surface shadow-sm' : 'text-muted')}>{l}</button>)}
               </div>
             </Field>
             <Field label="Notes" hint="Optional: contract, contact person, anything the team should know."><textarea id="company-notes" className={cn(inputCls, 'h-24 py-2')} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} /></Field>
@@ -153,6 +169,7 @@ export default function NewCompanyPage() {
                 <Button type="button" kind="outline" onClick={runTest} busy={testing} disabled={!url(web) || !url(effectiveApi) || platformKey.trim().length < 32}><PlugZap className="h-4 w-4" /> Test connection</Button>
                 {test && <span className={cn('flex items-center gap-1.5 text-[13px] font-semibold', test.ok ? 'text-ok' : 'text-bad')}>{test.ok && <CheckCircle2 className="h-4 w-4" />}{test.text}</span>}
               </div>
+              {test?.web && <p className="flex items-start gap-2 rounded-lg bg-warn-soft px-3 py-2 text-[13px] font-semibold text-warn"><TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />{test.web}</p>}
             </div>
             <div className="rounded-xl border border-line bg-sunk/50 p-4 text-[13px]">
               <p className="flex items-center gap-2 font-bold"><Server className="h-4 w-4 text-accent" /> Their server, before you connect</p>
@@ -169,16 +186,34 @@ export default function NewCompanyPage() {
         )}
 
         {step === 4 && (
+          <div className="grid max-w-2xl gap-4">
+            <label className="flex items-start gap-3 rounded-xl border border-line p-3.5">
+              <input id="admin-on" type="checkbox" className="mt-1 h-4 w-4 accent-[var(--color-accent)]" checked={admin.on} onChange={(e) => setAdmin({ ...admin, on: e.target.checked })} />
+              <span><span className="block font-bold">Invite the company’s first admin</span><span className="block text-[13px] text-muted">They get the Admin role and a one-time link to choose their own password. You send them the link.</span></span>
+            </label>
+            {admin.on && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Name" className="sm:col-span-2"><input id="admin-name" className={inputCls} value={admin.name} onChange={(e) => setAdmin({ ...admin, name: e.target.value, username: !admin.username || admin.username === slugUser(admin.name) ? slugUser(e.target.value) : admin.username })} /></Field>
+                <Field label="Username" hint="They sign in with it."><input id="admin-username" className={cn(inputCls, 'font-mono')} value={admin.username} onChange={(e) => setAdmin({ ...admin, username: e.target.value.toLowerCase() })} /></Field>
+                <Field label="Phone (optional)"><input id="admin-phone" className={inputCls} value={admin.phone} onChange={(e) => setAdmin({ ...admin, phone: e.target.value })} /></Field>
+                <Field label="Email (optional)" className="sm:col-span-2"><input id="admin-email" type="email" className={inputCls} value={admin.email} onChange={(e) => setAdmin({ ...admin, email: e.target.value })} /></Field>
+              </div>
+            )}
+          </div>
+        )}
+
+        {step === 5 && (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
             <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-sm">
               <dt className="text-muted">Company</dt><dd className="font-semibold">{name} <span className="font-mono text-[12px] text-muted">({key})</span></dd>
-              <dt className="text-muted">Status</dt><dd>{status}</dd>
+              <dt className="text-muted">Status</dt><dd>{status} · {ring === 'pilot' ? 'pilot ring' : 'everyone ring'}</dd>
               <dt className="text-muted">Kind of business</dt><dd>{BUSINESS_PACKS.find((p) => p.key === pack)?.label} · {sel.enabledModules.length} modules</dd>
               <dt className="text-muted">Name in the apps</dt><dd>{brand.appName}</dd>
               {brand.legalName && <><dt className="text-muted">Legal name</dt><dd>{brand.legalName}</dd></>}
               <dt className="text-muted">Web address</dt><dd className="break-all">{web}</dd>
               <dt className="text-muted">API address</dt><dd className="break-all">{effectiveApi}</dd>
               <dt className="text-muted">Connection</dt><dd className="text-ok font-semibold">{test?.text}</dd>
+              <dt className="text-muted">First admin</dt><dd>{admin.on ? <>{admin.name} <span className="font-mono text-[12px] text-muted">({admin.username})</span> — link shown after adding</> : 'None now'}</dd>
             </dl>
             <BrandPreview value={brand} />
             {error && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm font-semibold text-bad lg:col-span-2">{error}</p>}

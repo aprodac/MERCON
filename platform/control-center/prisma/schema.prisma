@@ -59,6 +59,8 @@ model Client {
   web_base         String
   // Business pack it was set up with (shared-types BUSINESS_PACKS), informational.
   pack             String?
+  // Release ring: 'pilot' gets a release first, 'general' after (Releases page).
+  ring             String       @default("general")
   notes            String?
   // The client's PLATFORM_API_KEY, encrypted (CC_ENCRYPTION_KEY). Never sent to the browser.
   platform_key_enc String

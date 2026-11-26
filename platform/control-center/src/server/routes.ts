@@ -142,7 +142,7 @@ const presentClient = (c: Row) => {
   const last = c.snapshots[0] ?? null;
   return {
     id: c.id, key: c.key, name: c.name, status: c.status, api_base: c.api_base, web_base: c.web_base,
-    pack: c.pack, notes: c.notes, archived: !!c.archived_at, created_at: c.createdAt.toISOString(),
+    pack: c.pack, ring: c.ring, notes: c.notes, archived: !!c.archived_at, created_at: c.createdAt.toISOString(),
     last_check: last ? { ok: last.ok, at: last.createdAt.toISOString(), ms: last.ms, error: last.error, status: last.status } : null,
   };
 };
@@ -178,8 +178,22 @@ const clientBody = z.object({
   web_base: base,
   pack: z.string().trim().max(40).optional().nullable(),
   notes: z.string().trim().max(1000).optional().nullable(),
+  ring: z.enum(['pilot', 'general']).default('general'),
   platform_key: z.string().trim().min(32, 'The platform key is at least 32 characters (client-secrets.sh show-platform)').max(200),
 });
+
+/** Does the company's web address answer (dashboard reachable for its team)? */
+async function webAnswers(url: string): Promise<{ ok: boolean; status?: number; error?: string }> {
+  if (!/^https?:\/\//.test(url)) return { ok: false, error: 'Not a web address' };
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 6000);
+  try {
+    const r = await fetch(url, { method: 'GET', redirect: 'follow', signal: ctrl.signal });
+    return { ok: r.status < 500, status: r.status };
+  } catch (e) {
+    return { ok: false, error: ctrl.signal.aborted ? 'No answer in 6 seconds' : (e as Error).message };
+  } finally { clearTimeout(t); }
+}
 
 /** POST /clients/test — can the Control Center reach this address with this key? (Nothing is saved.) */
 router.post('/clients/test', requireStaff('Owner', 'Engineer'), async (req, res) => {
@@ -187,7 +201,8 @@ router.post('/clients/test', requireStaff('Owner', 'Engineer'), async (req, res)
   if (!b) return;
   try {
     const status = await platformCall<Record<string, any>>(b.api_base, b.platform_key, 'GET', '/platform/status');
-    res.json({ success: true, data: { client: status.client, company: status.company, branding: status.branding, version: status.version, counts: status.counts } });
+    const web = typeof req.body?.web_base === 'string' ? await webAnswers(req.body.web_base) : null;
+    res.json({ success: true, data: { client: status.client, company: status.company, branding: status.branding, version: status.version, counts: status.counts, web } });
   } catch (e) { platformFail(res, e); }
 });
 
@@ -197,7 +212,7 @@ router.post('/clients', requireStaff('Owner', 'Engineer'), async (req: StaffRequ
   if (await prisma.client.findUnique({ where: { key: b.key } })) return fail(res, 409, 'EXISTS', 'A client with this short name already exists.');
   // Only save a client the Control Center can actually reach with this key.
   try { await platformCall(b.api_base, b.platform_key, 'GET', '/platform/status'); } catch (e) { return platformFail(res, e); }
-  const c = await prisma.client.create({ data: { key: b.key, name: b.name, status: b.status, api_base: b.api_base, web_base: b.web_base, pack: b.pack || null, notes: b.notes || null, platform_key_enc: encrypt(b.platform_key) } });
+  const c = await prisma.client.create({ data: { key: b.key, name: b.name, status: b.status, api_base: b.api_base, web_base: b.web_base, pack: b.pack || null, notes: b.notes || null, ring: b.ring, platform_key_enc: encrypt(b.platform_key) } });
   await checkClient(c);
   await record(req.staff!.id, 'added client', c.id, { name: c.name, api_base: c.api_base });
   const row = await prisma.client.findUniqueOrThrow({ where: { id: c.id }, include: withLast });
@@ -219,7 +234,7 @@ router.patch('/clients/:id', requireStaff('Owner', 'Engineer'), async (req: Staf
     data: {
       ...(b.name ? { name: b.name } : {}), ...(b.status ? { status: b.status } : {}),
       ...(b.api_base ? { api_base: b.api_base } : {}), ...(b.web_base ? { web_base: b.web_base } : {}),
-      ...(b.pack !== undefined ? { pack: b.pack || null } : {}), ...(b.notes !== undefined ? { notes: b.notes || null } : {}),
+      ...(b.pack !== undefined ? { pack: b.pack || null } : {}), ...(b.ring ? { ring: b.ring } : {}), ...(b.notes !== undefined ? { notes: b.notes || null } : {}),
       ...(b.platform_key ? { platform_key_enc: encrypt(b.platform_key) } : {}),
     },
   });
@@ -316,6 +331,29 @@ router.post('/clients/:id/support-sessions/:sid/end', requireStaff('Owner', 'Sup
     const s = await platformCall(c.api_base, decrypt(c.platform_key_enc), 'POST', `/platform/support-sessions/${req.params.sid}/end`);
     await record(req.staff!.id, 'ended support session', c.id, { session_id: req.params.sid });
     res.json({ success: true, data: s });
+  } catch (e) { platformFail(res, e); }
+});
+
+// ─── Staff invites (Owner, Engineer, Support) ─────────────────────────────────
+
+/** POST /clients/:id/admin-invites — a new Admin in the company with a one-time "set your password" link. */
+router.post('/clients/:id/admin-invites', requireStaff('Owner', 'Engineer', 'Support'), async (req: StaffRequest, res) => {
+  const b = parse(z.object({
+    name: z.string().trim().min(2).max(80),
+    username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,40}$/, 'Username: 3–40 letters, digits, dots, dashes or underscores'),
+    email: z.string().trim().toLowerCase().email().optional().nullable().or(z.literal('')),
+    phone: z.string().trim().max(30).optional().nullable(),
+  }), req.body, res);
+  if (!b) return;
+  const c = await prisma.client.findUnique({ where: { id: req.params.id } });
+  if (!c) return fail(res, 404, 'NOT_FOUND', 'Company not found');
+  try {
+    const r = await platformCall<{ user_id: string; username: string; invite_url: string; expires_at: string }>(
+      c.api_base, decrypt(c.platform_key_enc), 'POST', '/platform/admin-invites',
+      { by: req.staff!.name, name: b.name, username: b.username, email: b.email || null, phone: b.phone || null, web_base: c.web_base },
+    );
+    await record(req.staff!.id, 'invited an admin', c.id, { name: b.name, username: r.username });
+    res.status(201).json({ success: true, data: r });
   } catch (e) { platformFail(res, e); }
 });
 

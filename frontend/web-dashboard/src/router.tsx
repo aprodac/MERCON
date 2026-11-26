@@ -29,6 +29,7 @@ function WithIdKey({ Page }: { Page: ComponentType }) {
 import LoginPage         from '@/pages/auth/LoginPage';
 import ForgotPasswordPage from '@/pages/auth/ForgotPasswordPage';
 import SupportLoginPage from '@/pages/auth/SupportLoginPage';
+import InviteWelcomePage from '@/pages/auth/InviteWelcomePage';
 
 /* ─── Protected pages (lazy with automatic chunk retry) ──────────────────── */
 const DashboardPage           = lazyWithRetry(() => import('@/pages/dashboard/DashboardPage'));
@@ -248,6 +249,8 @@ export default function AppRouter() {
           />
           {/* Linaul support session link (one-time token after #). */}
           <Route path="/support-login" element={<SupportLoginPage />} />
+          {/* Staff invite: set your own password (one-time token after #). */}
+          <Route path="/welcome" element={<InviteWelcomePage />} />
           <Route
             path="/forgot-password"
             element={

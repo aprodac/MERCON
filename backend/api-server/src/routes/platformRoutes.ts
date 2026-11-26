@@ -4,6 +4,7 @@ import {
   endSupportSessionByPlatform, listSupportSessions, openSupportSession, platformConfig, platformStatus, requirePlatformSignature,
 } from '../controllers/platformController';
 import { validate } from '../middlewares/validate';
+import { createAdminInvite } from '../controllers/inviteController';
 
 // Linaul platform API: every call signed with this client's PLATFORM_API_KEY (no user sign-in).
 const router = Router();
@@ -11,6 +12,7 @@ router.use(requirePlatformSignature);
 
 router.get('/status', platformStatus);
 router.put('/config', platformConfig);
+router.post('/admin-invites', createAdminInvite);
 router.get('/support-sessions', listSupportSessions);
 router.post('/support-sessions', openSupportSession);
 router.post('/support-sessions/:id/end', validate({ params: z.object({ id: z.string().uuid() }) }), endSupportSessionByPlatform);
