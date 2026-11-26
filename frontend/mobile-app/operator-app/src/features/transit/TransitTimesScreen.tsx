@@ -8,11 +8,11 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, T
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ChevronRight, Search, X } from 'lucide-react-native';
+import { ChevronRight, Search, X } from 'lucide-react-native';
 import { TRUCK_CLASSES } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
-import { PageTitle } from '@/components/pageCues';
+import { AppTopBar } from '@/components/AppTopBar';
 import { operatorService, type TransitRow } from '../../lib/operator';
 import { Card, INK, MUTED, PAGE, tap } from '../trips/details/components/parts';
 import { niceName } from '../trips/create/components/ui';
@@ -45,13 +45,9 @@ export default function TransitTimesScreen() {
 
   return (
     <View style={s.page}>
-      <View style={[s.bar, { paddingTop: insets.top + 4 }]}>
-        <TouchableOpacity style={s.barBtn} onPress={back} accessibilityLabel="Back"><ArrowLeft size={20} color={INK} strokeWidth={2.4} /></TouchableOpacity>
-        <View style={{ alignItems: 'center', flex: 1 }}>
-          <PageTitle title="Transit times" />
-          {customerName ? <Text style={s.customer} numberOfLines={1}>{niceName(String(customerName))}</Text> : null}
-        </View>
-        <View style={{ width: 40 }} />
+      {/* The same top bar as every page (UI/UX plan phase 1), with whose routes these are under the title. */}
+      <View style={{ paddingTop: insets.top }}>
+        <AppTopBar title="Transit times" subtitle={customerName ? niceName(String(customerName)) : null} onBack={back} />
       </View>
       <ScrollView
         contentContainerStyle={s.body}

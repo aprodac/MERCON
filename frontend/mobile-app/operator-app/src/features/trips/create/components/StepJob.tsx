@@ -680,61 +680,77 @@ function Stop({
   onKind?: (k: StopKind) => void;
 }) {
   const color = dot === 'start' ? Colors.success : dot === 'end' ? Colors.primary : Colors.gray400;
+  const kindChip = kind && onKind ? (
+    <TouchableOpacity
+      onPress={() => onKind(kind === 'Pickup' ? 'Dropoff' : 'Pickup')}
+      hitSlop={6}
+      style={[tl.kind, kind === 'Pickup' ? tl.kindLoad : tl.kindOffload]}
+      accessibilityRole="button"
+      accessibilityLabel={`${kind === 'Pickup' ? 'Load' : 'Offload'} here. Tap to switch to ${kind === 'Pickup' ? 'Offload' : 'Load'}`}
+    >
+      <ArrowLeftRight size={11} color={kind === 'Pickup' ? '#1D4ED8' : '#B45309'} strokeWidth={2.4} />
+      <Text style={[tl.kindText, { color: kind === 'Pickup' ? '#1D4ED8' : '#B45309' }]}>{kind === 'Pickup' ? 'Load' : 'Offload'}</Text>
+    </TouchableOpacity>
+  ) : null;
+  const feeBox = onFee ? (
+    <View style={tl.fee}>
+      <Text style={tl.feePrefix}>SAR</Text>
+      <TextInput
+        value={fee}
+        onChangeText={onFee}
+        placeholder="Fee"
+        placeholderTextColor={Colors.gray400}
+        keyboardType="decimal-pad"
+        style={tl.feeInput}
+      />
+    </View>
+  ) : null;
+  const gripBox = grip ? (
+    <View {...grip.handlers} style={tl.grip} accessibilityLabel="Hold and drag to move this stop">
+      <GripVertical size={18} color={grip.active ? Colors.gray700 : Colors.gray400} />
+    </View>
+  ) : null;
+  const removeBtn = onRemove ? (
+    <TouchableOpacity onPress={onRemove} hitSlop={8} style={tl.remove}>
+      <X size={16} color={Colors.gray500} />
+    </TouchableOpacity>
+  ) : null;
+  // A stop in between has more to set (Load / Offload, fee, order): two lines, so the
+  // name and Set pin line up with the pickup / drop-off rows (TestFlight 161: "Fix alignment").
+  const twoLines = Boolean(kindChip || feeBox);
   return (
     <View style={tl.row}>
-      <View style={[tl.dot, { backgroundColor: color }, dot === 'stop' && tl.dotSmall, muted && { opacity: 0.55 }]} />
+      <View style={[tl.dot, { backgroundColor: color }, dot === 'stop' && tl.dotSmall, twoLines && tl.dotTop, muted && { opacity: 0.55 }]} />
       <TouchableOpacity
         activeOpacity={onPress ? 0.75 : 1}
         disabled={!onPress && !onRemove}
         onPress={onPress}
-        style={[tl.box, muted && tl.boxMuted, error && { borderColor: Colors.danger }]}
+        style={[tl.box, twoLines && tl.boxTwo, muted && tl.boxMuted, error && { borderColor: Colors.danger }]}
       >
-        <View style={{ flex: 1 }}>
-          <Text style={[tl.text, !value && tl.placeholder, muted && { color: Colors.gray600 }]} numberOfLines={1}>
-            {value || placeholder}
-          </Text>
-          {onPin?.address ? (
-            <Text style={tl.address} numberOfLines={1}>
-              {onPin.address}
+        <View style={tl.line}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={[tl.text, !value && tl.placeholder, muted && { color: Colors.gray600 }]} numberOfLines={1}>
+              {value || placeholder}
             </Text>
-          ) : null}
-          {kind && onKind ? (
-            <TouchableOpacity
-              onPress={() => onKind(kind === 'Pickup' ? 'Dropoff' : 'Pickup')}
-              hitSlop={6}
-              style={[tl.kind, kind === 'Pickup' ? tl.kindLoad : tl.kindOffload]}
-              accessibilityRole="button"
-              accessibilityLabel={`${kind === 'Pickup' ? 'Load' : 'Offload'} here. Tap to switch to ${kind === 'Pickup' ? 'Offload' : 'Load'}`}
-            >
-              <ArrowLeftRight size={11} color={kind === 'Pickup' ? '#1D4ED8' : '#B45309'} strokeWidth={2.4} />
-              <Text style={[tl.kindText, { color: kind === 'Pickup' ? '#1D4ED8' : '#B45309' }]}>{kind === 'Pickup' ? 'Load' : 'Offload'}</Text>
-            </TouchableOpacity>
-          ) : null}
+            {onPin?.address ? (
+              <Text style={tl.address} numberOfLines={1}>
+                {onPin.address}
+              </Text>
+            ) : null}
+          </View>
+          {tag ? <Text style={tl.tag}>{tag}</Text> : null}
+          {onPin ? <PinChip pin={onPin} /> : null}
+          {twoLines ? null : gripBox}
+          {twoLines ? null : removeBtn}
         </View>
-        {tag ? <Text style={tl.tag}>{tag}</Text> : null}
-        {onPin ? <PinChip pin={onPin} /> : null}
-        {onFee ? (
-          <View style={tl.fee}>
-            <Text style={tl.feePrefix}>SAR</Text>
-            <TextInput
-              value={fee}
-              onChangeText={onFee}
-              placeholder="Fee"
-              placeholderTextColor={Colors.gray400}
-              keyboardType="decimal-pad"
-              style={tl.feeInput}
-            />
+        {twoLines ? (
+          <View style={[tl.line, tl.line2]}>
+            {kindChip}
+            {feeBox}
+            <View style={{ flex: 1 }} />
+            {gripBox}
+            {removeBtn}
           </View>
-        ) : null}
-        {grip ? (
-          <View {...grip.handlers} style={tl.grip} accessibilityLabel="Hold and drag to move this stop">
-            <GripVertical size={18} color={grip.active ? Colors.gray700 : Colors.gray400} />
-          </View>
-        ) : null}
-        {onRemove ? (
-          <TouchableOpacity onPress={onRemove} hitSlop={8}>
-            <X size={16} color={Colors.gray500} />
-          </TouchableOpacity>
         ) : null}
       </TouchableOpacity>
     </View>
@@ -1171,7 +1187,7 @@ function ChargeSheet({
 }
 
 const tl = StyleSheet.create({
-  grip: { alignSelf: 'stretch', width: 30, alignItems: 'center', justifyContent: 'center', marginLeft: 2 },
+  grip: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
   wrap: { position: 'relative', paddingLeft: 22 },
   rail: { position: 'absolute', left: 6, top: 22, bottom: 22, borderLeftWidth: 1.5, borderColor: Colors.gray300, borderStyle: 'dashed' },
   row: { position: 'relative', justifyContent: 'center', marginTop: 6 },
@@ -1179,9 +1195,7 @@ const tl = StyleSheet.create({
   dotSmall: { left: -19, width: 8, height: 8, borderRadius: 4, borderWidth: 0 },
   dotHollow: { position: 'absolute', left: -19, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: Colors.gray300, backgroundColor: Colors.white },
   box: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    justifyContent: 'center',
     minHeight: 46,
     paddingHorizontal: Spacing.md,
     borderRadius: 12,
@@ -1199,7 +1213,12 @@ const tl = StyleSheet.create({
   pinExact: { backgroundColor: Colors.successLight },
   address: { fontSize: 11, color: Colors.gray500, marginTop: 1 },
   fee: { flexDirection: 'row', alignItems: 'center', gap: 3, width: 82, height: 30, paddingHorizontal: 7, borderRadius: 8, backgroundColor: Colors.white, borderWidth: 1, borderColor: Colors.gray200 },
-  kind: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, borderWidth: 1 },
+  kind: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 30, paddingHorizontal: 9, borderRadius: 8, borderWidth: 1 },
+  line: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  line2: { marginTop: 8 },
+  boxTwo: { paddingVertical: 10 },
+  dotTop: { top: 21 },
+  remove: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
   kindLoad: { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' },
   kindOffload: { backgroundColor: '#FFF7ED', borderColor: '#FED7AA' },
   kindText: { fontSize: 11, fontWeight: '700' },

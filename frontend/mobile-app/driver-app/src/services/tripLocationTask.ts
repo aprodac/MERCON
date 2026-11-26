@@ -24,6 +24,7 @@ import { Platform } from 'react-native';
 import * as Location from 'expo-location';
 import { safeSecureStore as SecureStore } from '@mercon/mobile-shared/lib/secure-store';
 import { tripService } from '@mercon/mobile-shared/lib/trips';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 export const TRIP_LOCATION_TASK = 'mercon-trip-location';
 const ACTIVE_TRIP_KEY = 'tracking_trip_id';
@@ -219,7 +220,7 @@ function locationOptions(): Location.LocationTaskOptions {
     activityType: Location.ActivityType.AutomotiveNavigation,
     showsBackgroundLocationIndicator: true,
     foregroundService: {
-      notificationTitle: 'MERCON is sharing your trip location',
+      notificationTitle: brandText('MERCON is sharing your trip location'),
       notificationBody: 'Your operator can see where you are until you finish the trip.',
       notificationColor: '#FA634E',
       killServiceOnDestroy: false,

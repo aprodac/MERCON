@@ -11,6 +11,7 @@ import {
   getQuotationHistory,
   getLanePriceHistory,
   getQuotationsPdf,
+  exportQuotationsExcel,
   clearDriverPayouts,
 } from '../controllers/quotationController';
 import { authenticateJWT } from '../middlewares/auth';
@@ -25,6 +26,8 @@ router.use(authorizeRoles('Admin', 'Operator'));
 router.post('/bulk-delete', bulkDeleteQuotations);
 router.post('/import', bulkImportQuotations);
 router.post('/clear-driver-payouts', clearDriverPayouts);
+router.post('/pdf', getQuotationsPdf);
+router.post('/export', exportQuotationsExcel);
 
 // Must stay above '/:id' — otherwise Express matches "lookup", "lane-history" or "pdf" as an id.
 router.get('/lookup', lookupQuotation);

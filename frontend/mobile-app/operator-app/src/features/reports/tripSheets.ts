@@ -13,6 +13,7 @@ import { safeSecureStore } from '@mercon/mobile-shared/lib/secure-store';
 import { niceName } from '../trips/create/components/ui';
 import { reportsApi, type ReportPreviewData, type SheetFormat } from './reportsApi';
 import { shareReportPost } from './reportFiles';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 export type SheetKind = 'trips' | 'statement';
 
@@ -90,7 +91,7 @@ export function useSheetChoices(opts: { customerId: string; customerName?: strin
     const total = sheetFields(kind).length;
     const mercon: SheetChoice = {
       key: 'standard',
-      layout: 'Mercon sheet',
+      layout: brandText('Mercon sheet'),
       cache: `standard:${columns ? columns.join(',') : 'all'}`,
       tag: `Orange header · ${columns ? `${columns.length} of ${total}` : `all ${total}`} columns`,
       preview: () => reportsApi.standardPreview(kind, body),

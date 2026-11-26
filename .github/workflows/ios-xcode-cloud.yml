@@ -5,7 +5,8 @@ name: iOS Build (Xcode Cloud)
 #   Actions → "iOS Build (Xcode Cloud)" → Run workflow → pick the branch + app
 #   or: gh workflow run ios-xcode-cloud.yml --ref dev -f app=driver
 #
-# Branch decides the API: main → https://mercon.tech/api, anything else → dev.
+# Branch decides the API for Mercon: main → https://mercon.tech/api, anything
+# else → dev. Linaul builds always use Linaul's demo server (post-clone.sh).
 # The build number comes from Xcode Cloud (always higher than the last one).
 # Which TestFlight groups (internal / external) get the build is set in the
 # Xcode Cloud workflow's post-actions, not here.
@@ -20,7 +21,7 @@ on:
       app:
         description: 'Which app'
         type: choice
-        options: [driver, operator, both]
+        options: [driver, operator, both, linaul-driver, linaul-operator, linaul-both]
         default: driver
       wait:
         description: 'Wait for the build to finish (shows pass/fail here)'
@@ -40,6 +41,10 @@ jobs:
             driver)   echo 'apps=["tech.merconapp.driver"]' >> "$GITHUB_OUTPUT" ;;
             operator) echo 'apps=["tech.mercon.operator"]' >> "$GITHUB_OUTPUT" ;;
             both)     echo 'apps=["tech.merconapp.driver","tech.mercon.operator"]' >> "$GITHUB_OUTPUT" ;;
+            # Linaul (the product's own apps, docs/LINAUL_APPS.md)
+            linaul-driver)   echo 'apps=["com.linaul.driver"]' >> "$GITHUB_OUTPUT" ;;
+            linaul-operator) echo 'apps=["com.linaul.operator"]' >> "$GITHUB_OUTPUT" ;;
+            linaul-both)     echo 'apps=["com.linaul.driver","com.linaul.operator"]' >> "$GITHUB_OUTPUT" ;;
           esac
 
   build:
@@ -65,7 +70,8 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-          XCODE_CLOUD_WORKFLOW: ${{ vars.XCODE_CLOUD_WORKFLOW || 'TestFlight' }}
+          # Linaul's workflows were made by Xcode's distribution setup and keep its name.
+          XCODE_CLOUD_WORKFLOW: ${{ startsWith(matrix.bundle_id, 'com.linaul.') && 'Internal TestFlight Build' || vars.XCODE_CLOUD_WORKFLOW || 'TestFlight' }}
         run: >
           node .github/scripts/xcode-cloud-build.mjs
           "${{ matrix.bundle_id }}" "${{ github.ref_name }}"

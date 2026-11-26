@@ -8,8 +8,9 @@ import { View, Text, StyleSheet, Platform, Image } from 'react-native';
 import { Calendar, Globe, MapPin, Building2 } from 'lucide-react-native';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { inCompanyZone } from '../lib/dates';
+import { BRAND } from '../lib/brand';
 
-const merconLogo = require('@mercon/mobile-shared/assets/images/merconclosed-logo.webp');
+const merconLogo = BRAND.markWebp;
 
 export interface GoogleMapsGeotagProps {
   latitude?: number;
@@ -42,7 +43,7 @@ export const GoogleMapsGeotagPreview: React.FC<GoogleMapsGeotagProps> = ({
   const coordsLabel = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
   const displayLocation = locationName ?? address ?? coordsLabel;
   const displayFullAddress = fullAddress ?? (address && address !== locationName ? address : coordsLabel);
-  const displayCompany = companyName ?? customerName ?? 'MERCON Logistics';
+  const displayCompany = companyName ?? customerName ?? BRAND.company;
 
   const dateObj = timestamp ? new Date(timestamp) : new Date();
   

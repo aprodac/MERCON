@@ -5,6 +5,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
 import { Bell, Menu, Search } from 'lucide-react-native';
+import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
 
 const FG = '#3E3C3D';
 const BORDER = '#E4E4E7';
@@ -19,8 +20,8 @@ export function HomeTopBar({ unread, onMenu, onSearch, onNotifications }: {
       </TouchableOpacity>
 
       <View style={s.brand}>
-        <Image source={require('@mercon/mobile-shared/assets/images/merconclosed.png')} style={s.mark} resizeMode="contain" accessibilityLabel="MERCON" />
-        <Text style={s.word}>MERCON</Text>
+        <Image source={BRAND.mark} style={s.mark} resizeMode="contain" accessibilityLabel={brandText("MERCON")} />
+        <Text style={s.word}>{BRAND.wordmark}</Text>
       </View>
 
       <TouchableOpacity style={s.btn} onPress={onSearch} accessibilityRole="button" accessibilityLabel="Search trips" activeOpacity={0.7}>

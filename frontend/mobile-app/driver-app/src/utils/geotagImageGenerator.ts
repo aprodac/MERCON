@@ -4,6 +4,7 @@
  * Works seamlessly across Web, iOS, Android, and Expo Go.
  */
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 export interface GeotagData {
   photoUri: string;
@@ -131,7 +132,7 @@ export async function generateGeotaggedEvidenceImage(data: GeotagData): Promise<
           // MERCON Branding + GPS Attribution Footer
           ctx.fillStyle = '#3E3C3D';
           ctx.font = 'bold 20px sans-serif';
-          ctx.fillText(`MERCON LOGISTICS • ${companyName}`, 24, photoHeight + 265);
+          ctx.fillText(`${brandText('MERCON LOGISTICS')} • ${companyName}`, 24, photoHeight + 265);
 
           ctx.fillStyle = '#94A3B8';
           ctx.font = 'bold 18px sans-serif';
@@ -197,7 +198,7 @@ export async function generateGeotaggedEvidenceImage(data: GeotagData): Promise<
     <line x1="24" y1="1318" x2="1056" y2="1318" stroke="#F8FAFC" stroke-width="2"/>
 
     <!-- Footer Branding -->
-    <text x="24" y="1345" class="brand-title">MERCON LOGISTICS • ${escapeXml(companyName)}</text>
+    <text x="24" y="1345" class="brand-title">${escapeXml(brandText('MERCON LOGISTICS'))} • ${escapeXml(companyName)}</text>
     <text x="790" y="1345" class="attr-text">Google Maps · GPS Verified</text>
   </svg>
   `;

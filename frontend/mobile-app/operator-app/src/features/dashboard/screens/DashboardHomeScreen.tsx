@@ -2,7 +2,7 @@
  * Operator Home ("today at a glance"), under the MERCON top bar. Order from
  * Lazin (15 Nov #9642–#9643): the alerts on top, then Monthly | Extra as the
  * main block, then the rest; "Done / On the road" no longer repeats at the top.
- *   greeting          "Good afternoon, <name>" with today's date at the end of the line
+ *   (no greeting line since 22 Nov — a slim note only when the live data is old)
  *   EmergencyStrip    only while a driver emergency is open
  *   NeedsCard         what needs you, a separate card per kind (Not started, No GPS,
  *                     Photos to send, Check stop times…) naming its trip, most important first
@@ -37,7 +37,8 @@ import { NeedsCard } from '../home/NeedsCard';
 import { LiveTrips } from '../home/LiveTrips';
 import { FleetUtilisation } from '../home/FleetUtilisation';
 import { BillingSplitCard } from '../home/BillingSplitCard';
-import { dateLabel, greeting } from '../home/today';
+import { YesterdayLine } from '../home/YesterdayLine';
+import { StartingSoon } from '../home/StartingSoon';
 import { needTiles } from '../home/needsTiles';
 
 /** "Updated just now" / "Updated 3 min ago" / "Updated 2 h ago". */
@@ -65,8 +66,6 @@ export default function DashboardHomeScreen() {
   const emergencies = useMemo(() => inbox.items.filter((i) => i.kind === 'emergency'), [inbox.items]);
   const needs = useMemo(() => needTiles(inbox.items), [inbox.items]);
 
-  const first = (me?.name || me?.username || '').trim().split(/\s+/)[0];
-  const hello = `${greeting(inbox.tz, now)}${first ? `, ${first[0].toUpperCase()}${first.slice(1)}` : ''}`;
   const trips = (view: string) => router.push({ pathname: '/trips', params: { view } });
 
   return (
@@ -76,16 +75,12 @@ export default function DashboardHomeScreen() {
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 120, gap: 24 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor="#FA634E" />}
       >
-        {/* The date sits at the end of the greeting's line instead of a row of its own (owner, 23 Oct). */}
-        <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10, paddingHorizontal: 2 }}>
-          <Text style={{ flex: 1, fontSize: 24, fontWeight: '700', color: '#3E3C3D', letterSpacing: -0.4 }} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} accessibilityRole="header">{hello}</Text>
-          <Text style={{ fontSize: 13, fontWeight: '500', color: '#6B6B76' }}>{dateLabel(inbox.tz, now)}</Text>
-        </View>
-        {/* How fresh the live data is, so nobody has to pull to refresh just to be sure. */}
-        {inbox.updatedAt ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: -18, paddingHorizontal: 2 }}>
-            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: now - inbox.updatedAt > 5 * 60_000 ? '#F59E0B' : '#22C55E' }} />
-            <Text style={{ fontSize: 12, fontWeight: '500', color: '#6B6B76' }}>{updatedLabel(inbox.updatedAt, now)}</Text>
+        {/* No greeting / date / "Live · updated" line (owner, 22 Nov: it took a lot of space). Only when the
+            live data is old does a slim note say so. */}
+        {inbox.updatedAt && now - inbox.updatedAt > 5 * 60_000 ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 10, height: 26, borderRadius: 13, backgroundColor: '#FFF6E5', marginBottom: -12 }}>
+            <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: '#F59E0B' }} />
+            <Text style={{ fontSize: 12, fontWeight: '600', color: '#8A5200' }}>{updatedLabel(inbox.updatedAt, now)}</Text>
           </View>
         ) : null}
 
@@ -121,8 +116,16 @@ export default function DashboardHomeScreen() {
           onMap={() => router.push('/fleet-map')}
         />
 
-        <FleetUtilisation onAll={() => router.push('/vehicles')} />
+        <StartingSoon units={inbox.units} tz={inbox.tz} now={now} onOpenTrip={(id) => openTrip(id)} onAll={() => trips('schedule')} />
 
+        <FleetUtilisation units={inbox.units} onAll={() => router.push('/vehicles')}
+          onOpenTruck={(id) => router.push({ pathname: '/vehicle-details', params: { id } })} onOpenTrip={(id) => openTrip(id)} />
+
+        <YesterdayLine
+          onOpen={() => router.push({ pathname: '/report-delays', params: { period: 'yesterday' } })}
+          onWeek={() => router.push({ pathname: '/report-delays', params: { period: 'week' } })}
+          onReports={() => router.push('/reports')}
+        />
       </ScrollView>
       {/* Finished trips waiting for an answer on extra charges */}
       <ChargeAssistant userName={me?.name || me?.username || undefined} />

@@ -10,7 +10,8 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } 
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { Download } from 'lucide-react-native';
+import { Download, SlidersHorizontal, X } from 'lucide-react-native';
+import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import type { TransitGroup, TransitGroupBy, TransitRow } from '@mercon/shared-types';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
@@ -21,7 +22,7 @@ import { reportsApi } from './reportsApi';
 import { shareReportGet } from './reportFiles';
 import { ReportPreview } from './ReportPreview';
 import { PERIODS, dayText, mins, periodRange, rangeText, type PeriodId } from './reportModel';
-import { DataBar, Dropdown, Face, Ring, FilterGrid, MONO, OnTimeBar, R, ReportHeader, Sheet, SheetTabs, T, Who, XlsxMark, type Col, type FaceKind } from './reportUi';
+import { DataBar, Dropdown, Face, Ring, FilterGrid, MONO, OnTimeBar, R, Sheet, SheetTabs, T, Who, XlsxMark, type Col, type FaceKind } from './reportUi';
 
 type Tab = 'trips' | TransitGroupBy;
 
@@ -40,15 +41,16 @@ const pctColor = (p: number | null) => (p == null ? R.faint : p <= 10 ? R.ok : p
 export default function DelayReportScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const p = useLocalSearchParams<{ period?: string; view?: string; late?: string }>();
+  const p = useLocalSearchParams<{ period?: string; view?: string; late?: string; customer_id?: string; driver_id?: string; vehicle_id?: string }>();
   const [period, setPeriod] = useState<PeriodId>((PERIODS.find(([k]) => k === p.period)?.[0] ?? 'yesterday') as PeriodId);
   const [tab, setTab] = useState<Tab>((['trips', 'driver', 'vehicle', 'route', 'customer'].includes(p.view ?? '') ? p.view : 'trips') as Tab);
   const [show, setShow] = useState(p.late === '1' ? 'late' : '');
-  const [customer, setCustomer] = useState('');
-  const [driver, setDriver] = useState('');
-  const [truck, setTruck] = useState('');
+  const [customer, setCustomer] = useState(p.customer_id ?? '');
+  const [driver, setDriver] = useState(p.driver_id ?? '');
+  const [truck, setTruck] = useState(p.vehicle_id ?? '');
   const [route, setRoute] = useState('');
   const [preview, setPreview] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
 
   const { start, end } = periodRange(period);
@@ -84,6 +86,25 @@ export default function DelayReportScreen() {
     setTab('trips');
   };
 
+  /** The filters in use, as chips that clear themselves. */
+  const pick = (list: { id: string; label: string; image?: string | null }[] | undefined, id: string) => list?.find((o) => o.id === id);
+  const cust = pick(d?.options.customers, customer);
+  const drv = pick(d?.options.drivers, driver);
+  const trk = pick(d?.options.vehicles, truck);
+  const active: { key: string; label: string; face?: FaceKind; image?: string | null; clear: () => void }[] = [
+    ...(show ? [{ key: 'show', label: show === 'late' ? 'Only late' : show === 'own' ? 'Own trucks' : 'Hired trucks', clear: () => setShow('') }] : []),
+    ...(customer ? [{ key: 'c', label: niceName(cust?.label) || 'Customer', face: 'customer' as FaceKind, image: cust?.image, clear: () => setCustomer('') }] : []),
+    ...(driver ? [{ key: 'd', label: drv?.label ?? 'Driver', face: 'driver' as FaceKind, image: drv?.image, clear: () => setDriver('') }] : []),
+    ...(truck ? [{ key: 't', label: trk?.label ?? 'Truck', face: 'truck' as FaceKind, image: trk?.image, clear: () => setTruck('') }] : []),
+    ...(route ? [{ key: 'r', label: route, face: 'route' as FaceKind, clear: () => setRoute('') }] : []),
+  ];
+  // One driver, truck or customer picked: their own card on top — "all of Savab's trips this month:
+  // how many days late, by how many minutes" (Lazin, 17 Nov #9842).
+  const focus: Focus | null = driver ? { kind: 'driver', name: drv?.label ?? 'Driver', image: drv?.image ?? null }
+    : truck ? { kind: 'truck', name: trk?.label ?? 'Truck', image: trk?.image ?? null }
+      : customer ? { kind: 'customer', name: niceName(cust?.label) || 'Customer', image: cust?.image ?? null }
+        : null;
+
   const maxDelay = Math.max(1, ...rows.map((r) => (r.status === 'late' ? r.delay_min! : 0)));
   const tripCols: Col<TransitRow>[] = [
     {
@@ -104,7 +125,7 @@ export default function DelayReportScreen() {
         ? <DataBar share={r.delay_min! / maxDelay} color={r.delay_min! >= 30 ? R.late : R.warn}><T strong color={r.delay_min! >= 30 ? R.late : R.warn}>{`+${mins(r.delay_min)}`}</T></DataBar>
         : <T strong color={r.status === 'on_time' ? R.ok : r.departed_at ? R.road : R.faint}>{r.status === 'on_time' ? 'On time' : r.status === 'no_plan' ? 'No TT' : r.departed_at ? 'On road' : '—'}</T>,
     },
-    { key: 'date', title: 'Date', width: 62, render: (r) => <T>{dayText(r.date)}</T> },
+    { key: 'date', title: 'Date', width: 74, render: (r) => <T>{dayText(r.date)}</T> },
     { key: 'trip', title: 'Trip', width: 84, render: (r) => <T dim={!r.trip_ref}>{r.trip_ref ?? '—'}</T> },
     { key: 'truck', title: 'Truck', width: 118, render: (r) => <Who kind="truck" name={r.vehicle} image={r.vehicle_image} /> },
     { key: 'driver', title: 'Driver', width: 140, render: (r) => <Who kind="driver" name={r.driver} image={r.driver_avatar} /> },
@@ -149,16 +170,32 @@ export default function DelayReportScreen() {
     <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Delay report" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={[s.body, { paddingBottom: 150 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}>
-        <ReportHeader kicker="Delay report" title="Daily delay report" period={rangeText(start, end)} note="Transit time from leaving the loading to the last stop, against the TT set on the trip." />
+        {/* Period in one tap, the rest behind one Filter button; what's applied stays visible as chips
+            (UI/UX plan: the six dropdowns and the letterhead took half the screen before any number). */}
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.periods}>
+          {PERIODS.map(([k, l]) => (
+            <TouchableOpacity key={k} onPress={() => { tap(); setPeriod(k); }} style={[s.period, period === k && s.periodOn]}
+              accessibilityRole="radio" accessibilityState={{ selected: period === k }}>
+              <Text style={[s.periodText, period === k && s.periodTextOn]}>{l}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+        <View style={s.filterRow}>
+          <TouchableOpacity onPress={() => { tap(); setFiltersOpen(true); }} style={[s.filterBtn, active.length > 0 && s.filterBtnOn]} accessibilityRole="button" accessibilityLabel="Filters">
+            <SlidersHorizontal size={15} color={active.length ? '#fff' : R.ink} strokeWidth={2.4} />
+            <Text style={[s.filterBtnText, active.length > 0 && { color: '#fff' }]}>{active.length ? `Filters · ${active.length}` : 'Filter'}</Text>
+          </TouchableOpacity>
+          {active.map((f) => (
+            <TouchableOpacity key={f.key} onPress={() => { tap(); f.clear(); }} style={s.activeChip} accessibilityRole="button" accessibilityLabel={`Remove ${f.label}`}>
+              {f.face ? <Face kind={f.face} name={f.label} image={f.image} size={18} /> : null}
+              <Text style={s.activeText} numberOfLines={1}>{f.label}</Text>
+              <X size={13} color={R.sub} strokeWidth={2.6} />
+            </TouchableOpacity>
+          ))}
+          <Text style={s.rangeText} numberOfLines={1}>{rangeText(start, end)}</Text>
+        </View>
 
-        <FilterGrid>
-          <Dropdown label="Period" value={period} onChange={(v) => setPeriod(v as PeriodId)} options={PERIODS.map(([k, l]) => ({ value: k, label: l }))} />
-          <Dropdown label="Show" value={show} onChange={setShow} options={[{ value: '', label: 'All trips' }, { value: 'late', label: 'Only late' }, { value: 'own', label: 'Own trucks' }, { value: 'hired', label: 'Hired trucks' }]} placeholder="All trips" />
-          <Dropdown face="customer" label="Customer" value={customer} onChange={setCustomer} options={opts(d?.options.customers, 'All customers', true)} placeholder="All customers" />
-          <Dropdown face="driver" label="Driver" value={driver} onChange={setDriver} options={opts(d?.options.drivers, 'All drivers')} placeholder="All drivers" />
-          <Dropdown face="truck" label="Truck" value={truck} onChange={setTruck} options={opts(d?.options.vehicles, 'All trucks')} placeholder="All trucks" />
-          <Dropdown label="Route" value={route} onChange={setRoute} options={opts(d?.options.routes, 'All routes')} placeholder="All routes" />
-        </FilterGrid>
+        {focus && sum ? <FocusCard focus={focus} rows={rows} /> : null}
 
         {q.isLoading ? (
           <View style={{ gap: 10 }}><SkeletonBlock height={110} radius={4} /><SkeletonBlock height={260} radius={4} /></View>
@@ -178,12 +215,13 @@ export default function DelayReportScreen() {
                   {road ? <Text style={s.heroSub}>{`${road} still on the road`}</Text> : null}
                 </View>
               </View>
-              <View style={s.figures}>
+              {/* With one driver / truck / customer picked, their card above already says these. */}
+              {focus ? null : <View style={s.figures}>
                 <Figure label="Trips" value={String(sum.legs)} />
                 <Figure label="Late" value={String(sum.late)} sub={sum.pct_late != null ? `${Math.round(sum.pct_late)}%` : undefined} color={sum.late ? R.late : R.ok} />
                 <Figure label="Avg late" value={short(sum.avg_late_min)} />
                 <Figure label="Worst" value={sum.worst ? short(sum.worst.delay_min) : '—'} sub={sum.worst?.trip_ref ?? undefined} color={sum.worst ? R.late : undefined} last />
-              </View>
+              </View>}
               <OnTimeBar onTime={sum.on_time} late={sum.late} road={road} none={sum.legs - sum.measured - road} />
             </View>
 
@@ -217,8 +255,65 @@ export default function DelayReportScreen() {
       </View>
       <ReportPreview visible={preview} title={'Delay report'} sub={rangeText(start, end)} queryKey={['export', '/reports/delays/transit/export', query as Record<string, string>]}
         load={() => reportsApi.exportPreview('/reports/delays/transit/export', query as Record<string, string> as Record<string, string | undefined>)} onDownload={makeFile} onClose={() => setPreview(false)} />
+      <AppModal visible={filtersOpen} onClose={() => setFiltersOpen(false)} type="bottom-sheet" title="Filter">
+        <FilterGrid>
+          <Dropdown label="Show" value={show} onChange={setShow} options={[{ value: '', label: 'All trips' }, { value: 'late', label: 'Only late' }, { value: 'own', label: 'Own trucks' }, { value: 'hired', label: 'Hired trucks' }]} placeholder="All trips" />
+          <Dropdown face="customer" label="Customer" value={customer} onChange={setCustomer} options={opts(d?.options.customers, 'All customers', true)} placeholder="All customers" />
+          <Dropdown face="driver" label="Driver" value={driver} onChange={setDriver} options={opts(d?.options.drivers, 'All drivers')} placeholder="All drivers" />
+          <Dropdown face="truck" label="Truck" value={truck} onChange={setTruck} options={opts(d?.options.vehicles, 'All trucks')} placeholder="All trucks" />
+          <Dropdown label="Route" value={route} onChange={setRoute} options={opts(d?.options.routes, 'All routes')} placeholder="All routes" />
+        </FilterGrid>
+        <TouchableOpacity style={s.applyBtn} onPress={() => { tap(); setFiltersOpen(false); }} accessibilityRole="button">
+          <Text style={s.applyText}>{sum ? `Show ${sum.legs} trip${sum.legs === 1 ? '' : 's'}` : 'Show'}</Text>
+        </TouchableOpacity>
+      </AppModal>
       <Toast visible={Boolean(toast)} message={toast?.text ?? ''} type={toast?.error ? 'error' : 'success'} onDismiss={() => setToast(null)} />
     </SafeAreaView>
+  );
+}
+
+interface Focus { kind: FaceKind; name: string; image: string | null }
+
+/**
+ * One driver / truck / customer for the period, read at a glance: their face, how many days and
+ * trips were late, by how much on average and at worst, and the reason given most.
+ */
+function FocusCard({ focus, rows }: { focus: Focus; rows: TransitRow[] }) {
+  const late = rows.filter((r) => r.status === 'late');
+  const days = new Set(late.map((r) => r.date)).size;
+  const allDays = new Set(rows.map((r) => r.date)).size;
+  const avg = late.length ? Math.round(late.reduce((n, r) => n + (r.delay_min ?? 0), 0) / late.length) : null;
+  const worst = late.reduce<TransitRow | null>((w, r) => (!w || (r.delay_min ?? 0) > (w.delay_min ?? 0) ? r : w), null);
+  const reasons = new Map<string, number>();
+  for (const r of late) { const k = r.reason ?? 'none'; reasons.set(k, (reasons.get(k) ?? 0) + 1); }
+  const top = [...reasons.entries()].sort((a, b) => b[1] - a[1])[0];
+  const topText = top ? (top[0] === 'none' ? `${top[1]} with no reason` : `${REASON[top[0]] ?? top[0]} · ${top[1]}`) : null;
+  return (
+    <View style={s.focus} accessibilityLabel={`${focus.name}: late on ${days} of ${allDays} days, ${late.length} late trips`}>
+      <View style={s.focusTop}>
+        <Face kind={focus.kind} name={focus.name} image={focus.image} size={44} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.focusName} numberOfLines={1}>{focus.name}</Text>
+          <Text style={s.focusSub} numberOfLines={1}>{`${rows.length} trip${rows.length === 1 ? '' : 's'} · ${allDays} day${allDays === 1 ? '' : 's'}`}</Text>
+        </View>
+      </View>
+      <View style={s.focusStats}>
+        <FocusStat value={`${days}`} label={`day${days === 1 ? '' : 's'} late`} color={days ? R.late : R.ok} />
+        <FocusStat value={`${late.length}`} label={`late trip${late.length === 1 ? '' : 's'}`} color={late.length ? R.late : R.ok} />
+        <FocusStat value={avg != null ? `+${short(avg)}` : '—'} label="avg late" />
+        <FocusStat value={worst ? `+${short(worst.delay_min)}` : '—'} label="worst" color={worst ? R.late : undefined} />
+      </View>
+      {topText ? <Text style={s.focusReason} numberOfLines={1}>{`Main reason: ${topText}`}</Text> : null}
+    </View>
+  );
+}
+
+function FocusStat({ value, label, color }: { value: string; label: string; color?: string }) {
+  return (
+    <View style={{ flex: 1, alignItems: 'center' }}>
+      <Text style={[s.focusValue, color ? { color } : null]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{value}</Text>
+      <Text style={s.focusLabel}>{label}</Text>
+    </View>
   );
 }
 
@@ -238,6 +333,28 @@ const short = (m: number | null | undefined) => (m == null ? '—' : m < 60 ? `$
 const timeOf = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Riyadh', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
 
 const s = StyleSheet.create({
+  periods: { gap: 6, paddingVertical: 2 },
+  period: { height: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: '#fff', borderWidth: 1, borderColor: '#E9E9EC', justifyContent: 'center' },
+  periodOn: { backgroundColor: R.ink, borderColor: R.ink },
+  periodText: { fontSize: 13.5, fontWeight: '700', color: R.ink },
+  periodTextOn: { color: '#fff' },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  filterBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingHorizontal: 12, borderRadius: 10, backgroundColor: '#fff', borderWidth: 1, borderColor: '#E9E9EC' },
+  filterBtnOn: { backgroundColor: R.ink, borderColor: R.ink },
+  filterBtnText: { fontSize: 13, fontWeight: '800', color: R.ink },
+  activeChip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 32, paddingLeft: 6, paddingRight: 10, borderRadius: 10, backgroundColor: '#EEF1F6', maxWidth: 200 },
+  activeText: { flexShrink: 1, fontSize: 13, fontWeight: '700', color: R.ink },
+  rangeText: { marginLeft: 'auto', fontSize: 12.5, fontWeight: '600', color: R.sub },
+  applyBtn: { marginTop: 14, marginBottom: 8, height: 50, borderRadius: 14, backgroundColor: R.ink, alignItems: 'center', justifyContent: 'center' },
+  applyText: { color: '#fff', fontSize: 15.5, fontWeight: '800' },
+  focus: { backgroundColor: '#fff', borderRadius: 16, borderWidth: 1, borderColor: '#E9E9EC', padding: 14, gap: 12 },
+  focusTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  focusName: { fontSize: 17, fontWeight: '800', color: R.ink },
+  focusSub: { fontSize: 13, fontWeight: '600', color: R.sub, marginTop: 1 },
+  focusStats: { flexDirection: 'row', backgroundColor: '#F6F6F7', borderRadius: 12, paddingVertical: 10 },
+  focusValue: { fontSize: 19, fontWeight: '800', color: R.ink, ...MONO },
+  focusLabel: { fontSize: 11.5, fontWeight: '700', color: R.sub, marginTop: 1 },
+  focusReason: { fontSize: 13, fontWeight: '700', color: R.warn },
   page: { flex: 1, backgroundColor: R.page },
   body: { paddingHorizontal: 12, paddingTop: 4, gap: 12 },
   summary: { backgroundColor: R.paper, borderWidth: 0, borderRadius: 16, padding: 12, gap: 12 },

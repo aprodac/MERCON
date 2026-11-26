@@ -52,7 +52,7 @@ export function PhoneActivityRow({
           <View style={[s.dot, { backgroundColor: tone?.dot ?? '#C9CCD6' }]} />
           <Text style={[s.value, compact && s.compactValue, tone && data?.status.level !== 'green' && { color: tone.fg }]} numberOfLines={1}>{line}</Text>
         </View>
-        {why ? <Text style={[s.why, tone && { color: tone.fg }]} numberOfLines={1}>{why}</Text> : null}
+        {why ? <Text style={[s.why, tone && { color: tone.fg }]} numberOfLines={2}>{why}</Text> : null}
         {version ? <Text style={s.why} numberOfLines={1}>{version}</Text> : null}
         {updateText ? <Text style={[s.why, { color: updateColor, fontWeight: '700' }]} numberOfLines={1}>{updateText}</Text> : null}
       </View>

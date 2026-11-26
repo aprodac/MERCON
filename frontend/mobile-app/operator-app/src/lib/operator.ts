@@ -45,7 +45,9 @@ export interface OperatorTrip {
   driver_workflow_state?: string | null;
   /** The quotation it was priced from (create "same as a recent trip" copies it). */
   quotationId?: string | null;
-  quotation?: { id: string; name?: string | null } | null;
+  quotation?: { id: string; name?: string | null; pricing_basis?: string | null; vehicle_class?: string | null } | null;
+  /** Billing basis and size as quoted at dispatch (list endpoint, 21 Nov). */
+  financials?: { quotation_pricing_basis?: string | null; quotation_vehicle_class?: string | null } | null;
   customer?: { id?: string; name: string; logo_url?: string | null } | null;
   driver?: { id?: string; first_name: string; last_name: string; avatar_url?: string | null; phone_primary?: string | null } | null;
   vehicle?: { id?: string; plate_number: string; ref_id?: string | null; asset_type?: string } | null;
@@ -848,6 +850,15 @@ export interface OperatorCustomer {
   payment_terms?: string | null;
   whatsapp_number?: string | null;
   whatsapp_group_name?: string | null;
+  vat_number?: string | null;
+  billing_address?: string | null;
+  attention?: string | null;
+  cr_number?: string | null;
+  building_number?: string | null;
+  street_name?: string | null;
+  district?: string | null;
+  city?: string | null;
+  postal_code?: string | null;
   whatsapp_group_link?: string | null;
   driver_workflow?: 'NATIVE' | 'EXTERNAL_APP' | null;
 }
@@ -865,6 +876,16 @@ export interface CreateCustomerInput {
   whatsapp_group_name?: string;
   whatsapp_group_link?: string;
   driver_workflow?: 'NATIVE' | 'EXTERNAL_APP';
+  /** Printed in the tax invoice's "Invoice To" box. */
+  vat_number?: string | null;
+  billing_address?: string | null;
+  attention?: string | null;
+  cr_number?: string | null;
+  building_number?: string | null;
+  street_name?: string | null;
+  district?: string | null;
+  city?: string | null;
+  postal_code?: string | null;
 }
 
 export interface UpdateCustomerInput extends Partial<CreateCustomerInput> {

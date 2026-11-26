@@ -5,6 +5,7 @@
  * utils/financialCalculations.ts) so both show the same thing.
  */
 import { stageTitle } from '../../dashboard/actions/actionModel';
+import { tone as uiTone, type Tone as UiTone } from '@/ui/tokens';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
 import { dutyEndsAt, dutyHours, isDutyCategory, formatTripStatusMessage, haltActivityLabel, insertByTime, renumberDutyStops, TRANSIT_GRACE_MIN, projectLeg, routeStops, stopVerdict, transitLegs, transitPlan, tripTransitVerdict, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
@@ -24,17 +25,9 @@ export function phaseOf(status: string): TripPhase {
   return 'active';
 }
 
-export type Tone = 'violet' | 'sky' | 'blue' | 'red' | 'green' | 'gray' | 'amber';
-
-export const TONE: Record<Tone, { bg: string; fg: string; dot: string }> = {
-  violet: { bg: '#F0EBFC', fg: '#5B34B0', dot: '#7651D6' },
-  sky: { bg: '#E6F4FB', fg: '#0B5F86', dot: '#0E87C0' },
-  blue: { bg: '#E7EEFC', fg: '#2449A8', dot: '#2F5FD0' },
-  red: { bg: '#FDEDEB', fg: '#912018', dot: '#D92D20' },
-  green: { bg: '#E8F5EE', fg: '#146C3C', dot: '#1F9D55' },
-  gray: { bg: '#F1F1F3', fg: '#52525B', dot: '#9898A4' },
-  amber: { bg: '#FFF6E5', fg: '#8A5200', dot: '#D98E04' },
-};
+// One tone palette for the whole app (design system, src/ui/tokens.ts).
+export type Tone = UiTone;
+export const TONE: Record<Tone, { bg: string; fg: string; dot: string }> = uiTone;
 
 /** Status chip colours — the same meaning as the web's statusChip. */
 export function statusChip(status: string): { label: string; tone: Tone } {
@@ -644,7 +637,9 @@ export function quickMessage(kind: QuickKind, { trip, phase, f, position, remain
     lines.push(`*${ref} · Delay notice*`);
     const reported = stops.find((s) => s.delay_reason || s.delay_note);
     lines.push(reported ? `Reason: ${delayText(reported)}` : 'Reason: [reason]');
-    if (next) lines.push(`Next stop: ${stopName(next, nextIdx)} · new ETA [time]`);
+    // The new ETA from the truck's position when we have it, so there is no "[time]" to fill in by hand.
+    const eta = remaining ? f.time(new Date(Date.now() + remaining.sec * 1000).toISOString()) : null;
+    if (next) lines.push(`Next stop: ${stopName(next, nextIdx)} · new ETA ${eta ? `${remaining?.approx ? 'about ' : ''}${eta}` : '[time]'}`);
     if (who) lines.push(who);
     if (trackingUrl) lines.push('', `Track live: ${trackingUrl}`);
   }

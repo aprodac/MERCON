@@ -94,7 +94,7 @@ export function BillingSplitCard({ tz, now, onOpen, onOpenTrip }: {
 
   return (
     <View style={{ gap: 10 }}>
-      <SectionHead title={`Monthly & Extra · ${dayTitle(setDay)}`} />
+      <SectionHead title={`Monthly & Extra · ${dayTitle(setDay)}`} icon={CalendarDays} tone="violet" />
       <View style={s.card}>
         <View style={s.seg} accessibilityRole="radiogroup">
           {([['monthly', 'Monthly', CalendarDays, monthlyTotal], ['extra', 'Extra', Zap, extra.length]] as const).map(([m, label, Icon, n]) => (

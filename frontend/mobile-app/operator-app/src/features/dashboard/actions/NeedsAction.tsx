@@ -5,12 +5,13 @@
  * them worst first.
  */
 import React from 'react';
+import { tone as uiTone } from '@/ui/tokens';
 import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, useWindowDimensions } from 'react-native';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import {
-  AlarmClock, Check, ChevronRight, Clock3, FileClock, Images, Phone, Play, Receipt, MapPinOff, Siren, Split, UserX,
+  AlarmClock, Check, ChevronRight, Truck, Clock3, FileClock, Images, Phone, Play, Receipt, MapPinOff, Siren, Split, UserX,
   type LucideIcon,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
@@ -18,6 +19,8 @@ import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { whenLabel, type ActionIntent, type ActionItem, type ActionKind } from './actionModel';
 import type { CardLookup } from '../../notifications/hooks/useCards';
+import { DriverAvatar } from '../../drivers/components/DriverAvatar';
+import { initialsOf } from '../../trips/create/components/ui';
 import { FaceStack, Faces, KindPill, People, RouteLine, TripTags, stripKnown, stripRef, type PillTone } from '../../notifications/components/RowCard';
 
 const INK = '#3E3C3D';
@@ -28,7 +31,8 @@ const RED = '#D92D20';
 const tap = () => Haptics.selectionAsync().catch(() => {});
 
 const NEUTRAL = '#F4F4F5';
-const PILL_BG: Record<PillTone, string> = { red: '#FEE4E2', amber: '#FEF0C7', green: '#DCFAE6', blue: '#E0EAFF', gray: NEUTRAL };
+// The one palette (src/ui/tokens.ts); gray stays the row's neutral.
+const PILL_BG: Record<PillTone, string> = { red: uiTone.red.bg, amber: uiTone.amber.bg, green: uiTone.green.bg, blue: uiTone.blue.bg, gray: NEUTRAL, violet: uiTone.violet.bg, sky: uiTone.sky.bg };
 const SEV = { red: '#D92D20', amber: '#B54708', gray: '#52525B' };
 const TONE_OF: Record<string, PillTone> = { [SEV.red]: 'red', [SEV.amber]: 'amber', [SEV.gray]: 'gray' };
 export const KIND: Record<ActionKind, { icon: LucideIcon; fg: string }> = {
@@ -226,6 +230,8 @@ function ActionRowBody({ item, first, now, flat, cards, onIntent, onOpenTrip, on
     <TouchableOpacity style={[s.row, !first && s.rowBorder, flat && { paddingHorizontal: 0 }]} onPress={openRow} activeOpacity={0.6}>
       {visual ? (
         <Faces driver={card?.driver ?? driver} customer={card?.customer} icon={Icon} tone={tone} size={44} />
+      ) : item.truck ? (
+        <TruckFace truck={item.truck} icon={Icon} color={k.fg} />
       ) : (
         <View style={s.icon}><Icon size={18} color={k.fg} strokeWidth={2.2} /></View>
       )}
@@ -246,7 +252,7 @@ function ActionRowBody({ item, first, now, flat, cards, onIntent, onOpenTrip, on
             </TouchableOpacity>
           ) : null}
         </View>
-        {detail ? <Text style={[s.detail, visual && { color: INK, fontWeight: '500' }]} numberOfLines={3}>{detail}</Text> : null}
+        {detail ? <Text style={[s.detail, visual && { color: INK, fontWeight: '500' }, item.kind === 'expiry' && { color: detail.startsWith('expired') ? RED : '#B54708', fontWeight: '600' }]} numberOfLines={3}>{detail}</Text> : null}
         {when && !visual ? <Text style={[s.when, when.hot && { color: RED }]}>{when.text}</Text> : null}
         {card ? (
           <>
@@ -289,7 +295,26 @@ function ActionRowBody({ item, first, now, flat, cards, onIntent, onOpenTrip, on
   );
 }
 
+/** A truck's own face (its picture, else a truck tile), its driver's photo on the corner and the kind's icon chip. */
+function TruckFace({ truck, icon: Icon, color }: { truck: NonNullable<ActionItem['truck']>; icon: LucideIcon; color: string }) {
+  const uri = truck.image ? resolveMediaUrl(truck.image) : null;
+  return (
+    <View style={s.truckFace}>
+      {uri ? <Image source={{ uri }} style={s.truckImg} /> : <View style={[s.truckImg, s.truckTile]}><Truck size={20} color={MUTED} strokeWidth={2.1} /></View>}
+      {truck.driver ? (
+        <View style={s.truckDriver}><DriverAvatar initials={initialsOf(truck.driver.name)} avatarUrl={truck.driver.avatar} size={20} /></View>
+      ) : null}
+      <View style={s.truckKind}><Icon size={10} color={color} strokeWidth={2.6} /></View>
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  truckFace: { width: 44, height: 44 },
+  truckImg: { width: 44, height: 44, borderRadius: 12, backgroundColor: '#F1F1F3' },
+  truckTile: { alignItems: 'center', justifyContent: 'center' },
+  truckDriver: { position: 'absolute', right: -5, bottom: -5, borderRadius: 12, borderWidth: 2, borderColor: Colors.white, backgroundColor: Colors.white },
+  truckKind: { position: 'absolute', left: -5, top: -5, width: 18, height: 18, borderRadius: 9, backgroundColor: Colors.white, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: LINE },
   // status card
   hero: { backgroundColor: Colors.white, borderRadius: 16, borderWidth: 1, borderColor: LINE, paddingTop: 16 },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingBottom: 14 },

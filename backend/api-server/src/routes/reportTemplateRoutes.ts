@@ -3,6 +3,7 @@ import {
   inspectUploadedTemplate,
   listReportTemplates,
   getReportTemplate,
+  getReportTemplateSample,
   createReportTemplate,
   updateReportTemplate,
   deleteReportTemplate,
@@ -34,6 +35,7 @@ router.post('/standard/:source/preview', previewStandardExport);
 
 router.get('/', listReportTemplates);
 router.get('/:id', getReportTemplate);
+router.get('/:id/sample', getReportTemplateSample);
 router.post('/', uploadSpreadsheet.single('file'), createReportTemplate);
 router.patch('/:id', uploadSpreadsheet.single('file'), updateReportTemplate);
 router.delete('/:id', deleteReportTemplate);

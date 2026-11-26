@@ -190,8 +190,9 @@ function UpdateCard({ u, card, now, when, onSend, onView, onMarkRead }: {
 
       <View style={s.foot}>
         <View style={{ flex: 1 }}>
-          <Text style={s.count}>{countLabel(unsent)} new{partSent ? ` · ${u.sent_ids.length} sent before` : ''}</Text>
-          {card ? <People card={card} /> : crew ? <Text style={s.meta} numberOfLines={1}>{crew}</Text> : null}
+          <Text style={s.count} numberOfLines={1}>{countLabel(unsent)} new{partSent ? ` · ${u.sent_ids.length} sent before` : ''}</Text>
+          {/* The faces on top already say who: no squeezed name line beside the buttons (TestFlight 21 Nov alignment). */}
+          {!card && crew ? <Text style={s.meta} numberOfLines={1}>{crew}</Text> : null}
         </View>
         <TouchableOpacity style={s.read} onPress={() => { tap(); onMarkRead([u]); }} hitSlop={6} accessibilityLabel="Mark as read without sending">
           <Check size={15} color={INK} strokeWidth={2.4} />

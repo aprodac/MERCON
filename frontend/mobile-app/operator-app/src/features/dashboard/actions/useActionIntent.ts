@@ -46,6 +46,8 @@ export function useActionIntent() {
           const extra: Record<string, string> = {};
           if (intent.tab) extra.tab = intent.tab;
           if (intent.share) extra.share = intent.share;
+          if (intent.update) extra.update = intent.update;
+          if (intent.from) extra.from = intent.from;
           if (intent.assign) extra.assign = intent.assign;
           if (intent.times) extra.times = '1';
           openTrip(intent.tripId, extra);

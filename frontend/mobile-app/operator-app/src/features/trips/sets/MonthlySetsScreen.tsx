@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import Svg, { Circle } from 'react-native-svg';
-import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, MessageCircle, Moon, Phone, Plus, Send, Zap } from 'lucide-react-native';
+import { AlertTriangle, CalendarCheck, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, MessageCircle, Moon, Phone, Send, Truck, Zap } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
@@ -22,7 +22,8 @@ import { operatorService } from '../../../lib/operator';
 import { AppTopBar } from '@/components/AppTopBar';
 import { useNow } from '../list/useTripList';
 import { DriverAvatar } from '../../drivers/components/DriverAvatar';
-import { initialsOf } from '../create/components/ui';
+import { CompanyAvatar, initialsOf, niceName } from '../create/components/ui';
+import { EmptyState } from '@/ui';
 import { shareMultipleCombinedToWhatsApp } from '../../dashboard/components/ActiveTripsSection';
 import {
   buildSetView, closesLabel, dayTitle, defaultSetDay, monthsForDay, pickCustomer, type SetMode, type SetRow, type SetStatusKind,
@@ -67,33 +68,44 @@ function Ring({ kinds, total, size = 64 }: { kinds: Record<SetStatusKind, number
   );
 }
 
+/** "MUHAMMED ABRAR" → "Muhammed Abrar"; mixed case is left alone. */
+const titleCase = (t: string | null | undefined) => {
+  const v = (t ?? '').trim();
+  return v && v === v.toUpperCase() ? v.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()) : v;
+};
+/** "RUH-2>>>RUH-2(LOCAL)" → "RUH-2 → RUH-2 (LOCAL)". */
+const cleanRoute = (t: string) => t.replace(/\s*>{2,}\s*/g, ' → ').replace(/(\S)\(/g, '$1 (');
+
+/**
+ * One trip of the set (owner, 22 Nov: "the border colour and stuff is cheap — upgrade it"): no
+ * coloured side border; the loading time leads, the driver's face is ringed in the trip's status
+ * colour, chips for truck / status / to confirm, then a stop bar with call and WhatsApp.
+ */
 function Card({ row, onOpen, onCheck, onActions, showCustomer }: { row: SetRow; onOpen: () => void; onCheck: () => void; onActions: () => void; showCustomer?: boolean }) {
   const started = row.kind !== 'scheduled';
-  const dots = Array.from({ length: row.stopsTotal }, (_, i) => (i < row.stopsDone ? 'done' : i === row.stopsDone && started && row.kind !== 'done' ? 'current' : 'todo'));
   const phone = row.driverPhone;
   const k = KIND[row.kind];
+  const name = titleCase(row.driverName) || 'No driver yet';
   return (
-    <TouchableOpacity style={[s.card, { borderLeftColor: k.color }]} onPress={() => { tap(); onOpen(); }} onLongPress={onActions} activeOpacity={0.8} accessibilityRole="button"
-      accessibilityLabel={`${row.time}, ${row.driverName ?? 'No driver'}, ${row.headline}, ${row.chip.label}`}>
-      {/* Line 1: who and when. Line 2: the route, whole. Line 3: truck and state. (Owner, 11 Nov: the old card was cramped.) */}
+    <TouchableOpacity style={s.card} onPress={() => { tap(); onOpen(); }} onLongPress={onActions} activeOpacity={0.85} accessibilityRole="button"
+      accessibilityLabel={`${row.time}, ${name}, ${row.headline}, ${row.chip.label}`}>
       <View style={s.cardTop}>
-        <View>
+        {/* Face first, then who and where; the loading time on the right (owner, 22 Nov: time left of the photo read badly). */}
+        <View style={[s.faceRing, { borderColor: k.color }]}>
           <DriverAvatar initials={initialsOf(row.driverName)} avatarUrl={row.avatarUrl} size={40} />
-          <View style={[s.statusDot, { backgroundColor: k.color }]} />
         </View>
-        <View style={{ flex: 1, marginLeft: 10, minWidth: 0 }}>
-          <Text style={s.name} numberOfLines={1}>{row.driverName ?? 'No driver yet'}</Text>
-          {showCustomer && row.customerName ? <Text style={s.customer} numberOfLines={1}>{row.customerName}</Text> : null}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={s.name} numberOfLines={1}>{name}</Text>
+          <Text style={s.route} numberOfLines={2}>{showCustomer && row.customerName ? `${niceName(row.customerName)} · ` : ''}{cleanRoute(row.headline)}</Text>
         </View>
-        <View style={{ alignItems: 'flex-end' }}>
-          <Text style={s.time}>{row.time}</Text>
+        <View style={s.timeCol}>
+          <Text style={[s.time, { color: k.color }]}>{row.time}</Text>
           {row.afterMidnight ? <Text style={s.nextDay}>+1 day</Text> : null}
         </View>
       </View>
-      <Text style={s.route} numberOfLines={2}>{row.headline}</Text>
       <View style={s.metaRow}>
-        {row.plate ? <Text style={s.plate} numberOfLines={1}>{row.plate}</Text> : null}
-        <View style={[s.statePill, { backgroundColor: `${k.color}1A` }]}>
+        {row.plate ? <View style={s.plate}><Truck size={12} color={MUTED} /><Text style={s.plateText} numberOfLines={1}>{row.plate}</Text></View> : null}
+        <View style={[s.statePill, { backgroundColor: `${k.color}18` }]}>
           <View style={[s.stateDot, { backgroundColor: k.color }]} />
           <Text style={[s.stateText, { color: k.color }]} numberOfLines={1}>{row.statusLine}</Text>
         </View>
@@ -105,16 +117,22 @@ function Card({ row, onOpen, onCheck, onActions, showCustomer }: { row: SetRow; 
           </TouchableOpacity>
         ) : null}
       </View>
-      {started && (dots.length > 0 || phone) ? (
+      {started && (row.stopsTotal > 0 || phone) ? (
         <View style={s.cardBottom}>
-          <View style={s.dots}>
-            {dots.map((d, i) => <View key={i} style={[s.sdot, d === 'done' && { backgroundColor: KIND.done.color }, d === 'current' && s.sdotNow]} />)}
-            {dots.length ? <Text style={s.dotsText}>{row.stopsDone}/{row.stopsTotal} stops</Text> : null}
-          </View>
+          {row.stopsTotal > 0 ? (
+            <View style={s.stopsWrap}>
+              <View style={s.stopBar}>
+                {Array.from({ length: row.stopsTotal }, (_, i) => (
+                  <View key={i} style={[s.stopSeg, { backgroundColor: i < row.stopsDone ? KIND.done.color : i === row.stopsDone && row.kind !== 'done' ? `${k.color}66` : '#E6E7EB' }]} />
+                ))}
+              </View>
+              <Text style={s.dotsText}>{row.stopsDone}/{row.stopsTotal} stops</Text>
+            </View>
+          ) : <View style={{ flex: 1 }} />}
           {phone ? (
             <View style={s.quick}>
-              <TouchableOpacity style={s.qbtn} onPress={() => Linking.openURL(`tel:${phone}`).catch(() => {})} accessibilityLabel={`Call ${row.driverName ?? 'driver'}`} hitSlop={6}><Phone size={15} color="#146C3C" /></TouchableOpacity>
-              <TouchableOpacity style={s.qbtn} onPress={() => Linking.openURL(`https://wa.me/${phone.replace(/[^0-9]/g, '')}`).catch(() => {})} accessibilityLabel={`WhatsApp ${row.driverName ?? 'driver'}`} hitSlop={6}><MessageCircle size={15} color="#0F6B37" /></TouchableOpacity>
+              <TouchableOpacity style={s.qbtn} onPress={() => Linking.openURL(`tel:${phone}`).catch(() => {})} accessibilityLabel={`Call ${name}`} hitSlop={6}><Phone size={15} color="#146C3C" /></TouchableOpacity>
+              <TouchableOpacity style={s.qbtn} onPress={() => Linking.openURL(`https://wa.me/${phone.replace(/[^0-9]/g, '')}`).catch(() => {})} accessibilityLabel={`WhatsApp ${name}`} hitSlop={6}><MessageCircle size={15} color="#0F6B37" /></TouchableOpacity>
             </View>
           ) : null}
         </View>
@@ -160,7 +178,8 @@ export default function MonthlySetsScreen() {
   const q = useQuery({ queryKey: ['trips', 'monthly-sets', months.join(',')], queryFn: () => operatorService.monthlyBoards(months) });
   const companies = useMemo(() => q.data ?? [], [q.data]);
   const customerId = useMemo(() => pickCustomer(companies, remembered), [companies, remembered]);
-  const customerName = companies.find((c) => c.customer.id === (mode === 'extra' ? extraCustomer : customerId))?.customer.name ?? (mode === 'extra' ? 'All customers' : 'Customer');
+  const picked = companies.find((c) => c.customer.id === (mode === 'extra' ? extraCustomer : customerId))?.customer ?? null;
+  const customerName = picked?.name ?? (mode === 'extra' ? 'All customers' : 'Pick a customer');
   const extra = mode === 'extra';
   const viewCustomer = extra ? extraCustomer : customerId;
   const view = useMemo(() => (extra || customerId ? buildSetView(companies, viewCustomer, day, tz, now, mode) : null), [companies, customerId, viewCustomer, day, tz, now, mode, extra]);
@@ -198,60 +217,65 @@ export default function MonthlySetsScreen() {
             </TouchableOpacity>
           ))}
         </View>
-        <View style={s.pickRowTop}>
+        {/* Customer and day in one bar (22 Nov redesign). */}
+        <View style={s.bar}>
           <TouchableOpacity style={s.picker} onPress={() => { tap(); setPickerOpen(true); }} accessibilityRole="button" accessibilityLabel={`Customer: ${customerName}. Change`}>
-            <Text style={s.pickerLabel}>Customer</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Text style={s.pickerText} numberOfLines={1}>{customerName}</Text><ChevronDown size={15} color={INK} />
-            </View>
+            {picked ? <CompanyAvatar name={picked.name} url={(picked as { logo_url?: string | null }).logo_url ?? null} size={30} /> : null}
+            <Text style={s.pickerText} numberOfLines={1}>{niceName(customerName) || customerName}</Text>
+            <ChevronDown size={15} color={MUTED} />
           </TouchableOpacity>
+          <View style={s.barLine} />
           <View style={s.dayNav}>
             <TouchableOpacity style={s.dayBtn} onPress={() => go(-1)} hitSlop={6} accessibilityLabel="Previous day"><ChevronLeft size={18} color={INK} /></TouchableOpacity>
-            <View style={{ alignItems: 'center', minWidth: 92 }}>
-              <Text style={s.dayText}>{dayTitle(day)}</Text>
-              <Text style={s.spanText} numberOfLines={1}>{span ? `${span.first.time} → ${span.last.time}${span.last.nextDay ? ' +1' : ''}` : 'No loadings'}</Text>
-            </View>
+            <Text style={s.dayText} numberOfLines={1}>{dayTitle(day)}</Text>
             <TouchableOpacity style={s.dayBtn} onPress={() => go(1)} hitSlop={6} accessibilityLabel="Next day"><ChevronRight size={18} color={INK} /></TouchableOpacity>
           </View>
         </View>
-        {view && view.counts.total > 0 ? (
-          <View style={s.summaryBox}>
-            <Ring kinds={view.kinds} total={view.counts.total} />
-            <View style={s.stats}>
-              {([['Done', view.counts.done, KIND.done.color], ['Running', view.counts.running, KIND.road.color], ['To start', view.counts.scheduled, KIND.scheduled.color]] as const).map(([label, n, c]) => (
-                <View key={label} style={s.stat}>
-                  <Text style={[s.statNum, { color: n ? c : '#B4B4BE' }]}>{n}</Text>
-                  <Text style={s.statLabel}>{label}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-        ) : null}
-        {view && view.counts.total > 0 ? (
-          <Text style={s.closes}>{view.counts.total} {extra ? `extra trip${view.counts.total === 1 ? '' : 's'} · by calendar day` : `trucks in this set · closes ${closesLabel(day)}`}</Text>
-        ) : null}
       </View>
 
       {q.isLoading ? <ActivityIndicator style={{ marginTop: 40 }} color={Colors.primary} /> : q.isError ? (
         <ErrorState message="Couldn't load the monthly trips." onRetry={() => q.refetch()} />
       ) : (
         <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 110 }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}>
+          {view && view.counts.total > 0 ? (
+            <View style={s.summary}>
+              <View style={s.summaryBox}>
+                <Ring kinds={view.kinds} total={view.counts.total} />
+                <View style={s.stats}>
+                  {([['Done', view.counts.done, KIND.done.color], ['Running', view.counts.running, KIND.road.color], ['To start', view.counts.scheduled, KIND.scheduled.color]] as const).map(([label, n, c]) => (
+                    <View key={label} style={s.stat}>
+                      <Text style={[s.statNum, !n && { color: '#B4B4BE' }]}>{n}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <View style={[s.stateDot, { backgroundColor: n ? c : '#C9CAD2' }]} />
+                        <Text style={s.statLabel}>{label}</Text>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              </View>
+              <Text style={s.closes} numberOfLines={1}>
+                {[
+                  extra ? `${view.counts.total} extra trip${view.counts.total === 1 ? '' : 's'}` : `${view.counts.total} trucks`,
+                  span ? `${span.first.time} → ${span.last.time}${span.last.nextDay ? ' +1' : ''}` : null,
+                  extra ? 'by calendar day' : `closes ${closesLabel(day)}`,
+                ].filter(Boolean).join('  ·  ')}
+              </Text>
+            </View>
+          ) : null}
           {view?.banner ? (
             <TouchableOpacity style={s.banner} onPress={() => go(-1)} accessibilityRole="button">
-              <Text style={s.bannerText}>{`${dayTitle(view.banner.day)}’s set still`} has {view.banner.unfinished.length} unfinished trip{view.banner.unfinished.length === 1 ? '' : 's'} — tap to open</Text>
+              <AlertTriangle size={16} color="#B26A00" />
+              <Text style={s.bannerText}>{`${dayTitle(view.banner.day)}’s set still`} has {view.banner.unfinished.length} unfinished trip{view.banner.unfinished.length === 1 ? '' : 's'}</Text>
+              <ChevronRight size={16} color="#B26A00" />
             </TouchableOpacity>
           ) : null}
           {view && view.rows.length === 0 ? (
-            <>
-              <Text style={s.empty}>{extra ? 'No extra trips this day.' : 'No monthly trips in this set.'}</Text>
-              {/* Create from here (TestFlight 14 Nov, an empty JDL set: "Create option needed"). */}
-              <TouchableOpacity style={s.createBtn} onPress={() => { tap(); router.push({ pathname: '/create-trip', params: { ...(customerId ? { customerId } : {}), billingType: extra ? 'Extra' : 'Monthly' } }); }} accessibilityRole="button">
-                <Plus size={16} color="#fff" />
-                <Text style={s.createText}>{extra ? 'Create an extra trip' : 'Create monthly trips'}</Text>
-              </TouchableOpacity>
-            </>
+            // Create from here (TestFlight 14 Nov, an empty JDL set: "Create option needed").
+            <EmptyState icon={extra ? Zap : CalendarCheck} tone={extra ? 'amber' : 'violet'} title={extra ? 'No extra trips this day' : 'No trips in this set'}
+              action={extra ? 'Create an extra trip' : 'Create monthly trips'}
+              onAction={() => router.push({ pathname: '/create-trip', params: { ...(customerId ? { customerId } : {}), billingType: extra ? 'Extra' : 'Monthly' } })} />
           ) : null}
-          {!extra && !customerId && !q.isLoading ? <Text style={s.empty}>No monthly trips yet.</Text> : null}
+          {!extra && !customerId && !q.isLoading ? <EmptyState icon={CalendarCheck} tone="violet" title="No monthly trips yet" text="Trips priced per month show up here, one set per day." /> : null}
           {view?.rows.map((r) => (
             <React.Fragment key={r.trip.id}>
               {r.dividerBefore ? (
@@ -264,12 +288,13 @@ export default function MonthlySetsScreen() {
         </ScrollView>
       )}
 
-      <View style={s.footer}>
+      {/* Only when there is something to send — no big disabled button on an empty set. */}
+      {view?.tripIds.length ? <View style={s.footer}>
         <TouchableOpacity style={[s.sendBtn, (!view?.tripIds.length || sending) && { opacity: 0.5 }]} onPress={send} disabled={!view?.tripIds.length || sending} accessibilityRole="button" accessibilityLabel="Send set on WhatsApp">
           {sending ? <ActivityIndicator color="#fff" /> : <Send size={18} color="#fff" />}
           <Text style={s.sendText}>{extra ? 'Send these trips on WhatsApp' : 'Send set on WhatsApp'}</Text>
         </TouchableOpacity>
-      </View>
+      </View> : null}
 
       <AppModal visible={pickerOpen} onClose={() => setPickerOpen(false)} type="bottom-sheet" title="Customer">
         <View>
@@ -301,58 +326,54 @@ export default function MonthlySetsScreen() {
 }
 
 const s = StyleSheet.create({
-  createBtn: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 14, backgroundColor: INK, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 12 },
-  createText: { color: '#fff', fontWeight: '800', fontSize: 14.5 },
   safe: { flex: 1, backgroundColor: '#F4F5F8' },
-  controls: { backgroundColor: '#fff', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: '#ECECEF', gap: 12 },
-  seg: { flexDirection: 'row', backgroundColor: '#F1F1F4', borderRadius: 12, padding: 3, gap: 3 },
-  segBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 9, borderRadius: 10 },
+  controls: { paddingHorizontal: 14, paddingTop: 6, paddingBottom: 10, gap: 10 },
+  seg: { flexDirection: 'row', backgroundColor: '#E9EAEE', borderRadius: 12, padding: 3, gap: 3 },
+  segBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 8, borderRadius: 10 },
   segOn: { backgroundColor: INK },
   segText: { color: MUTED, fontWeight: '800', fontSize: 14 },
-  pickRowTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  picker: { flex: 1, minWidth: 0, borderWidth: 1.5, borderColor: '#E4E4E7', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 7 },
-  pickerLabel: { color: MUTED, fontSize: 11, fontWeight: '700' },
-  pickerText: { color: INK, fontWeight: '800', fontSize: 15, flexShrink: 1 },
-  dayNav: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  dayBtn: { width: 34, height: 34, borderRadius: 10, borderWidth: 1.5, borderColor: '#E4E4E7', alignItems: 'center', justifyContent: 'center' },
-  dayText: { color: INK, fontSize: 14.5, fontWeight: '800' },
-  spanText: { color: MUTED, fontSize: 11.5, fontWeight: '600', marginTop: 1 },
-  summaryBox: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  stats: { flex: 1, flexDirection: 'row' },
-  stat: { flex: 1, alignItems: 'center' },
-  statNum: { fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  statLabel: { color: MUTED, fontSize: 12, fontWeight: '700', marginTop: 1 },
-  closes: { color: MUTED, fontSize: 12, fontWeight: '600', marginTop: -4 },
+  bar: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#fff', borderRadius: 16, paddingLeft: 10, paddingRight: 6, height: 54 },
+  picker: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 9 },
+  pickerText: { color: INK, fontWeight: '800', fontSize: 15.5, flexShrink: 1 },
+  barLine: { width: 1, height: 28, backgroundColor: '#ECECEF', marginHorizontal: 6 },
+  dayNav: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  dayBtn: { width: 34, height: 40, alignItems: 'center', justifyContent: 'center' },
+  dayText: { color: INK, fontSize: 14.5, fontWeight: '800', minWidth: 78, textAlign: 'center' },
+  summary: { backgroundColor: '#fff', borderRadius: 20, padding: 14, gap: 10, marginBottom: 12 },
+  summaryBox: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  stats: { flex: 1, flexDirection: 'row', gap: 6 },
+  stat: { flex: 1, alignItems: 'center', borderRadius: 12, paddingVertical: 8, gap: 2, backgroundColor: '#F5F5F7' },
+  statNum: { color: INK, fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  statLabel: { color: MUTED, fontSize: 11.5, fontWeight: '700' },
+  closes: { color: MUTED, fontSize: 12, fontWeight: '600' },
   ringNum: { color: INK, fontWeight: '800', fontSize: 14 },
-  banner: { backgroundColor: '#FFF4E5', borderRadius: 12, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: '#F6D9A8' },
-  bannerText: { color: '#8A4B00', fontWeight: '700', fontSize: 13 },
-  empty: { textAlign: 'center', color: MUTED, marginTop: 30 },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF6E5', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 11, marginBottom: 12 },
+  bannerText: { flex: 1, color: '#8A4B00', fontWeight: '700', fontSize: 13 },
   divider: { flexDirection: 'row', alignItems: 'center', gap: 6, marginVertical: 8 },
   dividerText: { color: MUTED, fontSize: 12, fontWeight: '700' },
-  card: { backgroundColor: '#fff', borderRadius: 14, padding: 12, marginBottom: 10, borderLeftWidth: 4, shadowColor: '#000', shadowOpacity: 0.05, shadowRadius: 6, elevation: 1 },
-  customer: { color: MUTED, fontSize: 12, fontWeight: '700', marginTop: 1 },
-  nextDay: { color: '#7651D6', fontSize: 11, fontWeight: '800', marginTop: 1 },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' },
+  card: { backgroundColor: '#fff', borderRadius: 18, padding: 12, marginBottom: 10, borderWidth: 1, borderColor: '#ECECEF' },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  timeCol: { alignItems: 'flex-end', alignSelf: 'flex-start', paddingTop: 2 },
+  time: { color: INK, fontWeight: '800', fontSize: 18, fontVariant: ['tabular-nums'] },
+  nextDay: { color: '#7651D6', fontSize: 10.5, fontWeight: '800', marginTop: 1 },
+  faceRing: { width: 48, height: 48, borderRadius: 24, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
+  name: { color: INK, fontWeight: '800', fontSize: 15 },
+  route: { color: MUTED, fontSize: 12.5, fontWeight: '600', marginTop: 2, lineHeight: 17 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap' },
+  plate: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#F1F1F4', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
+  plateText: { color: INK, fontSize: 12, fontWeight: '800', letterSpacing: 0.3, fontVariant: ['tabular-nums'] },
   statePill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, flexShrink: 1 },
   stateDot: { width: 7, height: 7, borderRadius: 4 },
   stateText: { fontSize: 12.5, fontWeight: '800', flexShrink: 1 },
-  dotsText: { color: MUTED, fontSize: 12, fontWeight: '700', marginLeft: 4 },
-  cardTop: { flexDirection: 'row', alignItems: 'center' },
-  statusDot: { position: 'absolute', right: -1, bottom: -1, width: 12, height: 12, borderRadius: 6, borderWidth: 2, borderColor: '#fff' },
-  name: { color: INK, fontWeight: '800', fontSize: 15 },
-  routeLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 },
-  route: { color: INK, fontSize: 13, fontWeight: '600', marginTop: 8, lineHeight: 18 },
-  plate: { color: INK, fontSize: 12, fontWeight: '800', borderWidth: 1.5, borderColor: '#C9CAD2', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2, letterSpacing: 0.3 },
-  time: { color: INK, fontWeight: '800', fontSize: 18, fontVariant: ['tabular-nums'] },
-  statusLine: { fontSize: 12, fontWeight: '700', marginTop: 2 },
-  cardBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#EEF0F4' },
-  dots: { flexDirection: 'row', gap: 6, alignItems: 'center' },
-  sdot: { width: 9, height: 9, borderRadius: 5, backgroundColor: '#D8D8DC' },
-  sdotNow: { backgroundColor: '#fff', borderWidth: 2, borderColor: '#2F5FD0' },
+  cardBottom: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F1F3' },
+  stopsWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stopBar: { flex: 1, maxWidth: 140, flexDirection: 'row', gap: 3 },
+  stopSeg: { flex: 1, height: 6, borderRadius: 3 },
+  dotsText: { color: MUTED, fontSize: 12, fontWeight: '700' },
   quick: { flexDirection: 'row', gap: 8 },
-  qbtn: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#E8F5EE', alignItems: 'center', justifyContent: 'center' },
-  footer: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 14, paddingBottom: 22, backgroundColor: '#F4F5F8', borderTopWidth: 1, borderTopColor: '#E4E6EC' },
-  sendBtn: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1F9D55', borderRadius: 14, paddingVertical: 14 },
+  qbtn: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#E8F5EE', alignItems: 'center', justifyContent: 'center' },
+  footer: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: 14, paddingBottom: 22, backgroundColor: '#F4F5F8' },
+  sendBtn: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1F9D55', borderRadius: 16, paddingVertical: 14 },
   sendText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   pickRow: { paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#EEF0F4' },
   pickText: { color: INK, fontWeight: '700', fontSize: 15 },

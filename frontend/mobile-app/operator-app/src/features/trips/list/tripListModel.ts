@@ -357,3 +357,14 @@ export function clashesOf(trips: OperatorTrip[]): Map<string, string> {
   }
   return out;
 }
+
+/** Monthly contract (quotation "Per Month") or an extra trip; null when the server doesn't say. */
+export function billingOf(t: OperatorTrip): 'monthly' | 'extra' | null {
+  const pb = t.quotation?.pricing_basis ?? t.financials?.quotation_pricing_basis;
+  if (t.quotation?.pricing_basis === undefined && t.financials === undefined) return null;
+  return /^per[\s_]*month$/i.test(String(pb ?? '').trim()) ? 'monthly' : 'extra';
+}
+
+/** The truck size it was quoted for ("10 TON"), when known. */
+export const sizeOf = (t: OperatorTrip): string | null =>
+  (t.quotation?.vehicle_class ?? t.financials?.quotation_vehicle_class ?? null)?.trim() || null;

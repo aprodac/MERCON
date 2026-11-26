@@ -35,9 +35,10 @@ import { SUPPORT_EMAIL } from '../lib/support';
 
 import { useRouter } from 'expo-router';
 import { flipInRTL } from '../lib/rtl';
+import { BRAND } from '../lib/brand';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const logo = require('../assets/images/mercon-logo.png');
+const logo = BRAND.logo;
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const heroBg = require('../assets/images/login-hero.webp');
 

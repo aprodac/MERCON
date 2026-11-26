@@ -16,9 +16,11 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import {
+  Activity, BarChart3, BookOpen, Clock, FileClock, Fuel, ImageUp, Send, Trash2, TrendingUp, Zap,
   Bell, Building2, CalendarDays, Link2, CircleAlert, CreditCard, Eye, FileText, FolderOpen, Gauge, IdCard, Inbox, Layers, LayoutGrid, Mail, Map as MapIcon, MapPin,
   MessageCircle, Navigation, Phone, ReceiptText, Route, Satellite, Share2, SquareUserRound, Tag, Timer, Truck, User, UserCog, UserRound, UserRoundCog,
   Users, Wallet, Weight, Wrench, type LucideIcon,
+  ArrowDownLeft, ArrowUpRight, Landmark, Percent, Scale,
 } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TONE, type Tone } from '@/features/trips/details/tripDetailsModel';
@@ -49,6 +51,40 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
   'customer links': Link2,
   'customer link': Link2,
   'transit times': Timer,
+  // Every page title gets its tile, so headers look the same everywhere (UI/UX plan phase 1, 21 Nov).
+  reports: BarChart3,
+  'delay report': Timer,
+  'customer report': Building2,
+  'check timestamp': ImageUp,
+  'photos to send': Send,
+  delayed: Clock,
+  'not started': Clock,
+  'expiring documents': FileClock,
+  'needs you': Inbox,
+  'monthly sets': CalendarDays,
+  'extra trips': Zap,
+  costs: Wallet,
+  'fuel log': Fuel,
+  profit: TrendingUp,
+  'push log': Bell,
+  'rate finder': Tag,
+  'recycle bin': Trash2,
+  'trip ledger': BookOpen,
+  'trips with no price': Tag,
+  route: Route,
+  'driver activity': Activity,
+  'ui kit': LayoutGrid,
+  'financial reports': BarChart3,
+  'profit & loss': TrendingUp,
+  'balance sheet': Scale,
+  'cash flow': Wallet,
+  'trial balance': Landmark,
+  'who owes us': ArrowDownLeft,
+  'what we owe': ArrowUpRight,
+  'vat return': Percent,
+  'trip profit': Route,
+  'bills to pay': FileClock,
+  'bank & cash': Landmark,
 };
 
 export function pageIcon(title?: string | null): LucideIcon | null {

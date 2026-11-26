@@ -12,7 +12,7 @@ import { View, Text, ScrollView, StyleSheet, TouchableOpacity } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, ChevronDown, FileSpreadsheet, Layers, Users } from 'lucide-react-native';
+import { CalendarDays, ChevronDown, ChevronRight, FileSpreadsheet, Layers, Table2, Users } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { DatePickerModal } from '@mercon/mobile-shared/components/common/DateTimePickerModal';
 import { operatorService } from '../../lib/operator';
@@ -23,6 +23,7 @@ import { addDays, periodRange, rangeText, todayIn } from './reportModel';
 import { ReportPreview } from './ReportPreview';
 import { useSheetChoices, type SheetKind } from './tripSheets';
 import { ColumnsField } from './ColumnsField';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 type Period = 'today' | 'yesterday' | 'day' | 'week' | 'month' | 'last_month';
 const PERIODS = iconOptions([
@@ -108,12 +109,20 @@ export default function CustomerSheetScreen() {
             <PickField label="" title="Layout" value={chosen?.key ?? ''} onChange={setLayoutKey} options={layoutOpts} />
           )}
           {chosen?.key === 'standard' ? <ColumnsField kind={sheetKind} /> : null}
+          <TouchableOpacity style={s.teach} activeOpacity={0.75} onPress={() => { tap(); router.push(all ? '/report-formats' : { pathname: '/report-format-edit', params: { customer: customerId, kind: sheetKind } }); }} accessibilityRole="button">
+            <Table2 size={16} color={Colors.primary} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={s.teachTitle}>{all ? 'Customer Excel formats' : `Use ${niceName(customer?.name ?? 'their')}’s own Excel`}</Text>
+              <Text style={f.hint}>{all ? 'See, run and edit every saved layout' : 'Upload their sheet once — every download comes out in their layout'}</Text>
+            </View>
+            <ChevronRight size={16} color={C.faint} />
+          </TouchableOpacity>
           {summary.data && info?.rows === 0 ? <Text style={[f.hint, { color: Colors.warning, fontWeight: '700' }]}>No trips in this period — the file will only have the headings.</Text> : null}
         </Section>
         <Text style={[f.hint, { textAlign: 'center' }]}>You see the sheet before it downloads.</Text>
       </ScrollView>
 
-      <SaveBar primary="Preview & download" onPrimary={() => setPreview(true)} disabled={!chosen} figures={figures} pill={chosen ? { text: chosen.key === 'standard' ? 'Mercon sheet' : chosen.tag.startsWith('Shared') ? 'Shared layout' : 'Their layout', tone: 'none' } : null} />
+      <SaveBar primary="Preview & download" onPrimary={() => setPreview(true)} disabled={!chosen} figures={figures} pill={chosen ? { text: chosen.key === 'standard' ? brandText('Mercon sheet') : chosen.tag.startsWith('Shared') ? 'Shared layout' : 'Their layout', tone: 'none' } : null} />
 
       {chosen ? (
         <ReportPreview visible={preview} title={sheetKind === 'trips' ? `Trip sheet · ${who}` : `Statement · ${who}`} sub={rangeText(range.start, range.end)}
@@ -130,5 +139,7 @@ const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#fff' },
   page: { flex: 1, backgroundColor: C.page },
   body: { padding: 12, gap: 10, paddingBottom: 200 },
+  teach: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 12, backgroundColor: Colors.primaryLight },
+  teachTitle: { fontSize: 14, fontWeight: '700', color: C.ink },
   allIcon: { width: 30, height: 30, borderRadius: 15, backgroundColor: Colors.gray100, alignItems: 'center', justifyContent: 'center' },
 });

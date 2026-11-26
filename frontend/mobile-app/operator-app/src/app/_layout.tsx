@@ -18,6 +18,7 @@ import { ThemeProvider } from '@mercon/mobile-shared/lib/theme-context';
 import { OPERATOR_APP_ROLES, signInOperator } from '@/lib/auth';
 import { registerOperatorPush, unregisterOperatorPush } from '@/lib/push';
 import { OperatorPushManager } from '@/components/OperatorPushManager';
+import { BRAND } from '@mercon/mobile-shared/lib/brand';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -57,7 +58,7 @@ function RootNavigator() {
     return (
       <View style={styles.splashContainer}>
         <Image
-          source={require('@mercon/mobile-shared/assets/images/merconclosed-logo.webp')}
+          source={BRAND.markWebp}
           style={styles.splashLogo}
           resizeMode="contain"
         />
@@ -109,6 +110,12 @@ function RootNavigator() {
         <Stack.Screen name="third-party-details" />
         <Stack.Screen name="third-party-edit" />
         <Stack.Screen name="profile" options={{ animation: 'none' }} />
+        <Stack.Screen name="expense-add" />
+        <Stack.Screen name="expense-details" />
+        <Stack.Screen name="invoice-create" />
+        <Stack.Screen name="invoice-details" />
+        <Stack.Screen name="zatca" />
+        <Stack.Screen name="invoice-layout" />
       </Stack>
 
       {showBottomNav && (

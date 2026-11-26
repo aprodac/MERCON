@@ -18,6 +18,7 @@ import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 import { RoundBreakRow, RoundTimeline } from '../components/RoundTimeline';
 import { buildRoundTripSummary, roundTimes } from '../services/roundTimes';
 import { companyDayKey, inCompanyZone } from '@mercon/mobile-shared/lib/dates';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 const FILE_BASE = API_URL ? API_URL.replace(/\/api\/?$/, '') : '';
 
@@ -283,7 +284,7 @@ const TripCompletedScreen = () => {
             if (available && typeof expoSharing.shareAsync === 'function') {
               await expoSharing.shareAsync(snapshotUri, {
                 mimeType: 'image/png',
-                dialogTitle: `MERCON Trip ${tripIdDisplay}`,
+                dialogTitle: brandText(`MERCON Trip ${tripIdDisplay}`),
                 UTI: 'public.png',
               });
               sharedViaExpo = true;
@@ -295,7 +296,7 @@ const TripCompletedScreen = () => {
 
         if (!sharedViaExpo) {
           await Share.share({
-            title: `MERCON Trip ${tripIdDisplay}`,
+            title: brandText(`MERCON Trip ${tripIdDisplay}`),
             url: snapshotUri,
             message: `Trip ${tripIdDisplay} delivered${customerName ? ` to ${activeTrip?.customer?.name}` : ''}.${routeText ? ` Route: ${routeText}` : ''}`,
           });
@@ -306,7 +307,7 @@ const TripCompletedScreen = () => {
           routeText ? `Route: ${routeText}` : null,
           endIso ? `Completed: ${formattedDeliveryDate}` : null,
         ].filter(Boolean);
-        await Share.share({ title: `MERCON Trip ${tripIdDisplay}`, message: lines.join('\n') });
+        await Share.share({ title: brandText(`MERCON Trip ${tripIdDisplay}`), message: lines.join('\n') });
       }
     } catch {
       // silent

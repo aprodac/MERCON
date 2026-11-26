@@ -101,7 +101,7 @@ function dutyClock(trip: OperatorTripDetail, stops: Stop[], rows: Row[], phase: 
 export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, onEditEnd, reviewAsk, updates = [], onSendEntry, children, onTimelineLayout, onSaved }: {
   trip: OperatorTripDetail;
   /** One was saved in the check (the page's bottom bar says so too). */
-  onSaved?: (info: { n: number; what: string }) => void;
+  onSaved?: (info: { n: number; what: string; removed?: boolean }) => void;
   /** The stop list (StopsTab, embedded): shown in the same card, under the screenshots to check. */
   children?: React.ReactNode;
   /** Where the stop list sits inside this card (for scrolling to a stop). */
@@ -140,7 +140,7 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
     return openReview && ids.length ? ids : null;
   });
   /** The last one saved, said in the list for a few seconds ("✓ #3 saved · Load 19:54"). */
-  const [justSaved, setJustSaved] = useState<{ n: number; what: string; at: number } | null>(null);
+  const [justSaved, setJustSaved] = useState<{ n: number; what: string; removed?: boolean; at: number } | null>(null);
   useEffect(() => {
     if (!justSaved) return;
     const t = setTimeout(() => setJustSaved(null), 6000);
@@ -250,13 +250,13 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
         {justSaved ? (
           <View style={s.savedNote} accessibilityLiveRegion="polite">
             <CircleCheck size={16} color={GREEN} />
-            <Text style={s.savedText} numberOfLines={2}>{`#${justSaved.n} saved · ${justSaved.what}`}{todo.length ? `  ·  ${todo.length} left` : '  ·  all checked'}</Text>
+            <Text style={s.savedText} numberOfLines={2}>{justSaved.removed ? justSaved.what : `#${justSaved.n} saved · ${justSaved.what}`}{todo.length ? `  ·  ${todo.length} left` : '  ·  all checked'}</Text>
           </View>
         ) : null}
         {todo.length ? (
           <View style={s.todoBox}>
             <Text style={s.todoBoxTitle}>{`To check · ${todo.length} left`}</Text>
-            <Text style={s.todoBoxHint}>Tap one to check it. After you save, you come back here.</Text>
+            <Text style={s.todoBoxHint}>Tap one to check it. After each save the next one opens.</Text>
             {todo.map((r, i) => (
               <TouchableOpacity key={r.e.id} style={[s.todoRow, i === 0 && s.todoRowNext]} onPress={() => startReview(r.e.id)} activeOpacity={0.8}
                 accessibilityRole="button" accessibilityLabel={`${capital(noun)} ${r.n}, sent ${f.time(r.e.at)}, not checked. Check it`}>
@@ -334,7 +334,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   header?: React.ReactNode;
   updates: DriverUpdate[];
   /** Saved (or marked / removed): which one and what it now says, for the list's "just saved" line. */
-  onSaved?: (info: { n: number; what: string }) => void;
+  onSaved?: (info: { n: number; what: string; removed?: boolean }) => void;
   /** Save, then send this screenshot to the customer (closes the check). */
   onSend?: (entry: LogEntry) => void;
   /** A 10 / 12 hours duty: Load / Offload. Otherwise: which of the trip's stops. */
@@ -364,6 +364,38 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   const [shownFor, setShownFor] = useState<string | null>(null);
   // Remove asks twice in the sheet itself (no pop-up over the screenshot).
   const [removing, setRemoving] = useState(false);
+  /** What the last save did, shown under the boxes once the next one has opened ("#2 saved · Load 20:08"). */
+  const [savedNote, setSavedNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!savedNote) return;
+    const t = setTimeout(() => setSavedNote(null), 6000);
+    return () => clearTimeout(t);
+  }, [savedNote]);
+  /** Saved, waiting for the trip to reload before the next one opens. */
+  const [pending, setPending] = useState<{ from: string; index: number; note: string; tries: number } | null>(null);
+  useEffect(() => {
+    if (!pending) return;
+    // Checked again every 350 ms until the reload shows the saved one checked (or gone, when it was
+    // removed); after ~8 s it moves on anyway.
+    const t = setTimeout(() => {
+      const from = rows.find((r) => r.e.id === pending.from);
+      if (from && !from.checked && pending.tries < 23) {
+        setPending({ ...pending, tries: pending.tries + 1 });
+        return;
+      }
+      const at = from ? rows.indexOf(from) : pending.index - 1;
+      const open = (r: Row) => !r.checked && r.e.id !== pending.from;
+      const next = rows.slice(at + 1).find(open) ?? rows.slice(0, Math.max(0, at + 1)).find(open) ?? null;
+      setPending(null);
+      if (next) {
+        setSavedNote(pending.note);
+        onJump(next.e.id);
+      } else {
+        onClose();
+      }
+    }, pending.tries ? 350 : 0);
+    return () => clearTimeout(t);
+  }, [pending, rows]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Which of this send's screenshots is big (a send can carry several: "+1"). */
   const [docIdx, setDocIdx] = useState(0);
   const pager = useRef<ScrollView>(null);
@@ -467,14 +499,18 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
       : row.arrive && clock(row.arrive) === clock(arrive) ? 'As the driver tapped' : clock(row.e.at) === clock(arrive) ? 'When it was sent' : 'Set by you';
   const read = editing === 'depart' ? readDepart : editing === 'arrive' ? readArrive : null;
   /**
-   * After a save the sheet closes back to the trip's list, where the saved one shows ✓ and the next
-   * one to check is marked — no jumping on to the next screenshot or trip by itself (Lazin, 21 Nov
-   * #10055: "once we save one the next opens automatically — confusing which one we are doing;
-   * we select each one by one").
+   * After a save the next screenshot still to check on this trip opens right here (Lazin, 21 Nov
+   * 17:52 #10092: "once I set the time it goes back — it should go on to the next one by itself").
+   * The boxes on top show ✓ on the one just saved and which one is open now, so it is clear where he
+   * is (what confused him on 20 Nov #10055 was the old check jumping trip after trip). After the
+   * trip's last one the sheet closes; the next trip is still his tap (trip page's bottom bar).
+   * It moves on once the trip has reloaded, so the next one's stop is picked knowing the stop just
+   * used (else it offered the same stop again). `advance: false` — Save & send: the share sheet
+   * comes first, the check carries on after it.
    */
-  const finish = (what: string) => {
-    onSaved?.({ n: pos, what });
-    onClose();
+  const finish = (what: string, { advance = true, removed = false }: { advance?: boolean; removed?: boolean } = {}) => {
+    onSaved?.({ n: pos, what, removed });
+    if (advance) setPending({ from: row.e.id, index: rows.indexOf(row), note: removed ? what : `#${pos} saved · ${what}`, tries: 0 });
   };
 
   /** "Riyadh load 3": the place, the kind, and how many of that kind came before. */
@@ -546,7 +582,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
       if (row.stop) await operatorService.logEntryOffStop(trip.id, row.e.id, { keepStop: !duty });
       for (const d of row.e.docs) await operatorService.deleteTripPhoto(trip.id, d.id);
       onDone();
-      finish(`${capital(noun)} removed`);
+      finish(`${capital(noun)} removed`, { removed: true });
     } catch (err) {
       Alert.alert('Could not remove', getApiErrorMessage(err));
     } finally {
@@ -555,7 +591,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
     }
   };
 
-  const save = async (): Promise<boolean> => {
+  const save = async (advance = true): Promise<boolean> => {
     if (!arrive || departBad) return false;
     setSaving(true);
     try {
@@ -583,7 +619,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
             : { action: 'new', name: newName(), stop_type: kind, ...times });
         }
         onDone();
-        finish(`${kindWord(kind)} ${clock(arrive)}${loading && depart ? `–${clock(depart)}` : ''}${chosen ? ` · ${stopName(chosen, stops.indexOf(chosen))}` : ''}`);
+        finish(`${kindWord(kind)} ${clock(arrive)}${loading && depart ? `–${clock(depart)}` : ''}${chosen ? ` · ${stopName(chosen, stops.indexOf(chosen))}` : ''}`, { advance });
         return true;
       }
       const changed = !row.stop || row.kind !== kind || clock(row.arrive) !== clock(arrive) || clock(row.depart) !== clock(loading ? depart : null);
@@ -600,7 +636,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
         }
       }
       onDone();
-      finish(`${kindWord(kind)} ${clock(arrive)}${loading && depart ? `–${clock(depart)}` : ''}`);
+      finish(`${kindWord(kind)} ${clock(arrive)}${loading && depart ? `–${clock(depart)}` : ''}`, { advance });
       return true;
     } catch (err) {
       Alert.alert('Could not save', getApiErrorMessage(err));
@@ -612,7 +648,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   /** Save & send: the times, then this screenshot to the customer — one step (Lazin, 11 Nov). */
   const saveAndSend = async () => {
     const entry = row.e;
-    if (await save()) onSend?.(entry);
+    if (await save(false)) onSend?.(entry);
   };
   const upd = updateForLogEntry(updates, row.e);
   const alreadySent = !!upd && (sendStatus(upd).state === 'sent' || !!upd.marked_read);
@@ -659,6 +695,12 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
               );
             })}
             <Text style={s.boxLeft}>{(() => { const left = rows.filter((r) => !r.checked).length; return left ? `${left} left` : 'all checked'; })()}</Text>
+          </View>
+        ) : null}
+        {savedNote ? (
+          <View style={s.savedNote} accessibilityLiveRegion="polite">
+            <CircleCheck size={16} color={GREEN} />
+            <Text style={s.savedText} numberOfLines={1}>{savedNote}</Text>
           </View>
         ) : null}
         {/* The screenshot. Swipe for the next one. */}
@@ -797,10 +839,10 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
       </ScrollView>
 
       <View style={s.footer}>
-        <TouchableOpacity style={[s.save, (saving || departBad) && { opacity: 0.5 }]} disabled={saving || departBad} onPress={() => { tap(); void save(); }} accessibilityRole="button"
+        <TouchableOpacity style={[s.save, (saving || departBad || !!pending) && { opacity: 0.5 }]} disabled={saving || departBad || !!pending} onPress={() => { tap(); void save(); }} accessibilityRole="button"
           accessibilityLabel={row.checked ? 'Save the corrected times' : 'The times are right: save them'}>
           <Check size={17} color="#fff" strokeWidth={3} />
-          <Text style={s.saveText} numberOfLines={1}>{saving ? 'Saving…' : row.checked ? 'Save changes' : 'Times are right · Save'}</Text>
+          <Text style={s.saveText} numberOfLines={1}>{saving ? 'Saving…' : pending ? 'Opening the next one…' : row.checked ? 'Save changes' : 'Times are right · Save'}</Text>
         </TouchableOpacity>
       </View>
       {/* Check and send in one go, so the office doesn't go to Notifications for it (Lazin, 11 Nov #9164). */}

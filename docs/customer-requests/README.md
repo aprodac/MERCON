@@ -9,8 +9,8 @@ Everything Lazin asked for in the customer WhatsApp group (“Mercon Software di
 | Status | Count | Meaning |
 |---|---|---|
 | ✅ Done | 40 | Built. “Merged into dev” means not on production or phones yet |
-| 🟡 Partly / not confirmed | 13 | Partly built, or built but never confirmed live |
-| 🔴 Open | 8 | Not built yet |
+| 🟡 Partly / not confirmed | 14 | Partly built, or built but never confirmed live |
+| 🔴 Open | 7 | Not built yet |
 | ❓ Waiting on us | 5 | Needs an answer or decision from us |
 
 ### Done this week (merged into `dev`, waiting for release)
@@ -55,7 +55,7 @@ Questions waiting on us: **E7** testers, **C3** monthly expenses split, **C6** m
 | [A12](#a12) | “Add stop” → send screenshot does nothing | 🟡 Partly / not confirmed |
 | [A13](#a13) | Local Riyadh trips: book as duty, not round trip | ✅ Done |
 | [A14](#a14) | Umair can’t finish his duty trip | ✅ Done |
-| [A15](#a15) | “Finish TRP-0308 first” blocks the next trip | 🔴 Open |
+| [A15](#a15) | “Finish TRP-0308 first” blocks the next trip | 🟡 Partly / not confirmed |
 | [A16](#a16) | Login label: “Password or Iqama number” | ✅ Done |
 | [A17](#a17) | Location permission “Always” | ❓ Waiting on us |
 | [A18](#a18) | Show the driver which company’s load it is | ✅ Done |
@@ -320,7 +320,7 @@ Questions waiting on us: **E7** testers, **C3** monthly expenses split, **C6** m
 
 ### A15
 
-**“Finish TRP-0308 first” blocks the next trip** — 🔴 Open  
+**“Finish TRP-0308 first” blocks the next trip** — 🟡 Partly / not confirmed  
 <sub>Messages: #9570</sub>
 
 **What he asked:** On 14 Nov TRP-0340 (14:00 Riyadh → Riyadh) was refused because of TRP-0308, while Home showed TRP-0340 as next.
@@ -329,7 +329,7 @@ Questions waiting on us: **E7** testers, **C3** monthly expenses split, **C6** m
 
 <p><img src="img/9570.jpg" width="230" alt="#9570 from Lazin, 2026-11-14"></p>
 
-**Where it stands:** Cause found in code: the server lines up a driver’s trips by creation time, not start time, and blocks while any trip is on the road. Needs the production query to confirm which case before fixing.
+**Where it stands:** Built 25 Nov (branch `claude/festive-sagan-qqm06n`), not yet released. Cause: a trip marked Delayed because it was late to start counted as “on the road”, so two late, unstarted trips blocked each other and Home showed the wrong one. Same report again on 25 Nov for TRP-0392. Server-only fix, no new app build.
 
 ### A16
 

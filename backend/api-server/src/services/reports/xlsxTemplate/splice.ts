@@ -10,6 +10,7 @@ import {
   parseSheetDataRows,
   rewriteRowNumber,
   shiftRowRefs,
+  shiftForBlock,
   shiftRowRefsAtOrAfter,
   xmlEscapeText,
 } from './xmlRowSplice';
@@ -221,9 +222,10 @@ export function generateFromTemplate(
           // has to follow the block that moved, and any shared-formula
           // pointer here could reference a master inside the replaced range.
           // Row-insert semantics, so a `SUM(M1:M37)` anchored in the header
-          // keeps its M1 start and only its end follows the block.
+          // keeps its M1 start and only its end follows the block — and a
+          // `SUM(M5:M6)` starting on the first sample row keeps M5 too.
           // The cached <v> is dropped so Excel recomputes on open.
-          const shiftedFormula = shiftRowRefsAtOrAfter(formula, layout.dataStartRow, delta);
+          const shiftedFormula = shiftForBlock(formula, layout.dataStartRow, delta);
           return `<c r="${c.ref}"${cellStyleAttr(c.s)}><f>${shiftedFormula}</f></c>`;
         })
         .join('');
@@ -243,16 +245,16 @@ export function generateFromTemplate(
     return `${pre}${start}:${shiftRowRefsAtOrAfter(end, layout.dataStartRow, delta)}${post}`;
   });
   sheetXml = sheetXml.replace(/<mergeCell\b[^>]*ref="([^"]+)"[^>]*\/>/g, (whole, ref) => {
-    return whole.replace(ref, shiftRowRefsAtOrAfter(ref, layout.dataStartRow, delta));
+    return whole.replace(ref, shiftForBlock(ref, layout.dataStartRow, delta));
   });
   sheetXml = sheetXml.replace(/(<autoFilter\b[^>]*ref=")([^"]+)(")/, (_m, pre, ref, post) => {
-    return `${pre}${shiftRowRefsAtOrAfter(ref, layout.dataStartRow, delta)}${post}`;
+    return `${pre}${shiftForBlock(ref, layout.dataStartRow, delta)}${post}`;
   });
   sheetXml = sheetXml.replace(/(<conditionalFormatting\b[^>]*sqref=")([^"]+)(")/g, (_m, pre, ref, post) => {
-    return `${pre}${shiftRowRefsAtOrAfter(ref, layout.dataStartRow, delta)}${post}`;
+    return `${pre}${shiftForBlock(ref, layout.dataStartRow, delta)}${post}`;
   });
   sheetXml = sheetXml.replace(/(<dataValidation\b[^>]*sqref=")([^"]+)(")/g, (_m, pre, ref, post) => {
-    return `${pre}${shiftRowRefsAtOrAfter(ref, layout.dataStartRow, delta)}${post}`;
+    return `${pre}${shiftForBlock(ref, layout.dataStartRow, delta)}${post}`;
   });
 
   files[sheetPath] = encoder.encode(sheetXml);

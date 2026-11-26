@@ -20,6 +20,7 @@ import { matchesSearch } from '@mercon/mobile-shared/lib/search';
 import { useLanguage, formatCurrency, getLocalizedStatus, LanguageMode } from '@mercon/mobile-shared/lib/language-context';
 import { API_URL } from '@mercon/mobile-shared/lib/api';
 import { companyDayKey, formatDayTime, inCompanyZone } from '@mercon/mobile-shared/lib/dates';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 const FILE_BASE = API_URL.replace(/\/api\/?$/, '');
 
@@ -108,7 +109,7 @@ function toCard(t: MobileTrip, isCompletedTab: boolean, lang: LanguageMode = 'en
     key: t.id,
     tripId: t.id,
     displayId: t.ref_id ?? `TRP-${t.id.slice(0, 8)}`,
-    title: t.customer?.name ?? 'Mercon Logistics',
+    title: t.customer?.name ?? brandText('Mercon Logistics'),
     logoUrl,
     fromCity,
     toCity,

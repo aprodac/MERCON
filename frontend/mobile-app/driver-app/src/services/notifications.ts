@@ -9,6 +9,7 @@ import { api } from '@mercon/mobile-shared/lib/api';
 import { getInstallId } from '@mercon/mobile-shared/lib/install-id';
 import type { AppNotification } from '@mercon/mobile-shared/lib/notifications';
 import { getCurrentLanguage } from '@mercon/mobile-shared/lib/language-context';
+import { brandText, IS_MERCON_BRAND } from '@mercon/mobile-shared/lib/brand';
 
 let Notifications: typeof import('expo-notifications') | null = null;
 try {
@@ -68,7 +69,7 @@ export async function setupNotificationChannelAsync(): Promise<void> {
   try {
     if (Platform.OS === 'android' && isNotificationsAvailable()) {
       await Notifications?.setNotificationChannelAsync('default', {
-        name: 'MERCON Operational Alerts',
+        name: brandText('MERCON Operational Alerts'),
         importance: Notifications?.AndroidImportance?.HIGH ?? 4,
         vibrationPattern: [0, 250, 250, 250],
         lightColor: '#FA634E',
@@ -110,8 +111,15 @@ export async function registerForPushNotificationsAsync(): Promise<string | null
       return null;
     }
 
+    // Mercon's EAS project is the fallback only for the Mercon build: another
+    // brand (Linaul) must never register its devices under Mercon's project.
     const projectId =
-      Constants.expoConfig?.extra?.eas?.projectId ?? '2697c85a-0ac8-4a2e-9225-5cc84a5b518d';
+      Constants.expoConfig?.extra?.eas?.projectId ??
+      (IS_MERCON_BRAND ? '2697c85a-0ac8-4a2e-9225-5cc84a5b518d' : undefined);
+    if (!projectId) {
+      console.warn('[Push] No EAS projectId for this brand yet — no push token');
+      return null;
+    }
 
     const tokenData = await Notifications?.getExpoPushTokenAsync({ projectId });
     return tokenData?.data ?? null;

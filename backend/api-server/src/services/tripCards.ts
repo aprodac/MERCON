@@ -25,9 +25,16 @@ export interface TripCard {
   third_party: boolean;
   carrier_name: string | null;
   plate: string | null;
+  /** Billed on the monthly contract (quotation "Per Month"); else an extra trip. */
+  monthly: boolean;
+  /** Truck size it was quoted for ("10 TON"), when known. */
+  size: string | null;
   customer: { id: string; name: string; logo_url: string | null } | null;
   driver: { id: string; name: string; avatar_url: string | null; phone: string | null } | null;
 }
+
+/** Same rule as the operator app's isMonthly: the quotation's pricing basis is "Per Month". */
+const isPerMonth = (v: string | null | undefined) => /^per[\s_]*month$/i.test(String(v ?? '').trim());
 
 export interface DriverCard {
   id: string;
@@ -54,6 +61,8 @@ export async function loadTripCards(prisma: PrismaClient, ids: string[]): Promis
       is_third_party: true, carrier_name: true,
       customer: { select: { id: true, name: true, logo_url: true } },
       vehicle: { select: { plate_number: true } },
+      quotation: { select: { pricing_basis: true, vehicle_class: true } },
+      financials: { select: { quotation_pricing_basis: true, quotation_vehicle_class: true } },
       driver: { select: { id: true, first_name: true, last_name: true, avatar_url: true, phone_primary: true } },
       stops: {
         where: { deletedAt: null },
@@ -80,6 +89,9 @@ export async function loadTripCards(prisma: PrismaClient, ids: string[]): Promis
       third_party: t.is_third_party,
       carrier_name: t.carrier_name,
       plate: t.vehicle?.plate_number ?? null,
+      // The pictures on a card say what kind of trip it is (UI/UX plan rule 6): Monthly / Extra, size.
+      monthly: isPerMonth(t.quotation?.pricing_basis ?? t.financials?.quotation_pricing_basis),
+      size: (t.quotation?.vehicle_class ?? t.financials?.quotation_vehicle_class ?? null)?.trim() || null,
       customer: t.customer ? { id: t.customer.id, name: t.customer.name, logo_url: t.customer.logo_url } : null,
       // A third-party trip's driver is the partner's, never one of ours with a photo on file.
       driver: t.driver && !t.is_third_party

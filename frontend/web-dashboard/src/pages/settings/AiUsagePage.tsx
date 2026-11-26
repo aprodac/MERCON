@@ -33,6 +33,7 @@ import { aiUsageService, type AiUsageBucket, type AiUsageCall, type AiUsageFilte
 const FEATURE: Record<string, string> = {
   screenshot_read: 'Screenshot reading',
   document_ocr: 'Document reading (OCR)',
+  receipt_read: 'Receipt scan (expenses)',
 };
 const SOURCE: Record<string, string> = {
   upload: 'Automatic, on upload',

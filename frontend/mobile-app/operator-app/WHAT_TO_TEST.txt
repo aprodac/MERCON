@@ -1,3 +1,62 @@
+NEW: BILLS TO PAY + BANK & CASH (23 Nov) — Finance → Bills to pay / Bank & cash (side menu)
+1. Bills to pay: the dark card says what we owe, how much is late, what's due in 7 days, drafts to approve. "To pay" is grouped Late / Next 7 days / Later.
+2. Open a late bill > Pay this bill: amount (All of it / Half), Paid with, date, From account (shows each account's balance). Pay → the bill says Paid; Bank & cash shows the balance lower by that amount.
+3. + Bill: type a supplier (or pick a 3rd-party carrier), tap "Workshop repair", amount 2400, choose the expense account, VAT 15% on top → total 2,760 → Save & approve. It opens approved, ready to pay.
+4. Leave the expense account empty: the button says Save draft and a note explains. Open the draft: Approve / Edit / Delete.
+5. An approved bill with no payment: Void this bill (asks first).
+6. Bank & cash: each account with its balance and a small 13-week line; tap one: its entries by day with the balance after each; Money in / Money out; search.
+7. Transfer (button on Bank & cash): from Al Rajhi to Petty cash 5,000 → both balances change by 5,000. Swap flips them.
+8. Financial reports > What we owe > a supplier > a bill: it opens the bill.
+
+NEW: NEW INVOICE + NEW EXPENSE UPGRADE (23 Nov) — needs this build and the next server release
+1. New invoice > pick a customer: a card shows their terms, what they owe now, the overdue part (red) and their last invoice.
+2. Trips (changed 23 Nov — the form no longer lists every trip): a short card "N trips ready to bill · SAR X".
+   - One tap: "All N", or a month chip ("Nov · 9") ticks those trips.
+   - "Choose trips" opens a full-screen picker: search (trip no. / plate / place / driver), chips All · Ticked · each month,
+     trips under sticky month headers (tap a month's box to tick it all), "Tick all shown". The bottom bar keeps the count
+     and sum; Done applies, × closes without changes.
+   - Back on the form: the first 4 ticked trips with × to remove one, "+ N more ticked", "N of M trips · SAR X", Clear.
+3. Other charges: tap "Waiting charge" (or another): a line appears. Rate 350, Disc. % 10 → SAR 315. Tap "No VAT" on the line: its VAT drops to 0.
+4. Invoice summary at the bottom: trips, charges, discounts, subtotal, VAT, total, "<customer> will owe SAR … after this invoice".
+5. If the ledger accounts for invoices aren't set on the web, the big button says "Save draft" and a note says why.
+6. New expense > Scan the receipt > Take photo of a real receipt: after a few seconds the amount, VAT, payee, date and type are filled. Check them, then save.
+7. Type tiles: Tolls, Salary, Rent… "More types" shows the rest. VAT: No VAT / 15% inside / Type VAT — the cost without VAT shows under it.
+8. Enter the same amount and payee as an expense from the last 3 days: "Already entered?" shows it with Open.
+9. Type a payee you paid before: "Last time: SAR … · type · date" — Use fills the type and amount.
+10. Save a paid expense "From account" X with Bank Transfer; the next Bank Transfer expense starts with X.
+11. An expense's page > Duplicate: the form opens filled, dated now, without the receipt.
+
+NEW: FINANCIAL REPORTS (22 Nov) — Finance → Financial reports (side menu), or Reports → Money → Financial statements
+1. The page shows this month's profit with revenue / costs, then four tiles: Cash & bank, Customers owe (overdue in red), We owe, VAT this quarter. Tap each — it opens its report. Compare the numbers with the web (Finance pages) for the same dates.
+2. Profit & loss: switch This month / Last month / This quarter / This year / Last year. Tap a group (e.g. Trip costs) to see its accounts.
+3. Balance sheet: Today / End of last month / End of last year; the line under the big number says "Assets = liabilities + equity ✓".
+4. Cash flow (after the next server release): buying a truck shows as a minus under Investing; owner money or a loan as a plus under Financing; Cash at the end should match the bank accounts' balance.
+5. Who owes us: tap a customer — their unpaid invoices with days late; Call and "Remind on WhatsApp" (message with the balance); tap an invoice — it opens. Try Overdue and Over 60 days.
+6. What we owe: suppliers and their unpaid bills by days late.
+7. VAT return: pick a quarter; boxes 1, 3–4, 7, 10–11 and the net to pay / reclaim.
+8. Trip profit: All / Losing money / No price; tap a trip — trip details open.
+9. Trial balance: "Balanced", search an account by name or code.
+10. As an Operator with Finance switched off on the web: the reports say Finance is off instead of a red error.
+
+NEW: TRIP DETAILS > DRIVER & TRUCK DOCUMENTS (22 Nov) — needs this new build
+1. A trip with a driver and a truck > Details: under "Truck and driver" there is "Driver & truck documents". Two tabs: the driver (photo, name, "All in order" / "1 expiring" / "2 missing") and the truck (plate, same).
+2. If something is expired / missing / expiring, a coloured line names it, e.g. "Iqama expires in 12 days". Tap it: it opens.
+3. The cards scroll sideways: photos show the photo, PDFs a paper with a red PDF tag. Expired and missing ones come first.
+4. Tap a card: the document opens in the app; swipe to the driver's (or truck's) other documents.
+5. Tap a missing card: the driver's / truck's folder opens to upload it.
+6. "Send": every document gets a tick; untick some, tap "Send N on WhatsApp", pick the chat. The files themselves arrive, with a caption naming the driver / truck and the trip.
+7. "One PDF": the usual pack sheet, with the trip on its details page. "Folder": the Documents folder of that driver / truck.
+8. A third-party trip: the section is not there.
+
+NEW: DOCUMENTS OPEN INSIDE THE APP (22 Nov) — needs this new build
+1. Documents > Drivers > a driver's folder: tap a document that is on file. It opens full screen in the app (not Chrome / Safari). A PDF shows all its pages; pinch to zoom. A photo pinches to zoom.
+2. Swipe left / right (or tap ‹ ›): the folder's next document opens. The top says "2 of 5".
+3. Footer: "Send" opens the share sheet (WhatsApp); "Open with…" offers Files / a PDF reader / Print; "Replace" closes the viewer and opens the upload sheet for that document.
+4. Tap a "Missing" document: the upload sheet opens as before. Pick a PDF with "Upload file", tap "View": it opens in the viewer before you upload.
+5. Vehicles > a truck > Docs: tap a document — same viewer, swipe to the truck's other documents.
+6. A trip > Details > Documents: tap a PDF — same viewer (no browser).
+7. Android: the first PDF needs internet for the reader; check a multi-page PDF draws every page.
+
 NEW: CUSTOMER SAVED PLACES + CHANGE PIN (17 Nov)
 1. Customers > a customer > Places: "Add place", type the name, Next, paste the location link the customer sent (or move the map), Save place. It shows with "Exact".
 2. Tap a place: Open in Maps / Change pin / Rename / Remove. Remove takes it off the list (old trips keep their stop). Create trip > route offers the places on the list.

@@ -11,7 +11,8 @@
  * expiring, unpriced-driver and unused rates. Pinned and recently opened
  * companies come first (long-press a company, or the pin in its header).
  * A company's shown rates go out as a PDF rate sheet. + adds one; the scale
- * icon opens the rate finder.
+ * icon opens the rate finder; ⋯ opens More — PDF / Excel export of one company
+ * or every company, and Remove driver payouts under Manage.
  */
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, RefreshControl, SectionList, Text, TouchableOpacity, View, StyleSheet } from 'react-native';
@@ -26,7 +27,7 @@ import { FilterChips } from '@/components/FilterChips';
 import { ListSearch, listPage } from '@/components/ListSearch';
 import { niceName } from '@/features/trips/create/components/ui';
 import {
-  CompanyLogo, OPERATION_TONE, QuotationFilterSheet, QuotationRow, QuotationsHeader, RemovePayoutsSheet, RoutePriceCard, SORT_OPTIONS,
+  CompanyLogo, OPERATION_TONE, QuotationFilterSheet, QuotationRow, QuotationsHeader, QuotationsMoreSheet, RemovePayoutsSheet, RoutePriceCard, SORT_OPTIONS,
   groupByRoute, lineTypeIcon, truckOrder, type FilterOption,
 } from '../components';
 import { useCompanyShortcuts, useQuotations } from '../hooks';
@@ -127,6 +128,7 @@ export default function QuotationsScreen() {
   const [view, setView] = useState<View_>('list');
   const [sheet, setSheet] = useState(false);
   const [payoutSheet, setPayoutSheet] = useState(false);
+  const [moreSheet, setMoreSheet] = useState(false);
   /** The company whose quotations are open; null = the list of companies. */
   const [customerId, setCustomerId] = useState<string | null>(null);
 
@@ -313,6 +315,16 @@ export default function QuotationsScreen() {
   const payoutSheetEl = (
     <RemovePayoutsSheet visible={payoutSheet} onClose={() => setPayoutSheet(false)} quotations={quotations} customerId={customerId} onDone={() => refresh()} />
   );
+  const moreSheetEl = (
+    <QuotationsMoreSheet
+      visible={moreSheet}
+      onClose={() => setMoreSheet(false)}
+      company={customerId ? { id: customerId, name: niceName(companyAll?.name ?? 'customer'), ids: sorted.map((q) => q.id), total: scope.length } : null}
+      allCompanies={new Set(quotations.map((q) => q.customerId)).size}
+      allQuotations={quotations.length}
+      onRemovePayouts={() => setPayoutSheet(true)}
+    />
+  );
   const refreshControl = <RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} />;
 
   if (error && quotations.length === 0) {
@@ -378,7 +390,7 @@ export default function QuotationsScreen() {
 
     return (
       <SafeAreaView style={listPage.page} edges={['top']}>
-        <QuotationsHeader onAddPress={() => router.push({ pathname: '/quotation-edit', params: { customerId } })} onFinderPress={() => router.push('/rate-finder')} onRemovePayouts={() => setPayoutSheet(true)} />
+        <QuotationsHeader onAddPress={() => router.push({ pathname: '/quotation-edit', params: { customerId } })} onFinderPress={() => router.push('/rate-finder')} onMorePress={() => setMoreSheet(true)} />
         {view === 'route' ? (
           <FlatList
             key="routes"
@@ -433,6 +445,7 @@ export default function QuotationsScreen() {
         ) : null}
         {sheetEl}
         {payoutSheetEl}
+        {moreSheetEl}
       </SafeAreaView>
     );
   }
@@ -441,7 +454,7 @@ export default function QuotationsScreen() {
   const nCompanies = companyItems.filter((i) => i.kind === 'company').length;
   return (
     <SafeAreaView style={listPage.page} edges={['top']}>
-      <QuotationsHeader onAddPress={() => router.push('/quotation-edit')} onFinderPress={() => router.push('/rate-finder')} onRemovePayouts={() => setPayoutSheet(true)} />
+      <QuotationsHeader onAddPress={() => router.push('/quotation-edit')} onFinderPress={() => router.push('/rate-finder')} onMorePress={() => setMoreSheet(true)} />
       <FlatList
         key="companies"
         data={first ? [] : companyItems}
@@ -498,6 +511,7 @@ export default function QuotationsScreen() {
       />
       {sheetEl}
       {payoutSheetEl}
+      {moreSheetEl}
     </SafeAreaView>
   );
 }

@@ -11,7 +11,7 @@ import {
   type ReportSource,
   type TemplateLayout,
 } from '@mercon/shared-types';
-import { inspectTemplate } from '../services/reports/xlsxTemplate/inspect';
+import { inspectTemplate, storedSheetGrid } from '../services/reports/xlsxTemplate/inspect';
 import { generateFromTemplate, type ReportRow } from '../services/reports/xlsxTemplate/splice';
 import { fetchTripRows, TripReportFilters } from '../services/reports/xlsxTemplate/tripReportData';
 import { fetchStatementRows } from '../services/reports/xlsxTemplate/statementData';
@@ -282,6 +282,27 @@ export const getReportTemplate = async (req: Request, res: Response) => {
   } catch (error) {
     logger.error({ err: error }, 'Get report template error:');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to get trip sheet format' } });
+  }
+};
+
+/**
+ * GET /report-templates/:id/sample — the top of a saved format's own Excel
+ * (title rows, header, sample rows) and each column's sample value, so the
+ * phone can show the sheet and the samples while editing a saved format.
+ */
+export const getReportTemplateSample = async (req: Request, res: Response) => {
+  try {
+    const template = await prisma.reportTemplate.findFirst({
+      where: { id: req.params.id as string, deletedAt: null },
+      select: { file_data: true, layout: true },
+    });
+    if (!template) return notFound(res);
+    const layout = template.layout as unknown as TemplateLayout;
+    const sample = await storedSheetGrid(Buffer.from(template.file_data), layout);
+    res.json({ success: true, data: sample ?? { grid: null, samples: {}, allSheets: [] } });
+  } catch (error) {
+    logger.error({ err: error }, 'Report template sample error:');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not read the format’s file' } });
   }
 };
 

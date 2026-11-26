@@ -63,7 +63,7 @@ export default function ProfitReportScreen() {
   const custCols: Col<CustomerProfit>[] = [
     { key: 'c', title: 'Customer', width: 140, render: (c) => <Who kind="customer" name={niceName(c.name)} image={c.logo} strong size={26} /> },
     { key: 'p', title: 'Profit', width: 104, render: (c) => <DataBar share={Math.abs(c.margin) / maxCust} color={c.margin < 0 ? R.late : R.ok}><T strong color={c.margin < 0 ? R.late : R.ink}>{sar(c.margin)}</T></DataBar> },
-    { key: 'm', title: 'Margin', width: 66, align: 'right', fill: (c) => (c.margin_pct != null && c.margin_pct < 0 ? R.lateSoft : undefined), render: (c) => <T strong color={marginColor(c.margin_pct)}>{c.margin_pct == null ? '—' : `${c.margin_pct}%`}</T> },
+    { key: 'm', title: 'Margin', width: 66, align: 'right', fill: (c) => (c.margin_pct != null && c.margin_pct < 0 ? R.lateSoft : undefined), render: (c) => <T strong color={marginColor(c.cost > 0 ? c.margin_pct : null)}>{c.margin_pct == null || c.cost <= 0 ? '—' : `${c.margin_pct}%`}</T> },
     { key: 's', title: 'Share', width: 60, align: 'right', render: (c) => <T>{c.share_pct == null ? '—' : `${Math.round(c.share_pct)}%`}</T> },
     { key: 'r', title: 'Revenue', width: 84, align: 'right', render: (c) => <T>{sar(c.revenue)}</T> },
     { key: 'dp', title: 'Driver pay', width: 84, align: 'right', render: (c) => <T>{sar(c.driver_pay)}</T> },
@@ -77,7 +77,7 @@ export default function ProfitReportScreen() {
   const truckCols: Col<TruckProfit>[] = [
     { key: 't', title: 'Truck', width: 132, render: (t) => <Who kind="truck" name={t.plate} image={t.image} strong size={26} /> },
     { key: 'p', title: 'Net profit', width: 104, render: (t) => <DataBar share={Math.abs(t.net_profit) / maxTruck} color={t.net_profit < 0 ? R.late : R.ok}><T strong color={t.net_profit < 0 ? R.late : R.ink}>{sar(t.net_profit)}</T></DataBar> },
-    { key: 'm', title: 'Margin', width: 66, align: 'right', fill: (t) => (t.margin_pct != null && t.margin_pct < 0 ? R.lateSoft : undefined), render: (t) => <T strong color={marginColor(t.margin_pct)}>{t.margin_pct == null ? '—' : `${t.margin_pct}%`}</T> },
+    { key: 'm', title: 'Margin', width: 66, align: 'right', fill: (t) => (t.margin_pct != null && t.margin_pct < 0 ? R.lateSoft : undefined), render: (t) => <T strong color={marginColor(t.total_costs > 0 ? t.margin_pct : null)}>{t.margin_pct == null || t.total_costs <= 0 ? '—' : `${t.margin_pct}%`}</T> },
     { key: 'r', title: 'Revenue', width: 84, align: 'right', render: (t) => <T>{sar(t.revenue)}</T> },
     { key: 'f', title: 'Fuel', width: 74, align: 'right', fill: (t) => (t.flags.no_fuel ? R.warnSoft : undefined), render: (t) => <T color={t.flags.no_fuel ? R.warn : undefined}>{t.flags.no_fuel ? 'None' : sar(t.fuel)}</T> },
     { key: 'mt', title: 'Maint.', width: 70, align: 'right', render: (t) => <T dim={!t.maintenance}>{sar(t.maintenance)}</T> },
@@ -95,7 +95,7 @@ export default function ProfitReportScreen() {
     },
     { key: 'v', title: 'Verdict', width: 112, render: (r) => <View style={[s.verdict, { backgroundColor: VERDICT[r.verdict].bg }]}><Text style={[s.verdictText, { color: VERDICT[r.verdict].fg }]}>{VERDICT[r.verdict].label}</Text></View> },
     { key: 'p', title: 'Profit', width: 100, render: (r) => <DataBar share={Math.abs(r.margin) / maxRoute} color={r.margin < 0 ? R.late : R.ok}><T strong>{sar(r.margin)}</T></DataBar> },
-    { key: 'm', title: 'Margin', width: 64, align: 'right', render: (r) => <T strong color={marginColor(r.margin_pct)}>{r.margin_pct == null ? '—' : `${r.margin_pct}%`}</T> },
+    { key: 'm', title: 'Margin', width: 64, align: 'right', render: (r) => <T strong color={marginColor(r.cost > 0 ? r.margin_pct : null)}>{r.margin_pct == null || r.cost <= 0 ? '—' : `${r.margin_pct}%`}</T> },
     { key: 'o', title: 'On time', width: 92, render: (r) => <DataBar share={(r.on_time_pct ?? 0) / 100} color={r.on_time_pct == null ? R.faint : r.on_time_pct >= 85 ? R.ok : r.on_time_pct >= 70 ? R.warn : R.late}><T strong color={r.on_time_pct == null ? R.faint : r.on_time_pct >= 85 ? R.ok : r.on_time_pct >= 70 ? R.warn : R.late}>{r.on_time_pct == null ? 'No times' : `${Math.round(r.on_time_pct)}%`}</T></DataBar> },
     { key: 'l', title: 'Avg late', width: 70, align: 'right', render: (r) => <T dim={r.avg_late_min == null}>{r.avg_late_min == null ? '—' : `${r.avg_late_min} m`}</T> },
     { key: 'pt', title: 'Profit / trip', width: 88, align: 'right', render: (r) => <T>{sar(r.avg_margin)}</T> },
@@ -112,6 +112,7 @@ export default function ProfitReportScreen() {
       parts={[{ label: 'Driver pay', v: d.driver_pay, c: '#7C8BA1' }, { label: 'Hired trucks', v: d.subcontract, c: '#B9A1D8' }, { label: 'Fuel & costs', v: d.expenses, c: R.coral }, { label: 'Profit', v: Math.max(0, d.margin), c: R.ok }]} />;
     if (d.unpriced_trips) fixes.push({ text: `${d.unpriced_trips} trips have no price — they count as zero revenue`, go: () => router.push('/unpriced-trips') });
     if (d.loss_trips) fixes.push({ text: `${d.loss_trips} trips cost more than they earned` });
+    if (d.revenue > 0 && d.cost <= 0) fixes.unshift({ text: 'No driver pay, fuel or costs entered — profit shows as revenue', go: () => router.push('/costs') });
   } else if (kind === 'trucks' && trucks.data) {
     const d = trucks.data.summary;
     summary = <MoneySummary profit={d.net_profit} pct={d.margin_pct} revenue={d.revenue} cost={d.total_costs} trips={null} extra={`${d.profitable} earning · ${d.losing} losing`}
@@ -205,13 +206,16 @@ function MoneySummary({ profit, pct, revenue, cost, trips, parts, extra }: {
   profit: number; pct: number | null; revenue: number; cost: number; trips: number | null; extra?: string; parts: { label: string; v: number; c: string }[];
 }) {
   const total = parts.reduce((a, p) => a + Math.max(0, p.v), 0) || 1;
+  // No costs entered: the "profit" is just revenue — a green 100% ring would lie (Reports plan §4).
+  const noCosts = cost <= 0 && revenue > 0;
   return (
     <View style={s.summary}>
       <View style={s.heroRow}>
-        <Ring pct={pct} color={marginColor(pct)} />
+        <Ring pct={noCosts ? null : pct} color={marginColor(noCosts ? null : pct)} />
         <View style={{ flex: 1 }}>
-          <Text style={s.label}>Profit</Text>
-          <Text style={[s.big, MONO, profit < 0 && { color: R.late }]}>{`SAR ${sar(profit)}`}</Text>
+          <Text style={s.label}>{noCosts ? 'Revenue' : 'Profit'}</Text>
+          <Text style={[s.big, MONO, profit < 0 && { color: R.late }]}>{`SAR ${sar(noCosts ? revenue : profit)}`}</Text>
+          {noCosts ? <Text style={[s.sub, { color: R.warn, fontWeight: '700' }]}>No costs entered yet</Text> : null}
           <Text style={s.sub}>{extra ?? (trips != null ? `${trips} finished trips` : '')}</Text>
         </View>
       </View>
@@ -219,7 +223,7 @@ function MoneySummary({ profit, pct, revenue, cost, trips, parts, extra }: {
         <View style={s.fig}><Text style={s.label}>Revenue</Text><Text style={[s.figValue, MONO]}>{k(revenue)}</Text></View>
         <View style={[s.fig, { borderRightWidth: 0 }]}><Text style={s.label}>Costs</Text><Text style={[s.figValue, MONO]}>{k(cost)}</Text></View>
       </View>
-      <View>
+      {noCosts ? null : <View>
         <Text style={[s.label, { marginBottom: 6 }]}>Where the revenue went</Text>
         <View style={s.stack}>{parts.filter((p) => p.v > 0).map((p) => <View key={p.label} style={{ flex: p.v / total, backgroundColor: p.c }} />)}</View>
         <View style={s.legend}>
@@ -230,7 +234,7 @@ function MoneySummary({ profit, pct, revenue, cost, trips, parts, extra }: {
             </View>
           ))}
         </View>
-      </View>
+      </View>}
     </View>
   );
 }

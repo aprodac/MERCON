@@ -2,11 +2,11 @@
  * The rest of the trip: what to fix before it starts (or how it went), truck
  * and driver, money, the key facts, and paperwork.
  */
-import React, { useState } from 'react';
+import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Linking, Image } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
-  Check, ChevronRight, FileText, Files, ListOrdered, Phone, Plus, Receipt, Smartphone, Truck, UploadCloud, UserRound, X,
+  Check, ChevronRight, FileText, Files, ListOrdered, Phone, Plus, Receipt, Smartphone, Truck, UploadCloud, X,
 } from 'lucide-react-native';
 import type { LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
@@ -14,7 +14,7 @@ import { dutyEndsAt, transitLegs } from '@mercon/shared-types';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { DriverAvatar } from '../../../drivers/components/DriverAvatar';
 import { PhoneActivityRow } from '../../../drivers/phone/PhoneActivityRow';
-import { DocumentPackSheet, type PackOwnerKind } from '../../../documents/DocumentPackSheet';
+import { CrewDocuments } from './CrewDocuments';
 import { initialsOf, niceName } from '../../create/components/ui';
 import { transitText } from '../../create/components/TransitSheet';
 import type { LiveGpsFix, OperatorTripDetail, OperatorTripDocument, TripOverview, TripPhase } from '../../../../lib/operator';
@@ -30,7 +30,8 @@ interface Props {
   onCharges: () => void;
   onUpload: () => void;
   onActivity: () => void;
-  onOpenDoc: (doc: OperatorTripDocument) => void;
+  /** Opens one paperwork document in the viewer; the rest of the list is a swipe away. */
+  onOpenDoc: (doc: OperatorTripDocument, all: OperatorTripDocument[]) => void;
 }
 
 /**
@@ -105,6 +106,16 @@ export function DetailsTab({ trip, phase, overview, f, onChange, onCharges, onUp
         <Assignment trip={trip} phase={phase} overview={overview} f={f} onChange={onChange} />
       </Section>
 
+      {!trip.is_third_party && (trip.driver || trip.vehicle) ? (
+        <Section title="Driver & truck documents" icon={Files} tone="sky">
+          <CrewDocuments
+            driver={trip.driver ? { kind: 'Driver', id: trip.driver.id, name: niceName(`${trip.driver.first_name} ${trip.driver.last_name}`), avatarUrl: trip.driver.avatar_url } : null}
+            truck={trip.vehicle ? { kind: 'Vehicle', id: trip.vehicle.id, name: trip.vehicle.plate_number || 'Truck' } : null}
+            trip={{ ref: trip.ref_id, route: routeLine(trip), date: trip.planned_start ? f.dayTime(trip.planned_start) : null }}
+          />
+        </Section>
+      ) : null}
+
       <Section title="Financials" icon={Receipt} tone="green">
         <MoneyCard trip={trip} onCharges={onCharges} />
       </Section>
@@ -119,7 +130,7 @@ export function DetailsTab({ trip, phase, overview, f, onChange, onCharges, onUp
       <Card style={{ paddingVertical: 4 }}>
         {paperwork.length === 0 ? <Text style={[s.muted, { paddingVertical: 12 }]}>No paperwork yet. Driver photos are on the Updates tab.</Text> : (
           paperwork.map((d) => (
-            <TouchableOpacity key={d.id} style={s.doc} activeOpacity={0.6} onPress={() => onOpenDoc(d)}>
+            <TouchableOpacity key={d.id} style={s.doc} activeOpacity={0.6} onPress={() => onOpenDoc(d, paperwork)}>
               <FileText size={18} color={MUTED} />
               <View style={{ flex: 1 }}>
                 <Text style={s.docName} numberOfLines={1}>{d.documentType?.name || d.title || d.doc_type || 'Document'}</Text>
@@ -262,7 +273,6 @@ function Feed({ icon: Icon, label, fix, missing }: { icon: typeof Truck; label: 
 
 function Assignment({ trip, phase, overview, f, onChange }: { trip: OperatorTripDetail; phase: TripPhase; overview: TripOverview | null; f: Formatters; onChange: (w: 'driver' | 'truck') => void }) {
   const router = useRouter();
-  const [pack, setPack] = useState<{ kind: PackOwnerKind; id: string; name: string } | null>(null);
   const d = trip.driver;
   const v = trip.vehicle;
   const co = trip.coDriver;
@@ -331,33 +341,11 @@ function Assignment({ trip, phase, overview, f, onChange }: { trip: OperatorTrip
           <Feed icon={Smartphone} label="Driver app" fix={unit?.driver_gps} missing={phase === 'planned' ? 'Off trip' : 'Not sending'} />
         </View>
       ) : null}
-      {!tp && (v || d) ? (
-        <View style={s.packRow}>
-          <TouchableOpacity style={[s.packBtn, !v && s.off]} disabled={!v} onPress={() => v && setPack({ kind: 'Vehicle', id: v.id, name: v.plate_number || 'Truck' })} activeOpacity={0.7}>
-            <Files size={15} color={INK} strokeWidth={2.1} />
-            <Text style={s.linkBtnText}>Truck documents</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={[s.packBtn, !d && s.off]} disabled={!d} onPress={() => d && setPack({ kind: 'Driver', id: d.id, name: driverName })} activeOpacity={0.7}>
-            <UserRound size={15} color={INK} strokeWidth={2.1} />
-            <Text style={s.linkBtnText}>Driver documents</Text>
-          </TouchableOpacity>
-        </View>
-      ) : null}
-      {pack ? (
-        <DocumentPackSheet
-          visible
-          onClose={() => setPack(null)}
-          kind={pack.kind}
-          ownerId={pack.id}
-          ownerName={pack.name}
-          trip={{ ref: trip.ref_id, route: routeLine(trip), date: trip.planned_start ? f.dayTime(trip.planned_start) : null }}
-        />
-      ) : null}
     </Card>
   );
 }
 
-/** "Riyadh → Jeddah → Riyadh" for the details page of a document pack. */
+/** "Riyadh → Jeddah → Riyadh" for the details page of a document pack (Driver & truck documents → One PDF). */
 function routeLine(trip: OperatorTripDetail): string | null {
   const stops = sortedStops(trip);
   if (!stops.length) return null;
@@ -461,8 +449,6 @@ const s = StyleSheet.create({
   changeText: { fontSize: 13, fontWeight: '600', color: INK },
   coRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: '#F8F9FB' },
   phoneRow: { paddingHorizontal: 14, paddingTop: 0, paddingBottom: 10 },
-  packRow: { flexDirection: 'row', gap: 8, padding: 12, borderTopWidth: 1, borderTopColor: '#F1F1F3' },
-  packBtn: { flex: 1, height: 40, borderRadius: 12, backgroundColor: '#F4F4F5', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
   off: { opacity: 0.4 },
   coText: { flex: 1, fontSize: 13, fontWeight: '700', color: INK },
   feeds: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: '#F8F9FB', borderBottomLeftRadius: 18, borderBottomRightRadius: 18 },

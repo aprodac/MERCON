@@ -18,6 +18,7 @@ import { useLanguage, formatCurrency, LanguageMode } from '@mercon/mobile-shared
 import { API_URL } from '@mercon/mobile-shared/lib/api';
 import { formatDay, formatDayTime, formatTime } from '@mercon/mobile-shared/lib/dates';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 const FILE_BASE = API_URL.replace(/\/api\/?$/, '');
 
@@ -77,7 +78,7 @@ const ChargeRowItem = ({
   const [imgError, setImgError] = useState(false);
   const pickup = item.stops?.find((s) => s.stop_type === 'Pickup');
   const dropoff = item.stops?.find((s) => s.stop_type === 'Dropoff');
-  const fromCity = stopLabel(pickup) ?? 'Mercon Hub';
+  const fromCity = stopLabel(pickup) ?? brandText('Mercon Hub');
   const toCity = stopLabel(dropoff) ?? 'Destination';
   const dateSource = item.actual_end ?? item.planned_end ?? item.actual_start ?? item.planned_start ?? null;
 
@@ -112,7 +113,7 @@ const ChargeRowItem = ({
       {/* Main Details Column */}
       <View style={styles.rowContentCol}>
         <Text style={styles.rowCompanyName} numberOfLines={1}>
-          {item.customer?.name ?? 'Mercon Logistics'}
+          {item.customer?.name ?? brandText('Mercon Logistics')}
         </Text>
 
         {/* Route */}

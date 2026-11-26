@@ -3,6 +3,7 @@ import { AuthenticatedRequest } from '../middlewares/auth';
 import { logAuditEvent } from '../services/auditService';
 import { activateProduction, connectWithOtp, getZatcaConfig, resetConnection, saveProfile, toStatus, ZatcaOnboardingError } from '../services/zatca/onboarding';
 import { ZatcaApiError } from '../services/zatca/zatcaApi';
+import { runComplianceChecks, ZatcaRejectedError } from '../services/zatca/einvoicing';
 import { DataKeyMissingError, DataKeyUnavailableError } from '../services/secrets/secretBox';
 
 function sendError(res: Response, err: unknown) {
@@ -13,6 +14,9 @@ function sendError(res: Response, err: unknown) {
     // ZATCA said no (bad OTP, invalid CSR…) or couldn't be reached. 4xx, not
     // 502: the dashboard hides 5xx messages, and this one is meant to be read.
     return res.status(422).json({ success: false, error: { code: 'ZATCA_REJECTED', message: err.message } });
+  }
+  if (err instanceof ZatcaRejectedError) {
+    return res.status(409).json({ success: false, error: { code: 'ZATCA_WRONG_STEP', message: err.message } });
   }
   if (err instanceof DataKeyMissingError) {
     return res.status(409).json({ success: false, error: { code: 'DATA_KEY_MISSING', message: err.message } });
@@ -47,8 +51,25 @@ export const updateZatcaProfile = async (req: AuthenticatedRequest, res: Respons
 
 export const connectZatca = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const config = await connectWithOtp(req.body.otp, req.user?.id);
+    let config = await connectWithOtp(req.body.otp, req.user?.id);
     await logAuditEvent({ req, action: 'ZATCA_COMPLIANCE_CERTIFICATE_ISSUED', entityType: 'ZatcaConfig', entityId: config.id, metadata: { environment: config.environment } });
+    // Step 3 runs straight away: sign the sample documents and let ZATCA check them.
+    try {
+      config = await runComplianceChecks(req.user?.id);
+    } catch (err) {
+      console.error('[zatca] compliance checks after connect failed', err);
+    }
+    res.json({ success: true, data: toStatus(config) });
+  } catch (err) {
+    sendError(res, err);
+  }
+};
+
+/** Runs (or re-runs) ZATCA's compliance checks with signed sample documents. */
+export const runZatcaComplianceChecks = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const config = await runComplianceChecks(req.user?.id);
+    await logAuditEvent({ req, action: 'ZATCA_COMPLIANCE_CHECKS_RUN', entityType: 'ZatcaConfig', entityId: config.id, metadata: { status: config.status } });
     res.json({ success: true, data: toStatus(config) });
   } catch (err) {
     sendError(res, err);

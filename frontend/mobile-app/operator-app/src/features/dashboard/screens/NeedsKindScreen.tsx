@@ -12,6 +12,7 @@ import { Toast } from '@mercon/mobile-shared/components/Toast';
 import { AppTopBar } from '@/components/AppTopBar';
 import { EmptyState, SectionLabel, SkeletonCard, BG, p } from '../../notifications/components/parts';
 import { useDashboardRefresh } from '../hooks';
+import { useCards } from '../../notifications/hooks/useCards';
 import { useActionInbox } from '../actions/useActionInbox';
 import { useActionIntent } from '../actions/useActionIntent';
 import { ActionRow, worstFirst } from '../actions/NeedsAction';
@@ -48,6 +49,10 @@ function KindList({ kind: param }: { kind?: string }) {
   const { onIntent, openTrip, toast, setToast } = useActionIntent();
   const { refreshing, refresh } = useDashboardRefresh();
   const items = useMemo(() => inbox.items.filter((i) => i.kind === kind), [inbox.items, kind]);
+  // Faces, trip tags and route on each row — the same cards Notifications → To do uses (22 Nov).
+  const tripIds = useMemo(() => items.map((i) => i.tripId), [items]);
+  const driverIds = useMemo(() => items.map((i) => i.driverId), [items]);
+  const cards = useCards(tripIds, driverIds);
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
   return (
@@ -70,7 +75,7 @@ function KindList({ kind: param }: { kind?: string }) {
                 <SectionLabel title={sec.title} count={list.length} tone={sec.urgency === 'now' ? 'red' : undefined} />
                 <View style={p.card}>
                   {list.map((item, i) => (
-                    <ActionRow key={item.key} item={item} first={i === 0} now={now} onIntent={onIntent} onOpenTrip={(id) => openTrip(id)} />
+                    <ActionRow key={item.key} item={item} first={i === 0} now={now} cards={cards} onIntent={onIntent} onOpenTrip={(id) => openTrip(id)} />
                   ))}
                 </View>
               </View>
