@@ -1,7 +1,8 @@
 import { Response, NextFunction } from 'express';
 import { AuthenticatedRequest } from './auth';
 import { prisma } from '../db';
-import { getEnabledModules } from '../controllers/settingsController';
+import { getEnabledModules, isFeatureEnabled } from '../controllers/settingsController';
+import type { FeatureKey } from '@mercon/shared-types';
 import { hasPermission } from '../config/permissions';
 
 /**
@@ -94,6 +95,25 @@ export const requireModuleEnabled = (moduleKey: string) => {
       next();
     } catch (error) {
       return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to verify module status' } });
+    }
+  };
+};
+
+/**
+ * Gates routes on a feature (a switch inside a module, FEATURE_KEYS in shared-types). Superadmins pass,
+ * as with modules. `publicNotFound`: for public pages (no user), answer 404 as for an unknown link.
+ */
+export const requireFeatureEnabled = (feature: FeatureKey, opts: { publicNotFound?: boolean } = {}) => {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    try {
+      if ((req.user as any)?.isSuperAdmin === true) return next();
+      if (await isFeatureEnabled(feature)) return next();
+      if (opts.publicNotFound) {
+        return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'This link is not available.' } });
+      }
+      return res.status(403).json({ success: false, error: { code: 'FEATURE_DISABLED', message: `This feature (${feature}) is switched off for this company.` } });
+    } catch {
+      return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to verify feature status' } });
     }
   };
 };

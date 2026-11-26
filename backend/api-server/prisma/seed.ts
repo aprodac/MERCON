@@ -1,6 +1,6 @@
 import { PrismaClient, Role, DocOwnerType, DocRequirement, DocType } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { DEFAULT_MODULE_KEYS } from '@mercon/shared-types';
+import { DEFAULT_MODULE_KEYS, MODULE_KEYS, moduleDef } from '@mercon/shared-types';
 
 const prisma = new PrismaClient();
 
@@ -161,6 +161,7 @@ async function main() {
     create: {
       id: 'singleton',
       enabledModules: [...DEFAULT_MODULE_KEYS],
+      knownModules: [...MODULE_KEYS],
       vatNumber: '312709215800003',
       crNumber: '1009152862',
     },
@@ -277,21 +278,33 @@ async function backfillDocumentsModule() {
   }
 }
 
+/**
+ * Modules added to the product after a deployment was created: switch each on once (when it is on by
+ * default, shared-types MODULES), then remember it in `knownModules` so it is never switched back on
+ * after someone turned it off. The first run only records what the product has today and changes
+ * nothing. (Before this, every default module missing from `enabledModules` was put back on at every
+ * container start, so switching one off never survived a deploy.)
+ */
 async function backfillNewModuleKeys() {
   const settings = await prisma.settings.findUnique({ where: { id: 'singleton' } });
-  if (settings) {
-    // Opt-in modules (OPT_IN_MODULE_KEYS, e.g. job orders) are never added here:
-    // a client turns them on in Module governance.
-    const missingKeys = DEFAULT_MODULE_KEYS.filter((k) => !settings.enabledModules.includes(k));
-    if (missingKeys.length > 0) {
-      const updatedModules = Array.from(new Set([...settings.enabledModules, ...missingKeys]));
-      await prisma.settings.update({
-        where: { id: 'singleton' },
-        data: { enabledModules: updatedModules },
-      });
-      console.log(`  ✓ Backfilled ${missingKeys.length} new module keys to Settings`);
-    }
+  if (!settings) return;
+  const known = new Set(settings.knownModules ?? []);
+  if (known.size === 0) {
+    await prisma.settings.update({ where: { id: 'singleton' }, data: { knownModules: [...MODULE_KEYS] } });
+    console.log(`  ✓ Recorded ${MODULE_KEYS.length} known module keys (nothing switched on or off)`);
+    return;
   }
+  const fresh = MODULE_KEYS.filter((k) => !known.has(k));
+  if (!fresh.length) return;
+  const turnOn = fresh.filter((k) => moduleDef(k)?.defaultOn && !settings.enabledModules.includes(k) && !settings.hiddenModules.includes(k));
+  await prisma.settings.update({
+    where: { id: 'singleton' },
+    data: {
+      enabledModules: Array.from(new Set([...settings.enabledModules, ...turnOn])),
+      knownModules: Array.from(new Set([...known, ...fresh])),
+    },
+  });
+  console.log(`  ✓ New modules offered: ${fresh.join(', ')}${turnOn.length ? ` (switched on: ${turnOn.join(', ')})` : ' (left off)'}`);
 }
 
 /**

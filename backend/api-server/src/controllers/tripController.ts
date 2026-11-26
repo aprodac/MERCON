@@ -30,6 +30,7 @@ import { whatsappService } from '../services/whatsappService';
 import { getTripMediaPurge } from '../services/media/tripMediaRetention';
 import { findSameDayTrips } from '../services/sameDayTrips';
 import { findLeaveClash } from '../services/driverLeave';
+import { isFeatureEnabled } from './settingsController';
 import { blocksTripDelete, notifyCompletedTripsDeleted } from '../services/tripDeleteNotice';
 import { PENDING_SEND_WHERE } from '../services/timesToCheck';
 
@@ -1068,7 +1069,8 @@ export const createTrip = async (req: Request, res: Response) => {
               ref_id,
               ...(awb_number ? { awb_number: String(awb_number).trim() } : {}),
               customerId: customer_id,
-              driver_workflow: customer.driver_workflow || 'NATIVE',
+              // Customer-app check switched off (feature trips:customer-app): new trips use the normal driver flow.
+              driver_workflow: (await isFeatureEnabled('trips:customer-app')) ? customer.driver_workflow || 'NATIVE' : 'NATIVE',
               ...(driver_id ? { driverId: driver_id } : {}),
               ...(co_driver_id ? { co_driver_id: co_driver_id } : {}),
               ...(vehicle_id ? { vehicleId: vehicle_id } : {}),
@@ -1451,7 +1453,8 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
               ...(rowAwb ? { awb_number: rowAwb } : {}),
               carrier_name: carrierName,
               customerId: customer.id,
-              driver_workflow: customer.driver_workflow || 'NATIVE',
+              // Customer-app check switched off (feature trips:customer-app): new trips use the normal driver flow.
+              driver_workflow: (await isFeatureEnabled('trips:customer-app')) ? customer.driver_workflow || 'NATIVE' : 'NATIVE',
               ...(driverId ? { driverId } : {}),
               ...(row.co_driver_id ? { co_driver_id: row.co_driver_id } : {}),
               co_driver_payout: finalRowCoDriverPayout,

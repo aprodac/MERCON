@@ -29,18 +29,40 @@ import { isOnRoad, operatorService } from '@/lib/operator';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TONE, type Tone } from '@/features/trips/details/tripDetailsModel';
 import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
-import { api } from '@mercon/mobile-shared/lib/api';
+import { MODULE_STATE_KEY, allows, fetchModuleState, type ModuleGate } from '@mercon/mobile-shared/lib/modules';
 
-/** Which opt-in modules this deployment has on; [] when settings can't be read. */
-async function enabledOptInModules(): Promise<string[]> {
-  try {
-    const { data } = await api.get('/settings');
-    const mods: unknown = data?.data?.enabledModules;
-    return Array.isArray(mods) ? (mods as string[]).filter((m) => m === 'job-orders' || m === 'driver-leave') : [];
-  } catch {
-    return [];
-  }
-}
+/**
+ * Menu routes that belong to a module or a feature (shared-types MODULES); hidden while it is off for
+ * the deployment (Settings → Modules on the web). Routes not listed always show.
+ */
+const ROUTE_GATES: Record<string, ModuleGate> = {
+  '/': { module: 'dashboard' },
+  '/trips': { module: 'trips' },
+  '/orders': { module: 'job-orders' },
+  '/drivers': { module: 'drivers' },
+  '/leave': { module: 'driver-leave' },
+  '/fleet-map': { module: 'trips' },
+  '/fuel': { module: 'expenses', feature: 'expenses:fuel-log' },
+  '/transit': { module: 'quotations' },
+  '/vehicles': { module: 'vehicles' },
+  '/third-party': { module: 'third-party' },
+  '/maintenance': { module: 'maintenance' },
+  '/quotations': { module: 'quotations' },
+  '/invoices': { module: 'finance' },
+  '/invoice-layout': { module: 'finance' },
+  '/zatca': { module: 'zatca' },
+  '/finance-reports': { module: 'finance' },
+  '/bills': { module: 'finance' },
+  '/driver-pay': { module: 'finance' },
+  '/advances': { module: 'finance' },
+  '/bank': { module: 'finance' },
+  '/expenses': { module: 'expenses' },
+  '/reports': { module: 'reports' },
+  '/documents': { module: 'documents' },
+  '/customers': { module: 'customers' },
+  '/links': { module: 'trips', feature: 'trips:tracking-links' },
+  '/recycle-bin': { module: 'recycle-bin' },
+};
 
 const ZINC = {
   fg: '#3E3C3D',
@@ -67,8 +89,6 @@ interface MenuItem {
   tone?: Tone | 'brand';
   /** Only Admins see it (the server refuses everyone else too). */
   adminOnly?: boolean;
-  /** Only when this opt-in module is switched on for the deployment (Settings → Modules on the web). */
-  optInModule?: 'job-orders' | 'driver-leave';
 }
 
 interface MenuGroup {
@@ -85,9 +105,9 @@ const GROUPS: MenuGroup[] = [
     items: [
       { Icon: House, label: 'Home', route: '/', keywords: 'dashboard needs action', tone: 'brand' },
       { Icon: Route, label: 'Trips', route: '/trips', badges: ['trips', 'tripsLate'], keywords: 'schedule history', tone: 'violet' },
-      { Icon: ClipboardList, label: 'Orders', route: '/orders', optInModule: 'job-orders', keywords: 'job orders customer orders services', tone: 'violet' },
+      { Icon: ClipboardList, label: 'Orders', route: '/orders', keywords: 'job orders customer orders services', tone: 'violet' },
       { Icon: Users, label: 'Drivers', route: '/drivers', tone: 'green' },
-      { Icon: CalendarDays, label: 'Driver leave', route: '/leave', optInModule: 'driver-leave', keywords: 'leave vacation holiday sick off days requests', tone: 'violet' },
+      { Icon: CalendarDays, label: 'Driver leave', route: '/leave', keywords: 'leave vacation holiday sick off days requests', tone: 'violet' },
       { Icon: Bell, label: 'Notifications', route: '/notifications', badges: ['notifications'], keywords: 'alerts', tone: 'amber' },
     ],
   },
@@ -241,15 +261,15 @@ export function OperatorSidebarDrawer({ visible, onClose, side = 'right' }: Oper
   }, [visible, hidden, mounted, slideAnim, backdropAnim]);
 
   const { role } = useAuth();
-  // Opt-in modules switched on for this deployment (Settings → Modules on the web).
-  const optIn = useQuery({ queryKey: ['settings', 'opt-in-modules'], queryFn: enabledOptInModules, enabled: visible, staleTime: 5 * 60_000 });
+  // Modules and features switched on for this deployment (Settings → Modules on the web).
+  const modules = useQuery({ queryKey: MODULE_STATE_KEY, queryFn: fetchModuleState, enabled: visible, staleTime: 5 * 60_000 });
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
     const visible = (i: MenuItem) => (!i.adminOnly || role === 'Admin')
-      && (!i.optInModule || optIn.data?.includes(i.optInModule) === true)
+      && allows(modules.data, ROUTE_GATES[i.route])
       && (!q || `${i.label} ${i.keywords ?? ''}`.toLowerCase().includes(q));
     return GROUPS.map((g) => ({ ...g, items: g.items.filter(visible) })).filter((g) => g.items.length);
-  }, [query, role, optIn.data]);
+  }, [query, role, modules.data]);
 
   const go = (route: string) => {
     onClose();

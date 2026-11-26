@@ -2253,6 +2253,11 @@ model Settings {
   // Module keys this deployment shows/allows.
   enabledModules        String[] @default([])
   hiddenModules         String[] @default([])
+  // Switches inside modules (FEATURE_KEYS in shared-types) that are off; a feature is on unless listed.
+  disabledFeatures      String[] @default([])
+  // Every module key this deployment has already been offered: the seed switches a module added to the
+  // product later on once (when it is on by default) and never again after someone turned it off.
+  knownModules          String[] @default([])
   defaultRedirectModule String?  @default("quotations")
 
   // Theme palette and custom status colors for UI branding customization

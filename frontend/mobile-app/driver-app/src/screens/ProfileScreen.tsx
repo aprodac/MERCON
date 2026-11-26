@@ -11,6 +11,7 @@ import {
   ChevronRight, ChevronLeft, ChevronDown, Camera, CheckCircle2, Award, Check, Wallet, X, Lock, ExternalLink,
 User, HeartPulse, HelpCircle, LogOut, Bell, Siren, CalendarDays, ChevronRight as ChevronRightIcon } from 'lucide-react-native';
 import { myLeaveApi } from '@mercon/mobile-shared/lib/leave';
+import { allows, fetchModuleState } from '@mercon/mobile-shared/lib/modules';
 import { Avatar } from '@mercon/mobile-shared/components/Avatar';
 import { DriverChargePill } from '../components/DriverChargePill';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
@@ -156,6 +157,9 @@ export default function ProfileScreen() {
   // "My leave" only where the office uses leave (module driver-leave); a 403 hides it.
   const [leaveOn, setLeaveOn] = useState(false);
   useFocusEffect(React.useCallback(() => { myLeaveApi.list().then(() => setLeaveOn(true), () => setLeaveOn(false)); }, []));
+  // Documents hide while the Documents module is off for the company (Settings → Modules on the web).
+  const [documentsOn, setDocumentsOn] = useState(true);
+  useFocusEffect(React.useCallback(() => { fetchModuleState().then((st) => setDocumentsOn(allows(st, { module: 'documents' }))); }, []));
   const { items: notifications } = useNotifications();
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
@@ -348,6 +352,8 @@ export default function ProfileScreen() {
           </TouchableOpacity>
           <View style={styles.menuDivider} />
 
+{documentsOn && (
+            <>
           <TouchableOpacity style={styles.menuItem} activeOpacity={0.7} onPress={() => router.push('/documents' as any)}>
             <View style={[styles.iconCircle, { backgroundColor: '#EFF6FF' }]}>
               <FileText size={20} color="#2563EB" strokeWidth={1.8} />
@@ -358,6 +364,8 @@ export default function ProfileScreen() {
             <ChevronRightIcon size={18} color="#A1A1AA" style={flipInRTL} />
           </TouchableOpacity>
           <View style={styles.menuDivider} />
+            </>
+          )}
 
           <TouchableOpacity style={styles.menuItem} activeOpacity={0.7} onPress={() => router.push('/notifications' as any)}>
             <View style={[styles.iconCircle, { backgroundColor: '#FFF0ED' }]}>
