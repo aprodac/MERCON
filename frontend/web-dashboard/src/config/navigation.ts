@@ -5,7 +5,7 @@ import {
   FolderTree, CalendarCheck, BarChart3, FileBarChart, Coins, TrendingUp,
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
-  ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, ClipboardList,
+  ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, ClipboardList, ListChecks,
 } from 'lucide-react';
 import { OPT_IN_MODULE_KEYS, type ModuleKey } from '@mercon/shared-types';
 
@@ -149,7 +149,11 @@ export const NAV_PAGES: NavPage[] = [
     id: 'trips', label: 'Trips', path: '/trips', icon: Truck, section: 'operations', moduleKey: 'trips', keywords: ['dispatch', 'shipments'],
     match: (p) => p === '/trips' || (p.startsWith('/trips/') && !p.startsWith('/trips/monthly')),
   },
-  { id: 'job-orders', label: 'Orders', path: '/orders', icon: ClipboardList, section: 'operations', moduleKey: 'job-orders', keywords: ['job orders', 'customer orders', 'services'] },
+  {
+    id: 'job-orders', label: 'Orders', path: '/orders', icon: ClipboardList, section: 'operations', moduleKey: 'job-orders', keywords: ['job orders', 'customer orders', 'services'],
+    match: (p) => p === '/orders' || (p.startsWith('/orders/') && !p.startsWith('/orders/services')),
+  },
+  { id: 'service-catalogue', label: 'Service catalogue', path: '/orders/services', icon: ListChecks, section: 'operations', moduleKey: 'job-orders', keywords: ['services', 'service types', 'custom fields', 'crane', 'packaging', 'manpower'] },
   { id: 'monthly-trips', label: 'Monthly trips', path: '/trips/monthly', icon: CalendarRange, section: 'operations', moduleKey: 'trips', keywords: ['agreement', 'contract'] },
   {
     id: 'quotations', label: 'Quotations', path: '/quotations', icon: Calculator, section: 'operations', moduleKey: 'quotations', permissionKey: 'quotations.view',

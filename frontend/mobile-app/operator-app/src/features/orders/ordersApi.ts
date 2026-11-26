@@ -77,6 +77,9 @@ export interface OrderLine {
   planned_units: number | null;
   site_name: string | null;
   needs_driver: number;
+  /** Catalogue type the line was made from, and its answers ("Crates: 12 · Fragile: Yes"). */
+  catalogue: { type: string; service: string } | null;
+  specs_text: string;
   /** Transport: the lane, for ranking drivers who know it. */
   stops: { stop_type: string; location_id: string | null; location_name: string | null }[];
   vehicle_type: string | null;

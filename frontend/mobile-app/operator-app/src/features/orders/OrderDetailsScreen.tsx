@@ -318,6 +318,9 @@ function LineCard({ l, draft, running, busy, onTrip, onWork, onAssign }: {
         <ServiceLabel service={l.service} />
         <Text style={s.lineTitle}>{lineWhat(l)}{l.line_type ? ` · ${l.line_type}` : ''}</Text>
         <Text style={s.lineSub}>{`${l.route ?? '—'} · ${supplied}${l.unit_price != null ? ` · ${money(l.unit_price)} a ${crew ? 'person a ' : ''}${l.rate_unit.toLowerCase()}` : ''}`}</Text>
+        {l.catalogue || l.specs_text ? (
+          <Text style={s.specs}>{[l.catalogue ? `${l.catalogue.service} · ${l.catalogue.type}` : null, l.specs_text || null].filter(Boolean).join('  ·  ')}</Text>
+        ) : null}
         <View style={s.lineFigs}>
           <Text style={s.lineFig}>{`Price ${money(lm.price)}`}</Text>
           <Text style={s.lineFig}>{`Cost ${money(lm.cost)}`}</Text>
@@ -413,6 +416,7 @@ const s = StyleSheet.create({
   card: { backgroundColor: '#fff', borderRadius: 18, padding: 14, gap: 6, ...shadow },
   lineTitle: { fontSize: 15, fontWeight: '800', color: C.ink, marginTop: 4 },
   lineSub: { fontSize: 12.5, fontWeight: '600', color: C.sub },
+  specs: { fontSize: 12.5, fontWeight: '700', color: C.ink, backgroundColor: C.field, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6, overflow: 'hidden' },
   lineFigs: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 4 },
   lineFig: { fontSize: 12.5, fontWeight: '700', color: C.ink },
   lineMoney: { fontSize: 13, fontWeight: '800', color: C.ok },

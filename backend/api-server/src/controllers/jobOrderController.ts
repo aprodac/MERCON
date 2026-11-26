@@ -18,6 +18,7 @@ import { nextInvoiceRefId, populateLinesFromTrips } from './invoiceController';
 import { getEnabledModules } from './settingsController';
 import { invoiceTotals, lineAmounts } from '../utils/invoiceMath';
 import { logAuditEvent } from '../services/auditService';
+import { checkSpecs, specsText, type FieldDef, type SpecValue } from '../services/jobOrders/catalogue';
 import {
   UNSTARTED_TRIP_STATUSES,
   WORK_AS_TRIP,
@@ -77,6 +78,9 @@ const assignmentInput = z.object({
 
 const lineInput = z.object({
   service: z.enum(['Transport', 'Equipment', 'Manpower']).default('Transport'),
+  /** Catalogue type the line is made from; its custom fields are answered in `spec_values`. */
+  service_type_id: z.string().uuid().optional().nullable(),
+  spec_values: z.record(z.string().max(60), z.union([z.string().max(500), z.number(), z.boolean(), z.null()])).optional().nullable(),
   // Transport
   quotation_id: z.string().uuid().optional().nullable(),
   origin_location_id: z.string().uuid().optional().nullable(),
@@ -113,7 +117,7 @@ const lineInput = z.object({
     }
   });
   if (l.service !== 'Transport') {
-    if (!l.resource_type) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['resource_type'], message: l.service === 'Equipment' ? 'Say which equipment' : 'Say which workers' });
+    if (!l.resource_type && !l.service_type_id) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['resource_type'], message: l.service === 'Equipment' ? 'Say which equipment' : 'Say which workers' });
     if (!l.rate_unit) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['rate_unit'], message: 'Price per hour, day or job?' });
     if (l.rate_unit && l.rate_unit !== 'Job' && !(l.planned_units && l.planned_units > 0)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['planned_units'], message: `How many ${l.rate_unit === 'Hour' ? 'hours' : 'days'}?` });
@@ -257,8 +261,24 @@ async function resolveLine(tx: Prisma.TransactionClient, customerId: string, lin
     if (!provider) throw new OrderError(400, 'VALIDATION_ERROR', `Service ${lineNo}: partner not found.`);
   }
   const own = line.fulfilment === 'OwnFleet';
+
+  // Catalogue type: must be this kind of service, allow this supplier, and its fields answered.
+  let catalogue: { serviceTypeId: string | null; specs: Prisma.InputJsonValue | typeof Prisma.DbNull; typeName: string | null } = { serviceTypeId: null, specs: Prisma.DbNull, typeName: null };
+  if (line.service_type_id) {
+    const t = await tx.jobServiceType.findUnique({ where: { id: line.service_type_id }, include: { service: true } });
+    if (!t) throw new OrderError(400, 'VALIDATION_ERROR', `Service ${lineNo}: that catalogue type no longer exists.`);
+    if (t.service.kind !== line.service) throw new OrderError(400, 'VALIDATION_ERROR', `Service ${lineNo}: ${t.service.name} is ${t.service.kind.toLowerCase()}, not ${line.service.toLowerCase()}.`);
+    if (own && !t.service.own_allowed) throw new OrderError(400, 'VALIDATION_ERROR', `Service ${lineNo}: ${t.service.name} is only supplied by partners.`);
+    if (!own && !t.service.partner_allowed) throw new OrderError(400, 'VALIDATION_ERROR', `Service ${lineNo}: ${t.service.name} is not given to partners.`);
+    const { specs, problems } = checkSpecs((t.fields as unknown as FieldDef[] | null) ?? [], line.spec_values ?? {});
+    if (problems.length) throw new OrderError(400, 'VALIDATION_ERROR', `Service ${lineNo} (${t.name}): ${problems.join('; ')}.`);
+    catalogue = { serviceTypeId: t.id, specs: specs.length ? (specs as unknown as Prisma.InputJsonValue) : Prisma.DbNull, typeName: t.name };
+  }
+
   const common = {
     line_no: lineNo,
+    serviceTypeId: catalogue.serviceTypeId,
+    specs: catalogue.specs,
     service: line.service,
     quantity: line.quantity,
     fulfilment: line.fulfilment,
@@ -276,7 +296,7 @@ async function resolveLine(tx: Prisma.TransactionClient, customerId: string, lin
       vehicle_type: null,
       line_type: null,
       billing_type: null,
-      resource_type: line.resource_type ?? null,
+      resource_type: line.resource_type || catalogue.typeName,
       rate_unit: (line.rate_unit ?? 'Day') as RateUnit,
       planned_units: line.rate_unit === 'Job' ? null : (line.planned_units ?? null),
       site_name: line.site_name ?? null,
@@ -335,7 +355,7 @@ async function resolveLine(tx: Prisma.TransactionClient, customerId: string, lin
   return {
     ...common,
     quotationId: quotation?.id ?? null,
-    vehicle_type: line.vehicle_type ?? quotation?.source_vehicle_label ?? quotation?.vehicle_class ?? null,
+    vehicle_type: line.vehicle_type || quotation?.source_vehicle_label || quotation?.vehicle_class || catalogue.typeName,
     line_type: line.line_type ?? quotation?.line_type ?? null,
     billing_type: line.billing_type ?? quotation?.operation_type ?? null,
     resource_type: null,
@@ -401,6 +421,7 @@ const orderInclude = {
     include: {
       quotation: { select: { id: true, quotation_number: true, name: true } },
       provider: { select: { id: true, name: true } },
+      serviceType: { select: { id: true, name: true, service: { select: { id: true, name: true } } } },
       trips: { where: { deletedAt: null }, include: tripInclude, orderBy: [{ planned_start: 'asc' }, { createdAt: 'asc' }] },
       works: {
         orderBy: { work_no: 'asc' },
@@ -544,6 +565,9 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
       duration_hours: l.duration_hours,
       stops,
       route: l.service === 'Transport' ? routeLabel(stops) : l.site_name,
+      catalogue: l.serviceType ? { type_id: l.serviceType.id, type: l.serviceType.name, service_id: l.serviceType.service.id, service: l.serviceType.service.name } : null,
+      specs: (l.specs as unknown as SpecValue[] | null) ?? [],
+      specs_text: specsText(l.specs as unknown as SpecValue[] | null),
       assignments: presentAssignments(l.assignments, names),
       notes: l.notes,
       progress,
@@ -952,7 +976,12 @@ export const createJobOrder = async (req: Request, res: Response) => {
       needed_by: toDate(body.needed_by),
       notes: body.notes || null,
       created_by: createdBy,
-      lines: { create: lines.map(({ providerId, quotationId, ...l }) => ({ ...l, ...(providerId ? { provider: { connect: { id: providerId } } } : {}), ...(quotationId ? { quotation: { connect: { id: quotationId } } } : {}) })) },
+      lines: { create: lines.map(({ providerId, quotationId, serviceTypeId, ...l }) => ({
+        ...l,
+        ...(providerId ? { provider: { connect: { id: providerId } } } : {}),
+        ...(quotationId ? { quotation: { connect: { id: quotationId } } } : {}),
+        ...(serviceTypeId ? { serviceType: { connect: { id: serviceTypeId } } } : {}),
+      })) },
     }));
 
     let sync: SyncResult | null = null;
@@ -982,6 +1011,7 @@ export const duplicateJobOrder = async (req: Request, res: Response) => {
       lines: {
         create: src.lines.map((l) => ({
           line_no: l.line_no, service: l.service,
+          ...(l.serviceTypeId ? { serviceType: { connect: { id: l.serviceTypeId } } } : {}),
           ...(l.quotationId ? { quotation: { connect: { id: l.quotationId } } } : {}),
           vehicle_type: l.vehicle_type, line_type: l.line_type, billing_type: l.billing_type,
           resource_type: l.resource_type, rate_unit: l.rate_unit, planned_units: l.planned_units, site_name: l.site_name,

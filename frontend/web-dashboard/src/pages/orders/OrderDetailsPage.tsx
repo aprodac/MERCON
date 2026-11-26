@@ -547,6 +547,16 @@ export default function OrderDetailsPage() {
                         {l.unit_price != null ? ` · ${sar(l.unit_price)} a ${l.service === 'Manpower' ? 'person a ' : ''}${RATE_UNIT_LABEL[l.rate_unit]}` : ''}
                         {l.notes ? ` · ${l.notes}` : ''}
                       </div>
+                      {(l.catalogue || l.specs.length > 0) && (
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          {l.catalogue && <span className="rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-semibold text-slate-700 dark:text-slate-200">{l.catalogue.service} · {l.catalogue.type}</span>}
+                          {l.specs.filter((x) => x.value !== null && x.value !== '' && !(x.type === 'yesno' && x.value === false)).map((x) => (
+                            <span key={x.key} className="rounded-md border border-slate-200 dark:border-slate-700 px-2 py-0.5 text-slate-600 dark:text-slate-300">
+                              {x.label}: <b className="font-semibold text-slate-800 dark:text-slate-100">{x.type === 'yesno' ? 'Yes' : `${typeof x.value === 'number' ? x.value.toLocaleString('en-US') : x.value}${x.unit ? ` ${x.unit}` : ''}`}</b>
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       {!isDraft && (
                         <div className="flex flex-wrap items-center gap-3 text-xs">
                           <span className="tabular-nums text-slate-600 dark:text-slate-300">{l.progress.done} of {l.progress.wanted} done{l.progress.missing ? ` · ${l.progress.missing} not created` : ''}</span>

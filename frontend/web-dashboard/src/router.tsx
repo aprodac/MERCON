@@ -51,6 +51,7 @@ const PartnerPage = lazyWithRetry(() => import('@/pages/public/PartnerPage'));
 const OrderListPage           = lazyWithRetry(() => import('@/pages/orders/OrderListPage'));
 const CreateOrderPage         = lazyWithRetry(() => import('@/pages/orders/CreateOrderPage'));
 const OrderDetailsPage        = lazyWithRetry(() => import('@/pages/orders/OrderDetailsPage'));
+const ServiceCataloguePage    = lazyWithRetry(() => import('@/pages/orders/ServiceCataloguePage'));
 const ThirdPartyListPage      = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyListPage'));
 const ThirdPartyDetailsPage   = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyDetailsPage'));
 
@@ -333,6 +334,7 @@ export default function AppRouter() {
             {/* Job orders */}
             <Route path="/orders"                   element={<RequireModule moduleKey="job-orders"><OrderListPage /></RequireModule>} />
             <Route path="/orders/new"               element={<RequireModule moduleKey="job-orders"><CreateOrderPage /></RequireModule>} />
+            <Route path="/orders/services"          element={<RequireModule moduleKey="job-orders"><ServiceCataloguePage /></RequireModule>} />
             <Route path="/orders/:id"               element={<RequireModule moduleKey="job-orders"><WithIdKey Page={OrderDetailsPage} /></RequireModule>} />
             <Route path="/orders/:id/edit"          element={<RequireModule moduleKey="job-orders"><WithIdKey Page={CreateOrderPage} /></RequireModule>} />
             <Route path="/trips/monthly/new"        element={<Navigate to="/trips/new?mode=monthly" replace />} />

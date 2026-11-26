@@ -114,8 +114,15 @@ export interface JobOrderAssignment {
   co_driver_name?: string | null;
 }
 
+/** One answered custom field on an order line, as asked at the time. */
+export interface JobOrderSpec { key: string; label: string; type: 'text' | 'number' | 'select' | 'yesno' | 'date'; unit?: string; value: string | number | boolean | null }
+
 export interface JobOrderLine {
   id: string;
+  catalogue: { type_id: string; type: string; service_id: string; service: string } | null;
+  specs: JobOrderSpec[];
+  /** "Weight: 1,200 kg · Fragile: Yes" */
+  specs_text: string;
   assignments: JobOrderAssignment[];
   line_no: number;
   service: JobOrderService;
@@ -188,6 +195,8 @@ export interface JobOrderListSummary {
 
 export interface JobOrderLinePayload {
   service: JobOrderService;
+  service_type_id?: string | null;
+  spec_values?: Record<string, string | number | boolean | null> | null;
   resource_type?: string | null;
   rate_unit?: Exclude<JobOrderRateUnit, 'Trip'> | null;
   planned_units?: number | null;

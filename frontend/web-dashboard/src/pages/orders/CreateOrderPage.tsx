@@ -14,6 +14,7 @@ import { quotationService } from '@/services/quotationService';
 import { locationService } from '@/services/locationService';
 import { thirdPartyService } from '@/services/thirdPartyService';
 import { vehicleService } from '@/services/vehicleService';
+import { serviceCatalogueService, type CatalogueField, type CatalogueService, type CatalogueType } from '@/services/serviceCatalogueService';
 import {
   jobOrderService,
   RATE_UNIT_LABEL,
@@ -34,6 +35,9 @@ interface LineDraft {
   key: string;
   service: JobOrderService;
   open: boolean;
+  /** Catalogue type and the answers to its questions. */
+  service_type_id: string;
+  spec_values: Record<string, string | boolean>;
   // transport
   routeMode: 'quotation' | 'places';
   quotation_id: string;
@@ -82,7 +86,7 @@ const plural = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? o
 
 function blankLine(tz: string, service: JobOrderService): LineDraft {
   return {
-    key: newKey(), service, open: true,
+    key: newKey(), service, open: true, service_type_id: '', spec_values: {},
     routeMode: 'quotation', quotation_id: '', origin_location_id: '', destination_location_id: '',
     vehicle_type: '', line_type: '', driver_payout: '',
     driverMode: 'later', same: emptyPick(), each: [],
@@ -125,12 +129,12 @@ function Field({ label, htmlFor, children, className, hint }: { label: string; h
   );
 }
 
-function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: string }[]; label: string }) {
+function Segmented<T extends string>({ value, onChange, options, label }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; disabled?: boolean }[]; label: string }) {
   return (
     <div className="inline-flex h-10 w-full rounded-md border border-slate-200 dark:border-slate-700 overflow-hidden text-sm" role="group" aria-label={label}>
       {options.map((o) => (
-        <button key={o.value} type="button" onClick={() => onChange(o.value)} aria-pressed={value === o.value}
-          className={cn('flex-1 px-2 font-semibold transition-colors', value === o.value ? 'bg-brand text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800')}>
+        <button key={o.value} type="button" onClick={() => onChange(o.value)} aria-pressed={value === o.value} disabled={o.disabled}
+          className={cn('flex-1 px-2 font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed', value === o.value ? 'bg-brand text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800')}>
           {o.label}
         </button>
       ))}
@@ -176,6 +180,8 @@ export default function CreateOrderPage() {
       return {
         ...blankLine(tz, l.service),
         driverMode: !anyPick ? 'later' : allSame || l.quantity === 1 ? 'same' : 'each',
+        service_type_id: l.catalogue?.type_id ?? '',
+        spec_values: Object.fromEntries((l.specs ?? []).filter((x) => x.value !== null).map((x) => [x.key, typeof x.value === 'boolean' ? x.value : String(x.value)])),
         same: anyPick ? picks[0] : emptyPick(),
         each: picks,
         open: false,
@@ -226,6 +232,12 @@ export default function CreateOrderPage() {
     staleTime: 60_000,
   });
   const vehicles: VehicleLite[] = useMemo(() => ((vehiclesRes as any)?.data ?? []).map((v: any) => ({ id: v.id, plate_number: v.plate_number, asset_type: v.asset_type, status: v.status })), [vehiclesRes]);
+  const { data: catalogue = [] } = useQuery({ queryKey: ['service-catalogue', 'active'], queryFn: () => serviceCatalogueService.list(), staleTime: 60_000 });
+  const typeById = useMemo(() => {
+    const m = new Map<string, { type: CatalogueType; service: CatalogueService }>();
+    for (const sv of catalogue) for (const t of sv.types) m.set(t.id, { type: t, service: sv });
+    return m;
+  }, [catalogue]);
   const { data: suggestions } = useQuery({
     queryKey: ['job-orders', 'suggestions', customerId],
     queryFn: () => jobOrderService.suggestions(customerId || undefined),
@@ -285,6 +297,42 @@ export default function CreateOrderPage() {
   });
   const clashes = checkLines.length ? (clashList ?? []) : [];
   const clashesFor = (lineNo: number) => Object.fromEntries(clashes.filter((c) => c.line_no === lineNo).map((c) => [c.trip_number, c.message]));
+
+  /** Picking a catalogue type fills what it knows (name, unit, prices, who may supply); answers start empty. */
+  const pickType = (key: string, typeId: string) => setLines((prev) => prev.map((l) => {
+    if (l.key !== key) return l;
+    if (!typeId) return { ...l, service_type_id: '', spec_values: {} };
+    const hit = typeById.get(typeId);
+    if (!hit) return l;
+    const { type: t, service: sv } = hit;
+    const oldName = l.service_type_id ? typeById.get(l.service_type_id)?.type.name : undefined;
+    const named = (cur: string) => (!cur.trim() || cur === oldName ? t.name : cur);
+    const fulfilment: JobOrderFulfilment = !sv.own_allowed ? 'ThirdParty' : !sv.partner_allowed ? 'OwnFleet' : l.fulfilment;
+    return {
+      ...l,
+      service_type_id: typeId,
+      spec_values: {},
+      fulfilment,
+      ...(l.service === 'Transport'
+        ? { vehicle_type: named(l.vehicle_type), ...(t.unit_price != null && !l.quotation_id ? { unit_price: String(t.unit_price) } : {}) }
+        : {
+          resource_type: named(l.resource_type),
+          ...(t.rate_unit && t.rate_unit !== 'Trip' ? { rate_unit: t.rate_unit } : {}),
+          ...(t.planned_units != null ? { planned_units: String(t.planned_units) } : {}),
+          ...(t.unit_price != null ? { unit_price: String(t.unit_price) } : {}),
+        }),
+      ...(t.unit_cost != null && (l.service !== 'Transport' || fulfilment === 'ThirdParty') ? { unit_cost: String(t.unit_cost) } : {}),
+    };
+  }));
+  const fieldsOf = (l: LineDraft): CatalogueField[] => (l.service_type_id ? typeById.get(l.service_type_id)?.type.fields ?? [] : []);
+  /** "Weight: 1,200 kg · Fragile: Yes" from the form. */
+  const answersText = (l: LineDraft) => fieldsOf(l)
+    .map((f) => {
+      const v = l.spec_values[f.key];
+      if (v === undefined || v === '' || v === false) return null;
+      return `${f.label}: ${v === true ? 'Yes' : `${v}${f.unit ? ` ${f.unit}` : ''}`}`;
+    })
+    .filter(Boolean).join(' · ');
 
   const setLine = (key: string, patch: Partial<LineDraft>) => setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const addLine = (service: JobOrderService) => setLines((prev) => [...prev.map((l) => ({ ...l, open: false })), blankLine(tz, service)]);
@@ -354,14 +402,22 @@ export default function CreateOrderPage() {
         if (n(l.unit_price) == null) out.push(`${s}: the price per ${RATE_UNIT_LABEL[l.rate_unit]}.`);
       }
       if (!n(l.quantity) || (n(l.quantity) ?? 0) < 1) out.push(`${s}: how many?`);
+      for (const f of fieldsOf(l)) {
+        const v = l.spec_values[f.key];
+        if (f.required && f.type !== 'yesno' && (v === undefined || String(v).trim() === '')) out.push(`${s}: answer “${f.label}”.`);
+        if (f.type === 'number' && v !== undefined && String(v).trim() !== '' && isNaN(Number(String(v).replace(/,/g, '')))) out.push(`${s}: ${f.label} must be a number.`);
+      }
       if (!l.date || !l.time) out.push(`${s}: when does it start?`);
     });
     return out;
-  }, [customerId, lines]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [customerId, lines, typeById]);
 
   const linePayload = (l: LineDraft): JobOrderLinePayload => {
     const base = {
       service: l.service,
+      service_type_id: l.service_type_id || null,
+      spec_values: l.service_type_id ? l.spec_values : null,
       quantity: n(l.quantity) ?? 1,
       unit_price: n(l.unit_price),
       fulfilment: l.fulfilment,
@@ -551,6 +607,46 @@ export default function CreateOrderPage() {
 
                       {l.open && (
                         <div className="border-t border-slate-100 dark:border-slate-800 px-4 py-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                          {catalogue.some((sv) => sv.kind === l.service && sv.types.length) && (
+                            <Field label="From the catalogue" htmlFor={`cat-${l.key}`} className="sm:col-span-2 lg:col-span-4">
+                              <Combobox id={`cat-${l.key}`} value={l.service_type_id} onChange={(v) => pickType(l.key, v)} placeholder="Pick a service type (optional)"
+                                options={[
+                                  { value: '', label: 'No catalogue type' },
+                                  ...catalogue.filter((sv) => sv.kind === l.service).flatMap((sv) => sv.types.map((t) => ({
+                                    value: t.id,
+                                    label: `${t.name}${t.unit_price != null ? ` · ${sar(t.unit_price)}${t.rate_unit && t.rate_unit !== 'Trip' ? ` / ${t.rate_unit.toLowerCase()}` : ''}` : ''}${t.fields.length ? ` · ${t.fields.length} question${t.fields.length === 1 ? '' : 's'}` : ''}`,
+                                    keywords: `${sv.name} ${t.name}`,
+                                    group: sv.name,
+                                  }))),
+                                ]} />
+                            </Field>
+                          )}
+                          {fieldsOf(l).length > 0 && (
+                            <div className="sm:col-span-2 lg:col-span-4 rounded-lg bg-slate-50 dark:bg-slate-800/50 p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                              <span className="sm:col-span-2 lg:col-span-4 text-xs font-bold text-slate-700 dark:text-slate-200">{typeById.get(l.service_type_id)?.type.name}: details</span>
+                              {fieldsOf(l).map((f) => {
+                                const id = `spec-${l.key}-${f.key}`;
+                                const v = l.spec_values[f.key];
+                                const set = (val: string | boolean) => setLine(l.key, { spec_values: { ...l.spec_values, [f.key]: val } });
+                                return f.type === 'yesno' ? (
+                                  <label key={f.key} htmlFor={id} className="inline-flex items-center gap-2 text-sm self-end pb-2">
+                                    <input id={id} type="checkbox" checked={v === true} onChange={(e) => set(e.target.checked)} /> {f.label}
+                                  </label>
+                                ) : (
+                                  <Field key={f.key} label={`${f.label}${f.required ? ' *' : ''}${f.type === 'number' && f.unit ? ` (${f.unit})` : ''}`} htmlFor={id}>
+                                    {f.type === 'select' ? (
+                                      <select id={id} className={selectCls} value={typeof v === 'string' ? v : ''} onChange={(e) => set(e.target.value)}>
+                                        <option value="">Choose…</option>
+                                        {(f.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
+                                      </select>
+                                    ) : (
+                                      <Input id={id} type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} value={typeof v === 'string' ? v : ''} onChange={(e) => set(e.target.value)} />
+                                    )}
+                                  </Field>
+                                );
+                              })}
+                            </div>
+                          )}
                           {l.service === 'Transport' ? (
                             <>
                               <Field label="Route from" className="sm:col-span-2 lg:col-span-1">
@@ -627,7 +723,10 @@ export default function CreateOrderPage() {
                           ) : <div className="hidden lg:block" />}
                           <Field label={l.service === 'Transport' ? 'Who drives' : 'Who supplies'}>
                             <Segmented label="Who supplies" value={l.fulfilment} onChange={(v) => setLine(l.key, { fulfilment: v })}
-                              options={[{ value: 'OwnFleet', label: l.service === 'Transport' ? 'Own fleet' : 'Our own' }, { value: 'ThirdParty', label: 'Partner' }]} />
+                              options={[
+                                { value: 'OwnFleet', label: l.service === 'Transport' ? 'Own fleet' : 'Our own', disabled: l.service_type_id ? typeById.get(l.service_type_id)?.service.own_allowed === false : false },
+                                { value: 'ThirdParty', label: 'Partner', disabled: l.service_type_id ? typeById.get(l.service_type_id)?.service.partner_allowed === false : false },
+                              ]} />
                           </Field>
 
                           <Field label={`Price per ${l.service === 'Manpower' ? 'person per ' : l.service === 'Equipment' ? 'machine per ' : ''}${RATE_UNIT_LABEL[l.service === 'Transport' ? 'Trip' : l.rate_unit]} (SAR)`} htmlFor={`price-${l.key}`}>
@@ -711,6 +810,7 @@ export default function CreateOrderPage() {
               providerName={(id) => providerList.find((p) => p.id === id)?.name}
               vehiclePlate={(id) => vehicles.find((v) => v.id === id)?.plate_number}
               clashes={clashes}
+              answersText={answersText}
               onBack={() => setStep('edit')}
             />
           )}
@@ -746,10 +846,11 @@ export default function CreateOrderPage() {
   );
 }
 
-function ReviewStep({ customerName, requestedBy, division, customerRef, neededBy, notes, lines, routeText, providerName, vehiclePlate, clashes, onBack }: {
+function ReviewStep({ customerName, requestedBy, division, customerRef, neededBy, notes, lines, routeText, providerName, vehiclePlate, clashes, answersText, onBack }: {
   customerName: string; requestedBy: string; division: string; customerRef: string; neededBy: string; notes: string;
   lines: LineDraft[]; routeText: (l: LineDraft) => string | null; providerName: (id: string) => string | undefined;
-  vehiclePlate: (id: string) => string | undefined; clashes: { line_no: number; trip_number: number; message: string }[]; onBack: () => void;
+  vehiclePlate: (id: string) => string | undefined; clashes: { line_no: number; trip_number: number; message: string }[];
+  answersText: (l: LineDraft) => string; onBack: () => void;
 }) {
   /** "2 of 3 trips: ZZQA-7064, ZZQA-6984" — names come from the picker, so plates are what we know here. */
   const driversText = (l: LineDraft) => {
@@ -802,7 +903,7 @@ function ReviewStep({ customerName, requestedBy, division, customerRef, neededBy
                 <tr key={l.key} className="border-b border-slate-100 dark:border-slate-800">
                   <td className="px-3 py-2.5 tabular-nums text-slate-400">{i + 1}</td>
                   <td className="px-3 py-2.5"><ServiceBadge service={l.service} compact /></td>
-                  <td className="px-3 py-2.5">{what}</td>
+                  <td className="px-3 py-2.5">{what}{answersText(l) && <span className="block text-xs text-slate-500">{answersText(l)}</span>}</td>
                   <td className="px-3 py-2.5">{routeText(l) ?? '—'}</td>
                   <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{l.date} {l.time}</td>
                   <td className="px-3 py-2.5">{l.fulfilment === 'ThirdParty' ? `Partner${providerName(l.provider_id) ? `: ${providerName(l.provider_id)}` : ''}` : l.service === 'Transport' ? 'Own fleet' : 'Our own'}</td>

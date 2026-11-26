@@ -27,6 +27,21 @@ import {
   suggestionsQuery,
   workUpdateBody,
 } from '../controllers/jobOrderController';
+import {
+  catalogueQuery,
+  createService,
+  createStarterCatalogue,
+  createType,
+  deleteService,
+  deleteType,
+  getCatalogue,
+  serviceBody,
+  serviceUpdateBody,
+  typeBody,
+  typeUpdateBody,
+  updateService,
+  updateType,
+} from '../controllers/jobServiceController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 import { validate } from '../middlewares/validate';
@@ -40,6 +55,17 @@ router.use(requireModuleEnabled('job-orders'));
 
 const lineParams = z.object({ id: z.string().min(1).max(64), lineId: z.string().uuid() });
 const workParams = z.object({ id: z.string().min(1).max(64), workId: z.string().uuid() });
+
+// Service catalogue (before /:id so "catalogue" isn't read as an order number)
+const idParam = z.object({ id: z.string().uuid() });
+router.get('/catalogue', validate({ query: catalogueQuery }), getCatalogue);
+router.post('/catalogue/starter', createStarterCatalogue);
+router.post('/catalogue/services', validate({ body: serviceBody }), createService);
+router.patch('/catalogue/services/:id', validate({ params: idParam, body: serviceUpdateBody }), updateService);
+router.delete('/catalogue/services/:id', validate({ params: idParam }), deleteService);
+router.post('/catalogue/services/:id/types', validate({ params: idParam, body: typeBody }), createType);
+router.patch('/catalogue/types/:id', validate({ params: idParam, body: typeUpdateBody }), updateType);
+router.delete('/catalogue/types/:id', validate({ params: idParam }), deleteType);
 
 router.get('/', validate({ query: listJobOrdersQuery }), listJobOrders);
 router.get('/suggestions', validate({ query: suggestionsQuery }), getJobOrderSuggestions);
