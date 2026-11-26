@@ -994,7 +994,13 @@ const creditNoteOut = (n: any) => ({
     amount: Number(a.amount),
     applied_date: a.applied_date,
   })),
-  refunds: (n.refunds ?? []).map(refundOut),
+  // A note's refunds carry its customer and numbers, so a voucher printed from the note is complete
+  refunds: (n.refunds ?? []).map((r: any) => ({
+    ...refundOut(r),
+    customer_name: n.invoice?.customer?.name ?? null,
+    credit_note_ref: n.ref_id ?? null,
+    invoice_ref: n.invoice?.ref_id ?? null,
+  })),
 });
 
 const creditNoteInclude = {

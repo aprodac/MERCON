@@ -100,6 +100,11 @@ them.
 /credit-applications/:applicationId` · `POST /credit-notes/:noteId/refunds` · `GET /refunds` ·
 `POST /refunds/:refundId/void`.
 
+**UI upgrade (26 Nov, per `docs/finance-redesign/DESIGN.md`).** Credit note record page
+`/finance/credit-notes/:id`; list on the §4.0a shell with export, "New credit note" picker and keyboard
+keys; credit spread over several invoices oldest first; AlertDialog confirmations showing the reversing
+entry; printable refund voucher.
+
 **Web.** Credit note sheet shows how much comes off the balance and how much becomes customer credit;
 invoice record lists each note with Refund / Use on invoice / Void and its refunds; an invoice with a
 balance shows the customer's available credit with "Use"; new page **Sales → Credit notes &

@@ -56,6 +56,12 @@ export const FIN_STATUS_REGISTRY: Record<string, RegistryItem> = {
   Active: { label: 'Active', tone: 'positive', icon: CheckCircle2 },
   Inactive: { label: 'Inactive', tone: 'neutral', icon: XCircle },
   Closed: { label: 'Closed', tone: 'neutral', icon: Lock },
+
+  // Credit note (sales return) display states — lib/finance/credits.creditDisplayStatus
+  CreditLeft: { label: 'Credit left', tone: 'info', icon: Wallet },
+  CreditUsed: { label: 'Used on invoices', tone: 'positive', icon: Check },
+  Refunded: { label: 'Refunded', tone: 'positive', icon: BadgeDollarSign },
+  UsedRefunded: { label: 'Used & refunded', tone: 'positive', icon: CheckCircle2 },
 };
 
 export function StatusChip({

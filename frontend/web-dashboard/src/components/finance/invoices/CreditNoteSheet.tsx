@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from 'react-router-dom';
 import { AlertCircle, Loader2, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { AccountingPeriod, Invoice } from '@mercon/shared-types';
@@ -27,6 +28,7 @@ const newKey = () => `cl-${++seq}`;
 export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | null; onOpenChange: (open: boolean) => void }) {
   const open = invoice !== null;
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const full = useQuery({ queryKey: ['invoices', 'detail', invoice?.id], queryFn: () => financeService.getInvoiceById(invoice!.id), enabled: open });
   const inv = (full.data?.data as Invoice | undefined) ?? invoice;
   const { data: periodsRes } = useQuery({ queryKey: ['accountingPeriods'], queryFn: () => financeService.getAccountingPeriods(), enabled: open });
@@ -81,6 +83,7 @@ export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | 
         Number(note.remaining_amount) > 0
           ? `${note.ref_id} issued: SAR ${formatMoney(note.remaining_amount)} is now customer credit — refund it or use it on another invoice`
           : `${note.ref_id} issued: SAR ${formatMoney(note.total_amount)} off ${ref}`,
+        { action: { label: 'Open', onClick: () => navigate(`/finance/credit-notes/${note.id}`) } },
       );
       ['invoices', 'finance-reports', 'credit-notes', 'journalEntries'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
       onOpenChange(false);

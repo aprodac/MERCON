@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { FileCheck2, FilePlus2, HandCoins, Pencil, Send, Trash2, Truck, XCircle, type LucideIcon } from 'lucide-react';
@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 import { InvoiceActions, InvoiceStateChip } from './InvoiceActions';
 import { InvoiceTripSheetButton } from './InvoiceTripSheetButton';
 import { CreditNoteList } from '@/components/finance/credits/CreditNoteList';
-import { ApplyCreditSheet } from '@/components/finance/credits/ApplyCreditSheet';
+import { useCreditWorkflow } from '@/components/finance/credits/useCreditWorkflow';
 import type { InvoiceCommand } from './useInvoiceWorkflow';
 
 const n = (v: number | string | null | undefined) => Number(v ?? 0);
@@ -81,7 +81,7 @@ function ActivityList({ id }: { id: string }) {
  */
 function CreditNotes({ invoice, canTakeCredit }: { invoice: Invoice; canTakeCredit: boolean }) {
   const { data } = useQuery({ queryKey: ['credit-notes', 'customer', invoice.customerId], queryFn: () => financeService.getCreditNotes({ customer_id: invoice.customerId }) });
-  const [useCredit, setUseCredit] = useState(false);
+  const flow = useCreditWorkflow();
   const all: CreditNote[] = data ?? [];
   const own = all.filter((x) => x.invoice_id === invoice.id);
   const usedHere = all.filter((x) => x.invoice_id !== invoice.id && x.status === 'Issued' && x.applications.some((a) => a.invoice_id === invoice.id));
@@ -94,7 +94,7 @@ function CreditNotes({ invoice, canTakeCredit }: { invoice: Invoice; canTakeCred
           <span className={TONE_CLASSES.info.fg}>
             {invoice.customer?.name ?? 'This customer'} has <span className="fin-num font-semibold">SAR {formatMoney(available)}</span> of unused credit.
           </span>
-          <button type="button" onClick={() => setUseCredit(true)} className={cn('shrink-0 rounded-md px-2 py-1 text-[11px] font-medium hover:underline', TONE_CLASSES.info.fg)}>
+          <button type="button" onClick={() => flow.useOnInvoice(invoice)} className={cn('shrink-0 rounded-md px-2 py-1 text-[11px] font-medium hover:underline', TONE_CLASSES.info.fg)}>
             Use on this invoice
           </button>
         </div>
@@ -102,16 +102,16 @@ function CreditNotes({ invoice, canTakeCredit }: { invoice: Invoice; canTakeCred
       {own.length > 0 && (
         <div className="space-y-1.5">
           <p className="text-[11px] font-medium text-muted-foreground">Credit notes</p>
-          <CreditNoteList notes={own} invoiceId={invoice.id} />
+          <CreditNoteList notes={own} invoiceId={invoice.id} flow={flow} />
         </div>
       )}
       {usedHere.length > 0 && (
         <div className="space-y-1.5">
           <p className="text-[11px] font-medium text-muted-foreground">Credit from other credit notes</p>
-          <CreditNoteList notes={usedHere} invoiceId={invoice.id} />
+          <CreditNoteList notes={usedHere} invoiceId={invoice.id} flow={flow} />
         </div>
       )}
-      <ApplyCreditSheet target={useCredit ? { invoice } : null} onOpenChange={(o) => !o && setUseCredit(false)} />
+      {flow.sheets}
     </div>
   );
 }

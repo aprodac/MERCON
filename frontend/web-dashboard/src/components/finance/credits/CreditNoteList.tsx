@@ -1,190 +1,138 @@
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRightLeft, Banknote, Undo2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { ArrowRightLeft, Banknote, MoreHorizontal, Printer, Undo2, XCircle } from 'lucide-react';
 
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Progress } from '@/components/ui/progress';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
-import { financeService, type CreditNote, type CustomerRefund } from '@/services/financeService';
+import { StatusChip } from '@/lib/finance/chips';
+import { creditDisplayStatus, settledPct } from '@/lib/finance/credits';
+import type { CreditNote, CustomerRefund } from '@/services/financeService';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
-import { ApplyCreditSheet } from './ApplyCreditSheet';
-import { RefundSheet } from './RefundSheet';
-import { apiError, useCreditRefresh } from './useCreditRefresh';
+import { CreditNoteMenu } from './CreditNoteMenu';
+import type { CreditWorkflow } from './useCreditWorkflow';
 
-/** Where a note's credit stands, in one word. */
-function creditState(n: CreditNote): { label: string; tone: keyof typeof TONE_CLASSES } {
-  if (n.status === 'Void') return { label: 'Void', tone: 'neutral' };
-  if (n.remaining_amount > 0.005) return { label: 'Credit left', tone: 'info' };
-  if (n.refunded_amount > 0.005) return { label: n.applied_amount > 0.005 ? 'Used & refunded' : 'Refunded', tone: 'positive' };
-  return { label: 'Used', tone: 'positive' };
+type MenuItem = { label: string; icon: typeof Printer; onClick: () => void; danger?: boolean };
+
+export function RowMenu({ label, items }: { label: string; items: MenuItem[] }) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="size-6 text-muted-foreground" aria-label={label} onClick={(e) => e.stopPropagation()}>
+          <MoreHorizontal className="size-3.5" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48" onClick={(e) => e.stopPropagation()}>
+        {items.map((i) => (
+          <DropdownMenuItem key={i.label} className={cn('gap-2 text-xs', i.danger && 'text-destructive focus:text-destructive')} onClick={i.onClick}>
+            <i.icon className="size-3.5" /> {i.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
-/** A two-step button: first click asks, second does it. */
-function Confirm({ label, busyLabel, onConfirm, busy }: { label: string; busyLabel: string; onConfirm: () => void; busy: boolean }) {
-  const [asking, setAsking] = useState(false);
-  if (!asking) {
-    return (
-      <button type="button" onClick={() => setAsking(true)} className="text-[11px] text-muted-foreground hover:text-foreground">
-        {label}
-      </button>
-    );
-  }
+/** One use or refund of a credit note, as a line with its ⋯ menu. */
+export function CreditMovements({ note, flow, invoiceId }: { note: CreditNote; flow: CreditWorkflow; invoiceId?: string }) {
+  if (!note.applications.length && !note.refunds.length) return null;
   return (
-    <span className="flex items-center gap-1">
-      <button type="button" disabled={busy} onClick={onConfirm} className={cn('rounded px-1.5 py-0.5 text-[11px] font-medium', TONE_CLASSES.negative.bg, TONE_CLASSES.negative.fg)}>
-        {busy ? busyLabel : `Confirm ${label.toLowerCase()}`}
-      </button>
-      <button type="button" onClick={() => setAsking(false)} className="text-[11px] text-muted-foreground hover:text-foreground">Keep</button>
-    </span>
+    <ul className="space-y-0.5 text-[11px]">
+      {note.applications.map((a) => (
+        <li key={a.id} className="flex items-center justify-between gap-2">
+          <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+            <ArrowRightLeft className="size-3 shrink-0" />
+            <span className="truncate">
+              Used on{' '}
+              {a.invoice_id === invoiceId ? <span className="text-foreground">this invoice</span> : <Link to={`/finance/invoices/${a.invoice_id}`} className="text-foreground hover:underline">{a.invoice_ref ?? 'invoice'}</Link>}
+              {' · '}{formatDate(a.applied_date)}
+            </span>
+          </span>
+          <span className="flex items-center gap-1">
+            <span className="fin-num text-foreground">{formatMoney(a.amount)}</span>
+            {note.status === 'Issued' && <RowMenu label={`Actions for use on ${a.invoice_ref ?? 'invoice'}`} items={[{ label: 'Take credit back…', icon: Undo2, onClick: () => flow.removeUse(note, a), danger: true }]} />}
+          </span>
+        </li>
+      ))}
+      {note.refunds.map((r: CustomerRefund) => {
+        const rVoid = r.status === 'Void';
+        return (
+          <li key={r.id} className="flex items-center justify-between gap-2">
+            <span className={cn('flex min-w-0 items-center gap-1.5 text-muted-foreground', rVoid && 'line-through opacity-60')}>
+              <Banknote className="size-3 shrink-0" />
+              <span className="truncate">
+                {r.ref_id} refunded · {formatDate(r.refund_date)}{r.account_name ? ` · ${r.account_name}` : ''}{r.reference ? ` · ${r.reference}` : ''}
+              </span>
+            </span>
+            <span className="flex items-center gap-1">
+              <span className={cn('fin-num text-foreground', rVoid && 'line-through opacity-60')}>{formatMoney(r.amount)}</span>
+              <RowMenu
+                label={`Actions for refund ${r.ref_id ?? ''}`}
+                items={[
+                  { label: 'Print voucher', icon: Printer, onClick: () => flow.printVoucher(r) },
+                  ...(rVoid ? [] : [{ label: 'Void refund…', icon: XCircle, onClick: () => flow.voidRefund(r), danger: true }]),
+                ]}
+              />
+            </span>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
 /**
- * Credit notes with where their credit went — taken off invoices, refunded, or still left — and the
- * actions on each: Refund, Use on an invoice, Void; void a refund; take a use back off its invoice.
- * `invoiceId` marks the invoice being looked at, so its own row isn't linked to itself.
+ * Credit notes as compact rows (used in the invoice panel): number → record page, where the credit
+ * stands, a settled bar, then each use and refund with its own ⋯ menu. `invoiceId` marks the invoice
+ * being looked at, so it reads "this invoice" instead of linking to itself.
  */
-export function CreditNoteList({ notes, invoiceId, showCustomer = false }: { notes: CreditNote[]; invoiceId?: string; showCustomer?: boolean }) {
-  const refresh = useCreditRefresh();
-  const [refundFor, setRefundFor] = useState<CreditNote | null>(null);
-  const [applyFor, setApplyFor] = useState<CreditNote | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-
-  const act = async (key: string, fn: () => Promise<unknown>, ok: string, fail: string) => {
-    setBusy(key);
-    try {
-      await fn();
-      toast.success(ok);
-      refresh();
-    } catch (err) {
-      toast.error(apiError(err, fail));
-    } finally {
-      setBusy(null);
-    }
-  };
-
+export function CreditNoteList({ notes, invoiceId, flow }: { notes: CreditNote[]; invoiceId?: string; flow: CreditWorkflow }) {
   if (!notes.length) return null;
   return (
-    <>
-      <ul className="divide-y rounded-lg border">
-        {notes.map((n) => {
-          const voided = n.status === 'Void';
-          const st = creditState(n);
-          const liveRefunds = n.refunds.filter((r) => r.status === 'Issued');
-          return (
-            <li key={n.id} className={cn('space-y-1.5 px-3 py-2.5 text-xs', voided && 'text-muted-foreground')}>
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-medium text-foreground">
-                    {n.ref_id}
-                    <span className="font-normal text-muted-foreground">
-                      {' · '}
-                      {formatDate(n.credit_date)}
-                      {showCustomer && n.customer_name ? ` · ${n.customer_name}` : ''}
-                      {n.invoice_id !== invoiceId && n.invoice_ref ? ' · on ' : ''}
+    <ul className="divide-y divide-border/60 rounded-xl border bg-card">
+      {notes.map((n) => {
+        const voided = n.status === 'Void';
+        const pct = settledPct(n);
+        return (
+          <li key={n.id} className={cn('space-y-2 px-3 py-2.5 text-xs', voided && 'text-muted-foreground')}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Link to={`/finance/credit-notes/${n.id}`} className="fin-num font-semibold text-foreground hover:underline">{n.ref_id}</Link>
+                  <StatusChip status={creditDisplayStatus(n)} />
+                  <span className="text-muted-foreground">{formatDate(n.credit_date)}</span>
+                  {n.invoice_id !== invoiceId && n.invoice_ref && (
+                    <span className="text-muted-foreground">
+                      · from <Link to={`/finance/invoices/${n.invoice_id}`} className="hover:text-foreground hover:underline">{n.invoice_ref}</Link>
                     </span>
-                    {n.invoice_id !== invoiceId && n.invoice_ref && (
-                      <Link to={`/finance/invoices/${n.invoice_id}`} className="font-normal text-muted-foreground hover:text-foreground hover:underline">{n.invoice_ref}</Link>
-                    )}
-                  </p>
-                  <p className="truncate text-[11px] text-muted-foreground" title={n.lines.map((l) => l.description).join(', ')}>{n.reason}</p>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-0.5">
-                  <span className={cn('fin-num font-semibold', voided ? 'line-through' : TONE_CLASSES.warning.fg)}>−{formatMoney(n.total_amount)}</span>
-                  <span className={cn('rounded px-1.5 py-px text-[10px] font-medium', TONE_CLASSES[st.tone].bg, TONE_CLASSES[st.tone].fg)}>{st.label}</span>
-                </div>
-              </div>
-
-              {!voided && (
-                <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/40 px-2 py-1.5 text-[11px]">
-                  <div><p className="text-muted-foreground">Off invoices</p><p className="fin-num font-medium text-foreground">{formatMoney(n.applied_amount)}</p></div>
-                  <div><p className="text-muted-foreground">Refunded</p><p className="fin-num font-medium text-foreground">{formatMoney(n.refunded_amount)}</p></div>
-                  <div><p className="text-muted-foreground">Credit left</p><p className={cn('fin-num font-semibold', n.remaining_amount > 0.005 ? TONE_CLASSES.info.fg : 'text-foreground')}>{formatMoney(n.remaining_amount)}</p></div>
-                </div>
-              )}
-
-              {!voided && n.applications.length > 0 && (
-                <ul className="space-y-0.5 pl-1 text-[11px]">
-                  {n.applications.map((a) => (
-                    <li key={a.id} className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1 text-muted-foreground">
-                        <ArrowRightLeft className="size-3" /> Used on{' '}
-                        {a.invoice_id === invoiceId ? <span className="text-foreground">this invoice</span> : <Link to={`/finance/invoices/${a.invoice_id}`} className="text-foreground hover:underline">{a.invoice_ref ?? 'invoice'}</Link>}
-                        {' · '}{formatDate(a.applied_date)}
-                      </span>
-                      <span className="flex items-center gap-2">
-                        <span className="fin-num">{formatMoney(a.amount)}</span>
-                        <Confirm
-                          label="Remove"
-                          busyLabel="Removing…"
-                          busy={busy === a.id}
-                          onConfirm={() => act(a.id, () => financeService.removeCreditApplication(a.id), `Credit taken back off ${a.invoice_ref ?? 'the invoice'}`, 'Could not remove the credit.')}
-                        />
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              {n.refunds.length > 0 && (
-                <ul className="space-y-0.5 pl-1 text-[11px]">
-                  {n.refunds.map((r: CustomerRefund) => (
-                    <li key={r.id} className={cn('flex items-center justify-between gap-2', r.status === 'Void' && 'text-muted-foreground line-through')}>
-                      <span className="flex items-center gap-1 text-muted-foreground">
-                        <Banknote className="size-3" /> {r.ref_id} refunded {formatDate(r.refund_date)}
-                        {r.account_name ? ` · from ${r.account_name}` : ''}
-                        {r.reference ? ` · ${r.reference}` : ''}
-                      </span>
-                      <span className="flex items-center gap-2">
-                        <span className="fin-num">{formatMoney(r.amount)}</span>
-                        {r.status === 'Issued' && (
-                          <Confirm
-                            label="Void"
-                            busyLabel="Voiding…"
-                            busy={busy === r.id}
-                            onConfirm={() => act(r.id, () => financeService.voidRefund(r.id), `${r.ref_id} voided; the credit is back`, 'Could not void the refund.')}
-                          />
-                        )}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              {!voided && (
-                <div className="flex flex-wrap items-center gap-3 pt-0.5">
-                  {n.remaining_amount > 0.005 && (
-                    <>
-                      <button type="button" onClick={() => setRefundFor(n)} className="flex items-center gap-1 text-[11px] font-medium text-foreground hover:underline">
-                        <Banknote className="size-3.5" /> Refund SAR {formatMoney(n.remaining_amount)}
-                      </button>
-                      <button type="button" onClick={() => setApplyFor(n)} className="flex items-center gap-1 text-[11px] font-medium text-foreground hover:underline">
-                        <ArrowRightLeft className="size-3.5" /> Use on another invoice
-                      </button>
-                    </>
                   )}
-                  <span className="ml-auto">
-                    {liveRefunds.length > 0 ? (
-                      <span className="flex items-center gap-1 text-[11px] text-muted-foreground" title="Void its refunds first">
-                        <Undo2 className="size-3" /> Void its refund to void this note
-                      </span>
-                    ) : (
-                      <Confirm
-                        label="Void"
-                        busyLabel="Voiding…"
-                        busy={busy === n.id}
-                        onConfirm={() => act(n.id, () => financeService.voidCreditNote(n.id), `${n.ref_id} voided; invoice balances are back`, 'Could not void the credit note.')}
-                      />
-                    )}
-                  </span>
                 </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      <RefundSheet note={refundFor} onOpenChange={(o) => !o && setRefundFor(null)} />
-      <ApplyCreditSheet target={applyFor ? { note: applyFor } : null} onOpenChange={(o) => !o && setApplyFor(null)} />
-    </>
+                <p className="truncate text-[11px] text-muted-foreground" title={n.lines.map((l) => l.description).join(', ')}>{n.reason}</p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                <span className={cn('fin-num font-semibold', voided ? 'line-through' : 'text-foreground')}>−{formatMoney(n.total_amount)}</span>
+                <CreditNoteMenu note={n} flow={flow} />
+              </div>
+            </div>
+
+            {!voided && (
+              <div className="flex items-center gap-3">
+                <Progress value={pct} className="h-1.5 flex-1 bg-muted" aria-label={`${pct}% used or refunded`} />
+                <span className="shrink-0 text-[11px] text-muted-foreground">
+                  {n.remaining_amount > 0.005 ? (
+                    <>Credit left <span className={cn('fin-num font-semibold', TONE_CLASSES.info.fg)}>{formatMoney(n.remaining_amount)}</span></>
+                  ) : (
+                    'Fully settled'
+                  )}
+                </span>
+              </div>
+            )}
+
+            {!voided && <CreditMovements note={n} flow={flow} invoiceId={invoiceId} />}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

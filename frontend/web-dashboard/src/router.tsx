@@ -104,6 +104,7 @@ const InvoicesPage            = lazyWithRetry(() => import('@/pages/finance/Invo
 const InvoiceDetailPage       = lazyWithRetry(() => import('@/pages/finance/InvoiceDetailPage'));
 const InvoiceCreatePage       = lazyWithRetry(() => import('@/pages/finance/InvoiceCreatePage'));
 const CreditNotesPage         = lazyWithRetry(() => import('@/pages/finance/CreditNotesPage'));
+const CreditNoteDetailPage    = lazyWithRetry(() => import('@/pages/finance/CreditNoteDetailPage'));
 const BillsPage               = lazyWithRetry(() => import('@/pages/finance/BillsPage'));
 const BillCreatePage          = lazyWithRetry(() => import('@/pages/finance/BillCreatePage'));
 const BankAccountsPage        = lazyWithRetry(() => import('@/pages/finance/BankAccountsPage'));
@@ -401,6 +402,7 @@ export default function AppRouter() {
             <Route path="/finance/invoices/:id"      element={<RequireModule moduleKey="finance"><WithIdKey Page={InvoiceDetailPage} /></RequireModule>} />
             <Route path="/finance/invoices/:id/edit" element={<RequireModule moduleKey="finance"><WithIdKey Page={InvoiceCreatePage} /></RequireModule>} />
             <Route path="/finance/credit-notes"      element={<RequireModule moduleKey="finance"><CreditNotesPage /></RequireModule>} />
+            <Route path="/finance/credit-notes/:id"  element={<RequireModule moduleKey="finance"><WithIdKey Page={CreditNoteDetailPage} /></RequireModule>} />
             <Route path="/finance/bills/new"        element={<RequireModule moduleKey="finance"><BillCreatePage /></RequireModule>} />
             <Route path="/finance/bills"             element={<RequireModule moduleKey="finance"><BillsPage /></RequireModule>} />
             <Route path="/finance/bank-accounts/new"      element={<RequireModule moduleKey="finance"><BankAccountEditorPage /></RequireModule>} />

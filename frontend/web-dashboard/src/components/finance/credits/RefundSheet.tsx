@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { BankAccountPicker } from '@/components/finance/settlement/BankAccountPicker';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
+import { JournalLinesTable } from '@/components/finance/kit/JournalLinesTable';
 import { financeService, type CreditNote } from '@/services/financeService';
 import { todayIso } from '@/lib/expenses/expenseMeta';
 import { formatMoney } from '@/lib/finance/format';
@@ -128,11 +129,13 @@ export function RefundSheet({ note, onOpenChange }: { note: CreditNote | null; o
           </div>
 
           {value > 0 && (
-            <div className="space-y-0.5 rounded-lg border bg-muted/30 p-3 text-[11px]">
-              <p className="mb-1 text-xs font-medium text-foreground">Posts to the ledger</p>
-              <p className="flex justify-between"><span>Accounts receivable</span><span className={cn('fin-num', TONE_CLASSES.positive.fg)}>Dr {formatMoney(value)}</span></p>
-              <p className="flex justify-between pl-3"><span>{bank?.bank_name || (bank?.is_cash ? 'Cash' : 'Bank')}</span><span className={cn('fin-num', TONE_CLASSES.negative.fg)}>Cr {formatMoney(value)}</span></p>
-            </div>
+            <JournalLinesTable
+              variant="preview"
+              lines={[
+                { account: { name: 'Accounts receivable' }, debit: value, credit: 0, description: `Refund of ${note?.ref_id ?? 'credit note'}` },
+                { account: { name: bank ? bank.bank_name || (bank.is_cash ? 'Cash' : 'Bank') : 'Bank / cash' }, debit: 0, credit: value },
+              ]}
+            />
           )}
           {problem && amount !== '' && <p className={cn('text-[11px]', TONE_CLASSES.negative.fg)}>{problem}</p>}
         </div>
