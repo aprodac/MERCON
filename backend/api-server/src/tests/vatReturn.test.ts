@@ -16,7 +16,7 @@ test('sales VAT less purchase VAT is what is owed', () => {
   assert.equal(r.sales.amount, 14000);
   assert.equal(r.sales.adjustment, -1000);
   assert.equal(r.sales.vat, 1350);
-  assert.deepEqual(r.purchases, { amount: 2500, vat: 300 });
+  assert.deepEqual(r.purchases, { amount: 2500, adjustment: 0, vat: 300 });
   assert.equal(r.net_vat, 1050);
 });
 

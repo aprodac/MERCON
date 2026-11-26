@@ -22,11 +22,12 @@ const BOX_META: Record<VatBox, { no: string; label: string; hint: string }> = {
 };
 const KIND_LINK: Record<VatDoc['kind'], (id: string) => string> = {
   invoice: (id) => `/finance/invoices/${id}`,
-  credit_note: () => '/finance/invoices',
-  bill: () => '/finance/bills',
+  credit_note: (id) => `/finance/credit-notes/${id}`,
+  bill: (id) => `/finance/bills/${id}`,
+  supplier_credit: () => '/finance/supplier-credits',
   expense: (id) => `/expenses?view=${id}`,
 };
-const KIND_LABEL: Record<VatDoc['kind'], string> = { invoice: 'Invoice', credit_note: 'Credit note', bill: 'Bill', expense: 'Expense' };
+const KIND_LABEL: Record<VatDoc['kind'], string> = { invoice: 'Invoice', credit_note: 'Credit note', bill: 'Bill', expense: 'Expense', supplier_credit: 'Supplier credit' };
 
 function csv(rows: VatDoc[]) {
   const esc = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;

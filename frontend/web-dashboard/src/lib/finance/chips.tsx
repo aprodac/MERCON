@@ -46,6 +46,7 @@ export const FIN_STATUS_REGISTRY: Record<string, RegistryItem> = {
   Approved: { label: 'Approved', tone: 'info', icon: CheckCircle2 },
   PartiallyPaid: { label: 'Partially Paid', tone: 'warning', icon: Clock },
   Paid: { label: 'Paid', tone: 'positive', icon: CheckCircle2 },
+  Overdue: { label: 'Overdue', tone: 'negative', icon: AlertCircle },
 
   // Advance Statuses
   Open: { label: 'Open', tone: 'info', icon: Clock },
@@ -105,6 +106,8 @@ export const SOURCE_TYPES_REGISTRY: Record<string, RegistryItem> = {
   BankTransfer: { label: 'Bank Transfer', tone: 'info', icon: Building2 },
   CreditNote: { label: 'Credit Note', tone: 'warning', icon: ReceiptText },
   CustomerRefund: { label: 'Customer Refund', tone: 'negative', icon: BadgeDollarSign },
+  SupplierCredit: { label: 'Supplier Credit', tone: 'violet', icon: ReceiptText },
+  SupplierRefund: { label: 'Supplier Refund', tone: 'positive', icon: BadgeDollarSign },
   TripSubcontract: { label: 'Trip Subcontract', tone: 'orange', icon: Truck },
   FiscalYearClosing: { label: 'Year Closing', tone: 'neutral', icon: Lock },
   IMPORT: { label: 'Import', tone: 'violet', icon: Upload },

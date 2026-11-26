@@ -115,6 +115,8 @@ const CreditNotesPage         = lazyWithRetry(() => import('@/pages/finance/Cred
 const CreditNoteDetailPage    = lazyWithRetry(() => import('@/pages/finance/CreditNoteDetailPage'));
 const BillsPage               = lazyWithRetry(() => import('@/pages/finance/BillsPage'));
 const BillCreatePage          = lazyWithRetry(() => import('@/pages/finance/BillCreatePage'));
+const BillDetailPage          = lazyWithRetry(() => import('@/pages/finance/BillDetailPage'));
+const SupplierCreditsPage     = lazyWithRetry(() => import('@/pages/finance/SupplierCreditsPage'));
 const BankAccountsPage        = lazyWithRetry(() => import('@/pages/finance/BankAccountsPage'));
 const ContraEntriesPage       = lazyWithRetry(() => import('@/pages/finance/ContraEntriesPage'));
 const TripProfitabilityPage   = lazyWithRetry(() => import('@/pages/finance/TripProfitabilityPage'));
@@ -422,6 +424,8 @@ export default function AppRouter() {
             <Route path="/finance/credit-notes/:id"  element={<RequireModule moduleKey="finance"><WithIdKey Page={CreditNoteDetailPage} /></RequireModule>} />
             <Route path="/finance/bills/new"        element={<RequireModule moduleKey="finance"><BillCreatePage /></RequireModule>} />
             <Route path="/finance/bills"             element={<RequireModule moduleKey="finance"><BillsPage /></RequireModule>} />
+            <Route path="/finance/bills/:id"         element={<RequireModule moduleKey="finance"><WithIdKey Page={BillDetailPage} /></RequireModule>} />
+            <Route path="/finance/supplier-credits"  element={<RequireModule moduleKey="finance"><SupplierCreditsPage /></RequireModule>} />
             <Route path="/finance/bank-accounts/new"      element={<RequireModule moduleKey="finance"><BankAccountEditorPage /></RequireModule>} />
             <Route path="/finance/bank-accounts/:id/edit" element={<RequireModule moduleKey="finance"><WithIdKey Page={BankAccountEditorPage} /></RequireModule>} />
             <Route path="/finance/bank-accounts/:id"      element={<RequireModule moduleKey="finance"><WithIdKey Page={BankAccountDetailPage} /></RequireModule>} />

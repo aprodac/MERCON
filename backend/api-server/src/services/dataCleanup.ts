@@ -18,7 +18,7 @@ import { logger } from '../utils/logger';
 const RUNNING_OR_OPEN = ['Draft', 'Scheduled', 'Loading', 'InTransit', 'Delayed'];
 const FINANCE_TABLES = [
   'JournalLine', 'JournalEntry', 'InvoiceLine', 'InvoicePayment', 'CustomerRefund', 'CreditNoteApplication', 'CreditNoteLine', 'CreditNote',
-  'AdvanceApplication', 'Advance', 'Invoice', 'BillLine', 'BillPayment', 'Bill', 'BankReconciliation',
+  'AdvanceApplication', 'Advance', 'Invoice', 'SupplierRefund', 'SupplierCreditApplication', 'SupplierCreditLine', 'SupplierCredit', 'BillLine', 'BillPayment', 'Bill', 'BankReconciliation',
   'DriverSettlementLine', 'DriverSettlement', 'AccountClosingBalance', 'Expense',
 ];
 

@@ -17,10 +17,15 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 const toUuidOrNull = (id?: string | null): string | null => (id && UUID_REGEX.test(id) ? id : null);
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
-/** A bill's status once a payment comes off: back to Approved when nothing is paid any more. */
-export function billStatusAfterReversal(total: number, balance: number): 'Approved' | 'PartiallyPaid' | 'Paid' {
+/** A bill's status from its figures: back to Approved when nothing is paid or credited. */
+export function billStatusFor(balance: number, paid: number, credited: number): 'Approved' | 'PartiallyPaid' | 'Paid' {
   if (balance <= 0.005) return 'Paid';
-  return balance >= total - 0.005 ? 'Approved' : 'PartiallyPaid';
+  return paid > 0.005 || credited > 0.005 ? 'PartiallyPaid' : 'Approved';
+}
+
+/** @deprecated kept for callers/tests: status when only payments exist. */
+export function billStatusAfterReversal(total: number, balance: number): 'Approved' | 'PartiallyPaid' | 'Paid' {
+  return billStatusFor(balance, total - balance, 0);
 }
 
 export function checkReason(reason?: string | null): string {
@@ -89,7 +94,7 @@ export async function reverseBillPayment(paymentId: string, reason: string, user
     if (paid < -0.005) throw new AccountingError('The bill figures do not add up; contact support', 'INCONSISTENT', 409);
     const updated = await tx.bill.updateMany({
       where: { id: bill.id, paid_amount: bill.paid_amount, balance_due: bill.balance_due },
-      data: { paid_amount: Math.max(0, paid), balance_due: balance, status: billStatusAfterReversal(Number(bill.total_amount), balance), updated_by: toUuidOrNull(userId) },
+      data: { paid_amount: Math.max(0, paid), balance_due: balance, status: billStatusFor(balance, Math.max(0, paid), Number(bill.credited_amount ?? 0)), updated_by: toUuidOrNull(userId) },
     });
     if (updated.count === 0) throw new AccountingError('The bill changed at the same time; try again', 'CONCURRENCY_ERROR', 409);
     await tx.billPayment.delete({ where: { id: p.id } });
