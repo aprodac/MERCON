@@ -1,0 +1,39 @@
+# Linaul Control Center stack — its own database, separate from every client stack.
+# Run from the repo root on the platform server:
+#   docker compose -f platform/control-center/docker-compose.yml --env-file /etc/aprodac/control-center.env up -d --build
+# The env file (root only, chmod 600) holds the CC_* values listed in platform/control-center/README.md.
+name: linaul-control
+services:
+  control-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: "${CC_DB_USER:?CC_DB_USER must be set}"
+      POSTGRES_PASSWORD: "${CC_DB_PASSWORD:?CC_DB_PASSWORD must be set}"
+      POSTGRES_DB: linaul_control
+    volumes:
+      - control_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-d", "linaul_control"]
+      interval: 10s
+      retries: 10
+  control-center:
+    build:
+      context: ../..
+      dockerfile: platform/control-center/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      control-db:
+        condition: service_healthy
+    ports:
+      # Loopback only: the host's nginx is the one way in (nginx/linaul-console.conf).
+      - "127.0.0.1:3070:3070"
+    environment:
+      CC_DATABASE_URL: "postgresql://${CC_DB_USER}:${CC_DB_PASSWORD}@control-db:5432/linaul_control?schema=public"
+      CC_JWT_SECRET: "${CC_JWT_SECRET:?CC_JWT_SECRET must be set}"
+      CC_ENCRYPTION_KEY: "${CC_ENCRYPTION_KEY:?CC_ENCRYPTION_KEY must be set}"
+      CC_OWNER_EMAIL: "${CC_OWNER_EMAIL:-}"
+      CC_OWNER_PASSWORD: "${CC_OWNER_PASSWORD:-}"
+      CC_PLACEHOLDER_PASSWORD: "${CC_PLACEHOLDER_PASSWORD:-}"
+volumes:
+  control_pgdata:
