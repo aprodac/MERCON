@@ -108,3 +108,14 @@ About 30 minutes later both builds are in TestFlight.
 - **Demo data** for sales demos on demo.linaul.com (owner decision — the seed
   stays accounts-only by rule).
 - Linaul's own support mailbox (today the app shows the linaul.com contact address).
+
+## Company code (one Linaul app for every company)
+
+A Linaul build can ask for a **company code** instead of using one fixed server.
+Build it with `EXPO_PUBLIC_COMPANY_DIRECTORY=https://console.linaul.com/api/directory`
+(the Linaul Control Center's public directory). The first screen is then "Your company":
+the person types the code (set per company in the Control Center → company → Settings),
+confirms the company's name and logo, and signs in to that company's server. The sign-in
+screen shows the company with "Change company". Without that variable the build keeps
+using `EXPO_PUBLIC_API_URL` as before. Code: `shared/lib/company.ts`,
+`shared/lib/company-context.tsx`, `shared/screens/CompanyCodeScreen.tsx`.

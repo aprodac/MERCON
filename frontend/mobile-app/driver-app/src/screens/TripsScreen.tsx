@@ -18,11 +18,10 @@ import { dutyHours, isDutyCategory } from '@mercon/shared-types';
 import { statusLabel, stopLabel, getTripChargeValue, getMonthlyDriverPayout, type MobileTrip, type TripStatus } from '@mercon/mobile-shared/lib/trips';
 import { matchesSearch } from '@mercon/mobile-shared/lib/search';
 import { useLanguage, formatCurrency, getLocalizedStatus, LanguageMode } from '@mercon/mobile-shared/lib/language-context';
-import { API_URL } from '@mercon/mobile-shared/lib/api';
+import { fileOrigin } from '@mercon/mobile-shared/lib/api';
 import { companyDayKey, formatDayTime, inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
 
-const FILE_BASE = API_URL.replace(/\/api\/?$/, '');
 
 const TABS = ['Scheduled', 'Completed'] as const;
 type Tab = typeof TABS[number];
@@ -78,7 +77,7 @@ function resolveLogoUrl(rawLogo?: string | null): string | null {
   let fullUrl = trimmed;
   if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://') && !trimmed.startsWith('file://') && !trimmed.startsWith('data:')) {
     const cleanPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-    fullUrl = `${FILE_BASE}${cleanPath}`;
+    fullUrl = `${fileOrigin()}${cleanPath}`;
   }
   return isValidUri(fullUrl) ? fullUrl : null;
 }

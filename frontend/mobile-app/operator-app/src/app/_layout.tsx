@@ -8,6 +8,7 @@ import { View, StyleSheet, Image } from 'react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 
 import { AuthProvider, useAuth } from '@mercon/mobile-shared/lib/auth-context';
+import { CompanyGate } from '@mercon/mobile-shared/lib/company-context';
 import { queryClient } from '@mercon/mobile-shared/lib/query-client';
 import { loadCompanyTimeZone } from '@mercon/mobile-shared/lib/dates';
 import { OperatorBottomNav } from '@/navigation/OperatorBottomNav';
@@ -131,6 +132,7 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <QueryClientProvider client={queryClient}>
+        <CompanyGate>
         <AuthProvider
           signIn={signInOperator}
           allowedRoles={OPERATOR_APP_ROLES}
@@ -143,6 +145,7 @@ export default function RootLayout() {
             </ThemeProvider>
           </LanguageProvider>
         </AuthProvider>
+        </CompanyGate>
       </QueryClientProvider>
     </GestureHandlerRootView>
   );

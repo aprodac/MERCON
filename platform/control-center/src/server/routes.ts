@@ -142,7 +142,7 @@ const presentClient = (c: Row) => {
   const last = c.snapshots[0] ?? null;
   return {
     id: c.id, key: c.key, name: c.name, status: c.status, api_base: c.api_base, web_base: c.web_base,
-    pack: c.pack, ring: c.ring, notes: c.notes, archived: !!c.archived_at, created_at: c.createdAt.toISOString(),
+    pack: c.pack, ring: c.ring, app_code: c.app_code, notes: c.notes, archived: !!c.archived_at, created_at: c.createdAt.toISOString(),
     last_check: last ? { ok: last.ok, at: last.createdAt.toISOString(), ms: last.ms, error: last.error, status: last.status } : null,
   };
 };
@@ -179,6 +179,7 @@ const clientBody = z.object({
   pack: z.string().trim().max(40).optional().nullable(),
   notes: z.string().trim().max(1000).optional().nullable(),
   ring: z.enum(['pilot', 'general']).default('general'),
+  app_code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3,12}$/, 'Company code: 3–12 letters or digits').optional().nullable().or(z.literal('').transform(() => null)),
   platform_key: z.string().trim().min(32, 'The platform key is at least 32 characters (client-secrets.sh show-platform)').max(200),
 });
 
@@ -210,9 +211,10 @@ router.post('/clients', requireStaff('Owner', 'Engineer'), async (req: StaffRequ
   const b = parse(clientBody, req.body, res);
   if (!b) return;
   if (await prisma.client.findUnique({ where: { key: b.key } })) return fail(res, 409, 'EXISTS', 'A client with this short name already exists.');
+  if (b.app_code && await prisma.client.findUnique({ where: { app_code: b.app_code } })) return fail(res, 409, 'CODE_TAKEN', 'Another company already has this company code.');
   // Only save a client the Control Center can actually reach with this key.
   try { await platformCall(b.api_base, b.platform_key, 'GET', '/platform/status'); } catch (e) { return platformFail(res, e); }
-  const c = await prisma.client.create({ data: { key: b.key, name: b.name, status: b.status, api_base: b.api_base, web_base: b.web_base, pack: b.pack || null, notes: b.notes || null, ring: b.ring, platform_key_enc: encrypt(b.platform_key) } });
+  const c = await prisma.client.create({ data: { key: b.key, name: b.name, status: b.status, api_base: b.api_base, web_base: b.web_base, pack: b.pack || null, notes: b.notes || null, ring: b.ring, app_code: b.app_code || null, platform_key_enc: encrypt(b.platform_key) } });
   await checkClient(c);
   await record(req.staff!.id, 'added client', c.id, { name: c.name, api_base: c.api_base });
   const row = await prisma.client.findUniqueOrThrow({ where: { id: c.id }, include: withLast });
@@ -224,6 +226,7 @@ router.patch('/clients/:id', requireStaff('Owner', 'Engineer'), async (req: Staf
   if (!b) return;
   const c = await prisma.client.findUnique({ where: { id: req.params.id } });
   if (!c) return fail(res, 404, 'NOT_FOUND', 'Client not found');
+  if (b.app_code && b.app_code !== c.app_code && await prisma.client.findUnique({ where: { app_code: b.app_code } })) return fail(res, 409, 'CODE_TAKEN', 'Another company already has this company code.');
   const apiBase = b.api_base ?? c.api_base;
   const key = b.platform_key ?? decrypt(c.platform_key_enc);
   if (b.api_base || b.platform_key) {
@@ -234,7 +237,7 @@ router.patch('/clients/:id', requireStaff('Owner', 'Engineer'), async (req: Staf
     data: {
       ...(b.name ? { name: b.name } : {}), ...(b.status ? { status: b.status } : {}),
       ...(b.api_base ? { api_base: b.api_base } : {}), ...(b.web_base ? { web_base: b.web_base } : {}),
-      ...(b.pack !== undefined ? { pack: b.pack || null } : {}), ...(b.ring ? { ring: b.ring } : {}), ...(b.notes !== undefined ? { notes: b.notes || null } : {}),
+      ...(b.pack !== undefined ? { pack: b.pack || null } : {}), ...(b.ring ? { ring: b.ring } : {}), ...(b.app_code !== undefined ? { app_code: b.app_code || null } : {}), ...(b.notes !== undefined ? { notes: b.notes || null } : {}),
       ...(b.platform_key ? { platform_key_enc: encrypt(b.platform_key) } : {}),
     },
   });

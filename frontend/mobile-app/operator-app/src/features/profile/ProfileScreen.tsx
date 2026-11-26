@@ -17,7 +17,7 @@ import Constants from 'expo-constants';
 import * as Location from 'expo-location';
 import { Bell, ChevronRight, Globe, HelpCircle, Info, Lock, LogOut, Mail, Phone, Settings, ShieldCheck, SquarePen, User, UserCog, type LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
-import { api, API_URL, getApiErrorMessage, setAuthToken, TOKEN_KEY } from '@mercon/mobile-shared/lib/api';
+import { api, getApiUrl, getApiErrorMessage, setAuthToken, TOKEN_KEY } from '@mercon/mobile-shared/lib/api';
 import { safeSecureStore as SecureStore } from '@mercon/mobile-shared/lib/secure-store';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
@@ -92,12 +92,12 @@ export default function ProfileScreen() {
 
   const support = (company.data?.supportWhatsapp ?? '').replace(/[^0-9]/g, '');
   // The web dashboard lives on the same host as the API this app talks to.
-  const webUrl = (API_URL || '').replace(/\/api\/?$/, '');
+  const webUrl = (getApiUrl() || '').replace(/\/api\/?$/, '');
   const isAdmin = userRole === 'Admin';
   const version = Constants.expoConfig?.version;
   const build = Constants.expoConfig?.ios?.buildNumber ?? Constants.expoConfig?.android?.versionCode;
   const versionLabel = version ? `Version ${version}${build ? ` (${build})` : ''}` : null;
-  const server = (API_URL || '').replace(/^https?:\/\//, '').replace(/\/api\/?$/, '');
+  const server = (getApiUrl() || '').replace(/^https?:\/\//, '').replace(/\/api\/?$/, '');
   const companyName = company.data?.companyLegalName || company.data?.appName || '';
 
   // What each row would otherwise only describe: say what is actually there.

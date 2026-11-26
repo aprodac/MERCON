@@ -25,6 +25,8 @@ export default function NewCompanyPage() {
   const [keyTouched, setKeyTouched] = useState(false);
   const [status, setStatus] = useState<CompanyStatus>('Live');
   const [ring, setRing] = useState<Company['ring']>('general');
+  const [appCode, setAppCode] = useState('');
+  const [codeTouched, setCodeTouched] = useState(false);
   const [notes, setNotes] = useState('');
   const [pack, setPack] = useState<string>('contract');
   const [brand, setBrand] = useState<BrandDraft>({ appName: '', legalName: '', color: '#FD4D03', logo: null });
@@ -43,7 +45,7 @@ export default function NewCompanyPage() {
   const effectiveApi = apiTouched ? apiBase : web ? `${web.replace(/\/+$/, '')}/api` : '';
   const sel = packSelection(BUSINESS_PACKS.find((p) => p.key === pack)!);
   const valid = [
-    name.trim().length >= 2 && /^[a-z0-9][a-z0-9-]{0,62}$/.test(key),
+    name.trim().length >= 2 && /^[a-z0-9][a-z0-9-]{0,62}$/.test(key) && (!appCode || /^[A-Z0-9]{3,12}$/.test(appCode)),
     !!pack,
     brand.appName.trim().length > 0 && /^#[0-9a-fA-F]{6}$/.test(brand.color),
     url(web) && url(effectiveApi) && platformKey.trim().length >= 32 && test?.ok === true,
@@ -64,7 +66,7 @@ export default function NewCompanyPage() {
   const create = async () => {
     setCreating(true); setError(null);
     try {
-      const c = await api<Company>('/clients', { body: { key, name: name.trim(), status, ring, notes: notes.trim() || null, pack, api_base: effectiveApi, web_base: web.replace(/\/+$/, ''), platform_key: platformKey.trim() } });
+      const c = await api<Company>('/clients', { body: { key, name: name.trim(), status, ring, app_code: appCode || null, notes: notes.trim() || null, pack, api_base: effectiveApi, web_base: web.replace(/\/+$/, ''), platform_key: platformKey.trim() } });
       try {
         await api('/clients/' + c.id + '/config', {
           method: 'PUT',
@@ -105,9 +107,12 @@ export default function NewCompanyPage() {
       <Card className="p-5 sm:p-6">
         {step === 0 && (
           <div className="grid max-w-2xl gap-4">
-            <Field label="Company name"><input id="company-name" className={inputCls} value={name} autoFocus onChange={(e) => { setName(e.target.value); if (!keyTouched) setKey(slug(e.target.value)); if (!brand.appName || brand.appName === name) setBrand({ ...brand, appName: e.target.value }); }} placeholder="e.g. MMT – Maal Amal Mudun" /></Field>
+            <Field label="Company name"><input id="company-name" className={inputCls} value={name} autoFocus onChange={(e) => { setName(e.target.value); if (!keyTouched) setKey(slug(e.target.value)); if (!codeTouched) setAppCode(slug(e.target.value).replace(/-/g, '').toUpperCase().slice(0, 12)); if (!brand.appName || brand.appName === name) setBrand({ ...brand, appName: e.target.value }); }} placeholder="e.g. MMT – Maal Amal Mudun" /></Field>
             <Field label="Short name" hint="Lowercase, no spaces: the same as CLIENT_NAME on its server (e.g. mmt).">
               <input id="company-key" className={cn(inputCls, 'font-mono')} value={key} onChange={(e) => { setKeyTouched(true); setKey(e.target.value.toLowerCase()); }} />
+            </Field>
+            <Field label="Company code (Linaul apps)" hint="Drivers and operators type it in the Linaul app to reach this company (e.g. MMT). Leave empty if they use their own-brand apps.">
+              <input id="company-app-code" className={cn(inputCls, 'font-mono uppercase')} value={appCode} maxLength={12} onChange={(e) => { setCodeTouched(true); setAppCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '')); }} />
             </Field>
             <Field label="Status">
               <div role="radiogroup" aria-label="Status" className="inline-flex flex-wrap gap-1 self-start rounded-lg bg-sunk p-1">
@@ -206,6 +211,7 @@ export default function NewCompanyPage() {
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
             <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-sm">
               <dt className="text-muted">Company</dt><dd className="font-semibold">{name} <span className="font-mono text-[12px] text-muted">({key})</span></dd>
+              <dt className="text-muted">App code</dt><dd className="font-mono">{appCode || '— (not in the Linaul apps)'}</dd>
               <dt className="text-muted">Status</dt><dd>{status} · {ring === 'pilot' ? 'pilot ring' : 'everyone ring'}</dd>
               <dt className="text-muted">Kind of business</dt><dd>{BUSINESS_PACKS.find((p) => p.key === pack)?.label} · {sel.enabledModules.length} modules</dd>
               <dt className="text-muted">Name in the apps</dt><dd>{brand.appName}</dd>

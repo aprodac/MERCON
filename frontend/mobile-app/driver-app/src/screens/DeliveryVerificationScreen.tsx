@@ -24,13 +24,12 @@ import { UploadProgressBar } from '../components/UploadProgressBar';
 import { usePhotoUploads } from '../hooks/use-photo-uploads';
 import { showToast } from '../components/AppToast';
 import { isValidCoordinate } from '../utils/geo';
-import { API_URL, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
+import { fileOrigin, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { safeSecureStore as SecureStore } from '@mercon/mobile-shared/lib/secure-store';
 import { triggerGPayHapticsAndSound } from '../services/sound';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 
-const FILE_BASE = API_URL.replace(/\/api\/?$/, '');
 
 // Green Camera Icon with Plus Badge for Delivery Photo Upload Slots
 const GreenCameraPlusIcon = () => (
@@ -219,7 +218,7 @@ const DeliveryVerificationScreen = () => {
             const serverPhotos: CapturedPhoto[] = serverPodDocs.slice(0, need).map((d: any) => {
               const fullUri = d.file_url?.startsWith('http') || d.file_url?.startsWith('file://')
                 ? d.file_url
-                : `${FILE_BASE}${d.file_url?.startsWith('/') ? '' : '/'}${d.file_url}`;
+                : `${fileOrigin()}${d.file_url?.startsWith('/') ? '' : '/'}${d.file_url}`;
               return {
                 uri: fullUri,
                 mimeType: d.mime_type || 'image/jpeg',

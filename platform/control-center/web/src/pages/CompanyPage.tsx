@@ -101,6 +101,7 @@ function Overview({ c }: { c: Company }) {
           <dt className="text-muted">Short name</dt><dd className="font-mono">{c.key}</dd>
           <dt className="text-muted">Kind</dt><dd>{pack?.label ?? '—'}</dd>
           <dt className="text-muted">Version</dt><dd className="font-mono">{st?.version || 'not reported'}</dd>
+          <dt className="text-muted">App code</dt><dd>{c.app_code ? <span className="font-mono font-bold">{c.app_code}</span> : <span className="text-muted">Not in the Linaul apps</span>}</dd>
           <dt className="text-muted">Release ring</dt><dd>{c.ring === 'pilot' ? <Pill tone="accent">Pilot</Pill> : 'Everyone'}</dd>
           <dt className="text-muted">Database</dt><dd>{st ? `${st.database_ms} ms` : '—'}</dd>
           <dt className="text-muted">Time zone</dt><dd>{st?.company.timezone ?? '—'}</dd>
@@ -375,10 +376,10 @@ function SettingsTab({ c }: { c: Company }) {
   const qc = useQueryClient();
   const toast = useToast();
   const editable = can.connect(me);
-  const [form, setForm] = useState({ name: c.name, status: c.status as CompanyStatus, ring: c.ring, notes: c.notes ?? '', web_base: c.web_base, api_base: c.api_base, platform_key: '' });
+  const [form, setForm] = useState({ name: c.name, status: c.status as CompanyStatus, ring: c.ring, app_code: c.app_code ?? '', notes: c.notes ?? '', web_base: c.web_base, api_base: c.api_base, platform_key: '' });
   const [archiveOpen, setArchiveOpen] = useState(false);
   const save = useMutation({
-    mutationFn: () => api<Company>(`/clients/${c.id}`, { method: 'PATCH', body: { name: form.name, status: form.status, ring: form.ring, notes: form.notes, web_base: form.web_base, api_base: form.api_base, ...(form.platform_key.trim() ? { platform_key: form.platform_key.trim() } : {}) } }),
+    mutationFn: () => api<Company>(`/clients/${c.id}`, { method: 'PATCH', body: { name: form.name, status: form.status, ring: form.ring, app_code: form.app_code.trim(), notes: form.notes, web_base: form.web_base, api_base: form.api_base, ...(form.platform_key.trim() ? { platform_key: form.platform_key.trim() } : {}) } }),
     onSuccess: (x) => { qc.setQueryData(['company', c.id], x); qc.invalidateQueries({ queryKey: ['companies'] }); setForm((f) => ({ ...f, platform_key: '' })); toast('Saved.'); },
     onError: (e) => toast((e as Error).message, 'bad'),
   });
@@ -395,7 +396,10 @@ function SettingsTab({ c }: { c: Company }) {
             {(['Live', 'Trial', 'Demo', 'Suspended'] as const).map((s) => <option key={s}>{s}</option>)}
           </select>
         </Field>
-        <Field label="Release ring" hint="Pilot companies get each release first; everyone else after it has run there." className="sm:col-span-2">
+        <Field label="Company code (Linaul apps)" hint="Drivers and operators type it in the Linaul app to reach this company. 3–12 letters or digits; empty = not in the apps.">
+          <input id="set-app-code" className={cn(inputCls, 'font-mono uppercase')} value={form.app_code} disabled={!editable} maxLength={12} onChange={(e) => setForm({ ...form, app_code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />
+        </Field>
+        <Field label="Release ring" hint="Pilot companies get each release first; everyone else after it has run there.">
           <select id="set-ring" className={inputCls} value={form.ring} disabled={!editable} onChange={(e) => setForm({ ...form, ring: e.target.value as Company['ring'] })}>
             <option value="general">Everyone (gets releases after the pilot)</option><option value="pilot">Pilot (gets releases first)</option>
           </select>

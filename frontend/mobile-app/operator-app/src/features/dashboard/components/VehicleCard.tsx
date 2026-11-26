@@ -6,7 +6,7 @@ import { DriverAvatar } from './DriverAvatar';
 import { DriverStatus } from './DriverStatus';
 import { StatusBadge } from './StatusBadge';
 import type { VehicleCardStatus, TripStatus } from '../types';
-import { API_URL } from '@mercon/mobile-shared/lib/api';
+import { getApiUrl } from '@mercon/mobile-shared/lib/api';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 export function resolveMediaUrl(url?: string | null): string | null {
@@ -14,7 +14,7 @@ export function resolveMediaUrl(url?: string | null): string | null {
   if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
     return url;
   }
-  const origin = API_URL ? API_URL.replace(/\/api(\/v\d+)?\/?$/, '') : 'https://dev.mercon.tech';
+  const origin = getApiUrl() ? getApiUrl().replace(/\/api(\/v\d+)?\/?$/, '') : 'https://dev.mercon.tech';
   const cleanPath = url.startsWith('/') ? url : `/${url}`;
   return `${origin}${cleanPath}`;
 }
