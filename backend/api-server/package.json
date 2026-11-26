@@ -82,7 +82,7 @@
     "test:transit-delay-report": "node -r ts-node/register --test src/services/reports/transitDelayReport.test.ts",
     "test:fuel": "node -r ts-node/register --test src/services/fuel/fuel.test.ts",
     "test:shared-trip-sheet": "node -r ts-node/register --test src/tests/sharedTripSheet.test.ts",
-    "test:tax-invoice-pdf": "node -r ts-node/register --test src/services/taxInvoicePdf.test.ts"
+    "test:tax-invoice-pdf": "node -r ts-node/register --test src/services/taxInvoicePdf.test.ts src/utils/invoiceLineText.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

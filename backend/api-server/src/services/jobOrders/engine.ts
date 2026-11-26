@@ -322,20 +322,17 @@ export interface WorkBillLine {
 
 /**
  * The invoice line for a finished machine / crew: quantity = billable units × headcount, at the
- * line's price. "Crane 50 TON · Jeddah – Site A · 8.25 h (CR-50-07) · TS-5521".
+ * line's price. Main text "Crane 50 TON · 8.25 h"; details "Jeddah – Site A · CR-50-07 · TS-5521"
+ * (printed on the second row of the tax invoice, with the catalogue answers after them).
  */
 export function workInvoiceLine(line: WorkBillLine, w: { headcount: number; actual_units: number | null; resource_label: string | null; reference: string | null }) {
   const units = workUnits(line, w);
   const people = Math.max(1, w.headcount);
   const unitText = line.rate_unit === 'Hour' ? `${units} h` : line.rate_unit === 'Day' ? `${units} day${units === 1 ? '' : 's'}` : 'whole job';
   const what = line.resource_type || line.service;
-  const description = [
-    what,
-    line.site_name,
-    `${unitText}${people > 1 ? ` × ${people} people` : ''}${w.resource_label ? ` (${w.resource_label})` : ''}`,
-    w.reference,
-  ].filter(Boolean).join(' · ');
-  return { description, quantity: Math.round(units * people * 100) / 100, rate: line.unit_price ?? 0 };
+  const description = `${what} · ${unitText}${people > 1 ? ` × ${people} people` : ''}`;
+  const details = [line.site_name, w.resource_label, w.reference].filter(Boolean).join(' · ');
+  return { description, details, quantity: Math.round(units * people * 100) / 100, rate: line.unit_price ?? 0 };
 }
 
 /** Days to pay for the customer payment terms the web uses (net15, net30…); null = not set. */

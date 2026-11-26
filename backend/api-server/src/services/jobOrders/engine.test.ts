@@ -150,10 +150,10 @@ import { dueDateFromTerms, workInvoiceLine } from './engine';
 test('a finished machine or crew becomes one invoice line', () => {
   const crane = workInvoiceLine({ service: 'Equipment', resource_type: 'Crane 50 TON', site_name: 'Jeddah – Site A', rate_unit: 'Hour', planned_units: 8, unit_price: 500 },
     { headcount: 1, actual_units: 8.25, resource_label: 'CR-50-07', reference: 'TS-5521' });
-  assert.deepEqual(crane, { description: 'Crane 50 TON · Jeddah – Site A · 8.25 h (CR-50-07) · TS-5521', quantity: 8.25, rate: 500 });
+  assert.deepEqual(crane, { description: 'Crane 50 TON · 8.25 h', details: 'Jeddah – Site A · CR-50-07 · TS-5521', quantity: 8.25, rate: 500 });
   const crew = workInvoiceLine({ service: 'Manpower', resource_type: 'Labourer', site_name: null, rate_unit: 'Day', planned_units: 2, unit_price: 200 },
     { headcount: 12, actual_units: null, resource_label: null, reference: null });
-  assert.deepEqual(crew, { description: 'Labourer · 2 days × 12 people', quantity: 24, rate: 200 });
+  assert.deepEqual(crew, { description: 'Labourer · 2 days × 12 people', details: '', quantity: 24, rate: 200 });
   const job = workInvoiceLine({ service: 'Equipment', resource_type: 'Low-bed trailer', site_name: null, rate_unit: 'Job', planned_units: null, unit_price: 4500 },
     { headcount: 1, actual_units: 3, resource_label: null, reference: null });
   assert.equal(job.quantity, 1);

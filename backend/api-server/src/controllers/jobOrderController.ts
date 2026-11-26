@@ -18,6 +18,7 @@ import { nextInvoiceRefId, populateLinesFromTrips } from './invoiceController';
 import { getEnabledModules } from './settingsController';
 import { invoiceTotals, lineAmounts } from '../utils/invoiceMath';
 import { logAuditEvent } from '../services/auditService';
+import { withDetails } from '../utils/invoiceLineText';
 import { checkSpecs, specsText, type FieldDef, type SpecValue } from '../services/jobOrders/catalogue';
 import {
   UNSTARTED_TRIP_STATUSES,
@@ -1367,7 +1368,12 @@ export const invoiceJobOrder = async (req: Request, res: Response) => {
         { service: l.service, resource_type: l.resource_type, site_name: l.site_name, rate_unit: l.rate_unit, planned_units: num(l.planned_units), unit_price: num(l.unit_price) },
         { headcount: w.headcount, actual_units: num(w.actual_units), resource_label: w.resource_label, reference: w.reference },
       );
-      return { tripId: null, jobOrderWorkId: w.id, description: b.description, ...lineAmounts({ quantity: b.quantity, rate: b.rate, tax_rate: taxRate }) };
+      return {
+        tripId: null, jobOrderWorkId: w.id,
+        // The answers first (what the customer asked for), then site / crew / timesheet
+        description: withDetails(b.description, [specsText(l.specs as unknown as SpecValue[] | null), b.details].filter(Boolean).join(' · ')),
+        ...lineAmounts({ quantity: b.quantity, rate: b.rate, tax_rate: taxRate }),
+      };
     });
     // Lines someone added on the draft by hand (not a trip, not order work) stay as they are.
     const kept = (draft?.lines ?? []).filter((x) => !x.tripId && !x.jobOrderWorkId).map((x) => ({

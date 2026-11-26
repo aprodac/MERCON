@@ -9,6 +9,8 @@ import { AccountingError } from '../utils/accountingEngine';
 import { logAuditEvent } from '../services/auditService';
 import { baseInvoiceWhere, invoiceOrderBy, invoiceWhere, statusWhere } from '../utils/invoiceQuery';
 import { invoiceTotals, lineAmounts, type LineAmounts } from '../utils/invoiceMath';
+import { withDetails } from '../utils/invoiceLineText';
+import { specsText, type SpecValue } from '../services/jobOrders/catalogue';
 import { renderTaxInvoicePdf, tripLineDescription } from '../services/taxInvoicePdf';
 import { submitCreditNoteToZatca, submitInvoiceToZatca, ZatcaRejectedError } from '../services/zatca/einvoicing';
 import { ZatcaApiError } from '../services/zatca/zatcaApi';
@@ -60,6 +62,8 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
     include: {
       customer: true,
       stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { stop_type: true, location_name: true, location: { select: { code: true, name: true } } } },
+      // Job orders: the answers to the catalogue type's questions go on the line too
+      jobOrderLine: { select: { specs: true } },
     },
   });
 
@@ -70,9 +74,11 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
     lines.push({
       tripId: trip.id,
       // The company's own wording ("10 TON RUH TO JED"), as printed on their tax invoice; the old text when the trip has no route
-      description:
+      description: withDetails(
         tripLineDescription({ size: trip.vehicle_type, stops: trip.stops.map((st) => ({ type: st.stop_type, code: st.location?.code ?? null, name: st.location_name || st.location?.name || null })) })
-        ?? `Freight Service: Trip ${trip.ref_id || trip.id.slice(0, 8)} (${trip.vehicle_type || 'Standard'})`,
+          ?? `Freight Service: Trip ${trip.ref_id || trip.id.slice(0, 8)} (${trip.vehicle_type || 'Standard'})`,
+        specsText(trip.jobOrderLine?.specs as unknown as SpecValue[] | null),
+      ),
       ...lineAmounts({ quantity: 1, rate: Number(trip.billing_amount) || 0, discount_pct: o.discount_pct, tax_rate: o.tax_rate ?? defaultTaxRate }),
     });
   }
