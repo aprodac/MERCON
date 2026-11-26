@@ -185,7 +185,7 @@ export default function BillsPage() {
       className: 'text-right',
       accessor: (bill) => (
         <div className="space-x-1">
-          <Button variant="ghost" size="sm" onClick={() => setViewingBill(bill)} className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground">
+          <Button variant="ghost" size="sm" onClick={() => navigate(`/finance/bills/${bill.id}`)} className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground">
             <Eye className="w-3.5 h-3.5 mr-1" />
             View
           </Button>

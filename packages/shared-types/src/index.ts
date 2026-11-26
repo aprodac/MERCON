@@ -869,8 +869,14 @@ export interface Bill {
   tax_amount: number | string;
   total_amount: number | string;
   paid_amount: number | string;
+  /** Taken off by supplier credits (debit notes). */
+  credited_amount?: number | string;
   balance_due: number | string;
   currency: string;
+  /** The supplier's own invoice (scan / PDF). */
+  attachment_url?: string | null;
+  /** The supplier's invoice number. */
+  supplier_ref?: string | null;
   lines?: BillLine[];
   payments?: BillPayment[];
   journalEntryId?: string | null;

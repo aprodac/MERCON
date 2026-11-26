@@ -14,8 +14,8 @@ Track progress here **and** in `PROGRESS.md` (Rule 0.5).
 |---|---|---|
 | 1.1 | **Sales return → customer credit → refund.** Credit notes work on *paid* invoices too; whatever the invoice no longer owes becomes customer credit that can be **refunded** (Dr receivable / Cr bank) or **used on another invoice** of the same customer. Credit notes & refunds list page, customer statement shows credit notes and refunds. | ✅ 2026-11-26 |
 | 1.2 | **Reverse a recorded payment** (invoice payments and bill payments). Reversal = void the payment's journal entry (mirror entry posted), remove the payment, restore balance and status; reason required, kept in the activity; blocked while the bank line is reconciled. | ✅ 2026-11-26 |
-| 1.3 | **Supplier debit note / purchase return** on bills (mirror of credit notes: Dr payable / Cr expense / Cr VAT input), with supplier credit that can be used on the next bill or received back as a refund. | ⬜ |
-| 1.4 | **Bill detail page** (like the invoice record): activity, accounting tab, supplier invoice attachment, VAT rate per line. | ⬜ |
+| 1.3 | **Supplier debit note / purchase return** on bills (mirror of credit notes: Dr payable / Cr expense / Cr VAT input), with supplier credit that can be used on the next bill or received back as a refund. | ✅ 2026-11-26 |
+| 1.4 | **Bill detail page** (like the invoice record): activity, accounting tab, supplier invoice attachment, VAT rate per line. | ✅ 2026-11-26 (VAT stays per bill, not per line — see note) |
 
 ## Phase 2 — Receivables that match how customers really pay
 
@@ -109,3 +109,20 @@ entry; printable refund voucher.
 invoice record lists each note with Refund / Use on invoice / Void and its refunds; an invoice with a
 balance shows the customer's available credit with "Use"; new page **Sales → Credit notes &
 refunds** (`/finance/credit-notes`); customer statement shows credit notes and refunds.
+
+## 1.3 + 1.4 notes (built 26 Nov)
+
+- **Supplier credit** (`SupplierCredit`, `DN-` numbers): Dr payable · Cr each line's cost account · Cr VAT
+  input. Comes off its bill first, rest is supplier credit → use on another bill of the same supplier
+  (same provider, or same payee name when there is no provider) or record money back (`SupplierRefund`,
+  `SR-`, Dr bank · Cr payable). Counts in the VAT return as a negative purchase adjustment.
+  `Bill.credited_amount`; bill balance = total − paid − credited (bill payments and advance applications
+  now subtract it too). A bill with credit on it can't be voided until the credit is taken back.
+- **Bill page** `/finance/bills/:id`: status bar, lines with accounts, totals (paid / credited), supplier's
+  invoice number + attachment (`Bill.supplier_ref`, `Bill.attachment_url`, editable at any status),
+  payments with reverse, supplier credits, balance hero, journal, activity (`GET /bills/:id/activity`).
+  Approve / Record payment / Supplier credit / Void with confirmations.
+- `GET /bills?status=unpaid|overdue` now works (the advance apply sheet already asked for `unpaid` and failed).
+- **Not done — owner decision:** VAT per bill *line*. Bills keep one VAT amount; changing that touches
+  bill create/approve maths and every existing bill. Supplier credit lines do carry their own VAT rate.
+- Migration `20261128140000_supplier_credits`.

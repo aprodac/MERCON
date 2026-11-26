@@ -14,6 +14,8 @@ export function renderSourceBadge(sourceType?: string, sourceId?: string | null)
     AdvanceApplication: '/finance/advances',
     BankTransfer: '/finance/bank-accounts',
     CreditNote: '/finance/credit-notes',
+    SupplierCredit: '/finance/supplier-credits',
+    SupplierRefund: '/finance/supplier-credits',
     CustomerRefund: '/finance/credit-notes?tab=refunds',
   };
 

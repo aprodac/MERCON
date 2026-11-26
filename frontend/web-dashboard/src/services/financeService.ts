@@ -386,11 +386,62 @@ export interface CreditNote {
   refunds: CustomerRefund[];
 }
 
+export interface SupplierRefund {
+  id: string;
+  ref_id: string | null;
+  credit_id: string;
+  credit_ref: string | null;
+  bill_ref: string | null;
+  supplier_name: string | null;
+  amount: number;
+  refund_date: string;
+  account_id: string;
+  account_name: string | null;
+  payment_method: string | null;
+  reference: string | null;
+  notes: string | null;
+  status: 'Issued' | 'Void';
+  journal_entry_id: string | null;
+  voided_at: string | null;
+}
+
+/** A debit note / purchase return from a supplier against one of their bills. */
+export interface SupplierCredit {
+  id: string;
+  ref_id: string | null;
+  bill_id: string;
+  bill_ref: string | null;
+  provider_id: string | null;
+  supplier_name: string | null;
+  credit_date: string;
+  reason: string;
+  status: 'Issued' | 'Void';
+  subtotal: number;
+  tax_amount: number;
+  total_amount: number;
+  applied_amount: number;
+  refunded_amount: number;
+  remaining_amount: number;
+  journal_entry_id: string | null;
+  voided_at: string | null;
+  lines: { description: string; account_id: string; account_name: string | null; account_code: string | null; amount: number; tax_rate: number; tax_amount: number }[];
+  applications: { id: string; bill_id: string; bill_ref: string | null; amount: number; applied_date: string }[];
+  refunds: SupplierRefund[];
+}
+
+export interface BillActivity {
+  id: string;
+  action: string;
+  at: string;
+  by: string | null;
+  details: { amount?: number | string | null; ref_id?: string | null; reason?: string | null; reversal_entry?: string | null };
+}
+
 export type VatBox = 'standard_sales' | 'zero_sales' | 'standard_purchases' | 'no_vat_purchases';
 
 export interface VatDoc {
   box: VatBox;
-  kind: 'invoice' | 'credit_note' | 'bill' | 'expense';
+  kind: 'invoice' | 'credit_note' | 'bill' | 'expense' | 'supplier_credit';
   id: string;
   ref: string | null;
   date: string;
@@ -867,6 +918,27 @@ export const financeService = {
   voidRefund: async (id: string) => (await api.post(`/invoices/refunds/${id}/void`)).data,
   /** Undo an invoice payment recorded by mistake: reverses its entry, puts the balance back (reason required). */
   reverseInvoicePayment: async (paymentId: string, reason: string) => (await api.post(`/invoices/payments/${paymentId}/reverse`, { reason })).data,
+  // Supplier credits (debit notes / purchase returns) — roadmap 1.3
+  getSupplierCredits: async (params: { bill_id?: string; provider_id?: string; payee_name?: string; open_credit?: 1 } = {}): Promise<SupplierCredit[]> =>
+    (await api.get('/bills/supplier-credits', { params })).data.data,
+  getSupplierCredit: async (id: string): Promise<SupplierCredit> => (await api.get(`/bills/supplier-credits/${id}`)).data.data,
+  createSupplierCredit: async (billId: string, body: { credit_date: string; reason: string; lines: { description: string; account_id: string; amount: number; tax_rate: number }[] }): Promise<SupplierCredit> =>
+    (await api.post(`/bills/${billId}/supplier-credits`, body)).data.data,
+  voidSupplierCredit: async (id: string) => (await api.post(`/bills/supplier-credits/${id}/void`)).data,
+  applySupplierCredit: async (id: string, body: { bill_id: string; amount: number; applied_date: string }) => (await api.post(`/bills/supplier-credits/${id}/apply`, body)).data,
+  removeSupplierCreditApplication: async (applicationId: string) => (await api.delete(`/bills/supplier-credit-applications/${applicationId}`)).data,
+  recordSupplierRefund: async (id: string, body: { amount: number; refund_date: string; account_id: string; payment_method?: string | null; reference?: string | null; notes?: string | null }): Promise<SupplierRefund> =>
+    (await api.post(`/bills/supplier-credits/${id}/refunds`, body)).data.data,
+  getSupplierRefunds: async (): Promise<SupplierRefund[]> => (await api.get('/bills/supplier-refunds')).data.data,
+  voidSupplierRefund: async (id: string) => (await api.post(`/bills/supplier-refunds/${id}/void`)).data,
+  getBillActivity: async (id: string): Promise<BillActivity[]> => (await api.get(`/bills/${id}/activity`)).data.data,
+  /** Attach the supplier's invoice (url from POST /upload) and/or their invoice number. Any status. */
+  updateBillDocument: async (id: string, body: { attachment_url?: string | null; supplier_ref?: string | null }) => (await api.patch(`/bills/${id}/document`, body)).data,
+  uploadFile: async (file: File): Promise<string> => {
+    const form = new FormData();
+    form.append('file', file);
+    return (await api.post('/upload', form, { headers: { 'Content-Type': 'multipart/form-data' } })).data.data.file_url;
+  },
   /** Undo a bill payment recorded by mistake. */
   reverseBillPayment: async (paymentId: string, reason: string) => (await api.post(`/bills/payments/${paymentId}/reverse`, { reason })).data,
   /** Issues a credit note (sales return) on an issued, part-paid or paid invoice and posts it. */

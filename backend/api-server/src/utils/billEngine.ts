@@ -384,7 +384,8 @@ export async function recordBillPayment(
 
     // Recompute paid_amount & balance_due
     const newPaidAmount = new Prisma.Decimal(bill.paid_amount).plus(paymentAmount);
-    const newBalanceDue = new Prisma.Decimal(bill.total_amount).minus(newPaidAmount);
+    // Supplier credits (debit notes) also come off the balance
+    const newBalanceDue = new Prisma.Decimal(bill.total_amount).minus(newPaidAmount).minus(bill.credited_amount ?? 0);
     const newStatus = newBalanceDue.equals(0) ? 'Paid' : 'PartiallyPaid';
 
     const updatedBill = await tx.bill.update({
@@ -431,6 +432,14 @@ export async function voidBill(billId: string, userId: string) {
 
     if (!bill) {
       throw new AccountingError('Bill not found', 'NOT_FOUND', 404);
+    }
+
+    if (new Prisma.Decimal(bill.credited_amount ?? 0).gt(0)) {
+      throw new AccountingError(
+        'Cannot void a bill while supplier credit is taken off it. Void its supplier credits (or take the credit back) first.',
+        'BILL_HAS_CREDITS',
+        400,
+      );
     }
 
     if (bill.status !== 'Approved') {

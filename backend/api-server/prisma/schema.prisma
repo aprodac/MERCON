@@ -1559,6 +1559,8 @@ model Account {
   bankAccount BankAccount?
   advances Advance[]
   customerRefunds CustomerRefund[]
+  supplierCreditLines SupplierCreditLine[]
+  supplierRefunds SupplierRefund[]
   accountClosingBalances AccountClosingBalance[]
 
   created_by String?   @db.Uuid
@@ -1933,11 +1935,19 @@ model Bill {
   tax_amount   Decimal @default(0.0) @db.Decimal(12, 2)
   total_amount Decimal @default(0.0) @db.Decimal(12, 2)
   paid_amount  Decimal @default(0.0) @db.Decimal(12, 2)
+  // Taken off by supplier credits (debit notes). balance_due = total_amount − paid_amount − credited_amount
+  credited_amount Decimal @default(0.0) @db.Decimal(12, 2)
   balance_due  Decimal @default(0.0) @db.Decimal(12, 2)
   currency     String  @default("SAR")
+  // The supplier's own invoice (scan / PDF, /uploads/…), kept with the bill
+  attachment_url String?
+  // The supplier's invoice number, for matching their statement
+  supplier_ref   String?
 
   lines    BillLine[]
   payments BillPayment[]
+  supplierCredits SupplierCredit[]
+  supplierCreditApplications SupplierCreditApplication[]
   advanceApplications AdvanceApplication[]
 
   journalEntryId String?       @db.Uuid
@@ -2003,6 +2013,102 @@ model BillPayment {
 
   @@index([billId])
   @@index([accountId])
+}
+
+/// A purchase return / price correction from a supplier, against one of their bills (debit note).
+/// Issuing posts Dr payable (total) · Cr each line's cost account · Cr VAT input. It comes off its
+/// bill up to what that bill still owes; the rest is supplier credit to use on another bill of the
+/// same supplier, or to receive back as money (SupplierRefund).
+model SupplierCredit {
+  id           String   @id @default(uuid()) @db.Uuid
+  ref_id       String?  @unique
+  billId       String   @db.Uuid
+  bill         Bill     @relation(fields: [billId], references: [id])
+  // The bill's supplier: a provider, or a free-text payee
+  providerId   String?  @db.Uuid
+  payee_name   String?
+  credit_date  DateTime @db.Timestamptz
+  reason       String
+  // Issued · Void
+  status       String   @default("Issued")
+  subtotal     Decimal  @db.Decimal(12, 2)
+  tax_amount   Decimal  @default(0.0) @db.Decimal(12, 2)
+  total_amount Decimal  @db.Decimal(12, 2)
+  applied_amount   Decimal @default(0.0) @db.Decimal(12, 2)
+  refunded_amount  Decimal @default(0.0) @db.Decimal(12, 2)
+  remaining_amount Decimal @default(0.0) @db.Decimal(12, 2)
+  journalEntryId String?  @db.Uuid
+  voidedAt     DateTime? @db.Timestamptz
+
+  lines        SupplierCreditLine[]
+  applications SupplierCreditApplication[]
+  refunds      SupplierRefund[]
+
+  created_by String?  @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  updatedAt  DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  @@index([billId])
+  @@index([providerId])
+  @@index([status])
+}
+
+model SupplierCreditLine {
+  id          String         @id @default(uuid()) @db.Uuid
+  creditId    String         @db.Uuid
+  credit      SupplierCredit @relation(fields: [creditId], references: [id], onDelete: Cascade)
+  description String
+  // The cost account credited (normally the bill line's account)
+  accountId   String         @db.Uuid
+  account     Account        @relation(fields: [accountId], references: [id])
+  // Before VAT
+  amount      Decimal        @db.Decimal(12, 2)
+  tax_rate    Decimal        @default(0) @db.Decimal(5, 2)
+  tax_amount  Decimal        @default(0) @db.Decimal(12, 2)
+
+  @@index([creditId])
+}
+
+/// Part of a supplier credit taken off a bill of the same supplier. No journal entry.
+model SupplierCreditApplication {
+  id           String         @id @default(uuid()) @db.Uuid
+  creditId     String         @db.Uuid
+  credit       SupplierCredit @relation(fields: [creditId], references: [id], onDelete: Cascade)
+  billId       String         @db.Uuid
+  bill         Bill           @relation(fields: [billId], references: [id])
+  amount       Decimal        @db.Decimal(12, 2)
+  applied_date DateTime       @db.Timestamptz
+  created_by   String?        @db.Uuid
+  createdAt    DateTime       @default(now()) @db.Timestamptz
+
+  @@index([creditId])
+  @@index([billId])
+}
+
+/// Money a supplier paid back out of a supplier credit: Dr bank / cash · Cr payable.
+model SupplierRefund {
+  id             String         @id @default(uuid()) @db.Uuid
+  ref_id         String?        @unique
+  creditId       String         @db.Uuid
+  credit         SupplierCredit @relation(fields: [creditId], references: [id])
+  amount         Decimal        @db.Decimal(12, 2)
+  refund_date    DateTime       @db.Timestamptz
+  // The bank or cash GL account the money came into
+  accountId      String         @db.Uuid
+  account        Account        @relation(fields: [accountId], references: [id])
+  payment_method String?
+  reference      String?
+  notes          String?        @db.Text
+  // Issued · Void
+  status         String         @default("Issued")
+  journalEntryId String?        @db.Uuid
+  voidedAt       DateTime?      @db.Timestamptz
+  created_by     String?        @db.Uuid
+  createdAt      DateTime       @default(now()) @db.Timestamptz
+  updatedAt      DateTime       @default(now()) @updatedAt @db.Timestamptz
+
+  @@index([creditId])
+  @@index([status])
 }
 
 // -----------------------------------------
