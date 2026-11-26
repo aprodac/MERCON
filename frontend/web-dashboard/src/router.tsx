@@ -28,6 +28,7 @@ function WithIdKey({ Page }: { Page: ComponentType }) {
 /* ─── Auth pages (eager — small, always needed) ──────────────────────────── */
 import LoginPage         from '@/pages/auth/LoginPage';
 import ForgotPasswordPage from '@/pages/auth/ForgotPasswordPage';
+import SupportLoginPage from '@/pages/auth/SupportLoginPage';
 
 /* ─── Protected pages (lazy with automatic chunk retry) ──────────────────── */
 const DashboardPage           = lazyWithRetry(() => import('@/pages/dashboard/DashboardPage'));
@@ -62,6 +63,7 @@ const AddDriverPage           = lazyWithRetry(() => import('@/pages/drivers/AddD
 const EditDriverPage          = lazyWithRetry(() => import('@/pages/drivers/EditDriverPage'));
 const DriverDocumentsPage     = lazyWithRetry(() => import('@/pages/drivers/DriverDocumentsPage'));
 const DriverAvailabilityPage  = lazyWithRetry(() => import('@/pages/drivers/DriverAvailabilityPage'));
+const SupportAccessPage       = lazyWithRetry(() => import('@/pages/settings/SupportAccessPage'));
 
 // Vehicles
 const VehicleListPage         = lazyWithRetry(() => import('@/pages/vehicles/VehicleListPage'));
@@ -242,6 +244,8 @@ export default function AppRouter() {
               </Suspense>
             }
           />
+          {/* Linaul support session link (one-time token after #). */}
+          <Route path="/support-login" element={<SupportLoginPage />} />
           <Route
             path="/forgot-password"
             element={
@@ -470,6 +474,7 @@ export default function AppRouter() {
 
             {/* Users — its own sidebar entry, outside the Settings inner nav (URL kept for existing links) */}
             <Route path="/settings/users"           element={<RequireRole roles={['Admin']}><UserManagementPage /></RequireRole>} />
+            <Route path="/settings/support-access"  element={<RequireRole roles={['Admin']}><SupportAccessPage /></RequireRole>} />
 
             {/* Settings area — shared inner navigation (SettingsLayout); URLs and guards unchanged */}
             <Route element={<SettingsLayout />}>

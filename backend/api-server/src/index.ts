@@ -94,6 +94,8 @@ import bankAccountRoutes from './routes/bankAccountRoutes';
 import advanceRoutes from './routes/advanceRoutes';
 import jobOrderRoutes from './routes/jobOrderRoutes';
 import driverLeaveRoutes from './routes/driverLeaveRoutes';
+import platformRoutes from './routes/platformRoutes';
+import supportSessionRoutes from './routes/supportSessionRoutes';
 import mobileLeaveRoutes from './routes/mobileLeaveRoutes';
 import reconciliationRoutes from './routes/reconciliationRoutes';
 import financeReportsRoutes from './routes/financeReportsRoutes';
@@ -147,7 +149,11 @@ app.use(helmet.hsts({
 // rate card / customer / driver / vehicle rows posted as JSON easily exceeds
 // it and fails with "request entity too large" before the row-by-row import
 // logic ever runs.
-app.use(express.json({ limit: '250mb' }));
+app.use(express.json({
+  limit: '250mb',
+  // Signed platform calls are checked against the exact bytes sent (controllers/platformController.ts).
+  verify: (req, _res, buf) => { if ((req as any).url?.includes('/platform/')) (req as any).rawBody = buf.toString('utf8'); },
+}));
 app.use(express.urlencoded({ limit: '250mb', extended: true }));
 import { getUploadDir } from './middlewares/upload';
 import { uploadsGuard, apiFileLinks } from './middlewares/fileLinks';
@@ -216,6 +222,8 @@ apiRouter.use('/bank-accounts', bankAccountRoutes);
 apiRouter.use('/advances', advanceRoutes);
 apiRouter.use('/job-orders', jobOrderRoutes);
 apiRouter.use('/driver-leave', driverLeaveRoutes);
+apiRouter.use('/platform', platformRoutes);
+apiRouter.use('/support-sessions', supportSessionRoutes);
 apiRouter.use('/reconciliations', reconciliationRoutes);
 apiRouter.use('/finance', financeReportsRoutes);
 apiRouter.use('/zatca', zatcaRoutes);

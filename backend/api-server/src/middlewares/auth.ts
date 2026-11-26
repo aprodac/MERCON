@@ -14,6 +14,8 @@ export interface AuthenticatedUser {
   email?: string | null;
   username?: string | null;
   driver_id?: string | null;
+  /** Set while a Linaul support session is signed in (controllers/platformController.ts). */
+  support?: { session_id: string; staff_name: string; reason: string; ends_at: string } | null;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -42,9 +44,20 @@ export const authenticateJWT = async (req: AuthenticatedRequest, res: Response, 
           return res.status(401).json({ success: false, error: { code: 'ACCOUNT_INACTIVE', message: 'Account is inactive or has been deactivated' } });
         }
 
+        // A Linaul support sign-in works only while its session is open (ended or past its end: 401).
+        let support: AuthenticatedUser['support'] = null;
+        if (decoded.support_session_id) {
+          const s = await prisma.platformSupportSession.findUnique({ where: { id: String(decoded.support_session_id) } });
+          if (!s || s.ended_at || s.ends_at <= new Date()) {
+            return res.status(401).json({ success: false, error: { code: 'SUPPORT_SESSION_ENDED', message: 'The support session has ended.' } });
+          }
+          support = { session_id: s.id, staff_name: s.staff_name, reason: s.reason, ends_at: s.ends_at.toISOString() };
+        }
+
         req.user = {
           ...freshUser,
           driver_id: decoded.driver_id ?? null,
+          support,
         };
         setRequestUserId(freshUser.id);
         return next();

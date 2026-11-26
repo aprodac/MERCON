@@ -277,8 +277,11 @@ export const getModuleHistory = async (_req: Request, res: Response) => {
     res.json({
       success: true,
       data: rows.map((r) => {
-        const m = (r.metadata ?? {}) as { changes?: unknown; pack?: unknown };
-        return { id: r.id, at: r.createdAt.toISOString(), by: r.user?.name || r.user?.username || 'Someone', pack: typeof m.pack === 'string' ? m.pack : null, changes: Array.isArray(m.changes) ? m.changes : [] };
+        const m = (r.metadata ?? {}) as { changes?: unknown; pack?: unknown; platform_actor?: unknown; support_staff?: unknown };
+        const by = typeof m.platform_actor === 'string' ? m.platform_actor
+          : typeof m.support_staff === 'string' ? `Linaul support (${m.support_staff})`
+            : r.user?.name || r.user?.username || 'Someone';
+        return { id: r.id, at: r.createdAt.toISOString(), by, pack: typeof m.pack === 'string' ? m.pack : null, changes: Array.isArray(m.changes) ? m.changes : [] };
       }),
     });
   } catch (error) {
@@ -377,7 +380,7 @@ export const updateSettings = async (req: Request, res: Response) => {
     // Change history for Settings → Modules (audit log, action MODULES_UPDATED).
     const changes = moduleChanges(before, settings);
     if (changes.length) {
-      await logAuditEvent({ req, action: 'MODULES_UPDATED', entityType: 'Settings', entityId: SINGLETON_ID, metadata: { changes, ...(typeof pack === 'string' && pack ? { pack } : {}) } });
+      await logAuditEvent({ req, action: 'MODULES_UPDATED', entityType: 'Settings', entityId: SINGLETON_ID, metadata: { changes, ...(typeof pack === 'string' && pack ? { pack } : {}), ...((req as any).platformActor ? { platform_actor: (req as any).platformActor } : {}) } });
     }
 
     return res.json({ success: true, data: settings });

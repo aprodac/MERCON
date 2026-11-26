@@ -3036,3 +3036,27 @@ model DriverLeave {
   @@index([driverId, start_date])
   @@index([status, start_date])
 }
+
+// ─── Linaul platform support sessions ──────────────────────────────────────────
+// docs/linaul-platform/LINAUL_PLATFORM_PLAN.html, Phase 2. A named Linaul / Aprodac staff member
+// opens this company's system for a limited time, for a stated reason, through the signed platform
+// API. Everything done in the session is tagged with it in the audit log; the company's Admins see
+// the sessions and can end one.
+model PlatformSupportSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  staff_name       String
+  staff_email      String?
+  reason           String
+  ends_at          DateTime  @db.Timestamptz
+  // One-time sign-in link: only its SHA-256 is stored, cleared once used.
+  login_token_hash String?   @unique
+  login_expires_at DateTime? @db.Timestamptz
+  signed_in_at     DateTime? @db.Timestamptz
+  ended_at         DateTime? @db.Timestamptz
+  // 'staff' (ended from the session), 'client' (an Admin ended it), 'platform' (Control Center)
+  ended_by         String?
+  ended_by_user_id String?   @db.Uuid
+  createdAt        DateTime  @default(now()) @db.Timestamptz
+
+  @@index([createdAt])
+}

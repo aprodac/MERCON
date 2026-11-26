@@ -409,6 +409,8 @@ export interface User {
   lastLogin?: string;
   isSuperAdmin?: boolean;
   createdAt?: string;
+  /** Set while signed in through a Linaul support session (who, why, until when). */
+  support?: { session_id: string; staff_name: string; reason: string; ends_at: string } | null;
 }
 
 /**

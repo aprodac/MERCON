@@ -110,6 +110,9 @@ export const getMe = async (req: Request, res: Response) => {
         phone: user.phone,
         role: user.role,
         isSuperAdmin: user.isSuperAdmin,
+        // A Linaul support session: who, why and until when (the web shows a banner).
+        support: (req as any).user?.support ?? null,
+        ...((req as any).user?.support ? { name: `Linaul support (${(req as any).user.support.staff_name})` } : {}),
         driver: user.driver ? {
           id: user.driver.id,
           first_name: user.driver.first_name,
