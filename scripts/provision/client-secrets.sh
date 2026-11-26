@@ -24,7 +24,7 @@ CLIENT="${2:-}"
 
 die() { echo "client-secrets: $*" >&2; exit 1; }
 
-[[ -n "$CMD" && -n "$CLIENT" ]] || die "usage: $0 <ensure|export|fingerprint|show|rotate|finish-rotation> <client>"
+[[ -n "$CMD" && -n "$CLIENT" ]] || die "usage: $0 <ensure|export|fingerprint|show|show-platform|rotate|finish-rotation> <client>"
 [[ "$CLIENT" =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || die "client name must be lowercase letters, digits and dashes: '$CLIENT'"
 
 DIR="$ROOT/$CLIENT"
@@ -70,6 +70,13 @@ case "$CMD" in
       check_key "$current"
       echo "client-secrets: '$CLIENT' uses DATA_ENCRYPTION_KEY id $(key_id "$current")" >&2
     fi
+    # The Linaul platform API key (signs Control Center calls; docs/CLIENT_SECRETS.md). Made once, never replaced here.
+    platform="$(get_var PLATFORM_API_KEY)"
+    if [[ -z "$platform" ]]; then
+      platform="$(openssl rand -hex 32)"
+      set_var PLATFORM_API_KEY "$platform"
+      echo "client-secrets: created PLATFORM_API_KEY for '$CLIENT' (id $(key_id "$platform")). Store it: sudo $0 show-platform $CLIENT" >&2
+    fi
     ;;
 
   export)
@@ -79,6 +86,13 @@ case "$CMD" in
     check_key "$current"
     printf 'export DATA_ENCRYPTION_KEY=%q\n' "$current"
     printf 'export DATA_ENCRYPTION_KEY_PREVIOUS=%q\n' "$(get_var DATA_ENCRYPTION_KEY_PREVIOUS)"
+    printf 'export PLATFORM_API_KEY=%q\n' "$(get_var PLATFORM_API_KEY)"
+    ;;
+
+  show-platform)
+    require_file
+    echo "# $CLIENT — store in the password manager as 'Aprodac / $CLIENT / PLATFORM_API_KEY'" >&2
+    get_var PLATFORM_API_KEY
     ;;
 
   fingerprint)

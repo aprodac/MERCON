@@ -78,7 +78,6 @@ export default function UserManagementScreen() {
             {item.phone_primary || item.ref_id || 'No phone'}
           </Text>
         </View>
-        {item.user || tab === 'nologin' ? null : <View style={styles.tag}><Text style={styles.tagText}>Licence only</Text></View>}
         <ChevronRight size={18} color="#B4B4BD" />
       </TouchableOpacity>
     );

@@ -1,0 +1,220 @@
+/**
+ * Job orders (module `job-orders`, Admin + Operator) — the web's Orders pages on the phone.
+ * One customer order with several services: transport (run as ordinary trips), equipment and
+ * manpower (work entries started and finished on site — from here or the web). Creating orders
+ * stays on the web.
+ */
+import { api } from '@mercon/mobile-shared/lib/api';
+import { ApiProblem } from '../costs/costsApi';
+
+const problem = (e: any): never => {
+  const err = e?.response?.data?.error;
+  throw new ApiProblem(err?.code ?? 'ERROR', err?.message ?? e?.message ?? 'Something went wrong. Try again.');
+};
+
+export type OrderStatus = 'Draft' | 'Confirmed' | 'InProgress' | 'Completed' | 'Cancelled';
+export type OrderService = 'Transport' | 'Equipment' | 'Manpower';
+export type RateUnit = 'Trip' | 'Hour' | 'Day' | 'Job';
+export type WorkStatus = 'Planned' | 'InProgress' | 'Done' | 'Cancelled';
+
+export interface OrderMoney { price: number; driver_pay: number; subcontract: number; operating: number; expenses: number; cost: number; margin: number; margin_pct: number | null }
+export interface OrderProgress { wanted: number; active: number; started: number; done: number; missing: number }
+
+export interface OrderTrip {
+  id: string;
+  ref_id: string | null;
+  status: string;
+  planned_start: string | null;
+  planned_end: string | null;
+  driver: { id: string; name: string } | null;
+  vehicle: { id: string; plate: string } | null;
+  is_third_party: boolean;
+  partner: { name: string | null; driver: string | null; plate: string | null } | null;
+  arrived_at: string | null;
+  unloaded_at: string | null;
+  price: number;
+  cost: number;
+}
+
+export interface OrderWork {
+  id: string;
+  work_no: number;
+  status: WorkStatus;
+  headcount: number;
+  planned_start: string | null;
+  actual_start: string | null;
+  actual_end: string | null;
+  billed_units: number;
+  resource_label: string | null;
+  operator_name: string | null;
+  reference: string | null;
+  late: boolean;
+  price: number;
+  cost: number;
+  /** The invoice it is on, if any — billed work can't be reopened. */
+  invoice?: { id: string; ref_id: string | null; status: string } | null;
+}
+
+export interface OrderInvoiceRef { id: string; ref_id: string | null; status: string; total_amount: number; balance_due: number; invoice_date: string }
+
+export interface OrderBilling {
+  to_bill_count: number;
+  /** Before VAT. */
+  to_bill_amount: number;
+  no_price_count: number;
+  invoiced_amount: number;
+  outstanding: number;
+  draft_invoice: OrderInvoiceRef | null;
+  invoices: OrderInvoiceRef[];
+}
+
+export interface OrderLine {
+  id: string;
+  line_no: number;
+  service: OrderService;
+  resource_type: string | null;
+  rate_unit: RateUnit;
+  planned_units: number | null;
+  site_name: string | null;
+  needs_driver: number;
+  /** Catalogue type the line was made from, and its answers ("Crates: 12 · Fragile: Yes"). */
+  catalogue: { type: string; service: string } | null;
+  specs_text: string;
+  /** Transport: the lane, for ranking drivers who know it. */
+  stops: { stop_type: string; location_id: string | null; location_name: string | null }[];
+  vehicle_type: string | null;
+  line_type: string | null;
+  quantity: number;
+  unit_price: number | null;
+  fulfilment: 'OwnFleet' | 'ThirdParty';
+  provider: { id: string; name: string } | null;
+  route: string | null;
+  progress: OrderProgress;
+  planned: OrderMoney;
+  actual: OrderMoney;
+  trips?: OrderTrip[];
+  works?: OrderWork[];
+}
+
+export interface Order {
+  id: string;
+  ref_id: string;
+  customer: { id: string; name: string; logo_url: string | null };
+  requested_by: string | null;
+  division: string | null;
+  customer_reference: string | null;
+  order_date: string;
+  needed_by: string | null;
+  notes: string | null;
+  stored_status: 'Draft' | 'Confirmed' | 'Cancelled';
+  status: OrderStatus;
+  cancel_reason: string | null;
+  services: OrderService[];
+  billing: OrderBilling;
+  lines: OrderLine[];
+  progress: OrderProgress;
+  attention: { needs_driver: number; missing: number; overdue: boolean };
+  needs_attention: boolean;
+  money: OrderMoney;
+  planned: OrderMoney;
+}
+
+export interface OrdersSummary { counts: Record<OrderStatus, number>; open: number; attention: number; money: OrderMoney }
+
+export const WORK_TEXT: Record<WorkStatus, string> = { Planned: 'Planned', InProgress: 'On site', Done: 'Done', Cancelled: 'Cancelled' };
+export const WORK_TONE: Record<WorkStatus, 'good' | 'warn' | 'bad' | 'muted' | 'info'> = { Planned: 'muted', InProgress: 'info', Done: 'good', Cancelled: 'bad' };
+
+/** "8 h", "2 days", "whole job". */
+export function unitsText(unit: RateUnit, n: number | null | undefined): string {
+  if (unit === 'Job') return 'whole job';
+  const v = n ?? 0;
+  if (unit === 'Trip') return `${v} trip${v === 1 ? '' : 's'}`;
+  return unit === 'Hour' ? `${v} h` : `${v} day${v === 1 ? '' : 's'}`;
+}
+
+/** "2 × Crane 50 TON · 8 h" / "3 × 10 TON". */
+export function lineWhat(l: OrderLine): string {
+  if (l.service === 'Transport') return `${l.quantity} × ${l.vehicle_type || 'truck'}`;
+  return `${l.quantity} × ${l.resource_type ?? l.service} · ${unitsText(l.rate_unit, l.planned_units)}`;
+}
+
+export const STATUS_TEXT: Record<OrderStatus, string> = {
+  Draft: 'Draft', Confirmed: 'Confirmed', InProgress: 'In progress', Completed: 'Completed', Cancelled: 'Cancelled',
+};
+export const STATUS_TONE: Record<OrderStatus, 'good' | 'warn' | 'bad' | 'muted' | 'info'> = {
+  Draft: 'muted', Confirmed: 'warn', InProgress: 'info', Completed: 'good', Cancelled: 'bad',
+};
+
+export const ordersApi = {
+  async list(): Promise<{ rows: Order[]; summary: OrdersSummary }> {
+    try {
+      const { data } = await api.get('/job-orders', { params: { per_page: 100 } });
+      return { rows: data.data ?? [], summary: data.summary };
+    } catch (e) { return problem(e); }
+  },
+  async get(id: string): Promise<Order> {
+    try {
+      const { data } = await api.get(`/job-orders/${encodeURIComponent(id)}`);
+      return data.data;
+    } catch (e) { return problem(e); }
+  },
+  /** Confirms a draft, or creates the trips a confirmed order is still missing. */
+  async confirm(id: string): Promise<{ order: Order; created: number; failed: { line_no: number; trip_number: number; message: string }[] }> {
+    try {
+      const { data } = await api.post(`/job-orders/${encodeURIComponent(id)}/confirm`);
+      return { order: data.data, created: (data.trips?.created?.length ?? 0) + (data.trips?.work_created?.length ?? 0), failed: data.trips?.failed ?? [] };
+    } catch (e) { return problem(e); }
+  },
+  /**
+   * Give trips of a confirmed order a driver and/or truck (not started, own fleet). A double
+   * booking comes back in `skipped` with the reason unless `allow_clash`.
+   */
+  async assign(orderId: string, body: { trip_ids: string[]; driver_id?: string | null; vehicle_id?: string | null; allow_clash?: boolean }): Promise<{ order: Order; assigned: { trip_id: string; ref_id: string | null }[]; skipped: AssignSkip[] }> {
+    try {
+      const { data } = await api.post(`/job-orders/${encodeURIComponent(orderId)}/assign`, body);
+      return { order: data.data, assigned: data.assigned ?? [], skipped: data.skipped ?? [] };
+    } catch (e) { return problem(e); }
+  },
+  /** Bill what's done and not billed: a new draft invoice (VAT %), or added to the order's draft. */
+  async invoice(orderId: string, taxRate?: number): Promise<{ order: Order; invoice: { id: string; ref_id: string | null; total_amount: number; updated: boolean }; added: number; noPrice: (string | null)[] }> {
+    try {
+      const { data } = await api.post(`/job-orders/${encodeURIComponent(orderId)}/invoice`, taxRate === undefined ? {} : { tax_rate: taxRate });
+      return { order: data.data, invoice: data.invoice, added: (data.added?.trips ?? 0) + (data.added?.work ?? 0), noPrice: data.no_price ?? [] };
+    } catch (e) { return problem(e); }
+  },
+  /** Start / finish / cancel / reopen a machine's or crew's work. Finish without units bills the times. */
+  async work(orderId: string, workId: string, body: { action: 'start' | 'finish' | 'cancel' | 'reopen'; resource_label?: string | null; reference?: string | null }): Promise<Order> {
+    try {
+      const { data } = await api.patch(`/job-orders/${encodeURIComponent(orderId)}/work/${workId}`, body);
+      return data.data;
+    } catch (e) { return problem(e); }
+  },
+};
+
+/** Whether invoices are switched on (the billing card hides otherwise). */
+export async function invoicesEnabled(): Promise<boolean> {
+  try {
+    const { data } = await api.get('/settings');
+    const mods: unknown = data?.data?.enabledModules;
+    return !Array.isArray(mods) || mods.includes('invoices');
+  } catch {
+    return false;
+  }
+}
+
+/** Whether this deployment has job orders switched on (Settings → Modules on the web). */
+export async function jobOrdersEnabled(): Promise<boolean> {
+  try {
+    const { data } = await api.get('/settings');
+    const mods: unknown = data?.data?.enabledModules;
+    return Array.isArray(mods) && mods.includes('job-orders');
+  } catch {
+    return false;
+  }
+}
+
+export interface AssignSkip { trip_id: string; ref_id: string | null; code: string; message: string }
+
+/** Trips the order screen may (re)assign: not started yet, own fleet. */
+export const canAssignTrip = (t: OrderTrip, orderConfirmed: boolean) =>
+  orderConfirmed && !t.is_third_party && (t.status === 'Draft' || t.status === 'Scheduled');

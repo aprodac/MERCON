@@ -9,6 +9,7 @@
 // as the apps' app.config.ts. Keep this brand color in sync with CLIENT_PROFILES there.
 const BRAND_COLORS = {
   mercon: { DEFAULT: '#E8450F', light: '#FFF0EB', dark: '#C7380A' },
+  linaul: { DEFAULT: '#FD4D03', light: '#FFEDE5', dark: '#D63F00' },
 };
 const brand = BRAND_COLORS[process.env.APP_CLIENT] || BRAND_COLORS.mercon;
 

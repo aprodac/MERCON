@@ -62,7 +62,7 @@ function formatDuration(seconds: number): string {
 export default function LearningPage() {
   const queryClient = useQueryClient();
   const user = authStore.getUser();
-  const canManage = user?.role === 'Admin' || user?.role === 'SuperAdmin' || (user as any)?.isSuperAdmin;
+  const canManage = user?.role === 'Admin' || (user as any)?.isSuperAdmin;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');

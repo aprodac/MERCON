@@ -10,6 +10,8 @@ import { AccountingError } from '../utils/accountingEngine';
 import { logAuditEvent } from '../services/auditService';
 import { baseInvoiceWhere, invoiceOrderBy, invoiceWhere, statusWhere } from '../utils/invoiceQuery';
 import { invoiceTotals, lineAmounts, type LineAmounts } from '../utils/invoiceMath';
+import { withDetails } from '../utils/invoiceLineText';
+import { specsText, type SpecValue } from '../services/jobOrders/catalogue';
 import { renderTaxInvoicePdf, tripLineDescription } from '../services/taxInvoicePdf';
 import { submitCreditNoteToZatca, submitInvoiceToZatca, ZatcaRejectedError } from '../services/zatca/einvoicing';
 import { ZatcaApiError } from '../services/zatca/zatcaApi';
@@ -43,8 +45,8 @@ export const nextInvoiceRefId = async () => {
   );
 };
 
-/** A stored invoice line: description and trip plus the computed amounts. */
-type StoredLine = LineAmounts & { tripId: string | null; description: string };
+/** A stored invoice line: description, trip or job-order work, plus the computed amounts. */
+type StoredLine = LineAmounts & { tripId: string | null; jobOrderWorkId?: string | null; description: string };
 
 /** Per-trip overrides sent with `tripIds` (e.g. 0% VAT on an international trip, a discount). */
 type TripOptions = Record<string, { tax_rate?: number; discount_pct?: number }>;
@@ -61,6 +63,8 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
     include: {
       customer: true,
       stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { stop_type: true, location_name: true, location: { select: { code: true, name: true } } } },
+      // Job orders: the answers to the catalogue type's questions go on the line too
+      jobOrderLine: { select: { specs: true } },
     },
   });
 
@@ -71,9 +75,11 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
     lines.push({
       tripId: trip.id,
       // The company's own wording ("10 TON RUH TO JED"), as printed on their tax invoice; the old text when the trip has no route
-      description:
+      description: withDetails(
         tripLineDescription({ size: trip.vehicle_type, stops: trip.stops.map((st) => ({ type: st.stop_type, code: st.location?.code ?? null, name: st.location_name || st.location?.name || null })) })
-        ?? `Freight Service: Trip ${trip.ref_id || trip.id.slice(0, 8)} (${trip.vehicle_type || 'Standard'})`,
+          ?? `Freight Service: Trip ${trip.ref_id || trip.id.slice(0, 8)} (${trip.vehicle_type || 'Standard'})`,
+        specsText(trip.jobOrderLine?.specs as unknown as SpecValue[] | null, { forInvoice: true }),
+      ),
       ...lineAmounts({ quantity: 1, rate: Number(trip.billing_amount) || 0, discount_pct: o.discount_pct, tax_rate: o.tax_rate ?? defaultTaxRate }),
     });
   }
@@ -85,6 +91,8 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
 function manualLines(lines: z.infer<typeof invoiceLineSchema>[] | undefined, defaultTaxRate: number): StoredLine[] {
   return (lines ?? []).map((l) => ({
     tripId: l.tripId || null,
+    // Kept through edits so job-order work on a draft is never billed twice
+    jobOrderWorkId: l.jobOrderWorkId || null,
     description: l.description,
     ...lineAmounts({ quantity: l.quantity, rate: l.rate, discount_pct: l.discount_pct, tax_rate: l.tax_rate ?? defaultTaxRate }),
   }));
@@ -92,6 +100,7 @@ function manualLines(lines: z.infer<typeof invoiceLineSchema>[] | undefined, def
 
 const lineCreate = (l: StoredLine) => ({
   tripId: l.tripId,
+  jobOrderWorkId: l.jobOrderWorkId ?? null,
   description: l.description,
   quantity: l.quantity,
   rate: l.rate,
@@ -105,6 +114,8 @@ const pct = z.number().min(0).max(100);
 
 const invoiceLineSchema = z.object({
   tripId: z.string().uuid().nullable().optional(),
+  /** Job-order equipment / manpower work the line bills (set by the order page; send it back unchanged). */
+  jobOrderWorkId: z.string().uuid().nullable().optional(),
   description: z.string().min(1, 'Line description is required'),
   quantity: z.number().positive().default(1),
   rate: z.number().min(0, 'Rate cannot be negative'),
@@ -649,6 +660,7 @@ export const updateDraftInvoice = async (req: Request, res: Response) => {
         : data.tax_rate !== undefined
           ? existing.lines.map((l) => ({
               tripId: l.tripId,
+              jobOrderWorkId: l.jobOrderWorkId,
               description: l.description,
               ...lineAmounts({ quantity: l.quantity, rate: Number(l.rate), discount_pct: Number(l.discount_pct), tax_rate: taxRate }),
             }))

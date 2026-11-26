@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getPublicSettings, getSettings, updateSettings, updateTimezone, updateInvoiceLetterhead, updateSupportWhatsapp, getSystemHealth, getAuditLogs, updateAssistantConfig } from '../controllers/settingsController';
+import { getModuleHistory, getPublicSettings, getSettings, updateSettings, updateTimezone, updateInvoiceLetterhead, updateSupportWhatsapp, getSystemHealth, getAuditLogs, updateAssistantConfig } from '../controllers/settingsController';
 import { validate } from '../middlewares/validate';
 import { assistantConfigBody } from '../schemas';
 import { authenticateJWT } from '../middlewares/auth';
@@ -20,6 +20,8 @@ router.get('/', getSettings);
 // Superadmin diagnostics & audit logs
 router.get('/health', requireSuperAdmin, getSystemHealth);
 router.get('/audit-logs', requireSuperAdmin, getAuditLogs);
+// Settings → Modules change history; Admins see the page read-only, so they may read it too.
+router.get('/module-history', authorizeRoles('Admin'), getModuleHistory);
 // Clear test / demo data from a dev deployment (refused on non-dev databases)
 router.get('/data-cleanup', requireSuperAdmin, getDataCleanupPreview);
 router.post('/data-cleanup', requireSuperAdmin, runDataCleanup);

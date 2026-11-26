@@ -188,6 +188,7 @@ export default function TripDetailsPage() {
   // The customer tracking link — loaded up front so Share can include it without a pop-up-blocked wait.
   const trackable = !!trip && trip.status !== 'Draft' && trip.status !== 'Cancelled';
   const tracking = useTrackingLink(trip?.id, trackable);
+  const trackingMenu = trackable && !tracking.featureOff;
   const [renewLinkOpen, setRenewLinkOpen] = useState(false);
 
   // Driver side of the trip: pushes, "Got it", app activity (driver phone audit)
@@ -649,7 +650,7 @@ export default function TripDetailsPage() {
                           <Navigation size={14} className="mr-2 text-muted-foreground" /> ETA{mapEta?.arrival ? ` · ${formatTime(mapEta.arrival.toISOString())}` : ' (working it out…)'}
                         </DropdownMenuItem>
                       )}
-                      {trackable && (
+                      {trackingMenu && (
                         <>
                           <DropdownMenuSeparator />
                           <p className="px-2 pt-1 pb-0.5 text-[11px] font-medium text-muted-foreground">Customer tracking link</p>

@@ -1,0 +1,112 @@
+import { Construction, Truck, Users, type LucideIcon } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { formatMoney } from '@/lib/finance/format';
+import { JOB_ORDER_STATUS_LABEL, WORK_STATUS_LABEL, type JobOrderService, type JobOrderStatus, type JobOrderWorkStatus } from '@/services/jobOrderService';
+
+/** Small pieces shared by the Orders pages. */
+
+const STATUS_TONE: Record<JobOrderStatus, string> = {
+  Draft: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
+  Confirmed: 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300',
+  InProgress: 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300',
+  Completed: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300',
+  Cancelled: 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300',
+};
+
+const pillCls = 'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap';
+
+export function OrderStatusPill({ status, className }: { status: JobOrderStatus; className?: string }) {
+  return <span className={cn(pillCls, STATUS_TONE[status], className)}>{JOB_ORDER_STATUS_LABEL[status]}</span>;
+}
+
+const TRIP_TONE: Record<string, string> = {
+  Draft: STATUS_TONE.Draft,
+  Scheduled: STATUS_TONE.Draft,
+  Loading: STATUS_TONE.InProgress,
+  InTransit: STATUS_TONE.InProgress,
+  Delayed: 'bg-orange-50 text-orange-700 dark:bg-orange-950/50 dark:text-orange-300',
+  Completed: STATUS_TONE.Completed,
+  Invoiced: STATUS_TONE.Completed,
+  Cancelled: STATUS_TONE.Cancelled,
+};
+const TRIP_LABEL: Record<string, string> = { InTransit: 'In transit' };
+
+export function TripStatusPill({ status }: { status: string }) {
+  return <span className={cn(pillCls, TRIP_TONE[status] ?? STATUS_TONE.Draft)}>{TRIP_LABEL[status] ?? status}</span>;
+}
+
+const WORK_TONE: Record<JobOrderWorkStatus, string> = {
+  Planned: STATUS_TONE.Draft, InProgress: STATUS_TONE.InProgress, Done: STATUS_TONE.Completed, Cancelled: STATUS_TONE.Cancelled,
+};
+
+export function WorkStatusPill({ status, late }: { status: JobOrderWorkStatus; late?: boolean }) {
+  if (late) return <span className={cn(pillCls, 'bg-orange-50 text-orange-700 dark:bg-orange-950/50 dark:text-orange-300')}>Not started</span>;
+  return <span className={cn(pillCls, WORK_TONE[status])}>{WORK_STATUS_LABEL[status]}</span>;
+}
+
+/** Each service keeps one colour and icon everywhere. */
+export const SERVICE_META: Record<JobOrderService, { Icon: LucideIcon; tile: string; dot: string; hint: string }> = {
+  Transport: { Icon: Truck, tile: 'bg-orange-50 text-orange-600 dark:bg-orange-950/50 dark:text-orange-300', dot: 'bg-orange-500', hint: 'Trucks from A to B, run as trips' },
+  Equipment: { Icon: Construction, tile: 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300', dot: 'bg-sky-500', hint: 'Cranes, forklifts, lifts on site' },
+  Manpower: { Icon: Users, tile: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300', dot: 'bg-emerald-500', hint: 'Labourers, riggers, supervisors' },
+};
+
+/** `compact` = a smaller chip for tables and summaries. */
+export function ServiceBadge({ service, compact }: { service: JobOrderService; compact?: boolean }) {
+  const M = SERVICE_META[service];
+  return (
+    <span className={cn('inline-flex items-center gap-1.5 rounded-md font-bold whitespace-nowrap', compact ? 'px-1.5 py-0.5 text-[11px]' : 'px-2 py-0.5 text-xs', M.tile)}>
+      <M.Icon className="h-3.5 w-3.5" aria-hidden />{service}
+    </span>
+  );
+}
+
+/** Just the icons of the services an order has, for tight rows. */
+export function ServiceIcons({ services }: { services: JobOrderService[] }) {
+  return (
+    <span className="inline-flex items-center gap-1" aria-label={services.join(', ')}>
+      {services.map((s) => {
+        const M = SERVICE_META[s];
+        return <span key={s} title={s} className={cn('grid h-6 w-6 place-items-center rounded-md', M.tile)}><M.Icon className="h-3.5 w-3.5" aria-hidden /></span>;
+      })}
+    </span>
+  );
+}
+
+export const sar = (n: number | null | undefined) => `SAR ${formatMoney(n ?? 0)}`;
+
+export function MarginText({ margin, pct, className }: { margin: number; pct: number | null; className?: string }) {
+  return (
+    <span className={cn('font-bold tabular-nums', margin < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400', className)}>
+      {sar(margin)}{pct != null && <span className="ml-1 text-xs font-semibold opacity-80">({pct}%)</span>}
+    </span>
+  );
+}
+
+/** Done / running / waiting as one bar. */
+export function ProgressBar({ done, started, wanted }: { done: number; started: number; wanted: number }) {
+  const w = Math.max(wanted, 1);
+  return (
+    <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden flex" aria-hidden>
+      <div className="h-full bg-emerald-500" style={{ width: `${(done / w) * 100}%` }} />
+      <div className="h-full bg-sky-500" style={{ width: `${(Math.max(0, started - done) / w) * 100}%` }} />
+    </div>
+  );
+}
+
+/** "Needs a driver ×2", "1 not created", "Late" — what to fix on an order. */
+export function AttentionChips({ attention }: { attention: { needs_driver: number; missing: number; overdue: boolean } }) {
+  const chips: string[] = [];
+  if (attention.needs_driver) chips.push(`${attention.needs_driver} need${attention.needs_driver === 1 ? 's' : ''} a driver`);
+  if (attention.missing) chips.push(`${attention.missing} not created`);
+  if (attention.overdue) chips.push('Past needed-by');
+  if (!chips.length) return null;
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      {chips.map((c) => <span key={c} className={cn(pillCls, 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200')}>{c}</span>)}
+    </span>
+  );
+}
+
+export const apiError = (err: unknown, fallback: string) =>
+  (err as any)?.response?.data?.error?.message || (err as any)?.message || fallback;

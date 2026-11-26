@@ -3,11 +3,12 @@
  * profit (owner, 17 Nov). Was web-only. Laid out like Create trip, dropdowns not chips (owner,
  * 18 Nov): the truck dropdown with its photo and driver; the job type, part and where it is now
  * (done / in the workshop / booked) as dropdowns; odometer from the truck; workshops used before.
+ * ?vehicle_id= / ?work= prefill the truck and the job (Maintenance → Due).
  */
 import React, { useEffect, useState } from 'react';
 import { Text, ScrollView, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertOctagon, Banknote, CalendarClock, CheckCircle2, ClipboardCheck, Hammer, RefreshCcw, Truck, Warehouse, Wrench } from 'lucide-react-native';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
@@ -39,7 +40,9 @@ export default function MaintenanceAddScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
-  const [vehicleId, setVehicleId] = useState('');
+  // Opened from Maintenance → Due (?vehicle_id=&work=): the truck and the service already filled in.
+  const p = useLocalSearchParams<{ vehicle_id?: string; work?: string }>();
+  const [vehicleId, setVehicleId] = useState(p.vehicle_id ?? '');
   const [type, setType] = useState('Routine');
   const [system, setSystem] = useState('engine');
   const [status, setStatus] = useState('Completed');
@@ -48,7 +51,7 @@ export default function MaintenanceAddScreen() {
   const [cost, setCost] = useState('');
   const [vat, setVat] = useState('');
   const [workshop, setWorkshop] = useState('');
-  const [work, setWork] = useState('');
+  const [work, setWork] = useState(p.work ?? '');
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
 

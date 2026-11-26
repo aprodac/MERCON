@@ -16,6 +16,7 @@ import path from 'path';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import { getUploadDir } from '../middlewares/upload';
+import { splitDetails } from '../utils/invoiceLineText';
 
 export interface TaxInvoiceLine {
   date: Date | null;
@@ -254,6 +255,18 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
   COLS.reduce((x, c) => { xs.push(x); return x + c.w; }, L);
   const HEAD_H = 30;
   const ROW_H = 17.5;
+  /** A line with details (job-order answers) gets them under it in small type, up to three lines. */
+  const DETAIL_SIZE = 7.2;
+  const DETAIL_MAX_H = 3 * 8.8;
+  const descW = COLS[2].w - 8;
+  const detailH = (details: string) => {
+    doc.font('Helvetica').fontSize(DETAIL_SIZE);
+    return Math.min(DETAIL_MAX_H, doc.heightOfString(details, { width: descW }));
+  };
+  const rowH = (l: TaxInvoiceLine) => {
+    const { details } = splitDetails(l.description);
+    return details ? Math.ceil(15.5 + detailH(details) + 3) : ROW_H;
+  };
 
   const tableHead = (y: number) => {
     doc.lineWidth(0.8).strokeColor(LINE).rect(L, y, R - L, HEAD_H).stroke();
@@ -278,10 +291,11 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
     xs.slice(1).forEach((x) => doc.moveTo(x, top).lineTo(x, bottom).stroke());
   };
   const lineRow = (n: number, l: TaxInvoiceLine, y: number) => {
+    const { main, details } = splitDetails(l.description);
     const cells: Record<string, string> = {
       no: String(n),
       date: l.date ? dashDay(l.date, tz) : '',
-      desc: l.description.toUpperCase(),
+      desc: main.toUpperCase(),
       awb: l.awb ?? '',
       rate: num(l.rate),
       qty: num(l.quantity, Number.isInteger(l.quantity) ? 0 : 2),
@@ -294,6 +308,11 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
       const text = cells[c.key];
       doc.text(text, xs[i] + 4, y + 4, { width: c.w - 8, align: c.key === 'desc' || c.key === 'awb' || c.key === 'no' ? 'left' : c.key === 'qty' || c.key === 'date' ? 'center' : 'right', lineBreak: false, ellipsis: true, height: ROW_H });
     });
+    if (details) {
+      const d = COLS.findIndex((c) => c.key === 'desc');
+      doc.font('Helvetica').fontSize(DETAIL_SIZE).fillColor('#555555').text(details, xs[d] + 4, y + 15.5, { width: descW, ellipsis: true, height: detailH(details) + 1 });
+      doc.fillColor(INK);
+    }
   };
 
   /* ───────── Totals and the bottom boxes ───────── */
@@ -387,13 +406,21 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
     const top = y;
     y = tableHead(y);
     // Room on this page for rows: leave the totals block when these are the last rows.
-    const rowsRoom = Math.floor((bottomLimit - y) / ROW_H);
-    const lastRoom = Math.floor((bottomLimit - TOTALS_H - y) / ROW_H);
+    // Rows are added up by height (a line with details is taller); with plain rows this is
+    // the same as counting ROW_H rows.
+    const fit = (limit: number) => {
+      let used = 0; let k = 0;
+      while (i + k < lines.length && used + rowH(lines[i + k]) <= limit - y) { used += rowH(lines[i + k]); k++; }
+      return k;
+    };
+    const rowsRoom = fit(bottomLimit);
+    const lastRoom = fit(bottomLimit - TOTALS_H);
     const remaining = lines.length - i;
     const isLast = remaining <= lastRoom;
     // Keep at least one row for the page with the totals, so it never shows an empty table.
     const take = isLast ? remaining : Math.max(1, Math.min(remaining - 1, rowsRoom));
-    for (let k = 0; k < take; k++, i++) lineRow(i + 1, lines[i], y + k * ROW_H);
+    let rowY = y;
+    for (let k = 0; k < take; k++, i++) { lineRow(i + 1, lines[i], rowY); rowY += rowH(lines[i]); }
     const tableBottom = isLast ? bottomLimit - TOTALS_H : bottomLimit;
     columnRules(top + HEAD_H, tableBottom);
     if (!isLast) doc.moveTo(L, tableBottom).lineTo(R, tableBottom).stroke();

@@ -67,7 +67,7 @@ describe('navigation config', () => {
     expect(resolveNavAccess(byId('users'), op)).toBe('hidden');
     expect(resolveNavAccess(byId('users'), admin)).toBe('visible');
     expect(resolveNavAccess(byId('error-console'), op)).toBe('hidden');
-    // <RequireRole roles={['SuperAdmin']}> pages
+    // <RequireSuperAdmin> pages
     expect(resolveNavAccess(byId('module-governance'), admin)).toBe('hidden');
     expect(resolveNavAccess(byId('module-governance'), superAdmin)).toBe('visible');
     expect(resolveNavAccess(byId('audit-log'), admin)).toBe('hidden');

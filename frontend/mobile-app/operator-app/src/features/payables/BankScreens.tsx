@@ -21,7 +21,7 @@ import { ListSearch } from '@/components/ListSearch';
 import { FilterChips } from '@/components/FilterChips';
 import { tap, type PickerOption } from '../trips/create/components/ui';
 import { C, FormHeader, NumField, PickField, SaveBar, Section, TextField, f, sar } from '../costs/formUi';
-import { Card, DateField, Fab, Hero, HeroStat, MONO, money, shadow, todayYmd, u, ymdText } from '../finance/financeUi';
+import { Card, DateField, Hero, HeroStat, MONO, money, shadow, todayYmd, u, ymdText } from '../finance/financeUi';
 import { payablesApi, type BankAccount, type BankTxn } from './payablesApi';
 
 /* ───────── A small balance line (13 weekly points) ───────── */
@@ -61,7 +61,7 @@ export function BankListScreen() {
 
   return (
     <SafeAreaView style={s.page} edges={['top']}>
-      <AppTopBar title="Bank & cash" />
+      <AppTopBar title="Bank & cash" actions={rows.length >= 2 ? [{ icon: ArrowLeftRight, label: 'Move money', onPress: () => router.push('/bank-transfer') }] : []} />
       <ScrollView contentContainerStyle={[s.body, { paddingBottom: 170 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}>
         <Hero>
           <Text style={u.heroLabel}>Money on the books</Text>
@@ -112,7 +112,6 @@ export function BankListScreen() {
         )}
         {rows.length ? <Text style={s.note}>13-week balance line · this month’s money in and out · reconcile on the web.</Text> : null}
       </ScrollView>
-      {rows.length >= 2 ? <Fab label="Transfer" onPress={() => router.push('/bank-transfer')} /> : null}
     </SafeAreaView>
   );
 }

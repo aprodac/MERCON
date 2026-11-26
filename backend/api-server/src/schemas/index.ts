@@ -712,7 +712,8 @@ export const nestedIdParams = z.object({ id: z.string().uuid('Invalid id'), item
  * through the Drivers module, never through User Management. See
  * CLAUDE.md "Roles" and "Who uses which app".
  */
-const webUserRole = z.enum(['SuperAdmin', 'Admin', 'Operator']);
+// Superadmin is a flag (isSuperAdmin), never a role you can pick.
+const webUserRole = z.enum(['Admin', 'Operator']);
 
 export const createUserBody = z.object({
   name: nonEmpty('Name'),

@@ -76,6 +76,8 @@ jobs:
           POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           SEED_ADMIN_PASSWORD: ${{ secrets.SEED_ADMIN_PASSWORD }}
+          # Optional: see docker-compose.yml.
+          SEED_SUPERADMIN_PASSWORD: ${{ secrets.SEED_SUPERADMIN_PASSWORD }}
           # ICCES GPS tracking — optional. Absent secrets leave these empty,
           # which disables polling; the deploy is not blocked on them.
           ICCES_USER: ${{ secrets.ICCES_USER }}
@@ -133,6 +135,7 @@ jobs:
           eval "$(sudo bash scripts/provision/client-secrets.sh export "$CLIENT_NAME")"
           echo "::add-mask::$DATA_ENCRYPTION_KEY"
           [ -n "$DATA_ENCRYPTION_KEY_PREVIOUS" ] && echo "::add-mask::$DATA_ENCRYPTION_KEY_PREVIOUS"
+          [ -n "$PLATFORM_API_KEY" ] && echo "::add-mask::$PLATFORM_API_KEY"
           if [ -z "$DATA_ENCRYPTION_KEY" ]; then
             echo "ERROR: no DATA_ENCRYPTION_KEY for client '$CLIENT_NAME'. Aborting deploy." >&2
             exit 1

@@ -17,7 +17,7 @@ type EntityFilter = 'ALL' | 'Trip' | 'Driver' | 'Vehicle' | 'MaintenanceRecord' 
 export default function RecycleBinPage() {
   // Deleting for good can't be undone — Admins only (the API enforces it too).
   const role = authStore.getUser()?.role;
-  const canPurge = role === 'Admin' || role === 'SuperAdmin';
+  const canPurge = role === 'Admin';
   const queryClient = useQueryClient();
   const [selectedCategory, setSelectedCategory] = useState<EntityFilter>('ALL');
   const [searchQuery, setSearchQuery] = useState('');

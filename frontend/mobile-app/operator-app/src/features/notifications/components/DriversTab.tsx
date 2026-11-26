@@ -76,7 +76,7 @@ export function DriversTab({ updates, loading, now, refreshing, onRefresh, onSen
   return (
     <ScrollView
       contentContainerStyle={{ paddingTop: 12, paddingBottom: 120, paddingHorizontal: 16, gap: 20 }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#FA634E" />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
     >
       {loading && updates.length === 0 ? (
         <SkeletonCard rows={3} />
@@ -257,7 +257,7 @@ const s = StyleSheet.create({
   sendText: { fontSize: 14, fontWeight: '700', color: Colors.white },
   read: { height: 36, paddingHorizontal: 12, borderRadius: 10, flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#F4F4F5' },
   readText: { fontSize: 13, fontWeight: '700', color: INK },
-  markAll: { fontSize: 13, fontWeight: '700', color: '#FA634E' },
+  markAll: { fontSize: 13, fontWeight: '700', color: Colors.primary },
 
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12, borderColor: LINE },
   rowTitle: { fontSize: 14, fontWeight: '600', color: INK },

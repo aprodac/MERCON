@@ -16,6 +16,7 @@ import { tap } from '../trips/create/components/ui';
 import { periodRange, type PeriodId } from '../reports/reportModel';
 import { Face } from '../reports/reportUi';
 import { costsApi } from './costsApi';
+import { MODULE_STATE_KEY, allows, fetchModuleState } from '@mercon/mobile-shared/lib/modules';
 import { C, Pill, TONES, type Tone, f, sar } from './formUi';
 
 const MIRROR = 'EXP-MNT-';
@@ -44,6 +45,7 @@ const riyadhDay = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 
 
 export default function CostsScreen() {
   const router = useRouter();
+  const modules = useQuery({ queryKey: MODULE_STATE_KEY, queryFn: fetchModuleState, staleTime: 5 * 60_000 });
   const insets = useSafeAreaInsets();
   const [period, setPeriod] = useState<PeriodId>('month');
   const [cat, setCat] = useState('All');
@@ -113,7 +115,9 @@ export default function CostsScreen() {
         <View style={s.actions}>
           <Action icon={Receipt} tone="blue" label="Add cost" sub="Toll, tyres, fees" onPress={() => router.push('/cost-add')} />
           <Action icon={Wrench} tone="coral" label="Service" sub="Maintenance, repair" onPress={() => router.push('/maintenance-add')} />
-          <Action icon={Fuel} tone="green" label="Fuel" sub="From Petro app" onPress={() => router.push('/fuel-add')} />
+          {allows(modules.data, { module: 'expenses', feature: 'expenses:fuel-log' }) ? (
+            <Action icon={Fuel} tone="green" label="Fuel" sub="From Petro app" onPress={() => router.push('/fuel-add')} />
+          ) : null}
         </View>
 
         {noReceipt ? (

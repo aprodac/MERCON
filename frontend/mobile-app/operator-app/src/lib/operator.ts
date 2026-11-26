@@ -4,6 +4,7 @@
  *   GET /reports/summary  → dashboard KPIs
  *   GET /trips            → trips (filtered here to active ones)
  */
+import { TRACKING_OFF_MESSAGE, featureOn } from '@mercon/mobile-shared/lib/modules';
 import { useCallback, useEffect, useState } from 'react';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
@@ -1784,13 +1785,15 @@ export const operatorService = {
   /** Phase, pre-trip checks, live GPS and the path driven — the web map's data. */
   /** The trip's customer tracking link (created on first ask); `renew` replaces it and the old one stops working. */
   async trackingLink(id: string, renew = false): Promise<TrackingLinkInfo> {
+    if (!(await featureOn('trips:tracking-links'))) throw new Error(TRACKING_OFF_MESSAGE);
     const { data } = await api.post(`/trips/${id}/tracking-link`, { renew });
     return data.data as TrackingLinkInfo;
   },
 
   /** Tracking links for several trips at once, keyed by trip id (bulk status share). */
   async trackingLinks(ids: string[]): Promise<Record<string, TrackingLinkInfo>> {
-    if (ids.length === 0) return {};
+    // Links switched off for the company: share texts go out without them.
+    if (ids.length === 0 || !(await featureOn('trips:tracking-links'))) return {};
     const { data } = await api.post('/trips/tracking-links', { trip_ids: ids.slice(0, 100) });
     return data.data as Record<string, TrackingLinkInfo>;
   },

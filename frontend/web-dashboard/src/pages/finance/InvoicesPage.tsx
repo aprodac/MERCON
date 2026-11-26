@@ -195,7 +195,7 @@ export default function InvoicesPage() {
   const allChecked = invoices.length > 0 && invoices.every((i) => selected.has(i.id));
 
   const role = authStore.getUser()?.role as string | undefined;
-  const isAdmin = role === 'Admin' || role === 'SuperAdmin';
+  const isAdmin = role === 'Admin';
 
   return (
     <DashboardLayout active="finance" title="Invoices" fixedViewport>

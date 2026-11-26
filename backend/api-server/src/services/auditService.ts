@@ -78,7 +78,10 @@ export async function logAuditEvent(options: AuditLogOptions): Promise<void> {
 
     const userAgent = req?.headers?.['user-agent'] || undefined;
 
+    // Everything done in a Linaul support session is tagged with it (Settings → Support access).
+    const support = (authReq?.user as any)?.support as { session_id: string; staff_name: string } | null | undefined;
     const safeMetadata = {
+      ...(support ? { support_session_id: support.session_id, support_staff: support.staff_name } : {}),
       ...sanitizeMetadata(metadata),
       ...(ipAddress ? { ipAddress: String(ipAddress) } : {}),
       ...(userAgent ? { userAgent: String(userAgent) } : {}),

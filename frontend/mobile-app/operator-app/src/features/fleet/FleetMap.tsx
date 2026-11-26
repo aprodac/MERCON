@@ -51,6 +51,7 @@ import type { LiveUnit, TripHalt } from '../../lib/operator';
 import { bearingBetween, feedsApart, isDelayed, isFree, isLongStop, isSilent, lateMin, lateText, located, minText, shortAgo, stoppedMin, tripProgress, unitPriority } from './fleetModel';
 import { MAP_BG, MAP_STYLES, loadMapStyle, readyMapStyle, type MapTheme, type StyleJson } from './mapStyle';
 import { ML } from '../../lib/maplibre';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 export { MAP_STYLES, type MapTheme };
 
@@ -618,7 +619,7 @@ export const FleetMap = forwardRef<FleetMapHandle, Props>(function FleetMap({
 
       {restLine && restLine.length > 1 && sel ? (
         <GeoJSONSource id="trip-rest" data={{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: restLine } }}>
-          <Layer id="trip-rest-line" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': dark ? '#FF8A78' : '#FA634E', 'line-width': 4, 'line-opacity': 0.35 }} />
+          <Layer id="trip-rest-line" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': dark ? '#FF8A78' : Colors.primary, 'line-width': 4, 'line-opacity': 0.35 }} />
         </GeoJSONSource>
       ) : null}
 
@@ -646,12 +647,12 @@ export const FleetMap = forwardRef<FleetMapHandle, Props>(function FleetMap({
 
       {toNext ? (
         <GeoJSONSource id="to-next" data={toNext}>
-          <Layer id="to-next-casing" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': dark ? '#FF8A78' : '#FA634E', 'line-width': 12, 'line-opacity': 0.2, 'line-blur': 2 }} />
+          <Layer id="to-next-casing" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': dark ? '#FF8A78' : Colors.primary, 'line-width': 12, 'line-opacity': 0.2, 'line-blur': 2 }} />
           {/* Separate layers, not a toggled prop: a dash set once on a native layer isn't cleared by dropping it. */}
           {routeLine && routeLine.length > 1 ? (
-            <Layer key="road" id="to-next-road" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': dark ? '#FF8A78' : '#FA634E', 'line-width': 5 }} />
+            <Layer key="road" id="to-next-road" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': dark ? '#FF8A78' : Colors.primary, 'line-width': 5 }} />
           ) : (
-            <Layer key="straight" id="to-next-straight" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': dark ? '#FF8A78' : '#FA634E', 'line-width': 4, 'line-dasharray': [2, 1.5] }} />
+            <Layer key="straight" id="to-next-straight" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }} paint={{ 'line-color': dark ? '#FF8A78' : Colors.primary, 'line-width': 4, 'line-dasharray': [2, 1.5] }} />
           )}
         </GeoJSONSource>
       ) : null}
@@ -980,6 +981,6 @@ const st = StyleSheet.create({
   haltText: { fontSize: 10, fontWeight: '800', color: '#3F3F46', fontVariant: ['tabular-nums'] },
   stop: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: '#71717A', alignItems: 'center', justifyContent: 'center' },
   stopDone: { backgroundColor: '#3E3C3D', borderColor: '#FFFFFF' },
-  stopNext: { backgroundColor: '#FA634E', borderColor: '#FFFFFF' },
+  stopNext: { backgroundColor: Colors.primary, borderColor: '#FFFFFF' },
   stopText: { fontSize: 10, fontWeight: '800', color: '#3F3F46' },
 });

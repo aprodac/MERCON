@@ -8,7 +8,7 @@ import { Platform } from 'react-native';
 import { api } from '@mercon/mobile-shared/lib/api';
 import { placeText } from '@/features/vehicles/services/place';
 
-type Cell = string | number | null | undefined;
+export type Cell = string | number | null | undefined;
 
 const csvCell = (v: Cell) => {
   const t = v == null ? '' : String(v);
@@ -18,7 +18,7 @@ const day = (iso?: string | null) => (iso ? iso.slice(0, 10) : '');
 const titleCase = (s: string) => s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).trim();
 
 /** Writes the CSV and opens the share sheet. A BOM first, so Excel reads Arabic names right. */
-async function shareCsv(name: string, headers: string[], rows: Cell[][]): Promise<void> {
+export async function shareCsv(name: string, headers: string[], rows: Cell[][]): Promise<void> {
   const csv = '﻿' + [headers, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n');
   const filename = `${name}_${new Date().toISOString().slice(0, 10)}.csv`;
   if (Platform.OS === 'web') {

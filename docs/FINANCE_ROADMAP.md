@@ -89,7 +89,7 @@ What it does to invoices is now tracked separately as *applications*:
 - Voiding a credit note needs its refunds voided first (a button for that is next to it); its
   applications are removed automatically and each invoice gets its balance back.
 
-**Schema** (migration `20261126120000_credit_note_refunds`): `CreditNote.applied_amount`,
+**Schema** (migration `20261128130000_credit_note_refunds`): `CreditNote.applied_amount`,
 `refunded_amount`, `remaining_amount`; new `CreditNoteApplication`, `CustomerRefund`. Existing
 issued credit notes are backfilled as fully applied to their own invoice, so nothing changes for
 them.

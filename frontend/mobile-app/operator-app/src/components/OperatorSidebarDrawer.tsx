@@ -19,9 +19,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
   Map as MapIcon,
-  BarChart3, Bell, BellRing, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, Receipt, FolderOpen, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wrench, X,
+  BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, HandCoins, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wallet, Wrench, X,
   type LucideIcon,
-  Trash2,
+  Trash2, CalendarDays
 } from 'lucide-react-native';
 import { useNotifications } from '@/features/notifications/hooks/useNotifications';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
@@ -29,6 +29,40 @@ import { isOnRoad, operatorService } from '@/lib/operator';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TONE, type Tone } from '@/features/trips/details/tripDetailsModel';
 import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
+import { MODULE_STATE_KEY, allows, fetchModuleState, type ModuleGate } from '@mercon/mobile-shared/lib/modules';
+
+/**
+ * Menu routes that belong to a module or a feature (shared-types MODULES); hidden while it is off for
+ * the deployment (Settings → Modules on the web). Routes not listed always show.
+ */
+const ROUTE_GATES: Record<string, ModuleGate> = {
+  '/': { module: 'dashboard' },
+  '/trips': { module: 'trips' },
+  '/orders': { module: 'job-orders' },
+  '/drivers': { module: 'drivers' },
+  '/leave': { module: 'driver-leave' },
+  '/fleet-map': { module: 'trips' },
+  '/fuel': { module: 'expenses', feature: 'expenses:fuel-log' },
+  '/transit': { module: 'quotations' },
+  '/vehicles': { module: 'vehicles' },
+  '/third-party': { module: 'third-party' },
+  '/maintenance': { module: 'maintenance' },
+  '/quotations': { module: 'quotations' },
+  '/invoices': { module: 'finance' },
+  '/invoice-layout': { module: 'finance' },
+  '/zatca': { module: 'zatca' },
+  '/finance-reports': { module: 'finance' },
+  '/bills': { module: 'finance' },
+  '/driver-pay': { module: 'finance' },
+  '/advances': { module: 'finance' },
+  '/bank': { module: 'finance' },
+  '/expenses': { module: 'expenses' },
+  '/reports': { module: 'reports' },
+  '/documents': { module: 'documents' },
+  '/customers': { module: 'customers' },
+  '/links': { module: 'trips', feature: 'trips:tracking-links' },
+  '/recycle-bin': { module: 'recycle-bin' },
+};
 
 const ZINC = {
   fg: '#3E3C3D',
@@ -71,7 +105,9 @@ const GROUPS: MenuGroup[] = [
     items: [
       { Icon: House, label: 'Home', route: '/', keywords: 'dashboard needs action', tone: 'brand' },
       { Icon: Route, label: 'Trips', route: '/trips', badges: ['trips', 'tripsLate'], keywords: 'schedule history', tone: 'violet' },
+      { Icon: ClipboardList, label: 'Orders', route: '/orders', keywords: 'job orders customer orders services', tone: 'violet' },
       { Icon: Users, label: 'Drivers', route: '/drivers', tone: 'green' },
+      { Icon: CalendarDays, label: 'Driver leave', route: '/leave', keywords: 'leave vacation holiday sick off days requests', tone: 'violet' },
       { Icon: Bell, label: 'Notifications', route: '/notifications', badges: ['notifications'], keywords: 'alerts', tone: 'amber' },
     ],
   },
@@ -84,8 +120,8 @@ const GROUPS: MenuGroup[] = [
       { Icon: Timer, label: 'Transit times', route: '/transit', keywords: 'tt routes lanes given transit time planned actual late map quotations' },
       { Icon: Truck, label: 'Vehicles', route: '/vehicles', keywords: 'trucks trailers' },
       { Icon: Building2, label: '3rd party fleet', route: '/third-party', keywords: 'subcontractors providers 3pl' },
-      // Hidden until these screens can do more than list (owner, 2026-09-26).
-      // { Icon: Wrench, label: 'Maintenance', route: '/maintenance', keywords: 'service repair' },
+      // Back 25 Nov as the full hub (workshop, due, history) — hidden on 26 Sep while it only listed.
+      { Icon: Wrench, label: 'Maintenance', route: '/maintenance', keywords: 'service repair workshop due oil tyres breakdown back in service' },
     ],
   },
   {
@@ -93,14 +129,15 @@ const GROUPS: MenuGroup[] = [
     tone: 'amber',
     items: [
       { Icon: Tag, label: 'Quotations', route: '/quotations', keywords: 'rates lanes' },
-      { Icon: Receipt, label: 'Costs', route: '/costs', keywords: 'expenses tolls parking tyres fees maintenance workshop receipts' },
       { Icon: FileText, label: 'Invoices', route: '/invoices', badges: ['invoices'], keywords: 'billing payments bill customers owe overdue ready to bill vat' },
       { Icon: Palette, label: 'Invoice layout', route: '/invoice-layout', adminOnly: true, keywords: 'tax invoice template letterhead header footer stamp logo pdf print bank' },
       { Icon: ShieldCheck, label: 'ZATCA e-invoicing', route: '/zatca', adminOnly: true, keywords: 'zatca fatoora e-invoice einvoice vat tax certificate otp csid phase 2' },
       { Icon: BarChart3, label: 'Financial reports', route: '/finance-reports', keywords: 'profit loss p&l balance sheet cash flow ageing owe owed receivable payable vat return trial balance accounts statements margin' },
       { Icon: FileClock, label: 'Bills to pay', route: '/bills', keywords: 'bills payable suppliers vendors approve pay owe ap workshop' },
+      { Icon: Wallet, label: 'Driver pay', route: '/driver-pay', keywords: 'driver pay salary trip pay owed settle settlement wages payout' },
+      { Icon: HandCoins, label: 'Advances', route: '/advances', keywords: 'advance cash given driver supplier customer deposit prepaid loan' },
       { Icon: Landmark, label: 'Bank & cash', route: '/bank', keywords: 'bank cash balance accounts transfer move money petty cash statement transactions' },
-      { Icon: CreditCard, label: 'Expenses', route: '/expenses', keywords: 'costs receipts salary rent utilities office bills pending payee' },
+      { Icon: CreditCard, label: 'Expenses', route: '/expenses', keywords: 'costs tolls parking tyres fees maintenance workshop service fuel receipts salary rent utilities office bills pending payee' },
     ],
   },
   {
@@ -224,11 +261,15 @@ export function OperatorSidebarDrawer({ visible, onClose, side = 'right' }: Oper
   }, [visible, hidden, mounted, slideAnim, backdropAnim]);
 
   const { role } = useAuth();
+  // Modules and features switched on for this deployment (Settings → Modules on the web).
+  const modules = useQuery({ queryKey: MODULE_STATE_KEY, queryFn: fetchModuleState, enabled: visible, staleTime: 5 * 60_000 });
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const visible = (i: MenuItem) => (!i.adminOnly || role === 'Admin') && (!q || `${i.label} ${i.keywords ?? ''}`.toLowerCase().includes(q));
+    const visible = (i: MenuItem) => (!i.adminOnly || role === 'Admin')
+      && allows(modules.data, ROUTE_GATES[i.route])
+      && (!q || `${i.label} ${i.keywords ?? ''}`.toLowerCase().includes(q));
     return GROUPS.map((g) => ({ ...g, items: g.items.filter(visible) })).filter((g) => g.items.length);
-  }, [query, role]);
+  }, [query, role, modules.data]);
 
   const go = (route: string) => {
     onClose();

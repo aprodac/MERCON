@@ -21,7 +21,7 @@ import { tap } from '../../trips/create/components/ui';
 import { Face } from '../../reports/reportUi';
 import { C } from '../../costs/formUi';
 import { financeApi, isOverdue, type InvoiceRow } from '../../finance/financeApi';
-import { Fab, Hero, HeroStat, MONO, Tag, daysBetween, invoiceTag, money, shadow, todayYmd, u, ymdText } from '../../finance/financeUi';
+import { Hero, HeroStat, MONO, Tag, daysBetween, invoiceTag, money, shadow, todayYmd, u, ymdText } from '../../finance/financeUi';
 
 type Tab = 'all' | 'unpaid' | 'overdue' | 'Draft' | 'Paid' | 'Void';
 const TABS: { key: Tab; label: string; dot?: string }[] = [
@@ -60,7 +60,7 @@ export default function InvoiceListScreen() {
 
   return (
     <SafeAreaView style={s.page} edges={['top']}>
-      <AppTopBar title="Invoices" />
+      <AppTopBar title="Invoices" actions={[{ icon: Plus, label: 'New invoice', onPress: () => router.push('/invoice-create') }]} />
       <ScrollView
         contentContainerStyle={[s.body, { paddingBottom: 170 + insets.bottom }]}
         keyboardShouldPersistTaps="handled"
@@ -137,7 +137,6 @@ export default function InvoiceListScreen() {
           </>
         )}
       </ScrollView>
-      <Fab label="Invoice" onPress={() => router.push('/invoice-create')} />
     </SafeAreaView>
   );
 }

@@ -56,7 +56,7 @@ export default function UserFormSheet({ open, onClose, onSave, user, saving, can
 
   useEffect(() => {
     if (!open) return;
-    setRole(user?.role === 'Admin' || user?.role === 'SuperAdmin' ? 'Admin' : 'Operator');
+    setRole(user?.role === 'Admin' ? 'Admin' : 'Operator');
     setName(user?.name ?? '');
     setUsername(user?.username?.replace(/^@/, '') ?? '');
     setPhone(user?.phone ?? '');

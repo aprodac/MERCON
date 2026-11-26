@@ -163,7 +163,11 @@ export default function DriverTripDetailsScreen() {
                 <Text style={styles.customerName} numberOfLines={1}>
                   {trip.customer?.name ?? brandText('Mercon Logistics')}
                 </Text>
-                <Text style={[styles.tripRefId, { writingDirection: 'ltr' }]}>{trip.ref_id ?? `TRP-${trip.id.slice(0, 8)}`}</Text>
+                <Text style={[styles.tripRefId, { writingDirection: 'ltr' }]}>
+                  {trip.ref_id ?? `TRP-${trip.id.slice(0, 8)}`}
+                  {/* Linaul job orders: which customer order this trip belongs to */}
+                  {trip.job_order_ref ? ` · ${language === 'ur' ? 'آرڈر' : 'Order'} ${trip.job_order_ref}` : ''}
+                </Text>
                 {plannedTransitMinutes(trip) ? (
                   <Text style={styles.tripRefId}>
                     {language === 'ur' ? `سفر ${transitText(plannedTransitMinutes(trip)!, true)}` : `Transit ${transitText(plannedTransitMinutes(trip)!)}`}
