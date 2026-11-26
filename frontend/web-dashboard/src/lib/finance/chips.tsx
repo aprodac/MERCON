@@ -97,6 +97,8 @@ export const SOURCE_TYPES_REGISTRY: Record<string, RegistryItem> = {
   Advance: { label: 'Advance', tone: 'brand', icon: ArrowRightLeft },
   AdvanceApplication: { label: 'Advance Application', tone: 'teal', icon: ArrowRightLeft },
   BankTransfer: { label: 'Bank Transfer', tone: 'info', icon: Building2 },
+  CreditNote: { label: 'Credit Note', tone: 'warning', icon: ReceiptText },
+  CustomerRefund: { label: 'Customer Refund', tone: 'negative', icon: BadgeDollarSign },
   TripSubcontract: { label: 'Trip Subcontract', tone: 'orange', icon: Truck },
   FiscalYearClosing: { label: 'Year Closing', tone: 'neutral', icon: Lock },
   IMPORT: { label: 'Import', tone: 'violet', icon: Upload },

@@ -17,6 +17,12 @@ import {
   listCreditNotes,
   createCreditNote,
   voidCreditNoteHandler,
+  getCreditNote,
+  applyCreditNoteHandler,
+  removeCreditApplicationHandler,
+  createRefundHandler,
+  listRefunds,
+  voidRefundHandler,
   getInvoicePdf,
 } from '../controllers/invoiceController';
 import { authenticateJWT } from '../middlewares/auth';
@@ -36,7 +42,14 @@ router.get('/ledger/setup', getInvoiceLedgerSetup);
 // Changing where every invoice posts is an Admin decision
 router.put('/ledger/setup', authorizeRoles('Admin'), updateInvoiceLedgerSetup);
 router.get('/credit-notes', listCreditNotes);
+router.get('/credit-notes/:noteId', getCreditNote);
 router.post('/credit-notes/:noteId/void', voidCreditNoteHandler);
+// Sales return → customer credit: use it on another invoice, or refund it
+router.post('/credit-notes/:noteId/apply', applyCreditNoteHandler);
+router.delete('/credit-applications/:applicationId', removeCreditApplicationHandler);
+router.post('/credit-notes/:noteId/refunds', createRefundHandler);
+router.get('/refunds', listRefunds);
+router.post('/refunds/:refundId/void', voidRefundHandler);
 router.post('/', createDraftInvoice);
 router.get('/:id', getInvoiceById);
 router.get('/:id/pdf', getInvoicePdf);

@@ -431,7 +431,7 @@ export async function voidInvoice(invoiceId: string, userId: string) {
 
     if (new Prisma.Decimal(invoice.credited_amount).gt(0)) {
       throw new AccountingError(
-        `Cannot void invoice ${invoice.ref_id || invoice.id} while it has credit notes. Void its credit notes first.`,
+        `Cannot void invoice ${invoice.ref_id || invoice.id} while credit is taken off it. Void its credit notes, or remove credit used on it from another note, first.`,
         'INVOICE_HAS_CREDIT_NOTES',
         400,
       );

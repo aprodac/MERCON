@@ -13,6 +13,8 @@ export function renderSourceBadge(sourceType?: string, sourceId?: string | null)
     Advance: '/finance/advances',
     AdvanceApplication: '/finance/advances',
     BankTransfer: '/finance/bank-accounts',
+    CreditNote: '/finance/credit-notes',
+    CustomerRefund: '/finance/credit-notes?tab=refunds',
   };
 
   const link = sourceType ? links[sourceType] : undefined;

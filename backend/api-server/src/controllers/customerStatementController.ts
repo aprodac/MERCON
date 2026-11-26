@@ -8,9 +8,11 @@ import { computeARAgeing } from './ageingReportsController';
  * Customer statement of account (Tally "Ledger" / Zoho "Customer statement").
  * Movements on the customer's receivable: invoices issued (debit), payments and advance applications
  * (credit), and invoice voids (credit on the reversal date, so a void nets to zero like the ledger).
+ * Credit notes credit it and refunds of their credit debit it, each with its void as the opposite
+ * line. Using a credit note on another invoice moves nothing on the receivable, so it isn't a line.
  */
 
-export type StatementLineType = 'Invoice' | 'Payment' | 'AdvanceApplied' | 'InvoiceVoided';
+export type StatementLineType = 'Invoice' | 'Payment' | 'AdvanceApplied' | 'InvoiceVoided' | 'CreditNote' | 'CreditNoteVoided' | 'Refund' | 'RefundVoided';
 
 export interface StatementLine {
   date: string;
@@ -104,6 +106,32 @@ async function loadMovements(customerId: string, to: Date): Promise<Movement[]> 
     }
   }
 
+  const [notes, refunds] = await Promise.all([
+    prisma.creditNote.findMany({
+      where: { customerId, credit_date: { lte: to }, journalEntryId: { not: null } },
+      include: { invoice: { select: { ref_id: true } } },
+    }),
+    prisma.customerRefund.findMany({
+      where: { customerId, refund_date: { lte: to }, journalEntryId: { not: null } },
+      include: { creditNote: { select: { ref_id: true, invoiceId: true } } },
+    }),
+  ]);
+  // Voids carry no reversal date of their own here: voidedAt is when it happened on the books.
+  for (const n of notes) {
+    const total = Number(n.total_amount || 0);
+    movements.push({ date: n.credit_date, type: 'CreditNote', ref: n.ref_id, description: `Credit note ${n.ref_id ?? ''} on ${n.invoice?.ref_id ?? 'invoice'}: ${n.reason}`.replace(/\s+/g, ' '), debit: 0, credit: total, document_id: n.invoiceId });
+    if (n.status === 'Void' && n.voidedAt && n.voidedAt <= to) {
+      movements.push({ date: n.voidedAt, type: 'CreditNoteVoided', ref: n.ref_id, description: `Credit note ${n.ref_id ?? ''} voided`.trim(), debit: total, credit: 0, document_id: n.invoiceId });
+    }
+  }
+  for (const r of refunds) {
+    const amount = Number(r.amount || 0);
+    movements.push({ date: r.refund_date, type: 'Refund', ref: r.reference || r.ref_id, description: `Refund ${r.ref_id ?? ''} of credit note ${r.creditNote?.ref_id ?? ''}${r.payment_method ? ` · ${r.payment_method}` : ''}`.replace(/\s+/g, ' ').trim(), debit: amount, credit: 0, document_id: r.creditNote?.invoiceId ?? r.creditNoteId });
+    if (r.status === 'Void' && r.voidedAt && r.voidedAt <= to) {
+      movements.push({ date: r.voidedAt, type: 'RefundVoided', ref: r.ref_id, description: `Refund ${r.ref_id ?? ''} voided`.trim(), debit: 0, credit: amount, document_id: r.creditNote?.invoiceId ?? r.creditNoteId });
+    }
+  }
+
   return movements.sort((a, b) => a.date.getTime() - b.date.getTime() || a.debit - b.debit);
 }
 
@@ -142,7 +170,7 @@ export async function buildCustomerStatement(customerId: string, dateFrom?: stri
   }
   const closing = lines.length > 0 ? running : opening;
 
-  const [ageing, advances] = await Promise.all([
+  const [ageing, advances, openCredits] = await Promise.all([
     computeARAgeing({ asOf: to, customerId: customer.id }),
     prisma.advance.findMany({
       where: {
@@ -152,6 +180,10 @@ export async function buildCustomerStatement(customerId: string, dateFrom?: stri
         status: { in: ['Open', 'PartiallyApplied'] },
         advance_date: { lte: to },
       },
+      select: { remaining_amount: true },
+    }),
+    prisma.creditNote.findMany({
+      where: { customerId: customer.id, status: 'Issued', remaining_amount: { gt: 0 }, credit_date: { lte: to } },
       select: { remaining_amount: true },
     }),
   ]);
@@ -180,6 +212,8 @@ export async function buildCustomerStatement(customerId: string, dateFrom?: stri
       total: round2(g.total),
     },
     unapplied_advances: round2(advances.reduce((s, a) => s + Number(a.remaining_amount || 0), 0)),
+    // Credit notes with credit not yet used on an invoice or refunded (as of today, not `to`)
+    unapplied_credits: round2(openCredits.reduce((s, n) => s + Number(n.remaining_amount || 0), 0)),
   };
 }
 

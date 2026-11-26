@@ -1,0 +1,106 @@
+# Finance & Accounting — Gap Plan
+
+Owner ask (26 Nov 2026): "find what all are missing in finance and accounting … sales return and
+stuff like that … features and UI/UX that make their life easier". This is the build plan from that
+review. Status markers: ⬜ not started · 🔄 in progress · ✅ built (verified in code).
+
+Track progress here **and** in `PROGRESS.md` (Rule 0.5).
+
+---
+
+## Phase 1 — Fix the dead ends (the app tells users to do things it can't do)
+
+| # | Item | Status |
+|---|---|---|
+| 1.1 | **Sales return → customer credit → refund.** Credit notes work on *paid* invoices too; whatever the invoice no longer owes becomes customer credit that can be **refunded** (Dr receivable / Cr bank) or **used on another invoice** of the same customer. Credit notes & refunds list page, customer statement shows credit notes and refunds. | ✅ 2026-11-26 |
+| 1.2 | **Reverse a recorded payment** (invoice payments and bill payments). Today invoice/bill void says "revert payments first" but there is no way to. Reversal = void the payment's journal entry, restore balance. | ⬜ |
+| 1.3 | **Supplier debit note / purchase return** on bills (mirror of credit notes: Dr payable / Cr expense / Cr VAT input), with supplier credit that can be used on the next bill or received back as a refund. | ⬜ |
+| 1.4 | **Bill detail page** (like the invoice record): activity, accounting tab, supplier invoice attachment, VAT rate per line. | ⬜ |
+
+## Phase 2 — Receivables that match how customers really pay
+
+| # | Item | Status |
+|---|---|---|
+| 2.1 | One customer receipt split across several invoices (oldest first, or by hand). | ⬜ |
+| 2.2 | Overpayment becomes customer credit instead of being rejected. | ⬜ |
+| 2.3 | Write-offs: bad debt and small differences (bank charges, rounding) with a configured account. | ⬜ |
+| 2.4 | Debit note (charge more after issue — waiting time, detention); ZATCA debit-note type. | ⬜ |
+| 2.5 | Refund of an unapplied customer **advance** (same refund flow as 1.1). | ⬜ |
+| 2.6 | Customer credit limit with a warning on new trips / invoices. | ⬜ |
+| 2.7 | Customer and supplier opening balances (go-live figures). | ⬜ |
+
+## Phase 3 — Payables
+
+| # | Item | Status |
+|---|---|---|
+| 3.1 | Pay several bills in one payment run. | ⬜ |
+| 3.2 | Supplier statement (mirror of customer statement). | ⬜ |
+| 3.3 | Approval limit: Operator drafts, Admin approves above a set amount (backend + UI). | ⬜ |
+| 3.4 | Recurring bills (rent, insurance) and recurring invoices (monthly dedicated-truck contracts). | ⬜ |
+| 3.5 | Turn a pending expense into a bill / one "Spend" inbox so bills vs expenses is not a guess. | ⬜ |
+
+## Phase 4 — Banking
+
+| # | Item | Status |
+|---|---|---|
+| 4.1 | Bank statement import (CSV / Excel) with auto-match in reconciliation. | ⬜ |
+| 4.2 | Post-dated cheques received / issued with maturity alerts. | ⬜ |
+| 4.3 | Petty cash and driver out-of-pocket claims (reimbursement). | ⬜ |
+| 4.4 | Quick bank-charge entry. | ⬜ |
+
+## Phase 5 — Accounting depth
+
+| # | Item | Status |
+|---|---|---|
+| 5.1 | Fixed assets register + monthly depreciation posted to the ledger (trucks, trailers). | ⬜ |
+| 5.2 | Recurring / template journal entries (accruals). | ⬜ |
+| 5.3 | Budgets vs actuals. | ⬜ |
+| 5.4 | Cost centres / tags on lines (branch, contract) in the P&L. | ⬜ |
+| 5.5 | Exchange rates and FX gain/loss for non-SAR documents. | ⬜ |
+
+## Phase 6 — UX that saves time
+
+| # | Item | Status |
+|---|---|---|
+| 6.1 | Finance home (`/finance`): cash, receivable/overdue, bills due this week, unbilled trips, VAT due, to-do list. | ⬜ |
+| 6.2 | Bulk actions on invoices/bills (issue, send, export, mark paid). | ⬜ |
+| 6.3 | Month-end billing: invoice unbilled trips for many customers at once. | ⬜ |
+| 6.4 | PDFs for payment receipts, refund and payment vouchers. | ⬜ |
+| 6.5 | Excel export on every finance list and report. | ⬜ |
+| 6.6 | "Why can't I?" errors carry the fix as a button (e.g. Void blocked → Reverse payments). | ⬜ |
+| 6.7 | Real email sending of invoices/reminders with the PDF attached; scheduled overdue reminders. | ⬜ |
+| 6.8 | Same flows in the operator app (credit notes, refunds, payment reversal). | ⬜ |
+
+---
+
+## 1.1 design — Sales return & refund (built)
+
+**Accounting.** A credit note always posts Dr revenue · Dr VAT output · Cr receivable (unchanged).
+What it does to invoices is now tracked separately as *applications*:
+
+- On issue, the note is applied to its own invoice up to what that invoice still owes. The rest is
+  **customer credit** (`CreditNote.remaining_amount`) — the receivable account carries it as a credit
+  balance for that customer.
+- **Use on another invoice** (`CreditNoteApplication`): lowers that invoice's balance. No journal
+  entry — it is receivable against receivable for the same customer.
+- **Refund** (`CustomerRefund`): Dr receivable / Cr bank or cash. Voiding reverses the entry and
+  puts the credit back.
+- A credit note can't take back more than its invoice's total minus earlier credit notes on it.
+- Voiding a credit note needs its refunds voided first (a button for that is next to it); its
+  applications are removed automatically and each invoice gets its balance back.
+
+**Schema** (migration `20261126120000_credit_note_refunds`): `CreditNote.applied_amount`,
+`refunded_amount`, `remaining_amount`; new `CreditNoteApplication`, `CustomerRefund`. Existing
+issued credit notes are backfilled as fully applied to their own invoice, so nothing changes for
+them.
+
+**API** (`/invoices`, Admin + Operator, finance module):
+`POST /:id/credit-notes` (now also on Paid invoices) · `GET /credit-notes?open_credit=1&customer_id=`
+· `GET /credit-notes/:noteId` · `POST /credit-notes/:noteId/apply` · `DELETE
+/credit-applications/:applicationId` · `POST /credit-notes/:noteId/refunds` · `GET /refunds` ·
+`POST /refunds/:refundId/void`.
+
+**Web.** Credit note sheet shows how much comes off the balance and how much becomes customer credit;
+invoice record lists each note with Refund / Use on invoice / Void and its refunds; an invoice with a
+balance shows the customer's available credit with "Use"; new page **Sales → Credit notes &
+refunds** (`/finance/credit-notes`); customer statement shows credit notes and refunds.

@@ -4,7 +4,7 @@ import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
 import { issueInvoice, recordInvoicePayment, voidInvoice } from '../utils/invoiceEngine';
-import { issueCreditNote, voidCreditNote } from '../utils/creditNoteEngine';
+import { applyCreditNote, issueCreditNote, refundCreditNote, removeCreditApplication, voidCreditNote, voidRefund } from '../utils/creditNoteEngine';
 import { AccountingError } from '../utils/accountingEngine';
 import { logAuditEvent } from '../services/auditService';
 import { baseInvoiceWhere, invoiceOrderBy, invoiceWhere, statusWhere } from '../utils/invoiceQuery';
@@ -947,11 +947,32 @@ const creditNoteSchema = z.object({
     .min(1, 'Add at least one line'),
 });
 
+const refundOut = (r: any) => ({
+  id: r.id,
+  ref_id: r.ref_id,
+  customer_id: r.customerId,
+  customer_name: r.creditNote?.invoice?.customer?.name ?? null,
+  credit_note_id: r.creditNoteId,
+  credit_note_ref: r.creditNote?.ref_id ?? null,
+  invoice_ref: r.creditNote?.invoice?.ref_id ?? null,
+  amount: Number(r.amount),
+  refund_date: r.refund_date,
+  account_id: r.accountId,
+  account_name: r.account?.name ?? null,
+  payment_method: r.payment_method,
+  reference: r.reference,
+  notes: r.notes,
+  status: r.status,
+  journal_entry_id: r.journalEntryId,
+  voided_at: r.voidedAt,
+});
+
 const creditNoteOut = (n: any) => ({
   id: n.id,
   ref_id: n.ref_id,
   invoice_id: n.invoiceId,
   invoice_ref: n.invoice?.ref_id ?? null,
+  customer_id: n.customerId,
   customer_name: n.invoice?.customer?.name ?? null,
   credit_date: n.credit_date,
   reason: n.reason,
@@ -959,18 +980,50 @@ const creditNoteOut = (n: any) => ({
   subtotal: Number(n.subtotal),
   tax_amount: Number(n.tax_amount),
   total_amount: Number(n.total_amount),
+  applied_amount: Number(n.applied_amount ?? 0),
+  refunded_amount: Number(n.refunded_amount ?? 0),
+  remaining_amount: Number(n.remaining_amount ?? 0),
   journal_entry_id: n.journalEntryId,
   voided_at: n.voidedAt,
+  zatca_status: n.zatca_status ?? null,
   lines: (n.lines ?? []).map((l: any) => ({ description: l.description, amount: Number(l.amount), tax_rate: Number(l.tax_rate), tax_amount: Number(l.tax_amount) })),
+  applications: (n.applications ?? []).map((a: any) => ({
+    id: a.id,
+    invoice_id: a.invoiceId,
+    invoice_ref: a.invoice?.ref_id ?? null,
+    amount: Number(a.amount),
+    applied_date: a.applied_date,
+  })),
+  refunds: (n.refunds ?? []).map(refundOut),
 });
 
-/** GET /invoices/credit-notes — every credit note (?invoice_id=, ?customer_id=), newest first. */
+const creditNoteInclude = {
+  lines: true,
+  invoice: { select: { ref_id: true, customer: { select: { name: true } } } },
+  applications: { include: { invoice: { select: { ref_id: true } } }, orderBy: { applied_date: 'asc' as const } },
+  refunds: { include: { account: { select: { name: true } } }, orderBy: { refund_date: 'asc' as const } },
+};
+
+const sendAccountingError = (res: Response, error: any, what: string) => {
+  if (error instanceof AccountingError) return res.status(error.statusCode).json({ success: false, error: { code: error.code, message: error.message } });
+  logger.error({ err: error }, `Failed to ${what}`);
+  return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
+};
+
+/**
+ * GET /invoices/credit-notes — every credit note, newest first.
+ * ?invoice_id= · ?customer_id= · ?open_credit=1 (issued notes with customer credit left to use or refund)
+ */
 export const listCreditNotes = async (req: Request, res: Response) => {
   try {
     const q = req.query as Record<string, string | undefined>;
     const rows = await prisma.creditNote.findMany({
-      where: { ...(q.invoice_id ? { invoiceId: q.invoice_id } : {}), ...(q.customer_id ? { customerId: q.customer_id } : {}) },
-      include: { lines: true, invoice: { select: { ref_id: true, customer: { select: { name: true } } } } },
+      where: {
+        ...(q.invoice_id ? { invoiceId: q.invoice_id } : {}),
+        ...(q.customer_id ? { customerId: q.customer_id } : {}),
+        ...(q.open_credit === '1' || q.open_credit === 'true' ? { status: 'Issued', remaining_amount: { gt: 0 } } : {}),
+      },
+      include: creditNoteInclude,
       orderBy: [{ credit_date: 'desc' }, { createdAt: 'desc' }],
       take: 500,
     });
@@ -981,7 +1034,110 @@ export const listCreditNotes = async (req: Request, res: Response) => {
   }
 };
 
-/** POST /invoices/:id/credit-notes — issue a credit note against an issued invoice (posts to the ledger). */
+/** GET /invoices/credit-notes/:noteId — one note with where its credit went. */
+export const getCreditNote = async (req: Request, res: Response) => {
+  try {
+    const note = await prisma.creditNote.findUnique({ where: { id: String(req.params.noteId) }, include: creditNoteInclude });
+    if (!note) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Credit note not found' } });
+    res.json({ success: true, data: creditNoteOut(note) });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'load credit note');
+  }
+};
+
+const applyCreditSchema = z.object({
+  invoice_id: z.string().uuid('Pick the invoice to use the credit on'),
+  amount: z.number().positive('The amount must be above zero'),
+  applied_date: z.string().min(8),
+});
+
+/** POST /invoices/credit-notes/:noteId/apply — use the note's customer credit on an open invoice. */
+export const applyCreditNoteHandler = async (req: Request, res: Response) => {
+  try {
+    const parsed = applyCreditSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message } });
+    const app = await applyCreditNote({ noteId: String(req.params.noteId), invoiceId: parsed.data.invoice_id, amount: parsed.data.amount, appliedDate: parsed.data.applied_date, userId: (req as any).user?.id });
+    await logAuditEvent({ req, action: 'CREDIT_NOTE_APPLIED', entityType: 'CreditNote', entityId: app.creditNoteId, metadata: { invoiceId: app.invoiceId, amount: Number(app.amount) } });
+    res.status(201).json({ success: true, data: { id: app.id, invoice_id: app.invoiceId, amount: Number(app.amount), applied_date: app.applied_date } });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'apply credit note');
+  }
+};
+
+/** DELETE /invoices/credit-applications/:applicationId — take a used credit back off its invoice. */
+export const removeCreditApplicationHandler = async (req: Request, res: Response) => {
+  try {
+    const app = await removeCreditApplication(String(req.params.applicationId), (req as any).user?.id);
+    await logAuditEvent({ req, action: 'CREDIT_NOTE_UNAPPLIED', entityType: 'CreditNote', entityId: app.creditNoteId, metadata: { invoiceId: app.invoiceId, amount: Number(app.amount) } });
+    res.json({ success: true });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'remove credit application');
+  }
+};
+
+const refundSchema = z.object({
+  amount: z.number().positive('The refund must be above zero'),
+  refund_date: z.string().min(8),
+  account_id: z.string().uuid('Pick the bank or cash account the refund is paid from'),
+  payment_method: z.string().trim().max(60).nullish(),
+  reference: z.string().trim().max(120).nullish(),
+  notes: z.string().trim().max(1000).nullish(),
+});
+
+/** POST /invoices/credit-notes/:noteId/refunds — pay unused credit back to the customer. */
+export const createRefundHandler = async (req: Request, res: Response) => {
+  try {
+    const parsed = refundSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message } });
+    const d = parsed.data;
+    const refund = await refundCreditNote({
+      noteId: String(req.params.noteId),
+      amount: d.amount,
+      refundDate: d.refund_date,
+      accountId: d.account_id,
+      paymentMethod: d.payment_method,
+      reference: d.reference,
+      notes: d.notes,
+      userId: (req as any).user?.id,
+    });
+    await logAuditEvent({ req, action: 'CUSTOMER_REFUND_ISSUED', entityType: 'CustomerRefund', entityId: refund.id, metadata: { ref_id: refund.ref_id, creditNoteId: refund.creditNoteId, amount: Number(refund.amount) } });
+    res.status(201).json({ success: true, data: refundOut(refund) });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'record refund');
+  }
+};
+
+/** GET /invoices/refunds — customer refunds, newest first (?customer_id=, ?status=). */
+export const listRefunds = async (req: Request, res: Response) => {
+  try {
+    const q = req.query as Record<string, string | undefined>;
+    const rows = await prisma.customerRefund.findMany({
+      where: { ...(q.customer_id ? { customerId: q.customer_id } : {}), ...(q.status ? { status: q.status } : {}) },
+      include: { account: { select: { name: true } }, creditNote: { select: { ref_id: true, invoice: { select: { ref_id: true, customer: { select: { name: true } } } } } } },
+      orderBy: [{ refund_date: 'desc' }, { createdAt: 'desc' }],
+      take: 500,
+    });
+    res.json({ success: true, data: rows.map(refundOut) });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'list refunds');
+  }
+};
+
+/** POST /invoices/refunds/:refundId/void — reverse a refund; the credit is available again. */
+export const voidRefundHandler = async (req: Request, res: Response) => {
+  try {
+    const refund = await voidRefund(String(req.params.refundId), (req as any).user?.id);
+    await logAuditEvent({ req, action: 'CUSTOMER_REFUND_VOIDED', entityType: 'CustomerRefund', entityId: refund.id, metadata: { ref_id: refund.ref_id } });
+    res.json({ success: true, data: { id: refund.id, status: refund.status } });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'void refund');
+  }
+};
+
+/**
+ * POST /invoices/:id/credit-notes — issue a credit note (sales return) against an issued, part-paid or
+ * paid invoice. Posts to the ledger; what the invoice no longer owes becomes customer credit.
+ */
 export const createCreditNote = async (req: Request, res: Response) => {
   try {
     const parsed = creditNoteSchema.safeParse(req.body);
