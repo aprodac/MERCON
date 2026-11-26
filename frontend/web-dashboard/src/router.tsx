@@ -478,12 +478,12 @@ export default function AppRouter() {
               <Route path="/settings/profile"         element={<Navigate to="/settings" replace />} />
               <Route path="/settings/document-types"  element={<RequireRole roles={['Admin']}><DocumentTypeAdminPage /></RequireRole>} />
               <Route path="/settings/assistant"  element={<RequireRole roles={['Admin']}><AssistantSettingsPage /></RequireRole>} />
-              <Route path="/settings/taxonomy"        element={<RequireRole roles={['SuperAdmin']}><TaxonomySettingsPage /></RequireRole>} />
-              <Route path="/settings/branding"        element={<RequireRole roles={['SuperAdmin']}><BrandingSettingsPage /></RequireRole>} />
-              <Route path="/settings/system-health"   element={<RequireRole roles={['SuperAdmin']}><SystemHealthPage /></RequireRole>} />
-              <Route path="/settings/data-cleanup"    element={<RequireRole roles={['SuperAdmin']}><DataCleanupPage /></RequireRole>} />
-              <Route path="/settings/audit-log"       element={<RequireRole roles={['SuperAdmin']}><AuditLogPage /></RequireRole>} />
-              <Route path="/settings/module-governance" element={<RequireRole roles={['SuperAdmin']}><ModuleGovernancePage /></RequireRole>} />
+              <Route path="/settings/taxonomy"        element={<RequireSuperAdmin><TaxonomySettingsPage /></RequireSuperAdmin>} />
+              <Route path="/settings/branding"        element={<RequireSuperAdmin><BrandingSettingsPage /></RequireSuperAdmin>} />
+              <Route path="/settings/system-health"   element={<RequireSuperAdmin><SystemHealthPage /></RequireSuperAdmin>} />
+              <Route path="/settings/data-cleanup"    element={<RequireSuperAdmin><DataCleanupPage /></RequireSuperAdmin>} />
+              <Route path="/settings/audit-log"       element={<RequireSuperAdmin><AuditLogPage /></RequireSuperAdmin>} />
+              <Route path="/settings/module-governance" element={<RequireSuperAdmin><ModuleGovernancePage /></RequireSuperAdmin>} />
               <Route path="/settings/zatca"           element={<RequireRole roles={['Admin']}><RequireModule moduleKey="zatca"><ZatcaSettingsPage /></RequireModule></RequireRole>} />
               <Route path="/settings/error-console"     element={<RequireRole roles={['Admin']}><ErrorConsolePage /></RequireRole>} />
               <Route path="/settings/ai-usage"          element={<RequireRole roles={['Admin']}><AiUsagePage /></RequireRole>} />

@@ -5,7 +5,12 @@
  */
 
 // ─── Enums / unions ──────────────────────────────────────────────
-/** Mirrors the Prisma `Role` enum in backend/api-server/prisma/schema.prisma */
+/**
+ * Mirrors the Prisma `Role` enum in backend/api-server/prisma/schema.prisma.
+ * The real roles are Admin, Operator and Driver. 'SuperAdmin' is a leftover enum value that is never
+ * assigned (the seed moves any account on it to Admin + the flag); superadmin is the `isSuperAdmin`
+ * flag on an Admin. Never check `role === 'SuperAdmin'`.
+ */
 export type UserRole = 'SuperAdmin' | 'Admin' | 'Operator' | 'Driver';
 export type UserStatus = 'Active' | 'Inactive';
 

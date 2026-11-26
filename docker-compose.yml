@@ -57,6 +57,10 @@ services:
       DATABASE_URL: "postgresql://${POSTGRES_USER:?POSTGRES_USER must be provided}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be provided}@postgres-db:5432/${POSTGRES_DB:-mercon_db}?schema=public"
       JWT_SECRET: "${JWT_SECRET:?JWT_SECRET must be provided (set it as a GitHub Actions secret / env var)}"
       SEED_ADMIN_PASSWORD: "${SEED_ADMIN_PASSWORD:?SEED_ADMIN_PASSWORD must be provided (set it as a GitHub Actions secret / env var)}"
+      # Optional. Creates the platform `superadmin` account when it is missing, and replaces its
+      # password once if it is still the old one that used to be written in seed.ts. Never resets
+      # a password otherwise (prisma/seed.ts ensurePlatformSuperadmin).
+      SEED_SUPERADMIN_PASSWORD: "${SEED_SUPERADMIN_PASSWORD:-}"
       # ICCES GPS tracking. Optional — unset simply disables polling, so these
       # use ${VAR:-} rather than the :? form the required secrets above use.
       # Without these lines the credentials could not reach the container at

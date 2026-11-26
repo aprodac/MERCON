@@ -23,7 +23,7 @@ export interface NavAccessFields {
   permissionKey?: string;
   /** Mirrors <RequireRole roles={['Admin']}>: Admin, or a super admin. */
   adminOnly?: boolean;
-  /** Mirrors <RequireRole roles={['SuperAdmin']}> / super-admin-only entries. */
+  /** Mirrors <RequireSuperAdmin> (the isSuperAdmin flag): super-admin-only entries. */
   superAdminOnly?: boolean;
 }
 

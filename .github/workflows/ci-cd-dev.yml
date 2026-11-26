@@ -89,6 +89,7 @@ jobs:
           POSTGRES_PASSWORD: ${{ secrets.DEV_POSTGRES_PASSWORD }}
           JWT_SECRET: ${{ secrets.DEV_JWT_SECRET }}
           SEED_ADMIN_PASSWORD: ${{ secrets.DEV_SEED_ADMIN_PASSWORD }}
+          SEED_SUPERADMIN_PASSWORD: ${{ secrets.DEV_SEED_SUPERADMIN_PASSWORD }}
           API_PORT: 3051
           FRONTEND_PORT: 3061
           DB_TUNNEL_PORT: 15433
@@ -292,6 +293,7 @@ jobs:
           # First login: LINAUL_SEED_ADMIN_PASSWORD if set, else dev's admin
           # password. The seed never changes a password after the first deploy.
           SEED_ADMIN_PASSWORD: ${{ secrets.LINAUL_SEED_ADMIN_PASSWORD || secrets.DEV_SEED_ADMIN_PASSWORD }}
+          SEED_SUPERADMIN_PASSWORD: ${{ secrets.LINAUL_SEED_SUPERADMIN_PASSWORD }}
           API_PORT: 3052
           FRONTEND_PORT: 3062
           DB_TUNNEL_PORT: 15434

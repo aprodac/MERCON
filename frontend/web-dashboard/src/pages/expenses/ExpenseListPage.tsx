@@ -175,7 +175,7 @@ export default function ExpenseListPage() {
   const [exportOpen, setExportOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const role = authStore.getUser()?.role as string | undefined;
-  const isAdmin = role === 'Admin' || role === 'SuperAdmin';
+  const isAdmin = role === 'Admin';
   // Whether expenses post to the ledger, and how many aren't there yet
   const ledgerSetup = useQuery({ queryKey: ['expenses', 'ledger-setup'], queryFn: expenseService.getLedgerSetup, staleTime: 60_000 });
   const ledgerOn = Boolean(ledgerSetup.data?.enabled);

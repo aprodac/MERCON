@@ -55,7 +55,7 @@ const MODULE_DESCRIPTIONS: Record<string, { label: string; desc: string }> = {
 export default function ModuleGovernancePage() {
   const queryClient = useQueryClient();
   const user = authStore.getUser();
-  const isSuperAdmin = user?.role === 'SuperAdmin' || (user as any)?.isSuperAdmin === true;
+  const isSuperAdmin = (user as any)?.isSuperAdmin === true;
 
   const { data: settings } = useQuery({
     queryKey: ['settings'],

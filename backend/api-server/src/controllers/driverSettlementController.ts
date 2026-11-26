@@ -173,7 +173,7 @@ export const createSettlement = async (req: Request, res: Response) => {
     if (b.driver_pay_account_id) {
       const s = await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { defaultDriverPayAccountId: true } });
       const role = (req as any).user?.role;
-      if (!s?.defaultDriverPayAccountId && role !== 'Admin' && role !== 'SuperAdmin') {
+      if (!s?.defaultDriverPayAccountId && role !== 'Admin') {
         return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Ask an Admin to choose the driver pay account first' } });
       }
     }

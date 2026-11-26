@@ -11,6 +11,8 @@ datasource db {
 // ENUMS (Strict State Machines)
 // -----------------------------------------
 enum Role {
+  // Leftover, never assigned: superadmin is User.isSuperAdmin on an Admin (CLAUDE.md "exactly three
+  // roles"). Kept only because dropping a Postgres enum value is risky; the seed moves any account on it.
   SuperAdmin
   Admin
   Operator

@@ -14,37 +14,91 @@ const prisma = new PrismaClient();
  * That was done once, shipped fake data to production on every deploy, and
  * was removed — see CLAUDE.md's "Database & seed rules".
  */
+/**
+ * Passwords that were written in this file in the past (and so sit in git history): any account
+ * still using one is open to anyone who has read the repository.
+ */
+const LEAKED_SUPERADMIN_PASSWORD = 'superadmin1234';
+const LEAKED_ILAN_PASSWORD = 'ilan1234';
+
+/**
+ * The platform superadmin account (Linaul / Aprodac staff access, see
+ * docs/linaul-platform/LINAUL_PLATFORM_PLAN.html). Superadmin is the `isSuperAdmin` flag on an
+ * Admin — never a fourth role (CLAUDE.md "exactly three roles").
+ *
+ * - Missing: created only when SEED_SUPERADMIN_PASSWORD is set (no fixed password, ever).
+ * - Present: its password is never changed, with one exception — while it is still the old
+ *   password that used to be written in this file, it is replaced by SEED_SUPERADMIN_PASSWORD
+ *   when that is set, or the account is switched off when another active superadmin exists.
+ * - Any account still on the old `SuperAdmin` role value becomes Admin + the flag.
+ */
+async function ensurePlatformSuperadmin() {
+  const moved = await prisma.user.updateMany({
+    where: { role: 'SuperAdmin' as Role },
+    data: { role: Role.Admin, isSuperAdmin: true },
+  });
+  if (moved.count) console.log(`  ✓ ${moved.count} account(s) moved from role SuperAdmin to Admin + superadmin flag`);
+
+  const fromEnv = process.env.SEED_SUPERADMIN_PASSWORD?.trim();
+  const existing = await prisma.user.findUnique({ where: { username: 'superadmin' } });
+
+  if (!existing) {
+    if (!fromEnv) {
+      console.log('  · superadmin account not created (set SEED_SUPERADMIN_PASSWORD to create it)');
+      return;
+    }
+    await prisma.user.create({
+      data: {
+        username: 'superadmin',
+        email: 'superadmin@mercon.tech',
+        password_hash: await bcrypt.hash(fromEnv, 10),
+        name: 'Platform SuperAdmin',
+        role: Role.Admin,
+        isActive: true,
+        isSuperAdmin: true,
+      },
+    });
+    console.log('  ✓ superadmin account created');
+    return;
+  }
+
+  const stillLeaked = !!existing.password_hash && (await bcrypt.compare(LEAKED_SUPERADMIN_PASSWORD, existing.password_hash));
+  if (!stillLeaked) {
+    console.log('  ✓ superadmin account present (password left as it is)');
+    return;
+  }
+  if (fromEnv && fromEnv !== LEAKED_SUPERADMIN_PASSWORD) {
+    await prisma.user.update({ where: { id: existing.id }, data: { password_hash: await bcrypt.hash(fromEnv, 10) } });
+    console.log('  ✓ superadmin password replaced: it was still the old public one');
+    return;
+  }
+  const others = await prisma.user.count({ where: { isSuperAdmin: true, isActive: true, deletedAt: null, id: { not: existing.id } } });
+  if (others > 0 && existing.isActive) {
+    await prisma.user.update({ where: { id: existing.id }, data: { isActive: false } });
+    console.log('  ⚠ superadmin account switched off: its password is the old public one. Set SEED_SUPERADMIN_PASSWORD and turn it back on, or use another superadmin.');
+    return;
+  }
+  if (existing.isActive) console.warn('  ⚠ superadmin still uses the old public password and is the only superadmin: set SEED_SUPERADMIN_PASSWORD on this server, or change the password now.');
+}
+
+/** Warns (never changes anything) when a named account still uses a password from git history. */
+async function warnIfPasswordIsPublic(username: string, leaked: string) {
+  const u = await prisma.user.findUnique({ where: { username }, select: { password_hash: true, isActive: true } });
+  if (u?.isActive && u.password_hash && (await bcrypt.compare(leaked, u.password_hash))) {
+    console.warn(`  ⚠ account "${username}" still uses the password that used to be in seed.ts: change it.`);
+  }
+}
+
 async function main() {
   console.log('🌱 Seeding MERCON default accounts...');
 
-  // Only used to create these two accounts if they don't exist yet. Existing
-  // accounts are never touched here — see the `update` blocks below, which
-  // intentionally omit `password_hash`.
+  // Only used to create accounts that don't exist yet. Existing accounts are
+  // never touched here — see the `update` blocks below, which intentionally
+  // omit `password_hash`.
   const defaultPassword = process.env.SEED_ADMIN_PASSWORD ?? 'password123';
   const password_hash = await bcrypt.hash(defaultPassword, 10);
-  const superadmin_password_hash = await bcrypt.hash('superadmin1234', 10);
-  const ilan_password_hash = await bcrypt.hash('ilan1234', 10);
 
-  const superadmin = await prisma.user.upsert({
-    where: { username: 'superadmin' },
-    update: {
-      password_hash: superadmin_password_hash,
-      role: Role.SuperAdmin,
-      isSuperAdmin: true,
-      isActive: true,
-    },
-    create: {
-      username: 'superadmin',
-      email: 'superadmin@mercon.tech',
-      phone: '+966500000000',
-      password_hash: superadmin_password_hash,
-      name: 'Platform SuperAdmin',
-      role: Role.SuperAdmin,
-      isActive: true,
-      isSuperAdmin: true,
-    },
-  });
-  console.log(`  ✓ SuperAdmin user: ${superadmin.username}`);
+  await ensurePlatformSuperadmin();
 
   const admin = await prisma.user.upsert({
     where: { username: 'admin' },
@@ -57,7 +111,9 @@ async function main() {
       name: 'Mercon Admin',
       role: Role.Admin,
       isActive: true,
-      isSuperAdmin: true,
+      // Platform (superadmin) access is Linaul staff's, not the client admin's —
+      // see docs/linaul-platform/LINAUL_PLATFORM_PLAN.html. Existing databases keep what they have.
+      isSuperAdmin: false,
     },
   });
   console.log(`  ✓ Admin user: ${admin.username}`);
@@ -83,13 +139,14 @@ async function main() {
     create: {
       username: 'ilan',
       email: 'ilan@mercon.tech',
-      password_hash: ilan_password_hash,
+      password_hash,
       name: 'Ilan',
       role: Role.Admin,
       isActive: true,
     },
   });
   console.log(`  ✓ Admin user: ${ilan.username}`);
+  await warnIfPasswordIsPublic('ilan', LEAKED_ILAN_PASSWORD);
 
   // enabledModules defaults to every known module on first creation, so an
   // existing deployment (Mercon) sees no regression the moment this table

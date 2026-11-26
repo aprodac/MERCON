@@ -2,11 +2,10 @@
  * MERCON Granular Permission Taxonomy & Role Preset Bundles
  * 
  * Each Role mapped to explicit granular permission keys.
- * SuperAdmin has wildcard ('*') access.
+ * Superadmins (the isSuperAdmin flag, not a role) pass every check in requirePermission.
  */
 
 export const ROLE_PERMISSIONS: Record<string, string[]> = {
-  SuperAdmin: ['*'],
   Admin: [
     // Trips / Ops
     'trips.view.all',

@@ -6,7 +6,7 @@ import { hasPermission } from '../config/permissions';
 
 /**
  * Express middleware to enforce granular permissions (e.g. 'quotations.edit', 'users.manage').
- * SuperAdmin role automatically bypasses specific permission checks.
+ * Superadmins (the isSuperAdmin flag) bypass specific permission checks.
  */
 export const requirePermission = (permissionKey: string) => {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -17,10 +17,8 @@ export const requirePermission = (permissionKey: string) => {
       });
     }
 
-    const isSuperAdminUser =
-      req.user.role === 'SuperAdmin' ||
-      String(req.user.role).toLowerCase() === 'super_admin' ||
-      (req.user as any).isSuperAdmin === true;
+    // Superadmin is the isSuperAdmin flag on an Admin, never a role (CLAUDE.md "exactly three roles").
+    const isSuperAdminUser = (req.user as any).isSuperAdmin === true;
 
     if (isSuperAdminUser || hasPermission(req.user.role, permissionKey)) {
       return next();
@@ -46,10 +44,10 @@ export const authorizeRoles = (...allowedRoles: string[]) => {
     }
 
     const roleLower = String(req.user.role || '').toLowerCase();
-    const isSuperAdminUser = roleLower === 'superadmin' || roleLower === 'super_admin' || (req.user as any).isSuperAdmin === true;
+    const isSuperAdminUser = (req.user as any).isSuperAdmin === true;
     const allowedLower = allowedRoles.map((r) => r.toLowerCase());
 
-    const isAllowed = allowedLower.includes(roleLower) || (isSuperAdminUser && (allowedLower.includes('admin') || allowedLower.includes('superadmin')));
+    const isAllowed = allowedLower.includes(roleLower) || (isSuperAdminUser && allowedLower.includes('admin'));
 
     if (!isAllowed) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Access denied: insufficient permissions' } });
@@ -60,7 +58,7 @@ export const authorizeRoles = (...allowedRoles: string[]) => {
 };
 
 /**
- * Re-reads isSuperAdmin / SuperAdmin role from the database on every request rather than trusting
+ * Re-reads the isSuperAdmin flag from the database on every request rather than trusting
  * the JWT — revoking the flag must take effect immediately.
  */
 export const requireSuperAdmin = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
@@ -69,8 +67,8 @@ export const requireSuperAdmin = async (req: AuthenticatedRequest, res: Response
   }
 
   try {
-    const user = await prisma.user.findUnique({ where: { id: req.user.id }, select: { role: true, isSuperAdmin: true } });
-    if (!user || (user.role !== 'SuperAdmin' && !user.isSuperAdmin)) {
+    const user = await prisma.user.findUnique({ where: { id: req.user.id }, select: { isSuperAdmin: true, isActive: true } });
+    if (!user || !user.isActive || !user.isSuperAdmin) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Superadmin access required' } });
     }
     next();
@@ -85,9 +83,7 @@ export const requireSuperAdmin = async (req: AuthenticatedRequest, res: Response
 export const requireModuleEnabled = (moduleKey: string) => {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const roleLower = (req.user?.role || '').toLowerCase();
-      const isSuperAdminUser = roleLower === 'superadmin' || roleLower === 'super_admin' || (req.user as any)?.isSuperAdmin === true;
-      if (isSuperAdminUser) {
+      if ((req.user as any)?.isSuperAdmin === true) {
         return next();
       }
 
