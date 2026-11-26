@@ -66,6 +66,8 @@ export function matchesFilter(n: AppNotification, f: ActivityFilter): boolean {
 export function targetFor(n: AppNotification): Href | null {
   // Several quotations expiring at once: the Quotations page (its Needs attention strip).
   if (n.entity_type === 'QuotationList') return '/quotations';
+  // A driver asked for leave: the leave requests screen.
+  if (n.entity_type === 'DriverLeave') return '/leave' as Href;
   if (!n.entity_id) return null;
   // "Trip delayed" and "Driver app silent" are about where a truck is — open the
   // Fleet map on it (it falls back to the trip page when the truck isn't on the map).

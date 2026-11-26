@@ -21,7 +21,7 @@ import {
   Map as MapIcon,
   BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, HandCoins, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wallet, Wrench, X,
   type LucideIcon,
-  Trash2,
+  Trash2, CalendarDays
 } from 'lucide-react-native';
 import { useNotifications } from '@/features/notifications/hooks/useNotifications';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
@@ -29,7 +29,18 @@ import { isOnRoad, operatorService } from '@/lib/operator';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TONE, type Tone } from '@/features/trips/details/tripDetailsModel';
 import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
-import { jobOrdersEnabled } from '@/features/orders/ordersApi';
+import { api } from '@mercon/mobile-shared/lib/api';
+
+/** Which opt-in modules this deployment has on; [] when settings can't be read. */
+async function enabledOptInModules(): Promise<string[]> {
+  try {
+    const { data } = await api.get('/settings');
+    const mods: unknown = data?.data?.enabledModules;
+    return Array.isArray(mods) ? (mods as string[]).filter((m) => m === 'job-orders' || m === 'driver-leave') : [];
+  } catch {
+    return [];
+  }
+}
 
 const ZINC = {
   fg: '#3E3C3D',
@@ -57,7 +68,7 @@ interface MenuItem {
   /** Only Admins see it (the server refuses everyone else too). */
   adminOnly?: boolean;
   /** Only when this opt-in module is switched on for the deployment (Settings → Modules on the web). */
-  optInModule?: 'job-orders';
+  optInModule?: 'job-orders' | 'driver-leave';
 }
 
 interface MenuGroup {
@@ -76,6 +87,7 @@ const GROUPS: MenuGroup[] = [
       { Icon: Route, label: 'Trips', route: '/trips', badges: ['trips', 'tripsLate'], keywords: 'schedule history', tone: 'violet' },
       { Icon: ClipboardList, label: 'Orders', route: '/orders', optInModule: 'job-orders', keywords: 'job orders customer orders services', tone: 'violet' },
       { Icon: Users, label: 'Drivers', route: '/drivers', tone: 'green' },
+      { Icon: CalendarDays, label: 'Driver leave', route: '/leave', optInModule: 'driver-leave', keywords: 'leave vacation holiday sick off days requests', tone: 'violet' },
       { Icon: Bell, label: 'Notifications', route: '/notifications', badges: ['notifications'], keywords: 'alerts', tone: 'amber' },
     ],
   },
@@ -229,14 +241,15 @@ export function OperatorSidebarDrawer({ visible, onClose, side = 'right' }: Oper
   }, [visible, hidden, mounted, slideAnim, backdropAnim]);
 
   const { role } = useAuth();
-  const jobOrders = useQuery({ queryKey: ['settings', 'job-orders-on'], queryFn: jobOrdersEnabled, enabled: visible, staleTime: 5 * 60_000 });
+  // Opt-in modules switched on for this deployment (Settings → Modules on the web).
+  const optIn = useQuery({ queryKey: ['settings', 'opt-in-modules'], queryFn: enabledOptInModules, enabled: visible, staleTime: 5 * 60_000 });
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
     const visible = (i: MenuItem) => (!i.adminOnly || role === 'Admin')
-      && (!i.optInModule || jobOrders.data === true)
+      && (!i.optInModule || optIn.data?.includes(i.optInModule) === true)
       && (!q || `${i.label} ${i.keywords ?? ''}`.toLowerCase().includes(q));
     return GROUPS.map((g) => ({ ...g, items: g.items.filter(visible) })).filter((g) => g.items.length);
-  }, [query, role, jobOrders.data]);
+  }, [query, role, optIn.data]);
 
   const go = (route: string) => {
     onClose();

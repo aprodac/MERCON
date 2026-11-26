@@ -61,6 +61,7 @@ const DriverDetailsPage       = lazyWithRetry(() => import('@/pages/drivers/Driv
 const AddDriverPage           = lazyWithRetry(() => import('@/pages/drivers/AddDriverPage'));
 const EditDriverPage          = lazyWithRetry(() => import('@/pages/drivers/EditDriverPage'));
 const DriverDocumentsPage     = lazyWithRetry(() => import('@/pages/drivers/DriverDocumentsPage'));
+const DriverAvailabilityPage  = lazyWithRetry(() => import('@/pages/drivers/DriverAvailabilityPage'));
 
 // Vehicles
 const VehicleListPage         = lazyWithRetry(() => import('@/pages/vehicles/VehicleListPage'));
@@ -351,6 +352,7 @@ export default function AppRouter() {
             <Route path="/drivers/:id"              element={<RequireModule moduleKey="drivers"><WithIdKey Page={DriverDetailsPage} /></RequireModule>} />
             <Route path="/drivers/:id/edit"         element={<RequireModule moduleKey="drivers"><EditDriverPage /></RequireModule>} />
             <Route path="/drivers/:id/documents"    element={<RequireModule moduleKey="drivers"><DriverDocumentsPage /></RequireModule>} />
+            <Route path="/driver-availability"      element={<RequireModule moduleKey="driver-leave"><DriverAvailabilityPage /></RequireModule>} />
 
             {/* Vehicles */}
             <Route path="/vehicles"                 element={<RequireModule moduleKey="vehicles"><VehicleListPage /></RequireModule>} />

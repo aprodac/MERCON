@@ -6,6 +6,7 @@ import {
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
   ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, ClipboardList, ListChecks,
+  CalendarOff,
 } from 'lucide-react';
 import { OPT_IN_MODULE_KEYS, type ModuleKey } from '@mercon/shared-types';
 
@@ -168,6 +169,7 @@ export const NAV_PAGES: NavPage[] = [
     match: (p) => (p === '/vehicles' || p.startsWith('/vehicles/')) && !isVehicleFinancials(p),
   },
   { id: 'drivers', label: 'Drivers', path: '/drivers', icon: Users, section: 'fleet', moduleKey: 'drivers' },
+  { id: 'driver-availability', label: 'Driver availability', path: '/driver-availability', icon: CalendarOff, section: 'fleet', moduleKey: 'driver-leave', keywords: ['leave', 'vacation', 'holiday', 'sick', 'off days', 'calendar', 'schedule', 'who is free'] },
   { id: 'maintenance', label: 'Maintenance', path: '/maintenance', icon: Wrench, section: 'fleet', moduleKey: 'maintenance', keywords: ['service', 'workshop'] },
   { id: 'third-party', label: 'Third-party fleet', path: '/third-party', icon: Handshake, section: 'fleet', moduleKey: 'third-party', keywords: ['3pl', 'providers', 'subcontract'] },
 

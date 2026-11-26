@@ -93,6 +93,8 @@ import billRoutes from './routes/billRoutes';
 import bankAccountRoutes from './routes/bankAccountRoutes';
 import advanceRoutes from './routes/advanceRoutes';
 import jobOrderRoutes from './routes/jobOrderRoutes';
+import driverLeaveRoutes from './routes/driverLeaveRoutes';
+import mobileLeaveRoutes from './routes/mobileLeaveRoutes';
 import reconciliationRoutes from './routes/reconciliationRoutes';
 import financeReportsRoutes from './routes/financeReportsRoutes';
 import zatcaRoutes from './routes/zatcaRoutes';
@@ -213,6 +215,7 @@ apiRouter.use('/bills', billRoutes);
 apiRouter.use('/bank-accounts', bankAccountRoutes);
 apiRouter.use('/advances', advanceRoutes);
 apiRouter.use('/job-orders', jobOrderRoutes);
+apiRouter.use('/driver-leave', driverLeaveRoutes);
 apiRouter.use('/reconciliations', reconciliationRoutes);
 apiRouter.use('/finance', financeReportsRoutes);
 apiRouter.use('/zatca', zatcaRoutes);
@@ -231,6 +234,8 @@ app.use('/api/mobile/devices', mobileDeviceRoutes);
 app.use('/mobile/profile', mobileProfileRoutes);
 app.use('/mobile/emergency', mobileEmergencyRoutes);
 app.use('/mobile/health', mobileHealthRoutes);
+app.use('/mobile/leave', mobileLeaveRoutes);
+app.use('/api/mobile/leave', mobileLeaveRoutes);
 app.use('/mobile', mobileMiscRoutes); // /mobile/documents, /mobile/vehicle
 app.use('/api/mobile', mobileMiscRoutes);
 

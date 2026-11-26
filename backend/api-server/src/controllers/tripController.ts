@@ -29,6 +29,7 @@ import { pinTripStop, PinError } from '../services/locationPin';
 import { whatsappService } from '../services/whatsappService';
 import { getTripMediaPurge } from '../services/media/tripMediaRetention';
 import { findSameDayTrips } from '../services/sameDayTrips';
+import { findLeaveClash } from '../services/driverLeave';
 import { blocksTripDelete, notifyCompletedTripsDeleted } from '../services/tripDeleteNotice';
 import { PENDING_SEND_WHERE } from '../services/timesToCheck';
 
@@ -884,6 +885,11 @@ export const createTrip = async (req: Request, res: Response) => {
         return res.status(409).json({ success: false, error: { code: 'SCHEDULE_CLASH', message: clash.message, details: clash } });
       }
     }
+    // A driver on approved leave can't be booked (module driver-leave; never skipped).
+    if (!is_third_party && !CLASH_IGNORED_STATUSES.includes(targetStatus)) {
+      const leave = await findLeaveClash({ driverIds: [driver_id, co_driver_id].filter((x) => typeof x === 'string' && isUuid(x)), start: parsedPlannedStart, end: parsedPlannedEnd });
+      if (leave) return res.status(409).json({ success: false, error: { code: 'DRIVER_ON_LEAVE', message: leave.message, details: leave } });
+    }
 
     const carrierName = await getCompanyLegalName();
 
@@ -1331,6 +1337,8 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
             bufferHours: 0,
           });
           if (clash) throw new Error(clash.message);
+          const leave = await findLeaveClash({ driverIds: [driverId, row.co_driver_id].filter((x) => typeof x === 'string' && isUuid(x)), start: parsedPlannedStart, end: parsedPlannedEnd });
+          if (leave) throw new Error(leave.message);
         }
 
 
@@ -1718,6 +1726,14 @@ export const dispatchTrip = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'driver_id or vehicle_id required' } });
     }
 
+    if (driver_id) {
+      const when = await prisma.trip.findFirst({ where: { id: tripId, deletedAt: null }, select: { driverId: true, planned_start: true, planned_end: true } });
+      if (when && when.driverId !== driver_id) {
+        const leave = await findLeaveClash({ driverIds: [driver_id], start: when.planned_start, end: when.planned_end });
+        if (leave) return res.status(409).json({ success: false, error: { code: 'DRIVER_ON_LEAVE', message: leave.message, details: leave } });
+      }
+    }
+
     let oldDriverIdToNotify: string | null = null;
 
     // Run in a transaction to ensure atomic state updates. driver_id/vehicle_id
@@ -1842,6 +1858,12 @@ export const replaceDriver = async (req: Request, res: Response) => {
       : null;
     if (!newDriver) {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'New driver not found' } });
+    }
+    {
+      const when = await prisma.trip.findFirst({ where: { id: tripId }, select: { planned_start: true, planned_end: true } });
+      // Taking over a trip already on the road starts now, whatever its planned start was.
+      const leave = when ? await findLeaveClash({ driverIds: [new_driver_id], start: when.planned_start && when.planned_start > new Date() ? when.planned_start : new Date(), end: when.planned_end }) : null;
+      if (leave) return res.status(409).json({ success: false, error: { code: 'DRIVER_ON_LEAVE', message: leave.message, details: leave } });
     }
 
     let oldDriverIdToNotify: string | null = null;
@@ -2513,6 +2535,12 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
       if (clash) {
         return res.status(409).json({ success: false, error: { code: 'SCHEDULE_CLASH', message: clash.message, details: clash } });
       }
+      const leave = await findLeaveClash({
+        driverIds: [existingTrip.driverId, existingTrip.co_driver_id],
+        start: parsedPlannedStart ?? existingTrip.planned_start,
+        end: parsedPlannedEnd ?? existingTrip.planned_end,
+      });
+      if (leave) return res.status(409).json({ success: false, error: { code: 'DRIVER_ON_LEAVE', message: leave.message, details: leave } });
     }
 
     // One stop at a time, not Promise.all: a round trip names the same new

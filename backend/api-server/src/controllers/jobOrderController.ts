@@ -14,6 +14,7 @@ import { generateRefId } from '../utils/refId';
 import { isUuid } from '../utils/uuid';
 import { calculateBackendTripFinancials } from '../utils/tripFinancials';
 import { createTrip, dispatchTrip, findScheduleClash, updateTripStatus } from './tripController';
+import { findLeaveClash } from '../services/driverLeave';
 import { nextInvoiceRefId, populateLinesFromTrips } from './invoiceController';
 import { getEnabledModules } from './settingsController';
 import { invoiceTotals, lineAmounts } from '../utils/invoiceMath';
@@ -918,6 +919,8 @@ export const checkJobOrderAssignments = async (req: Request, res: Response) => {
     for (const sl of slots) {
       const clash = await findScheduleClash({ tripId: null, start: sl.start, end: sl.end, driverIds: sl.driverIds, vehicleId: sl.vehicleId, bufferHours: 0 });
       if (clash) problems.push({ line_no: sl.line_no, trip_number: sl.trip_number, by: clash.by, message: clash.message });
+      const leave = await findLeaveClash({ driverIds: sl.driverIds, start: sl.start, end: sl.end });
+      if (leave) problems.push({ line_no: sl.line_no, trip_number: sl.trip_number, by: 'driver', message: leave.message });
     }
     for (const c of internalClashes(slots)) {
       problems.push({

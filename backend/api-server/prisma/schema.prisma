@@ -285,6 +285,7 @@ model Driver {
   settlements        DriverSettlement[]
   executedTripStops  TripStop[]                @relation("TripStopExecutorDriver")
   executedDocuments  Document[]                @relation("DocumentExecutorDriver")
+  leaves             DriverLeave[]
 
   @@index([status, deletedAt])
   @@index([deletedAt])
@@ -2985,4 +2986,46 @@ model JobServiceType {
   updatedAt  DateTime @default(now()) @updatedAt @db.Timestamptz
 
   @@index([serviceId])
+}
+
+// ─── Driver leave (module `driver-leave`, opt-in) ─────────────────────────────
+// Whole days off, first and last day included, in the deployment's time zone.
+// Approved leave stops the driver being put on a trip on those days.
+
+enum DriverLeaveType {
+  Annual
+  Sick
+  Emergency
+  Unpaid
+  Other
+}
+
+enum DriverLeaveStatus {
+  Requested
+  Approved
+  Rejected
+  Cancelled
+}
+
+model DriverLeave {
+  id            String            @id @default(uuid()) @db.Uuid
+  driverId      String            @db.Uuid
+  driver        Driver            @relation(fields: [driverId], references: [id])
+  type          DriverLeaveType   @default(Annual)
+  start_date    DateTime          @db.Date
+  end_date      DateTime          @db.Date
+  status        DriverLeaveStatus @default(Requested)
+  reason        String?
+  // True when the driver asked from the driver app; false when the office entered it.
+  from_driver   Boolean           @default(false)
+  decision_note String?
+  decided_by    String?           @db.Uuid
+  decided_at    DateTime?         @db.Timestamptz
+  created_by    String?           @db.Uuid
+  updated_by    String?           @db.Uuid
+  createdAt     DateTime          @default(now()) @db.Timestamptz
+  updatedAt     DateTime          @default(now()) @updatedAt @db.Timestamptz
+
+  @@index([driverId, start_date])
+  @@index([status, start_date])
 }

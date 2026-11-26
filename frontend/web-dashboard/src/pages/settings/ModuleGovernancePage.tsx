@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 /** Areas the list is grouped by — the same sections the sidebar uses. */
 const MODULE_GROUPS: { label: string; keys: ModuleKey[] }[] = [
   { label: 'Operations', keys: ['dashboard', 'quotations', 'trips', 'job-orders', 'customers', 'locations'] },
-  { label: 'Fleet', keys: ['drivers', 'vehicles', 'maintenance', 'third-party'] },
+  { label: 'Fleet', keys: ['drivers', 'driver-leave', 'vehicles', 'maintenance', 'third-party'] },
   { label: 'Finance', keys: ['invoices', 'expenses', 'finance', 'zatca'] },
   { label: 'Documents & reports', keys: ['documents', 'reports', 'company-reports', 'report-builder'] },
   { label: 'Platform', keys: ['taxonomy', 'aprodac-documents', 'learning'] },
@@ -35,6 +35,7 @@ const MODULE_DESCRIPTIONS: Record<string, { label: string; desc: string }> = {
   customers: { label: 'Customers', desc: 'Customer records, contacts and billing details.' },
   locations: { label: 'Locations', desc: 'Pickup and delivery places, with map pins.' },
   drivers: { label: 'Drivers', desc: 'Driver records, licences, documents and app accounts.' },
+  'driver-leave': { label: 'Driver leave', desc: 'Availability calendar and leave requests; approved leave keeps a driver off trips. Off unless turned on here.' },
   vehicles: { label: 'Vehicles', desc: 'Trucks and trailers, specs, ownership and costs.' },
   maintenance: { label: 'Maintenance', desc: 'Service orders, workshops and inspections.' },
   'third-party': { label: 'Third-party fleet', desc: 'Partner carriers and subcontracted trips.' },

@@ -1,3 +1,5 @@
+import { approvedLeaveBetween, dayOf, leaveLabel, rangeText, tripDaySpan } from './driverLeave';
+import { deploymentTimezone } from './sameDayTrips';
 import { prisma } from '../db';
 import { AssignmentType, AssignmentEntityType } from '@prisma/client';
 import { transitPlan, stopVerdict, tripWindow, DISPATCH_RULES, rankDrivers, type DriverFacts, type DriverGroup, type DriverReason } from '@mercon/shared-types';
@@ -286,7 +288,21 @@ export async function getRecommendedDriversForTrip(params: {
 
   const byId = new Map(drivers.map((d) => [d.id, d]));
   const factsById = new Map(facts.map((f) => [f.driverId, f]));
-  return ranked.map((r) => {
+  // Approved leave on the trip's days (module driver-leave): can't be booked, listed last.
+  const tz = await deploymentTimezone();
+  const span = tripDaySpan(start, end, tz);
+  const onLeave = new Map((await approvedLeaveBetween(span.from, span.to)).map((l) => [l.driverId, l]));
+  const leaveNote = (driverId: string) => {
+    const l = onLeave.get(driverId);
+    return l ? `On ${leaveLabel(l.type).toLowerCase()} ${rangeText(dayOf(l.start_date), dayOf(l.end_date))}` : null;
+  };
+  const order = [...ranked].sort((a, b) => Number(onLeave.has(a.driverId)) - Number(onLeave.has(b.driverId)));
+  return order.map((r) => {
+    const away = leaveNote(r.driverId);
+    if (away) return { ...item(r), status: 'OnLeave', isAvailable: false, unavailabilityReason: away, group: 'unavailable' as const, badges: [away] };
+    return item(r);
+  });
+  function item(r: (typeof ranked)[number]): TripDriverRecommendationItem {
     const d = byId.get(r.driverId)!;
     const f = factsById.get(r.driverId)!;
     return {
@@ -310,7 +326,7 @@ export async function getRecommendedDriversForTrip(params: {
       clashRef: r.clashRef ?? null,
       openTrips: openTripsOf(r.driverId),
     };
-  });
+  }
 }
 
 /**

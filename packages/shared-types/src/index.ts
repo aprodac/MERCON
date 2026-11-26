@@ -259,6 +259,7 @@ export const MODULE_KEYS = [
   'finance',
   'zatca',
   'job-orders',
+  'driver-leave',
 ] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
@@ -268,10 +269,18 @@ export type ModuleKey = (typeof MODULE_KEYS)[number];
  * "add new keys" backfill, so an existing deployment (Mercon) never gains
  * them by itself.
  */
-export const OPT_IN_MODULE_KEYS: readonly ModuleKey[] = ['job-orders'];
+export const OPT_IN_MODULE_KEYS: readonly ModuleKey[] = ['job-orders', 'driver-leave'];
 
 /** What a deployment has switched on unless someone changes it. */
 export const DEFAULT_MODULE_KEYS: ModuleKey[] = MODULE_KEYS.filter((k) => !OPT_IN_MODULE_KEYS.includes(k));
+
+/** Driver leave (module `driver-leave`): kinds and states, mirroring the Prisma enums. */
+export const DRIVER_LEAVE_TYPES = ['Annual', 'Sick', 'Emergency', 'Unpaid', 'Other'] as const;
+export type DriverLeaveType = (typeof DRIVER_LEAVE_TYPES)[number];
+export const DRIVER_LEAVE_TYPE_LABEL: Record<DriverLeaveType, string> = {
+  Annual: 'Annual leave', Sick: 'Sick leave', Emergency: 'Emergency leave', Unpaid: 'Unpaid leave', Other: 'Leave',
+};
+export type DriverLeaveStatus = 'Requested' | 'Approved' | 'Rejected' | 'Cancelled';
 
 export type AccountType = 'Asset' | 'Liability' | 'Equity' | 'Revenue' | 'Expense';
 export type CashFlowCategory = 'Operating' | 'Investing' | 'Financing';

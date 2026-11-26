@@ -82,6 +82,7 @@ function RootNavigator() {
         <Stack.Screen name="vehicle" options={{ animation: 'none' }} />
         <Stack.Screen name="settings" options={{ animation: 'none' }} />
         <Stack.Screen name="driver-charges" />
+        <Stack.Screen name="leave" />
         {/* Trip flow */}
         <Stack.Screen name="trip/details" />
         <Stack.Screen name="trip/pickup" />
