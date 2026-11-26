@@ -25,6 +25,7 @@ export interface OrderTrip {
   ref_id: string | null;
   status: string;
   planned_start: string | null;
+  planned_end: string | null;
   driver: { id: string; name: string } | null;
   vehicle: { id: string; plate: string } | null;
   is_third_party: boolean;
@@ -61,6 +62,8 @@ export interface OrderLine {
   planned_units: number | null;
   site_name: string | null;
   needs_driver: number;
+  /** Transport: the lane, for ranking drivers who know it. */
+  stops: { stop_type: string; location_id: string | null; location_name: string | null }[];
   vehicle_type: string | null;
   line_type: string | null;
   quantity: number;
@@ -143,6 +146,16 @@ export const ordersApi = {
       return { order: data.data, created: (data.trips?.created?.length ?? 0) + (data.trips?.work_created?.length ?? 0), failed: data.trips?.failed ?? [] };
     } catch (e) { return problem(e); }
   },
+  /**
+   * Give trips of a confirmed order a driver and/or truck (not started, own fleet). A double
+   * booking comes back in `skipped` with the reason unless `allow_clash`.
+   */
+  async assign(orderId: string, body: { trip_ids: string[]; driver_id?: string | null; vehicle_id?: string | null; allow_clash?: boolean }): Promise<{ order: Order; assigned: { trip_id: string; ref_id: string | null }[]; skipped: AssignSkip[] }> {
+    try {
+      const { data } = await api.post(`/job-orders/${encodeURIComponent(orderId)}/assign`, body);
+      return { order: data.data, assigned: data.assigned ?? [], skipped: data.skipped ?? [] };
+    } catch (e) { return problem(e); }
+  },
   /** Start / finish / cancel / reopen a machine's or crew's work. Finish without units bills the times. */
   async work(orderId: string, workId: string, body: { action: 'start' | 'finish' | 'cancel' | 'reopen'; resource_label?: string | null; reference?: string | null }): Promise<Order> {
     try {
@@ -162,3 +175,9 @@ export async function jobOrdersEnabled(): Promise<boolean> {
     return false;
   }
 }
+
+export interface AssignSkip { trip_id: string; ref_id: string | null; code: string; message: string }
+
+/** Trips the order screen may (re)assign: not started yet, own fleet. */
+export const canAssignTrip = (t: OrderTrip, orderConfirmed: boolean) =>
+  orderConfirmed && !t.is_third_party && (t.status === 'Draft' || t.status === 'Scheduled');

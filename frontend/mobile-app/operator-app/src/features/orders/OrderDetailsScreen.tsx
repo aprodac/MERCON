@@ -4,22 +4,25 @@
  * manpower lines list each machine / crew with Start and Finish for the person on site; finishing
  * bills the hours or days between start and finish (exact hours can be corrected on the web).
  * A draft can be confirmed here; a confirmed order whose trips failed can create the missing ones.
+ * Trips not started yet can be given a driver / truck here (one trip, or one driver for all the
+ * line's trips without one); a double booking is shown with "Assign anyway".
  */
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, ChevronRight, Play, RefreshCw, RotateCcw, Square, X } from 'lucide-react-native';
+import { AlertTriangle, CheckCircle2, ChevronRight, Play, RefreshCw, RotateCcw, Square, Truck, UserPlus, X } from 'lucide-react-native';
 import { formatDay, formatDayTime } from '@mercon/mobile-shared/lib/dates';
 import { tap } from '../trips/create/components/ui';
 import { C, FormHeader } from '../costs/formUi';
 import { BigButton, Card, Heading, InfoRow, MONO, Tag, money, shadow } from '../finance/financeUi';
 import {
-  lineWhat, ordersApi, STATUS_TEXT, STATUS_TONE, unitsText, WORK_TEXT, WORK_TONE,
-  type Order, type OrderLine, type OrderTrip, type OrderWork,
+  canAssignTrip, lineWhat, ordersApi, STATUS_TEXT, STATUS_TONE, unitsText, WORK_TEXT, WORK_TONE,
+  type AssignSkip, type Order, type OrderLine, type OrderTrip, type OrderWork,
 } from './ordersApi';
 import { ServiceLabel } from './orderBits';
+import { OrderAssignSheet, type AssignTarget } from './OrderAssignSheet';
 
 const TRIP_TONE: Record<string, 'good' | 'warn' | 'bad' | 'muted' | 'info'> = {
   Draft: 'muted', Scheduled: 'muted', Loading: 'info', InTransit: 'info', Delayed: 'warn', Completed: 'good', Invoiced: 'good', Cancelled: 'bad',
@@ -36,6 +39,9 @@ export default function OrderDetailsScreen() {
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const [target, setTarget] = useState<AssignTarget | null>(null);
+  /** Trips the server wouldn't book because of a clash, with the pick, for "Assign anyway". */
+  const [clash, setClash] = useState<{ pick: { driver_id?: string; vehicle_id?: string }; skipped: AssignSkip[]; target: AssignTarget } | null>(null);
   const q = useQuery({ queryKey: ['job-orders', 'one', id], queryFn: () => ordersApi.get(String(id)), enabled: !!id });
   const o = q.data;
 
@@ -68,6 +74,29 @@ export default function OrderDetailsScreen() {
     try {
       store(await ordersApi.work(o.id, w.id, { action }));
       setNote({ text: ACTION_DONE[action] });
+    } catch (e) {
+      setNote({ text: (e as Error).message, error: true });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const assign = async (t: AssignTarget, pick: { driver_id?: string; vehicle_id?: string }, tripIds: string[], allowClash: boolean) => {
+    if (!o) return;
+    setBusy('assign');
+    setNote(null);
+    setClash(null);
+    try {
+      const r = await ordersApi.assign(o.id, { trip_ids: tripIds, ...pick, allow_clash: allowClash });
+      store(r.order);
+      const clashes = r.skipped.filter((x) => x.code === 'SCHEDULE_CLASH');
+      const other = r.skipped.filter((x) => x.code !== 'SCHEDULE_CLASH');
+      if (clashes.length) setClash({ pick, skipped: clashes, target: t });
+      const parts = [
+        r.assigned.length ? `${r.assigned.map((a) => a.ref_id ?? 'trip').join(', ')} assigned` : '',
+        ...other.map((x) => `${x.ref_id ?? 'Trip'}: ${x.message}`),
+      ].filter(Boolean);
+      if (parts.length) setNote({ text: parts.join(' · '), error: other.length > 0 && !r.assigned.length });
     } catch (e) {
       setNote({ text: (e as Error).message, error: true });
     } finally {
@@ -141,6 +170,25 @@ export default function OrderDetailsScreen() {
           </View>
         ) : null}
         {note ? <Text style={[s.note, note.error && { color: C.bad }]}>{note.text}</Text> : null}
+        {clash ? (
+          <View style={s.clash}>
+            {clash.skipped.map((x) => (
+              <View key={x.trip_id} style={{ flexDirection: 'row', gap: 6 }}>
+                <AlertTriangle size={15} color="#854F0B" style={{ marginTop: 1 }} />
+                <Text style={s.clashText}><Text style={{ fontWeight: '800' }}>{x.ref_id ?? 'Trip'}</Text>{`: ${x.message}`}</Text>
+              </View>
+            ))}
+            <View style={s.actions}>
+              {busy === 'assign' ? <ActivityIndicator color={C.brand} /> : (
+                <>
+                  <SmallButton label="Assign anyway" icon={UserPlus} kind="main" onPress={() => assign(clash.target, clash.pick, clash.skipped.map((x) => x.trip_id), true)} />
+                  <SmallButton label="Pick someone else" icon={RefreshCw} onPress={() => { setTarget({ ...clash.target, trips: clash.target.trips.filter((t) => clash.skipped.some((x) => x.trip_id === t.id)) }); setClash(null); }} />
+                  <SmallButton label="Leave it" icon={X} onPress={() => setClash(null)} />
+                </>
+              )}
+            </View>
+          </View>
+        ) : null}
 
         <Heading title="Order" />
         <Card>
@@ -157,10 +205,17 @@ export default function OrderDetailsScreen() {
         {o.lines.map((l) => (
           <LineCard key={l.id} l={l} draft={draft} running={running} busy={busy}
             onTrip={(t) => router.push({ pathname: '/trip-details', params: { id: t.id } })}
-            onWork={workAction} />
+            onWork={workAction}
+            onAssign={(trips, kind) => { setClash(null); setTarget({ line: l, trips, kind }); }} />
         ))}
         {draft ? <Text style={s.muted}>Nothing goes out until the order is confirmed. Trips are created without a driver; assign them as usual.</Text> : null}
       </ScrollView>
+      <OrderAssignSheet
+        order={o}
+        target={target}
+        onClose={() => setTarget(null)}
+        onPick={(pick) => { const t = target!; setTarget(null); void assign(t, pick, t.trips.map((x) => x.id), false); }}
+      />
     </SafeAreaView>
   );
 }
@@ -186,10 +241,12 @@ function SmallButton({ label, icon: Icon, onPress, kind = 'ghost', disabled }: {
   );
 }
 
-function LineCard({ l, draft, running, busy, onTrip, onWork }: {
+function LineCard({ l, draft, running, busy, onTrip, onWork, onAssign }: {
   l: OrderLine; draft: boolean; running: boolean; busy: string | null;
   onTrip: (t: OrderTrip) => void; onWork: (w: OrderWork, a: WorkAction) => void;
+  onAssign: (trips: OrderTrip[], kind: 'driver' | 'truck') => void;
 }) {
+  const waiting = (l.trips ?? []).filter((t) => canAssignTrip(t, running) && !t.driver);
   const lm = draft ? l.planned : l.actual;
   const crew = l.service === 'Manpower';
   const supplied = l.fulfilment === 'ThirdParty' ? `Partner${l.provider ? `: ${l.provider.name}` : ''}` : l.service === 'Transport' ? 'Own fleet' : 'Our own';
@@ -206,19 +263,37 @@ function LineCard({ l, draft, running, busy, onTrip, onWork }: {
           {running ? <Text style={s.lineFig}>{`${l.progress.done} of ${l.progress.wanted} done`}</Text> : null}
         </View>
 
-        {(l.trips ?? []).map((t) => (
-          <TouchableOpacity key={t.id} style={s.row} onPress={() => { tap(); onTrip(t); }} accessibilityRole="button" accessibilityLabel={`Trip ${t.ref_id ?? ''}`}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={s.rowRef}>{t.ref_id ?? 'Trip'}</Text>
-              <Text style={[s.rowSub, !t.is_third_party && !t.driver && running && { color: '#854F0B', fontWeight: '800' }]} numberOfLines={1}>
-                {t.is_third_party ? (t.partner?.name ?? 'Partner') : t.driver ? `${t.driver.name}${t.vehicle ? ` · ${t.vehicle.plate}` : ''}` : 'Needs a driver'}
-                {` · ${formatDayTime(t.planned_start)}`}
-              </Text>
+        {waiting.length > 1 ? (
+          <View style={[s.actions, { marginTop: 2 }]}>
+            {busy === 'assign' ? <ActivityIndicator color={C.brand} /> : (
+              <SmallButton label={`One driver for the ${waiting.length} trips without one`} icon={UserPlus} kind="main" onPress={() => onAssign(waiting, 'driver')} />
+            )}
+          </View>
+        ) : null}
+        {(l.trips ?? []).map((t) => {
+          const assignable = canAssignTrip(t, running);
+          return (
+            <View key={t.id} style={s.tripBlock}>
+              <TouchableOpacity style={[s.row, { borderTopWidth: 0, paddingTop: 0 }]} onPress={() => { tap(); onTrip(t); }} accessibilityRole="button" accessibilityLabel={`Trip ${t.ref_id ?? ''}`}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={s.rowRef}>{t.ref_id ?? 'Trip'}</Text>
+                  <Text style={[s.rowSub, !t.is_third_party && !t.driver && running && { color: '#854F0B', fontWeight: '800' }]} numberOfLines={1}>
+                    {t.is_third_party ? (t.partner?.name ?? 'Partner') : t.driver ? `${t.driver.name}${t.vehicle ? ` · ${t.vehicle.plate}` : ''}` : `Needs a driver${t.vehicle ? ` · ${t.vehicle.plate}` : ''}`}
+                    {` · ${formatDayTime(t.planned_start)}`}
+                  </Text>
+                </View>
+                <Tag text={TRIP_TEXT[t.status] ?? t.status} tone={TRIP_TONE[t.status] ?? 'muted'} />
+                <ChevronRight size={15} color={C.faint} />
+              </TouchableOpacity>
+              {assignable ? (
+                <View style={s.actions}>
+                  <SmallButton label={t.driver ? 'Change driver' : 'Assign driver'} icon={UserPlus} kind={t.driver ? 'ghost' : 'main'} disabled={busy === 'assign'} onPress={() => onAssign([t], 'driver')} />
+                  <SmallButton label={t.vehicle ? 'Change truck' : 'Truck'} icon={Truck} disabled={busy === 'assign'} onPress={() => onAssign([t], 'truck')} />
+                </View>
+              ) : null}
             </View>
-            <Tag text={TRIP_TEXT[t.status] ?? t.status} tone={TRIP_TONE[t.status] ?? 'muted'} />
-            <ChevronRight size={15} color={C.faint} />
-          </TouchableOpacity>
-        ))}
+          );
+        })}
 
         {(l.works ?? []).map((w) => {
           const working = busy === w.id;
@@ -283,6 +358,9 @@ const s = StyleSheet.create({
   rowRef: { fontSize: 14, fontWeight: '800', color: C.ink },
   rowSub: { fontSize: 12.5, fontWeight: '600', color: C.sub, marginTop: 1 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  tripBlock: { gap: 8, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line },
+  clash: { gap: 8, backgroundColor: '#FAEEDA', borderRadius: 14, padding: 12 },
+  clashText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#854F0B' },
   sBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: C.line, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, minHeight: 38 },
   sBtnText: { fontSize: 13, fontWeight: '800' },
 });
