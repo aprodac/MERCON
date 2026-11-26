@@ -23,6 +23,7 @@ import {
 } from '@mercon/mobile-shared/lib/camera';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { UploadProgressBar, type UploadItem } from './UploadProgressBar';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 interface Props {
   visible: boolean;
@@ -153,8 +154,8 @@ export function PhotoCaptureModal({ visible, photos, uploads, total = 3, accent,
                 {!permission.granted
                   ? permissionBlocked
                     ? (ur
-                      ? 'کیمرے کی اجازت بند ہے۔ سیٹنگز میں MERCON → اجازتیں → کیمرہ → اجازت دیں'
-                      : 'Camera is turned off for MERCON. Open Settings → Permissions → Camera → Allow')
+                      ? brandText('کیمرے کی اجازت بند ہے۔ سیٹنگز میں MERCON → اجازتیں → کیمرہ → اجازت دیں')
+                      : brandText('Camera is turned off for MERCON. Open Settings → Permissions → Camera → Allow'))
                     : (ur ? 'تصاویر لینے کے لیے کیمرے کی اجازت دیں' : 'Allow camera access to take trip photos')
                   : cameraFailed
                     ? (ur ? 'کیمرہ نہیں کھل سکا' : "The camera couldn't start")

@@ -10,7 +10,7 @@ import { View, Text, ScrollView, StyleSheet, TouchableOpacity, Image, Modal, Pre
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookCheck, CheckCircle2, Pencil, Trash2, Wrench, X } from 'lucide-react-native';
+import { BookCheck, CheckCircle2, Copy, Pencil, Trash2, Wrench, X } from 'lucide-react-native';
 import { EXPENSE_PAYMENT_METHODS } from '@mercon/shared-types';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
@@ -138,6 +138,7 @@ export default function ExpenseDetailsScreen() {
         ) : (
           <View style={s.actions}>
             <BigButton label="Edit" icon={Pencil} ghost onPress={() => router.push({ pathname: '/expense-add', params: { id: e.id } })} />
+            <BigButton label="Duplicate" icon={Copy} ghost onPress={() => router.push({ pathname: '/expense-add', params: { from: e.id } })} />
             <TouchableOpacity style={s.delete} onPress={() => { tap(); setAsking(true); }} disabled={busy} accessibilityRole="button" accessibilityLabel="Delete expense">
               {busy ? <ActivityIndicator color="#B42318" /> : <><Trash2 size={16} color="#B42318" /><Text style={s.deleteText}>Delete</Text></>}
             </TouchableOpacity>

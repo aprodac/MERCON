@@ -24,6 +24,8 @@
     "test:routing": "node -r ts-node/register --test src/services/routing/routeProvider.test.ts src/services/routing/routeAhead.test.ts",
     "test:fleet-rules": "node -r ts-node/register --test src/tests/fleetRules.test.ts src/services/tracking/tripHalts.test.ts",
     "test:server-snapshot": "node -r ts-node/register --test src/services/hostinger/vpsSnapshot.test.ts",
+    "test:receipt-read": "node -r ts-node/register --test src/tests/receiptRead.test.ts",
+    "test:cash-flow-db": "node -r ts-node/register --test src/tests/cashFlowSigns.test.ts",
     "test:trip-financials": "node -r ts-node/register --test src/services/tripFinancials.test.ts",
     "test:vehicle-pnl": "node -r ts-node/register --test src/services/vehicleFinancials/engine.test.ts",
     "test:monthly-billing": "node -r ts-node/register --test src/tests/monthlyBilling.test.ts",

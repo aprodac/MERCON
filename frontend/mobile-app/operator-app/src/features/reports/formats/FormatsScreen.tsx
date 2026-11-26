@@ -24,6 +24,7 @@ import { C, TONES } from '../../costs/formUi';
 import { CompanyAvatar, niceName, tap } from '../../trips/create/components/ui';
 import { KINDS, kindOf, layoutHealth } from './fieldCatalog';
 import { formatsApi, type SavedFormat } from './formatsApi';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 type KindFilter = 'all' | ReportSource;
 
@@ -122,7 +123,7 @@ export default function FormatsScreen() {
           ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
           renderItem={({ item }) => <FormatCard t={item} onPress={() => { tap(); router.push({ pathname: '/report-format', params: { id: item.id } }); }} />}
           ListEmptyComponent={list.length ? <EmptyState title="No format matches" subtitle="Try another word or kind." /> : null}
-          ListFooterComponent={list.length ? <Text style={s.foot}>Customers without their own format get the Mercon sheet (orange header).</Text> : null}
+          ListFooterComponent={list.length ? <Text style={s.foot}>{brandText('Customers without their own format get the Mercon sheet (orange header).')}</Text> : null}
         />
       )}
     </SafeAreaView>

@@ -12,6 +12,7 @@ import {
   updateExpense,
   deleteExpense,
 } from '../controllers/expenseController';
+import { scanReceipt } from '../controllers/receiptScanController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 
@@ -24,6 +25,8 @@ router.use(requireModuleEnabled('expenses'));
 router.get('/', getExpenses);
 // Before '/:id', which would otherwise match it
 router.get('/summary', getExpenseSummary);
+// Read a receipt photo (already uploaded via POST /upload) to fill a new expense — reads only, saves nothing.
+router.post('/scan-receipt', scanReceipt);
 router.get('/ledger/setup', getExpenseLedgerSetup);
 // Which accounts expenses post to, and bulk posting: Admin only
 router.put('/ledger/setup', authorizeRoles('Admin'), updateExpenseLedgerSetup);

@@ -20,6 +20,7 @@ import {
   Bell, Building2, CalendarDays, Link2, CircleAlert, CreditCard, Eye, FileText, FolderOpen, Gauge, IdCard, Inbox, Layers, LayoutGrid, Mail, Map as MapIcon, MapPin,
   MessageCircle, Navigation, Phone, ReceiptText, Route, Satellite, Share2, SquareUserRound, Tag, Timer, Truck, User, UserCog, UserRound, UserRoundCog,
   Users, Wallet, Weight, Wrench, type LucideIcon,
+  ArrowDownLeft, ArrowUpRight, Landmark, Percent, Scale,
 } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TONE, type Tone } from '@/features/trips/details/tripDetailsModel';
@@ -73,6 +74,17 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
   route: Route,
   'driver activity': Activity,
   'ui kit': LayoutGrid,
+  'financial reports': BarChart3,
+  'profit & loss': TrendingUp,
+  'balance sheet': Scale,
+  'cash flow': Wallet,
+  'trial balance': Landmark,
+  'who owes us': ArrowDownLeft,
+  'what we owe': ArrowUpRight,
+  'vat return': Percent,
+  'trip profit': Route,
+  'bills to pay': FileClock,
+  'bank & cash': Landmark,
 };
 
 export function pageIcon(title?: string | null): LucideIcon | null {

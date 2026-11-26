@@ -19,6 +19,7 @@ import { API_URL } from '@mercon/mobile-shared/lib/api';
 import { parseTripRouteNodes } from '../utils/routeParser';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 const FILE_BASE = API_URL.replace(/\/api\/?$/, '');
 
@@ -160,7 +161,7 @@ export default function DriverTripDetailsScreen() {
 
               <View style={styles.heroCustomerCol}>
                 <Text style={styles.customerName} numberOfLines={1}>
-                  {trip.customer?.name ?? 'Mercon Logistics'}
+                  {trip.customer?.name ?? brandText('Mercon Logistics')}
                 </Text>
                 <Text style={[styles.tripRefId, { writingDirection: 'ltr' }]}>{trip.ref_id ?? `TRP-${trip.id.slice(0, 8)}`}</Text>
                 {plannedTransitMinutes(trip) ? (

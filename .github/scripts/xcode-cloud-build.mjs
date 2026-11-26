@@ -123,6 +123,50 @@ for (const a of actions.data) {
   summary(`- ${a.attributes.name}: **${a.attributes.completionStatus}** (errors ${issues.errors ?? 0}, warnings ${issues.warnings ?? 0})`);
 }
 if (attributes.completionStatus !== 'SUCCEEDED') {
+  // Show why here, so nobody has to open App Store Connect: Apple's issue list,
+  // then the end of the post-clone log and the error lines of the build log.
+  for (const a of actions.data.filter((x) => x.attributes.completionStatus !== 'SUCCEEDED')) {
+    const issues = await all(`/v1/ciBuildActions/${a.id}/issues?limit=200`).catch(() => ({ data: [] }));
+    for (const i of issues.data) {
+      const at = i.attributes.fileSource ? ` (${i.attributes.fileSource.path}:${i.attributes.fileSource.lineNumber})` : '';
+      console.log(`::error::${a.attributes.name}: ${i.attributes.issueType} ${i.attributes.message}${at}`);
+    }
+    await printLogs(a.id).catch((e) => console.log(`(could not read the logs: ${e.message})`));
+  }
   fail(`Build ${attributes.number} ${attributes.completionStatus}. Logs: App Store Connect → ${app.attributes.name} → Xcode Cloud → build ${attributes.number}.`);
 }
 summary(`✅ Build ${attributes.number} succeeded — it reaches TestFlight once Apple has processed it (~10–30 min).`);
+
+// Downloads an action's log bundle and prints what explains a failure.
+async function printLogs(actionId) {
+  const { execFileSync } = await import('node:child_process');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const artifacts = await all(`/v1/ciBuildActions/${actionId}/artifacts?limit=200`);
+  for (const art of artifacts.data.filter((x) => x.attributes.fileType === 'LOG_BUNDLE')) {
+    const res = await fetch(art.attributes.downloadUrl);
+    if (!res.ok) continue;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'xc-logs-'));
+    const zip = path.join(dir, 'logs.zip');
+    fs.writeFileSync(zip, Buffer.from(await res.arrayBuffer()));
+    execFileSync('unzip', ['-q', '-o', zip, '-d', dir]);
+    const files = execFileSync('find', [dir, '-type', 'f', '(', '-name', '*.log', '-o', '-name', '*.txt', ')']).toString().trim().split('\n').filter(Boolean);
+    for (const f of files) {
+      const text = fs.readFileSync(f, 'utf8');
+      const lines = text.split('\n');
+      const name = path.relative(dir, f);
+      if (/post_clone|post-clone/i.test(name)) {
+        console.log(`::group::${name} (last 80 lines)`);
+        console.log(lines.slice(-80).join('\n'));
+        console.log('::endgroup::');
+      } else {
+        const errors = lines.filter((l) => /error:|\berror\b.*:|❌|fatal|failed/i.test(l)).slice(0, 40);
+        if (errors.length) {
+          console.log(`::group::${name} (error lines)`);
+          console.log(errors.join('\n'));
+          console.log('::endgroup::');
+        }
+      }
+    }
+  }
+}

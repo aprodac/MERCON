@@ -17,6 +17,7 @@ import { ArrowLeft, Bell, Menu, type LucideIcon } from 'lucide-react-native';
 import { useNotifications } from '@/features/notifications/hooks/useNotifications';
 import { OperatorSidebarDrawer } from './OperatorSidebarDrawer';
 import { PageIconTile } from './pageCues';
+import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
 
 const FG = '#3E3C3D';
 const BORDER = '#E9E9EC';
@@ -64,8 +65,8 @@ export function AppTopBar({ title, actions = [], hideBell, urgent = 0, onBack, s
           </View>
         ) : (
           <View style={s.brand}>
-            <Image source={require('@mercon/mobile-shared/assets/images/merconclosed.png')} style={s.mark} resizeMode="contain" accessibilityLabel="MERCON" />
-            <Text style={s.word}>MERCON</Text>
+            <Image source={BRAND.mark} style={s.mark} resizeMode="contain" accessibilityLabel={brandText("MERCON")} />
+            <Text style={s.word}>{BRAND.wordmark}</Text>
           </View>
         )}
 

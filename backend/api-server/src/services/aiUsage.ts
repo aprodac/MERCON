@@ -11,7 +11,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
 
-export type AiFeature = 'screenshot_read' | 'document_ocr';
+export type AiFeature = 'screenshot_read' | 'document_ocr' | 'receipt_read';
 export type AiSource = 'upload' | 'auto_fill' | 'read_button' | 'document_import' | 'bulk_ocr';
 
 /** Who / what a Gemini call is for — passed by the caller, saved on its usage row. */

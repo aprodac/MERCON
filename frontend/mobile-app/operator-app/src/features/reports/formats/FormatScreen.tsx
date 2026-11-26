@@ -31,6 +31,7 @@ import { shareReportPost } from '../reportFiles';
 import { addDays, periodRange, rangeText, todayIn } from '../reportModel';
 import { colLetter, kindOf, layoutHealth, sourceLabel } from './fieldCatalog';
 import { formatError, formatsApi } from './formatsApi';
+import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 type Period = 'yesterday' | 'today' | 'week' | 'month' | 'last_month' | 'day';
 const PERIODS: [Period, string][] = [['yesterday', 'Yesterday'], ['today', 'Today'], ['week', '7 days'], ['month', 'This month'], ['last_month', 'Last month'], ['day', 'Pick a day']];
@@ -228,7 +229,7 @@ export default function FormatScreen() {
       <DatePickerModal visible={dayOpen} onClose={() => setDayOpen(false)} title="Day" showPresets
         selectedDate={`${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`}
         onSelectDate={(v) => { const [dd, mm, yy] = v.split('/').map(Number); setDay(`${yy}-${pad(mm)}-${pad(dd)}`); setDayOpen(false); }} />
-      <ConfirmSheet visible={confirm} title={`Delete “${t.name}”?`} text="Trip sheets for this customer go back to the Mercon sheet. Files already sent are not affected." yes="Delete" no="Keep it" onYes={remove} onNo={() => setConfirm(false)} />
+      <ConfirmSheet visible={confirm} title={`Delete “${t.name}”?`} text={brandText("Trip sheets for this customer go back to the Mercon sheet. Files already sent are not affected.")} yes="Delete" no="Keep it" onYes={remove} onNo={() => setConfirm(false)} />
     </SafeAreaView>
   );
 }
