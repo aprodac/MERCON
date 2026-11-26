@@ -630,7 +630,8 @@ export default function CreateOrderPage() {
                                 const set = (val: string | boolean) => setLine(l.key, { spec_values: { ...l.spec_values, [f.key]: val } });
                                 return f.type === 'yesno' ? (
                                   <label key={f.key} htmlFor={id} className="inline-flex items-center gap-2 text-sm self-end pb-2">
-                                    <input id={id} type="checkbox" checked={v === true} onChange={(e) => set(e.target.checked)} /> {f.label}
+                                    <input id={id} type="checkbox" checked={v === true} onChange={(e) => set(e.target.checked)} />
+                                    <span>{f.label}{f.hint && <span className="block text-[11px] text-slate-500">{f.hint}</span>}</span>
                                   </label>
                                 ) : (
                                   <Field key={f.key} label={`${f.label}${f.required ? ' *' : ''}${f.type === 'number' && f.unit ? ` (${f.unit})` : ''}`} htmlFor={id}>
@@ -642,6 +643,7 @@ export default function CreateOrderPage() {
                                     ) : (
                                       <Input id={id} type={f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : 'text'} value={typeof v === 'string' ? v : ''} onChange={(e) => set(e.target.value)} />
                                     )}
+                                    {f.hint && <span className="text-[11px] text-slate-500">{f.hint}</span>}
                                   </Field>
                                 );
                               })}

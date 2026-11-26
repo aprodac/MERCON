@@ -34,3 +34,17 @@ test('answers are checked and stored with their labels', () => {
 test('the starter catalogue is valid', () => {
   for (const s of STARTER_CATALOGUE) for (const t of s.types) normalizeFields(t.fields.map((f) => fieldDefSchema.parse(f)));
 });
+
+test('internal questions stay on the order but off the invoice; hints are kept', () => {
+  const f = normalizeFields([
+    { label: 'Crates', type: 'number', required: true, hint: '  Count after packing ', on_invoice: true },
+    { label: 'Packer name', type: 'text', required: false, on_invoice: false },
+  ] as any);
+  assert.equal(f[0].hint, 'Count after packing');
+  assert.equal(f[1].on_invoice, false);
+  const { specs } = checkSpecs(f, { crates: '12', packer_name: 'Rafiq' });
+  assert.equal(specsText(specs), 'Crates: 12 · Packer name: Rafiq');
+  assert.equal(specsText(specs, { forInvoice: true }), 'Crates: 12');
+  // Older orders (no flag) still print everything
+  assert.equal(specsText([{ key: 'a', label: 'A', type: 'text', value: 'x' }], { forInvoice: true }), 'A: x');
+});

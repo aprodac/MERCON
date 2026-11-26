@@ -1371,7 +1371,7 @@ export const invoiceJobOrder = async (req: Request, res: Response) => {
       return {
         tripId: null, jobOrderWorkId: w.id,
         // The answers first (what the customer asked for), then site / crew / timesheet
-        description: withDetails(b.description, [specsText(l.specs as unknown as SpecValue[] | null), b.details].filter(Boolean).join(' · ')),
+        description: withDetails(b.description, [specsText(l.specs as unknown as SpecValue[] | null, { forInvoice: true }), b.details].filter(Boolean).join(' · ')),
         ...lineAmounts({ quantity: b.quantity, rate: b.rate, tax_rate: taxRate }),
       };
     });

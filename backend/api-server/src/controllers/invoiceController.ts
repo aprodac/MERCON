@@ -77,7 +77,7 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
       description: withDetails(
         tripLineDescription({ size: trip.vehicle_type, stops: trip.stops.map((st) => ({ type: st.stop_type, code: st.location?.code ?? null, name: st.location_name || st.location?.name || null })) })
           ?? `Freight Service: Trip ${trip.ref_id || trip.id.slice(0, 8)} (${trip.vehicle_type || 'Standard'})`,
-        specsText(trip.jobOrderLine?.specs as unknown as SpecValue[] | null),
+        specsText(trip.jobOrderLine?.specs as unknown as SpecValue[] | null, { forInvoice: true }),
       ),
       ...lineAmounts({ quantity: 1, rate: Number(trip.billing_amount) || 0, discount_pct: o.discount_pct, tax_rate: o.tax_rate ?? defaultTaxRate }),
     });

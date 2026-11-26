@@ -12,6 +12,10 @@ export interface CatalogueField {
   options?: string[];
   unit?: string | null;
   required: boolean;
+  /** Help line shown under the question on the order form. */
+  hint?: string | null;
+  /** false = internal: kept on the order, not printed on the invoice. Missing = printed. */
+  on_invoice?: boolean;
 }
 
 export interface CatalogueType {
@@ -49,6 +53,7 @@ export interface ServicePayload {
   own_allowed: boolean;
   partner_allowed: boolean;
   is_active?: boolean;
+  sort?: number;
 }
 
 export interface TypePayload {
@@ -60,6 +65,7 @@ export interface TypePayload {
   unit_cost?: number | null;
   fields: (Omit<CatalogueField, 'key'> & { key?: string })[];
   is_active?: boolean;
+  sort?: number;
 }
 
 export const FIELD_TYPE_LABEL: Record<FieldType, string> = { text: 'Text', number: 'Number', select: 'Dropdown', yesno: 'Yes / no', date: 'Date' };

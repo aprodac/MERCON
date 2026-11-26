@@ -17,6 +17,10 @@ export const fieldDefSchema = z.object({
   /** Shown after a number: kg, m³, pallets… */
   unit: z.string().trim().max(20).optional().nullable(),
   required: z.boolean().default(false),
+  /** A short help line shown under the question on the order form. */
+  hint: z.string().trim().max(120).optional().nullable(),
+  /** false = internal: kept on the order, left off the customer's invoice. */
+  on_invoice: z.boolean().default(true),
 });
 export type FieldDef = z.infer<typeof fieldDefSchema> & { key: string };
 
@@ -27,7 +31,7 @@ const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^\p{L}\p
  * a dropdown needs choices, and choices / units only stay where they mean something.
  * Throws with a readable message on a dropdown without choices.
  */
-export function normalizeFields(defs: z.infer<typeof fieldDefSchema>[]): FieldDef[] {
+export function normalizeFields(defs: z.input<typeof fieldDefSchema>[]): FieldDef[] {
   const used = new Set<string>();
   return defs.map((d) => {
     let key = d.key ? slug(d.key) : slug(d.label);
@@ -43,6 +47,8 @@ export function normalizeFields(defs: z.infer<typeof fieldDefSchema>[]): FieldDe
       ...(options ? { options } : {}),
       ...(d.type === 'number' && d.unit ? { unit: d.unit.trim() } : {}),
       required: !!d.required,
+      ...(d.hint?.trim() ? { hint: d.hint.trim() } : {}),
+      on_invoice: d.on_invoice !== false,
     };
   });
 }
@@ -54,6 +60,8 @@ export interface SpecValue {
   type: FieldType;
   unit?: string;
   value: string | number | boolean | null;
+  /** false = internal answer, not printed on the invoice. Missing (older orders) = printed. */
+  on_invoice?: boolean;
 }
 
 const empty = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '');
@@ -71,7 +79,7 @@ export function checkSpecs(fields: FieldDef[], values: Record<string, unknown> |
     const raw = v[f.key];
     if (empty(raw)) {
       if (f.required && f.type !== 'yesno') problems.push(`${f.label} is required`);
-      specs.push({ key: f.key, label: f.label, type: f.type, ...(f.unit ? { unit: f.unit } : {}), value: f.type === 'yesno' ? false : null });
+      specs.push({ key: f.key, label: f.label, type: f.type, ...(f.unit ? { unit: f.unit } : {}), value: f.type === 'yesno' ? false : null, ...(f.on_invoice === false ? { on_invoice: false } : {}) });
       continue;
     }
     let value: SpecValue['value'] = null;
@@ -103,14 +111,18 @@ export function checkSpecs(fields: FieldDef[], values: Record<string, unknown> |
         else value = s;
       }
     }
-    specs.push({ key: f.key, label: f.label, type: f.type, ...(f.unit ? { unit: f.unit } : {}), value });
+    specs.push({ key: f.key, label: f.label, type: f.type, ...(f.unit ? { unit: f.unit } : {}), value, ...(f.on_invoice === false ? { on_invoice: false } : {}) });
   }
   return { specs, problems };
 }
 
-/** "Weight: 1,200 kg · Fragile: Yes" — answered fields only, for lists and invoices. */
-export function specsText(specs: SpecValue[] | null | undefined): string {
+/**
+ * "Weight: 1,200 kg · Fragile: Yes" — answered fields only. `forInvoice` leaves out the questions
+ * marked internal.
+ */
+export function specsText(specs: SpecValue[] | null | undefined, opts: { forInvoice?: boolean } = {}): string {
   return (specs ?? [])
+    .filter((s) => !(opts.forInvoice && s.on_invoice === false))
     .filter((s) => s.value !== null && s.value !== '' && !(s.type === 'yesno' && s.value === false))
     .map((s) => `${s.label}: ${s.type === 'yesno' ? 'Yes' : s.type === 'number' ? `${Number(s.value).toLocaleString('en-US')}${s.unit ? ` ${s.unit}` : ''}` : s.value}`)
     .join(' · ');
@@ -122,7 +134,7 @@ export function specsText(specs: SpecValue[] | null | undefined): string {
  */
 export const STARTER_CATALOGUE: {
   name: string; kind: 'Transport' | 'Equipment' | 'Manpower'; description: string;
-  types: { name: string; rate_unit?: 'Hour' | 'Day' | 'Job'; fields: z.infer<typeof fieldDefSchema>[] }[];
+  types: { name: string; rate_unit?: 'Hour' | 'Day' | 'Job'; fields: z.input<typeof fieldDefSchema>[] }[];
 }[] = [
   {
     name: 'Transport', kind: 'Transport', description: 'Moving goods from one place to another',
