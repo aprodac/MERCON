@@ -95,6 +95,7 @@ export const TRANSLATIONS: Record<string, TranslationItem> = {
   title_driver_login: { en: 'Driver sign in', ur: 'ڈرائیور سائن ان' },
   title_operator_login: { en: 'Operator sign in', ur: 'آپریٹر سائن ان' },
   subtitle_driver_login: { en: 'Your phone number and password or Iqama number.', ur: 'اپنا موبائل نمبر اور پاس ورڈ یا اقامہ نمبر' },
+  change_company: { en: 'Change company', ur: 'کمپنی تبدیل کریں' },
   subtitle_operator_login: { en: 'Use the same account you use on the Mercon dashboard.', ur: 'وہی اکاؤنٹ استعمال کریں جو آپ مرکون ڈیش بورڈ پر استعمال کرتے ہیں۔' },
   label_identifier: { en: 'Username, email or phone', ur: 'یوزر نیم، ای میل یا فون' },
   placeholder_identifier: { en: 'e.g. ahmed or ahmed@company.com', ur: 'مثلاً ahmed یا ahmed@company.com' },

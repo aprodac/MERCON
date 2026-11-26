@@ -8,9 +8,8 @@
  * without one is rejected.
  */
 import { io, type Socket } from 'socket.io-client';
-import { API_URL, ensureAuthToken } from '@mercon/mobile-shared/lib/api';
+import { fileOrigin, ensureAuthToken } from '@mercon/mobile-shared/lib/api';
 
-const SOCKET_URL = API_URL.replace(/\/api\/?$/, '');
 
 let socket: Socket | null = null;
 
@@ -18,7 +17,7 @@ export async function getSocket(): Promise<Socket> {
   // In-memory token (SecureStore is only read once, on the first call after launch).
   const token = await ensureAuthToken();
   if (!socket) {
-    socket = io(SOCKET_URL, { transports: ['websocket'], auth: { token } });
+    socket = io(fileOrigin(), { transports: ['websocket'], auth: { token } });
   } else {
     // Token may have changed (re-login) since the socket was created.
     socket.auth = { token };

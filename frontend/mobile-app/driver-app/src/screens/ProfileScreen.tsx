@@ -18,7 +18,7 @@ import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { useProfile } from '../hooks/use-profile';
 import { initialsOf } from '../services/profile';
 import { useDocuments, docTypeLabel, docStatus } from '@mercon/mobile-shared/lib/documents';
-import { API_URL } from '@mercon/mobile-shared/lib/api';
+import { fileOrigin } from '@mercon/mobile-shared/lib/api';
 import { useLanguage, formatCurrency } from '@mercon/mobile-shared/lib/language-context';
 import { useNotifications } from '../hooks/use-notifications';
 import { HelpSupportSheet } from '../components/HelpSupportSheet';
@@ -26,10 +26,9 @@ import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const FILE_BASE = API_URL.replace(/\/api\/?$/, '');
 
 function openFile(fileUrl: string) {
-  const url = fileUrl.startsWith('http') ? fileUrl : `${FILE_BASE}${fileUrl}`;
+  const url = fileUrl.startsWith('http') ? fileUrl : `${fileOrigin()}${fileUrl}`;
   Linking.openURL(url).catch(() => {});
 }
 
@@ -85,7 +84,7 @@ async function shareDocToWhatsApp(
     vehiclePlate ? `*Assigned Vehicle:* ${vehiclePlate}` : null,
     `*Expiry Date:* ${doc.expiry}`,
     `*Status:* ${doc.statusLabel}`,
-    doc.fileUrl ? `*Document Link:* ${doc.fileUrl.startsWith('http') ? doc.fileUrl : `${FILE_BASE}${doc.fileUrl}`}` : null,
+    doc.fileUrl ? `*Document Link:* ${doc.fileUrl.startsWith('http') ? doc.fileUrl : `${fileOrigin()}${doc.fileUrl}`}` : null,
   ].filter(Boolean).join('\n');
 
   const encodedText = encodeURIComponent(text);
@@ -194,7 +193,7 @@ export default function ProfileScreen() {
     if (!rawAvatar) return null;
     return rawAvatar.startsWith('http') || rawAvatar.startsWith('data:')
       ? rawAvatar
-      : `${FILE_BASE}${rawAvatar}`;
+      : `${fileOrigin()}${rawAvatar}`;
   }, [rawAvatar]);
 
   const langTag = language === 'ur' ? 'اردو / EN' : 'EN / اردو';
@@ -580,7 +579,7 @@ export default function ProfileScreen() {
                     onPress={() => openFile(selectedDoc.fileUrl!)}
                   >
                     <Image
-                      source={{ uri: selectedDoc.fileUrl.startsWith('http') ? selectedDoc.fileUrl : `${FILE_BASE}${selectedDoc.fileUrl}` }}
+                      source={{ uri: selectedDoc.fileUrl.startsWith('http') ? selectedDoc.fileUrl : `${fileOrigin()}${selectedDoc.fileUrl}` }}
                       style={styles.docImagePreviewImg}
                       resizeMode="cover"
                     />

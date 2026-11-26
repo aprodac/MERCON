@@ -36,6 +36,7 @@ import { SUPPORT_EMAIL } from '../lib/support';
 import { useRouter } from 'expo-router';
 import { flipInRTL } from '../lib/rtl';
 import { BRAND } from '../lib/brand';
+import { useCompany } from '../lib/company-context';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const logo = BRAND.logo;
@@ -82,6 +83,8 @@ const LoginScreen = ({ variant }: LoginScreenProps) => {
   const router = useRouter();
   const { signIn } = useAuth();
   const { language, openLanguageModal, t } = useLanguage();
+  // Shared Linaul apps: which company this phone signs in to, with a way to change it.
+  const company = useCompany();
   const isDriver = variant === 'driver';
 
   const [selectedCountry, setSelectedCountry] = useState<CountryOption>(COUNTRIES[0]);
@@ -281,6 +284,14 @@ const LoginScreen = ({ variant }: LoginScreenProps) => {
                     ? t('subtitle_driver_login', 'Your phone number and password or Iqama number.')
                     : t('subtitle_operator_login', 'Use the same account you use on the Mercon dashboard.')}
                 </Text>
+              )}
+              {company && (
+                <View style={styles.companyRow}>
+                  <Text style={styles.companyText} numberOfLines={1}>{company.company.name}</Text>
+                  <TouchableOpacity onPress={() => { void company.changeCompany(); }} accessibilityRole="button" accessibilityLabel="Change company" hitSlop={8}>
+                    <Text style={styles.companyChange}>{t('change_company', 'Change company')}</Text>
+                  </TouchableOpacity>
+                </View>
               )}
             </View>
 
@@ -486,6 +497,12 @@ const LoginScreen = ({ variant }: LoginScreenProps) => {
 };
 
 const styles = StyleSheet.create({
+  companyRow: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginTop: 10,
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.85)', alignSelf: 'center', maxWidth: '100%',
+  },
+  companyText: { fontSize: 13, fontWeight: '700', color: Colors.gray900, flexShrink: 1 },
+  companyChange: { fontSize: 13, fontWeight: '600', color: Colors.primary },
   container: {
     flex: 1,
     backgroundColor: Colors.gray50,

@@ -7,6 +7,7 @@ import path from 'path';
 import fs from 'fs';
 import { env } from './env';
 import { router } from './routes';
+import { directory } from './directory';
 
 // Fail at start, not at the first request, when a secret is missing.
 void env.databaseUrl; void env.jwtSecret; void env.encryptionKey;
@@ -23,6 +24,8 @@ app.use((_req, res, next) => {
 });
 app.use(express.json({ limit: '1mb' }));
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
+// Public (no sign-in): the Linaul apps look up a company code here. Mounted before the staff API.
+app.use('/api', (req, res, next) => { if (req.path.startsWith('/directory/')) res.setHeader('Access-Control-Allow-Origin', '*'); next(); }, directory);
 app.use('/api', router);
 app.use('/api', (_req, res) => res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Not found' } }));
 

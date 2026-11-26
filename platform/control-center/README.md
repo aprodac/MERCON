@@ -16,6 +16,9 @@ each company's system only through that system's signed platform API (`/platform
 | Support | See companies, check them, change modules / branding / banner, open a company as support |
 | Engineer | See companies, check them, add companies and change how they are reached |
 
+Everyone can invite a company's first admin (one-time link). The Linaul apps look up a company by its
+**company code** at the public `GET /api/directory/:code` (name, API address, logo and colour only).
+
 These are platform staff roles. Inside every company the roles stay Admin, Operator, Driver.
 
 Everyone signs in with email + password + a code from an authenticator app (set up at the first

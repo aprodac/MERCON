@@ -44,6 +44,11 @@ export async function moduleStateCached(): Promise<ModuleState | null> {
   return state;
 }
 
+/** Forget the cached module state (company-code builds, when another company is chosen). */
+export function resetModuleCache() {
+  cached = null;
+}
+
 /** Is a feature on? Unknown settings count as on (the server still refuses when it is off). */
 export async function featureOn(feature: FeatureKey): Promise<boolean> {
   const state = await moduleStateCached();

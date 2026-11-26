@@ -3225,3 +3225,19 @@ model PlatformSupportSession {
 
   @@index([createdAt])
 }
+
+// One-time "set your password" link for a new staff account made by the Linaul Control Center
+// (plan Phase 4: a new company's first Admin, instead of a seed password). Only the SHA-256 of the
+// link is stored; it works once, for 72 hours.
+model UserInvite {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @db.Uuid
+  token_hash  String    @unique
+  expires_at  DateTime  @db.Timestamptz
+  used_at     DateTime? @db.Timestamptz
+  // Who asked for it, e.g. "Linaul Control Center (Ilan)".
+  created_by  String?
+  createdAt   DateTime  @default(now()) @db.Timestamptz
+
+  @@index([userId])
+}

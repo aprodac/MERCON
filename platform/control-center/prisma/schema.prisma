@@ -59,6 +59,10 @@ model Client {
   web_base         String
   // Business pack it was set up with (shared-types BUSINESS_PACKS), informational.
   pack             String?
+  // Release ring: 'pilot' gets a release first, 'general' after (Releases page).
+  ring             String       @default("general")
+  // Company code typed into the Linaul apps (e.g. MMT); the public directory maps it to api_base. Null = not in the apps.
+  app_code         String?      @unique
   notes            String?
   // The client's PLATFORM_API_KEY, encrypted (CC_ENCRYPTION_KEY). Never sent to the browser.
   platform_key_enc String

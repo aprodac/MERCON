@@ -41,10 +41,11 @@ export interface ClientStatus {
 export type CompanyStatus = 'Live' | 'Trial' | 'Demo' | 'Suspended';
 export interface Company {
   id: string; key: string; name: string; status: CompanyStatus; api_base: string; web_base: string;
-  pack: string | null; notes: string | null; archived: boolean; created_at: string;
+  pack: string | null; ring: 'pilot' | 'general'; app_code: string | null; notes: string | null; archived: boolean; created_at: string;
   last_check: { ok: boolean; at: string; ms: number | null; error: string | null; status: ClientStatus | null } | null;
 }
 export interface SupportSession { id: string; staff_name: string; staff_email: string | null; reason: string; state: 'waiting' | 'active' | 'ended' | 'expired' | 'unused'; created_at: string; signed_in_at: string | null; ends_at: string; ended_at: string | null; ended_by: string | null; actions: number }
+export interface Invite { user_id: string; username: string; invite_url: string; expires_at: string }
 export interface Activity { id: string; at: string; action: string; detail: Record<string, unknown> | null; staff: { name: string; role: Role } | null; client: { id: string; name: string } | null }
 
 /** A company's logo as an image source: inline images and links as they are, /uploads paths through its API. */

@@ -4,7 +4,7 @@
  * (#9849: "no need to edit anything, just extract the reports"). Same expo-sharing path as the
  * quotation PDF.
  */
-import { API_URL, api, ensureAuthToken } from '@mercon/mobile-shared/lib/api';
+import { getApiUrl, api, ensureAuthToken } from '@mercon/mobile-shared/lib/api';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const UTI = 'org.openxmlformats.spreadsheetml.sheet';
@@ -26,7 +26,7 @@ async function share(uri: string) {
 export async function shareReportGet(path: string, params: Record<string, string | undefined>, fileName: string): Promise<void> {
   const FileSystem = fs();
   const qs = Object.entries(params).filter(([, v]) => v).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v!)}`).join('&');
-  const url = `${(API_URL || '').replace(/\/$/, '')}${path}${qs ? `?${qs}` : ''}`;
+  const url = `${(getApiUrl() || '').replace(/\/$/, '')}${path}${qs ? `?${qs}` : ''}`;
   const token = await ensureAuthToken();
   // A fresh name each time, so an old copy is never the one sent.
   const target = `${FileSystem.cacheDirectory}${safeName(fileName)}-${Date.now()}.xlsx`;

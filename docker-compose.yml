@@ -87,6 +87,8 @@ services:
       # Signs Linaul Control Center calls to /platform/* (client-secrets.sh; empty = platform API off).
       PLATFORM_API_KEY: "${PLATFORM_API_KEY:-}"
       CLIENT_NAME: "${CLIENT_NAME:-mercon}"
+      # Release label (date-commit) set by the deploy workflows; shown in the Linaul Control Center.
+      APP_VERSION: "${APP_VERSION:-}"
       # Road routing (ETAs, route lines). Production sets http://osrm:5000 —
       # the `osrm` service below. Empty: the public OSRM demo, as before. Our
       # own server unreachable → the API asks the public one instead

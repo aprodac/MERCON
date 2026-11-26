@@ -21,18 +21,17 @@ import { useLanguage, getLocalizedStatus } from '@mercon/mobile-shared/lib/langu
 import { useProfile } from '../hooks/use-profile';
 import { Avatar } from '@mercon/mobile-shared/components/Avatar';
 import { initialsOf } from '../services/profile';
-import { API_URL } from '@mercon/mobile-shared/lib/api';
+import { fileOrigin } from '@mercon/mobile-shared/lib/api';
 import { formatCalendarDate, formatDay } from '@mercon/mobile-shared/lib/dates';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 
-const FILE_BASE = API_URL.replace(/\/api\/?$/, '');
 
 function resolveAvatarUrl(rawUrl?: string | null): string | null {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
   if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
-    return `${FILE_BASE}${trimmed.startsWith('/') ? trimmed : '/' + trimmed}`;
+    return `${fileOrigin()}${trimmed.startsWith('/') ? trimmed : '/' + trimmed}`;
   }
   return trimmed;
 }

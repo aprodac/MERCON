@@ -1,6 +1,7 @@
 /**
  * API client for this build's backend.
  * Base URL comes from EXPO_PUBLIC_API_URL (set in .env or eas.json),
+ * or, in company-code builds, from the company the person chose (setApiUrl),
  * falling back to this client's own API (app.config.ts's `extra.apiUrl`,
  * set per CLIENT_PROFILES entry) — never another client's, so a
  * misconfigured build fails loudly instead of silently talking to the
@@ -13,12 +14,34 @@ import { translate } from './language-context';
 import { LanguageMode } from './translations';
 import { getInstallId } from './install-id';
 
-export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? (Constants.expoConfig?.extra?.apiUrl as string);
+const BUILD_API_URL: string = process.env.EXPO_PUBLIC_API_URL ?? (Constants.expoConfig?.extra?.apiUrl as string) ?? '';
 
-if (!API_URL) {
+/**
+ * Company-code builds (the shared Linaul apps): no fixed server. The person types their company's
+ * code, the Linaul directory answers with that company's API address (lib/company.ts), and
+ * setApiUrl() points every request there. Only when the build sets a directory address;
+ * every other build keeps its one fixed server exactly as before.
+ */
+export const COMPANY_DIRECTORY: string =
+  process.env.EXPO_PUBLIC_COMPANY_DIRECTORY ?? (Constants.expoConfig?.extra?.companyDirectory as string | undefined) ?? '';
+export const USES_COMPANY_CODE = COMPANY_DIRECTORY.length > 0;
+
+if (!BUILD_API_URL && !USES_COMPANY_CODE) {
   throw new Error(
     'No API URL configured: set EXPO_PUBLIC_API_URL, or apiUrl in this client\'s app.config.ts profile.',
   );
+}
+
+let currentApiUrl = USES_COMPANY_CODE ? '' : BUILD_API_URL;
+
+/** The API this app talks to now (read it when needed; it changes when a company is chosen). */
+export function getApiUrl(): string {
+  return currentApiUrl;
+}
+
+/** Server origin for stored files and the live socket: the API address without /api. */
+export function fileOrigin(): string {
+  return currentApiUrl.replace(/\/api(\/v\d+)?\/?$/, '');
 }
 
 // Namespaced per client (app.config.ts's `slug`) so two clients' apps
@@ -62,9 +85,15 @@ export async function ensureAuthToken(): Promise<string | null> {
 }
 
 export const api = axios.create({
-  baseURL: API_URL,
+  baseURL: currentApiUrl || undefined,
   timeout: 15000,
 });
+
+/** Company-code builds only: point every request at the chosen company's API. */
+export function setApiUrl(url: string) {
+  currentApiUrl = url.replace(/\/+$/, '');
+  api.defaults.baseURL = currentApiUrl || undefined;
+}
 
 // Attach the saved JWT to every request — using in-memory cache first to eliminate disk I/O delay
 api.interceptors.request.use(async (config) => {

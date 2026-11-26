@@ -1,4 +1,4 @@
-import { API_URL } from './api';
+import { fileOrigin } from './api';
 
 /**
  * A stored media path ("/uploads/x.jpg") as a full URL on the API server this
@@ -8,6 +8,5 @@ export function resolveMediaUrl(url?: string | null): string | null {
   if (!url || typeof url !== 'string' || !url.trim()) return null;
   const trimmed = url.trim();
   if (/^(https?:|data:)/i.test(trimmed)) return trimmed;
-  const origin = (API_URL || '').replace(/\/api(\/v\d+)?\/?$/, '');
-  return `${origin}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
+  return `${fileOrigin()}${trimmed.startsWith('/') ? '' : '/'}${trimmed}`;
 }
