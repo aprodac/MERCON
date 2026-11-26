@@ -13,7 +13,7 @@ Track progress here **and** in `PROGRESS.md` (Rule 0.5).
 | # | Item | Status |
 |---|---|---|
 | 1.1 | **Sales return → customer credit → refund.** Credit notes work on *paid* invoices too; whatever the invoice no longer owes becomes customer credit that can be **refunded** (Dr receivable / Cr bank) or **used on another invoice** of the same customer. Credit notes & refunds list page, customer statement shows credit notes and refunds. | ✅ 2026-11-26 |
-| 1.2 | **Reverse a recorded payment** (invoice payments and bill payments). Today invoice/bill void says "revert payments first" but there is no way to. Reversal = void the payment's journal entry, restore balance. | ⬜ |
+| 1.2 | **Reverse a recorded payment** (invoice payments and bill payments). Reversal = void the payment's journal entry (mirror entry posted), remove the payment, restore balance and status; reason required, kept in the activity; blocked while the bank line is reconciled. | ✅ 2026-11-26 |
 | 1.3 | **Supplier debit note / purchase return** on bills (mirror of credit notes: Dr payable / Cr expense / Cr VAT input), with supplier credit that can be used on the next bill or received back as a refund. | ⬜ |
 | 1.4 | **Bill detail page** (like the invoice record): activity, accounting tab, supplier invoice attachment, VAT rate per line. | ⬜ |
 

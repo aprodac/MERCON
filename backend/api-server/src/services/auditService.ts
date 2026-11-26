@@ -14,7 +14,12 @@ interface AuditLogOptions {
 /**
  * Strips sensitive keys (passwords, PINs, tokens, hashes) from metadata objects.
  */
-function sanitizeMetadata(data?: Record<string, any>): Record<string, any> | undefined {
+const isPlainObject = (v: object) => {
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+};
+
+export function sanitizeMetadata(data?: Record<string, any>): Record<string, any> | undefined {
   if (!data) return undefined;
 
   const forbiddenKeys = [
@@ -34,6 +39,13 @@ function sanitizeMetadata(data?: Record<string, any>): Record<string, any> | und
     const keyLower = key.toLowerCase();
     if (forbiddenKeys.some((fk) => keyLower.includes(fk))) {
       sanitized[key] = '[REDACTED]';
+    } else if (value instanceof Date) {
+      sanitized[key] = value.toISOString();
+    } else if (typeof value === 'object' && value !== null && !Array.isArray(value) && !isPlainObject(value)) {
+      // Prisma Decimal and other class instances: walking their own keys copied `constructor`, which
+      // Prisma can't store, so the whole audit entry was silently dropped (e.g. INVOICE_ISSUED,
+      // INVOICE_PAYMENT_RECORDED carry Decimal amounts). Store their JSON form instead.
+      sanitized[key] = typeof value.toJSON === 'function' ? value.toJSON() : String(value);
     } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
       sanitized[key] = sanitizeMetadata(value);
     } else {

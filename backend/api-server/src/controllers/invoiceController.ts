@@ -4,6 +4,7 @@ import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
 import { issueInvoice, recordInvoicePayment, voidInvoice } from '../utils/invoiceEngine';
+import { reverseInvoicePayment } from '../utils/paymentReversal';
 import { applyCreditNote, issueCreditNote, refundCreditNote, removeCreditApplication, voidCreditNote, voidRefund } from '../utils/creditNoteEngine';
 import { AccountingError } from '../utils/accountingEngine';
 import { logAuditEvent } from '../services/auditService';
@@ -315,7 +316,7 @@ export const getInvoiceActivity = async (req: Request, res: Response) => {
           action: l.action,
           at: l.createdAt,
           by: l.user ? l.user.name || l.user.username : null,
-          details: { channel: m.channel, amount: m.amount ?? m.total_amount, ref_id: m.ref_id },
+          details: { channel: m.channel, amount: m.amount ?? m.total_amount ?? m.payment?.amount, ref_id: m.ref_id, reason: m.reason, reversal_entry: m.reversal_entry },
         };
       }),
     });
@@ -1177,5 +1178,26 @@ export const voidCreditNoteHandler = async (req: Request, res: Response) => {
     if (error instanceof AccountingError) return res.status(error.statusCode).json({ success: false, error: { code: error.code, message: error.message } });
     logger.error({ err: error }, 'Failed to void credit note');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
+  }
+};
+
+/**
+ * POST /invoices/payments/:paymentId/reverse { reason } — undo a payment recorded by mistake:
+ * reverses its journal entry, removes it, and puts the invoice balance back. The removed payment's
+ * details and the reason go to the invoice's activity (audit log).
+ */
+export const reverseInvoicePaymentHandler = async (req: Request, res: Response) => {
+  try {
+    const r = await reverseInvoicePayment(String(req.params.paymentId), String(req.body?.reason ?? ''), (req as any).user?.id);
+    await logAuditEvent({
+      req,
+      action: 'INVOICE_PAYMENT_REVERSED',
+      entityType: 'Invoice',
+      entityId: r.invoiceId,
+      metadata: { ref_id: r.invoiceRef, reason: r.reason, payment: r.payment, journal_entry: r.entries?.original ?? null, reversal_entry: r.entries?.reversal ?? null },
+    });
+    res.json({ success: true, data: r });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'reverse invoice payment');
   }
 };

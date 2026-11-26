@@ -24,6 +24,7 @@ import {
   listRefunds,
   voidRefundHandler,
   getInvoicePdf,
+  reverseInvoicePaymentHandler,
 } from '../controllers/invoiceController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
@@ -50,6 +51,8 @@ router.delete('/credit-applications/:applicationId', removeCreditApplicationHand
 router.post('/credit-notes/:noteId/refunds', createRefundHandler);
 router.get('/refunds', listRefunds);
 router.post('/refunds/:refundId/void', voidRefundHandler);
+// Undo a payment recorded by mistake (reverses its entry; reason required, audit-logged)
+router.post('/payments/:paymentId/reverse', reverseInvoicePaymentHandler);
 router.post('/', createDraftInvoice);
 router.get('/:id', getInvoiceById);
 router.get('/:id/pdf', getInvoicePdf);

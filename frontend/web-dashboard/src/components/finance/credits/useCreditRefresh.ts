@@ -8,6 +8,8 @@ export function useCreditRefresh() {
 }
 
 export function apiError(err: any, fallback: string): string {
-  const e = err?.response?.data?.error;
-  return (typeof e === 'string' ? e : e?.message) || fallback;
+  const d = err?.response?.data;
+  const e = d?.error;
+  // Two API shapes: { error: { code, message } } and { error: 'CODE', message }
+  return (typeof e === 'object' ? e?.message : d?.message) || (typeof e === 'string' ? e : '') || fallback;
 }

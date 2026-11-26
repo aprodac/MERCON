@@ -1,7 +1,7 @@
-import { type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { FileCheck2, FilePlus2, HandCoins, Pencil, Send, Trash2, Truck, XCircle, type LucideIcon } from 'lucide-react';
+import { FileCheck2, FilePlus2, HandCoins, Pencil, Send, Trash2, Truck, Undo2, XCircle, type LucideIcon } from 'lucide-react';
 import type { Invoice } from '@mercon/shared-types';
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -14,7 +14,8 @@ import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
 import { InvoiceActions, InvoiceStateChip } from './InvoiceActions';
 import { InvoiceTripSheetButton } from './InvoiceTripSheetButton';
-import { CreditNoteList } from '@/components/finance/credits/CreditNoteList';
+import { CreditNoteList, RowMenu } from '@/components/finance/credits/CreditNoteList';
+import { ReversePaymentDialog, type PaymentToReverse } from '@/components/finance/payments/ReversePaymentDialog';
 import { useCreditWorkflow } from '@/components/finance/credits/useCreditWorkflow';
 import type { InvoiceCommand } from './useInvoiceWorkflow';
 
@@ -28,6 +29,7 @@ const ACTIVITY: Record<string, { label: string; icon: LucideIcon; tone?: keyof t
   INVOICE_SENT: { label: 'Sent', icon: Send, tone: 'violet' },
   INVOICE_VOIDED: { label: 'Voided', icon: XCircle, tone: 'negative' },
   INVOICE_DRAFT_DELETED: { label: 'Draft deleted', icon: Trash2, tone: 'negative' },
+  INVOICE_PAYMENT_REVERSED: { label: 'Payment reversed', icon: Undo2, tone: 'negative' },
 };
 const CHANNEL: Record<string, string> = { whatsapp: 'by WhatsApp', email: 'by email', copy: 'message copied', download: 'PDF downloaded', print: 'printed' };
 
@@ -61,8 +63,9 @@ function ActivityList({ id }: { id: string }) {
               <p className="font-medium text-foreground">
                 {meta.label}
                 {a.details.channel && <span className="font-normal text-muted-foreground"> {CHANNEL[a.details.channel] ?? a.details.channel}</span>}
-                {a.action === 'INVOICE_PAYMENT_RECORDED' && a.details.amount !== undefined && <span className="fin-num font-normal"> · SAR {formatMoney(a.details.amount)}</span>}
+                {(a.action === 'INVOICE_PAYMENT_RECORDED' || a.action === 'INVOICE_PAYMENT_REVERSED') && a.details.amount !== undefined && <span className="fin-num font-normal"> · SAR {formatMoney(a.details.amount)}</span>}
               </p>
+              {a.action === 'INVOICE_PAYMENT_REVERSED' && a.details.reason && <p className="text-[11px] text-foreground">“{a.details.reason}”{a.details.reversal_entry ? ` · ${a.details.reversal_entry}` : ''}</p>}
               <p className="text-[11px] text-muted-foreground">
                 {formatDate(a.at)} {new Date(a.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 {a.by && ` · ${a.by}`}
@@ -136,6 +139,7 @@ export function InvoiceRecord({
 }) {
   const { data, isLoading, isError } = useQuery({ queryKey: invoiceDetailKey(id), queryFn: () => financeService.getInvoiceById(id) });
   const inv: Invoice | undefined = data?.data;
+  const [reversing, setReversing] = useState<PaymentToReverse | null>(null);
 
   if (isLoading) {
     return (
@@ -248,6 +252,7 @@ export function InvoiceRecord({
           </TabsContent>
 
           <TabsContent value="payments" className="mt-0 space-y-3">
+            <ReversePaymentDialog payment={reversing} onClose={() => setReversing(null)} />
             <CreditNotes invoice={inv} canTakeCredit={state === 'unpaid' || state === 'part_paid' || state === 'overdue'} />
             {payments.length === 0 ? (
               <p className="py-6 text-center text-xs text-muted-foreground">
@@ -256,14 +261,30 @@ export function InvoiceRecord({
             ) : (
               <ul className="divide-y rounded-lg border">
                 {payments.map((p: any) => (
-                  <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                  <li key={p.id} className="group flex items-center justify-between gap-3 px-3 py-2 text-xs">
                     <div>
                       <p className="font-medium text-foreground">{formatDate(p.payment_date)}</p>
                       <p className="text-[11px] text-muted-foreground">
                         {[p.payment_method, p.reference, p.account ? `into ${p.account.name}` : null].filter(Boolean).join(' · ')}
                       </p>
                     </div>
-                    <span className={cn('fin-num font-semibold', TONE_CLASSES.positive.fg)}>{formatMoney(p.amount)}</span>
+                    <span className="flex items-center gap-1">
+                      <span className={cn('fin-num font-semibold', TONE_CLASSES.positive.fg)}>{formatMoney(p.amount)}</span>
+                      {state !== 'void' && (
+                        <RowMenu
+                          label={`Actions for payment of ${formatMoney(p.amount)}`}
+                          items={[{
+                            label: 'Reverse payment…',
+                            icon: Undo2,
+                            danger: true,
+                            onClick: () => setReversing({
+                              kind: 'invoice', id: p.id, amount: p.amount, payment_date: p.payment_date, payment_method: p.payment_method, reference: p.reference,
+                              account: p.account?.name ?? null, journalEntryId: p.journalEntryId ?? null, docRef: inv.ref_id ?? 'the invoice', docBalance: inv.balance_due,
+                            }),
+                          }]}
+                        />
+                      )}
+                    </span>
                   </li>
                 ))}
               </ul>

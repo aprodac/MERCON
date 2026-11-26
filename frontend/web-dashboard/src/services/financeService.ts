@@ -864,6 +864,10 @@ export const financeService = {
   ): Promise<CustomerRefund> => (await api.post(`/invoices/credit-notes/${id}/refunds`, body)).data.data,
   getRefunds: async (params: { customer_id?: string; status?: string } = {}): Promise<CustomerRefund[]> => (await api.get('/invoices/refunds', { params })).data.data,
   voidRefund: async (id: string) => (await api.post(`/invoices/refunds/${id}/void`)).data,
+  /** Undo an invoice payment recorded by mistake: reverses its entry, puts the balance back (reason required). */
+  reverseInvoicePayment: async (paymentId: string, reason: string) => (await api.post(`/invoices/payments/${paymentId}/reverse`, { reason })).data,
+  /** Undo a bill payment recorded by mistake. */
+  reverseBillPayment: async (paymentId: string, reason: string) => (await api.post(`/bills/payments/${paymentId}/reverse`, { reason })).data,
   /** Issues a credit note (sales return) on an issued, part-paid or paid invoice and posts it. */
   createCreditNote: async (invoiceId: string, body: { credit_date: string; reason: string; lines: CreditNoteLine[] }): Promise<CreditNote> =>
     (await api.post(`/invoices/${invoiceId}/credit-notes`, body)).data.data,
@@ -1016,7 +1020,7 @@ export interface InvoiceActivity {
   action: string;
   at: string;
   by: string | null;
-  details: { channel?: InvoiceShareChannel; amount?: number | string; ref_id?: string };
+  details: { channel?: InvoiceShareChannel; amount?: number | string; ref_id?: string; reason?: string; reversal_entry?: string };
 }
 
 export interface ProfitAndLossData {
