@@ -21,11 +21,11 @@ Track progress here **and** in `PROGRESS.md` (Rule 0.5).
 
 | # | Item | Status |
 |---|---|---|
-| 2.1 | One customer receipt split across several invoices (oldest first, or by hand). | ⬜ |
-| 2.2 | Overpayment becomes customer credit instead of being rejected. | ⬜ |
+| 2.1 | One customer receipt split across several invoices (oldest first, or by hand). | ✅ already existed — "Collect payment" sheet (invoice → Record payment): one amount, oldest first; missed in the first review |
+| 2.2 | Overpayment becomes customer credit instead of being rejected. | ✅ 2026-11-26 — extra kept as a customer advance in the same step |
 | 2.3 | Write-offs: bad debt and small differences (bank charges, rounding) with a configured account. | ⬜ |
 | 2.4 | Debit note (charge more after issue — waiting time, detention); ZATCA debit-note type. | ⬜ |
-| 2.5 | Refund of an unapplied customer **advance** (same refund flow as 1.1). | ⬜ |
+| 2.5 | Refund of an unapplied customer **advance** (same refund flow as 1.1). | ✅ 2026-11-26 — refund / money back on any advance, and undo a use |
 | 2.6 | Customer credit limit with a warning on new trips / invoices. | ⬜ |
 | 2.7 | Customer and supplier opening balances (go-live figures). | ⬜ |
 
@@ -33,7 +33,7 @@ Track progress here **and** in `PROGRESS.md` (Rule 0.5).
 
 | # | Item | Status |
 |---|---|---|
-| 3.1 | Pay several bills in one payment run. | ⬜ |
+| 3.1 | Pay several bills in one payment run. | ✅ already existed — "Pay bills" sheet (Payables / AP ageing → select bills → Pay); missed in the first review |
 | 3.2 | Supplier statement (mirror of customer statement). | ⬜ |
 | 3.3 | Approval limit: Operator drafts, Admin approves above a set amount (backend + UI). | ⬜ |
 | 3.4 | Recurring bills (rent, insurance) and recurring invoices (monthly dedicated-truck contracts). | ⬜ |
@@ -126,3 +126,17 @@ refunds** (`/finance/credit-notes`); customer statement shows credit notes and r
 - **Not done — owner decision:** VAT per bill *line*. Bills keep one VAT amount; changing that touches
   bill create/approve maths and every existing bill. Supplier credit lines do carry their own VAT rate.
 - Migration `20261128140000_supplier_credits`.
+
+## 2.2 + 2.5 notes (built 26 Nov)
+
+- **Overpayment:** the Collect payment sheet no longer blocks an amount above the open invoices: "Keep
+  the extra as an advance" (on by default) records the invoices' payments and a customer advance for the
+  rest from the same bank deposit (Will post shows Dr bank · Cr AR · Cr customer advances).
+- **Advances:** `POST /advances/:id/return` — refund a customer's unused advance (Dr customer advances ·
+  Cr bank) or record a provider / employee paying one back (Dr bank · Cr their advance). Stored as an
+  AdvanceApplication with no document (no schema change); counts as used.
+  `POST /advances/applications/:id/reverse { reason }` — undo a use on an invoice / bill (contra entry
+  reversed, document owes again) or a refund. Uses inside a driver pay settlement are undone by voiding
+  the settlement. Advance void now says how to get unstuck. Advance page: "Refund to customer" /
+  "Money back" button, ⋯ → Reverse on each use, status bar shows the right step, use links open the
+  invoice / bill page.

@@ -5,6 +5,8 @@ import {
   getAdvanceById,
   applyAdvanceHandler,
   voidAdvanceHandler,
+  reverseAdvanceApplicationHandler,
+  returnAdvanceHandler,
 } from '../controllers/advanceController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
@@ -17,7 +19,9 @@ router.use(requireModuleEnabled('finance'));
 
 router.get('/', listAdvances);
 router.post('/', createAdvance);
+router.post('/applications/:applicationId/reverse', reverseAdvanceApplicationHandler);
 router.get('/:id', getAdvanceById);
+router.post('/:id/return', returnAdvanceHandler);
 router.post('/:id/apply', applyAdvanceHandler);
 router.post('/:id/void', voidAdvanceHandler);
 

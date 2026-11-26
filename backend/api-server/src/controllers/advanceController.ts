@@ -1,7 +1,9 @@
 import { Request, Response } from 'express';
 import { prisma } from '../db';
 import { recordAdvance, applyAdvance, voidAdvance } from '../utils/advanceEngine';
+import { returnAdvance, reverseAdvanceApplication } from '../utils/advanceSettle';
 import { AccountingError } from '../utils/accountingEngine';
+import { logAuditEvent } from '../services/auditService';
 
 export const createAdvance = async (req: Request, res: Response) => {
   try {
@@ -194,5 +196,36 @@ export const voidAdvanceHandler = async (req: Request, res: Response) => {
       return res.status(error.statusCode).json({ success: false, error: error.message, code: error.code });
     }
     res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+/** POST /advances/applications/:applicationId/reverse { reason } — undo a use of an advance (or a money-back). */
+export const reverseAdvanceApplicationHandler = async (req: Request, res: Response) => {
+  try {
+    const r = await reverseAdvanceApplication(String(req.params.applicationId), String(req.body?.reason ?? ''), (req as any).user?.id);
+    await logAuditEvent({ req, action: 'ADVANCE_APPLICATION_REVERSED', entityType: 'Advance', entityId: r.advanceId, metadata: { ref_id: r.advanceRef, amount: r.amount, reason: r.reason, kind: r.kind } });
+    if (r.invoiceId) await logAuditEvent({ req, action: 'ADVANCE_USE_REVERSED', entityType: 'Invoice', entityId: r.invoiceId, metadata: { ref_id: r.advanceRef, amount: r.amount, reason: r.reason } });
+    if (r.billId) await logAuditEvent({ req, action: 'ADVANCE_USE_REVERSED', entityType: 'Bill', entityId: r.billId, metadata: { ref_id: r.advanceRef, amount: r.amount, reason: r.reason } });
+    res.json({ success: true, data: r });
+  } catch (error: any) {
+    if (error instanceof AccountingError) return res.status(error.statusCode).json({ success: false, error: { code: error.code, message: error.message } });
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
+  }
+};
+
+/** POST /advances/:id/return { amount, return_date, account_id, payment_method?, reference? } — pay back / receive back unused advance money. */
+export const returnAdvanceHandler = async (req: Request, res: Response) => {
+  try {
+    const b = req.body ?? {};
+    const amount = Number(b.amount);
+    if (!(amount > 0) || typeof b.return_date !== 'string' || typeof b.account_id !== 'string') {
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Amount, date and account are required' } });
+    }
+    const r = await returnAdvance({ advanceId: String(req.params.id), amount, returnDate: b.return_date, accountId: b.account_id, paymentMethod: b.payment_method ?? null, reference: b.reference ?? null, userId: (req as any).user?.id });
+    await logAuditEvent({ req, action: 'ADVANCE_RETURNED', entityType: 'Advance', entityId: String(req.params.id), metadata: { ref_id: r.advanceRef, amount, direction: r.direction, reference: b.reference ?? null } });
+    res.status(201).json({ success: true, data: r });
+  } catch (error: any) {
+    if (error instanceof AccountingError) return res.status(error.statusCode).json({ success: false, error: { code: error.code, message: error.message } });
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
   }
 };
