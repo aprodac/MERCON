@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   AlertTriangle, ArrowLeft, CheckCircle2, Copy, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, XCircle,
-  CircleDot, Flag, Truck, Ban, PackageCheck, UserPlus,
+  CircleDot, Flag, Truck, Ban, PackageCheck, UserPlus, ReceiptText,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,8 @@ import {
 } from '@/services/jobOrderService';
 import { vehicleService } from '@/services/vehicleService';
 import AssignPanel from './AssignPanel';
+import BillingPanel, { InvoiceBadge } from './BillingPanel';
+import { useModuleEnabled } from '@/components/auth/RequireModule';
 import type { VehicleLite } from './DriverPicks';
 import { AttentionChips, MarginText, OrderStatusPill, ProgressBar, ServiceBadge, TripStatusPill, WorkStatusPill, apiError, sar } from './orderUi';
 
@@ -198,7 +200,7 @@ function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOr
                 <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{unitsText(line.rate_unit, w.billed_units)}{isCrew && line.rate_unit !== 'Job' ? ` × ${w.headcount}` : ''}</td>
                 <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{sar(w.price)}</td>
                 <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{sar(w.cost)}</td>
-                <td className="px-3 py-2"><WorkStatusPill status={w.status} late={w.late} /></td>
+                <td className="px-3 py-2"><span className="inline-flex flex-wrap items-center gap-1"><WorkStatusPill status={w.status} late={w.late} />{w.invoice && <InvoiceBadge invoice={w.invoice} />}</span></td>
                 <td className="px-3 py-2">
                   {confirmed && (
                     <div className="flex items-center justify-end gap-1 whitespace-nowrap">
@@ -206,7 +208,7 @@ function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOr
                       {(w.status === 'Planned' || w.status === 'InProgress') && <Button size="sm" className="h-7 gap-1" onClick={() => setForm({ id: w.id, mode: 'finish' })}><Square className="h-3.5 w-3.5" /> Finish</Button>}
                       {w.status !== 'Cancelled' && <Button size="sm" variant="ghost" className="h-7 px-2" aria-label="Edit" onClick={() => setForm({ id: w.id, mode: 'edit' })}><Pencil className="h-3.5 w-3.5" /></Button>}
                       {(w.status === 'Planned' || w.status === 'InProgress') && <Button size="sm" variant="ghost" className="h-7 px-2 text-rose-600" aria-label="Cancel" disabled={act.isPending} onClick={() => act.mutate({ work: w, payload: { action: 'cancel' } })}><XCircle className="h-3.5 w-3.5" /></Button>}
-                      {(w.status === 'Done' || w.status === 'Cancelled') && <Button size="sm" variant="ghost" className="h-7 gap-1" disabled={act.isPending} onClick={() => act.mutate({ work: w, payload: { action: 'reopen' } })}><RotateCcw className="h-3.5 w-3.5" /> Reopen</Button>}
+                      {(w.status === 'Done' || w.status === 'Cancelled') && !w.invoice && <Button size="sm" variant="ghost" className="h-7 gap-1" disabled={act.isPending} onClick={() => act.mutate({ work: w, payload: { action: 'reopen' } })}><RotateCcw className="h-3.5 w-3.5" /> Reopen</Button>}
                     </div>
                   )}
                 </td>
@@ -317,7 +319,7 @@ function TripTable({ order, line, tz, vehicles, onChange }: { order: JobOrder; l
               <td className="px-3 py-2 tabular-nums whitespace-nowrap">{dt(t.unloaded_at)}</td>
               <td className="px-3 py-2 text-right tabular-nums">{sar(t.price)}</td>
               <td className="px-3 py-2 text-right tabular-nums">{sar(t.cost)}</td>
-              <td className="px-3 py-2"><TripStatusPill status={t.status} /></td>
+              <td className="px-3 py-2"><span className="inline-flex flex-wrap items-center gap-1"><TripStatusPill status={t.status} />{t.invoice && <InvoiceBadge invoice={t.invoice} />}</span></td>
             </tr>
             {panel?.key === t.id && (
               <tr className="border-b border-slate-100 dark:border-slate-800"><td colSpan={8} className="px-3 py-2">{panelFor(t.id, panel.trips)}</td></tr>
@@ -340,7 +342,8 @@ export default function OrderDetailsPage() {
   const navigate = useNavigate();
   const tz = useDeploymentTimezone();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<'services' | 'timeline'>('services');
+  const [tab, setTab] = useState<'services' | 'billing' | 'timeline'>('services');
+  const invoicesOn = useModuleEnabled('invoices');
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
@@ -454,6 +457,11 @@ export default function OrderDetailsPage() {
                 <RefreshCw className="h-4 w-4" /> Create the {order.progress.missing} missing
               </Button>
             )}
+            {invoicesOn && !isDraft && order.billing.to_bill_count > 0 && (
+              <Button className="gap-1.5" onClick={() => setTab('billing')}>
+                <ReceiptText className="h-4 w-4" /> Bill {sar(order.billing.to_bill_amount)}
+              </Button>
+            )}
             <Button variant="outline" className="gap-1.5" disabled={repeat.isPending} onClick={() => repeat.mutate()}><Copy className="h-4 w-4" /> Repeat order</Button>
             {!isCancelled && order.status !== 'Completed' && (
               <Button variant="outline" className="gap-1.5 text-rose-600 hover:text-rose-700" onClick={() => setCancelOpen((v) => !v)}>
@@ -504,15 +512,19 @@ export default function OrderDetailsPage() {
         </div>
 
         <div className="flex gap-5 border-b border-slate-200 dark:border-slate-800 text-sm" role="tablist">
-          {(['services', 'timeline'] as const).map((t) => (
+          {(invoicesOn ? (['services', 'billing', 'timeline'] as const) : (['services', 'timeline'] as const)).map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
               className={cn('pb-2 font-semibold border-b-2 -mb-px', tab === t ? 'border-brand text-brand' : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200')}>
-              {t === 'services' ? `Services (${order.lines.length})` : `Timeline (${order.timeline?.length ?? 0})`}
+              {t === 'services' ? `Services (${order.lines.length})`
+                : t === 'billing' ? <>Billing ({order.billing.invoices.length}){order.billing.to_bill_count > 0 && <span className="ml-1.5 rounded-full bg-brand px-1.5 text-[10px] text-white tabular-nums">{order.billing.to_bill_count}</span>}</>
+                  : `Timeline (${order.timeline?.length ?? 0})`}
             </button>
           ))}
         </div>
 
-        {tab === 'services' ? (
+        {tab === 'billing' && invoicesOn ? (
+          <BillingPanel order={order} tz={tz} onChange={(o) => refresh(o)} />
+        ) : tab === 'services' ? (
           <div className="flex flex-col gap-4">
             {order.lines.map((l) => {
               const lm = isDraft ? l.planned : l.actual;

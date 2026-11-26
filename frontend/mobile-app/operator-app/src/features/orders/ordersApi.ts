@@ -51,6 +51,21 @@ export interface OrderWork {
   late: boolean;
   price: number;
   cost: number;
+  /** The invoice it is on, if any — billed work can't be reopened. */
+  invoice?: { id: string; ref_id: string | null; status: string } | null;
+}
+
+export interface OrderInvoiceRef { id: string; ref_id: string | null; status: string; total_amount: number; balance_due: number; invoice_date: string }
+
+export interface OrderBilling {
+  to_bill_count: number;
+  /** Before VAT. */
+  to_bill_amount: number;
+  no_price_count: number;
+  invoiced_amount: number;
+  outstanding: number;
+  draft_invoice: OrderInvoiceRef | null;
+  invoices: OrderInvoiceRef[];
 }
 
 export interface OrderLine {
@@ -92,6 +107,7 @@ export interface Order {
   status: OrderStatus;
   cancel_reason: string | null;
   services: OrderService[];
+  billing: OrderBilling;
   lines: OrderLine[];
   progress: OrderProgress;
   attention: { needs_driver: number; missing: number; overdue: boolean };
@@ -156,6 +172,13 @@ export const ordersApi = {
       return { order: data.data, assigned: data.assigned ?? [], skipped: data.skipped ?? [] };
     } catch (e) { return problem(e); }
   },
+  /** Bill what's done and not billed: a new draft invoice (VAT %), or added to the order's draft. */
+  async invoice(orderId: string, taxRate?: number): Promise<{ order: Order; invoice: { id: string; ref_id: string | null; total_amount: number; updated: boolean }; added: number; noPrice: (string | null)[] }> {
+    try {
+      const { data } = await api.post(`/job-orders/${encodeURIComponent(orderId)}/invoice`, taxRate === undefined ? {} : { tax_rate: taxRate });
+      return { order: data.data, invoice: data.invoice, added: (data.added?.trips ?? 0) + (data.added?.work ?? 0), noPrice: data.no_price ?? [] };
+    } catch (e) { return problem(e); }
+  },
   /** Start / finish / cancel / reopen a machine's or crew's work. Finish without units bills the times. */
   async work(orderId: string, workId: string, body: { action: 'start' | 'finish' | 'cancel' | 'reopen'; resource_label?: string | null; reference?: string | null }): Promise<Order> {
     try {
@@ -164,6 +187,17 @@ export const ordersApi = {
     } catch (e) { return problem(e); }
   },
 };
+
+/** Whether invoices are switched on (the billing card hides otherwise). */
+export async function invoicesEnabled(): Promise<boolean> {
+  try {
+    const { data } = await api.get('/settings');
+    const mods: unknown = data?.data?.enabledModules;
+    return !Array.isArray(mods) || mods.includes('invoices');
+  } catch {
+    return false;
+  }
+}
 
 /** Whether this deployment has job orders switched on (Settings → Modules on the web). */
 export async function jobOrdersEnabled(): Promise<boolean> {

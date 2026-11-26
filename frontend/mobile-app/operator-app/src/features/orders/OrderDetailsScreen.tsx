@@ -12,13 +12,13 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, ChevronRight, Play, RefreshCw, RotateCcw, Square, Truck, UserPlus, X } from 'lucide-react-native';
+import { AlertTriangle, CheckCircle2, ChevronRight, FileText, Play, ReceiptText, RefreshCw, RotateCcw, Square, Truck, UserPlus, X } from 'lucide-react-native';
 import { formatDay, formatDayTime } from '@mercon/mobile-shared/lib/dates';
 import { tap } from '../trips/create/components/ui';
 import { C, FormHeader } from '../costs/formUi';
 import { BigButton, Card, Heading, InfoRow, MONO, Tag, money, shadow } from '../finance/financeUi';
 import {
-  canAssignTrip, lineWhat, ordersApi, STATUS_TEXT, STATUS_TONE, unitsText, WORK_TEXT, WORK_TONE,
+  canAssignTrip, invoicesEnabled, lineWhat, ordersApi, STATUS_TEXT, STATUS_TONE, unitsText, WORK_TEXT, WORK_TONE,
   type AssignSkip, type Order, type OrderLine, type OrderTrip, type OrderWork,
 } from './ordersApi';
 import { ServiceLabel } from './orderBits';
@@ -43,6 +43,8 @@ export default function OrderDetailsScreen() {
   /** Trips the server wouldn't book because of a clash, with the pick, for "Assign anyway". */
   const [clash, setClash] = useState<{ pick: { driver_id?: string; vehicle_id?: string }; skipped: AssignSkip[]; target: AssignTarget } | null>(null);
   const q = useQuery({ queryKey: ['job-orders', 'one', id], queryFn: () => ordersApi.get(String(id)), enabled: !!id });
+  const invoicesOn = useQuery({ queryKey: ['settings', 'invoices-on'], queryFn: invoicesEnabled, staleTime: 5 * 60_000 });
+  const [vat, setVat] = useState<15 | 0>(15);
   const o = q.data;
 
   const store = (order: Order) => {
@@ -74,6 +76,23 @@ export default function OrderDetailsScreen() {
     try {
       store(await ordersApi.work(o.id, w.id, { action }));
       setNote({ text: ACTION_DONE[action] });
+    } catch (e) {
+      setNote({ text: (e as Error).message, error: true });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const bill = async () => {
+    if (!o) return;
+    setBusy('bill');
+    setNote(null);
+    try {
+      const r = await ordersApi.invoice(o.id, o.billing.draft_invoice ? undefined : vat);
+      store(r.order);
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      const ref = r.invoice.ref_id ?? 'The invoice';
+      setNote({ text: !r.invoice.updated ? `${ref} made as a draft · ${money(r.invoice.total_amount)}` : r.added ? `${r.added} added to ${ref}` : `${ref} is already up to date` });
     } catch (e) {
       setNote({ text: (e as Error).message, error: true });
     } finally {
@@ -188,6 +207,48 @@ export default function OrderDetailsScreen() {
               )}
             </View>
           </View>
+        ) : null}
+
+        {invoicesOn.data && !draft ? (
+          <>
+            <Heading title="Billing" />
+            <Card>
+              <View style={s.figures}>
+                <Figure label="Ready to bill" value={money(o.billing.to_bill_amount)} tone={o.billing.to_bill_count ? C.brand : undefined} />
+                <Figure label="Invoiced" value={money(o.billing.invoiced_amount)} />
+                <Figure label="Still owed" value={money(o.billing.outstanding)} tone={o.billing.outstanding > 0 ? '#854F0B' : undefined} />
+              </View>
+              <Text style={s.muted}>
+                {o.billing.to_bill_count
+                  ? `${o.billing.to_bill_count} done and not on an invoice · before VAT`
+                  : o.billing.invoices.length ? 'Everything done so far is on an invoice' : 'Nothing done to bill yet'}
+                {o.billing.no_price_count ? ` · ${o.billing.no_price_count} trip${o.billing.no_price_count === 1 ? '' : 's'} with no price` : ''}
+              </Text>
+              {o.billing.to_bill_count > 0 && !o.billing.draft_invoice ? (
+                <View style={[s.actions, { marginTop: 10 }]}>
+                  <SmallButton label="VAT 15%" icon={ReceiptText} kind={vat === 15 ? 'main' : 'ghost'} onPress={() => setVat(15)} />
+                  <SmallButton label="VAT 0%" icon={ReceiptText} kind={vat === 0 ? 'main' : 'ghost'} onPress={() => setVat(0)} />
+                </View>
+              ) : null}
+              {o.billing.to_bill_count > 0 ? (
+                <View style={{ flexDirection: 'row', marginTop: 10 }}>
+                  <BigButton icon={ReceiptText} busy={busy === 'bill'}
+                    label={o.billing.draft_invoice ? `Add to ${o.billing.draft_invoice.ref_id}` : 'Make draft invoice'} onPress={bill} />
+                </View>
+              ) : null}
+              {o.billing.invoices.map((inv) => (
+                <TouchableOpacity key={inv.id} style={s.row} onPress={() => { tap(); router.push({ pathname: '/invoice-details', params: { id: inv.id } }); }} accessibilityRole="button" accessibilityLabel={`Invoice ${inv.ref_id ?? ''}`}>
+                  <FileText size={16} color={C.sub} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={s.rowRef}>{inv.ref_id ?? 'Invoice'}</Text>
+                    <Text style={s.rowSub}>{`${formatDay(inv.invoice_date)} · ${money(inv.total_amount)}${inv.status !== 'Draft' && inv.balance_due > 0 ? ` · owes ${money(inv.balance_due)}` : ''}`}</Text>
+                  </View>
+                  <Tag text={inv.status === 'PartiallyPaid' ? 'Part paid' : inv.status} tone={inv.status === 'Paid' ? 'good' : inv.status === 'Draft' ? 'muted' : inv.status === 'PartiallyPaid' ? 'warn' : 'info'} />
+                  <ChevronRight size={15} color={C.faint} />
+                </TouchableOpacity>
+              ))}
+            </Card>
+          </>
         ) : null}
 
         <Heading title="Order" />
@@ -320,8 +381,9 @@ function LineCard({ l, draft, running, busy, onTrip, onWork, onAssign }: {
                       {w.status === 'Planned' ? <SmallButton label="Start" icon={Play} kind="main" onPress={() => onWork(w, 'start')} /> : null}
                       {w.status === 'InProgress' ? <SmallButton label="Finish" icon={Square} kind="main" onPress={() => onWork(w, 'finish')} /> : null}
                       {w.status === 'Planned' ? <SmallButton label="Finish" icon={Square} onPress={() => onWork(w, 'finish')} /> : null}
+                      {w.invoice ? <Text style={s.rowSub}>{`On ${w.invoice.ref_id ?? 'an invoice'} · ${w.invoice.status === 'PartiallyPaid' ? 'part paid' : w.invoice.status.toLowerCase()}`}</Text> : null}
                       {w.status === 'Planned' || w.status === 'InProgress' ? <SmallButton label="Cancel" icon={X} kind="bad" onPress={() => onWork(w, 'cancel')} /> : null}
-                      {w.status === 'Done' || w.status === 'Cancelled' ? <SmallButton label="Reopen" icon={RotateCcw} onPress={() => onWork(w, 'reopen')} /> : null}
+                      {(w.status === 'Done' || w.status === 'Cancelled') && !w.invoice ? <SmallButton label="Reopen" icon={RotateCcw} onPress={() => onWork(w, 'reopen')} /> : null}
                     </>
                   )}
                 </View>

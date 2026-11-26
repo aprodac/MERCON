@@ -1725,6 +1725,10 @@ model Invoice {
   journalEntryId String?       @db.Uuid
   journalEntry   JournalEntry? @relation(fields: [journalEntryId], references: [id])
 
+  /// The job order this invoice bills (module `job-orders`), when made from the order page.
+  jobOrderId String?   @db.Uuid
+  jobOrder   JobOrder? @relation(fields: [jobOrderId], references: [id], onDelete: SetNull)
+
   created_by String?   @db.Uuid
   updated_by String?   @db.Uuid
   createdAt  DateTime  @default(now()) @db.Timestamptz
@@ -1732,6 +1736,7 @@ model Invoice {
 
   @@index([customerId])
   @@index([status])
+  @@index([jobOrderId])
 }
 
 model InvoiceLine {
@@ -1742,6 +1747,10 @@ model InvoiceLine {
   // Nullable: null for a manual/adjustment line not tied to a specific trip.
   tripId      String?  @db.Uuid
   trip        Trip?    @relation(fields: [tripId], references: [id])
+
+  /// Equipment / manpower work this line bills (job orders); what a trip is to a trip line.
+  jobOrderWorkId String?       @db.Uuid
+  jobOrderWork   JobOrderWork? @relation(fields: [jobOrderWorkId], references: [id], onDelete: SetNull)
 
   description String
   quantity    Float    @default(1)
@@ -1757,6 +1766,7 @@ model InvoiceLine {
 
   @@index([invoiceId])
   @@index([tripId])
+  @@index([jobOrderWorkId])
 }
 
 /// Takes part (or all) of an issued invoice back: a price correction, a cancelled trip, a
@@ -2809,7 +2819,8 @@ model JobOrder {
   cancelled_at       DateTime?      @db.Timestamptz
   cancel_reason      String?
 
-  lines JobOrderLine[]
+  lines    JobOrderLine[]
+  invoices Invoice[]
 
   created_by String?   @db.Uuid
   updated_by String?   @db.Uuid
@@ -2906,6 +2917,8 @@ model JobOrderWork {
   reference      String?
   notes          String?
   cancelled_at   DateTime?          @db.Timestamptz
+
+  invoiceLines InvoiceLine[]
 
   created_by String?  @db.Uuid
   updated_by String?  @db.Uuid

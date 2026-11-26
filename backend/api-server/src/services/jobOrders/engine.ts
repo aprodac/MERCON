@@ -308,3 +308,41 @@ export function nextFutureStart(start: Date, now: Date): Date {
   const days = Math.floor((now.getTime() - start.getTime()) / 86_400_000) + 1;
   return new Date(start.getTime() + days * 86_400_000);
 }
+
+/* ─── Invoicing ──────────────────────────────────────────────────────────── */
+
+export interface WorkBillLine {
+  service: Service;
+  resource_type: string | null;
+  site_name: string | null;
+  rate_unit: RateUnit;
+  planned_units: number | null;
+  unit_price: number | null;
+}
+
+/**
+ * The invoice line for a finished machine / crew: quantity = billable units × headcount, at the
+ * line's price. "Crane 50 TON · Jeddah – Site A · 8.25 h (CR-50-07) · TS-5521".
+ */
+export function workInvoiceLine(line: WorkBillLine, w: { headcount: number; actual_units: number | null; resource_label: string | null; reference: string | null }) {
+  const units = workUnits(line, w);
+  const people = Math.max(1, w.headcount);
+  const unitText = line.rate_unit === 'Hour' ? `${units} h` : line.rate_unit === 'Day' ? `${units} day${units === 1 ? '' : 's'}` : 'whole job';
+  const what = line.resource_type || line.service;
+  const description = [
+    what,
+    line.site_name,
+    `${unitText}${people > 1 ? ` × ${people} people` : ''}${w.resource_label ? ` (${w.resource_label})` : ''}`,
+    w.reference,
+  ].filter(Boolean).join(' · ');
+  return { description, quantity: Math.round(units * people * 100) / 100, rate: line.unit_price ?? 0 };
+}
+
+/** Days to pay for the customer payment terms the web uses (net15, net30…); null = not set. */
+const TERM_DAYS: Record<string, number> = { due_on_receipt: 0, net15: 15, net30: 30, net45: 45, net60: 60, net90: 90 };
+
+export function dueDateFromTerms(terms: string | null | undefined, invoiceDate: Date): Date | null {
+  const key = (terms || '').trim().toLowerCase().replace(/[\s-]+/g, '');
+  const days = TERM_DAYS[key] ?? (/^net(\d{1,3})$/.exec(key) ? Number(/^net(\d{1,3})$/.exec(key)![1]) : null);
+  return days == null ? null : new Date(invoiceDate.getTime() + days * 86_400_000);
+}

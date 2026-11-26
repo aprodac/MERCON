@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { formatInDeploymentTz, useDeploymentTimezone } from '@/lib/datetime';
 import { downloadCSVTable } from '@/utils/exportUtils';
 import { customerService } from '@/services/customerService';
+import { useModuleEnabled } from '@/components/auth/RequireModule';
 import {
   JOB_ORDER_STATUS_LABEL,
   jobOrderService,
@@ -57,6 +58,7 @@ export default function OrderListPage() {
   const [month, setMonth] = useState('');
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const invoicesOn = useModuleEnabled('invoices');
 
   const params: JobOrderListParams = {
     ...(tab !== 'all' ? { status: tab } : {}),
@@ -245,6 +247,9 @@ export default function OrderListPage() {
                               <span className="text-xs tabular-nums text-slate-600 dark:text-slate-300">{o.progress.done} of {o.progress.wanted} done</span>
                               <ProgressBar done={o.progress.done} started={o.progress.started} wanted={o.progress.wanted} />
                               <AttentionChips attention={{ ...o.attention, overdue: false }} />
+                              {invoicesOn && o.billing.to_bill_count > 0 && (
+                                <span className="inline-flex w-fit items-center rounded-full bg-brand/10 px-2.5 py-0.5 text-[11px] font-bold text-brand tabular-nums">{sar(o.billing.to_bill_amount)} to bill</span>
+                              )}
                             </div>
                           )}
                       </td>

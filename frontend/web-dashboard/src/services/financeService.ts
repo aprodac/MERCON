@@ -64,6 +64,7 @@ export interface CreateJournalEntryDTO {
 
 export interface InvoiceLineDTO {
   tripId?: string | null;
+  jobOrderWorkId?: string | null;
   description: string;
   quantity?: number;
   rate: number;

@@ -15,6 +15,8 @@ import {
   duplicateJobOrder,
   getJobOrder,
   getJobOrderSuggestions,
+  invoiceJobOrder,
+  invoiceJobOrderBody,
   lineQuantityBody,
   listJobOrders,
   listJobOrdersQuery,
@@ -52,5 +54,6 @@ router.post('/:id/lines/:lineId/work', validate({ params: lineParams, body: addW
 router.patch('/:id/work/:workId', validate({ params: workParams, body: workUpdateBody }), updateJobOrderWork);
 router.post('/:id/duplicate', duplicateJobOrder);
 router.post('/:id/assign', validate({ body: assignTripsBody }), assignJobOrderTrips);
+router.post('/:id/invoice', validate({ body: invoiceJobOrderBody }), invoiceJobOrder);
 
 export default router;

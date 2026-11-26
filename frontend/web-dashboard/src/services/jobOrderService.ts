@@ -37,7 +37,32 @@ export interface JobOrderStop {
   lng: number | null;
 }
 
+/** An invoice holding this order's work (not void). */
+export interface JobOrderInvoiceRef {
+  id: string;
+  ref_id: string | null;
+  status: 'Draft' | 'Issued' | 'PartiallyPaid' | 'Paid' | 'Void' | string;
+  total_amount: number;
+  balance_due: number;
+  invoice_date: string;
+}
+
+export interface JobOrderBilling {
+  /** Done (trips completed, machines / crews finished) and on no invoice yet. */
+  to_bill_count: number;
+  /** Before VAT: trips at their base price, work at units × price × headcount. */
+  to_bill_amount: number;
+  /** Completed trips with no price — can't be billed until one is set. */
+  no_price_count: number;
+  invoiced_amount: number;
+  outstanding: number;
+  draft_invoice: JobOrderInvoiceRef | null;
+  invoices: JobOrderInvoiceRef[];
+}
+
 export interface JobOrderTrip {
+  invoice?: JobOrderInvoiceRef | null;
+  billable?: boolean;
   id: string;
   ref_id: string | null;
   status: string;
@@ -59,6 +84,8 @@ export interface JobOrderTrip {
 /** One machine (equipment line) or one crew (manpower line). */
 export interface JobOrderWork {
   id: string;
+  invoice?: JobOrderInvoiceRef | null;
+  billable?: boolean;
   work_no: number;
   status: JobOrderWorkStatus;
   headcount: number;
@@ -140,6 +167,7 @@ export interface JobOrder {
   createdAt: string;
   updatedAt: string;
   services: JobOrderService[];
+  billing: JobOrderBilling;
   lines: JobOrderLine[];
   progress: JobOrderProgress;
   attention: { needs_driver: number; missing: number; overdue: boolean };
@@ -248,6 +276,15 @@ export const jobOrderService = {
   async cancel(id: string, reason?: string) {
     const res = await api.post<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/cancel`, { reason: reason || null });
     return res.data.data;
+  },
+  /** Bill what's done and not billed: a new draft invoice, or added to the order's draft. */
+  async invoice(id: string, payload: { tax_rate?: number; invoice_date?: string | null; due_date?: string | null; notes?: string | null } = {}) {
+    const res = await api.post<ApiResponse<JobOrder> & {
+      invoice: { id: string; ref_id: string | null; total_amount: number; lines: number; updated: boolean };
+      added: { trips: number; work: number };
+      no_price: (string | null)[];
+    }>(`/job-orders/${encodeURIComponent(id)}/invoice`, payload);
+    return res.data;
   },
   /** Give confirmed trips of the order a driver / truck; clashes come back in `skipped` unless allowed. */
   async assignTrips(id: string, payload: { trip_ids: string[]; driver_id?: string | null; vehicle_id?: string | null; allow_clash?: boolean }) {

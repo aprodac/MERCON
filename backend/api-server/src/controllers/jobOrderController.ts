@@ -14,11 +14,16 @@ import { generateRefId } from '../utils/refId';
 import { isUuid } from '../utils/uuid';
 import { calculateBackendTripFinancials } from '../utils/tripFinancials';
 import { createTrip, dispatchTrip, findScheduleClash, updateTripStatus } from './tripController';
+import { nextInvoiceRefId, populateLinesFromTrips } from './invoiceController';
+import { getEnabledModules } from './settingsController';
+import { invoiceTotals, lineAmounts } from '../utils/invoiceMath';
+import { logAuditEvent } from '../services/auditService';
 import {
   UNSTARTED_TRIP_STATUSES,
   WORK_AS_TRIP,
   addMoney,
   cleanAssignments,
+  dueDateFromTerms,
   emptyMoney,
   internalClashes,
   lineProgress,
@@ -32,6 +37,7 @@ import {
   tripWindow,
   unitsFromTimes,
   wantedFor,
+  workInvoiceLine,
   workMoney,
   workPlannedEnd,
   type LineStop,
@@ -194,6 +200,14 @@ export const assignTripsBody = z.object({
   /** The person saw the clash and wants it booked anyway. */
   allow_clash: z.boolean().default(false),
 }).refine((b) => b.driver_id || b.vehicle_id, 'Pick a driver or a truck');
+
+export const invoiceJobOrderBody = z.object({
+  invoice_date: optDate,
+  due_date: optDate,
+  /** VAT % (Saudi standard 15; 0 for zero-rated). */
+  tax_rate: z.coerce.number().min(0).max(100).optional(),
+  notes: optText(4000),
+});
 
 export const suggestionsQuery = z.object({
   customer_id: z.string().uuid().optional(),
@@ -363,6 +377,8 @@ function headerData(body: z.infer<typeof updateJobOrderBody>) {
 
 /* ─── Loading an order with its trips, work and money ────────────────────── */
 
+const invoiceBrief = { id: true, ref_id: true, status: true, total_amount: true, balance_due: true, invoice_date: true } as const;
+
 const tripInclude = {
   driver: { select: { id: true, first_name: true, last_name: true } },
   vehicle: { select: { id: true, plate_number: true } },
@@ -374,6 +390,8 @@ const tripInclude = {
     select: { stop_type: true, stop_sequence: true, location_name: true, actual_arrival: true, actual_departure: true, location: { select: { name: true } } },
     orderBy: { stop_sequence: 'asc' },
   },
+  invoice: { select: invoiceBrief },
+  invoiceLines: { where: { invoice: { status: { not: 'Void' } } }, select: { invoice: { select: invoiceBrief } } },
 } satisfies Prisma.TripInclude;
 
 const orderInclude = {
@@ -384,9 +402,13 @@ const orderInclude = {
       quotation: { select: { id: true, quotation_number: true, name: true } },
       provider: { select: { id: true, name: true } },
       trips: { where: { deletedAt: null }, include: tripInclude, orderBy: [{ planned_start: 'asc' }, { createdAt: 'asc' }] },
-      works: { orderBy: { work_no: 'asc' } },
+      works: {
+        orderBy: { work_no: 'asc' },
+        include: { invoiceLines: { where: { invoice: { status: { not: 'Void' } } }, select: { invoice: { select: invoiceBrief } } } },
+      },
     },
   },
+  invoices: { where: { status: { not: 'Void' } }, select: invoiceBrief, orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.JobOrderInclude;
 
 type LoadedOrder = Prisma.JobOrderGetPayload<{ include: typeof orderInclude }>;
@@ -469,6 +491,18 @@ async function namesFor(lines: { assignments: unknown }[]): Promise<PeopleNames>
   };
 }
 
+type InvoiceBrief = { id: string; ref_id: string | null; status: string; total_amount: Prisma.Decimal; balance_due: Prisma.Decimal; invoice_date: Date };
+const briefOut = (i: InvoiceBrief) => ({ id: i.id, ref_id: i.ref_id, status: i.status, total_amount: Number(i.total_amount), balance_due: Number(i.balance_due), invoice_date: i.invoice_date });
+
+/** The non-void invoice a trip is on (issued: trip.invoice; draft: a line), else null. */
+function tripInvoice(t: LoadedTrip): InvoiceBrief | null {
+  if (t.invoice && t.invoice.status !== 'Void') return t.invoice;
+  return t.invoiceLines[0]?.invoice ?? null;
+}
+
+/** A completed trip not on any invoice yet, with a price: ready to bill. */
+const tripBillable = (t: LoadedTrip) => t.status === 'Completed' && !tripInvoice(t);
+
 function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boolean, names: PeopleNames | null = null) {
   let actual = emptyMoney();
   let planned = emptyMoney();
@@ -537,6 +571,8 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
             loaded_at: pickup?.actual_departure ?? null,
             price: m.price,
             cost: Math.round((m.driverPay + m.subcontract + m.expenses) * 100) / 100,
+            invoice: tripInvoice(t) ? briefOut(tripInvoice(t)!) : null,
+            billable: tripBillable(t),
           };
         }),
         works: worksMoney.map(({ w, m }) => ({
@@ -557,6 +593,8 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
           late: w.status === 'Planned' && !!w.planned_start && w.planned_start.getTime() < now - 30 * 60_000,
           price: m.price,
           cost: Math.round(((m.operating ?? 0) + m.subcontract) * 100) / 100,
+          invoice: w.invoiceLines[0]?.invoice ? briefOut(w.invoiceLines[0].invoice) : null,
+          billable: w.status === 'Done' && !w.invoiceLines.length,
         })),
       } : {}),
     };
@@ -570,6 +608,41 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
     missing: o.status === 'Confirmed' ? lines.reduce((s, l) => s + l.progress.missing, 0) : 0,
   };
   const overdue = !!o.needed_by && o.needed_by.getTime() < now && (status === 'Confirmed' || status === 'InProgress');
+
+  // Billing: what is ready (done, not on an invoice) and the invoices that hold this order's work.
+  // Trips are billed at their base price, as on every invoice (extra charges are added on the invoice).
+  let toBillCount = 0; let toBillAmount = 0; let noPrice = 0;
+  const seen = new Map<string, InvoiceBrief>();
+  for (const inv of o.invoices) seen.set(inv.id, inv);
+  for (const l of o.lines) {
+    for (const t of l.trips) {
+      const inv = tripInvoice(t);
+      if (inv) seen.set(inv.id, inv);
+      else if (tripBillable(t)) {
+        const base = Number(t.billing_amount ?? 0);
+        if (base > 0) { toBillCount++; toBillAmount += base; } else noPrice++;
+      }
+    }
+    const plan = planOf(l);
+    for (const w of l.works) {
+      const inv = w.invoiceLines[0]?.invoice;
+      if (inv) seen.set(inv.id, inv);
+      else if (w.status === 'Done') {
+        toBillCount++;
+        toBillAmount += workMoney(plan, { status: w.status, headcount: w.headcount, actual_units: num(w.actual_units) }).price;
+      }
+    }
+  }
+  const invoices = [...seen.values()].sort((a, b) => a.invoice_date.getTime() - b.invoice_date.getTime()).map(briefOut);
+  const billing = {
+    to_bill_count: toBillCount,
+    to_bill_amount: Math.round(toBillAmount * 100) / 100,
+    no_price_count: noPrice,
+    invoiced_amount: Math.round(invoices.filter((i) => i.status !== 'Draft').reduce((a, i) => a + i.total_amount, 0) * 100) / 100,
+    outstanding: Math.round(invoices.filter((i) => i.status !== 'Draft').reduce((a, i) => a + i.balance_due, 0) * 100) / 100,
+    draft_invoice: invoices.find((i) => i.status === 'Draft' && o.invoices.some((x) => x.id === i.id)) ?? null,
+    invoices,
+  };
   const attention = {
     needs_driver: status === 'Cancelled' || status === 'Draft' ? 0 : needsDriver,
     missing: progress.missing,
@@ -593,6 +666,7 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
     createdAt: o.createdAt,
     updatedAt: o.updatedAt,
     services: [...new Set(o.lines.map((l) => l.service))],
+    billing,
     lines,
     progress,
     attention,
@@ -1086,9 +1160,19 @@ export const updateJobOrderWork = async (req: Request, res: Response) => {
     const body = req.body as z.infer<typeof workUpdateBody>;
     const work = await prisma.jobOrderWork.findFirst({
       where: { id: String(req.params.workId), line: { orderId: id } },
-      include: { line: { select: { rate_unit: true, planned_units: true, duration_hours: true, order: { select: { status: true } } } } },
+      include: {
+        line: { select: { rate_unit: true, planned_units: true, duration_hours: true, order: { select: { status: true } } } },
+        invoiceLines: { where: { invoice: { status: { not: 'Void' } } }, select: { invoice: { select: { ref_id: true, status: true } } } },
+      },
     });
     if (!work) throw new OrderError(404, 'NOT_FOUND', 'Work not found');
+    // Billed work keeps the figures it was billed on: undo the invoice first (delete the draft line, or void / credit it).
+    const billedOn = work.invoiceLines[0]?.invoice;
+    const changesBilling = body.action === 'reopen' || body.action === 'cancel' || body.actual_units !== undefined
+      || body.actual_start !== undefined || body.actual_end !== undefined || body.headcount !== undefined;
+    if (billedOn && changesBilling) {
+      throw new OrderError(409, 'ALREADY_BILLED', `This work is on invoice ${billedOn.ref_id ?? ''} (${billedOn.status}). ${billedOn.status === 'Draft' ? 'Take it off the draft' : 'Void or credit the invoice'} before changing its time or hours.`);
+    }
     if (work.line.order.status !== 'Confirmed') throw new OrderError(409, 'NOT_CONFIRMED', work.line.order.status === 'Draft' ? 'Confirm the order first.' : 'This order is cancelled.');
 
     const now = new Date();
@@ -1201,6 +1285,130 @@ export const assignJobOrderTrips = async (req: Request, res: Response) => {
     res.json({ success: true, data: await loadOrder(id), assigned, skipped });
   } catch (err) {
     fail(res, err, 'assign the trips');
+  }
+};
+
+/**
+ * POST /job-orders/:id/invoice — bills what the order has done and not billed yet: completed trips
+ * (at their base price, like every invoice — the same lines Invoices makes) and finished machines /
+ * crews (billable units × headcount × price). Makes a draft invoice linked to the order, or, when the
+ * order already has a draft, adds the new work to it (lines someone typed on it stay). Issuing, ZATCA
+ * and payments then happen on the invoice as usual. Nothing on a non-void invoice is billed again.
+ */
+export const invoiceJobOrder = async (req: Request, res: Response) => {
+  try {
+    const id = await findOrderId(String(req.params.id));
+    const body = req.body as z.infer<typeof invoiceJobOrderBody>;
+    if (!(await getEnabledModules()).has('invoices')) throw new OrderError(403, 'MODULE_DISABLED', 'Invoices are switched off on this deployment.');
+    const order = await prisma.jobOrder.findUniqueOrThrow({
+      where: { id },
+      include: {
+        customer: { select: { id: true, name: true, payment_terms: true } },
+        invoices: { where: { status: 'Draft' }, include: { lines: true }, orderBy: { createdAt: 'asc' }, take: 1 },
+        lines: {
+          orderBy: { line_no: 'asc' },
+          include: {
+            trips: { where: { deletedAt: null, status: 'Completed', invoiceId: null }, select: { id: true, ref_id: true, billing_amount: true, invoiceLines: { select: { invoiceId: true, invoice: { select: { status: true } } } } } },
+            works: { where: { status: 'Done' }, include: { invoiceLines: { select: { invoiceId: true, invoice: { select: { status: true } } } } } },
+          },
+        },
+      },
+    });
+    if (order.status === 'Draft') throw new OrderError(409, 'NOT_CONFIRMED', 'Confirm the order first.');
+    const draft = order.invoices[0] ?? null;
+    // On a non-void invoice other than our own draft = already billed
+    const elsewhere = (ls: { invoiceId: string; invoice: { status: string } }[]) => ls.some((x) => x.invoice.status !== 'Void' && x.invoiceId !== draft?.id);
+
+    const trips = order.lines.flatMap((l) => l.trips).filter((t) => !elsewhere(t.invoiceLines));
+    const priced = trips.filter((t) => Number(t.billing_amount ?? 0) > 0);
+    const noPrice = trips.filter((t) => !(Number(t.billing_amount ?? 0) > 0)).map((t) => t.ref_id);
+    const works = order.lines.flatMap((l) => l.works.filter((w) => !elsewhere(w.invoiceLines)).map((w) => ({ l, w })));
+    if (!priced.length && !works.length) {
+      throw new OrderError(409, 'NOTHING_TO_BILL', noPrice.length
+        ? `Nothing to bill: ${noPrice.join(', ')} ${noPrice.length === 1 ? 'has' : 'have'} no price. Set it on the trip first.`
+        : 'Nothing to bill yet: trips must be completed and equipment / crews marked done.');
+    }
+
+    // Saudi standard VAT unless said otherwise; an existing draft keeps its own rate
+    const taxRate = body.tax_rate ?? (draft ? Number(draft.tax_rate) : 15);
+    const tripLines = await populateLinesFromTrips(priced.map((t) => t.id), taxRate);
+    const workLines = works.map(({ l, w }) => {
+      const b = workInvoiceLine(
+        { service: l.service, resource_type: l.resource_type, site_name: l.site_name, rate_unit: l.rate_unit, planned_units: num(l.planned_units), unit_price: num(l.unit_price) },
+        { headcount: w.headcount, actual_units: num(w.actual_units), resource_label: w.resource_label, reference: w.reference },
+      );
+      return { tripId: null, jobOrderWorkId: w.id, description: b.description, ...lineAmounts({ quantity: b.quantity, rate: b.rate, tax_rate: taxRate }) };
+    });
+    // Lines someone added on the draft by hand (not a trip, not order work) stay as they are.
+    const kept = (draft?.lines ?? []).filter((x) => !x.tripId && !x.jobOrderWorkId).map((x) => ({
+      tripId: null, jobOrderWorkId: null, description: x.description,
+      ...lineAmounts({ quantity: x.quantity, rate: Number(x.rate), discount_pct: Number(x.discount_pct), tax_rate: Number(x.tax_rate) }),
+    }));
+    const all = [...tripLines.map((x) => ({ ...x, jobOrderWorkId: null })), ...workLines, ...kept];
+    const totals = invoiceTotals(all);
+    const by = userId(req);
+    const lineData = all.map((x) => ({
+      tripId: x.tripId, jobOrderWorkId: x.jobOrderWorkId, description: x.description, quantity: x.quantity, rate: x.rate,
+      discount_pct: x.discount_pct, amount: x.amount, tax_rate: x.tax_rate, tax_amount: x.tax_amount,
+    }));
+
+    let invoiceId: string;
+    if (draft) {
+      await prisma.$transaction([
+        prisma.invoiceLine.deleteMany({ where: { invoiceId: draft.id } }),
+        prisma.invoice.update({
+          where: { id: draft.id },
+          data: {
+            tax_rate: taxRate, subtotal: totals.subtotal, tax_amount: totals.tax_amount, total_amount: totals.total, balance_due: totals.total,
+            ...(body.invoice_date ? { invoice_date: new Date(body.invoice_date) } : {}),
+            ...(body.due_date ? { due_date: new Date(body.due_date) } : {}),
+            updated_by: by,
+            lines: { create: lineData },
+          },
+        }),
+      ]);
+      invoiceId = draft.id;
+    } else {
+      const invoiceDate = body.invoice_date ? new Date(body.invoice_date) : new Date();
+      const inv = await prisma.invoice.create({
+        data: {
+          ref_id: await nextInvoiceRefId(),
+          customerId: order.customerId,
+          jobOrderId: order.id,
+          invoice_date: invoiceDate,
+          due_date: body.due_date ? new Date(body.due_date) : dueDateFromTerms(order.customer.payment_terms, invoiceDate),
+          status: 'Draft',
+          subtotal: totals.subtotal, tax_rate: taxRate, tax_amount: totals.tax_amount, total_amount: totals.total,
+          paid_amount: 0, balance_due: totals.total, currency: 'SAR',
+          po_number: order.customer_reference || null,
+          terms: order.customer.payment_terms ?? null,
+          notes: [`Order ${order.ref_id}`, body.notes].filter(Boolean).join('\n'),
+          created_by: by, updated_by: by,
+          lines: { create: lineData },
+        },
+        select: { id: true },
+      });
+      invoiceId = inv.id;
+    }
+    const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { id: true, ref_id: true, status: true, total_amount: true, _count: { select: { lines: true } } } });
+    await logAuditEvent({
+      req, action: draft ? 'INVOICE_DRAFT_UPDATED' : 'INVOICE_DRAFT_CREATED', entityType: 'Invoice', entityId: invoiceId,
+      metadata: { ref_id: invoice.ref_id, job_order: order.ref_id, trips: priced.length, work: works.length, total_amount: Number(invoice.total_amount) },
+    });
+    res.status(draft ? 200 : 201).json({
+      success: true,
+      data: await loadOrder(id),
+      invoice: { id: invoice.id, ref_id: invoice.ref_id, total_amount: Number(invoice.total_amount), lines: invoice._count.lines, updated: !!draft },
+      billed: { trips: priced.length, work: works.length },
+      /** Newly put on the invoice by this call (0 + 0 = the draft was already up to date). */
+      added: {
+        trips: priced.filter((t) => !t.invoiceLines.some((x) => x.invoiceId === draft?.id)).length,
+        work: works.filter(({ w }) => !w.invoiceLines.some((x) => x.invoiceId === draft?.id)).length,
+      },
+      no_price: noPrice,
+    });
+  } catch (err) {
+    fail(res, err, 'make the invoice');
   }
 };
 
