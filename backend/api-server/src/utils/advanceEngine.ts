@@ -469,7 +469,7 @@ export async function voidAdvance(advanceId: string, userId?: string | null) {
     const appliedAmount = new Prisma.Decimal(advance.applied_amount);
     if (appliedAmount.greaterThan(0)) {
       throw new AccountingError(
-        'Cannot void an advance that has already been applied. Revert applications first.',
+        'Cannot void an advance that has already been used. Reverse its uses first (open the advance → ⋯ on each use → Reverse).',
         'ADVANCE_ALREADY_APPLIED',
         400,
       );
