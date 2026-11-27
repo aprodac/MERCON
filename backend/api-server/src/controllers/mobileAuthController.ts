@@ -3,6 +3,7 @@ import { logger } from '../utils/logger';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import { prisma } from '../db';
+import { companyPlan } from '../services/plan/access';
 import { env } from '../config/env';
 import { recordDriverActivity } from '../services/driverPhone/activity';
 
@@ -122,6 +123,11 @@ export const mobileLogin = async (req: Request, res: Response) => {
         success: false,
         error: { code: 'INVALID_CREDENTIALS', message: 'Invalid phone number or password' }
       });
+    }
+
+    // Linaul plan: a suspended company signs nobody in.
+    if (!(await companyPlan()).access.canSignIn) {
+      return res.status(403).json({ success: false, error: { code: 'COMPANY_SUSPENDED', message: 'This company’s account is paused. Contact your office.' } });
     }
 
     const token = jwt.sign(

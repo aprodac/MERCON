@@ -16,18 +16,20 @@ import { createHash, randomBytes } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { z } from 'zod';
 import { Prisma, Role, TripStatus } from '@prisma/client';
+import { PLAN_KEYS, planDef } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
 import { logAuditEvent } from '../services/auditService';
 import { MIN_KEY_LENGTH, NonceCache, verify } from '../services/platform/signature';
 import { updateSettings } from './settingsController';
+import { LINAUL_SUPPORT_USERNAME, clearPlanCache, planSummary } from '../services/plan/access';
 
 const nonces = new NonceCache();
 const fail = (res: Response, status: number, code: string, message: string) => res.status(status).json({ success: false, error: { code, message } });
 
 /** The username of the one account support sessions sign in as (role Admin + superadmin flag, no password). */
-export const SUPPORT_USERNAME = 'linaul-support';
+export const SUPPORT_USERNAME = LINAUL_SUPPORT_USERNAME;
 
 // ─── Signed requests ──────────────────────────────────────────────────────────
 
@@ -63,13 +65,14 @@ export const platformStatus = async (_req: Request, res: Response) => {
   try {
     const monthStart = new Date(); monthStart.setUTCDate(1); monthStart.setUTCHours(0, 0, 0, 0);
     const started = Date.now();
-    const [settings, users, drivers, trucks, tripsThisMonth, activeSupport] = await Promise.all([
+    const [settings, users, drivers, trucks, tripsThisMonth, activeSupport, plan] = await Promise.all([
       prisma.settings.findUnique({ where: { id: 'singleton' } }),
       prisma.user.count({ where: { isActive: true, deletedAt: null, role: { not: Role.Driver }, username: { not: SUPPORT_USERNAME } } }),
       prisma.driver.count({ where: { deletedAt: null, isActive: true } }),
       prisma.vehicle.count({ where: { deletedAt: null } }),
       prisma.trip.count({ where: { deletedAt: null, status: { not: TripStatus.Cancelled }, createdAt: { gte: monthStart } } }),
       prisma.platformSupportSession.count({ where: { ended_at: null, ends_at: { gt: new Date() }, signed_in_at: { not: null } } }),
+      planSummary(),
     ]);
     res.json({
       success: true,
@@ -88,6 +91,8 @@ export const platformStatus = async (_req: Request, res: Response) => {
         modules: { enabled: settings?.enabledModules ?? [], hidden: settings?.hiddenModules ?? [], disabled_features: settings?.disabledFeatures ?? [] },
         maintenance: { on: settings?.maintenanceMode ?? false, banner: settings?.maintenanceBanner ?? null },
         active_support_sessions: activeSupport,
+        // Linaul plan, limits with usage, trial and access (services/plan/access.ts).
+        plan,
       },
     });
   } catch (error) {
@@ -120,6 +125,53 @@ export const platformConfig = async (req: Request, res: Response) => {
   req.body = body;
   (req as any).platformActor = `Linaul Control Center (${who.data.by})`;
   return updateSettings(req, res);
+};
+
+// ─── Plan and trial ───────────────────────────────────────────────────────────
+
+const limit = z.number().int().min(0).max(100_000).nullable();
+const planBody = z.object({
+  by: z.string().trim().min(2).max(80),
+  plan: z.enum(PLAN_KEYS).nullable().optional(),
+  limits: z.object({ drivers: limit, users: limit }).partial().optional(),
+  trial_ends_at: z.string().datetime({ offset: true }).nullable().optional(),
+  access: z.enum(['full', 'read_only', 'suspended']).optional(),
+});
+
+/**
+ * PUT /platform/plan — the company's Linaul plan, its limits (null = no limit), trial end and
+ * access (full / read_only / suspended). Limits default to the plan's when a plan is chosen and
+ * no limits are sent. Takes effect within seconds (the access cache is cleared).
+ */
+export const platformPlan = async (req: Request, res: Response) => {
+  const parsed = planBody.safeParse(req.body ?? {});
+  if (!parsed.success) return fail(res, 400, 'VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Check the request');
+  const b = parsed.data;
+  const data: Prisma.SettingsUpdateInput = {};
+  if (b.plan !== undefined) {
+    data.planKey = b.plan;
+    const def = planDef(b.plan);
+    if (def && !b.limits) { data.limitDrivers = def.limits.drivers; data.limitUsers = def.limits.users; }
+  }
+  if (b.limits?.drivers !== undefined) data.limitDrivers = b.limits.drivers;
+  if (b.limits?.users !== undefined) data.limitUsers = b.limits.users;
+  if (b.trial_ends_at !== undefined) data.trialEndsAt = b.trial_ends_at ? new Date(b.trial_ends_at) : null;
+  if (b.access) data.accessMode = b.access;
+  if (!Object.keys(data).length) return fail(res, 400, 'VALIDATION_ERROR', 'Nothing to change: send plan, limits, trial_ends_at or access.');
+  try {
+    const before = await planSummary();
+    await prisma.settings.upsert({ where: { id: 'singleton' }, update: data, create: { id: 'singleton', ...(data as Prisma.SettingsCreateInput) } });
+    clearPlanCache();
+    const after = await planSummary();
+    await logAuditEvent({
+      req, action: 'PLAN_CHANGED', entityType: 'Settings', entityId: 'singleton',
+      metadata: { by: `Linaul Control Center (${b.by})`, before: { plan: before.plan, limits: before.limits, trial_ends_at: before.trial_ends_at, access: before.access_setting }, after: { plan: after.plan, limits: after.limits, trial_ends_at: after.trial_ends_at, access: after.access_setting } },
+    });
+    res.json({ success: true, data: after });
+  } catch (error) {
+    logger.error({ err: error }, '[platform] plan update failed');
+    fail(res, 500, 'SERVER_ERROR', 'Could not save the plan');
+  }
 };
 
 // ─── Support sessions ─────────────────────────────────────────────────────────

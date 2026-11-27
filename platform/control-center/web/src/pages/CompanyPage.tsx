@@ -7,12 +7,13 @@ import {
 } from '@mercon/shared-types';
 import { api, logoSrc, type Activity, type Company, type CompanyStatus, type Invite, type SupportSession } from '../api';
 import { InviteDialog } from '../invite';
+import { PlanTab } from './PlanTab';
 import { Page, can, useMe } from '../App';
 import { BrandForm, BrandPreview, type BrandDraft } from '../brand';
 import { ActivityList } from './ActivityPage';
 import { Button, Card, CompanyLogo, Dialog, Field, Pill, STATUS_TONE, Tabs, ago, cn, health, inputCls, useToast, when } from '../ui';
 
-type Tab = 'overview' | 'modules' | 'branding' | 'support' | 'settings' | 'activity';
+type Tab = 'overview' | 'plan' | 'modules' | 'branding' | 'support' | 'settings' | 'activity';
 
 export default function CompanyPage() {
   const { id } = useParams();
@@ -60,10 +61,11 @@ export default function CompanyPage() {
           <span><b>Can’t reach this company’s system.</b> {c.last_check.error} Its modules, brand and support can’t be changed until it answers.</span></div>
       )}
       <Tabs<Tab> value={tab} onChange={setTab} items={[
-        { key: 'overview', label: 'Overview' }, { key: 'modules', label: 'Modules' }, { key: 'branding', label: 'Branding' },
+        { key: 'overview', label: 'Overview' }, { key: 'plan', label: 'Plan' }, { key: 'modules', label: 'Modules' }, { key: 'branding', label: 'Branding' },
         { key: 'support', label: 'Support', badge: st?.active_support_sessions || undefined }, { key: 'settings', label: 'Settings' }, { key: 'activity', label: 'Activity' },
       ]} />
       {tab === 'overview' && <Overview c={c} />}
+      {tab === 'plan' && <PlanTab c={c} />}
       {tab === 'modules' && <ModulesTab c={c} />}
       {tab === 'branding' && <BrandingTab c={c} />}
       {tab === 'support' && <SupportTab c={c} onOpen={() => setSupportOpen(true)} />}

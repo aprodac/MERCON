@@ -58,6 +58,12 @@ export function health(c: Company): { tone: Tone; label: string } {
   if (!c.last_check) return { tone: 'grey', label: 'Not checked' };
   if (!c.last_check.ok) return { tone: 'bad', label: 'Can’t reach' };
   if (c.last_check.status?.maintenance.on) return { tone: 'warn', label: 'Maintenance' };
+  const p = c.last_check.status?.plan;
+  if (p?.access.state === 'suspended') return { tone: 'grey', label: 'Paused' };
+  if (p?.access.state === 'read_only') return { tone: 'bad', label: 'Read-only' };
+  if (p?.access.state === 'grace') return { tone: 'warn', label: 'Trial ended' };
+  if (p?.access.state === 'trial_ending') return { tone: 'warn', label: `Trial: ${p.access.daysLeft} d left` };
+  if (p && (p.levels.drivers === 'over' || p.levels.users === 'over')) return { tone: 'warn', label: 'Over its limit' };
   return { tone: 'ok', label: 'Healthy' };
 }
 

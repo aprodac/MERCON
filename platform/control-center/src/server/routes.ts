@@ -8,7 +8,7 @@ import { Router, type Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import type { Client, ClientSnapshot } from '@prisma/client';
-import { FEATURE_KEYS, MODULE_KEYS } from '@mercon/shared-types';
+import { FEATURE_KEYS, MODULE_KEYS, PLAN_KEYS } from '@mercon/shared-types';
 import { prisma } from './db';
 import { env } from './env';
 import { decrypt, encrypt } from './crypto';
@@ -232,6 +232,11 @@ router.patch('/clients/:id', requireStaff('Owner', 'Engineer'), async (req: Staf
   if (b.api_base || b.platform_key) {
     try { await platformCall(apiBase, key, 'GET', '/platform/status'); } catch (e) { return platformFail(res, e); }
   }
+  // Suspended here = paused in their system too (nobody signs in); leaving Suspended switches it back on.
+  if (b.status && (b.status === 'Suspended') !== (c.status === 'Suspended')) {
+    try { await platformCall(apiBase, key, 'PUT', '/platform/plan', { by: req.staff!.name, access: b.status === 'Suspended' ? 'suspended' : 'full' }); }
+    catch (e) { return platformFail(res, e); }
+  }
   await prisma.client.update({
     where: { id: c.id },
     data: {
@@ -296,6 +301,33 @@ router.put('/clients/:id/config', requireStaff('Owner', 'Support'), async (req: 
     await platformCall(c.api_base, decrypt(c.platform_key_enc), 'PUT', '/platform/config', { ...b, by: req.staff!.name });
   } catch (e) { return platformFail(res, e); }
   await record(req.staff!.id, 'changed client settings', c.id, { changed: Object.keys(b) });
+  await checkClient(c);
+  const row = await prisma.client.findUniqueOrThrow({ where: { id: c.id }, include: withLast });
+  res.json({ success: true, data: presentClient(row) });
+});
+
+// ─── Plan and trial (Owner, Support) ──────────────────────────────────────────
+
+const limitVal = z.number().int().min(0).max(100_000).nullable();
+const planBody = z.object({
+  plan: z.enum(PLAN_KEYS).nullable().optional(),
+  limits: z.object({ drivers: limitVal, users: limitVal }).partial().optional(),
+  trial_ends_at: z.string().datetime({ offset: true }).nullable().optional(),
+  access: z.enum(['full', 'read_only', 'suspended']).optional(),
+});
+
+/** PUT /clients/:id/plan — plan, limits, trial end and access in the company's system (PUT /platform/plan). */
+router.put('/clients/:id/plan', requireStaff('Owner', 'Support'), async (req: StaffRequest, res) => {
+  const b = parse(planBody, req.body, res);
+  if (!b) return;
+  const c = await prisma.client.findUnique({ where: { id: req.params.id } });
+  if (!c) return fail(res, 404, 'NOT_FOUND', 'Client not found');
+  try { await platformCall(c.api_base, decrypt(c.platform_key_enc), 'PUT', '/platform/plan', { ...b, by: req.staff!.name }); }
+  catch (e) { return platformFail(res, e); }
+  // Keep the company's status here in step with pausing it there.
+  if (b.access === 'suspended' && c.status !== 'Suspended') await prisma.client.update({ where: { id: c.id }, data: { status: 'Suspended' } });
+  if (b.access && b.access !== 'suspended' && c.status === 'Suspended') await prisma.client.update({ where: { id: c.id }, data: { status: b.trial_ends_at ? 'Trial' : 'Live' } });
+  await record(req.staff!.id, 'changed plan', c.id, b);
   await checkClient(c);
   const row = await prisma.client.findUniqueOrThrow({ where: { id: c.id }, include: withLast });
   res.json({ success: true, data: presentClient(row) });

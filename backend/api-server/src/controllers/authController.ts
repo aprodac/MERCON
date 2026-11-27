@@ -5,6 +5,7 @@ import { env } from '../config/env';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import { prisma } from '../db';
+import { companyPlan } from '../services/plan/access';
 import { createNotification } from './notificationController';
 import { phoneVariants } from './mobileAuthController';
 
@@ -52,6 +53,11 @@ export const login = async (req: Request, res: Response) => {
         success: false,
         error: { code: 'INVALID_CREDENTIALS', message: 'Invalid username or password' }
       });
+    }
+
+    // Linaul plan: a suspended company signs nobody in except Linaul's own accounts.
+    if (!user.isSuperAdmin && !(await companyPlan()).access.canSignIn) {
+      return res.status(403).json({ success: false, error: { code: 'COMPANY_SUSPENDED', message: 'This company’s account is paused. Contact Linaul.' } });
     }
 
     const jwtPayload = { 

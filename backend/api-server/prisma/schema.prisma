@@ -2435,6 +2435,15 @@ model Settings {
   maintenanceMode   Boolean @default(false)
   maintenanceBanner String?
 
+  // Linaul plan and trial (set by the Linaul Control Center, PUT /platform/plan; rules in shared-types plans.ts).
+  planKey      String?
+  // Active drivers / office users allowed (null = no limit).
+  limitDrivers Int?
+  limitUsers   Int?
+  trialEndsAt  DateTime? @db.Timestamptz
+  // 'full' | 'read_only' | 'suspended' — what Linaul set; trial dates can still make it read-only.
+  accessMode   String    @default("full")
+
   // Lowest driver-app version allowed to work ("1.2.0"). Older installs see an
   // "update required" screen. Null = no check (the default).
   driverAppMinVersion String?

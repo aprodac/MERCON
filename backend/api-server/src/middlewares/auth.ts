@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { setRequestUserId } from './requestContext';
+import { accessGate } from '../services/plan/access';
 
 export interface AuthenticatedUser {
   id: string;
@@ -60,7 +61,8 @@ export const authenticateJWT = async (req: AuthenticatedRequest, res: Response, 
           support,
         };
         setRequestUserId(freshUser.id);
-        return next();
+        // Linaul plan: suspended / read-only companies (services/plan/access.ts).
+        return accessGate(req, res, next);
       }
 
       // Standalone Driver fallback (Driver without an associated User record)
@@ -83,7 +85,7 @@ export const authenticateJWT = async (req: AuthenticatedRequest, res: Response, 
           driver_id: driver.id,
         };
         setRequestUserId(driver.id);
-        return next();
+        return accessGate(req, res, next);
       }
 
       return res.status(401).json({ success: false, error: { code: 'ACCOUNT_INACTIVE', message: 'Account is inactive or has been deactivated' } });

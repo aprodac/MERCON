@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { logger } from '../utils/logger';
 import { prisma } from '../db';
+import { noRoomMessage } from '../services/plan/access';
 import bcrypt from 'bcrypt';
 import { logAuditEvent } from '../services/auditService';
 
@@ -80,6 +81,12 @@ export const createUser = async (req: Request, res: Response) => {
     const password_hash = await bcrypt.hash(password, 10);
     const isActive = status ? status === 'Active' : true;
 
+    // Linaul plan limit on active office users.
+    if (isActive) {
+      const noRoom = await noRoomMessage('users');
+      if (noRoom) return res.status(409).json({ success: false, error: { code: 'PLAN_LIMIT', message: noRoom } });
+    }
+
     const newUser = await prisma.user.create({
       data: {
         name,
@@ -131,7 +138,7 @@ export const updateUser = async (req: Request, res: Response) => {
     const requester = requesterId ? await prisma.user.findUnique({ where: { id: requesterId }, select: { role: true, isSuperAdmin: true } }) : null;
     const isRequesterSuperAdmin = Boolean(requester?.isSuperAdmin);
 
-    const targetUser = await prisma.user.findUnique({ where: { id: id as string }, select: { id: true, role: true, isSuperAdmin: true, driver: { select: { id: true } } } });
+    const targetUser = await prisma.user.findUnique({ where: { id: id as string }, select: { id: true, role: true, isActive: true, isSuperAdmin: true, driver: { select: { id: true } } } });
     if (!targetUser) {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found' } });
     }
@@ -161,6 +168,11 @@ export const updateUser = async (req: Request, res: Response) => {
     }
     if (role) dataToUpdate.role = role;
     if (status) dataToUpdate.isActive = status === 'Active';
+    // Switching an office user back on counts against the Linaul plan limit.
+    if (dataToUpdate.isActive === true && !targetUser.isActive && !targetUser.isSuperAdmin && ['Admin', 'Operator'].includes(String(role ?? targetUser.role))) {
+      const noRoom = await noRoomMessage('users');
+      if (noRoom) return res.status(409).json({ success: false, error: { code: 'PLAN_LIMIT', message: noRoom } });
+    }
     if (password) {
       dataToUpdate.password_hash = await bcrypt.hash(password, 10);
     }

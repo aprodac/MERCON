@@ -16,6 +16,7 @@ import { Role } from '@prisma/client';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { logAuditEvent } from '../services/auditService';
+import { noRoomMessage } from '../services/plan/access';
 
 const HOURS = 72;
 const hash = (t: string) => createHash('sha256').update(t).digest('hex');
@@ -51,6 +52,8 @@ export const createAdminInvite = async (req: Request, res: Response) => {
       const what = clash.username === b.username ? 'username' : clash.email === b.email ? 'email' : 'phone number';
       return fail(res, 409, 'EXISTS', `Someone in this company already has this ${what}.`);
     }
+    const noRoom = await noRoomMessage('users');
+    if (noRoom) return fail(res, 409, 'PLAN_LIMIT', noRoom);
     const token = randomBytes(32).toString('base64url');
     const user = await prisma.user.create({
       data: { name: b.name, username: b.username, email: b.email || null, phone: b.phone || null, role: Role.Admin, isActive: true, password_hash: null },

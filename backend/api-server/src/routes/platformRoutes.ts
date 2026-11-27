@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
-  endSupportSessionByPlatform, listSupportSessions, openSupportSession, platformConfig, platformStatus, requirePlatformSignature,
+  endSupportSessionByPlatform, listSupportSessions, openSupportSession, platformConfig, platformPlan, platformStatus, requirePlatformSignature,
 } from '../controllers/platformController';
 import { validate } from '../middlewares/validate';
 import { createAdminInvite } from '../controllers/inviteController';
@@ -12,6 +12,7 @@ router.use(requirePlatformSignature);
 
 router.get('/status', platformStatus);
 router.put('/config', platformConfig);
+router.put('/plan', platformPlan);
 router.post('/admin-invites', createAdminInvite);
 router.get('/support-sessions', listSupportSessions);
 router.post('/support-sessions', openSupportSession);

@@ -1,5 +1,5 @@
 /** Control Center API client. The sign-in token lives in sessionStorage (gone when the tab closes). */
-import type { ModuleKey, FeatureKey } from '@mercon/shared-types';
+import type { AccessInfo, LimitLevel, ModuleKey, FeatureKey } from '@mercon/shared-types';
 
 const TOKEN = 'cc_token';
 export const token = {
@@ -37,6 +37,12 @@ export interface ClientStatus {
   modules: { enabled: ModuleKey[]; hidden: ModuleKey[]; disabled_features: FeatureKey[] };
   maintenance: { on: boolean; banner: string | null };
   active_support_sessions: number;
+  /** Linaul plan (client stacks from Phase 5 on; older ones don't send it). */
+  plan?: {
+    plan: string | null; plan_label: string | null; limits: { drivers: number | null; users: number | null };
+    usage: { drivers: number; users: number }; levels: { drivers: LimitLevel; users: LimitLevel };
+    trial_ends_at: string | null; access_setting: 'full' | 'read_only' | 'suspended'; access: AccessInfo;
+  };
 }
 export type CompanyStatus = 'Live' | 'Trial' | 'Demo' | 'Suspended';
 export interface Company {

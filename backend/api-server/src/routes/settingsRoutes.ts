@@ -8,6 +8,7 @@ import { updateDriverAppMinVersion } from '../controllers/driverPhoneController'
 import { getDataCleanupPreview, runDataCleanup } from '../controllers/dataCleanupController';
 import { getServerSnapshot, createServerSnapshot } from '../controllers/serverSnapshotController';
 import { getEtaAccuracy } from '../controllers/etaAccuracyController';
+import { planSummary } from '../services/plan/access';
 
 const router = Router();
 
@@ -16,6 +17,12 @@ router.get('/public', getPublicSettings);
 
 router.use(authenticateJWT);
 router.get('/', getSettings);
+
+// Linaul plan, limits with usage, trial and access: the web shows a banner from it (Admin, Operator).
+router.get('/plan', authorizeRoles('Admin', 'Operator'), async (_req, res) => {
+  try { res.json({ success: true, data: await planSummary() }); }
+  catch { res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not read the plan' } }); }
+});
 
 // Superadmin diagnostics & audit logs
 router.get('/health', requireSuperAdmin, getSystemHealth);

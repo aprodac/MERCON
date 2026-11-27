@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Boxes, Check, CheckCircle2, Copy, PlugZap, Server, TriangleAlert } from 'lucide-react';
-import { BUSINESS_PACKS, MODULES, packSelection } from '@mercon/shared-types';
+import { BUSINESS_PACKS, MODULES, PLANS, TRIAL_DAYS, TRIAL_PLAN, packSelection, planDef } from '@mercon/shared-types';
 import { ApiError, api, type Company, type CompanyStatus, type Invite } from '../api';
 import { slugUser } from '../invite';
 import { Page, can, useMe } from '../App';
@@ -25,6 +25,7 @@ export default function NewCompanyPage() {
   const [keyTouched, setKeyTouched] = useState(false);
   const [status, setStatus] = useState<CompanyStatus>('Live');
   const [ring, setRing] = useState<Company['ring']>('general');
+  const [plan, setPlan] = useState<string>(TRIAL_PLAN);
   const [appCode, setAppCode] = useState('');
   const [codeTouched, setCodeTouched] = useState(false);
   const [notes, setNotes] = useState('');
@@ -80,6 +81,10 @@ export default function NewCompanyPage() {
       } catch (e) {
         toast(`${name} added, but its modules and brand were not applied: ${e instanceof ApiError ? e.message : 'try again from its page'}.`, 'bad');
       }
+      // Plan, and the trial clock when it starts as a Trial (limits come from the plan).
+      try {
+        await api(`/clients/${c.id}/plan`, { method: 'PUT', body: { plan, ...(status === 'Trial' ? { trial_ends_at: new Date(Date.now() + TRIAL_DAYS * 86_400_000).toISOString() } : {}) } });
+      } catch (e) { toast(`The plan was not set: ${(e as Error).message}. Set it on the company’s Plan tab.`, 'bad'); }
       let invite: Invite | null = null;
       if (admin.on) {
         try { invite = await api<Invite>(`/clients/${c.id}/admin-invites`, { body: { name: admin.name.trim(), username: admin.username, email: admin.email.trim() || null, phone: admin.phone.trim() || null } }); }
@@ -117,6 +122,11 @@ export default function NewCompanyPage() {
             <Field label="Status">
               <div role="radiogroup" aria-label="Status" className="inline-flex flex-wrap gap-1 self-start rounded-lg bg-sunk p-1">
                 {(['Live', 'Trial', 'Demo'] as const).map((s) => <button key={s} type="button" role="radio" aria-checked={status === s} onClick={() => setStatus(s)} className={cn('rounded-md px-3 py-1.5 text-[13px] font-semibold', status === s ? 'bg-surface shadow-sm' : 'text-muted')}>{s}</button>)}
+              </div>
+            </Field>
+            <Field label="Plan" hint={status === 'Trial' ? `Starts a ${TRIAL_DAYS}-day trial with this plan’s limits; you can change it any time.` : 'Sets the driver and office-user limits; change it any time on the Plan tab.'}>
+              <div role="radiogroup" aria-label="Plan" className="inline-flex flex-wrap gap-1 self-start rounded-lg bg-sunk p-1">
+                {PLANS.map((p) => <button key={p.key} type="button" role="radio" aria-checked={plan === p.key} onClick={() => setPlan(p.key)} className={cn('rounded-md px-3 py-1.5 text-[13px] font-semibold', plan === p.key ? 'bg-surface shadow-sm' : 'text-muted')}>{p.label}</button>)}
               </div>
             </Field>
             <Field label="Release ring" hint="Pilot companies get each new release first, before everyone else.">
@@ -212,6 +222,7 @@ export default function NewCompanyPage() {
             <dl className="grid grid-cols-[140px_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-sm">
               <dt className="text-muted">Company</dt><dd className="font-semibold">{name} <span className="font-mono text-[12px] text-muted">({key})</span></dd>
               <dt className="text-muted">App code</dt><dd className="font-mono">{appCode || '— (not in the Linaul apps)'}</dd>
+              <dt className="text-muted">Plan</dt><dd>{planDef(plan)?.label}{status === 'Trial' ? ` · ${TRIAL_DAYS}-day trial` : ''} · {planDef(plan)?.limits.drivers ?? 'no limit on'} drivers, {planDef(plan)?.limits.users ?? 'no limit on'} office users</dd>
               <dt className="text-muted">Status</dt><dd>{status} · {ring === 'pilot' ? 'pilot ring' : 'everyone ring'}</dd>
               <dt className="text-muted">Kind of business</dt><dd>{BUSINESS_PACKS.find((p) => p.key === pack)?.label} · {sel.enabledModules.length} modules</dd>
               <dt className="text-muted">Name in the apps</dt><dd>{brand.appName}</dd>
