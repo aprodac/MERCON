@@ -22,7 +22,7 @@
  * and every report keep reading stops as before.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert } from 'react-native';
 import { Check, ChevronRight, CircleCheck, Clock3, Copy, MessageCircle, ScanText, Sparkles, Trash2 } from 'lucide-react-native';
 import { leftOnClock, longStayMin, stayText } from './leftTime';
 import { TRIP_LOG_READ_SURE, entryRead, isoToWall, readForStop, suggestForEntry, type TripLogSuggestion } from '@mercon/shared-types';
@@ -30,7 +30,7 @@ import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type TripPhase } from '../../../../lib/operator';
-import { ZoomableImage } from '../../../../components/ZoomableImage';
+import { MediaThumb, ZoomableImage } from '../../../../components/ZoomableImage';
 import { dutyOf, sendStatus, sortedStops, stopName, updateForLogEntry, type Formatters, type Stop } from '../tripDetailsModel';
 import { driverLogOf, logSuggestions, type LogEntry } from './DriverLog';
 import { Card, INK, MUTED, WA, WA_INK, WA_LIGHT, tap } from './parts';
@@ -261,7 +261,7 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
               <TouchableOpacity key={r.e.id} style={[s.todoRow, i === 0 && s.todoRowNext]} onPress={() => startReview(r.e.id)} activeOpacity={0.8}
                 accessibilityRole="button" accessibilityLabel={`${capital(noun)} ${r.n}, sent ${f.time(r.e.at)}, not checked. Check it`}>
                 <View>
-                  <Image source={{ uri: resolveMediaUrl(r.e.docs[0]?.file_url) ?? undefined }} style={s.thumb} />
+                  <MediaThumb uri={resolveMediaUrl(r.e.docs[0]?.file_url)} style={s.thumb} />
                   <View style={s.numTag}><Text style={s.moreText}>{r.n}</Text></View>
                   {r.e.docs.length > 1 ? <View style={s.more}><Text style={s.moreText}>+{r.e.docs.length - 1}</Text></View> : null}
                 </View>
@@ -726,7 +726,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
               {row.e.docs.map((d, k) => (
                 <TouchableOpacity key={d.id} onPress={() => { tap(); setDocIdx(k); }} activeOpacity={0.8}
                   accessibilityRole="button" accessibilityLabel={`${capital(noun)} ${k + 1} of ${row.e.docs.length} in this send`} accessibilityState={{ selected: k === docIdx }}>
-                  <Image source={{ uri: resolveMediaUrl(d.file_url) ?? undefined }} style={[s.docThumb, k === docIdx && s.docThumbOn]} />
+                  <MediaThumb uri={resolveMediaUrl(d.file_url)} style={[s.docThumb, k === docIdx && s.docThumbOn]} />
                 </TouchableOpacity>
               ))}
             </ScrollView>
