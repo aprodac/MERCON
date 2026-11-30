@@ -63,6 +63,11 @@ the dev deploy), then serves `https://control.linaul.com` once its DNS record po
 - Cloudflare → `linaul.com` → DNS → **A** record `control` → `82.29.167.128`, proxy **DNS only** (grey cloud).
   Added later? Re-run the dev workflow (Actions → CI/CD Pipeline (Dev) → Run workflow) to get the certificate.
 
+**The Linaul demo is listed by the deploy.** Each deploy registers `demo.linaul.com` as the company
+**Linaul Demo** (short name `linaul`, status Demo, company code `DEMO`, pilot ring) with the demo's own
+platform key read on the server (`src/server/registerClient.ts`; nothing is applied to the demo). Already
+listed: only its addresses and key are kept up to date, so changes made in the app stay.
+
 The keys live in `/etc/aprodac/control-center.env` on that server (root only), made on the first deploy.
 **Back up `CC_ENCRYPTION_KEY`** off the server: without it the stored company keys can't be read.
 
