@@ -86,6 +86,8 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
   const [amounts, setAmounts] = useState<Map<string, number>>(new Map());
   const [partyId, setPartyId] = useState<string>('');
   const [received, setReceived] = useState<number>(0);
+  // Overpayment (roadmap 2.2): the extra is kept as a customer advance instead of blocking the receipt
+  const [keepExtra, setKeepExtra] = useState(true);
   const [accountId, setAccountId] = useState('');
   const [date, setDate] = useState(today);
   const [method, setMethod] = useState('Bank transfer');
@@ -164,7 +166,11 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
   const total = workingDocs.reduce((s, d) => s + (amounts.get(d.id) ?? 0), 0);
   const unallocated = mode === 'collect' ? Math.round((received - total) * 100) / 100 : 0;
   const bankBefore = Number(bank?.book_balance ?? 0);
-  const bankAfter = mode === 'pay' ? bankBefore - total : bankBefore + total;
+  // Declared below; a function so it can be used before the `extra` line
+  function extraForBank() {
+    return mode === 'collect' && keepExtra && unallocated > 0.005 && Boolean(partyId) ? unallocated : 0;
+  }
+  const bankAfter = mode === 'pay' ? bankBefore - total : bankBefore + total + extraForBank();
 
   const setDocAmount = (doc: AgeingDocument, value: number) =>
     setAmounts((prev) => new Map(prev).set(doc.id, Math.max(0, Math.min(doc.balance, value || 0))));
@@ -172,7 +178,8 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
   const selectForPay = (predicate: (d: AgeingDocument) => boolean) =>
     setAmounts(new Map(documents.filter(predicate).map((d) => [d.id, d.balance])));
 
-  const valid = total > 0 && Boolean(accountId) && periodOpen && unallocated >= 0 && running === null;
+  const extra = mode === 'collect' && keepExtra && unallocated > 0.005 && Boolean(partyId) ? unallocated : 0;
+  const valid = (total > 0 || extra > 0) && Boolean(accountId) && periodOpen && unallocated >= 0 && (unallocated <= 0.005 || extra > 0 || mode === 'pay') && running === null;
 
   const execute = async () => {
     setConfirmOpen(false);
@@ -195,10 +202,29 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
         out.push({ doc, amount, ok: false, error: err?.response?.data?.error?.message || err?.message || 'Failed' });
       }
     }
+    if (extra > 0) {
+      const partyName = documents.find((d) => d.party_id === partyId)?.party_name ?? 'Customer';
+      const advDoc = { id: 'advance', ref_id: 'Advance', party_name: partyName } as unknown as AgeingDocument;
+      try {
+        const res = await financeService.createAdvance({
+          party_type: 'Customer',
+          party_id: partyId,
+          direction: 'Received',
+          amount: extra,
+          advance_date: date,
+          accountId,
+          memo: `Overpayment kept as an advance${reference ? ` · ${reference}` : ''}`,
+        });
+        out.push({ doc: { ...advDoc, ref_id: `Advance ${res?.data?.ref_id ?? ''}`.trim() } as AgeingDocument, amount: extra, ok: true, jeId: (res?.data as any)?.journalEntryId });
+      } catch (err: any) {
+        out.push({ doc: advDoc, amount: extra, ok: false, error: err?.response?.data?.error?.message || err?.response?.data?.message || err?.message || 'Failed' });
+      }
+    }
     setRunning(null);
     setResults(out);
     [...cfg.invalidate, ['bank-accounts'], ['journal-entries']].forEach((queryKey) => queryClient.invalidateQueries({ queryKey }));
-    const ok = out.filter((r) => r.ok).length;
+    const ok = out.filter((r) => r.ok && r.doc.id !== 'advance').length;
+    if (out.some((r) => r.ok && r.doc.id === 'advance')) toast.success(`SAR ${formatMoney(extra)} kept as an advance for this customer`);
     if (ok > 0) {
       toast.success(`${ok} ${ok === 1 ? cfg.documentNoun.slice(0, -1) : cfg.documentNoun} ${mode === 'pay' ? 'paid' : 'settled'}`);
       onSuccess?.();
@@ -210,7 +236,11 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
   const preview =
     mode === 'pay'
       ? [{ ...controlLine, debit: total, credit: 0 }, { ...bankLine, debit: 0, credit: total }]
-      : [{ ...bankLine, debit: total, credit: 0 }, { ...controlLine, debit: 0, credit: total }];
+      : [
+          { ...bankLine, debit: total + extra, credit: 0 },
+          ...(total > 0 ? [{ ...controlLine, debit: 0, credit: total }] : []),
+          ...(extra > 0 ? [{ account: { account_code: '', name: 'Customer advances (held for this customer)' }, debit: 0, credit: extra }] : []),
+        ];
 
   return (
     <>
@@ -372,13 +402,19 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                       ))}
                     </div>
                   )}
-                  {mode === 'collect' && unallocated > 0 && (
+                  {mode === 'collect' && unallocated > 0.005 && (
                     <Alert>
                       <AlertTriangle className="size-4" />
-                      <AlertDescription className="text-xs">
-                        SAR {formatMoney(unallocated)} is more than the open invoices. A payment can't exceed an invoice balance — record the
-                        extra as a{' '}
-                        <Link to={`/finance/advances/new?type=customer&party_id=${partyId}`} className="font-medium underline underline-offset-2">customer advance</Link>.
+                      <AlertDescription className="space-y-1.5 text-xs">
+                        <p>SAR {formatMoney(unallocated)} is more than the open invoices.</p>
+                        <label className="flex cursor-pointer items-start gap-2">
+                          <input type="checkbox" checked={keepExtra} onChange={(e) => setKeepExtra(e.target.checked)} className="mt-0.5 size-3.5 accent-[var(--brand,#FA634E)]" />
+                          <span>
+                            Keep the extra <span className="fin-num font-medium">SAR {formatMoney(unallocated)}</span> as an advance from this customer — it's held for them and can be
+                            used on their next invoice (Finance → Advances) or refunded.
+                          </span>
+                        </label>
+                        {!keepExtra && <p className="text-chip-negative-fg">Lower the amount received, or keep the extra as an advance.</p>}
                       </AlertDescription>
                     </Alert>
                   )}
@@ -416,7 +452,8 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                 <div className="grid grid-cols-3 gap-3 rounded-lg border bg-muted/40 p-3 text-xs">
                   <div>
                     <p className="text-muted-foreground">{mode === 'pay' ? 'Total to pay' : 'Total received'}</p>
-                    <p className="fin-num text-base font-semibold">{formatMoney(total)}</p>
+                    <p className="fin-num text-base font-semibold">{formatMoney(total + extra)}</p>
+                    {extra > 0 && <p className="text-[11px] text-muted-foreground">incl. {formatMoney(extra)} kept as an advance</p>}
                   </div>
                   <div>
                     <p className="text-muted-foreground">Bank before</p>

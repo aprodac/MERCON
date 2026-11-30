@@ -1,33 +1,48 @@
 /**
- * Route: /fuel — the fuel log (owner, 17 Nov). The company diesel price on top (edit it here), the
- * period's litres and cost, every truck's km per litre and cost per km (the cue for a truck
- * using too much), and the fills copied in from the Petro app. + Add fill opens the quick form.
+ * Route: /fuel?vehicle_id=… — the fuel log (owner, 17 Nov; redesigned 25 Nov to the Expenses look).
+ * A dark card with the period's fuel spend, litres and the fleet's km per litre; the company diesel
+ * price as one row (tap to change); then By truck — each truck's km per litre against the fleet,
+ * the ones using too much first — or Fills, copied in from the Petro app, grouped by day.
+ * "+" in the top bar adds a fill (for the picked truck when one is picked).
  */
 import React, { useMemo, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, Modal, Pressable, TextInput, ActivityIndicator } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Fuel, Pencil, Plus } from 'lucide-react-native';
+import { ChevronRight, Fuel, Gauge, Plus, Route as RouteIcon, TrendingDown, X } from 'lucide-react-native';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
 import { AppTopBar } from '@/components/AppTopBar';
 import { tap } from '../trips/details/components/parts';
-import { PERIODS, periodRange, rangeText, type PeriodId } from '../reports/reportModel';
-import { DataBar, Dropdown, Face, FilterGrid, MONO, R, ReportHeader, Sheet, SheetTabs, T, Who, type Col } from '../reports/reportUi';
+import { periodRange, type PeriodId } from '../reports/reportModel';
+import { Face } from '../reports/reportUi';
+import { Hero, HeroSegments, HeroStat, IconTile, MONO, Segments, Tag, addDaysYmd, money, riyadhYmd, shadow, todayYmd, u } from '../finance/financeUi';
 import { costsApi, type FuelEntry, type TruckFuel } from './costsApi';
-import { NO_OUTLINE, sar } from './formUi';
+import { C, NO_OUTLINE, Pill, f } from './formUi';
 
 type Tab = 'trucks' | 'fills';
-const FUEL_PERIODS = PERIODS.filter(([k]) => k !== 'today');
+const PERIODS: [PeriodId, string][] = [['week', '7 days'], ['month', 'This month'], ['last_month', 'Last month']];
+/** A truck this far under the fleet's km per litre is flagged (red); a little under is amber. */
+const BAD = 0.85;
+const FAIR = 0.95;
+
+const dayLabel = (day: string) => {
+  const today = todayYmd();
+  if (day === today) return 'Today';
+  if (day === addDaysYmd(today, -1)) return 'Yesterday';
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
+};
+const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Riyadh' });
 
 export default function FuelScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
+  const p = useLocalSearchParams<{ vehicle_id?: string }>();
   const [period, setPeriod] = useState<PeriodId>('month');
-  const [truck, setTruck] = useState('');
-  const [tab, setTab] = useState<Tab>('trucks');
+  const [truck, setTruck] = useState(p.vehicle_id ?? '');
+  const [tab, setTab] = useState<Tab>(p.vehicle_id ? 'fills' : 'trucks');
   const [editPrice, setEditPrice] = useState(false);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const { start, end } = periodRange(period);
@@ -35,115 +50,130 @@ export default function FuelScreen() {
   const ov = useQuery({ queryKey: ['fuel', 'overview', start, end], queryFn: () => costsApi.overview({ startDate: start, endDate: end }) });
   const fills = useQuery({ queryKey: ['fuel', 'fills', start, end, truck], queryFn: () => costsApi.fills({ startDate: start, endDate: end, vehicle_id: truck || undefined }) });
   const d = ov.data;
-  const trucks = d?.trucks ?? [];
-  const entries = fills.data?.entries ?? [];
+  const entries = useMemo(() => fills.data?.entries ?? [], [fills.data]);
+
   const fleetKmL = useMemo(() => {
-    const withEff = trucks.filter((t) => t.km_per_litre);
+    const withEff = (d?.trucks ?? []).filter((t) => t.km_per_litre);
     return withEff.length ? withEff.reduce((s, t) => s + t.km_per_litre!, 0) / withEff.length : null;
-  }, [trucks]);
-  const maxCostKm = Math.max(0.01, ...trucks.map((t) => t.cost_per_km ?? 0));
+  }, [d]);
+  const vsFleet = (t: TruckFuel) => (t.km_per_litre != null && fleetKmL ? t.km_per_litre / fleetKmL : null);
+  // The trucks using too much first, then by what they cost.
+  const trucks = useMemo(() => [...(d?.trucks ?? [])].sort((a, b) => {
+    const ra = vsFleet(a), rb = vsFleet(b);
+    const fa = ra != null && ra < BAD ? 0 : 1, fb = rb != null && rb < BAD ? 0 : 1;
+    return fa - fb || b.cost - a.cost;
+  }), [d, fleetKmL]); // eslint-disable-line react-hooks/exhaustive-deps
+  const heavy = trucks.filter((t) => (vsFleet(t) ?? 1) < BAD);
+  const best = Math.max(0.01, ...trucks.map((t) => t.km_per_litre ?? 0));
+  const picked = trucks.find((t) => t.vehicle.id === truck) ?? null;
 
-  const effColor = (k: number | null) => (k == null || fleetKmL == null ? R.faint : k >= fleetKmL * 0.95 ? R.ok : k >= fleetKmL * 0.85 ? R.warn : R.late);
+  const totals = picked
+    ? { cost: picked.cost, litres: picked.litres, fills: picked.fills, avg: picked.avg_price, kml: picked.km_per_litre, cpk: picked.cost_per_km }
+    : { cost: d?.totals.cost ?? 0, litres: d?.totals.litres ?? 0, fills: d?.totals.fills ?? 0, avg: d?.totals.avg_price ?? null, kml: fleetKmL, cpk: avgCostPerKm(trucks) };
 
-  const truckCols: Col<TruckFuel>[] = [
-    { key: 'truck', title: 'Truck', width: 132, render: (t) => <Who kind="truck" name={t.vehicle.plate} image={t.vehicle.image} strong size={24} /> },
-    { key: 'kml', title: 'Km / L', width: 74, align: 'right', fill: (t) => (t.km_per_litre != null && fleetKmL != null && t.km_per_litre < fleetKmL * 0.85 ? R.lateSoft : undefined), render: (t) => <T strong color={effColor(t.km_per_litre)}>{t.km_per_litre != null ? t.km_per_litre.toFixed(2) : '—'}</T> },
-    { key: 'cpk', title: 'SAR / km', width: 96, render: (t) => (t.cost_per_km != null ? <DataBar share={t.cost_per_km / maxCostKm} color={R.coral}><T strong>{t.cost_per_km.toFixed(2)}</T></DataBar> : <T dim>No km</T>) },
-    { key: 'cost', title: 'Cost', width: 92, align: 'right', render: (t) => <T strong>{sar(t.cost, 0)}</T> },
-    { key: 'litres', title: 'Litres', width: 76, align: 'right', render: (t) => <T>{Math.round(t.litres).toLocaleString()}</T> },
-    { key: 'km', title: 'Km', width: 96, align: 'right', render: (t) => <T dim={t.km == null}>{t.km != null ? `${t.km.toLocaleString()}${t.km_source === 'gps' ? ' · GPS' : ''}` : '—'}</T> },
-    { key: 'fills', title: 'Fills', width: 52, align: 'right', render: (t) => <T>{t.fills}</T> },
-    { key: 'odo', title: 'Last odo', width: 92, align: 'right', render: (t) => <T dim={t.last_odometer == null}>{t.last_odometer != null ? Math.round(t.last_odometer).toLocaleString() : '—'}</T> },
-  ];
+  const byDay = useMemo(() => {
+    const g = new Map<string, FuelEntry[]>();
+    for (const e of entries) { const k = riyadhYmd(e.at); g.set(k, [...(g.get(k) ?? []), e]); }
+    return [...g.entries()];
+  }, [entries]);
 
-  const fillCols: Col<FuelEntry>[] = [
-    {
-      key: 'truck', title: 'Truck', width: 132,
-      render: (e) => (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
-          <Face kind="truck" name={e.vehicle?.plate ?? '?'} image={e.vehicle?.image} size={22} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T strong>{e.vehicle?.plate ?? '—'}</T>
-            <T dim small>{new Date(e.at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Riyadh' })}</T>
-          </View>
-        </View>
-      ),
-    },
-    { key: 'litres', title: 'Litres', width: 70, align: 'right', render: (e) => <T strong>{e.litres != null ? e.litres.toFixed(1) : '—'}</T> },
-    { key: 'amount', title: 'SAR', width: 84, align: 'right', render: (e) => <T strong>{sar(e.amount)}</T> },
-    { key: 'price', title: 'Price', width: 60, align: 'right', fill: (e) => (e.price_per_litre != null && d?.price.price && Math.abs(e.price_per_litre - d.price.price) > 0.2 ? R.warnSoft : undefined), render: (e) => <T>{e.price_per_litre != null ? e.price_per_litre.toFixed(2) : '—'}</T> },
-    { key: 'odo', title: 'Odometer', width: 90, align: 'right', fill: (e) => (e.odometer_km == null ? R.warnSoft : undefined), render: (e) => <T dim={e.odometer_km == null} color={e.odometer_km == null ? R.warn : undefined}>{e.odometer_km != null ? Math.round(e.odometer_km).toLocaleString() : 'Missing'}</T> },
-    { key: 'station', title: 'Station', width: 140, render: (e) => <T>{e.station ?? '—'}</T> },
-    { key: 'trip', title: 'Trip', width: 140, render: (e) => (e.trip ? <Who kind="customer" name={e.trip.ref ?? '—'} image={e.trip.customer_logo} /> : <T dim>Truck only</T>) },
-    { key: 'driver', title: 'Driver', width: 130, render: (e) => (e.driver ? <Who kind="driver" name={e.driver.name} image={e.driver.avatar} /> : <T dim>—</T>) },
-    { key: 'paid', title: 'Paid with', width: 96, render: (e) => <T>{e.payment_method ?? '—'}</T> },
-  ];
-
-  const truckOpts = [{ value: '', label: 'All trucks' }, ...trucks.map((t) => ({ value: t.vehicle.id, label: t.vehicle.plate, image: t.vehicle.image, hint: `${t.fills}` }))];
+  const pickTruck = (id: string) => { tap(); setTruck(id); if (id) setTab('fills'); };
+  const addFill = () => router.push({ pathname: '/fuel-add', params: truck ? { vehicle_id: truck } : {} });
+  const refresh = () => { ov.refetch(); fills.refetch(); };
+  const price = d?.price;
 
   return (
     <SafeAreaView style={s.page} edges={['top']}>
-      <AppTopBar title="Fuel log" />
-      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 110 + insets.bottom }]} refreshControl={<RefreshControl refreshing={ov.isRefetching} onRefresh={() => { ov.refetch(); fills.refetch(); }} />}>
-        <ReportHeader kicker="Fuel" title="Fuel log" period={rangeText(start, end)} note="Fills copied in from the Petro app. Km per litre comes from the odometer readings." />
-
-        <TouchableOpacity activeOpacity={0.85} onPress={() => { tap(); setEditPrice(true); }} style={s.price} accessibilityRole="button" accessibilityLabel="Change the company fuel price">
-          <View style={s.priceIcon}><Fuel size={20} color="#fff" /></View>
-          <View style={{ flex: 1 }}>
-            <Text style={s.priceLabel}>Company diesel price</Text>
-            <Text style={[s.priceValue, MONO]}>{d?.price.price != null ? `SAR ${d.price.price.toFixed(2)} / L` : 'Not set'}</Text>
-            <Text style={s.priceSub}>{d?.price.updated_at ? `Changed ${new Date(d.price.updated_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}${d.price.updated_by ? ` by ${d.price.updated_by}` : ''}` : 'Prefills every fill and estimates trips with no receipt'}</Text>
+      <AppTopBar title="Fuel log" actions={[{ icon: Plus, label: 'Add fuel fill', onPress: addFill }]} />
+      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 60 + insets.bottom }]} refreshControl={<RefreshControl refreshing={ov.isRefetching} onRefresh={refresh} tintColor={C.brand} />}>
+        <Hero>
+          <HeroSegments value={period} onChange={setPeriod} options={PERIODS} />
+          <Text style={u.heroLabel}>{picked ? `Fuel · ${picked.vehicle.plate}` : 'Spent on fuel'}</Text>
+          <Text style={[u.heroAmount, MONO]}>{ov.isLoading ? '…' : money(totals.cost)}</Text>
+          <Text style={u.heroFoot}>
+            {[`${Math.round(totals.litres).toLocaleString('en-US')} L`, `${totals.fills} fill${totals.fills === 1 ? '' : 's'}`, totals.avg != null ? `avg SAR ${totals.avg.toFixed(2)} / L` : null].filter(Boolean).join('  ·  ')}
+          </Text>
+          {(heavy.length && !picked) || d?.totals.missing_odometer ? (
+            <View style={s.flags}>
+              {heavy.length && !picked ? (
+                <TouchableOpacity style={[s.flag, { backgroundColor: 'rgba(244,163,163,0.16)' }]} onPress={() => { tap(); setTab('trucks'); }} accessibilityRole="button" accessibilityLabel={`${heavy.length} trucks using 15% more fuel than the fleet`}>
+                  <TrendingDown size={13} color="#F4A3A3" strokeWidth={2.6} />
+                  <Text style={[s.flagText, { color: '#F4A3A3' }]}>{`${heavy.length} truck${heavy.length === 1 ? '' : 's'}`}</Text>
+                </TouchableOpacity>
+              ) : null}
+              {d?.totals.missing_odometer ? (
+                <TouchableOpacity style={[s.flag, { backgroundColor: 'rgba(245,197,122,0.16)' }]} onPress={() => { tap(); setTab('fills'); }} accessibilityRole="button" accessibilityLabel={`${d.totals.missing_odometer} fills with no odometer`}>
+                  <Gauge size={13} color="#F5C57A" strokeWidth={2.6} />
+                  <Text style={[s.flagText, { color: '#F5C57A' }]}>{`${d.totals.missing_odometer} no odo`}</Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+          ) : null}
+          <View style={u.heroStats}>
+            <HeroStat label={picked ? 'Km per litre' : 'Fleet km / L'} value={totals.kml != null ? totals.kml.toFixed(2) : '—'} tone={picked && vsFleet(picked) != null ? (vsFleet(picked)! < BAD ? 'bad' : vsFleet(picked)! < FAIR ? 'warn' : 'good') : undefined} />
+            <HeroStat label="SAR per km" value={totals.cpk != null ? totals.cpk.toFixed(2) : '—'} />
+            <HeroStat label={picked ? 'Fleet km / L' : 'Trucks'} value={picked ? (fleetKmL != null ? fleetKmL.toFixed(2) : '—') : String(d?.totals.trucks ?? trucks.length)} />
           </View>
-          <View style={s.edit}><Pencil size={14} color={R.xl} /><Text style={s.editText}>Change</Text></View>
+        </Hero>
+
+        {/* The company diesel price — one row, tap to change. */}
+        <TouchableOpacity style={s.price} activeOpacity={0.8} onPress={() => { tap(); setEditPrice(true); }} accessibilityRole="button" accessibilityLabel="Change the company diesel price">
+          <IconTile icon={Fuel} tone="coral" size={34} />
+          <Text style={[s.priceLabel, { flex: 1 }]}>Diesel</Text>
+          {price?.price != null ? <Text style={[s.priceValue, MONO]}>{`SAR ${price.price.toFixed(2)}`}<Text style={s.priceUnit}> / L</Text></Text> : <Tag text="Not set" tone="warn" />}
+          <ChevronRight size={18} color={C.faint} />
         </TouchableOpacity>
 
-        <FilterGrid>
-          <Dropdown label="Period" value={period} onChange={(v) => setPeriod(v as PeriodId)} options={FUEL_PERIODS.map(([k, l]) => ({ value: k, label: l }))} />
-          <Dropdown face="truck" label="Truck" value={truck} onChange={(v) => { setTruck(v); if (v) setTab('fills'); }} options={truckOpts} placeholder="All trucks" />
-        </FilterGrid>
+        <Segments<Tab>
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'trucks', label: `By truck · ${trucks.length}` },
+            { value: 'fills', label: `Fills · ${fills.isLoading ? '–' : entries.length}` },
+          ]}
+        />
 
-        {ov.isLoading ? <SkeletonBlock height={120} radius={4} /> : d ? (
-          <View style={s.summary}>
-            <Fig label="Fuel cost" value={`SAR ${sar(d.totals.cost, 0)}`} big />
-            <View style={s.figRow}>
-              <Fig label="Litres" value={Math.round(d.totals.litres).toLocaleString()} />
-              <Fig label="Fills" value={String(d.totals.fills)} />
-              <Fig label="Avg price" value={d.totals.avg_price != null ? d.totals.avg_price.toFixed(2) : '—'} />
-              <Fig label="Fleet km/L" value={fleetKmL != null ? fleetKmL.toFixed(2) : '—'} last />
-            </View>
-            {d.totals.missing_odometer ? (
-              <View style={s.cue}><View style={[s.cueDot, { backgroundColor: R.warn }]} /><Text style={s.cueText}>{`${d.totals.missing_odometer} fill${d.totals.missing_odometer === 1 ? '' : 's'} with no odometer — km per litre can't use them`}</Text></View>
-            ) : null}
-          </View>
+        {trucks.length > 1 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={f.pills}>
+            <Pill text="All trucks" on={!truck} onPress={() => pickTruck('')} />
+            {trucks.map((t) => <Pill key={t.vehicle.id} text={t.vehicle.plate} on={truck === t.vehicle.id} onPress={() => pickTruck(truck === t.vehicle.id ? '' : t.vehicle.id)} />)}
+          </ScrollView>
         ) : null}
 
-        {ov.isError ? (
-          <EmptyState title="Couldn’t load the fuel log" subtitle="Check the connection and try again." />
-        ) : (
-          <View>
-            {tab === 'trucks' ? (
-              <Sheet cols={truckCols} rows={trucks} keyOf={(t) => t.vehicle.id} onRow={(t) => { setTruck(t.vehicle.id); setTab('fills'); }} empty="No fills in this period. Tap Add fill to copy one in from the Petro app." />
-            ) : (
-              <Sheet cols={fillCols} rows={entries} keyOf={(e) => e.id} empty="No fills for this truck in this period." />
-            )}
-            <SheetTabs<Tab> value={tab} onChange={setTab} tabs={[['trucks', 'By truck', trucks.length], ['fills', 'Fills', entries.length]]} />
-          </View>
-        )}
-        <Text style={s.note}>Km per litre is green when the truck is at or above the fleet average, amber a little below, red more than 15% below. Swipe the sheet sideways for more columns.</Text>
+        {ov.isLoading ? (
+          <View style={{ gap: 10 }}><SkeletonBlock height={74} radius={18} /><SkeletonBlock height={74} radius={18} /><SkeletonBlock height={74} radius={18} /></View>
+        ) : ov.isError ? (
+          <EmptyState title="Couldn’t load the fuel log" subtitle="Check the connection and pull to try again." />
+        ) : tab === 'trucks' ? (
+          trucks.length ? (
+            <View style={s.group}>
+              {(picked ? [picked] : trucks).map((t, i, all) => (
+                <TruckRow key={t.vehicle.id} t={t} ratio={vsFleet(t)} best={best} last={i === all.length - 1} onPress={() => pickTruck(t.vehicle.id)} />
+              ))}
+            </View>
+          ) : <Empty onAdd={addFill} />
+        ) : fills.isLoading ? (
+          <View style={{ gap: 10 }}><SkeletonBlock height={74} radius={18} /><SkeletonBlock height={74} radius={18} /></View>
+        ) : entries.length ? (
+          byDay.map(([day, rows]) => (
+            <View key={day} style={{ gap: 8 }}>
+              <View style={s.dayHead}>
+                <Text style={s.dayLabel}>{dayLabel(day)}</Text>
+                <Text style={[s.dayTotal, MONO]}>{money(rows.reduce((a, e) => a + e.amount, 0))}</Text>
+              </View>
+              <View style={s.group}>
+                {rows.map((e, i) => <FillRow key={e.id} e={e} companyPrice={price?.price ?? null} last={i === rows.length - 1} />)}
+              </View>
+            </View>
+          ))
+        ) : <Empty onAdd={addFill} truck={picked?.vehicle.plate} onClear={truck ? () => pickTruck('') : undefined} />}
       </ScrollView>
-
-      <View style={[s.fabWrap, { bottom: 18 + insets.bottom }]}>
-        <TouchableOpacity style={s.fab} onPress={() => { tap(); router.push({ pathname: '/fuel-add', params: truck ? { vehicle_id: truck } : {} }); }} accessibilityRole="button" accessibilityLabel="Add fuel fill">
-          <Plus size={20} color="#fff" strokeWidth={2.6} />
-          <Text style={s.fabText}>Add fill</Text>
-        </TouchableOpacity>
-      </View>
 
       <PriceSheet
         visible={editPrice}
-        current={d?.price.price ?? null}
+        current={price?.price ?? null}
         onClose={() => setEditPrice(false)}
-        onSaved={(p) => { setEditPrice(false); qc.invalidateQueries({ queryKey: ['fuel'] }); setToast({ text: `Company price is now SAR ${p.toFixed(2)} / L` }); }}
+        onSaved={(v) => { setEditPrice(false); qc.invalidateQueries({ queryKey: ['fuel'] }); setToast({ text: `Diesel price is now SAR ${v.toFixed(2)} / L` }); }}
         onError={(m) => setToast({ text: m, error: true })}
       />
       <Toast visible={Boolean(toast)} message={toast?.text ?? ''} type={toast?.error ? 'error' : 'success'} onDismiss={() => setToast(null)} />
@@ -151,11 +181,72 @@ export default function FuelScreen() {
   );
 }
 
-function Fig({ label, value, big, last }: { label: string; value: string; big?: boolean; last?: boolean }) {
+/** Litre-weighted SAR per km across the trucks that have km. */
+function avgCostPerKm(trucks: TruckFuel[]): number | null {
+  const withKm = trucks.filter((t) => t.km && t.km > 0);
+  const km = withKm.reduce((a, t) => a + (t.km ?? 0), 0);
+  return km > 0 ? withKm.reduce((a, t) => a + t.cost, 0) / km : null;
+}
+
+function TruckRow({ t, ratio, best, last, onPress }: { t: TruckFuel; ratio: number | null; best: number; last: boolean; onPress: () => void }) {
+  const tone = ratio == null ? null : ratio < BAD ? 'bad' : ratio < FAIR ? 'warn' : 'good';
+  const color = tone === 'bad' ? C.bad : tone === 'warn' ? C.warn : tone === 'good' ? C.ok : C.faint;
+  const pct = ratio != null ? Math.round((ratio - 1) * 100) : null;
   return (
-    <View style={[big ? null : s.fig, last && { borderRightWidth: 0 }]}>
-      <Text style={s.figLabel}>{label}</Text>
-      <Text style={[big ? s.figBig : s.figValue, MONO]} numberOfLines={1}>{value}</Text>
+    <TouchableOpacity style={[s.row, !last && s.rowLine]} activeOpacity={0.7} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${t.vehicle.plate}, ${t.km_per_litre != null ? `${t.km_per_litre.toFixed(2)} km per litre` : 'no km'}`}>
+      <Face kind="truck" name={t.vehicle.plate} image={t.vehicle.image} size={32} />
+      <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+        <View style={s.rowTop}>
+          <Text style={s.rowTitle} numberOfLines={1}>{t.vehicle.plate}</Text>
+          {pct != null && tone !== 'good' ? <Tag text={`${pct}% vs fleet`} tone={tone === 'bad' ? 'bad' : 'warn'} /> : null}
+        </View>
+        <Text style={[s.rowSub, MONO]} numberOfLines={1}>{money(t.cost)}</Text>
+        <View style={s.track}><View style={[s.trackFill, { flex: Math.max(0.02, (t.km_per_litre ?? 0) / best), backgroundColor: color }]} /><View style={{ flex: Math.max(0, 1 - (t.km_per_litre ?? 0) / best) }} /></View>
+      </View>
+      <View style={{ alignItems: 'flex-end', minWidth: 58 }}>
+        <Text style={[s.kml, MONO, { color: t.km_per_litre != null ? color : C.faint }]}>{t.km_per_litre != null ? t.km_per_litre.toFixed(2) : '—'}</Text>
+        <Text style={s.kmlUnit}>{t.km_per_litre != null ? 'km / L' : 'No km'}</Text>
+      </View>
+    </TouchableOpacity>
+  );
+}
+
+function FillRow({ e, companyPrice, last }: { e: FuelEntry; companyPrice: number | null; last: boolean }) {
+  const offPrice = e.price_per_litre != null && companyPrice != null && Math.abs(e.price_per_litre - companyPrice) > 0.2;
+  return (
+    <View style={[s.row, !last && s.rowLine]}>
+      <Face kind="truck" name={e.vehicle?.plate ?? '?'} image={e.vehicle?.image} size={32} />
+      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Text style={s.rowTitle} numberOfLines={1}>{[e.vehicle?.plate ?? 'Truck', e.station].filter(Boolean).join('  ·  ')}</Text>
+        <View style={s.meta}>
+          <Text style={s.metaText}>{timeOf(e.at)}</Text>
+          {e.litres != null ? <Text style={s.metaText}>{`${e.litres.toFixed(0)} L`}</Text> : null}
+          {e.price_per_litre != null ? <Text style={[s.metaText, offPrice && { color: C.warn }]}>{`@ ${e.price_per_litre.toFixed(2)}`}</Text> : null}
+          {e.driver ? <View style={s.chip}><Face kind="driver" name={e.driver.name} image={e.driver.avatar} size={14} /><Text style={s.chipText} numberOfLines={1}>{e.driver.name.split(' ')[0]}</Text></View> : null}
+          {e.trip?.ref ? <View style={s.chip}><RouteIcon size={11} color={C.text} /><Text style={s.chipText}>{e.trip.ref}</Text></View> : null}
+          {e.odometer_km == null ? <Tag text="No odometer" tone="warn" /> : null}
+        </View>
+      </View>
+      <View style={{ alignItems: 'flex-end', gap: 2 }}>
+        <Text style={[s.amount, MONO]}>{e.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
+        {e.odometer_km != null ? <Text style={s.ref}>{`${Math.round(e.odometer_km).toLocaleString('en-US')} km`}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+function Empty({ onAdd, truck, onClear }: { onAdd: () => void; truck?: string; onClear?: () => void }) {
+  return (
+    <View style={u.empty}>
+      <View style={u.emptyIcon}><Fuel size={26} color={C.brand} /></View>
+      <Text style={u.emptyTitle}>{truck ? `No fills for ${truck}` : 'No fills in this period'}</Text>
+      <Text style={u.emptyText}>Copy a fill in from the Petro app.</Text>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        {onClear ? (
+          <TouchableOpacity style={[u.emptyBtn, s.ghostBtn]} onPress={() => { tap(); onClear(); }}><X size={16} color={C.ink} /><Text style={[u.emptyBtnText, { color: C.ink }]}>All trucks</Text></TouchableOpacity>
+        ) : null}
+        <TouchableOpacity style={u.emptyBtn} onPress={() => { tap(); onAdd(); }}><Plus size={16} color="#fff" /><Text style={u.emptyBtnText}>Add a fill</Text></TouchableOpacity>
+      </View>
     </View>
   );
 }
@@ -175,8 +266,8 @@ function PriceSheet({ visible, current, onClose, onSaved, onError }: { visible: 
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onShow={() => setValue(current != null ? String(current) : '')}>
       <Pressable style={{ flex: 1, backgroundColor: 'rgba(20,20,20,0.35)' }} onPress={onClose} />
       <View style={[s.sheet, { paddingBottom: 14 + insets.bottom }]}>
-        <Text style={s.sheetTitle}>Company diesel price</Text>
-        <Text style={s.sheetText}>Prefills the price on every new fill. Fills already saved keep their own price.</Text>
+        <Text style={s.sheetTitle}>Diesel price</Text>
+        <Text style={s.sheetText}>Prefills every new fill. Saved fills keep their own price.</Text>
         <View style={s.priceBox}>
           <Text style={s.priceCur}>SAR</Text>
           <TextInput value={value} onChangeText={(t) => setValue(t.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" autoFocus style={[s.priceInput, MONO]} placeholder="2.33" placeholderTextColor="#B9B8B4" accessibilityLabel="Price per litre" />
@@ -191,34 +282,41 @@ function PriceSheet({ visible, current, onClose, onSaved, onError }: { visible: 
 }
 
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: R.page },
-  body: { paddingHorizontal: 12, paddingTop: 4, gap: 12 },
-  price: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: R.paper, borderRadius: 16, borderWidth: 0, borderLeftWidth: 4, borderLeftColor: R.xl, padding: 12 },
-  priceIcon: { width: 40, height: 40, borderRadius: 8, backgroundColor: R.xl, alignItems: 'center', justifyContent: 'center' },
-  priceLabel: { fontSize: 9.5, fontWeight: '900', color: R.faint },
-  priceValue: { fontSize: 20, fontWeight: '900', color: R.ink },
-  priceSub: { fontSize: 11.5, color: R.sub, fontWeight: '600' },
-  edit: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 6, backgroundColor: R.xlSoft },
-  editText: { fontSize: 12.5, fontWeight: '900', color: R.xl },
-  summary: { backgroundColor: R.paper, borderWidth: 0, borderRadius: 16, padding: 12, gap: 10 },
-  figRow: { flexDirection: 'row', paddingTop: 10, borderTopWidth: 1, borderTopColor: R.grid },
-  fig: { flex: 1, paddingHorizontal: 6, borderRightWidth: 1, borderRightColor: R.grid },
-  figLabel: { fontSize: 9.5, fontWeight: '800', color: R.faint },
-  figBig: { fontSize: 26, fontWeight: '900', color: R.ink },
-  figValue: { fontSize: 16, fontWeight: '900', color: R.ink },
-  cue: { flexDirection: 'row', alignItems: 'center', gap: 7, backgroundColor: R.warnSoft, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 7 },
-  cueDot: { width: 7, height: 7, borderRadius: 16 },
-  cueText: { flex: 1, fontSize: 12, fontWeight: '700', color: R.warn },
-  note: { fontSize: 11.5, color: R.sub },
-  fabWrap: { position: 'absolute', right: 16 },
-  fab: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: R.xl, borderRadius: 28, paddingHorizontal: 20, paddingVertical: 14, shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 5 },
-  fabText: { color: '#fff', fontSize: 15, fontWeight: '900' },
-  sheet: { backgroundColor: R.paper, borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 18, gap: 12 },
-  sheetTitle: { fontSize: 18, fontWeight: '900', color: R.ink },
-  sheetText: { fontSize: 14, color: R.sub, lineHeight: 20 },
-  priceBox: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 2, borderColor: R.xl, borderRadius: 8, paddingHorizontal: 14 },
-  priceCur: { fontSize: 16, fontWeight: '800', color: R.sub },
-  priceInput: { flex: 1, minWidth: 0, width: '100%', fontSize: 32, fontWeight: '900', color: R.ink, paddingVertical: 10, ...NO_OUTLINE },
-  save: { backgroundColor: R.xl, borderRadius: 8, paddingVertical: 14, alignItems: 'center' },
-  saveText: { color: '#fff', fontSize: 15, fontWeight: '900' },
+  page: { flex: 1, backgroundColor: C.page },
+  body: { paddingHorizontal: 14, paddingTop: 6, gap: 14 },
+  price: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 18, paddingHorizontal: 12, paddingVertical: 11, ...shadow },
+  priceLabel: { fontSize: 15, fontWeight: '700', color: C.ink },
+  priceUnit: { fontSize: 12.5, fontWeight: '700', color: C.sub },
+  flags: { flexDirection: 'row', gap: 8, marginTop: 2 },
+  flag: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  flagText: { fontSize: 12.5, fontWeight: '800' },
+  priceValue: { fontSize: 16, fontWeight: '800', color: C.ink },
+  group: { backgroundColor: '#fff', borderRadius: 18, ...shadow },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
+  rowLine: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
+  rowTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rowTitle: { flexShrink: 1, fontSize: 15, fontWeight: '700', color: C.ink },
+  rowSub: { fontSize: 12.5, fontWeight: '600', color: C.sub },
+  track: { flexDirection: 'row', height: 5, borderRadius: 3, overflow: 'hidden', backgroundColor: C.field },
+  trackFill: { borderRadius: 3 },
+  kml: { fontSize: 18, fontWeight: '800' },
+  kmlUnit: { fontSize: 11, fontWeight: '700', color: C.faint },
+  dayHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingHorizontal: 4 },
+  dayLabel: { fontSize: 14, fontWeight: '800', color: C.ink },
+  dayTotal: { fontSize: 13, fontWeight: '700', color: C.sub },
+  meta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  metaText: { fontSize: 12.5, fontWeight: '600', color: C.sub },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.field, borderRadius: 999, paddingHorizontal: 7, paddingVertical: 2, maxWidth: 120 },
+  chipText: { fontSize: 12, fontWeight: '800', color: C.text },
+  amount: { fontSize: 16, fontWeight: '800', color: C.ink },
+  ref: { fontSize: 11, fontWeight: '600', color: C.faint },
+  ghostBtn: { backgroundColor: C.field },
+  sheet: { backgroundColor: '#fff', borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 18, gap: 12 },
+  sheetTitle: { fontSize: 18, fontWeight: '800', color: C.ink },
+  sheetText: { fontSize: 14, color: C.sub, lineHeight: 20 },
+  priceBox: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 2, borderColor: C.brand, borderRadius: 14, paddingHorizontal: 14 },
+  priceCur: { fontSize: 16, fontWeight: '800', color: C.sub },
+  priceInput: { flex: 1, minWidth: 0, width: '100%', fontSize: 32, fontWeight: '800', color: C.ink, paddingVertical: 10, ...NO_OUTLINE },
+  save: { backgroundColor: C.brand, borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
+  saveText: { color: '#fff', fontSize: 15, fontWeight: '800' },
 });

@@ -20,17 +20,19 @@ export function PhoneActivityRow({
   const router = useRouter();
   const { data, isError } = useQuery({ queryKey: driverPhoneKey(driverId), queryFn: () => driverPhoneApi.details(driverId), staleTime: 30_000 });
   const device = currentDevice(data);
-  const tone = data ? TONE[LEVEL_TONE[data.status.level]] : null;
+  // Never installed: one grey line, not a red alarm with an explanation (the Drivers summary counts these).
+  const never = Boolean(data && !data.devices.length && !data.status.lastSeenAt);
+  const tone = data && !never ? TONE[LEVEL_TONE[data.status.level]] : null;
   const battery = batteryText(device);
-  const line = data
+  const line = never ? 'App not installed' : data
     ? [LEVEL_LABEL[data.status.level], battery && `${battery} battery`, `seen ${timeAgo(data.status.lastSeenAt)}`].filter(Boolean).join(' · ')
     : isError ? 'Phone status unavailable' : 'Checking phone…';
-  const why = data?.status.reasons.find((r) => !/is not the latest|too old/i.test(r));
+  const why = never ? undefined : data?.status.reasons.find((r) => !/is not the latest|too old/i.test(r));
   // Which app build the driver runs (TestFlight 20 Oct: "show the driver's app version").
   const os = device?.os_name ? [device.os_name, device.os_version].filter(Boolean).join(' ') : null;
   const version = device?.app_version
     ? [`App ${device.app_version}${device.build_number ? ` (${device.build_number})` : ''}`, os].filter(Boolean).join(' · ')
-    : data ? (data.devices.length ? 'App version not reported yet' : 'App not installed') : null;
+    : data && !never ? (data.devices.length ? 'App version not reported yet' : 'App not installed') : null;
   // …and whether an update is still to install (TestFlight 22 Oct).
   const update = appUpdateState(device?.app_version, data);
   const updateText = update === 'required' ? `Update required (min ${data!.minVersion})`
@@ -50,7 +52,7 @@ export function PhoneActivityRow({
         {compact ? null : <Text style={s.label}>Phone & activity</Text>}
         <View style={s.lineRow}>
           <View style={[s.dot, { backgroundColor: tone?.dot ?? '#C9CCD6' }]} />
-          <Text style={[s.value, compact && s.compactValue, tone && data?.status.level !== 'green' && { color: tone.fg }]} numberOfLines={1}>{line}</Text>
+          <Text style={[s.value, compact && s.compactValue, tone && data?.status.level !== 'green' && { color: tone.fg }, never && { color: MUTED }]} numberOfLines={1}>{line}</Text>
         </View>
         {why ? <Text style={[s.why, tone && { color: tone.fg }]} numberOfLines={2}>{why}</Text> : null}
         {version ? <Text style={s.why} numberOfLines={1}>{version}</Text> : null}

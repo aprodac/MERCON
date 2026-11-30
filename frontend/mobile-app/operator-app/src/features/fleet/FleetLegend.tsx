@@ -10,10 +10,11 @@ import React from 'react';
 import { Image, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ViewStyle } from 'react-native';
 import { X } from 'lucide-react-native';
 import { ICONS, SILENT_COLOR, TONE, type UnitTone } from './FleetMap';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
-const BRAND = '#FA634E';
+const BRAND = Colors.primary;
 
 /** A small marker: white disc with the glyph inside. */
 function Pin({ children }: { children: React.ReactNode }) {

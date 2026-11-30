@@ -4,12 +4,14 @@
  * trip with its share sheet on that set. Hidden when nothing is waiting.
  */
 import React from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Image, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import { ImageOff, Play } from 'lucide-react-native';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { needsSending, type DriverUpdate } from '../../../lib/operator';
 import { stageTitle, durationText } from '../actions/actionModel';
 import { INK, MUTED, tap } from '../../notifications/components/parts';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 const SHOWN = 8;
 
@@ -84,7 +86,7 @@ const s = StyleSheet.create({
   placeholder: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#E4E7EE' },
   badge: { position: 'absolute', top: 8, left: 8, borderRadius: 8, paddingHorizontal: 7, paddingVertical: 3, backgroundColor: 'rgba(62,60,61,0.85)' },
   badgeText: { fontSize: 11, fontWeight: '700', color: '#FFFFFF' },
-  send: { position: 'absolute', right: 8, bottom: 8, height: 30, paddingHorizontal: 12, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FA634E' },
+  send: { position: 'absolute', right: 8, bottom: 8, height: 30, paddingHorizontal: 12, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary },
   sendText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
   title: { fontSize: 13, fontWeight: '700', color: INK },
   meta: { fontSize: 12, color: MUTED },

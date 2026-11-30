@@ -4,11 +4,14 @@ import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
 import { issueInvoice, recordInvoicePayment, voidInvoice } from '../utils/invoiceEngine';
-import { issueCreditNote, voidCreditNote } from '../utils/creditNoteEngine';
+import { reverseInvoicePayment } from '../utils/paymentReversal';
+import { applyCreditNote, issueCreditNote, refundCreditNote, removeCreditApplication, voidCreditNote, voidRefund } from '../utils/creditNoteEngine';
 import { AccountingError } from '../utils/accountingEngine';
 import { logAuditEvent } from '../services/auditService';
 import { baseInvoiceWhere, invoiceOrderBy, invoiceWhere, statusWhere } from '../utils/invoiceQuery';
 import { invoiceTotals, lineAmounts, type LineAmounts } from '../utils/invoiceMath';
+import { withDetails } from '../utils/invoiceLineText';
+import { specsText, type SpecValue } from '../services/jobOrders/catalogue';
 import { renderTaxInvoicePdf, tripLineDescription } from '../services/taxInvoicePdf';
 import { submitCreditNoteToZatca, submitInvoiceToZatca, ZatcaRejectedError } from '../services/zatca/einvoicing';
 import { ZatcaApiError } from '../services/zatca/zatcaApi';
@@ -42,8 +45,8 @@ export const nextInvoiceRefId = async () => {
   );
 };
 
-/** A stored invoice line: description and trip plus the computed amounts. */
-type StoredLine = LineAmounts & { tripId: string | null; description: string };
+/** A stored invoice line: description, trip or job-order work, plus the computed amounts. */
+type StoredLine = LineAmounts & { tripId: string | null; jobOrderWorkId?: string | null; description: string };
 
 /** Per-trip overrides sent with `tripIds` (e.g. 0% VAT on an international trip, a discount). */
 type TripOptions = Record<string, { tax_rate?: number; discount_pct?: number }>;
@@ -60,6 +63,8 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
     include: {
       customer: true,
       stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { stop_type: true, location_name: true, location: { select: { code: true, name: true } } } },
+      // Job orders: the answers to the catalogue type's questions go on the line too
+      jobOrderLine: { select: { specs: true } },
     },
   });
 
@@ -70,9 +75,11 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
     lines.push({
       tripId: trip.id,
       // The company's own wording ("10 TON RUH TO JED"), as printed on their tax invoice; the old text when the trip has no route
-      description:
+      description: withDetails(
         tripLineDescription({ size: trip.vehicle_type, stops: trip.stops.map((st) => ({ type: st.stop_type, code: st.location?.code ?? null, name: st.location_name || st.location?.name || null })) })
-        ?? `Freight Service: Trip ${trip.ref_id || trip.id.slice(0, 8)} (${trip.vehicle_type || 'Standard'})`,
+          ?? `Freight Service: Trip ${trip.ref_id || trip.id.slice(0, 8)} (${trip.vehicle_type || 'Standard'})`,
+        specsText(trip.jobOrderLine?.specs as unknown as SpecValue[] | null, { forInvoice: true }),
+      ),
       ...lineAmounts({ quantity: 1, rate: Number(trip.billing_amount) || 0, discount_pct: o.discount_pct, tax_rate: o.tax_rate ?? defaultTaxRate }),
     });
   }
@@ -84,6 +91,8 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
 function manualLines(lines: z.infer<typeof invoiceLineSchema>[] | undefined, defaultTaxRate: number): StoredLine[] {
   return (lines ?? []).map((l) => ({
     tripId: l.tripId || null,
+    // Kept through edits so job-order work on a draft is never billed twice
+    jobOrderWorkId: l.jobOrderWorkId || null,
     description: l.description,
     ...lineAmounts({ quantity: l.quantity, rate: l.rate, discount_pct: l.discount_pct, tax_rate: l.tax_rate ?? defaultTaxRate }),
   }));
@@ -91,6 +100,7 @@ function manualLines(lines: z.infer<typeof invoiceLineSchema>[] | undefined, def
 
 const lineCreate = (l: StoredLine) => ({
   tripId: l.tripId,
+  jobOrderWorkId: l.jobOrderWorkId ?? null,
   description: l.description,
   quantity: l.quantity,
   rate: l.rate,
@@ -104,6 +114,8 @@ const pct = z.number().min(0).max(100);
 
 const invoiceLineSchema = z.object({
   tripId: z.string().uuid().nullable().optional(),
+  /** Job-order equipment / manpower work the line bills (set by the order page; send it back unchanged). */
+  jobOrderWorkId: z.string().uuid().nullable().optional(),
   description: z.string().min(1, 'Line description is required'),
   quantity: z.number().positive().default(1),
   rate: z.number().min(0, 'Rate cannot be negative'),
@@ -315,7 +327,7 @@ export const getInvoiceActivity = async (req: Request, res: Response) => {
           action: l.action,
           at: l.createdAt,
           by: l.user ? l.user.name || l.user.username : null,
-          details: { channel: m.channel, amount: m.amount ?? m.total_amount, ref_id: m.ref_id },
+          details: { channel: m.channel, amount: m.amount ?? m.total_amount ?? m.payment?.amount, ref_id: m.ref_id, reason: m.reason, reversal_entry: m.reversal_entry },
         };
       }),
     });
@@ -648,6 +660,7 @@ export const updateDraftInvoice = async (req: Request, res: Response) => {
         : data.tax_rate !== undefined
           ? existing.lines.map((l) => ({
               tripId: l.tripId,
+              jobOrderWorkId: l.jobOrderWorkId,
               description: l.description,
               ...lineAmounts({ quantity: l.quantity, rate: Number(l.rate), discount_pct: Number(l.discount_pct), tax_rate: taxRate }),
             }))
@@ -947,11 +960,32 @@ const creditNoteSchema = z.object({
     .min(1, 'Add at least one line'),
 });
 
+const refundOut = (r: any) => ({
+  id: r.id,
+  ref_id: r.ref_id,
+  customer_id: r.customerId,
+  customer_name: r.creditNote?.invoice?.customer?.name ?? null,
+  credit_note_id: r.creditNoteId,
+  credit_note_ref: r.creditNote?.ref_id ?? null,
+  invoice_ref: r.creditNote?.invoice?.ref_id ?? null,
+  amount: Number(r.amount),
+  refund_date: r.refund_date,
+  account_id: r.accountId,
+  account_name: r.account?.name ?? null,
+  payment_method: r.payment_method,
+  reference: r.reference,
+  notes: r.notes,
+  status: r.status,
+  journal_entry_id: r.journalEntryId,
+  voided_at: r.voidedAt,
+});
+
 const creditNoteOut = (n: any) => ({
   id: n.id,
   ref_id: n.ref_id,
   invoice_id: n.invoiceId,
   invoice_ref: n.invoice?.ref_id ?? null,
+  customer_id: n.customerId,
   customer_name: n.invoice?.customer?.name ?? null,
   credit_date: n.credit_date,
   reason: n.reason,
@@ -959,18 +993,56 @@ const creditNoteOut = (n: any) => ({
   subtotal: Number(n.subtotal),
   tax_amount: Number(n.tax_amount),
   total_amount: Number(n.total_amount),
+  applied_amount: Number(n.applied_amount ?? 0),
+  refunded_amount: Number(n.refunded_amount ?? 0),
+  remaining_amount: Number(n.remaining_amount ?? 0),
   journal_entry_id: n.journalEntryId,
   voided_at: n.voidedAt,
+  zatca_status: n.zatca_status ?? null,
   lines: (n.lines ?? []).map((l: any) => ({ description: l.description, amount: Number(l.amount), tax_rate: Number(l.tax_rate), tax_amount: Number(l.tax_amount) })),
+  applications: (n.applications ?? []).map((a: any) => ({
+    id: a.id,
+    invoice_id: a.invoiceId,
+    invoice_ref: a.invoice?.ref_id ?? null,
+    amount: Number(a.amount),
+    applied_date: a.applied_date,
+  })),
+  // A note's refunds carry its customer and numbers, so a voucher printed from the note is complete
+  refunds: (n.refunds ?? []).map((r: any) => ({
+    ...refundOut(r),
+    customer_name: n.invoice?.customer?.name ?? null,
+    credit_note_ref: n.ref_id ?? null,
+    invoice_ref: n.invoice?.ref_id ?? null,
+  })),
 });
 
-/** GET /invoices/credit-notes — every credit note (?invoice_id=, ?customer_id=), newest first. */
+const creditNoteInclude = {
+  lines: true,
+  invoice: { select: { ref_id: true, customer: { select: { name: true } } } },
+  applications: { include: { invoice: { select: { ref_id: true } } }, orderBy: { applied_date: 'asc' as const } },
+  refunds: { include: { account: { select: { name: true } } }, orderBy: { refund_date: 'asc' as const } },
+};
+
+const sendAccountingError = (res: Response, error: any, what: string) => {
+  if (error instanceof AccountingError) return res.status(error.statusCode).json({ success: false, error: { code: error.code, message: error.message } });
+  logger.error({ err: error }, `Failed to ${what}`);
+  return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
+};
+
+/**
+ * GET /invoices/credit-notes — every credit note, newest first.
+ * ?invoice_id= · ?customer_id= · ?open_credit=1 (issued notes with customer credit left to use or refund)
+ */
 export const listCreditNotes = async (req: Request, res: Response) => {
   try {
     const q = req.query as Record<string, string | undefined>;
     const rows = await prisma.creditNote.findMany({
-      where: { ...(q.invoice_id ? { invoiceId: q.invoice_id } : {}), ...(q.customer_id ? { customerId: q.customer_id } : {}) },
-      include: { lines: true, invoice: { select: { ref_id: true, customer: { select: { name: true } } } } },
+      where: {
+        ...(q.invoice_id ? { invoiceId: q.invoice_id } : {}),
+        ...(q.customer_id ? { customerId: q.customer_id } : {}),
+        ...(q.open_credit === '1' || q.open_credit === 'true' ? { status: 'Issued', remaining_amount: { gt: 0 } } : {}),
+      },
+      include: creditNoteInclude,
       orderBy: [{ credit_date: 'desc' }, { createdAt: 'desc' }],
       take: 500,
     });
@@ -981,7 +1053,110 @@ export const listCreditNotes = async (req: Request, res: Response) => {
   }
 };
 
-/** POST /invoices/:id/credit-notes — issue a credit note against an issued invoice (posts to the ledger). */
+/** GET /invoices/credit-notes/:noteId — one note with where its credit went. */
+export const getCreditNote = async (req: Request, res: Response) => {
+  try {
+    const note = await prisma.creditNote.findUnique({ where: { id: String(req.params.noteId) }, include: creditNoteInclude });
+    if (!note) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Credit note not found' } });
+    res.json({ success: true, data: creditNoteOut(note) });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'load credit note');
+  }
+};
+
+const applyCreditSchema = z.object({
+  invoice_id: z.string().uuid('Pick the invoice to use the credit on'),
+  amount: z.number().positive('The amount must be above zero'),
+  applied_date: z.string().min(8),
+});
+
+/** POST /invoices/credit-notes/:noteId/apply — use the note's customer credit on an open invoice. */
+export const applyCreditNoteHandler = async (req: Request, res: Response) => {
+  try {
+    const parsed = applyCreditSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message } });
+    const app = await applyCreditNote({ noteId: String(req.params.noteId), invoiceId: parsed.data.invoice_id, amount: parsed.data.amount, appliedDate: parsed.data.applied_date, userId: (req as any).user?.id });
+    await logAuditEvent({ req, action: 'CREDIT_NOTE_APPLIED', entityType: 'CreditNote', entityId: app.creditNoteId, metadata: { invoiceId: app.invoiceId, amount: Number(app.amount) } });
+    res.status(201).json({ success: true, data: { id: app.id, invoice_id: app.invoiceId, amount: Number(app.amount), applied_date: app.applied_date } });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'apply credit note');
+  }
+};
+
+/** DELETE /invoices/credit-applications/:applicationId — take a used credit back off its invoice. */
+export const removeCreditApplicationHandler = async (req: Request, res: Response) => {
+  try {
+    const app = await removeCreditApplication(String(req.params.applicationId), (req as any).user?.id);
+    await logAuditEvent({ req, action: 'CREDIT_NOTE_UNAPPLIED', entityType: 'CreditNote', entityId: app.creditNoteId, metadata: { invoiceId: app.invoiceId, amount: Number(app.amount) } });
+    res.json({ success: true });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'remove credit application');
+  }
+};
+
+const refundSchema = z.object({
+  amount: z.number().positive('The refund must be above zero'),
+  refund_date: z.string().min(8),
+  account_id: z.string().uuid('Pick the bank or cash account the refund is paid from'),
+  payment_method: z.string().trim().max(60).nullish(),
+  reference: z.string().trim().max(120).nullish(),
+  notes: z.string().trim().max(1000).nullish(),
+});
+
+/** POST /invoices/credit-notes/:noteId/refunds — pay unused credit back to the customer. */
+export const createRefundHandler = async (req: Request, res: Response) => {
+  try {
+    const parsed = refundSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message } });
+    const d = parsed.data;
+    const refund = await refundCreditNote({
+      noteId: String(req.params.noteId),
+      amount: d.amount,
+      refundDate: d.refund_date,
+      accountId: d.account_id,
+      paymentMethod: d.payment_method,
+      reference: d.reference,
+      notes: d.notes,
+      userId: (req as any).user?.id,
+    });
+    await logAuditEvent({ req, action: 'CUSTOMER_REFUND_ISSUED', entityType: 'CustomerRefund', entityId: refund.id, metadata: { ref_id: refund.ref_id, creditNoteId: refund.creditNoteId, amount: Number(refund.amount) } });
+    res.status(201).json({ success: true, data: refundOut(refund) });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'record refund');
+  }
+};
+
+/** GET /invoices/refunds — customer refunds, newest first (?customer_id=, ?status=). */
+export const listRefunds = async (req: Request, res: Response) => {
+  try {
+    const q = req.query as Record<string, string | undefined>;
+    const rows = await prisma.customerRefund.findMany({
+      where: { ...(q.customer_id ? { customerId: q.customer_id } : {}), ...(q.status ? { status: q.status } : {}) },
+      include: { account: { select: { name: true } }, creditNote: { select: { ref_id: true, invoice: { select: { ref_id: true, customer: { select: { name: true } } } } } } },
+      orderBy: [{ refund_date: 'desc' }, { createdAt: 'desc' }],
+      take: 500,
+    });
+    res.json({ success: true, data: rows.map(refundOut) });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'list refunds');
+  }
+};
+
+/** POST /invoices/refunds/:refundId/void — reverse a refund; the credit is available again. */
+export const voidRefundHandler = async (req: Request, res: Response) => {
+  try {
+    const refund = await voidRefund(String(req.params.refundId), (req as any).user?.id);
+    await logAuditEvent({ req, action: 'CUSTOMER_REFUND_VOIDED', entityType: 'CustomerRefund', entityId: refund.id, metadata: { ref_id: refund.ref_id } });
+    res.json({ success: true, data: { id: refund.id, status: refund.status } });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'void refund');
+  }
+};
+
+/**
+ * POST /invoices/:id/credit-notes — issue a credit note (sales return) against an issued, part-paid or
+ * paid invoice. Posts to the ledger; what the invoice no longer owes becomes customer credit.
+ */
 export const createCreditNote = async (req: Request, res: Response) => {
   try {
     const parsed = creditNoteSchema.safeParse(req.body);
@@ -1015,5 +1190,26 @@ export const voidCreditNoteHandler = async (req: Request, res: Response) => {
     if (error instanceof AccountingError) return res.status(error.statusCode).json({ success: false, error: { code: error.code, message: error.message } });
     logger.error({ err: error }, 'Failed to void credit note');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
+  }
+};
+
+/**
+ * POST /invoices/payments/:paymentId/reverse { reason } — undo a payment recorded by mistake:
+ * reverses its journal entry, removes it, and puts the invoice balance back. The removed payment's
+ * details and the reason go to the invoice's activity (audit log).
+ */
+export const reverseInvoicePaymentHandler = async (req: Request, res: Response) => {
+  try {
+    const r = await reverseInvoicePayment(String(req.params.paymentId), String(req.body?.reason ?? ''), (req as any).user?.id);
+    await logAuditEvent({
+      req,
+      action: 'INVOICE_PAYMENT_REVERSED',
+      entityType: 'Invoice',
+      entityId: r.invoiceId,
+      metadata: { ref_id: r.invoiceRef, reason: r.reason, payment: r.payment, journal_entry: r.entries?.original ?? null, reversal_entry: r.entries?.reversal ?? null },
+    });
+    res.json({ success: true, data: r });
+  } catch (error: any) {
+    sendAccountingError(res, error, 'reverse invoice payment');
   }
 };

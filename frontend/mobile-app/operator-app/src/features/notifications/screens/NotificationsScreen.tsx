@@ -9,7 +9,7 @@
  * Opens on From drivers; `?tab=todo` / `?tab=activity` open the others, and
  * `?filter=trips|whatsapp|documents|money` opens To do on that chip.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQueryClient } from '@tanstack/react-query';
@@ -98,6 +98,13 @@ export default function NotificationsScreen() {
   const todo = useReadTodo(inbox.items, now);
   const urgent = todo.unread.filter((i) => i.urgency === 'now').length;
   const toSend = inbox.updates.filter(needsSending).length;
+  // Open where the work is: with no tab asked for, nothing from drivers and something to do, To do comes first.
+  const chose = useRef(Boolean(params.tab || params.filter));
+  useEffect(() => {
+    if (chose.current || inbox.loading) return;
+    chose.current = true;
+    if (tab === 'drivers' && inbox.updates.length === 0 && todo.unread.length > 0) setTab('todo');
+  }, [inbox.loading, inbox.updates.length, todo.unread.length, tab]);
   const tabs: { value: Tab; label: string; count: number; hot: boolean }[] = [
     { value: 'drivers', label: 'From drivers', count: toSend, hot: false },
     { value: 'todo', label: 'To do', count: todo.unread.length, hot: urgent > 0 },
@@ -115,7 +122,7 @@ export default function NotificationsScreen() {
             <TouchableOpacity
               key={t.value}
               style={[s.tab, on && s.tabOn]}
-              onPress={() => { tap(); setTab(t.value); }}
+              onPress={() => { tap(); chose.current = true; setTab(t.value); }}
               activeOpacity={0.7}
               accessibilityRole="tab"
               accessibilityState={{ selected: on }}

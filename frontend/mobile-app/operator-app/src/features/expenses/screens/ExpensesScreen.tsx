@@ -9,7 +9,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } 
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Clock, CreditCard, Paperclip, Plus, Route as RouteIcon, TrendingDown, TrendingUp } from 'lucide-react-native';
+import { ChevronRight, Clock, CreditCard, Fuel, Paperclip, Plus, Receipt, Route as RouteIcon, TrendingDown, TrendingUp, Wrench, type LucideIcon } from 'lucide-react-native';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
 import { matchesSearch } from '@mercon/mobile-shared/lib/search';
 import { AppTopBar } from '@/components/AppTopBar';
@@ -19,7 +19,7 @@ import { Face } from '../../reports/reportUi';
 import { C, Pill, TONES, f } from '../../costs/formUi';
 import { financeApi, type Expense } from '../../finance/financeApi';
 import {
-  Fab, Hero, HeroSegments, HeroStat, IconTile, MONO, Segments, Tag, addDaysYmd, categoryMeta, money, riyadhYmd, shadow, todayYmd, u,
+  Hero, HeroSegments, HeroStat, IconTile, MONO, Segments, Tag, addDaysYmd, categoryMeta, money, riyadhYmd, shadow, todayYmd, u,
 } from '../../finance/financeUi';
 
 type Period = 'week' | 'month' | 'last_month' | 'year';
@@ -129,6 +129,14 @@ export default function ExpensesScreen() {
           </View>
         </Hero>
 
+        {/* Everything spent is added from here (Costs merged in, 25 Nov): one tap per kind. */}
+        <View style={s.adds}>
+          <AddTile icon={CreditCard} tone="amber" label="Expense" onPress={() => router.push('/expense-add')} />
+          <AddTile icon={Receipt} tone="blue" label="Truck cost" onPress={() => router.push('/cost-add')} />
+          <AddTile icon={Wrench} tone="coral" label="Service" onPress={() => router.push('/maintenance-add')} />
+          <AddTile icon={Fuel} tone="green" label="Fuel" onPress={() => router.push('/fuel-add')} />
+        </View>
+
         {counts.Pending > 0 && status !== 'Pending' ? (
           <TouchableOpacity style={u.cue} onPress={() => { tap(); setStatus('Pending'); }} accessibilityRole="button">
             <Clock size={15} color={C.warn} />
@@ -183,8 +191,19 @@ export default function ExpensesScreen() {
           </>
         )}
       </ScrollView>
-      <Fab label="Expense" onPress={() => router.push('/expense-add')} />
     </SafeAreaView>
+  );
+}
+
+function AddTile({ icon: Icon, tone, label, onPress }: { icon: LucideIcon; tone: keyof typeof TONES; label: string; onPress: () => void }) {
+  return (
+    <TouchableOpacity style={s.add} activeOpacity={0.8} onPress={() => { tap(); onPress(); }} accessibilityRole="button" accessibilityLabel={`Add ${label.toLowerCase()}`}>
+      <View style={[s.addIcon, { backgroundColor: TONES[tone].bg }]}>
+        <Icon size={18} color={TONES[tone].fg} strokeWidth={2.3} />
+        <View style={s.addPlus}><Plus size={9} color="#fff" strokeWidth={3.4} /></View>
+      </View>
+      <Text style={s.addText} numberOfLines={1}>{label}</Text>
+    </TouchableOpacity>
   );
 }
 
@@ -221,6 +240,11 @@ function ExpenseCard({ e, last, onPress }: { e: Expense; last: boolean; onPress:
 const s = StyleSheet.create({
   page: { flex: 1, backgroundColor: C.page },
   body: { paddingHorizontal: 14, paddingTop: 6, gap: 14 },
+  adds: { flexDirection: 'row', gap: 8 },
+  add: { flex: 1, alignItems: 'center', gap: 6, backgroundColor: '#fff', borderRadius: 16, paddingVertical: 12, ...shadow },
+  addIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  addPlus: { position: 'absolute', right: -3, bottom: -3, width: 16, height: 16, borderRadius: 8, backgroundColor: C.brand, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#fff' },
+  addText: { fontSize: 12.5, fontWeight: '700', color: C.ink },
   heroRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   change: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
   changeText: { fontSize: 12, fontWeight: '800' },

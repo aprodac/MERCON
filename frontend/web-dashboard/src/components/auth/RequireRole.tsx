@@ -11,8 +11,9 @@ interface RequireRoleProps {
 export default function RequireRole({ roles, children }: RequireRoleProps) {
   const user = authStore.getUser();
 
-  const isSuperAdmin = (user?.role as string) === 'SuperAdmin' || (user as any)?.isSuperAdmin === true;
-  const isAllowed = user?.role ? (roles.includes(user.role) || (isSuperAdmin && (roles.includes('Admin') || roles.includes('SuperAdmin')))) : false;
+  // Superadmin is the isSuperAdmin flag on an Admin, never a role; superadmin-only pages use <RequireSuperAdmin>.
+  const isSuperAdmin = (user as any)?.isSuperAdmin === true;
+  const isAllowed = user?.role ? (roles.includes(user.role) || (isSuperAdmin && roles.includes('Admin'))) : false;
 
   if (!user || !user.role || !isAllowed) {
     // Redirect to dashboard if they don't have permission

@@ -1,3 +1,5 @@
+import SupportBanner from './SupportBanner';
+import PlanBanner from './PlanBanner';
 import { useEffect, useState, Suspense } from 'react';
 import { useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
@@ -97,6 +99,8 @@ function StandaloneShell({
         onClose={() => setSidebarOpen(false)}
       />
       <div className="flex flex-col flex-1 min-w-0 bg-[#F8FAFC]">
+        <SupportBanner />
+        <PlanBanner />
         <Header
           title={title}
           icon={icon}

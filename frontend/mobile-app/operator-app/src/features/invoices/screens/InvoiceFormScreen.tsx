@@ -56,7 +56,7 @@ function termsFor(text: string | null | undefined): string {
 const QUICK_CHARGES = ['Waiting charge', 'Detention', 'Loading / offloading', 'Extra stop', 'Fuel surcharge', 'Toll recharge'];
 
 /** vat: 'inv' = the invoice's rate; '0' = no VAT on this line. */
-interface ManualLine { key: string; description: string; quantity: string; rate: string; discount: string; vat: 'inv' | '0' }
+interface ManualLine { key: string; description: string; quantity: string; rate: string; discount: string; vat: 'inv' | '0'; /** Job-order work this line bills; kept so it isn't billed twice. */ jobOrderWorkId?: string }
 const r2 = (x: number) => Math.round((x + Number.EPSILON) * 100) / 100;
 let lineKey = 0;
 const newLine = (l?: Partial<ManualLine>): ManualLine => ({ key: `l${++lineKey}`, description: '', quantity: '1', rate: '', discount: '', vat: 'inv', ...l });
@@ -100,6 +100,7 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
   const [picked, setPicked] = useState<Set<string>>(() => new Set(d ? d.lines.filter((l) => l.tripId).map((l) => l.tripId!) : startTrips));
   const [lines, setLines] = useState<ManualLine[]>(() => (d ? d.lines.filter((l) => !l.tripId).map((l) => newLine({
     description: l.description, quantity: String(l.quantity), rate: String(l.rate),
+    ...((l as { jobOrderWorkId?: string | null }).jobOrderWorkId ? { jobOrderWorkId: (l as { jobOrderWorkId?: string | null }).jobOrderWorkId! } : {}),
     discount: l.discount_pct ? String(l.discount_pct) : '', vat: l.tax_rate === 0 && d.tax_rate > 0 ? '0' : 'inv',
   })) : []));
   const [notes, setNotes] = useState(d?.notes ?? '');
@@ -189,6 +190,7 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
       currency: 'SAR',
       tripIds: tripLines.map((t) => t.id),
       lines: usedLines.map<NewLine>((l) => ({
+        ...(l.jobOrderWorkId ? { jobOrderWorkId: l.jobOrderWorkId } : {}),
         description: l.description.trim(), quantity: l.q, rate: l.r,
         ...(l.disc ? { discount_pct: l.disc } : {}),
         ...(l.vat === '0' ? { tax_rate: 0 } : {}),

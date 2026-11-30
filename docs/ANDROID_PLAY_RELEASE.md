@@ -35,6 +35,22 @@ App: **MERCON Driver**, package `tech.mercon.driver`, built with EAS (project
   `play-upload@mercon-play-publish.iam.gserviceaccount.com` (Google Cloud project
   `mercon-play-publish`, set up 2026-11-30). In Play Console that account may
   only release to testing tracks of MERCON Operator and Mercon Driver.
+- **Where are we on Play?** Actions → "Play Status" (`gh workflow run
+  play-status.yml`): each track's version, status and rollout, tester groups
+  and join links for both apps, read with the same account (read only). The
+  opted-in tester count, the 14-day closed-test clock, App content forms and
+  production access are not in Google's API — read them on each app's Play
+  Console dashboard.
+- **From a phone / cloud Claude — `/play` comments:** comment on the GitHub
+  issue labelled `play` ("Play releases"); the answer is posted there
+  (`play-commands.yml`, results of builds by `play-report.yml`):
+  `/play status` · `/play upload driver|operator|both` (from `main`) ·
+  `/play group <name>@googlegroups.com` (adds the group as testers to every
+  test track) · `/play help`. Only repo owners, members and collaborators.
+- **Testers:** Google Group `mercon-testers@googlegroups.com` (owner: Ilan;
+  anyone can join, only managers see members). A new tester joins the group,
+  then opens the app's Play test link. Play Console email lists still work
+  alongside; the API cannot edit those.
 
 ## 3. Location — why no "Allow all the time" review
 

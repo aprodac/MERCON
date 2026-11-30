@@ -11,7 +11,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, T
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, RotateCcw, Search, SquarePen, X } from 'lucide-react-native';
+import { ChevronRight, RotateCcw, Route as RouteIcon, Search, SquarePen, X } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
@@ -123,7 +123,7 @@ export default function TransitOverviewScreen() {
             <TouchableOpacity style={s.retry} onPress={() => { tap(); q.refetch(); }}><Text style={s.retryText}>Try again</Text></TouchableOpacity>
           </View>
         ) : !all.length ? (
-          <EmptyState title="No routes yet" subtitle="Routes show here once a customer has an active quotation with a pickup and a drop-off." />
+          <EmptyState title="No routes yet" subtitle="A customer's quotation with a pickup and drop-off adds its route here." Icon={RouteIcon} />
         ) : !routes.length ? (
           <EmptyState title="No route matches" subtitle="Change the search or the filters." />
         ) : (
@@ -207,7 +207,13 @@ export default function TransitOverviewScreen() {
             );
           })
         )}
-        <Text style={s.note}>Given TT is what Create trip plans for new trips on the route, in every truck size. Trips already created keep their own times. Colours: green on time (≤15 min over), amber up to 1 h over, red more.</Text>
+        {routes.length ? (
+          <View style={s.legend}>
+            {([['green', '≤ 15 min over'], ['amber', '≤ 1 h over'], ['red', 'later']] as const).map(([t, l]) => (
+              <View key={t} style={s.legendItem}><View style={[s.legendDot, { backgroundColor: TONE[t].fg }]} /><Text style={s.legendText}>{l}</Text></View>
+            ))}
+          </View>
+        ) : null}
       </ScrollView>
 
       <TransitSheet
@@ -245,6 +251,10 @@ function Tag({ text }: { text: string }) {
 }
 
 const s = StyleSheet.create({
+  legend: { flexDirection: 'row', justifyContent: 'center', gap: 14, paddingVertical: 4 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  legendDot: { width: 8, height: 8, borderRadius: 4 },
+  legendText: { fontSize: 12, fontWeight: '600', color: MUTED },
   page: { flex: 1, backgroundColor: PAGE },
   body: { paddingHorizontal: 16, paddingBottom: 40, gap: 12 },
   kpis: { flexDirection: 'row', gap: 10 },

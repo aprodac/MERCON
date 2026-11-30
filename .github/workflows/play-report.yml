@@ -1,0 +1,59 @@
+name: Play Report
+
+# When a "Mobile Build (EAS)" run on main finishes, post its result and the
+# current Play status on the issue labelled `play` ("Play releases"), so a
+# /play upload started from a phone gets its answer there.
+
+on:
+  workflow_run:
+    workflows: ['Mobile Build (EAS)']
+    types: [completed]
+
+permissions:
+  contents: read
+  issues: write
+  actions: read
+
+jobs:
+  report:
+    if: github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+    steps:
+      - name: Find the Play releases issue
+        id: issue
+        run: echo "n=$(gh issue list --repo "$REPO" --label play --state open --limit 1 --json number -q '.[0].number')" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.issue.outputs.n != ''
+        with:
+          sparse-checkout: scripts/play-status.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        if: steps.issue.outputs.n != ''
+        with:
+          python-version: '3.12'
+
+      - name: Post the result
+        if: steps.issue.outputs.n != ''
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_OUT: reply.md
+        run: |
+          icon=$([ "$CONCLUSION" = success ] && echo "✅" || echo "❌")
+          {
+            echo "$icon **Android build from \`main\` finished: $CONCLUSION** · $RUN_URL"
+            echo
+            gh run view "$RUN_ID" --repo "$REPO" --json jobs \
+              -q '.jobs[]|select(.name|test("on GitHub"))|"- \(.name): \(.conclusion)"'
+            echo
+          } > reply.md
+          pip install --quiet google-auth requests
+          python scripts/play-status.py >/dev/null || echo "(Play status could not be read)" >> reply.md
+          gh issue comment "${{ steps.issue.outputs.n }}" --repo "$REPO" --body-file reply.md

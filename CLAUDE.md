@@ -38,6 +38,15 @@ There are exactly **3 user roles**: `Admin`, `Operator`, `Driver`.
 - Never add, rename, or remove a role without the owner explicitly asking.
 - (History: an agent once added Dispatcher/Accountant/Viewer unprompted.
   They were removed. Do not reintroduce them.)
+- **Superadmin is not a role.** It is the `User.isSuperAdmin` flag on an Admin:
+  Linaul/Aprodac platform access (modules, branding, system health, audit log).
+  The Prisma enum still has a leftover `SuperAdmin` value (dropping a Postgres
+  enum value is risky); it is never assigned, the seed moves any account on it
+  to Admin + the flag, and code must never check `role === 'SuperAdmin'`. Plan:
+  `docs/linaul-platform/LINAUL_PLATFORM_PLAN.html`.
+- The seed never writes a fixed password into the code. The platform
+  `superadmin` account is created only from `SEED_SUPERADMIN_PASSWORD`, and its
+  password is never reset afterwards.
 
 Sources of truth, which must always stay in sync:
 

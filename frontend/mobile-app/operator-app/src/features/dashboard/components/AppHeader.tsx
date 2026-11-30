@@ -42,8 +42,8 @@ export function AppHeader({
           <View className="flex-row items-center gap-1.5">
             <Text className="text-xs text-gray-500">{greeting}</Text>
             {role ? (
-              <View className="rounded-full bg-[#FFF0EB] px-2 py-0.5 border border-[#FA634E]/20">
-                <Text className="text-[10px] font-extrabold text-[#FA634E] uppercase tracking-wider">
+              <View className="rounded-full px-2 py-0.5 border" style={{ backgroundColor: Colors.primaryLight, borderColor: `${Colors.primary}33` }}>
+                <Text className="text-[10px] font-extrabold uppercase tracking-wider" style={{ color: Colors.primary }}>
                   {role}
                 </Text>
               </View>
@@ -71,7 +71,7 @@ export function AppHeader({
           activeOpacity={0.8}
           className="h-10 w-10 items-center justify-center rounded-full bg-gray-100"
         >
-          <LogOut size={18} color="#FA634E" strokeWidth={2.2} />
+          <LogOut size={18} color={Colors.primary} strokeWidth={2.2} />
         </TouchableOpacity>
       </View>
     </View>

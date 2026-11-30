@@ -191,7 +191,7 @@ export function MediaViewer({ items, startIndex, title, context, onClose, onSend
                   accessibilityRole="button"
                   accessibilityLabel={stampOpen ? 'Hide GPS stamp' : 'Show GPS stamp'}
                 >
-                  <MapPin size={14} color="#FA634E" />
+                  <MapPin size={14} color={Colors.primary} />
                   <Text style={s.geoText} numberOfLines={1}>
                     {geo.place ? `${geo.place} · ` : ''}{geo.lat.toFixed(4)}, {geo.lng.toFixed(4)}
                   </Text>

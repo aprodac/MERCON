@@ -5,12 +5,13 @@
  * location, delay, assignment) just open WhatsApp with the message.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, TextInput, Image, ScrollView, Linking, Alert, Switch, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, TextInput, ScrollView, Linking, Alert, Switch, ActivityIndicator } from 'react-native';
+import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, ChevronDown, MessageCircle, Play } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
-import { API_URL, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
+import { getApiUrl, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type ShareRecipient, type TripPhase } from '../../../../lib/operator';
 import { customerContacts, digits, quickMessage, sortedStops, stopDueIso, stopName, waLink, withTag, type Formatters, type QuickKind, type Remaining, type TagPerson } from '../tripDetailsModel';
@@ -61,8 +62,8 @@ const withoutLink = (msg: string) => msg.replace(/\n*^Track live: \S+[ \t]*$/gm,
  */
 export function trackingCardUrl(trackingUrl: string | null): string | null {
   const token = trackingUrl ? /\/t\/([^/?#]+)/.exec(trackingUrl)?.[1] : null;
-  if (!token || !API_URL) return null;
-  return `${API_URL.replace(/\/+$/, '')}/public/og/t/${token}/card.png?v=${Math.floor(Date.now() / 600_000)}`;
+  if (!token || !getApiUrl()) return null;
+  return `${getApiUrl().replace(/\/+$/, '')}/public/og/t/${token}/card.png?v=${Math.floor(Date.now() / 600_000)}`;
 }
 
 const QUICK_TITLE: Record<QuickKind, string> = { status: 'Send status', eta: 'Send ETA', location: 'Send location', delay: 'Send delay notice', assignment: 'Send assignment' };

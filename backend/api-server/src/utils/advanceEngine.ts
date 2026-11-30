@@ -359,7 +359,7 @@ export async function applyAdvance(
       ];
 
       const newPaid = new Prisma.Decimal(bill.paid_amount).plus(applyAmount);
-      const newBalance = new Prisma.Decimal(bill.total_amount).minus(newPaid);
+      const newBalance = new Prisma.Decimal(bill.total_amount).minus(newPaid).minus(bill.credited_amount ?? 0);
       const newStatus = newBalance.equals(0) ? 'Paid' : 'PartiallyPaid';
 
       updatedBill = await tx.bill.update({
@@ -469,7 +469,7 @@ export async function voidAdvance(advanceId: string, userId?: string | null) {
     const appliedAmount = new Prisma.Decimal(advance.applied_amount);
     if (appliedAmount.greaterThan(0)) {
       throw new AccountingError(
-        'Cannot void an advance that has already been applied. Revert applications first.',
+        'Cannot void an advance that has already been used. Reverse its uses first (open the advance → ⋯ on each use → Reverse).',
         'ADVANCE_ALREADY_APPLIED',
         400,
       );

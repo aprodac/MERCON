@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, Share2, Clock, Calendar, User, FileText, MapPin, Home, PackageCheck, CheckCircle2, ArrowLeft, ChevronRight } from 'lucide-react-native';
 import { GeotagPhotoModal } from '../components/GeotagPhotoModal';
-import { API_URL } from '@mercon/mobile-shared/lib/api';
+import { fileOrigin } from '@mercon/mobile-shared/lib/api';
 import { useCurrentTrip } from '../hooks/use-current-trip';
 import { useCargoPodPhotos } from '@mercon/mobile-shared/lib/documents';
 import { tripService, isRoundTrip, getTripChargeValue, stopLabel, type MobileTrip } from '@mercon/mobile-shared/lib/trips';
@@ -20,21 +20,20 @@ import { buildRoundTripSummary, roundTimes } from '../services/roundTimes';
 import { companyDayKey, inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
 
-const FILE_BASE = API_URL ? API_URL.replace(/\/api\/?$/, '') : '';
 
 const getPhotoUri = (item: any): string | null => {
   if (!item) return null;
   if (typeof item === 'string') {
     return item.startsWith('http') || item.startsWith('file:') || item.startsWith('data:')
       ? item
-      : `${FILE_BASE}${item.startsWith('/') ? '' : '/'}${item}`;
+      : `${fileOrigin()}${item.startsWith('/') ? '' : '/'}${item}`;
   }
   if (typeof item === 'object') {
     const url = item.file_url || item.uri;
     if (!url) return null;
     return url.startsWith('http') || url.startsWith('file:') || url.startsWith('data:')
       ? url
-      : `${FILE_BASE}${url.startsWith('/') ? '' : '/'}${url}`;
+      : `${fileOrigin()}${url.startsWith('/') ? '' : '/'}${url}`;
   }
   return null;
 };

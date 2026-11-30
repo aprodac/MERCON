@@ -1,3 +1,4 @@
+import { useFeatureEnabled } from '@/components/auth/RequireModule';
 import { useState, useEffect } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Building2, User, Phone, FileText, CreditCard, Loader2 } from 'lucide-react';
@@ -27,6 +28,8 @@ export default function EditCustomerModal({ isOpen, customer, onClose, onSuccess
   const [primaryContactPerson, setPrimaryContactPerson] = useState('');
   const [whatsappGroupLink, setWhatsappGroupLink] = useState('');
   const [paymentTerms, setPaymentTerms] = useState('Net 30 Days');
+  // Customer-app check (feature trips:customer-app): only offered while it is on.
+  const customerAppOn = useFeatureEnabled('trips:customer-app');
   const [driverWorkflow, setDriverWorkflow] = useState<'NATIVE' | 'EXTERNAL_APP'>('NATIVE');
   const [isActive, setIsActive] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -152,6 +155,7 @@ export default function EditCustomerModal({ isOpen, customer, onClose, onSuccess
             </div>
           </div>
 
+          {(customerAppOn || driverWorkflow === 'EXTERNAL_APP') && (
           <div className="space-y-1.5">
             <Label htmlFor="edit_driver_workflow" className="text-xs font-bold flex items-center gap-1.5">
               Drivers report trips with
@@ -163,9 +167,13 @@ export default function EditCustomerModal({ isOpen, customer, onClose, onSuccess
               className="w-full h-9 px-3 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-brand"
             >
               <option value="NATIVE">MERCON Driver app</option>
-              <option value="EXTERNAL_APP">Customer's own app (drivers send screenshots)</option>
+              <option value="EXTERNAL_APP" disabled={!customerAppOn}>Customer's own app (drivers send screenshots)</option>
             </select>
+            {!customerAppOn && driverWorkflow === 'EXTERNAL_APP' && (
+              <p className="text-[11px] text-amber-700 dark:text-amber-400">The customer-app check is switched off for this company: new trips use the normal driver app.</p>
+            )}
           </div>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="edit_whatsapp_link" className="text-xs font-semibold flex items-center gap-1.5">

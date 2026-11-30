@@ -57,6 +57,8 @@ export interface TimeReviewAlertItem {
   stopLabel: string;
   timeAgo: string;
   severity: 'time_review';
+  /** Sent on the trip log: checked one by one on the Check timestamp page. */
+  onLog?: boolean;
 }
 
 export interface ComplianceDocIssue {
@@ -296,6 +298,7 @@ export default function ImportantReminders({
         stopLabel: `${tripDocs.length} screenshot${tripDocs.length === 1 ? '' : 's'}${stopNames.length ? ` · ${stopNames.join(', ')}` : ''}`,
         timeAgo,
         severity: 'time_review',
+        onLog: tripDocs.some((d) => d.ai_extracted_json?.operation === 'log'),
       });
     }
     return alerts;
@@ -843,7 +846,7 @@ export default function ImportantReminders({
                   {timeReviewAlerts.map((item) => (
                     <div
                       key={item.id}
-                      onClick={() => navigate(`/trips/${item.tripId}?times=1`)}
+                      onClick={() => navigate(item.onLog ? `/trips/check-timestamp?trip=${item.tripId}` : `/trips/${item.tripId}?times=1`)}
                       className="group relative p-2.5 rounded-xl border border-amber-200/90 dark:border-amber-900/60 bg-gradient-to-r from-amber-50/80 via-white to-amber-50/30 dark:from-amber-950/30 dark:to-slate-900 shadow-2xs hover:shadow-xs hover:border-amber-300 dark:hover:border-amber-800 transition-all duration-150 cursor-pointer space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-1.5">

@@ -5,10 +5,12 @@
  */
 import React, { useMemo, useState } from 'react';
 import { MonthLateCard } from '../../reports/MonthLateCard';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, Image, Linking, Alert } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, Linking, Alert } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, ChevronRight, FileText, MapPin, MessageCircle, Navigation, Phone, Satellite, Send, SquarePen, Truck, UserRoundCog, Wrench, type LucideIcon } from 'lucide-react-native';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, ChevronRight, FileText, Fuel, MapPin, MapPinOff, MessageCircle, Navigation, Phone, Plus, Send, SquarePen, Truck, UserRoundCog, Wrench, type LucideIcon } from 'lucide-react-native';
 import { EmptyHint, SectionLabel, TabIcon, Tile, FactRow } from '@/components/pageCues';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
@@ -24,8 +26,10 @@ import { Card, Chip, INK, MUTED, PAGE, tap } from '../../trips/details/component
 import { PickerSheet, SkeletonRows, fmtDay, fmtSar, initialsOf, niceName } from '../../trips/create/components/ui';
 import { VehicleLocationMap, mapsUrl } from './VehicleLocationMap';
 import { daysUntil, slotState, useVehicleDetail } from './useVehicleDetail';
-import { vehicleDetailApi, type VehicleDocSlot, type VehicleTrip } from './vehicleDetailApi';
+import { vehicleDetailApi, type VehicleDocSlot, type VehicleMonth, type VehicleTrip } from './vehicleDetailApi';
 import { WorkshopSheet } from './WorkshopSheet';
+import { costsApi } from '../../costs/costsApi';
+import { periodRange } from '../../reports/reportModel';
 
 type Tab = 'overview' | 'trips' | 'documents' | 'service';
 
@@ -72,6 +76,20 @@ export default function VehicleDetailsScreen() {
   const [workshopOpen, setWorkshopOpen] = useState(false);
 
   const vehicle = v.vehicle;
+
+  // This month's fuel for this truck, against the fleet (the fuel log's own numbers).
+  const fuelRange = periodRange('month');
+  const fuel = useQuery({
+    queryKey: ['fuel', 'overview', fuelRange.start, fuelRange.end],
+    queryFn: () => costsApi.overview({ startDate: fuelRange.start, endDate: fuelRange.end }),
+    enabled: Boolean(id),
+    staleTime: 60_000,
+  });
+  const fuelMine = fuel.data?.trucks.find((t) => t.vehicle.id === String(id)) ?? null;
+  const fleetKmL = (() => {
+    const w = (fuel.data?.trucks ?? []).filter((t) => t.km_per_litre);
+    return w.length ? w.reduce((a, t) => a + t.km_per_litre!, 0) / w.length : null;
+  })();
 
   const refresh = async () => {
     setRefreshing(true);
@@ -266,13 +284,9 @@ export default function VehicleDetailsScreen() {
               <Chip label={vehicle.isActive === false ? 'Archived' : status.label} tone={vehicle.isActive === false ? 'gray' : status.tone} dot />
             </View>
 
-            {!hasPos ? (
-              <Text style={s.sub}>{vehicle.icces_device_id ? 'The tracker hasn’t sent a position yet.' : 'This truck has no GPS tracker.'}</Text>
-            ) : null}
-
             <View style={s.actions}>
-              {actions.map((a) => (
-                <TouchableOpacity key={a.key} style={[s.action, !a.onPress && { opacity: 0.35 }]} disabled={!a.onPress} onPress={() => { tap(); a.onPress?.(); }} activeOpacity={0.7}>
+              {actions.filter((a) => a.onPress).map((a) => (
+                <TouchableOpacity key={a.key} style={s.action} onPress={() => { tap(); a.onPress?.(); }} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={a.label}>
                   <Tile icon={a.icon} size={46} round />
                   <Text style={s.actionText} numberOfLines={1}>{a.label}</Text>
                 </TouchableOpacity>
@@ -301,49 +315,9 @@ export default function VehicleDetailsScreen() {
         <View style={s.body}>
           {tab === 'overview' ? (
             <>
-              {/* Where it is, in words, and whether the tracker is talking */}
-              <Card>
-                <SectionLabel>Location</SectionLabel>
-                <View style={s.row}>
-                  <Tile icon={MapPin} />
-                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                    <Text style={s.rowTitle} numberOfLines={1} selectable>{place ?? 'Location not available'}</Text>
-                    <Text style={s.sub} numberOfLines={1}>
-                      {hasPos
-                        ? [fromDriver ? 'Driver’s phone' : 'Truck GPS', place !== coords ? coords : null].filter(Boolean).join('  ·  ')
-                        : 'No GPS, no driver phone'}
-                    </Text>
-                  </View>
-                </View>
-                <View style={s.gpsRow}>
-                  <Tile icon={Satellite} />
-                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                    <Text style={s.rowTitle}>GPS tracker</Text>
-                    <Text style={s.sub} numberOfLines={1}>{gps.note}</Text>
-                  </View>
-                  <Chip label={gps.label} tone={gps.tone} dot />
-                </View>
-              </Card>
+              {/* What it is doing now — leads when there is a trip */}
+              {liveTrip ? <TripNow trip={liveTrip} upcoming={!v.trips.current} onOpen={() => openTrip(liveTrip.id)} /> : null}
 
-              {/* Who drives it */}
-              <Card>
-                <SectionLabel>Driver</SectionLabel>
-                {driver ? (
-                  <TouchableOpacity style={s.row} activeOpacity={0.7} onPress={() => router.push({ pathname: '/driver-details', params: { id: driver.id } })}>
-                    <DriverAvatar initials={initialsOf(fullName(driver))} avatarUrl={v.driverPhoto} size={44} />
-                    <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
-                      <Text style={s.rowTitle} numberOfLines={1}>{fullName(driver)}</Text>
-                      <Text style={s.sub} numberOfLines={1}>{phone || 'No phone number'}</Text>
-                    </View>
-                    <ChevronRight size={18} color="#A1A1AA" />
-                  </TouchableOpacity>
-                ) : (
-                  <EmptyHint>No driver yet — tap “Assign driver” above.</EmptyHint>
-                )}
-                {v.reassign.isPending ? <Text style={s.sub}>Saving…</Text> : null}
-              </Card>
-
-              {/* What it is doing — only when it is doing something */}
               {inWorkshop && workshop ? (
                 <Card style={s.accentCard}>
                   <View style={[s.accent, { backgroundColor: TONE.amber.dot }]} />
@@ -356,31 +330,82 @@ export default function VehicleDetailsScreen() {
                   {workshopButton}
                 </Card>
               ) : null}
-              {!(inWorkshop && workshop) ? workshopButton : null}
-              {liveTrip ? <TripNow trip={liveTrip} upcoming={!v.trips.current} onOpen={() => openTrip(liveTrip.id)} /> : null}
 
-              {/* This month */}
+              {/* This month: money, then fuel */}
               <Card>
-                <SectionLabel>This month</SectionLabel>
+                <View style={[s.row, { marginBottom: 12 }]}>
+                  <SectionLabel flat>This month</SectionLabel>
+                </View>
                 {v.monthLoading ? (
                   <SkeletonRows rows={1} height={44} />
                 ) : v.month ? (
-                  <View style={s.figures}>
-                    <Figure label="Trips" value={String(v.month.completed_trips_count)} />
-                    <Figure label="Earned" value={fmtSar(v.month.total_income)} />
-                    <Figure label="Costs" value={fmtSar(v.month.total_expenses)} />
-                    <Figure
-                      label="Profit"
-                      value={v.month.total_income > 0 ? `${Math.round(v.month.margin_percent)}%` : '—'}
-                      color={v.month.total_income <= 0 ? undefined : v.month.margin_percent >= 20 ? TONE.green.fg : v.month.margin_percent >= 5 ? TONE.amber.fg : TONE.red.fg}
-                    />
-                  </View>
+                  <MonthMoney
+                    m={v.month}
+                    onAddCost={() => router.push('/cost-add')}
+                  />
                 ) : (
                   <EmptyHint>{v.monthError ? 'Couldn’t load this month’s numbers.' : 'No numbers yet.'}</EmptyHint>
                 )}
+                <TouchableOpacity style={s.fuelRow} activeOpacity={0.7} onPress={() => { tap(); router.push({ pathname: '/fuel', params: { vehicle_id: vehicle.id } }); }} accessibilityRole="button" accessibilityLabel="Open this truck's fuel log">
+                  <View style={[s.iconTile, { backgroundColor: TONE.amber.bg }]}><Fuel size={16} color={TONE.amber.fg} strokeWidth={2.2} /></View>
+                  <Text style={[s.rowTitle, { flex: 1 }, !fuelMine && { color: MUTED }]} numberOfLines={1}>
+                    {fuelMine ? `${Math.round(fuelMine.litres).toLocaleString('en-US')} L` : fuel.isLoading ? '…' : 'No fills'}
+                  </Text>
+                  {fuelMine?.km_per_litre != null ? (
+                    <Chip
+                      label={`${fuelMine.km_per_litre.toFixed(2)} km/L`}
+                      tone={fleetKmL == null ? 'gray' : fuelMine.km_per_litre < fleetKmL * 0.85 ? 'red' : fuelMine.km_per_litre < fleetKmL * 0.95 ? 'amber' : 'green'}
+                      dot
+                    />
+                  ) : null}
+                  <ChevronRight size={18} color="#A1A1AA" />
+                </TouchableOpacity>
               </Card>
 
               <MonthLateCard kind="truck" id={vehicle.id} />
+
+              {/* Who drives it — assign right here when nobody does */}
+              <Card>
+                <SectionLabel>Driver</SectionLabel>
+                {driver ? (
+                  <TouchableOpacity style={s.row} activeOpacity={0.7} onPress={() => router.push({ pathname: '/driver-details', params: { id: driver.id } })}>
+                    <DriverAvatar initials={initialsOf(fullName(driver))} avatarUrl={v.driverPhoto} size={44} />
+                    <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                      <Text style={s.rowTitle} numberOfLines={1}>{fullName(driver)}</Text>
+                      <Text style={s.sub} numberOfLines={1}>{phone || 'No phone number'}</Text>
+                    </View>
+                    <ChevronRight size={18} color="#A1A1AA" />
+                  </TouchableOpacity>
+                ) : (
+                  <View style={s.row}>
+                    <View style={s.iconTile}><UserRoundCog size={16} color={MUTED} strokeWidth={2.2} /></View>
+                    <Text style={[s.sub, { flex: 1 }]}>No driver</Text>
+                    <TouchableOpacity style={s.smallBtn} onPress={openDriverSheet} accessibilityRole="button">
+                      <Plus size={14} color={Colors.white} strokeWidth={2.6} />
+                      <Text style={s.smallBtnText}>Assign</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+                {v.reassign.isPending ? <Text style={s.sub}>Saving…</Text> : null}
+              </Card>
+
+              {/* Where it is: the place and where it came from, or one grey row; the GPS tracker as a chip */}
+              <Card>
+                <View style={s.row}>
+                  <View style={[s.iconTile, hasPos && { backgroundColor: TONE.sky.bg }]}>
+                    {hasPos ? <MapPin size={16} color={TONE.sky.fg} strokeWidth={2.2} /> : <MapPinOff size={16} color={MUTED} strokeWidth={2.2} />}
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                    <Text style={[s.rowTitle, !hasPos && { color: MUTED }]} numberOfLines={1} selectable>{place ?? 'No position'}</Text>
+                    {hasPos ? <Text style={s.sub} numberOfLines={1}>{fromDriver ? 'Driver’s phone' : 'Truck GPS'}</Text> : null}
+                  </View>
+                  <Chip label={gps.tone === 'gray' ? 'No GPS' : gps.label} tone={gps.tone} dot />
+                </View>
+              </Card>
+
+              {!(inWorkshop && workshop) ? workshopButton : null}
+
+
 
               {/* The truck itself */}
               <Card style={{ paddingVertical: 4 }}>
@@ -546,6 +571,37 @@ export default function VehicleDetailsScreen() {
         searchPlaceholder="Name or phone"
       />
       <Toast visible={Boolean(toast)} message={toast?.message ?? ''} type={toast?.type ?? 'success'} onDismiss={() => setToast(null)} />
+    </View>
+  );
+}
+
+/** 44,113 → "44.1k" so four figures fit one row. */
+const compact = (n: number) => (Math.abs(n) >= 10_000 ? `${(n / 1000).toFixed(Math.abs(n) >= 100_000 ? 0 : 1)}k` : Math.round(n).toLocaleString('en-US'));
+
+/**
+ * This month's money for the truck. With no costs entered, profit isn't shown as 100%:
+ * Costs and Profit are a grey "—" and Costs becomes a "+ Cost" button (same honesty as the profit report).
+ */
+function MonthMoney({ m, onAddCost }: { m: VehicleMonth; onAddCost: () => void }) {
+  const noCosts = m.total_expenses <= 0 && m.total_income > 0;
+  const margin = m.total_income > 0 && !noCosts ? Math.round(m.margin_percent) : null;
+  return (
+    <View style={s.figures}>
+      <Figure label="Trips" value={String(m.completed_trips_count)} />
+      <Figure label="Earned" value={compact(m.total_income)} />
+      {noCosts ? (
+        <TouchableOpacity style={{ flex: 1, gap: 2 }} onPress={() => { tap(); onAddCost(); }} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="No costs entered. Add a cost">
+          <View style={s.costBtn}><Plus size={13} color={Colors.primary} strokeWidth={2.8} /><Text style={s.costBtnText}>Cost</Text></View>
+          <Text style={s.figureLabel} numberOfLines={1}>Costs</Text>
+        </TouchableOpacity>
+      ) : (
+        <Figure label="Costs" value={compact(m.total_expenses)} />
+      )}
+      <Figure
+        label="Profit"
+        value={margin != null ? `${margin}%` : '—'}
+        color={margin == null ? '#A1A1AA' : margin >= 20 ? TONE.green.fg : margin >= 5 ? TONE.amber.fg : TONE.red.fg}
+      />
     </View>
   );
 }
@@ -717,6 +773,11 @@ const s = StyleSheet.create({
   dateDay: { fontSize: 16, fontWeight: '700', color: INK, lineHeight: 18 },
   dateMonth: { fontSize: 10, fontWeight: '600', color: MUTED, textTransform: 'uppercase' },
 
+  fuelRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 14, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#F1F1F3' },
+  smallBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 34, paddingHorizontal: 14, borderRadius: 17, backgroundColor: Colors.primary },
+  smallBtnText: { color: Colors.white, fontSize: 13.5, fontWeight: '800' },
+  costBtn: { flexDirection: 'row', alignItems: 'center', gap: 3, alignSelf: 'flex-start', height: 26, paddingHorizontal: 9, borderRadius: 13, backgroundColor: Colors.primaryLight },
+  costBtnText: { fontSize: 13, fontWeight: '800', color: Colors.primary },
   wideBtn: { height: 46, borderRadius: 14, backgroundColor: Colors.white, borderWidth: 1, borderColor: '#E9E9EC', alignItems: 'center', justifyContent: 'center' },
   wideBtnText: { fontSize: 14, fontWeight: '700', color: INK },
 });

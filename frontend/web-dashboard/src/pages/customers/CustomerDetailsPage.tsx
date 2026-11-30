@@ -21,7 +21,7 @@ import CustomerOverviewTab from '@/components/customers/CustomerOverviewTab';
 import CustomerFinancialsTab from '@/components/customers/CustomerFinancialsTab';
 import CustomerLocationsTab from '@/components/customers/CustomerLocationsTab';
 import { CustomerStatementSheet } from '@/components/finance/receivables';
-import { useModuleEnabled } from '@/components/auth/RequireModule';
+import { useFeatureEnabled, useModuleEnabled } from '@/components/auth/RequireModule';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
@@ -59,6 +59,7 @@ export default function CustomerDetailsPage() {
   const queryClient = useQueryClient();
   const exportsEnabled = useModuleEnabled('company-reports');
   const financeEnabled = useModuleEnabled('finance');
+  const trackingFeature = useFeatureEnabled('trips:tracking-links');
 
   const [searchParams, setSearchParams] = useSearchParams();
   const requested = TAB_ALIASES[searchParams.get('tab') ?? ''] ?? 'overview';
@@ -179,6 +180,7 @@ export default function CustomerDetailsPage() {
     .reduce((acc, inv) => acc + inv.balance_due, 0);
   const openInvoicesCount = (statement?.invoices || []).filter((inv) => inv.balance_due > 0 && inv.status !== 'Draft' && inv.status !== 'Void').length;
   const trackingOn = customer.tracking_enabled ?? true;
+
   const money = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 0 });
   const contactPhone = customer.primary_contact_phone || customer.contact_phone;
   const hasContact = !!(customer.primary_contact_person || contactPhone?.trim() || customer.whatsapp_group_link);
@@ -229,7 +231,7 @@ export default function CustomerDetailsPage() {
   const tabs: { id: CustomerTabId; label: string; count?: number; dot?: boolean }[] = [
     { id: 'overview', label: 'Overview' },
     { id: 'trips', label: 'Trips', count: totalTripsCount },
-    { id: 'tracking', label: 'Live tracking', dot: true },
+    ...(trackingFeature ? [{ id: 'tracking' as CustomerTabId, label: 'Live tracking', dot: true }] : []),
     ...(exportsEnabled ? [{ id: 'exports' as CustomerTabId, label: 'Trip sheets' }] : []),
     ...(financeEnabled ? [{ id: 'financials' as CustomerTabId, label: 'Invoices', count: openInvoicesCount || undefined }] : []),
     { id: 'quotations', label: 'Quotations', count: customerQuotations.length },
@@ -400,9 +402,11 @@ export default function CustomerDetailsPage() {
             <CustomerTripsTab customerId={customer.id} customerName={customer.name} />
           </TabsPrimitive.Content>
 
+{trackingFeature && (
           <TabsPrimitive.Content value="tracking" className="outline-none">
             <CustomerTrackingTab customer={customer} />
           </TabsPrimitive.Content>
+          )}
 
           {exportsEnabled && (
             <TabsPrimitive.Content value="exports" className="outline-none">

@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Image, Text, View, StyleSheet, type ImageSourcePropType, type ViewStyle } from 'react-native';
+import { Text, View, StyleSheet, type ImageSourcePropType, type ViewStyle } from 'react-native';
+import { Image } from 'expo-image';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { DriverStatusIndicator } from './DriverStatusIndicator';

@@ -6,7 +6,8 @@
  */
 import React from 'react';
 import { tone as uiTone } from '@/ui/tokens';
-import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, useWindowDimensions } from 'react-native';
+import { Image } from 'expo-image';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';

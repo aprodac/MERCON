@@ -58,7 +58,7 @@ export default function FinanceReportsHub() {
     refetch: () => { pnl.refetch(); bs.refetch(); ar.refetch(); ap.refetch(); vat.refetch(); } };
 
   return (
-    <ReportShell title="Financial reports" subtitle="Read-only · from the ledger" query={all}>
+    <ReportShell hub title="Financial reports" subtitle="Read-only · from the ledger" query={all}>
       <Summary
         kicker={`Profit · ${month.label} so far`}
         big={p ? sarWhole(p.net_profit) : '—'}

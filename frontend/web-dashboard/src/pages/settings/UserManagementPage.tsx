@@ -47,7 +47,7 @@ const ROLE_STYLE: Record<'Admin' | 'Operator' | 'Driver', { label: string; icon:
   },
 };
 
-const staffRole = (u: UserDTO): 'Admin' | 'Operator' => (u.role === 'Admin' || u.role === 'SuperAdmin' ? 'Admin' : 'Operator');
+const staffRole = (u: UserDTO): 'Admin' | 'Operator' => (u.role === 'Admin' ? 'Admin' : 'Operator');
 const driverName = (d: Driver) => `${d.first_name || ''} ${d.last_name || ''}`.trim() || 'Unnamed driver';
 const isDriverActive = (d: Driver) => d.isActive && d.status !== 'Inactive';
 const fmtDate = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
@@ -101,7 +101,7 @@ export default function UserManagementPage() {
   const navigate = useNavigate();
 
   const currentUser = authStore.getUser();
-  const isSuperAdmin = Boolean(currentUser?.isSuperAdmin || currentUser?.role === 'SuperAdmin');
+  const isSuperAdmin = Boolean(currentUser?.isSuperAdmin);
 
   const [tab, setTab] = useState<Tab>('team');
   const [search, setSearch] = useState('');
@@ -120,10 +120,10 @@ export default function UserManagementPage() {
   });
 
   // Team = dashboard / operator-app logins. The API already leaves out drivers; the role check is a backstop.
-  const team = useMemo(
-    () => (usersQuery.data ?? []).filter((u) => u.role !== 'Driver' && (isSuperAdmin || (!u.isSuperAdmin && u.role !== 'SuperAdmin'))),
-    [usersQuery.data, isSuperAdmin],
-  );
+  // Accounts with platform (Linaul) access are listed for everyone, so a client's admins can see who
+  // can reach their system; only a superadmin can change them.
+  const team = useMemo(() => (usersQuery.data ?? []).filter((u) => u.role !== 'Driver'), [usersQuery.data]);
+  const platformUsers = useMemo(() => team.filter((u) => u.isSuperAdmin && u.status !== 'Inactive'), [team]);
   const drivers: Driver[] = useMemo(() => driversQuery.data?.data ?? [], [driversQuery.data]);
 
   const counts = useMemo(() => ({
@@ -225,7 +225,10 @@ export default function UserManagementPage() {
               <div className="flex items-center gap-1.5">
                 <span className="text-[13px] font-semibold text-foreground truncate">{u.name || u.username}</span>
                 {u.isSuperAdmin && (
-                  <span title="Aprodac super admin" className="inline-flex items-center text-[#92400E] dark:text-amber-300"><ShieldCheck size={13} /></span>
+                  <span title="Linaul platform access: can change modules and branding and open this system for support. Only a superadmin can change this account."
+                    className="inline-flex items-center gap-1 h-5 px-1.5 rounded-full text-[10px] font-bold bg-[#FEF3C7] text-[#92400E] dark:bg-amber-950/50 dark:text-amber-300 shrink-0">
+                    <ShieldCheck size={11} /> Platform access
+                  </span>
                 )}
                 {u.id === currentUser?.id && <span className="text-[10px] font-semibold text-muted-foreground border border-border rounded px-1">You</span>}
               </div>
@@ -414,6 +417,17 @@ export default function UserManagementPage() {
             );
           })}
         </div>
+
+        {tab === 'team' && platformUsers.length > 0 && (
+          <div className="flex items-start gap-2.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/20 px-3.5 py-2.5 text-[13px] text-amber-900 dark:text-amber-200">
+            <ShieldCheck size={16} className="mt-0.5 shrink-0" />
+            <p>
+              <span className="font-semibold">{platformUsers.length === 1 ? '1 account has' : `${platformUsers.length} accounts have`} Linaul platform access</span>
+              {' '}({platformUsers.map((u) => u.name || u.username).join(', ')}). They can change modules and branding and open this system for support.
+              {!isSuperAdmin && ' Only a superadmin can change these accounts.'}
+            </p>
+          </div>
+        )}
 
         {tab === 'team' ? (
           <DataTable

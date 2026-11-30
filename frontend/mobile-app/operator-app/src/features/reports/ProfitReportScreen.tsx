@@ -112,7 +112,7 @@ export default function ProfitReportScreen() {
       parts={[{ label: 'Driver pay', v: d.driver_pay, c: '#7C8BA1' }, { label: 'Hired trucks', v: d.subcontract, c: '#B9A1D8' }, { label: 'Fuel & costs', v: d.expenses, c: R.coral }, { label: 'Profit', v: Math.max(0, d.margin), c: R.ok }]} />;
     if (d.unpriced_trips) fixes.push({ text: `${d.unpriced_trips} trips have no price — they count as zero revenue`, go: () => router.push('/unpriced-trips') });
     if (d.loss_trips) fixes.push({ text: `${d.loss_trips} trips cost more than they earned` });
-    if (d.revenue > 0 && d.cost <= 0) fixes.unshift({ text: 'No driver pay, fuel or costs entered — profit shows as revenue', go: () => router.push('/costs') });
+    if (d.revenue > 0 && d.cost <= 0) fixes.unshift({ text: 'No driver pay, fuel or costs entered — profit shows as revenue', go: () => router.push('/expenses') });
   } else if (kind === 'trucks' && trucks.data) {
     const d = trucks.data.summary;
     summary = <MoneySummary profit={d.net_profit} pct={d.margin_pct} revenue={d.revenue} cost={d.total_costs} trips={null} extra={`${d.profitable} earning · ${d.losing} losing`}

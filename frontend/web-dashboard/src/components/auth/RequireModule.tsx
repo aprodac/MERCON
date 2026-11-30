@@ -3,7 +3,7 @@ import { Navigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { settingsService } from '@/services/settingsService';
 import { authStore } from '@/store/authStore';
-import type { ModuleKey } from '@mercon/shared-types';
+import { isFeatureOn, type FeatureKey, type ModuleKey } from '@mercon/shared-types';
 
 interface RequireModuleProps {
   moduleKey: ModuleKey;
@@ -57,16 +57,28 @@ export function getFirstActiveModulePath(enabledModules?: string[], preferredMod
 /** For features that live inside another page (not a route): same rule as the guard below. */
 export function useModuleEnabled(moduleKey: ModuleKey): boolean {
   const user = authStore.getUser();
-  const isSuperAdmin = user?.role === 'SuperAdmin' || (user as any)?.isSuperAdmin === true;
+  const isSuperAdmin = (user as any)?.isSuperAdmin === true;
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: settingsService.get, staleTime: 60000 });
   if (isSuperAdmin || !settings || !Array.isArray(settings.enabledModules)) return true;
   return settings.enabledModules.includes(moduleKey);
 }
 
+/**
+ * A switch inside a module (FEATURE_KEYS): on unless its module is off or it is listed in
+ * Settings.disabledFeatures. Superadmins see every feature, as with modules.
+ */
+export function useFeatureEnabled(feature: FeatureKey): boolean {
+  const user = authStore.getUser();
+  const isSuperAdmin = (user as any)?.isSuperAdmin === true;
+  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: settingsService.get, staleTime: 60000 });
+  if (isSuperAdmin || !settings || !Array.isArray(settings.enabledModules)) return true;
+  return isFeatureOn(feature, settings.enabledModules, settings.disabledFeatures ?? []);
+}
+
 /** Blocks direct navigation to a disabled module's URL for regular users — SuperAdmin bypasses to configure & test. */
 export default function RequireModule({ moduleKey, children }: RequireModuleProps) {
   const user = authStore.getUser();
-  const isSuperAdmin = user?.role === 'SuperAdmin' || (user as any)?.isSuperAdmin === true;
+  const isSuperAdmin = (user as any)?.isSuperAdmin === true;
 
   const { data: settings, isLoading } = useQuery({
     queryKey: ['settings'],

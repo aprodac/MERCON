@@ -1,19 +1,21 @@
 import React, { useState } from 'react';
-import { Text, TouchableOpacity, View, Linking, Image, type ImageSourcePropType } from 'react-native';
+import { Text, TouchableOpacity, View, Linking, type ImageSourcePropType } from 'react-native';
+import { Image } from 'expo-image';
 import Svg, { Path } from 'react-native-svg';
 import { MapPin, ArrowRight, Clock, Truck } from 'lucide-react-native';
 import { DriverAvatar } from './DriverAvatar';
 import { DriverStatus } from './DriverStatus';
 import { StatusBadge } from './StatusBadge';
 import type { VehicleCardStatus, TripStatus } from '../types';
-import { API_URL } from '@mercon/mobile-shared/lib/api';
+import { getApiUrl } from '@mercon/mobile-shared/lib/api';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 export function resolveMediaUrl(url?: string | null): string | null {
   if (!url) return null;
   if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('data:')) {
     return url;
   }
-  const origin = API_URL ? API_URL.replace(/\/api(\/v\d+)?\/?$/, '') : 'https://dev.mercon.tech';
+  const origin = getApiUrl() ? getApiUrl().replace(/\/api(\/v\d+)?\/?$/, '') : 'https://dev.mercon.tech';
   const cleanPath = url.startsWith('/') ? url : `/${url}`;
   return `${origin}${cleanPath}`;
 }
@@ -240,7 +242,7 @@ export function VehicleCard({
             ) : null}
           </View>
 
-          <View className="bg-[#FA634E] p-1.5 rounded-full shadow-2xs">
+          <View className="p-1.5 rounded-full shadow-2xs" style={{ backgroundColor: Colors.primary }}>
             <ArrowRight size={12} color="#FFFFFF" strokeWidth={2.8} />
           </View>
 
@@ -248,7 +250,7 @@ export function VehicleCard({
           <View className="flex-1 pl-1 items-end">
             <View className="flex-row items-center gap-1 mb-0.5">
               <Text className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">DESTINATION</Text>
-              <View className="h-2 w-2 rounded-full bg-[#FA634E]" />
+              <View className="h-2 w-2 rounded-full" style={{ backgroundColor: Colors.primary }} />
             </View>
             <Text numberOfLines={1} className="text-xs font-black text-[#3E3C3D] text-right">
               {route.destinationLabel}
@@ -264,8 +266,8 @@ export function VehicleCard({
         {/* Intermediate Stops Pill */}
         {route.stopsCount && route.stopsCount > 2 ? (
           <View className="flex-row items-center justify-center gap-1 self-center bg-white px-2.5 py-0.5 rounded-full" style={{ borderWidth: 1, borderColor: '#EEF1F6' }}>
-            <MapPin size={10} color="#FA634E" />
-            <Text className="text-[10px] font-extrabold text-[#FA634E]">
+            <MapPin size={10} color={Colors.primary} />
+            <Text className="text-[10px] font-extrabold" style={{ color: Colors.primary }}>
               +{route.stopsCount - 2} Intermediate Stops
             </Text>
           </View>

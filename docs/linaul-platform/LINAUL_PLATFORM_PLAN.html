@@ -1,0 +1,635 @@
+<title>Linaul Platform Plan</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column for the plan; full-width "screen" frames for the Control Center and app mockups. Same tokens as the Job Orders plan so the two read as a set. */
+:root{
+  --bg:#F6F5F3; --surface:#FFFFFF; --sunk:#EFEDEA; --line:#E2DFDA; --fg:#24211F; --muted:#6E6863;
+  --accent:#FD4D03; --accent-soft:#FFEDE4; --accent-ink:#C23A00;
+  --ok:#1E8E4E; --ok-soft:#E3F4EA; --warn:#B26A00; --warn-soft:#FDF1DC; --bad:#C0352B; --bad-soft:#FBE7E5;
+  --info:#2A62C9; --info-soft:#E5EDFB; --grey-soft:#ECEAE7; --ink:#24211F; --on-ink:#F6F5F3;
+  --sans:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'Geist Mono',ui-monospace,SFMono-Regular,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#161413; --surface:#201E1C; --sunk:#2A2725; --line:#3A3633; --fg:#F1EEEB; --muted:#A39C96;
+  --accent:#FF6A2B; --accent-soft:#3A2116; --accent-ink:#FF9A6E;
+  --ok:#4CC484; --ok-soft:#173326; --warn:#E6A84A; --warn-soft:#352813; --bad:#F08077; --bad-soft:#3A1C19;
+  --info:#7DA6F0; --info-soft:#1B2740; --grey-soft:#2E2B28; --ink:#0E0D0C; --on-ink:#F1EEEB;
+  color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#161413; --surface:#201E1C; --sunk:#2A2725; --line:#3A3633; --fg:#F1EEEB; --muted:#A39C96;
+  --accent:#FF6A2B; --accent-soft:#3A2116; --accent-ink:#FF9A6E;
+  --ok:#4CC484; --ok-soft:#173326; --warn:#E6A84A; --warn-soft:#352813; --bad:#F08077; --bad-soft:#3A1C19;
+  --info:#7DA6F0; --info-soft:#1B2740; --grey-soft:#2E2B28; --ink:#0E0D0C; --on-ink:#F1EEEB;
+  color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:15px;line-height:1.6;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:40px 80px}
+.wrap{max-width:1120px;margin:0 auto;display:flex;flex-direction:column;gap:60px}
+.prose{max-width:720px;display:flex;flex-direction:column;gap:12px}
+h1,h2,h3{text-wrap:balance;line-height:1.2;margin:0}
+h1{font-size:clamp(30px,5vw,46px);font-weight:800;letter-spacing:-.02em}
+h2{font-size:26px;font-weight:800;letter-spacing:-.01em}
+h3{font-size:17px;font-weight:700}
+p{margin:0}
+a{color:var(--accent-ink)}
+.eyebrow{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent-ink)}
+.lede{font-size:18px;color:var(--muted);max-width:720px}
+section{display:flex;flex-direction:column;gap:18px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+code{font-family:var(--mono);font-size:.86em;background:var(--sunk);padding:1px 6px;border-radius:5px;overflow-wrap:anywhere}
+ul.clean,ol.clean{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px 18px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.box .k{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.box.hi{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+
+/* summary */
+.summary{background:var(--ink);color:var(--on-ink);border-radius:18px;padding:26px 28px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 28px}
+.summary .item{display:flex;flex-direction:column;gap:4px;min-width:0}
+.summary .item b{font-size:15px}
+.summary .item span{font-size:14px;opacity:.75}
+
+/* findings */
+.finding{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:start;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.sev{font-size:11px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:3px 9px;white-space:nowrap}
+.sev.bad{background:var(--bad-soft);color:var(--bad)} .sev.warn{background:var(--warn-soft);color:var(--warn)} .sev.info{background:var(--info-soft);color:var(--info)}
+.finding p+p{margin-top:4px}
+
+/* tables */
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);background:var(--sunk)}
+tr:last-child td{border-bottom:0}
+td.y{color:var(--ok);font-weight:700} td.n{color:var(--muted)} td.p{color:var(--warn);font-weight:700}
+.pick{background:var(--accent-soft)}
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;white-space:nowrap}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill.ok{background:var(--ok-soft);color:var(--ok)} .pill.warn{background:var(--warn-soft);color:var(--warn)} .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.info{background:var(--info-soft);color:var(--info)} .pill.grey{background:var(--grey-soft);color:var(--muted)}
+
+/* architecture */
+.arch{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.5fr);gap:14px;align-items:center}
+.arch .col{display:flex;flex-direction:column;gap:10px;min-width:0}
+.node{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.node b{font-size:14px} .node span{font-size:12.5px;color:var(--muted)}
+.node.cc{border:2px solid var(--accent);background:var(--accent-soft)}
+.node.cc b{color:var(--accent-ink)}
+.link{display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--accent-ink);font-size:12px;font-weight:700;text-align:center}
+.link .line{width:56px;height:2px;background:var(--accent);position:relative}
+.link .line::after{content:"";position:absolute;right:-1px;top:-4px;border:5px solid transparent;border-left-color:var(--accent)}
+.stack{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stack .node{padding:10px 12px}
+.tag{font-family:var(--mono);font-size:11px;color:var(--muted)}
+
+/* phases */
+.phases{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.phase{border-top:3px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.phase.now{border-top-color:var(--accent)}
+.phase .when{font-size:12px;font-weight:700;color:var(--muted)}
+.phase.now .when{color:var(--accent-ink)}
+.phase .meta{display:flex;flex-wrap:wrap;gap:6px}
+.phase ul{font-size:14px}
+
+/* decisions */
+.q{display:grid;grid-template-columns:32px minmax(0,1fr);gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.q .n{font-family:var(--mono);font-weight:500;color:var(--accent-ink);font-size:15px}
+.q .rec{font-size:13.5px;color:var(--muted);margin-top:4px}
+.q .rec b{color:var(--fg)}
+
+/* mockup frames */
+.frame{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:0 18px 40px -28px rgba(0,0,0,.35)}
+.frame-bar{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--sunk);font-size:12px;color:var(--muted)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--line)}
+.frame-bar .url{margin-left:8px;font-family:var(--mono);font-size:11.5px;background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:2px 10px}
+.example{margin-left:auto;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.cap{font-size:13px;color:var(--muted);max-width:760px}
+.console{display:grid;grid-template-columns:200px minmax(0,1fr);min-height:420px}
+.side{background:var(--ink);color:var(--on-ink);padding:16px 12px;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.side .brand{font-weight:800;font-size:15px;padding:2px 8px 12px;letter-spacing:-.01em}
+.side .brand small{display:block;font-weight:600;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;opacity:.55}
+.side a{color:inherit;text-decoration:none;padding:7px 10px;border-radius:8px;opacity:.72}
+.side a.on{background:rgba(255,255,255,.1);opacity:1;font-weight:700}
+.main{padding:18px 20px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.main .top{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.main .top h3{font-size:19px;font-weight:800;margin-right:auto}
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:8px;padding:7px 12px;font-size:13px;font-weight:700;border:1px solid var(--line);background:var(--surface);color:var(--fg)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.kpi{border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.kpi .l{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.kpi .v{font-size:22px;font-weight:800;font-variant-numeric:tabular-nums}
+.kpi .s{font-size:12px;color:var(--muted)}
+.mini td,.mini th{padding:8px 10px;font-size:13px}
+.cname{display:flex;align-items:center;gap:9px}
+.logo{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;font-size:11px;font-weight:800;color:#fff;flex-shrink:0}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);font-size:13px;overflow-x:auto}
+.tabs span{padding:7px 12px;border-bottom:2px solid transparent;color:var(--muted);font-weight:600;white-space:nowrap}
+.tabs span.on{border-bottom-color:var(--accent);color:var(--fg)}
+.mods{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.modgrp{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.modgrp .h{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.mod{display:flex;align-items:center;gap:10px;font-size:13px}
+.mod .t{flex:1;min-width:0}
+.mod .t small{display:block;color:var(--muted);font-size:11.5px}
+.sw{width:30px;height:18px;border-radius:999px;background:var(--line);position:relative;flex-shrink:0}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff}
+.sw.on{background:var(--accent)} .sw.on::after{left:14px}
+.sw.lock{background:var(--ok);opacity:.55} .sw.lock::after{left:14px}
+.addon{font-size:10.5px;font-weight:800;color:var(--info);background:var(--info-soft);border-radius:5px;padding:1px 6px}
+.change{border:1px dashed var(--accent);background:var(--accent-soft);border-radius:10px;padding:10px 12px;font-size:13px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.change b{color:var(--accent-ink)}
+.steps{display:flex;gap:6px;flex-wrap:wrap}
+.step{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 11px}
+.step.done{color:var(--ok);border-color:var(--ok-soft);background:var(--ok-soft)}
+.step.on{color:var(--accent-ink);border-color:var(--accent);background:var(--accent-soft)}
+.packs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.pack{border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:5px;font-size:13px;min-width:0}
+.pack b{font-size:14px}
+.pack.sel{border:2px solid var(--accent);background:var(--accent-soft)}
+.pack .mods-l{font-size:11.5px;color:var(--muted)}
+
+/* phones + client banner */
+.phones{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.phone{background:var(--surface);border:1px solid var(--line);border-radius:30px;padding:16px;display:flex;flex-direction:column;gap:12px;max-width:290px;width:100%;margin:0 auto;box-shadow:0 18px 40px -28px rgba(0,0,0,.35)}
+.phone .notch{width:80px;height:5px;border-radius:9px;background:var(--line);margin:0 auto 6px}
+.phone .ttl{font-size:19px;font-weight:800;text-align:center}
+.phone .sub{font-size:12.5px;color:var(--muted);text-align:center}
+.field{border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px;background:var(--sunk)}
+.field small{display:block;font-size:10.5px;color:var(--muted);font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.pbtn{background:var(--accent);color:#fff;border-radius:12px;padding:11px;text-align:center;font-weight:800;font-size:14px}
+.co{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:10px}
+.co .t{flex:1;font-size:13px} .co .t b{display:block;font-size:14px}
+.banner{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:var(--warn-soft);color:var(--warn);border-bottom:1px solid var(--line);padding:9px 16px;font-size:13px;font-weight:600}
+.banner .btn{margin-left:auto;padding:4px 10px}
+.fake-page{padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+.fake-line{height:10px;border-radius:5px;background:var(--sunk)}
+
+.keep{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.keep div{display:flex;gap:10px;align-items:flex-start;font-size:14px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:11px 13px}
+.keep div::before{content:"✓";color:var(--ok);font-weight:800}
+
+footer{font-size:13px;color:var(--muted);border-top:1px solid var(--line);padding-top:18px}
+
+@media (max-width:860px){
+  .grid3,.phases,.packs,.phones{grid-template-columns:minmax(0,1fr)}
+  .arch{grid-template-columns:minmax(0,1fr)}
+  .link .line{width:2px;height:28px}
+  .link .line::after{right:-4px;top:auto;bottom:-1px;border-left-color:transparent;border-top-color:var(--accent)}
+  .console{grid-template-columns:minmax(0,1fr)}
+  .side{flex-direction:row;flex-wrap:wrap}
+  .side .brand{width:100%}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (max-width:640px){
+  .grid2,.summary,.mods,.keep,.stack{grid-template-columns:minmax(0,1fr)}
+}
+</style>
+
+<div class="wrap">
+
+<header class="prose" style="gap:14px">
+  <p class="eyebrow">Plan · approved 27 Nov 2026 · Phases 0–3 built</p>
+  <h1>Linaul: one platform, many transport companies</h1>
+  <p class="lede">How we take what was built for Mercon and run it as Linaul: a product Aprodac sells to several companies, each with its own data, modules, brand and users, managed from one place. Mercon becomes Linaul's first client and keeps working exactly as today.</p>
+</header>
+
+<section>
+  <div class="summary">
+    <div class="item"><b>Each client keeps its own server stack and database</b><span>The setup we already run for Mercon, dev and the Linaul demo. Strong separation of data and no rewrite of the app.</span></div>
+    <div class="item"><b>New: Linaul Control Center</b><span>Aprodac's own console to see every client, switch modules, apply branding, open a client as support, and roll out releases.</span></div>
+    <div class="item"><b>Superadmin moves up a level</b><span>Platform staff sign in to the Control Center, not with a shared password inside each client. Clients keep exactly three roles: Admin, Operator, Driver.</span></div>
+    <div class="item"><b>Modules become a product catalogue</b><span>One registry of modules with groups, dependencies and add-ons; business packs to set a new client up in one go; the phone apps follow it too.</span></div>
+    <div class="item"><b>One Linaul app for all clients</b><span>Drivers and operators type their company code once; the app finds the right server. Clients who pay for their own app (like Mercon) still get one.</span></div>
+    <div class="item"><b>Built in six steps, Mercon untouched</b><span>Starts with fixes and the module catalogue, no new tables. The Control Center comes next, then onboarding, releases, apps and billing.</span></div>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">Where we are</p>
+    <h2>What already exists</h2>
+    <p>A lot of the groundwork is in place. It was built for "one company per deployment", which is the right base for this plan.</p>
+  </div>
+  <div class="grid3">
+    <div class="box"><span class="k">Code</span><p>One codebase: API, web dashboard, operator app, driver app, shared types. Mercon and Linaul are builds of the same code.</p></div>
+    <div class="box"><span class="k">Deployments</span><p>Separate stacks per client: <code>mercon.tech</code> (production), <code>dev.mercon.tech</code>, <code>demo.linaul.com</code>. Own database, uploads, secrets (<code>/etc/aprodac/clients/&lt;client&gt;</code>), <code>CLIENT_NAME</code>.</p></div>
+    <div class="box"><span class="k">Per-client settings</span><p>One <code>Settings</code> row per database: company and VAT details, logo, colours, invoice layout, timezone, currency, modules on / hidden, vocabulary (taxonomy), maintenance mode, minimum driver-app version.</p></div>
+    <div class="box"><span class="k">Modules</span><p>23 module keys, switched per deployment in Settings → Modules and enforced in the web and the API. Two are opt-in (Job orders, Driver leave), so Mercon never gains them by itself.</p></div>
+    <div class="box"><span class="k">Phone apps</span><p>Mercon and Linaul builds with their own names, icons, bundle IDs and server address (<code>APP_CLIENT</code>). One app build talks to one server.</p></div>
+    <div class="box"><span class="k">Superadmin</span><p>A <code>superadmin</code> account seeded in every database, a <code>SuperAdmin</code> role value and an <code>isSuperAdmin</code> flag. It unlocks branding, modules, taxonomy, system health, data cleanup and the audit log.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">Found while reading the code</p>
+    <h2>Things to fix first</h2>
+    <p>These are live on production today. The first one is a security problem, so I'd fix it before anything else in this plan.</p>
+  </div>
+  <div class="finding"><span class="sev bad">Security</span><div>
+    <p><b>The seed resets the superadmin password on every start.</b> <code>prisma/seed.ts</code> runs on every container start and sets the <code>superadmin</code> account's password to a fixed value written in the code. Anyone who has read the repository can sign in to production as superadmin, and changing the password never sticks.</p>
+    <p class="muted small">This also breaks the CLAUDE.md seed rule, which says the seed must never overwrite passwords. Fix: create the account only when it's missing, with a password from a server secret. Phase 0.</p>
+  </div></div>
+  <div class="finding"><span class="sev warn">Rules</span><div>
+    <p><b>A fourth role crept in.</b> <code>enum Role</code> now has <code>SuperAdmin</code> (added in October), next to the <code>isSuperAdmin</code> flag. The schema's own comment and CLAUDE.md both say superadmin is a flag, not a fourth role.</p>
+    <p class="muted small">There's also no migration that adds the value, so the database and the migration history disagree. Phase 0 settles it: the flag only. The enum value stays in the database, unused, because dropping an enum value in Postgres is risky.</p>
+  </div></div>
+  <div class="finding"><span class="sev warn">Access</span><div>
+    <p><b>Superadmin is per client and shared.</b> Every client database gets the same <code>superadmin</code> login, and the seeded <code>admin</code> also gets the superadmin flag. Nobody can tell which person at Aprodac did what in a client's system.</p>
+  </div></div>
+  <div class="finding"><span class="sev info">Gaps</span><div>
+    <p><b>Modules stop at the web.</b></p>
+    <ul class="clean small">
+      <li>The phone apps ignore modules, except Orders and Driver leave.</li>
+      <li>Features inside a page can't be switched off: the customer-app screenshot check, GPS tracking, the customer tracking link, duty trips and the fuel log.</li>
+      <li>Module names and descriptions live in one web page instead of the shared registry.</li>
+      <li>Nothing ties modules together. You can switch on ZATCA without Invoices, for example.</li>
+    </ul>
+  </div></div>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">Words used in this plan</p>
+    <h2>Who and what</h2>
+  </div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Name</th><th>What it is</th><th>Example</th></tr></thead>
+    <tbody>
+      <tr><td><b>Linaul</b></td><td>The product and the platform, run by Aprodac.</td><td>linaul.com</td></tr>
+      <tr><td><b>Client</b></td><td>A transport company that pays for Linaul. It has its own data, users, brand and modules.</td><td>Mercon, MMT (Maal Amal Mudun), Linaul Demo</td></tr>
+      <tr><td><b>Client stack</b></td><td>One client's running copy: API, web, database, uploads and secrets. Several small stacks can share one server.</td><td><code>mercon.tech</code>, <code>mmt.linaul.com</code></td></tr>
+      <tr><td><b>Control Center</b></td><td>Aprodac's own console. It lists the clients, holds their modules and branding, and runs onboarding, support access and releases. It holds no trips or invoices.</td><td><code>console.linaul.com</code></td></tr>
+      <tr><td><b>Platform staff</b></td><td>Aprodac people with Control Center accounts: Owner, Support and Engineer. This is what "superadmin" means from now on.</td><td>Ilan, Hysam, Midlaj</td></tr>
+      <tr><td><b>Client roles</b></td><td>Unchanged, exactly three: Admin, Operator, Driver.</td><td>Mercon's admins and operators</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">The big decision</p>
+    <h2>How several clients run</h2>
+    <p>There are three ways to host many companies on one product. The owner already chose "dedicated servers first, multi-tenant later". The table shows why that holds up and what "later" would mean.</p>
+  </div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th></th><th class="pick">A. A stack per client + Control Center</th><th>B. One shared database</th><th>C. One app, a database per client</th></tr></thead>
+    <tbody>
+      <tr><td><b>How</b></td><td class="pick">Today's setup, plus a console on top. Small clients share a server, big ones get their own.</td><td>Every table gets a <code>companyId</code>; one database and one app serve everyone.</td><td>One running API picks the client's database from the web address.</td></tr>
+      <tr><td><b>Client data separation</b></td><td class="pick y">Strongest: separate databases, files and secrets</td><td class="p">Depends on every query filtering by company</td><td class="y">Separate databases</td></tr>
+      <tr><td><b>Work to get there</b></td><td class="pick y">Small: no change to the app's tables</td><td class="n">Very large: about 100 tables and every query, background jobs, uploads</td><td class="p">Large: database switching, GPS pollers and scheduled jobs per client</td></tr>
+      <tr><td><b>Risk to Mercon</b></td><td class="pick y">None</td><td class="n">High: its data has to be moved and every query changes</td><td class="p">Medium</td></tr>
+      <tr><td><b>Cost per extra client</b></td><td class="pick p">A stack (about 1 GB of memory); fine for the first dozens</td><td class="y">Lowest</td><td class="y">Low</td></tr>
+      <tr><td><b>Releases</b></td><td class="pick p">Rolled out stack by stack (the Control Center automates it)</td><td class="y">Once</td><td class="y">Once (migrations run per database)</td></tr>
+      <tr><td><b>Client-specific needs</b></td><td class="pick y">Easy: own domain, own app, data in-country, own backup times</td><td class="n">Hard</td><td class="p">Possible</td></tr>
+    </tbody>
+  </table></div>
+  <p class="cap"><b>Recommendation: A now.</b> It fits the clients we expect: Saudi transport companies, where data separation and a company's own domain matter more than hosting cost. If Linaul grows to many small clients, C is the next step. It reuses everything in this plan, because the Control Center doesn't care how a client is hosted. B isn't worth the risk.</p>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">The shape</p>
+    <h2>How the pieces talk</h2>
+    <p>The Control Center never reads a client's trips or money. It talks to each client stack through a small, signed <b>platform API</b>, and each stack only accepts calls signed with its own key.</p>
+  </div>
+  <div class="arch">
+    <div class="col">
+      <div class="node cc"><b>Linaul Control Center</b><span>console.linaul.com · own small database: clients, plans, modules, branding, platform staff, releases, support log</span></div>
+      <div class="node"><b>App directory</b><span>Company code → server address and brand, for the Linaul phone apps</span></div>
+      <div class="node"><b>Release runner</b><span>GitHub Actions: build once, then back up, migrate and restart each stack</span></div>
+    </div>
+    <div class="link"><span>platform API<br>signed per client</span><div class="line"></div><span class="muted small" style="font-weight:600">status · apply settings<br>support sign-in · usage</span></div>
+    <div class="col">
+      <div class="stack">
+        <div class="node"><b>Mercon</b><span>mercon.tech</span><span class="tag">own server · own apps</span></div>
+        <div class="node"><b>MMT</b><span>mmt.linaul.com</span><span class="tag">shared server · Linaul apps</span></div>
+        <div class="node"><b>Linaul Demo</b><span>demo.linaul.com</span><span class="tag">shared server · demo data</span></div>
+      </div>
+      <div class="node"><b>Inside every stack: unchanged</b><span>API · web dashboard · Postgres · uploads · secrets. Roles Admin / Operator / Driver. Same code, same version (or one release behind during a rollout).</span></div>
+    </div>
+  </div>
+  <div class="grid2">
+    <div class="box"><span class="k">Platform API on each client (new, small)</span>
+      <ul class="clean small">
+        <li><code>GET /platform/status</code>: version, health, last backup, counts (users, drivers, trucks, trips this month).</li>
+        <li><code>PUT /platform/config</code>: modules, branding, plan limits and maintenance banner. It writes the same <code>Settings</code> row the web uses today.</li>
+        <li><code>POST /platform/support-session</code>: a short-lived support sign-in for one named staff member, recorded in the client's audit log.</li>
+        <li><code>POST /platform/first-admin</code>: creates the client's first Admin with an invite link, never a fixed password.</li>
+      </ul>
+      <p class="small muted">Signed with a per-client key kept in <code>/etc/aprodac/clients/&lt;client&gt;/secrets.env</code>, like <code>DATA_ENCRYPTION_KEY</code> today. Requests older than 2 minutes or reused are refused.</p>
+    </div>
+    <div class="box"><span class="k">What stays inside the client</span>
+      <ul class="clean small">
+        <li>All business data: trips, drivers, customers, invoices, documents, GPS, accounting.</li>
+        <li>The client's own users and passwords. The Control Center can't read them.</li>
+        <li>ZATCA keys and other secrets, encrypted with the client's own key.</li>
+        <li>Backups, per client, on the client's server.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">Access</p>
+    <h2>Superadmin, done properly</h2>
+    <p>"Superadmin" means Aprodac staff. They get personal accounts in the Control Center, with two-step sign-in. They reach a client only through a support session that the client's own Admins can see.</p>
+  </div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Who</th><th>Signs in at</th><th>Can</th><th>Can't</th></tr></thead>
+    <tbody>
+      <tr><td><b>Platform Owner</b><br><span class="small muted">Aprodac</span></td><td>Control Center</td><td>Add or suspend clients, set plans and modules, manage platform staff, approve releases</td><td>Change a client's business data without a support session</td></tr>
+      <tr><td><b>Platform Support</b></td><td>Control Center</td><td>See client health, open a client as support (time-limited, with a reason), change branding and modules if allowed</td><td>Add platform staff or suspend clients</td></tr>
+      <tr><td><b>Platform Engineer</b></td><td>Control Center</td><td>Releases, backups, server status, system health and data clean-up tools</td><td>Billing or plans</td></tr>
+      <tr><td><b>Client Admin</b></td><td>Client's own web and apps</td><td>Everything inside their company: users, company details, invoices, settings, drivers, trips</td><td>Switch modules on or off (that's their plan), or see other clients</td></tr>
+      <tr><td><b>Operator, Driver</b></td><td>Client's web and apps</td><td>As today</td><td>As today</td></tr>
+    </tbody>
+  </table></div>
+  <div class="grid2">
+    <div class="box"><span class="k">What changes in each client</span>
+      <ul class="clean small">
+        <li>The seeded <code>superadmin</code> account and its fixed password go away. A support session signs in as "Linaul support (Ilan)", with the superadmin flag, for 2 hours at most.</li>
+        <li>The <code>SuperAdmin</code> role value is no longer used. The pages it guards (branding, modules, system health, data clean-up, audit log) check the flag instead.</li>
+        <li>Client Admins see a list of support sessions: who, when, why and what changed.</li>
+        <li>Until the Control Center exists, the flag can still be given to a named Aprodac user in each client, as today.</li>
+      </ul>
+    </div>
+    <div class="box"><span class="k">Why not keep a superadmin login in each client</span>
+      <ul class="clean small">
+        <li>One shared password across all clients means one leak exposes every client.</li>
+        <li>It can't answer "which Aprodac person changed this?".</li>
+        <li>Clients will ask how Linaul accesses their data. A logged, time-limited, named session is an answer they can sign.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">Modules</p>
+    <h2>Modules become a product catalogue</h2>
+    <p>Today a module is just a key that's on or off. For Linaul, every module needs to know what it is, what it needs, which apps it touches, and whether it's part of the plan or a paid add-on.</p>
+  </div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Module registry field</th><th>Example: <code>zatca</code></th><th>Used for</th></tr></thead>
+    <tbody>
+      <tr><td><code>label</code>, <code>description</code></td><td>ZATCA e-invoicing · "Sends tax invoices to ZATCA (Fatoora) and adds the QR code"</td><td>Modules page, Control Center, sales sheets</td></tr>
+      <tr><td><code>group</code></td><td>Finance</td><td>Grouping everywhere</td></tr>
+      <tr><td><code>requires</code></td><td><code>invoices</code>, <code>finance</code></td><td>Can't switch on alone; switching Invoices off warns about ZATCA</td></tr>
+      <tr><td><code>apps</code></td><td>web</td><td>Which apps hide what when it's off (web, operator, driver)</td></tr>
+      <tr><td><code>tier</code></td><td>add-on</td><td>Core (always on) · in plan · add-on (priced separately)</td></tr>
+      <tr><td><code>defaultOn</code> / opt-in</td><td>off for new clients</td><td>Replaces today's <code>OPT_IN_MODULE_KEYS</code> list</td></tr>
+      <tr><td><code>features</code></td><td>(none)</td><td>Switches inside a module, e.g. Trips → duty trips, customer-app check, tracking link</td></tr>
+    </tbody>
+  </table></div>
+  <div class="grid3">
+    <div class="box"><span class="k">Plans</span><p class="small">What the client pays for. Each plan has core modules, plan modules and limits (drivers, users, storage). Example: <b>Starter</b> (trips, drivers, trucks, customers, invoices), <b>Business</b> (+ finance, maintenance, reports, documents), <b>Enterprise</b> (+ report builder, ZATCA, job orders). Names and contents are your call.</p></div>
+    <div class="box"><span class="k">Business packs</span><p class="small">Presets for the kind of company, used once when a client is created, then freely changed: <b>Contract / last-mile</b> (like Mercon), <b>Multi-service</b> (like MMT: job orders, catalogue, leave), <b>Long-haul</b>, <b>Equipment rental</b>. A pack sets modules, features and vocabulary (truck types, trip types).</p></div>
+    <div class="box"><span class="k">Enforced in four places</span><p class="small">Web menu and pages (today) · API routes (today) · <b>operator and driver apps</b> (new: they read <code>/settings</code> and hide menus, tabs and actions) · <b>features inside pages</b> (new). Turning a module off hides it and keeps its data.</p></div>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">Mockup 1</p>
+    <h2>Control Center: all clients</h2>
+  </div>
+  <div class="frame">
+    <div class="frame-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">console.linaul.com/clients</span><span class="example">Example data</span></div>
+    <div class="console">
+      <nav class="side" aria-label="Control Center menu">
+        <div class="brand">Linaul<small>Control Center</small></div>
+        <a class="on">Clients</a><a>Releases</a><a>Plans &amp; modules</a><a>Support sessions</a><a>Platform staff</a><a>Billing</a>
+      </nav>
+      <div class="main">
+        <div class="top"><h3>Clients</h3><span class="btn">Search clients</span><span class="btn primary">+ New client</span></div>
+        <div class="kpis">
+          <div class="kpi"><div class="l">Clients</div><div class="v">3</div><div class="s">2 live · 1 demo</div></div>
+          <div class="kpi"><div class="l">Drivers</div><div class="v">171</div><div class="s">across all clients</div></div>
+          <div class="kpi"><div class="l">On latest</div><div class="v">2 / 3</div><div class="s">v2026.11.27</div></div>
+          <div class="kpi"><div class="l">Needs a look</div><div class="v" style="color:var(--warn)">1</div><div class="s">backup older than 24 h</div></div>
+        </div>
+        <div class="tbl-wrap"><table class="mini">
+          <thead><tr><th>Client</th><th>Plan</th><th>Address</th><th>Version</th><th>Health</th><th class="num">Drivers</th><th>Last backup</th></tr></thead>
+          <tbody>
+            <tr><td><div class="cname"><span class="logo" style="background:#FA634E">MC</span><div><b>Mercon</b><div class="small muted">Contract / last-mile · own apps</div></div></div></td><td>Enterprise</td><td class="mono small">mercon.tech</td><td class="mono small">2026.11.20</td><td><span class="pill ok">Healthy</span></td><td class="num">143</td><td class="small">3 h ago</td></tr>
+            <tr><td><div class="cname"><span class="logo" style="background:#2A62C9">MM</span><div><b>MMT – Maal Amal Mudun</b><div class="small muted">Multi-service · Linaul apps</div></div></div></td><td>Business</td><td class="mono small">mmt.linaul.com</td><td class="mono small">2026.11.27</td><td><span class="pill warn">Backup late</span></td><td class="num">24</td><td class="small">31 h ago</td></tr>
+            <tr><td><div class="cname"><span class="logo" style="background:#FD4D03">LD</span><div><b>Linaul Demo</b><div class="small muted">Sales demo · resets weekly</div></div></div></td><td>Demo</td><td class="mono small">demo.linaul.com</td><td class="mono small">2026.11.27</td><td><span class="pill ok">Healthy</span></td><td class="num">4</td><td class="small">5 h ago</td></tr>
+          </tbody>
+        </table></div>
+      </div>
+    </div>
+  </div>
+  <p class="cap">One row per client, from each stack's <code>/platform/status</code>. Whatever needs attention shows first: an old version, a late backup, a client over its driver limit, or a failed health check.</p>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">Mockup 2</p>
+    <h2>A client's modules</h2>
+  </div>
+  <div class="frame">
+    <div class="frame-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">console.linaul.com/clients/mmt/modules</span><span class="example">Example data</span></div>
+    <div class="console">
+      <nav class="side" aria-label="Control Center menu">
+        <div class="brand">Linaul<small>Control Center</small></div>
+        <a class="on">Clients</a><a>Releases</a><a>Plans &amp; modules</a><a>Support sessions</a><a>Platform staff</a><a>Billing</a>
+      </nav>
+      <div class="main">
+        <div class="top"><div class="cname"><span class="logo" style="background:#2A62C9">MM</span><h3 style="margin:0">MMT – Maal Amal Mudun</h3></div><span class="btn">Open as support</span></div>
+        <div class="tabs"><span>Overview</span><span class="on">Modules</span><span>Branding</span><span>Apps</span><span>Users</span><span>Activity</span><span>Plan &amp; billing</span></div>
+        <div class="mods">
+          <div class="modgrp"><span class="h">Operations</span>
+            <div class="mod"><span class="sw lock"></span><span class="t">Trips<small>Core, always on</small></span></div>
+            <div class="mod"><span class="sw on"></span><span class="t">Job orders<small>Transport, equipment and manpower orders</small></span></div>
+            <div class="mod"><span class="sw on"></span><span class="t">Quotations<small>Rates per customer and route</small></span></div>
+          </div>
+          <div class="modgrp"><span class="h">Fleet</span>
+            <div class="mod"><span class="sw lock"></span><span class="t">Drivers · Trucks<small>Core, always on</small></span></div>
+            <div class="mod"><span class="sw on"></span><span class="t">Driver leave<small>Driver app + operator app + web</small></span></div>
+            <div class="mod"><span class="sw"></span><span class="t">Maintenance <span class="addon">Add-on</span><small>Workshop, service plans</small></span></div>
+          </div>
+          <div class="modgrp"><span class="h">Finance</span>
+            <div class="mod"><span class="sw on"></span><span class="t">Invoices<small>Tax invoices, credit notes</small></span></div>
+            <div class="mod"><span class="sw on"></span><span class="t">ZATCA e-invoicing <span class="addon">Add-on</span><small>Needs Invoices and Finance</small></span></div>
+          </div>
+          <div class="modgrp"><span class="h">Inside Trips</span>
+            <div class="mod"><span class="sw"></span><span class="t">Customer-app check<small>iMile / JDL screenshot step in the driver app</small></span></div>
+            <div class="mod"><span class="sw on"></span><span class="t">Customer tracking link<small>Live truck page for the customer</small></span></div>
+          </div>
+        </div>
+        <div class="change"><b>2 changes not applied</b><span>Driver leave on · Customer-app check off. Applies to the web, operator app and driver app. No data is deleted.</span><span class="btn primary" style="margin-left:auto">Apply to MMT</span></div>
+      </div>
+    </div>
+  </div>
+  <p class="cap">Changes are prepared, then applied in one signed call to the client's stack and logged on both sides. Core modules can't be switched off. A module whose requirements are off can't be switched on, and the page says which one is missing.</p>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">Mockup 3</p>
+    <h2>Adding a client</h2>
+  </div>
+  <div class="frame">
+    <div class="frame-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">console.linaul.com/clients/new</span><span class="example">Example data</span></div>
+    <div class="main">
+      <div class="steps"><span class="step done">1 Company</span><span class="step on">2 Kind of business</span><span class="step">3 Plan &amp; modules</span><span class="step">4 Brand</span><span class="step">5 Hosting &amp; address</span><span class="step">6 First admin</span><span class="step">7 Create</span></div>
+      <h3>What kind of transport company is Al Rayyan Logistics?</h3>
+      <div class="packs">
+        <div class="pack"><b>Contract / last-mile</b><span>Carriers for iMile, JDL, e-commerce</span><span class="mods-l">Trips · duty trips · monthly billing · customer-app check · tracking link</span></div>
+        <div class="pack sel"><b>Multi-service</b><span>Transport plus equipment and manpower</span><span class="mods-l">Job orders · service catalogue · driver leave · quotations</span></div>
+        <div class="pack"><b>Long-haul</b><span>Intercity and GCC freight</span><span class="mods-l">Trips · advances · transit times · documents</span></div>
+        <div class="pack"><b>Equipment rental</b><span>Cranes, low-beds, forklifts</span><span class="mods-l">Job orders (equipment) · timesheets · maintenance</span></div>
+        <div class="pack"><b>Start empty</b><span>Core modules only</span><span class="mods-l">Pick everything yourself in step 3</span></div>
+      </div>
+      <p class="small muted">Step 7 creates the stack on the chosen server, applies the modules and brand, and emails the first Admin an invite. Today this is a list of manual steps in <code>docs/LINAUL_APPS.md</code>.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">Mockups 4 and 5</p>
+    <h2>Support access and the one Linaul app</h2>
+  </div>
+  <div class="frame">
+    <div class="frame-bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="url">mmt.linaul.com/trips</span><span class="example">Example data</span></div>
+    <div class="banner">Signed in as <b>Linaul support (Ilan)</b> · reason: "invoice layout question" · ends 16:40 · everything you do is shown to MMT's admins<span class="btn">End session</span></div>
+    <div class="fake-page"><div class="fake-line" style="width:40%"></div><div class="fake-line" style="width:90%"></div><div class="fake-line" style="width:75%"></div><div class="fake-line" style="width:82%"></div></div>
+  </div>
+  <div class="phones">
+    <div class="phone"><div class="notch"></div><div class="ttl">Linaul Driver</div><div class="sub">First time on this phone</div>
+      <div class="field"><small>Company code</small>MMT</div>
+      <div class="co"><span class="logo" style="background:#2A62C9">MM</span><div class="t"><b>MMT – Maal Amal Mudun</b>mmt.linaul.com</div></div>
+      <div class="pbtn">Continue</div>
+      <div class="sub">Your office gives you the code. You type it once.</div>
+    </div>
+    <div class="phone"><div class="notch"></div><div class="ttl">MMT Driver sign in</div><div class="sub">MMT's logo and colours</div>
+      <div class="field"><small>Phone number</small>+966 50 123 4567</div>
+      <div class="field"><small>Password or Iqama number</small>••••••••</div>
+      <div class="pbtn" style="background:#2A62C9">Sign in</div>
+      <div class="sub">Switch company</div>
+    </div>
+    <div class="phone"><div class="notch"></div><div class="ttl">Mercon Driver</div><div class="sub">Clients with their own app</div>
+      <div class="field"><small>Phone number</small>+966 50 000 0101</div>
+      <div class="field"><small>Password or Iqama number</small>••••••••</div>
+      <div class="pbtn">Sign In</div>
+      <div class="sub">No company code: the app is built for one client. Same as today.</div>
+    </div>
+  </div>
+  <p class="cap">The Linaul apps ask the App directory (<code>GET console.linaul.com/directory/MMT</code>) for the server address, logo and colours, then behave like a client's own app. One App Store listing serves every client. Push notifications keep working because every client's server sends through the Linaul apps' Expo project.</p>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">Running it</p>
+    <h2>Releases across clients</h2>
+    <p>Today, merging to <code>main</code> deploys Mercon, and <code>dev</code> deploys dev and the Linaul demo. With more clients, each release goes out in rings, and every stack keeps its own backup-then-migrate safety step.</p>
+  </div>
+  <div class="grid3">
+    <div class="box"><span class="k">Ring 1 · same day</span><p class="small"><code>dev.mercon.tech</code> and <code>demo.linaul.com</code>. Automatic on merge to <code>dev</code>, as today.</p></div>
+    <div class="box"><span class="k">Ring 2 · pilot</span><p class="small">One or two clients that agreed to go first. Started from the Control Center after the <code>dev</code> → <code>main</code> release PR.</p></div>
+    <div class="box"><span class="k">Ring 3 · everyone</span><p class="small">All other clients, one at a time. A failed migration stops the rollout and leaves the old version serving that client, as <code>ci-cd.yml</code> does for Mercon now.</p></div>
+  </div>
+  <p class="cap">Migrations have to work on every client's data, not just Mercon's. The release check (<code>release-check.yml</code>) grows a step that runs pending migrations against a copy of each ring-2 client before rollout.</p>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">Order of work</p>
+    <h2>Six phases</h2>
+    <p>Each phase is usable on its own, and Mercon is untouched by all of them. Phases 0–1 need no new tables in the client database.</p>
+  </div>
+  <div class="phases">
+    <div class="phase now"><span class="when">Phase 0 · built 27 Nov (branch ilan)</span><h3>Fix and tidy</h3>
+      <div class="meta"><span class="pill ok">No schema change</span><span class="pill info">Days</span></div>
+      <ul class="clean">
+        <li>Seed: the superadmin password is never reset again; it comes from a server secret</li>
+        <li>Superadmin is the flag only; pages stop checking the role; CLAUDE.md updated</li>
+        <li>Seeded <code>admin</code> no longer gets the superadmin flag on new databases</li>
+        <li>Each client's support access listed in Settings → Users</li>
+      </ul></div>
+    <div class="phase now"><span class="when">Phase 1 · built 28 Nov (branch ilan)</span><h3>Module catalogue</h3>
+      <div class="meta"><span class="pill warn">2 settings columns</span><span class="pill info">Built</span></div>
+      <ul class="clean">
+        <li>Registry v2 in shared-types: groups, requirements, apps, tier, features</li>
+        <li>Richer Settings → Modules page with requirement checks and change history</li>
+        <li>Operator and driver apps hide what's off</li>
+        <li>First in-page features switchable (customer-app check, tracking link, duty trips, fuel log)</li>
+        <li>Business packs as presets</li>
+      </ul></div>
+    <div class="phase now"><span class="when">Phase 2 · built 28 Nov (branch ilan)</span><h3>Platform API in each client</h3>
+      <div class="meta"><span class="pill warn">1 small table</span><span class="pill info">1 week</span></div>
+      <ul class="clean">
+        <li><code>/platform/*</code> endpoints with a per-client signing key</li>
+        <li>Support sessions: named, time-limited, audited, with a banner</li>
+        <li>The <code>superadmin</code> account stays until the Control Center issues sessions (staff use <code>scripts/platform/platform-call.mjs</code> meanwhile)</li>
+        <li>Table: <code>PlatformSupportSession</code> (who, why, start, end)</li>
+      </ul></div>
+    <div class="phase"><span class="when">Phase 3 · built 28 Nov (branch ilan, not deployed)</span><h3>Control Center v1</h3>
+      <div class="meta"><span class="pill warn">New app + its own DB</span><span class="pill info">2–3 weeks</span></div>
+      <ul class="clean">
+        <li><code>console.linaul.com</code>: clients list, client page (overview, modules, branding, activity)</li>
+        <li>Platform staff with two-step sign-in and Owner / Support / Engineer</li>
+        <li>Apply modules and branding, open as support, health and backups</li>
+        <li>Mercon, dev and the demo registered as the first clients</li>
+      </ul></div>
+    <div class="phase now"><span class="when">Phase 4 · built 28 Nov (branch ilan, not released)</span><h3>Onboarding and releases</h3>
+      <div class="meta"><span class="pill info">2 weeks</span></div>
+      <ul class="clean">
+        <li>Built: first-admin invite instead of a seed password (one-time link, 72 hours), from the wizard or any company page</li>
+        <li>Built: every deploy reports its version (<code>YYYY.MM.DD-commit</code>); Releases page with pilot / everyone rings and who is behind</li>
+        <li>Built: the wizard checks the web address answers (DNS and certificate) as well as the API</li>
+        <li>Still to do: the wizard running <code>server-setup.sh</code> and the first deploy itself (servers are set up by hand meanwhile), and deploying to the pilot ring only</li>
+      </ul></div>
+    <div class="phase"><span class="when">Phase 5 and later</span><h3>Apps, plans, billing</h3>
+      <div class="meta"><span class="pill info">Ongoing</span></div>
+      <ul class="clean">
+        <li>Built 28 Nov (branch ilan): company code in the Linaul apps and the company directory (turned on per build once the Control Center is live)</li>
+        <li>Built 28 Nov (branch ilan): plans Starter / Business / Enterprise with driver and office-user limits, 30-day trials with 7 days of grace then read-only, pause; storage limits later</li>
+        <li>Invoicing clients for Linaul itself</li>
+        <li>Later, if needed: option C (one app, a database per client)</li>
+      </ul></div>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">Promise</p>
+    <h2>What stays the same for Mercon</h2>
+  </div>
+  <div class="keep">
+    <div>Same server, domain, database and Mercon-branded apps</div>
+    <div>Every module it uses today stays on; new modules arrive switched off</div>
+    <div>Admin, Operator and Driver roles and permissions unchanged</div>
+    <div>Deploys still go through the <code>dev</code> → <code>main</code> release PR with a backup first</div>
+    <div>No business data leaves Mercon's server; the Control Center sees only status and counts</div>
+    <div>Its superadmin access becomes named support sessions instead of a shared login</div>
+  </div>
+</section>
+
+<section>
+  <div class="prose">
+    <p class="eyebrow">Your call</p>
+    <h2>Decisions needed before building</h2>
+  </div>
+  <div class="q"><span class="n">1</span><div><b>Is "a stack per client, Control Center on top" the way to go for now?</b><p class="rec">Recommendation: <b>yes</b>, with small clients sharing a server and large ones getting their own.</p></div></div>
+  <div class="q"><span class="n">2</span><div><b>Superadmin: flag only (three roles kept), and the shared <code>superadmin</code> login retired?</b><p class="rec">Recommendation: <b>yes</b>. Phase 0 fixes the password reset straight away, whatever you decide on the rest.</p></div></div>
+  <div class="q"><span class="n">3</span><div><b>Who are the platform staff, and which of Owner / Support / Engineer is each one?</b><p class="rec">Needed for Phase 3. Two-step sign-in required for everyone.</p></div></div>
+  <div class="q"><span class="n">4</span><div><b>Can a client's own Admin switch modules, or only Linaul?</b><p class="rec">Recommendation: <b>only Linaul</b> for modules in the plan, as today ("only Aprodac can change modules"). Client Admins can switch features inside modules they have.</p></div></div>
+  <div class="q"><span class="n">5</span><div><b>Phone apps: one Linaul app with a company code, plus own-brand apps for clients who pay for them?</b><p class="rec">Recommendation: <b>both</b>. The Linaul app is the default, and Mercon keeps its own.</p></div></div>
+  <div class="q"><span class="n">6</span><div><b>Plan names, what's in each, and limits.</b><p class="rec">Decided 28 Nov (recommendation taken): Starter 10 drivers / 3 office users, Business 50 / 10, Enterprise no limits with add-ons included. Trials: 30 days on Business limits, 7 days of grace, then read-only. Prices and billing still open.</p></div></div>
+  <div class="q"><span class="n">7</span><div><b>Addresses: <code>client.linaul.com</code> by default, own domain on request?</b><p class="rec">Recommendation: <b>yes</b>.</p></div></div>
+  <div class="q"><span class="n">8</span><div><b>Hosting: where do client stacks live?</b><p class="rec">Today they're split between Hostinger and the Mercon dev server. Some Saudi clients may ask for in-country hosting; worth knowing before MMT goes live.</p></div></div>
+</section>
+
+<footer>Written from the code on branch <code>ilan</code> (27 Nov 2026). Related: <code>docs/LINAUL_MODULES_PLAN.md</code> (module ideas and the MMT screen map), <code>docs/LINAUL_APPS.md</code> (Linaul app builds and the demo server), <code>docs/CLIENT_SECRETS.md</code> (per-client secrets). Phases 0–3 are built on <code>ilan</code> (the Control Center is in <code>platform/control-center</code>, not deployed yet); the rest is not built yet. Phase 1 note: duty trips were left as a later feature switch.</footer>
+
+</div>

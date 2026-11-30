@@ -67,7 +67,7 @@ describe('navigation config', () => {
     expect(resolveNavAccess(byId('users'), op)).toBe('hidden');
     expect(resolveNavAccess(byId('users'), admin)).toBe('visible');
     expect(resolveNavAccess(byId('error-console'), op)).toBe('hidden');
-    // <RequireRole roles={['SuperAdmin']}> pages
+    // <RequireSuperAdmin> pages
     expect(resolveNavAccess(byId('module-governance'), admin)).toBe('hidden');
     expect(resolveNavAccess(byId('module-governance'), superAdmin)).toBe('visible');
     expect(resolveNavAccess(byId('audit-log'), admin)).toBe('hidden');
@@ -91,6 +91,7 @@ describe('navigation config', () => {
     expect(active('/trips')).toBe('trips');
     expect(active('/trips/123/track')).toBe('trips');
     expect(active('/trips/monthly')).toBe('monthly-trips');
+    expect(active('/trips/check-timestamp')).toBe('check-timestamp');
     expect(active('/vehicles/abc')).toBe('vehicles');
     expect(active('/vehicles/financials')).toBe('vehicle-pnl');
     expect(active('/vehicles/abc/financials')).toBe('vehicle-pnl');

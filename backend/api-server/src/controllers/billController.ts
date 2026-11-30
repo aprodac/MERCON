@@ -5,6 +5,7 @@ import { postedExpenseIds } from '../utils/expenseLedger';
 import { nextBillRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
 import { approveBill, recordBillPayment, voidBill } from '../utils/billEngine';
+import { reverseBillPayment } from '../utils/paymentReversal';
 import { AccountingError } from '../utils/accountingEngine';
 import { logAuditEvent } from '../services/auditService';
 
@@ -132,7 +133,12 @@ export const getBills = async (req: Request, res: Response) => {
       whereClause.providerId = provider_id;
     }
 
-    if (status && status !== 'all') {
+    // unpaid = Approved or PartiallyPaid; overdue = unpaid and past due (design spec §6). The advance
+    // apply sheet already asked for 'unpaid', which used to reach Prisma as an enum value and fail.
+    if (status === 'unpaid' || status === 'overdue') {
+      whereClause.status = { in: ['Approved', 'PartiallyPaid'] };
+      if (status === 'overdue') whereClause.due_date = { lt: new Date() };
+    } else if (status && status !== 'all') {
       whereClause.status = status;
     }
 
@@ -668,5 +674,83 @@ export const voidBillHandler = async (req: Request<{ id: string }>, res: Respons
       error: 'FAILED_TO_VOID_BILL',
       message: error.message || 'An unexpected error occurred',
     });
+  }
+};
+
+/**
+ * POST /bills/payments/:paymentId/reverse { reason } — undo a bill payment recorded by mistake:
+ * reverses its journal entry, removes it, and puts the bill balance back (audit-logged on the bill).
+ */
+export const reverseBillPaymentHandler = async (req: Request<{ paymentId: string }>, res: Response) => {
+  try {
+    const r = await reverseBillPayment(req.params.paymentId, String((req.body as any)?.reason ?? ''), (req as any).user?.id);
+    await logAuditEvent({
+      req,
+      action: 'BILL_PAYMENT_REVERSED',
+      entityType: 'Bill',
+      entityId: r.billId,
+      metadata: { ref_id: r.billRef, reason: r.reason, payment: r.payment, journal_entry: r.entries?.original ?? null, reversal_entry: r.entries?.reversal ?? null },
+    });
+    return res.json({ success: true, data: r });
+  } catch (error: any) {
+    if (error instanceof AccountingError) {
+      return res.status(error.statusCode).json({ success: false, error: error.code, message: error.message });
+    }
+    logger.error('Error reversing bill payment:', error);
+    return res.status(500).json({ success: false, error: 'FAILED_TO_REVERSE_PAYMENT', message: error.message || 'An unexpected error occurred' });
+  }
+};
+
+/**
+ * PATCH /bills/:id/document { attachment_url?, supplier_ref? } — attach the supplier's own invoice
+ * (scan / PDF from POST /upload) and their invoice number. Allowed at any status: it changes no
+ * figure and posts nothing.
+ */
+export const updateBillDocumentHandler = async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const body = z
+      .object({
+        attachment_url: z.string().trim().max(500).refine((u) => u === '' || u.startsWith('/uploads/') || /^https?:\/\//.test(u), 'Upload the file first').nullish(),
+        supplier_ref: z.string().trim().max(80).nullish(),
+      })
+      .parse(req.body);
+    const data: { attachment_url?: string | null; supplier_ref?: string | null } = {};
+    if (body.attachment_url !== undefined) data.attachment_url = body.attachment_url || null;
+    if (body.supplier_ref !== undefined) data.supplier_ref = body.supplier_ref || null;
+    const bill = await prisma.bill.update({ where: { id: req.params.id }, data });
+    await logAuditEvent({ req, action: 'BILL_DOCUMENT_UPDATED', entityType: 'Bill', entityId: bill.id, metadata: { ref_id: bill.ref_id, ...data } });
+    return res.json({ success: true, data: { id: bill.id, attachment_url: bill.attachment_url, supplier_ref: bill.supplier_ref } });
+  } catch (error: any) {
+    if (error instanceof z.ZodError) return res.status(400).json({ success: false, error: 'VALIDATION_ERROR', message: error.issues[0]?.message ?? 'Invalid input' });
+    logger.error('Error updating bill document:', error);
+    return res.status(500).json({ success: false, error: 'FAILED_TO_UPDATE_BILL', message: error.message });
+  }
+};
+
+/** GET /bills/:id/activity — the bill's audit trail, newest first (business fields only). */
+export const getBillActivity = async (req: Request<{ id: string }>, res: Response) => {
+  try {
+    const logs = await prisma.auditLog.findMany({
+      where: { entityType: 'Bill', entityId: req.params.id },
+      include: { user: { select: { name: true, username: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+    return res.json({
+      success: true,
+      data: logs.map((l) => {
+        const m = (l.metadata ?? {}) as Record<string, any>;
+        return {
+          id: l.id,
+          action: l.action,
+          at: l.createdAt,
+          by: l.user?.name || l.user?.username || null,
+          details: { amount: m.amount ?? m.payment?.amount ?? m.total ?? null, ref_id: m.ref_id ?? null, reason: m.reason ?? null, reversal_entry: m.reversal_entry ?? null },
+        };
+      }),
+    });
+  } catch (error: any) {
+    logger.error('Error loading bill activity:', error);
+    return res.status(500).json({ success: false, error: 'FAILED_TO_LOAD_ACTIVITY', message: error.message });
   }
 };

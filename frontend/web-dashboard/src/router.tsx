@@ -28,6 +28,8 @@ function WithIdKey({ Page }: { Page: ComponentType }) {
 /* ─── Auth pages (eager — small, always needed) ──────────────────────────── */
 import LoginPage         from '@/pages/auth/LoginPage';
 import ForgotPasswordPage from '@/pages/auth/ForgotPasswordPage';
+import SupportLoginPage from '@/pages/auth/SupportLoginPage';
+import InviteWelcomePage from '@/pages/auth/InviteWelcomePage';
 
 /* ─── Protected pages (lazy with automatic chunk retry) ──────────────────── */
 const DashboardPage           = lazyWithRetry(() => import('@/pages/dashboard/DashboardPage'));
@@ -37,6 +39,7 @@ const NotificationsPage       = lazyWithRetry(() => import('@/pages/notification
 const TripListPage            = lazyWithRetry(() => import('@/pages/trips/TripListPage'));
 const LiveMapPage             = lazyWithRetry(() => import('@/pages/live-map/LiveMapPage'));
 const MonthlyTripsPage        = lazyWithRetry(() => import('@/pages/trips/MonthlyTripsPage'));
+const CheckTimestampPage      = lazyWithRetry(() => import('@/pages/trips/CheckTimestampPage'));
 const TripDetailsPage         = lazyWithRetry(() => import('@/pages/trips/TripDetailsPage'));
 const CreateTripPage          = lazyWithRetry(() => import('@/pages/trips/CreateTripPage'));
 const EditTripPage            = lazyWithRetry(() => import('@/pages/trips/EditTripPage'));
@@ -47,6 +50,11 @@ const SharedUpdatePage = lazyWithRetry(() => import('@/pages/public/SharedUpdate
 const TrackingPage = lazyWithRetry(() => import('@/pages/public/TrackingPage'));
 const FleetTrackingPage = lazyWithRetry(() => import('@/pages/public/FleetTrackingPage'));
 const PartnerPage = lazyWithRetry(() => import('@/pages/public/PartnerPage'));
+// Job orders (opt-in module)
+const OrderListPage           = lazyWithRetry(() => import('@/pages/orders/OrderListPage'));
+const CreateOrderPage         = lazyWithRetry(() => import('@/pages/orders/CreateOrderPage'));
+const OrderDetailsPage        = lazyWithRetry(() => import('@/pages/orders/OrderDetailsPage'));
+const ServiceCataloguePage    = lazyWithRetry(() => import('@/pages/orders/ServiceCataloguePage'));
 const ThirdPartyListPage      = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyListPage'));
 const ThirdPartyDetailsPage   = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyDetailsPage'));
 
@@ -56,6 +64,8 @@ const DriverDetailsPage       = lazyWithRetry(() => import('@/pages/drivers/Driv
 const AddDriverPage           = lazyWithRetry(() => import('@/pages/drivers/AddDriverPage'));
 const EditDriverPage          = lazyWithRetry(() => import('@/pages/drivers/EditDriverPage'));
 const DriverDocumentsPage     = lazyWithRetry(() => import('@/pages/drivers/DriverDocumentsPage'));
+const DriverAvailabilityPage  = lazyWithRetry(() => import('@/pages/drivers/DriverAvailabilityPage'));
+const SupportAccessPage       = lazyWithRetry(() => import('@/pages/settings/SupportAccessPage'));
 
 // Vehicles
 const VehicleListPage         = lazyWithRetry(() => import('@/pages/vehicles/VehicleListPage'));
@@ -103,8 +113,12 @@ const JournalEntryEditorPage  = lazyWithRetry(() => import('@/pages/finance/Jour
 const InvoicesPage            = lazyWithRetry(() => import('@/pages/finance/InvoicesPage'));
 const InvoiceDetailPage       = lazyWithRetry(() => import('@/pages/finance/InvoiceDetailPage'));
 const InvoiceCreatePage       = lazyWithRetry(() => import('@/pages/finance/InvoiceCreatePage'));
+const CreditNotesPage         = lazyWithRetry(() => import('@/pages/finance/CreditNotesPage'));
+const CreditNoteDetailPage    = lazyWithRetry(() => import('@/pages/finance/CreditNoteDetailPage'));
 const BillsPage               = lazyWithRetry(() => import('@/pages/finance/BillsPage'));
 const BillCreatePage          = lazyWithRetry(() => import('@/pages/finance/BillCreatePage'));
+const BillDetailPage          = lazyWithRetry(() => import('@/pages/finance/BillDetailPage'));
+const SupplierCreditsPage     = lazyWithRetry(() => import('@/pages/finance/SupplierCreditsPage'));
 const BankAccountsPage        = lazyWithRetry(() => import('@/pages/finance/BankAccountsPage'));
 const ContraEntriesPage       = lazyWithRetry(() => import('@/pages/finance/ContraEntriesPage'));
 const TripProfitabilityPage   = lazyWithRetry(() => import('@/pages/finance/TripProfitabilityPage'));
@@ -236,6 +250,10 @@ export default function AppRouter() {
               </Suspense>
             }
           />
+          {/* Linaul support session link (one-time token after #). */}
+          <Route path="/support-login" element={<SupportLoginPage />} />
+          {/* Staff invite: set your own password (one-time token after #). */}
+          <Route path="/welcome" element={<InviteWelcomePage />} />
           <Route
             path="/forgot-password"
             element={
@@ -326,6 +344,13 @@ export default function AppRouter() {
             <Route path="/trips/new"                element={<RequireModule moduleKey="trips"><CreateTripPage /></RequireModule>} />
             {/* Literal path before /trips/:id, which would otherwise match it. */}
             <Route path="/trips/monthly"            element={<RequireModule moduleKey="trips"><MonthlyTripsPage /></RequireModule>} />
+            <Route path="/trips/check-timestamp"    element={<RequireModule moduleKey="trips"><CheckTimestampPage /></RequireModule>} />
+            {/* Job orders */}
+            <Route path="/orders"                   element={<RequireModule moduleKey="job-orders"><OrderListPage /></RequireModule>} />
+            <Route path="/orders/new"               element={<RequireModule moduleKey="job-orders"><CreateOrderPage /></RequireModule>} />
+            <Route path="/orders/services"          element={<RequireModule moduleKey="job-orders"><ServiceCataloguePage /></RequireModule>} />
+            <Route path="/orders/:id"               element={<RequireModule moduleKey="job-orders"><WithIdKey Page={OrderDetailsPage} /></RequireModule>} />
+            <Route path="/orders/:id/edit"          element={<RequireModule moduleKey="job-orders"><WithIdKey Page={CreateOrderPage} /></RequireModule>} />
             <Route path="/trips/monthly/new"        element={<Navigate to="/trips/new?mode=monthly" replace />} />
             <Route path="/trips/:id"                element={<RequireModule moduleKey="trips"><WithIdKey Page={TripDetailsPage} /></RequireModule>} />
             <Route path="/trips/:id/edit"           element={<RequireModule moduleKey="trips"><WithIdKey Page={EditTripPage} /></RequireModule>} />
@@ -340,6 +365,7 @@ export default function AppRouter() {
             <Route path="/drivers/:id"              element={<RequireModule moduleKey="drivers"><WithIdKey Page={DriverDetailsPage} /></RequireModule>} />
             <Route path="/drivers/:id/edit"         element={<RequireModule moduleKey="drivers"><EditDriverPage /></RequireModule>} />
             <Route path="/drivers/:id/documents"    element={<RequireModule moduleKey="drivers"><DriverDocumentsPage /></RequireModule>} />
+            <Route path="/driver-availability"      element={<RequireModule moduleKey="driver-leave"><DriverAvailabilityPage /></RequireModule>} />
 
             {/* Vehicles */}
             <Route path="/vehicles"                 element={<RequireModule moduleKey="vehicles"><VehicleListPage /></RequireModule>} />
@@ -399,8 +425,12 @@ export default function AppRouter() {
             <Route path="/finance/invoices"          element={<RequireModule moduleKey="finance"><InvoicesPage /></RequireModule>} />
             <Route path="/finance/invoices/:id"      element={<RequireModule moduleKey="finance"><WithIdKey Page={InvoiceDetailPage} /></RequireModule>} />
             <Route path="/finance/invoices/:id/edit" element={<RequireModule moduleKey="finance"><WithIdKey Page={InvoiceCreatePage} /></RequireModule>} />
+            <Route path="/finance/credit-notes"      element={<RequireModule moduleKey="finance"><CreditNotesPage /></RequireModule>} />
+            <Route path="/finance/credit-notes/:id"  element={<RequireModule moduleKey="finance"><WithIdKey Page={CreditNoteDetailPage} /></RequireModule>} />
             <Route path="/finance/bills/new"        element={<RequireModule moduleKey="finance"><BillCreatePage /></RequireModule>} />
             <Route path="/finance/bills"             element={<RequireModule moduleKey="finance"><BillsPage /></RequireModule>} />
+            <Route path="/finance/bills/:id"         element={<RequireModule moduleKey="finance"><WithIdKey Page={BillDetailPage} /></RequireModule>} />
+            <Route path="/finance/supplier-credits"  element={<RequireModule moduleKey="finance"><SupplierCreditsPage /></RequireModule>} />
             <Route path="/finance/bank-accounts/new"      element={<RequireModule moduleKey="finance"><BankAccountEditorPage /></RequireModule>} />
             <Route path="/finance/bank-accounts/:id/edit" element={<RequireModule moduleKey="finance"><WithIdKey Page={BankAccountEditorPage} /></RequireModule>} />
             <Route path="/finance/bank-accounts/:id"      element={<RequireModule moduleKey="finance"><WithIdKey Page={BankAccountDetailPage} /></RequireModule>} />
@@ -457,6 +487,7 @@ export default function AppRouter() {
 
             {/* Users — its own sidebar entry, outside the Settings inner nav (URL kept for existing links) */}
             <Route path="/settings/users"           element={<RequireRole roles={['Admin']}><UserManagementPage /></RequireRole>} />
+            <Route path="/settings/support-access"  element={<RequireRole roles={['Admin']}><SupportAccessPage /></RequireRole>} />
 
             {/* Settings area — shared inner navigation (SettingsLayout); URLs and guards unchanged */}
             <Route element={<SettingsLayout />}>
@@ -465,12 +496,12 @@ export default function AppRouter() {
               <Route path="/settings/profile"         element={<Navigate to="/settings" replace />} />
               <Route path="/settings/document-types"  element={<RequireRole roles={['Admin']}><DocumentTypeAdminPage /></RequireRole>} />
               <Route path="/settings/assistant"  element={<RequireRole roles={['Admin']}><AssistantSettingsPage /></RequireRole>} />
-              <Route path="/settings/taxonomy"        element={<RequireRole roles={['SuperAdmin']}><TaxonomySettingsPage /></RequireRole>} />
-              <Route path="/settings/branding"        element={<RequireRole roles={['SuperAdmin']}><BrandingSettingsPage /></RequireRole>} />
-              <Route path="/settings/system-health"   element={<RequireRole roles={['SuperAdmin']}><SystemHealthPage /></RequireRole>} />
-              <Route path="/settings/data-cleanup"    element={<RequireRole roles={['SuperAdmin']}><DataCleanupPage /></RequireRole>} />
-              <Route path="/settings/audit-log"       element={<RequireRole roles={['SuperAdmin']}><AuditLogPage /></RequireRole>} />
-              <Route path="/settings/module-governance" element={<RequireRole roles={['SuperAdmin']}><ModuleGovernancePage /></RequireRole>} />
+              <Route path="/settings/taxonomy"        element={<RequireSuperAdmin><TaxonomySettingsPage /></RequireSuperAdmin>} />
+              <Route path="/settings/branding"        element={<RequireSuperAdmin><BrandingSettingsPage /></RequireSuperAdmin>} />
+              <Route path="/settings/system-health"   element={<RequireSuperAdmin><SystemHealthPage /></RequireSuperAdmin>} />
+              <Route path="/settings/data-cleanup"    element={<RequireSuperAdmin><DataCleanupPage /></RequireSuperAdmin>} />
+              <Route path="/settings/audit-log"       element={<RequireSuperAdmin><AuditLogPage /></RequireSuperAdmin>} />
+              <Route path="/settings/module-governance" element={<RequireSuperAdmin><ModuleGovernancePage /></RequireSuperAdmin>} />
               <Route path="/settings/zatca"           element={<RequireRole roles={['Admin']}><RequireModule moduleKey="zatca"><ZatcaSettingsPage /></RequireModule></RequireRole>} />
               <Route path="/settings/error-console"     element={<RequireRole roles={['Admin']}><ErrorConsolePage /></RequireRole>} />
               <Route path="/settings/ai-usage"          element={<RequireRole roles={['Admin']}><AiUsagePage /></RequireRole>} />

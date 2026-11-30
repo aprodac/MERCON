@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Printer, Ban, CheckCircle2, ArrowDownLeft, ArrowUpRight, ExternalLink, Info, MoreHorizontal } from 'lucide-react';
+import { ArrowLeft, Printer, Ban, CheckCircle2, ArrowDownLeft, ArrowUpRight, ExternalLink, Info, MoreHorizontal, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -40,6 +40,8 @@ import {
 
 import { AdvanceApplySheet } from '@/components/finance/advances/AdvanceApplySheet';
 import { AdvancePrintVoucher } from '@/components/finance/advances/AdvancePrintVoucher';
+import { ReturnAdvanceSheet, ReverseAdvanceUseDialog } from '@/components/finance/advances/AdvanceSettleDialogs';
+import { RowMenu } from '@/components/finance/credits/CreditNoteList';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { financeService } from '@/services/financeService';
 import type { Advance, JournalEntry } from '@mercon/shared-types';
@@ -53,6 +55,8 @@ export default function AdvanceDetailPage() {
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isVoidDialogOpen, setIsVoidDialogOpen] = useState(false);
   const [sideTab, setSideTab] = useState<'journal' | 'timeline' | 'other'>('journal');
+  const [reversingUse, setReversingUse] = useState<{ id: string; label: string; amount: number | string } | null>(null);
+  const [returning, setReturning] = useState<Advance | null>(null);
 
   // Fetch Advance Record
   const { data: advanceRes, isLoading, error } = useQuery({
@@ -217,7 +221,7 @@ export default function AdvanceDetailPage() {
             </div>
           }
           subLine={`${partyName} · ${formatDate(advance.advance_date)} · via ${advance.account?.name || 'Bank Account'}`}
-          statusBar={<DocStatusBar steps={advance.status === 'Void' ? voidedSteps : statusBarSteps} voided={advance.status === 'Void'} />}
+          statusBar={<DocStatusBar steps={advance.status === 'Void' ? voidedSteps : statusBarSteps} current={advance.status === 'Void' ? 'void' : advance.status === 'FullyApplied' ? 'fully' : advance.status === 'PartiallyApplied' ? 'partially' : 'open'} voided={advance.status === 'Void'} />}
           actions={
             <div className="flex items-center gap-2">
               <Button
@@ -237,6 +241,13 @@ export default function AdvanceDetailPage() {
                   className="bg-[#FA634E] hover:bg-[#E54D38] text-white font-semibold"
                 >
                   Apply credits…
+                </Button>
+              )}
+
+              {remaining > 0 && advance.status !== 'Void' && (
+                <Button variant="outline" size="sm" onClick={() => setReturning(advance)} className="gap-1.5">
+                  <Undo2 className="w-4 h-4" />
+                  <span>{advance.direction === 'Received' ? 'Refund to customer' : 'Money back'}</span>
                 </Button>
               )}
 
@@ -347,15 +358,16 @@ export default function AdvanceDetailPage() {
                 {advance.applications && advance.applications.length > 0 ? (
                   <div className="border border-border dark:border-border rounded-xl overflow-hidden divide-y divide-border/60 dark:divide-border/60">
                     {advance.applications.map((app) => {
-                      const docRef = app.invoice?.ref_id || app.bill?.ref_id || app.invoiceId || app.billId || 'Document';
-                      const docListPath = app.invoiceId ? `/finance/invoices?search=${docRef}` : `/finance/bills?search=${docRef}`;
+                      const isReturn = !app.invoiceId && !app.billId && !(app as any).driverSettlementId;
+                      const docRef = isReturn ? (advance.direction === 'Received' ? 'Refunded to customer' : 'Money paid back') : app.invoice?.ref_id || app.bill?.ref_id || app.invoiceId || app.billId || ((app as any).driverSettlementId ? 'Driver pay settlement' : 'Document');
+                      const docListPath = app.invoiceId ? `/finance/invoices/${app.invoiceId}` : app.billId ? `/finance/bills/${app.billId}` : `/finance/advances/${advance.id}`;
 
                       return (
                         <div key={app.id} className="p-3.5 bg-card flex items-center justify-between text-xs hover:bg-muted dark:hover:bg-slate-800/50 transition-colors">
                           <div className="space-y-1">
                             <div className="flex items-center gap-2">
                               <Badge variant="outline" className="text-[10px] font-semibold">
-                                {app.invoiceId ? 'Invoice' : 'Bill'}
+                                {app.invoiceId ? 'Invoice' : app.billId ? 'Bill' : isReturn ? 'Money' : 'Settlement'}
                               </Badge>
                               <Link to={docListPath} className="fin-num font-semibold text-[#FA634E] hover:underline flex items-center gap-1">
                                 {docRef} <ExternalLink className="w-3 h-3" />
@@ -366,6 +378,9 @@ export default function AdvanceDetailPage() {
 
                           <div className="flex items-center gap-4">
                             <MoneyText value={app.amount} className="font-bold text-foreground font-mono" />
+                            {advance.status !== 'Void' && !(app as any).driverSettlementId && (
+                              <RowMenu label={`Actions for ${docRef}`} items={[{ label: 'Reverse…', icon: Undo2, danger: true, onClick: () => setReversingUse({ id: app.id, label: docRef, amount: app.amount }) }]} />
+                            )}
                             {app.journalEntryId && (
                               <Link
                                 to={`/finance/journal-entries/${app.journalEntryId}`}
@@ -530,6 +545,8 @@ export default function AdvanceDetailPage() {
           </AlertDialogContent>
         </AlertDialog>
       </div>
+      <ReverseAdvanceUseDialog use={reversingUse} onClose={() => setReversingUse(null)} />
+      <ReturnAdvanceSheet advance={returning} onClose={() => setReturning(null)} />
     </DashboardLayout>
   );
 }

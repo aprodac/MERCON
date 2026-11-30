@@ -18,6 +18,7 @@ repository secrets, and one client's keys are never stored alongside another's.
 |---|---|
 | `DATA_ENCRYPTION_KEY` | Encrypts stored integration secrets (AES-256-GCM): the ZATCA certificate private key and ZATCA API secrets. Future integrations that store credentials use the same key. |
 | `DATA_ENCRYPTION_KEY_PREVIOUS` | Only during a rotation: older keys, comma-separated, used for decryption only. |
+| `PLATFORM_API_KEY` | Signs calls from the Linaul Control Center to this client's platform API (`/platform/*`: status, modules and branding, support sessions). Made by `ensure` (64 hex characters), never replaced by it; empty = platform API off. |
 
 The other deployment secrets (database password, JWT secret, admin seed
 password) still come from GitHub secrets. Moving them here is part of the
@@ -83,3 +84,21 @@ sent to ZATCA stay valid.
 At SaaS scale the key moves to a secrets manager (Vault / Infisical / a cloud
 KMS). Only where the key is loaded from changes (`secretBox.ts` reads
 `DATA_ENCRYPTION_KEY`); the encrypted data format and rotation stay the same.
+
+## Platform API key (Linaul support sessions)
+
+`ensure` also makes `PLATFORM_API_KEY` once; `export` passes it to the API container. Store it next to
+the encryption key: `sudo bash scripts/provision/client-secrets.sh show-platform <client>` →
+`Aprodac / <client> / PLATFORM_API_KEY`.
+
+Until the Control Center exists, staff call the platform API with
+`scripts/platform/platform-call.mjs` (signs each request; details in that file):
+
+```bash
+PLATFORM_API_KEY=<key> node scripts/platform/platform-call.mjs https://mercon.tech/api POST /platform/support-sessions \
+  '{"staff_name":"Ilan","reason":"Invoice layout question","minutes":60}'
+```
+
+The answer has a one-time `sign_in_url` (valid 10 minutes). The session shows a banner, is listed under
+Settings → Support access for the company's Admins, and ends at `ends_at`, when an Admin ends it, or
+with `POST /platform/support-sessions/<id>/end`. Plan: `docs/linaul-platform/LINAUL_PLATFORM_PLAN.html`.
