@@ -4,10 +4,14 @@ import { View, Text, StyleSheet } from 'react-native';
 import { Construction, Truck, Users, type LucideIcon } from 'lucide-react-native';
 import type { OrderService } from './ordersApi';
 
+/**
+ * Service colours never use red, amber or green: those mean "problem", "needs something" and
+ * "ready / done" across the app (status chips, the ✓ / ! badges on New job order).
+ */
 export const SERVICE_LOOK: Record<OrderService, { Icon: LucideIcon; bg: string; fg: string }> = {
-  Transport: { Icon: Truck, bg: '#FAECE7', fg: '#993C1D' },
-  Equipment: { Icon: Construction, bg: '#E6F1FB', fg: '#185FA5' },
-  Manpower: { Icon: Users, bg: '#EAF3DE', fg: '#3B6D11' },
+  Transport: { Icon: Truck, bg: '#E7EFFC', fg: '#1D4ED8' },
+  Equipment: { Icon: Construction, bg: '#EFEAFD', fg: '#6D28D9' },
+  Manpower: { Icon: Users, bg: '#E2F3F6', fg: '#0E7490' },
 };
 
 /** A round icon in the service's colour, for chips and rows. */

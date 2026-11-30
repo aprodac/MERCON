@@ -5,28 +5,29 @@
  * day or job). Save as a draft, or confirm: the server then creates the trips and work, which are
  * given drivers on the order's page (OrderAssignSheet).
  *
+ * Cues instead of words (controls in orderFormUi.tsx, no borders): Customer → Services → Ready strip;
+ * every pick / field shows empty, filled (tinted ✓), open (lifted glow ▴) and missing (red !); each
+ * service's icon carries a ✓ or ! and folds to one line when another is opened; the footer names
+ * what's missing instead of a pop-up.
+ *
  * Not here yet (still on the web): catalogue types with their custom fields, picking drivers per
  * trip while creating, multi-stop routes.
  *
  * The + button opens this for orders-first companies (lib/experience.ts).
  */
 import React, { useMemo, useRef, useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, Pressable, StyleSheet, KeyboardAvoidingView, Platform, Alert, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, ClipboardList, Plus } from 'lucide-react-native';
-import { dateInZone, zonedWallTimeToUtcIso } from '@mercon/shared-types';
+import { AlertCircle, ArrowLeft, Briefcase, CalendarDays, Check, ChevronDown, ChevronUp, CircleDot, Clock, FileText, Handshake, MapPin, Tag as TagIcon, Truck, Users, Wrench } from 'lucide-react-native';
+import { addDaysToDateStr, dateInZone, zonedWallTimeToUtcIso } from '@mercon/shared-types';
 import { Colors, Spacing } from '@mercon/mobile-shared/theme/tokens';
-import { FormHeader } from '../../costs/formUi';
-import {
-  CompanyAvatar, ErrorText, FieldButton, Label, PickerSheet, Section, Segmented, SkeletonRows, TextField, ValueTile,
-  fmtDay, fmtSar, tap, type PickerOption,
-} from '../../trips/create/components/ui';
+import { CompanyAvatar, PickerSheet, SkeletonRows, fmtDay, fmtSar, tap, type PickerOption } from '../../trips/create/components/ui';
 import { WhenSheet, type WhenValue } from '../../trips/create/components/WhenSheet';
 import { getQuotationRoute, operatorService } from '../../../lib/operator';
 import { ordersApi, type NewOrderLine, type OrderService } from '../ordersApi';
-import { SERVICE_LOOK } from '../orderBits';
+import { BRAND, Choice, CustomerCard, Field, GOOD, Note, Pick, ServiceAdder, ServiceCard, StepStrip, WARN, accentOf, type StepState } from './orderFormUi';
 
 type Fulfil = 'OwnFleet' | 'ThirdParty';
 type Unit = 'Hour' | 'Day' | 'Job';
@@ -59,11 +60,13 @@ type Picker =
   | { kind: 'customer' }
   | { kind: 'quotation' | 'from' | 'to' | 'provider' | 'resource'; key: string };
 type When = { kind: 'needed' } | { kind: 'start'; key: string };
+/** The field a problem points at, so it is shown as missing. */
+type FieldKey = 'quantity' | 'route' | 'resource' | 'units' | 'start' | 'price' | 'provider';
 
 const MAX_TRIPS = 50;
 const MAX_HEADCOUNT = 500;
-const SERVICE_NAME: Record<OrderService, string> = { Transport: 'Transport', Equipment: 'Equipment', Manpower: 'Manpower' };
 const UNIT_WORD: Record<Unit, string> = { Hour: 'hour', Day: 'day', Job: 'job' };
+const COUNT_WORD: Record<OrderService, [string, string]> = { Transport: ['trip', 'trips'], Equipment: ['machine', 'machines'], Manpower: ['worker', 'workers'] };
 
 let seq = 0;
 const newLine = (service: OrderService, start: WhenValue): LineDraft => ({
@@ -75,25 +78,24 @@ const newLine = (service: OrderService, start: WhenValue): LineDraft => ({
 const num = (s: string) => { const n = Number(String(s).replace(/,/g, '')); return Number.isFinite(n) ? n : NaN; };
 const optNum = (s: string) => (s.trim() === '' ? null : num(s));
 const whenText = (w: WhenValue) => (w.date && w.time ? `${fmtDay(w.date)} · ${w.time}` : '');
+const plural = (n: number, [one, many]: [string, string]) => `${n} ${n === 1 ? one : many}`;
 
-/** What's missing on a service, in the server's words (createJobOrderBody). */
-function lineProblem(l: LineDraft): string | null {
+/** What's missing on a service, in the server's words (createJobOrderBody), and the field it is about. */
+function lineProblem(l: LineDraft): { text: string; field: FieldKey } | null {
   const q = num(l.quantity);
-  if (!Number.isInteger(q) || q < 1) return l.service === 'Transport' ? 'How many trips?' : l.service === 'Equipment' ? 'How many machines?' : 'How many workers?';
-  if (l.service !== 'Manpower' && q > MAX_TRIPS) return `At most ${MAX_TRIPS} ${l.service === 'Transport' ? 'trips' : 'machines'} per service`;
-  if (q > MAX_HEADCOUNT) return `At most ${MAX_HEADCOUNT} workers per service`;
+  if (!Number.isInteger(q) || q < 1) return { text: `How many ${COUNT_WORD[l.service][1]}?`, field: 'quantity' };
+  if (l.service !== 'Manpower' && q > MAX_TRIPS) return { text: `At most ${MAX_TRIPS} ${COUNT_WORD[l.service][1]}`, field: 'quantity' };
+  if (q > MAX_HEADCOUNT) return { text: `At most ${MAX_HEADCOUNT} workers`, field: 'quantity' };
   if (l.service === 'Transport') {
-    if (l.routeMode === 'quotation' && !l.quotationId) return 'Pick a quotation, or choose From and To places';
-    if (l.routeMode === 'places' && (!l.fromId || !l.toId)) return 'Pick where it goes from and to';
+    if (l.routeMode === 'quotation' && !l.quotationId) return { text: 'Needs a route', field: 'route' };
+    if (l.routeMode === 'places' && (!l.fromId || !l.toId)) return { text: l.fromId ? 'Where to?' : 'Where from?', field: 'route' };
   } else {
-    if (!l.resource.trim()) return l.service === 'Equipment' ? 'Say which equipment' : 'Say which workers';
-    if (l.rateUnit !== 'Job' && !(num(l.units) > 0)) return `How many ${l.rateUnit === 'Hour' ? 'hours' : 'days'}?`;
+    if (!l.resource.trim()) return { text: l.service === 'Equipment' ? 'Which equipment?' : 'Which workers?', field: 'resource' };
+    if (l.rateUnit !== 'Job' && !(num(l.units) > 0)) return { text: `How many ${l.rateUnit === 'Hour' ? 'hours' : 'days'}?`, field: 'units' };
   }
-  if (!l.start.date || !l.start.time) return 'When does it start?';
-  for (const [v, what] of [[l.price, 'price'], [l.cost, 'partner cost'], [l.driverPay, 'driver pay']] as const) {
-    if (v.trim() && !(num(v) >= 0)) return `Check the ${what}`;
-  }
-  if (l.fulfilment === 'ThirdParty' && !l.providerId) return 'Pick the partner';
+  if (!l.start.date || !l.start.time) return { text: 'When does it start?', field: 'start' };
+  for (const v of [l.price, l.cost, l.driverPay]) if (v.trim() && !(num(v) >= 0)) return { text: 'Check the amounts', field: 'price' };
+  if (l.fulfilment === 'ThirdParty' && !l.providerId) return { text: 'Which partner?', field: 'provider' };
   return null;
 }
 
@@ -118,13 +120,16 @@ export default function CreateOrderScreen() {
   const tz = tzQ.data ?? 'Asia/Riyadh';
   const [openedAt] = useState(() => Date.now());
   const today = dateInZone(openedAt, tz);
+  const tomorrow = addDaysToDateStr(today, 1);
 
   const [customerId, setCustomerId] = useState<string | null>(params.customerId ?? null);
   const [requestedBy, setRequestedBy] = useState('');
   const [reference, setReference] = useState('');
   const [neededBy, setNeededBy] = useState<WhenValue>({ date: '', time: '' });
   const [notes, setNotes] = useState('');
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [lines, setLines] = useState<LineDraft[]>([]);
+  const [openKey, setOpenKey] = useState<string | null>(null);
   const [picker, setPicker] = useState<Picker | null>(null);
   const [when, setWhen] = useState<When | null>(null);
   const [showErrors, setShowErrors] = useState(false);
@@ -147,10 +152,12 @@ export default function CreateOrderScreen() {
 
   const addLine = (service: OrderService) => {
     tap();
-    // A new service starts when the one before it does.
+    // A new service starts when the one before it does; the first one tomorrow (time still to pick).
     const prev = lines[lines.length - 1];
-    setLines((ls) => [...ls, newLine(service, prev ? prev.start : { date: today, time: '' })]);
-    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
+    const line = newLine(service, prev ? prev.start : { date: tomorrow, time: '' });
+    setLines((ls) => [...ls, line]);
+    setOpenKey(line.key); // the others fold into their summaries
+    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 120);
   };
 
   const pickCustomer = (id: string) => {
@@ -172,14 +179,34 @@ export default function CreateOrderScreen() {
   };
 
   const problems = useMemo(() => new Map(lines.map((l) => [l.key, lineProblem(l)])), [lines]);
-  const formProblem = !customerId ? 'Pick the customer' : !lines.length ? 'Add at least one service' : [...problems.values()].find(Boolean) ?? null;
+  const firstBad = lines.findIndex((l) => problems.get(l.key));
+  const formProblem = !customerId ? 'Pick the customer' : !lines.length ? 'Add a service' : firstBad >= 0 ? `${lines[firstBad].service} #${firstBad + 1}: ${problems.get(lines[firstBad].key)!.text.toLowerCase()}` : null;
   const totals = lines.reduce((t, l) => { const m = lineMoney(l); return { price: t.price + m.price, cost: t.cost + m.cost }; }, { price: 0, cost: 0 });
   const margin = totals.price - totals.cost;
+  const marginPct = totals.price > 0 ? Math.round((margin / totals.price) * 100) : null;
+
+  const steps: { label: string; state: StepState }[] = [
+    { label: 'Customer', state: customerId ? 'done' : 'now' },
+    { label: 'Services', state: lines.length && firstBad < 0 ? 'done' : customerId ? 'now' : 'todo' },
+    { label: 'Ready', state: !formProblem ? 'done' : 'todo' },
+  ];
+
+  /** "2 trips · 1 machine · 6 workers". */
+  const contents = (['Transport', 'Equipment', 'Manpower'] as OrderService[])
+    .map((sv) => [sv, lines.filter((l) => l.service === sv).reduce((n, l) => n + (num(l.quantity) || 0), 0)] as const)
+    .filter(([, n]) => n > 0)
+    .map(([sv, n]) => plural(n, COUNT_WORD[sv]))
+    .join(' · ');
 
   const submit = async (confirm: boolean) => {
     setShowErrors(true);
     if (formProblem) {
-      Alert.alert('Not ready yet', formProblem);
+      // Open and show the service that needs something, instead of a pop-up.
+      if (firstBad >= 0) {
+        setOpenKey(lines[firstBad].key);
+      } else if (!customerId) {
+        scrollRef.current?.scrollTo({ y: 0, animated: true });
+      }
       return;
     }
     const body = {
@@ -277,156 +304,213 @@ export default function CreateOrderScreen() {
       title: l.service === 'Equipment' ? 'Which equipment' : 'Which workers', value: l.resource,
       onSelect: (v) => update(l.key, { resource: v }), onCreate: (t) => update(l.key, { resource: t.trim() }),
       emptyText: 'Type what it is, then “Use”',
-      options: known.map((k) => ({ value: k, label: k })),
+      options: known.map((k) => ({ value: k, label: k, group: 'Used before' })),
     };
   };
   const pp = pickerProps();
 
-  const whenValue: WhenValue = when?.kind === 'needed' ? { date: neededBy.date || today, time: neededBy.time } : when ? lineOf(when.key)?.start ?? { date: today, time: '' } : { date: today, time: '' };
+  const whenValue: WhenValue = when?.kind === 'needed'
+    ? { date: neededBy.date || tomorrow, time: neededBy.time }
+    : when ? (() => { const st = lineOf(when.key)?.start; return { date: st?.date || tomorrow, time: st?.time ?? '' }; })() : { date: tomorrow, time: '' };
+
+  const detailsSummary = [requestedBy && `Requested by ${requestedBy}`, reference && reference, neededBy.date && neededBy.time && `needed by ${fmtDay(neededBy.date)}`, notes && 'notes']
+    .filter(Boolean).join(' · ');
+
+  /** Is a start in the past (company time)? */
+  const isPast = (w: WhenValue) => !!(w.date && w.time) && Date.parse(zonedWallTimeToUtcIso(w.date, w.time, tz)) < openedAt;
+
+  const pickOpen = (kind: Picker['kind'], key?: string) => !!picker && picker.kind === kind && (kind === 'customer' || (picker as any).key === key);
+  const whenOpen = (key?: string) => !!when && (key ? when.kind === 'start' && when.key === key : when.kind === 'needed');
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
-      <FormHeader title="New job order" sub={customer?.name ?? 'Transport, equipment and manpower in one order'} onBack={() => router.back()} />
+      <View style={s.header}>
+        <View style={s.headRow}>
+          <Pressable onPress={() => router.back()} hitSlop={10} style={({ pressed }) => [s.back, pressed && { opacity: 0.6 }]} accessibilityRole="button" accessibilityLabel="Back">
+            <ArrowLeft size={20} color={Colors.charcoal} />
+          </Pressable>
+          <View style={{ flex: 1 }}>
+            <Text style={s.title}>New job order</Text>
+            {contents ? <Text style={s.sub} numberOfLines={1}>{contents}</Text> : null}
+          </View>
+        </View>
+        <StepStrip steps={steps} />
+      </View>
+
       {customersQ.isLoading ? (
         <View style={[s.body, s.scroll]}><SkeletonRows rows={3} height={96} /></View>
       ) : (
         <KeyboardAvoidingView style={s.body} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <ScrollView ref={scrollRef} contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" automaticallyAdjustKeyboardInsets>
-            {customersQ.isError ? <ErrorText>Couldn’t load customers. Go back and try again.</ErrorText> : null}
+            {customersQ.isError ? <Note tone="bad" text="Couldn’t load customers" /> : null}
 
-            <Section icon={Building2} tone="coral" title="Customer">
-              <View style={s.stack}>
-              <FieldButton
-                icon={customer ? <CompanyAvatar name={customer.name} url={customer.logo_url} size={24} /> : undefined}
-                value={customer?.name} placeholder="Pick the customer" onPress={() => setPicker({ kind: 'customer' })}
-                error={showErrors && !customerId}
-              />
-              <View style={s.row}>
-                <View style={s.half}><Label>Requested by</Label><TextField value={requestedBy} onChangeText={setRequestedBy} placeholder="Name" /></View>
-                <View style={s.half}><Label>Their reference</Label><TextField value={reference} onChangeText={setReference} placeholder="PO / ref" /></View>
-              </View>
-              {!requestedBy && suggestQ.data?.requested_by.length ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.quick}>
-                  {suggestQ.data.requested_by.slice(0, 8).map((n) => (
-                    <TouchableOpacity key={n} style={s.quickChip} onPress={() => setRequestedBy(n)}><Text style={s.quickText}>{n}</Text></TouchableOpacity>
-                  ))}
-                </ScrollView>
+            <CustomerCard name={customer?.name} logo={customer?.logo_url} open={pickOpen('customer')} error={showErrors && !customerId} onPress={() => setPicker({ kind: 'customer' })} />
+
+            {/* Order details — folded; shows what's filled */}
+            <View style={s.details}>
+              <Pressable onPress={() => { tap(); setDetailsOpen((o) => !o); }} accessibilityRole="button" accessibilityState={{ expanded: detailsOpen }} accessibilityLabel="Order details"
+                style={({ pressed }) => [s.detailsHead, detailsOpen && { backgroundColor: Colors.gray50 }, pressed && { opacity: 0.8 }]}>
+                <View style={[s.detailsIcon, detailsSummary ? { backgroundColor: BRAND.bg } : null]}>
+                  <FileText size={16} color={detailsSummary ? BRAND.fg : Colors.gray500} />
+                </View>
+                <Text style={s.detailsTitle} numberOfLines={1}>{detailsSummary || 'Details'}</Text>
+                {detailsOpen ? <ChevronUp size={18} color={Colors.gray500} /> : <ChevronDown size={18} color={Colors.gray400} />}
+              </Pressable>
+              {detailsOpen ? (
+                <View style={s.detailsBody}>
+                  <Field caption="Requested by" value={requestedBy} onChangeText={setRequestedBy} placeholder="Name" />
+                  {!requestedBy && suggestQ.data?.requested_by.length ? (
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.quick}>
+                      {suggestQ.data.requested_by.slice(0, 8).map((n) => (
+                        <Pressable key={n} style={({ pressed }) => [s.quickChip, pressed && { backgroundColor: BRAND.bg }]} onPress={() => { tap(); setRequestedBy(n); }}>
+                          <Text style={s.quickText}>{n}</Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  ) : null}
+                  <View style={s.row}>
+                    <Field style={s.half} caption="Their ref" value={reference} onChangeText={setReference} placeholder="PO" />
+                    <Pick style={s.half} icon={CalendarDays} caption="Needed by" value={whenText(neededBy)} placeholder="Any time" open={whenOpen()} onPress={() => setWhen({ kind: 'needed' })} />
+                  </View>
+                  <Field caption="Notes" value={notes} onChangeText={setNotes} placeholder="—" />
+                </View>
               ) : null}
-              <View style={s.row}>
-                <ValueTile style={s.half} caption="Needed by (optional)" value={whenText(neededBy)} placeholder="Any time" onPress={() => setWhen({ kind: 'needed' })} />
-                <View style={s.half}><Label>Notes</Label><TextField value={notes} onChangeText={setNotes} placeholder="Optional" /></View>
-              </View>
-              </View>
-            </Section>
+            </View>
+
+            <View style={s.sectionHead}>
+              <Text style={s.sectionTitle}>Services</Text>
+              {lines.length ? <View style={s.count}><Text style={s.countText}>{lines.length}</Text></View> : null}
+            </View>
+
+            {!lines.length ? <ServiceAdder error={showErrors} onAdd={addLine} /> : null}
 
             {lines.map((l, i) => {
-              const look = SERVICE_LOOK[l.service];
-              const err = showErrors ? problems.get(l.key) : null;
+              const A = accentOf(l.service);
+              const pr = problems.get(l.key) ?? null;
+              const bad = (f: FieldKey) => showErrors && pr?.field === f;
               const q = l.quotationId ? quotationById.get(l.quotationId) : undefined;
               const route = q ? getQuotationRoute(q) : null;
+              const routeText = l.service === 'Transport'
+                ? (l.routeMode === 'quotation' ? (q ? `${route?.origin || q.name}${route?.dest ? ` → ${route.dest}` : ''}` : '') : [l.fromId && locationById.get(l.fromId)?.name, l.toId && locationById.get(l.toId)?.name].filter(Boolean).join(' → '))
+                : '';
               const per = l.service === 'Transport' ? 'trip' : UNIT_WORD[l.rateUnit];
               const m = lineMoney(l);
+              const qty = num(l.quantity) || 0;
+              const what = l.service === 'Transport'
+                ? `${plural(qty, COUNT_WORD.Transport)}${routeText ? ` · ${routeText}` : ''}`
+                : `${qty} × ${l.resource || l.service}${l.rateUnit === 'Job' ? ' · job' : l.units ? ` · ${l.units} ${l.rateUnit === 'Hour' ? 'h' : 'd'}` : ''}`;
+              const who = l.fulfilment === 'ThirdParty' ? (l.providerId ? providerById.get(l.providerId)?.name ?? 'Partner' : 'Partner') : l.service === 'Manpower' ? 'Our crew' : 'Our fleet';
               return (
-                <Section key={l.key} icon={look.Icon} tone={l.service === 'Transport' ? 'coral' : l.service === 'Equipment' ? 'blue' : 'green'}
-                  title={`${i + 1} · ${SERVICE_NAME[l.service]}`} highlight={err ? 'warning' : undefined}
-                  action={{ label: 'Remove', onPress: () => setLines((ls) => ls.filter((x) => x.key !== l.key)) }}>
-                  <View style={s.stack}>
+                <ServiceCard key={l.key} service={l.service} index={i + 1} problem={pr?.text ?? null} open={openKey === l.key}
+                  money={m.price > 0 ? `SAR ${fmtSar(m.price)}` : null}
+                  summary={[what, [whenText(l.start), who].filter(Boolean).join(' · ')]}
+                  onToggle={() => setOpenKey((k) => (k === l.key ? null : l.key))}
+                  onRemove={() => { tap(); setLines((ls) => ls.filter((x) => x.key !== l.key)); setOpenKey(null); }}>
+
                   {l.service === 'Transport' ? (
                     <>
-                      <Segmented value={l.routeMode} onChange={(v) => update(l.key, { routeMode: v })} options={[{ value: 'quotation', label: 'From a quotation' }, { value: 'places', label: 'Pick places' }]} />
+                      <Choice accent={A} value={l.routeMode} onChange={(v) => update(l.key, { routeMode: v })}
+                        options={[{ value: 'quotation', label: 'Quotation', icon: TagIcon }, { value: 'places', label: 'Places', icon: MapPin }]} />
                       {l.routeMode === 'quotation' ? (
-                        <FieldButton value={q ? `${q.name}${route?.origin ? ` · ${route.origin} → ${route.dest}` : ''}` : null}
-                          placeholder={customerId ? 'Pick a quotation' : 'Pick the customer first'}
-                          onPress={() => customerId ? setPicker({ kind: 'quotation', key: l.key }) : setPicker({ kind: 'customer' })} />
+                        <Pick accent={A} icon={TagIcon} caption="Quotation" error={bad('route')} open={pickOpen('quotation', l.key)}
+                          value={q ? `${route?.origin ? `${route.origin} → ${route.dest}` : q.name}` : null} placeholder="Pick a quotation"
+                          onPress={() => setPicker(customerId ? { kind: 'quotation', key: l.key } : { kind: 'customer' })} />
                       ) : (
                         <View style={s.row}>
-                          <FieldButton style={s.half} value={l.fromId ? locationById.get(l.fromId)?.name : null} placeholder="From"
-                            onPress={() => customerId ? setPicker({ kind: 'from', key: l.key }) : setPicker({ kind: 'customer' })} />
-                          <FieldButton style={s.half} value={l.toId ? locationById.get(l.toId)?.name : null} placeholder="To"
-                            onPress={() => customerId ? setPicker({ kind: 'to', key: l.key }) : setPicker({ kind: 'customer' })} />
+                          <Pick style={s.half} accent={A} icon={CircleDot} caption="From" error={bad('route') && !l.fromId} open={pickOpen('from', l.key)}
+                            value={l.fromId ? locationById.get(l.fromId)?.name : null} placeholder="Pick"
+                            onPress={() => setPicker(customerId ? { kind: 'from', key: l.key } : { kind: 'customer' })} />
+                          <Pick style={s.half} accent={A} icon={MapPin} caption="To" error={bad('route') && !l.toId} open={pickOpen('to', l.key)}
+                            value={l.toId ? locationById.get(l.toId)?.name : null} placeholder="Pick"
+                            onPress={() => setPicker(customerId ? { kind: 'to', key: l.key } : { kind: 'customer' })} />
                         </View>
                       )}
                     </>
                   ) : (
                     <>
-                      <FieldButton value={l.resource || null} placeholder={l.service === 'Equipment' ? 'Which equipment (crane 50 t, forklift…)' : 'Which workers (labourers, riggers…)'}
+                      <Pick accent={A} icon={l.service === 'Equipment' ? Wrench : Users} caption={l.service === 'Equipment' ? 'Equipment' : 'Workers'} error={bad('resource')} open={pickOpen('resource', l.key)}
+                        value={l.resource || null} placeholder={l.service === 'Equipment' ? 'Crane, forklift…' : 'Labourers, riggers…'}
                         onPress={() => setPicker({ kind: 'resource', key: l.key })} />
-                      <Segmented value={l.rateUnit} onChange={(v) => update(l.key, { rateUnit: v })} options={[{ value: 'Hour', label: 'By the hour' }, { value: 'Day', label: 'By the day' }, { value: 'Job', label: 'Whole job' }]} />
+                      <Choice accent={A} value={l.rateUnit} onChange={(v) => update(l.key, { rateUnit: v })}
+                        options={[{ value: 'Hour', label: 'Hour', icon: Clock }, { value: 'Day', label: 'Day', icon: CalendarDays }, { value: 'Job', label: 'Job', icon: Briefcase }]} />
                     </>
                   )}
 
                   <View style={s.row}>
-                    <View style={s.half}>
-                      <Label>{l.service === 'Transport' ? 'Trips' : l.service === 'Equipment' ? 'Machines' : 'Workers'}</Label>
-                      <TextField value={l.quantity} onChangeText={(v) => update(l.key, { quantity: v.replace(/[^0-9]/g, '') })} keyboardType="number-pad" />
-                    </View>
-                    {l.service === 'Transport' ? (
-                      num(l.quantity) > 1 ? (
-                        <View style={s.half}><Label>Hours between trips</Label><TextField value={l.interval} onChangeText={(v) => update(l.key, { interval: v.replace(/[^0-9]/g, '') })} keyboardType="number-pad" /></View>
-                      ) : <View style={s.half} />
-                    ) : l.rateUnit !== 'Job' ? (
-                      <View style={s.half}><Label>{l.rateUnit === 'Hour' ? 'Hours each' : 'Days each'}</Label><TextField value={l.units} onChangeText={(v) => update(l.key, { units: v.replace(/[^0-9.]/g, '') })} keyboardType="decimal-pad" /></View>
-                    ) : <View style={s.half} />}
+                    <Field style={s.half} accent={A} caption={l.service === 'Transport' ? 'Trips' : l.service === 'Equipment' ? 'Machines' : 'Workers'} error={bad('quantity')}
+                      value={l.quantity} onChangeText={(v) => update(l.key, { quantity: v.replace(/[^0-9]/g, '') })} keyboardType="number-pad" />
+                    {l.service === 'Transport'
+                      ? (qty > 1
+                        ? <Field style={s.half} accent={A} caption="Every (hours)" value={l.interval} onChangeText={(v) => update(l.key, { interval: v.replace(/[^0-9]/g, '') })} keyboardType="number-pad" />
+                        : <View style={s.half} />)
+                      : (l.rateUnit !== 'Job'
+                        ? <Field style={s.half} accent={A} caption={l.rateUnit === 'Hour' ? 'Hours each' : 'Days each'} error={bad('units')} value={l.units} onChangeText={(v) => update(l.key, { units: v.replace(/[^0-9.]/g, '') })} keyboardType="decimal-pad" />
+                        : <View style={s.half} />)}
                   </View>
 
-                  <ValueTile caption={l.service === 'Transport' ? (num(l.quantity) > 1 ? 'First pickup' : 'Pickup') : 'Starts'} value={whenText(l.start)} placeholder="Pick a time"
-                    onPress={() => setWhen({ kind: 'start', key: l.key })} error={showErrors && !l.start.time} />
-                  {l.service !== 'Transport' ? <TextField value={l.site} onChangeText={(v) => update(l.key, { site: v })} placeholder="Site (optional)" /> : null}
+                  <Pick accent={A} icon={CalendarDays} caption={l.service === 'Transport' ? 'Pickup' : 'Starts'} error={bad('start')} open={whenOpen(l.key)}
+                    value={whenText(l.start)} placeholder="Pick day and time" onPress={() => setWhen({ kind: 'start', key: l.key })} />
+                  {isPast(l.start) ? <Note text="In the past" /> : null}
+                  {l.service !== 'Transport' ? <Field accent={A} caption="Site" value={l.site} onChangeText={(v) => update(l.key, { site: v })} placeholder="—" /> : null}
 
-                  <Segmented value={l.fulfilment} onChange={(v) => update(l.key, { fulfilment: v })} options={[{ value: 'OwnFleet', label: l.service === 'Manpower' ? 'Our crew' : 'Our fleet' }, { value: 'ThirdParty', label: 'A partner' }]} />
+                  <Choice accent={A} value={l.fulfilment} onChange={(v) => update(l.key, { fulfilment: v })}
+                    options={[{ value: 'OwnFleet', label: l.service === 'Manpower' ? 'Our crew' : 'Our fleet', icon: l.service === 'Manpower' ? Users : Truck }, { value: 'ThirdParty', label: 'Partner', icon: Handshake }]} />
                   {l.fulfilment === 'ThirdParty' ? (
-                    <FieldButton value={l.providerId ? providerById.get(l.providerId)?.name : null} placeholder="Pick the partner" onPress={() => setPicker({ kind: 'provider', key: l.key })} error={showErrors && !l.providerId} />
+                    <Pick accent={A} icon={Handshake} caption="Partner" error={bad('provider')} open={pickOpen('provider', l.key)}
+                      value={l.providerId ? providerById.get(l.providerId)?.name : null} placeholder="Pick a partner" onPress={() => setPicker({ kind: 'provider', key: l.key })} />
                   ) : null}
 
                   <View style={s.row}>
-                    <View style={s.half}><Label>{`Price per ${per}`}</Label><TextField value={l.price} onChangeText={(v) => update(l.key, { price: v })} keyboardType="decimal-pad" prefix="SAR" /></View>
-                    {l.service === 'Transport' && l.fulfilment === 'OwnFleet' ? (
-                      <View style={s.half}><Label>Driver pay per trip</Label><TextField value={l.driverPay} onChangeText={(v) => update(l.key, { driverPay: v })} keyboardType="decimal-pad" prefix="SAR" /></View>
-                    ) : (
-                      <View style={s.half}><Label>{l.fulfilment === 'ThirdParty' ? `Partner cost per ${per}` : `Our cost per ${per}`}</Label><TextField value={l.cost} onChangeText={(v) => update(l.key, { cost: v })} keyboardType="decimal-pad" prefix="SAR" /></View>
-                    )}
+                    <Field style={s.half} accent={A} caption={`Price / ${per}`} prefix="SAR" error={bad('price')} value={l.price} onChangeText={(v) => update(l.key, { price: v })} keyboardType="decimal-pad" />
+                    {l.service === 'Transport' && l.fulfilment === 'OwnFleet'
+                      ? <Field style={s.half} accent={A} caption="Driver pay / trip" prefix="SAR" value={l.driverPay} onChangeText={(v) => update(l.key, { driverPay: v })} keyboardType="decimal-pad" />
+                      : <Field style={s.half} accent={A} caption={`Cost / ${per}`} prefix="SAR" value={l.cost} onChangeText={(v) => update(l.key, { cost: v })} keyboardType="decimal-pad" />}
                   </View>
-                  {m.price > 0 ? <Text style={s.lineMoney}>SAR {fmtSar(m.price)} · cost SAR {fmtSar(m.cost)}</Text> : null}
-                  {err ? <ErrorText>{err}</ErrorText> : null}
-                  </View>
-                </Section>
+
+                  {m.price > 0 || m.cost > 0 ? (
+                    <View style={[s.lineMoney, { backgroundColor: A.bg }]}>
+                      {([['Total', m.price, A.fg], ['Cost', m.cost, Colors.gray600], ['Margin', m.price - m.cost, m.price - m.cost < 0 ? Colors.danger : GOOD.fg]] as const).map(([label, v, color]) => (
+                        <View key={label} style={s.lineCell}>
+                          <Text style={s.lineLabel}>{label}</Text>
+                          <Text style={[s.lineValue, { color }]} numberOfLines={1}>{fmtSar(v)}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </ServiceCard>
               );
             })}
 
-            <View style={s.addCard}>
-              <View style={s.addHead}>
-                <ClipboardList size={16} color={Colors.gray500} />
-                <Text style={s.addTitle}>{lines.length ? 'Add another service' : 'Add the services'}</Text>
-              </View>
-              <View style={s.row}>
-                {(['Transport', 'Equipment', 'Manpower'] as OrderService[]).map((sv) => {
-                  const L = SERVICE_LOOK[sv];
-                  return (
-                    <TouchableOpacity key={sv} style={[s.addBtn, { backgroundColor: L.bg }]} onPress={() => addLine(sv)} accessibilityRole="button" accessibilityLabel={`Add ${sv}`}>
-                      <Plus size={14} color={L.fg} strokeWidth={2.6} />
-                      <Text style={[s.addBtnText, { color: L.fg }]}>{sv}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-              {showErrors && !lines.length ? <ErrorText>Add at least one service</ErrorText> : null}
-            </View>
-            <Text style={s.foot}>Confirming creates the trips and work now; give them drivers on the order’s page. Catalogue fields and multi-stop routes are on the web.</Text>
+            {lines.length ? <ServiceAdder compact onAdd={addLine} /> : null}
           </ScrollView>
 
           <View style={s.bar}>
             <View style={s.moneyRow}>
-              <Money label="Order value" value={totals.price > 0 ? `SAR ${fmtSar(totals.price)}` : '—'} />
+              <Money label="Value" value={totals.price > 0 ? `SAR ${fmtSar(totals.price)}` : '—'} />
               <Money label="Cost" value={totals.cost > 0 ? `SAR ${fmtSar(totals.cost)}` : '—'} />
-              <Money label="Margin" value={totals.price > 0 ? `SAR ${fmtSar(margin)}` : '—'} tone={totals.price > 0 ? (margin < 0 ? Colors.danger : '#27500A') : undefined} />
+              <View style={[s.pill, { backgroundColor: marginPct === null ? Colors.gray100 : margin < 0 ? '#FCEBEB' : GOOD.bg }]}>
+                <Text style={[s.pillText, { color: marginPct === null ? Colors.gray500 : margin < 0 ? '#A32D2D' : GOOD.fg }]}>{marginPct === null ? '—' : `${marginPct}%`}</Text>
+              </View>
             </View>
+            {formProblem ? (
+              <View style={s.hint}>
+                <AlertCircle size={13} color={WARN.fg} />
+                <Text style={s.hintText} numberOfLines={1}>{formProblem}</Text>
+              </View>
+            ) : null}
             <View style={s.buttons}>
-              <TouchableOpacity style={s.draft} onPress={() => submit(false)} disabled={!!saving} activeOpacity={0.85}>
+              <Pressable style={({ pressed }) => [s.draft, pressed && { opacity: 0.7 }]} onPress={() => submit(false)} disabled={!!saving} accessibilityRole="button">
                 {saving === 'draft' ? <ActivityIndicator color={Colors.charcoal} /> : <Text style={s.draftText}>Save draft</Text>}
-              </TouchableOpacity>
-              <TouchableOpacity style={s.confirm} onPress={() => submit(true)} disabled={!!saving} activeOpacity={0.85}>
-                {saving === 'confirm' ? <ActivityIndicator color={Colors.white} /> : <Text style={s.confirmText}>Confirm order</Text>}
-              </TouchableOpacity>
+              </Pressable>
+              <Pressable style={({ pressed }) => [s.confirm, formProblem ? s.confirmWaiting : null, pressed && { opacity: 0.85, transform: [{ scale: 0.99 }] }]} onPress={() => submit(true)} disabled={!!saving}
+                accessibilityRole="button" accessibilityHint={formProblem ?? undefined}>
+                {saving === 'confirm' ? <ActivityIndicator color={Colors.white} /> : (
+                  <>
+                    {!formProblem ? <Check size={18} color={Colors.white} strokeWidth={3} /> : null}
+                    <Text style={s.confirmText}>Confirm order</Text>
+                  </>
+                )}
+              </Pressable>
             </View>
           </View>
         </KeyboardAvoidingView>
@@ -457,42 +541,61 @@ export default function CreateOrderScreen() {
   );
 }
 
-function Money({ label, value, tone }: { label: string; value: string; tone?: string }) {
+function Money({ label, value }: { label: string; value: string }) {
   return (
     <View style={{ flexShrink: 1 }}>
       <Text style={s.moneyLabel}>{label}</Text>
-      <Text style={[s.moneyValue, tone ? { color: tone } : null]} numberOfLines={1}>{value}</Text>
+      <Text style={s.moneyValue} numberOfLines={1}>{value}</Text>
     </View>
   );
 }
 
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: Colors.white },
+  header: { backgroundColor: Colors.white, paddingHorizontal: Spacing.base, paddingTop: Spacing.sm, paddingBottom: 12 },
+  headRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  back: { width: 36, height: 36, borderRadius: 12, backgroundColor: Colors.gray100, alignItems: 'center', justifyContent: 'center' },
+  title: { fontSize: 19, fontWeight: '800', color: Colors.charcoal },
+  sub: { fontSize: 12.5, fontWeight: '600', color: Colors.gray500, marginTop: 1 },
   body: { flex: 1, backgroundColor: Colors.coolGray },
-  scroll: { padding: Spacing.md, paddingBottom: Spacing['2xl'], gap: Spacing.md },
-  stack: { gap: 10 },
-  row: { flexDirection: 'row', gap: 10 },
+  scroll: { padding: Spacing.md, paddingBottom: Spacing['2xl'], gap: 12 },
+  row: { flexDirection: 'row', gap: 8 },
   half: { flex: 1, minWidth: 0 },
-  quick: { gap: 6, paddingVertical: 2 },
-  quickChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, backgroundColor: Colors.gray100 },
-  quickText: { fontSize: 12.5, fontWeight: '600', color: Colors.charcoal },
-  lineMoney: { fontSize: 12.5, color: Colors.gray500, fontWeight: '600' },
-  addCard: { backgroundColor: Colors.white, borderRadius: 18, padding: 14, gap: 10, borderWidth: 1, borderColor: Colors.gray200, borderStyle: 'dashed' },
-  addHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  addTitle: { fontSize: 14, fontWeight: '700', color: Colors.charcoal },
-  addBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, height: 42, borderRadius: 12 },
-  addBtnText: { fontSize: 13, fontWeight: '800' },
-  foot: { fontSize: 12, color: Colors.gray500, textAlign: 'center', paddingHorizontal: 12 },
+
+  details: { backgroundColor: Colors.white, borderRadius: 18, overflow: 'hidden' },
+  detailsHead: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 12 },
+  detailsIcon: { width: 32, height: 32, borderRadius: 10, backgroundColor: Colors.gray100, alignItems: 'center', justifyContent: 'center' },
+  detailsTitle: { flex: 1, fontSize: 14, fontWeight: '700', color: Colors.charcoal },
+  detailsBody: { paddingHorizontal: 14, paddingBottom: 14, paddingTop: 4, gap: 8 },
+  quick: { gap: 6 },
+  quickChip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: Colors.gray100 },
+  quickText: { fontSize: 12.5, fontWeight: '700', color: Colors.charcoal },
+
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6, paddingHorizontal: 4 },
+  sectionTitle: { fontSize: 13, fontWeight: '800', color: Colors.gray500, letterSpacing: 0.8, textTransform: 'uppercase' },
+  count: { minWidth: 22, height: 22, borderRadius: 11, backgroundColor: Colors.charcoal, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 },
+  countText: { fontSize: 12, fontWeight: '800', color: Colors.white },
+
+  lineMoney: { flexDirection: 'row', gap: 8, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, marginTop: 2 },
+  lineCell: { flex: 1, minWidth: 0 },
+  lineLabel: { fontSize: 11, fontWeight: '700', color: Colors.gray500 },
+  lineValue: { fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'], marginTop: 1 },
+
   bar: {
-    backgroundColor: Colors.white, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingHorizontal: Spacing.base, paddingTop: 12, paddingBottom: 10,
-    shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: -2 }, elevation: 8,
+    backgroundColor: Colors.white, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: Spacing.base, paddingTop: 14, paddingBottom: 10,
+    shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 14, shadowOffset: { width: 0, height: -3 }, elevation: 8,
   },
-  moneyRow: { flexDirection: 'row', alignItems: 'center', gap: 18 },
-  moneyLabel: { fontSize: 11, color: Colors.gray500 },
-  moneyValue: { fontSize: 15, fontWeight: '700', color: Colors.charcoal, marginTop: 1 },
-  buttons: { flexDirection: 'row', gap: 10, marginTop: 12 },
-  draft: { flex: 1, borderRadius: 14, paddingVertical: 15, alignItems: 'center', backgroundColor: Colors.gray100 },
-  draftText: { color: Colors.charcoal, fontSize: 16, fontWeight: '700' },
-  confirm: { flex: 1.4, borderRadius: 14, paddingVertical: 15, alignItems: 'center', backgroundColor: Colors.primary },
-  confirmText: { color: Colors.white, fontSize: 16, fontWeight: '700' },
+  moneyRow: { flexDirection: 'row', alignItems: 'center', gap: 20 },
+  moneyLabel: { fontSize: 11, fontWeight: '700', color: Colors.gray500 },
+  moneyValue: { fontSize: 16, fontWeight: '800', color: Colors.charcoal, marginTop: 1, fontVariant: ['tabular-nums'] },
+  pill: { marginLeft: 'auto', minWidth: 54, alignItems: 'center', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
+  pillText: { fontSize: 14, fontWeight: '800' },
+  hint: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 },
+  hintText: { fontSize: 12.5, fontWeight: '700', color: WARN.fg, flexShrink: 1 },
+  buttons: { flexDirection: 'row', gap: 10, marginTop: 10 },
+  draft: { flex: 1, borderRadius: 14, height: 52, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.gray100 },
+  draftText: { color: Colors.charcoal, fontSize: 15.5, fontWeight: '800' },
+  confirm: { flex: 1.5, flexDirection: 'row', gap: 8, borderRadius: 14, height: 52, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primary },
+  confirmWaiting: { opacity: 0.5 },
+  confirmText: { color: Colors.white, fontSize: 15.5, fontWeight: '800' },
 });
