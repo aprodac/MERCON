@@ -34,7 +34,7 @@ export default function WelcomePage({ account }: { account?: boolean }) {
       <div className={account ? 'max-w-md' : 'w-full max-w-md rounded-2xl bg-surface p-7 shadow-2xl'}>
         <h1 className="text-2xl font-extrabold tracking-tight">{account ? 'My account' : `Welcome, ${me.name}`}</h1>
         <p className="mt-1 mb-5 text-sm text-muted">
-          {account ? `${me.role} · ${me.email} · two-step sign-in on` : 'Choose your own password. The one you were given only works for this first sign-in.'}
+          {account ? `${me.role} · ${me.email}` : 'Choose your own password. The one you were given only works for this first sign-in.'}
         </p>
         <form onSubmit={submit} className="flex flex-col gap-4">
           <Field label={account ? 'Current password' : 'Password you were given'}><input id="current" type="password" autoComplete="current-password" className={inputCls} value={current} onChange={(e) => setCurrent(e.target.value)} required /></Field>

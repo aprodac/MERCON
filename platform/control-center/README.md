@@ -22,8 +22,8 @@ limits, trial, read-only and pause on its Plan tab (rules: `packages/shared-type
 
 These are platform staff roles. Inside every company the roles stay Admin, Operator, Driver.
 
-Everyone signs in with email + password + a code from an authenticator app (set up at the first
-sign-in, required). The first password is given by an Owner and works once; people then choose their own.
+Everyone signs in with email + password (no two-step code, owner 30 Nov). The password is given by an
+Owner; people can change it under My account.
 
 **Placeholder staff.** Until the real platform staff are named, the seed makes stand-in Owner /
 Support / Engineer accounts (`prisma/staff.placeholder.json`, tagged "Placeholder"). The Owner renames
@@ -78,8 +78,7 @@ before the first deploy, or read what the first deploy made on the server:
 sudo grep -E '^CC_OWNER_(EMAIL|PASSWORD)=' /etc/aprodac/control-center.env
 ```
 
-(`owner@linaul.com` and a random password when no secrets were set.) That password works once: the Owner
-then chooses a new one and sets up an authenticator app (Google Authenticator, 1Password, …), required.
+(`owner@linaul.com` and a random password when no secrets were set.) Sign in with it; change it under My account if you like.
 
 ## Run it
 

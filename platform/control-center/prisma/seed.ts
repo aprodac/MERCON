@@ -17,7 +17,7 @@ const prisma = new PrismaClient({ datasources: { db: { url: process.env.CC_DATAB
 async function ensure(email: string, name: string, role: StaffRole, password: string, placeholder: boolean) {
   const e = email.trim().toLowerCase();
   if (await prisma.staffUser.findUnique({ where: { email: e } })) { console.log(`  · ${e} already there (left as it is)`); return; }
-  await prisma.staffUser.create({ data: { email: e, name, role, placeholder, password_hash: await bcrypt.hash(password, 12), must_change_password: true } });
+  await prisma.staffUser.create({ data: { email: e, name, role, placeholder, password_hash: await bcrypt.hash(password, 12), must_change_password: false } });
   console.log(`  ✓ ${role} ${e} created${placeholder ? ' (placeholder)' : ''}`);
 }
 
