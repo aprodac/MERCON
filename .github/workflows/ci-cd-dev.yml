@@ -486,4 +486,6 @@ jobs:
           sudo ln -sf /etc/nginx/sites-available/linaul-control.conf /etc/nginx/sites-enabled/linaul-control.conf
           sudo nginx -t
           sudo systemctl reload nginx
+          # nginx reloads its workers in the background: the first requests can still get the old certificate.
+          for i in $(seq 1 15); do curl -fsS https://$DOMAIN/api/health >/dev/null 2>&1 && break; sleep 2; done
           curl -fsS https://$DOMAIN/api/health && echo " ✓ https://$DOMAIN is up"
