@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   ChevronRight, ChevronsLeft, ChevronsRight, Keyboard, Lock, LogOut, Moon, Pin, PinOff, Plus, Search,
@@ -22,6 +23,7 @@ import {
   DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { timeCheckService } from '@/services/timeCheckService';
 
 interface SidebarProps {
   active?: string;
@@ -137,6 +139,16 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
     [access],
   );
   const actions = useMemo(() => NAV_ACTIONS.filter((a) => access(a) === 'visible'), [access]);
+  // Sends whose stop time is still to check — the count on "Check timestamp" (same query as the page).
+  const timeCheckVisible = pages.some((x) => x.page.id === 'check-timestamp' && x.state === 'visible');
+  const { data: timesToCheck } = useQuery({
+    queryKey: ['times-to-check'],
+    queryFn: timeCheckService.timesToCheck,
+    enabled: timeCheckVisible,
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  });
+  const badgeOf = (id: string) => (id === 'check-timestamp' ? timesToCheck?.length ?? 0 : 0);
 
   const activePage = findActiveEntry(NAV_PAGES, location.pathname);
   const inSettings = !activePage && isSettingsArea(location.pathname);
@@ -205,6 +217,14 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
           )}
         />
         <span className="flex-1 truncate">{page.label}</span>
+        {badgeOf(page.id) > 0 && (
+          <span
+            className="min-w-5 h-5 px-1.5 rounded-full bg-[#FA634E] text-white text-[10.5px] font-bold leading-5 text-center tabular-nums shrink-0"
+            aria-label={`${badgeOf(page.id)} to check`}
+          >
+            {badgeOf(page.id) > 99 ? '99+' : badgeOf(page.id)}
+          </span>
+        )}
         {(pinned || navStore.canPinMore()) && (
           <button
             type="button"

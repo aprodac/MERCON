@@ -1,7 +1,7 @@
-import { TRANSIT_GRACE_MIN } from '@mercon/shared-types';
+import { TRANSIT_GRACE_MIN, tripLogEntryId } from '@mercon/shared-types';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowRightLeft, Check, CheckCheck, Clock3, Crosshair, Play, RefreshCw, TriangleAlert, Undo2 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -87,6 +87,8 @@ export default function TripStopsPanel({ trip, phase, documents, tz, formatTime,
   // Customer-app trips: the driver's taps are provisional, the screenshots hold the real times.
   const appShots = documents.filter(isAppScreenshot);
   const pendingShots = appShots.filter(isPendingScreenshot).length;
+  // Trip-log sends (screenshots or photos) still to check — checked one by one on Check timestamp.
+  const pendingSends = documents.filter((d: any) => tripLogEntryId(d) && d.status === 'PendingReview').length;
 
   // The dashboard's "Time review" alert links here with ?times=1.
   const timesParam = searchParams.get('times');
@@ -147,7 +149,17 @@ export default function TripStopsPanel({ trip, phase, documents, tz, formatTime,
       <div className="flex shrink-0 items-center justify-between border-b border-black/[0.06] px-4 py-3 dark:border-white/10">
         <p className="text-sm font-semibold text-foreground">Stops</p>
         <div className="flex items-center gap-2">
-          {appShots.length > 0 && (
+          {pendingSends > 0 && (
+            <Link
+              to={`/trips/check-timestamp?trip=${trip.id}`}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#FA634E] px-2 py-1 text-xs font-semibold text-white hover:bg-[#e8553f]"
+              title="Check each screenshot / photo's stop time, one after the other"
+            >
+              <Clock3 className="size-3.5" />
+              Check timestamp · {pendingSends}
+            </Link>
+          )}
+          {appShots.length > 0 && !(pendingSends > 0 && pendingShots > 0) && (
             <button
               type="button"
               onClick={() => setCheckingTimes(true)}

@@ -5,7 +5,7 @@ import {
   FolderTree, CalendarCheck, BarChart3, FileBarChart, Coins, TrendingUp,
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
-  ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, FileMinus2, ClipboardList, ListChecks,
+  ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, FileMinus2, ClipboardList, ListChecks, ClipboardCheck,
   CalendarOff, LifeBuoy,
 } from 'lucide-react';
 import { OPT_IN_MODULE_KEYS, type ModuleKey } from '@mercon/shared-types';
@@ -148,7 +148,11 @@ export const NAV_PAGES: NavPage[] = [
   },
   {
     id: 'trips', label: 'Trips', path: '/trips', icon: Truck, section: 'operations', moduleKey: 'trips', keywords: ['dispatch', 'shipments'],
-    match: (p) => p === '/trips' || (p.startsWith('/trips/') && !p.startsWith('/trips/monthly')),
+    match: (p) => p === '/trips' || (p.startsWith('/trips/') && !p.startsWith('/trips/monthly') && !p.startsWith('/trips/check-timestamp')),
+  },
+  {
+    id: 'check-timestamp', label: 'Check timestamp', path: '/trips/check-timestamp', icon: ClipboardCheck, section: 'operations', moduleKey: 'trips',
+    keywords: ['screenshots', 'stop times', 'verify times', 'timestamps', 'driver photos', 'times to check'],
   },
   {
     id: 'job-orders', label: 'Orders', path: '/orders', icon: ClipboardList, section: 'operations', moduleKey: 'job-orders', keywords: ['job orders', 'customer orders', 'services'],
