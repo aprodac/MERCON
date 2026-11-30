@@ -1,0 +1,29 @@
+name: Play Status
+
+# Where the two Android apps stand on Google Play: each track's version,
+# status and rollout, tester groups and join links. Read only — the
+# play-upload service account opens an edit, reads it and discards it.
+#   Actions → "Play Status" → Run workflow
+#   or: gh workflow run play-status.yml   (result in the run summary / log)
+# Uses the PLAY_SERVICE_ACCOUNT_JSON secret (docs/ANDROID_PLAY_RELEASE.md §2).
+
+on:
+  workflow_dispatch:
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/play-status.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet google-auth requests
+      - name: Read Google Play
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python scripts/play-status.py
