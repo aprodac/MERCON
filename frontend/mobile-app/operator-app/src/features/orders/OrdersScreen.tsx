@@ -2,14 +2,14 @@
  * Route: /orders — job orders (module `job-orders`): one customer order with several services —
  * trucks (run as normal trips), equipment and manpower. On top: open orders, their value and
  * margin. Tabs Open / Needs attention / Drafts / Done / All, search, then one card per order with
- * its services, progress and what needs doing. Creating an order is on the web.
+ * its services, progress and what needs doing. New order: /order-new (create/CreateOrderScreen.tsx).
  */
 import React, { useMemo, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ChevronRight, ClipboardList } from 'lucide-react-native';
+import { AlertTriangle, ChevronRight, ClipboardList, Plus } from 'lucide-react-native';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
 import { matchesSearch } from '@mercon/mobile-shared/lib/search';
 import { formatDay } from '@mercon/mobile-shared/lib/dates';
@@ -56,7 +56,7 @@ export default function OrdersScreen() {
 
   return (
     <SafeAreaView style={s.page} edges={['top']}>
-      <AppTopBar title="Orders" />
+      <AppTopBar title="Orders" actions={[{ icon: Plus, label: 'New order', onPress: () => router.push('/order-new' as any) }]} />
       <ScrollView
         contentContainerStyle={[s.body, { paddingBottom: 120 + insets.bottom }]}
         keyboardShouldPersistTaps="handled"
@@ -84,7 +84,7 @@ export default function OrdersScreen() {
           <View style={u.empty}>
             <View style={u.emptyIcon}><ClipboardList size={26} color={C.brand} /></View>
             <Text style={u.emptyTitle}>{all.length ? (search ? 'Nothing matches' : tab === 'attention' ? 'Nothing needs attention' : 'No orders here') : 'No orders yet'}</Text>
-            <Text style={u.emptyText}>New orders are made on the web: Trips → Orders → New order.</Text>
+            <Text style={u.emptyText}>Tap + New order at the top to add one.</Text>
           </View>
         ) : (
           shown.map((o) => <OrderCard key={o.id} o={o} onPress={() => router.push({ pathname: '/order-details', params: { id: o.ref_id } })} />)

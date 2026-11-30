@@ -1,8 +1,8 @@
 /**
  * Job orders (module `job-orders`, Admin + Operator) — the web's Orders pages on the phone.
  * One customer order with several services: transport (run as ordinary trips), equipment and
- * manpower (work entries started and finished on site — from here or the web). Creating orders
- * stays on the web.
+ * manpower (work entries started and finished on site — from here or the web). New orders:
+ * create/CreateOrderScreen.tsx (the web's New order, without catalogue fields and driver picking).
  */
 import { api } from '@mercon/mobile-shared/lib/api';
 import { ApiProblem } from '../costs/costsApi';
@@ -145,7 +145,55 @@ export const STATUS_TONE: Record<OrderStatus, 'good' | 'warn' | 'bad' | 'muted' 
   Draft: 'muted', Confirmed: 'warn', InProgress: 'info', Completed: 'good', Cancelled: 'bad',
 };
 
+/** One service of a new order — POST /job-orders `lines[]` (server: createJobOrderBody). */
+export interface NewOrderLine {
+  service: OrderService;
+  quotation_id?: string | null;
+  origin_location_id?: string | null;
+  destination_location_id?: string | null;
+  driver_payout?: number | null;
+  resource_type?: string | null;
+  rate_unit?: 'Hour' | 'Day' | 'Job' | null;
+  planned_units?: number | null;
+  site_name?: string | null;
+  quantity: number;
+  unit_price?: number | null;
+  fulfilment: 'OwnFleet' | 'ThirdParty';
+  provider_id?: string | null;
+  unit_cost?: number | null;
+  planned_start: string;
+  interval_hours?: number;
+  notes?: string | null;
+}
+
+export interface NewOrder {
+  customer_id: string;
+  requested_by?: string | null;
+  customer_reference?: string | null;
+  needed_by?: string | null;
+  notes?: string | null;
+  lines: NewOrderLine[];
+  /** true: confirm now and create the trips and work. */
+  confirm: boolean;
+}
+
+export interface OrderSuggestions { requested_by: string[]; division: string[]; equipment: string[]; manpower: string[]; sites: string[] }
+
 export const ordersApi = {
+  /** Saves a draft, or confirms it straight away (trips and work are created; some may fail). */
+  async create(body: NewOrder): Promise<{ order: Order; created: number; failed: { line_no: number; trip_number: number; message: string }[] }> {
+    try {
+      const { data } = await api.post('/job-orders', body);
+      return { order: data.data, created: (data.trips?.created?.length ?? 0) + (data.trips?.work_created?.length ?? 0), failed: data.trips?.failed ?? [] };
+    } catch (e) { return problem(e); }
+  },
+  /** Names used on earlier orders (requested by, equipment, workers, sites), for quick picks. */
+  async suggestions(customerId?: string): Promise<OrderSuggestions> {
+    try {
+      const { data } = await api.get('/job-orders/suggestions', { params: customerId ? { customer_id: customerId } : {} });
+      return data.data;
+    } catch (e) { return problem(e); }
+  },
   async list(): Promise<{ rows: Order[]; summary: OrdersSummary }> {
     try {
       const { data } = await api.get('/job-orders', { params: { per_page: 100 } });
