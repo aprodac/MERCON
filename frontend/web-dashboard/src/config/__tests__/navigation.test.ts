@@ -91,6 +91,7 @@ describe('navigation config', () => {
     expect(active('/trips')).toBe('trips');
     expect(active('/trips/123/track')).toBe('trips');
     expect(active('/trips/monthly')).toBe('monthly-trips');
+    expect(active('/trips/check-timestamp')).toBe('check-timestamp');
     expect(active('/vehicles/abc')).toBe('vehicles');
     expect(active('/vehicles/financials')).toBe('vehicle-pnl');
     expect(active('/vehicles/abc/financials')).toBe('vehicle-pnl');
