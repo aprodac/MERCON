@@ -294,8 +294,21 @@ export const financeApi = {
   },
   /** Completed trips of one customer that are not on an invoice yet (or are on this draft). */
   async billableTrips(customerId: string, draftId?: string | null): Promise<BillableTrip[]> {
-    const { data } = await api.get('/trips', { params: { customer_id: customerId, status: 'Completed', per_page: 200, lite: 'true' } });
-    return list(data).map(toTrip).filter((t) => !t.invoiceId || t.invoiceId === draftId);
+    // Every page, not just the newest 200: a customer with more lost the rest silently
+    // (simulation test, 30 Nov). `unbilled` makes the server leave out billed trips; a
+    // server without it ignores it, and the filter below still applies.
+    const PER_PAGE = 200;
+    const all: any[] = [];
+    for (let page = 1; page <= 50; page++) {
+      const { data } = await api.get('/trips', {
+        params: { customer_id: customerId, status: 'Completed', per_page: PER_PAGE, page, lite: 'true', unbilled: 'true', ...(draftId ? { invoice_id: draftId } : {}) },
+      });
+      const rows = list(data);
+      all.push(...rows);
+      const pages = Number(data?.meta?.total_pages);
+      if (rows.length < PER_PAGE || (Number.isFinite(pages) && page >= pages)) break;
+    }
+    return all.map(toTrip).filter((t) => !t.invoiceId || t.invoiceId === draftId);
   },
   async createDraft(body: InvoiceInput): Promise<InvoiceRow> {
     try { const { data } = await api.post('/invoices', body); return toInvoice(data.data); } catch (e) { return problem(e); }

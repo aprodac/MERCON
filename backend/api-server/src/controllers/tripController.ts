@@ -400,6 +400,23 @@ export const getTrips = async (req: Request, res: Response) => {
       ];
     }
 
+    // `unbilled=true`: only trips not on an invoice yet — the rule of /invoices/unbilled-trips —
+    // plus, with `invoice_id`, the ones already on that draft. The operator app's New invoice
+    // asked for the newest 200 completed trips and filtered on the phone, so a customer with
+    // more (or whose newest 200 were billed) lost trips silently (simulation test, 30 Nov).
+    if (req.query.unbilled === 'true') {
+      const draftId = typeof req.query.invoice_id === 'string' && isUuid(req.query.invoice_id) ? req.query.invoice_id : null;
+      whereClause.AND = [
+        ...(Array.isArray(whereClause.AND) ? whereClause.AND : whereClause.AND ? [whereClause.AND] : []),
+        {
+          OR: [
+            { invoiceId: null, invoiceLines: { none: { invoice: { status: { not: 'Void' } } } } },
+            ...(draftId ? [{ invoiceId: draftId }] : []),
+          ],
+        },
+      ];
+    }
+
     const [trips, total] = await Promise.all([
       prisma.trip.findMany({
         where: whereClause,
@@ -1716,6 +1733,32 @@ export const dispatchTrip = async (req: Request, res: Response) => {
 
     if (!driver_id && !vehicle_id) {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'driver_id or vehicle_id required' } });
+    }
+
+    // No double booking — the same rule as createTrip: a driver or truck being
+    // put on this trip must not already be on another open trip in its window.
+    // Only the newly assigned ones are checked, so an existing clash never
+    // blocks changing the other one.
+    const current = await prisma.trip.findFirst({
+      where: { id: tripId, deletedAt: null },
+      select: { status: true, is_third_party: true, planned_start: true, planned_end: true, driverId: true, vehicleId: true },
+    });
+    if (current && !current.is_third_party && !CLASH_IGNORED_STATUSES.includes(current.status)) {
+      const newDriver = typeof driver_id === 'string' && isUuid(driver_id) && driver_id !== current.driverId ? driver_id : null;
+      const newVehicle = typeof vehicle_id === 'string' && isUuid(vehicle_id) && vehicle_id !== current.vehicleId ? vehicle_id : null;
+      if (newDriver || newVehicle) {
+        const clash = await findScheduleClash({
+          tripId,
+          start: current.planned_start,
+          end: current.planned_end,
+          driverIds: newDriver ? [newDriver] : [],
+          vehicleId: newVehicle,
+          bufferHours: 0,
+        });
+        if (clash) {
+          return res.status(409).json({ success: false, error: { code: 'SCHEDULE_CLASH', message: clash.message, details: clash } });
+        }
+      }
     }
 
     let oldDriverIdToNotify: string | null = null;
