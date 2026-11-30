@@ -40,7 +40,6 @@ function SignedIn() {
   if (!has) return <Navigate to="/sign-in" replace />;
   if (me.isLoading) return <div className="grid h-full place-items-center text-sm text-muted">Loading…</div>;
   if (!me.data) return <Navigate to="/sign-in" replace />;
-  if (me.data.must_change_password) return <MeCtx.Provider value={me.data}><WelcomePage /></MeCtx.Provider>;
   return (
     <MeCtx.Provider value={me.data}>
       <Shell>

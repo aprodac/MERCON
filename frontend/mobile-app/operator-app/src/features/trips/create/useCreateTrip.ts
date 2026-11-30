@@ -894,6 +894,22 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
       intermediateLocationIds: r.stops.map((m) => m.locationId ?? null),
       intermediateStopFees: r.stops.map(() => ''),
       intermediateStopPins: r.stops.map(() => null),
+      // The card shows the last trip's price: start from it (simulation test, 30 Nov — it
+      // was dropped, and Continue then asked for a price). A quotation covering the
+      // route still replaces it once the lookup runs; any quotation applied for an
+      // earlier route no longer fits, so it is let go here rather than wiping this price.
+      ...(r.billing != null
+        ? {
+          rateMatched: false,
+          matchedRateCard: null,
+          rateCardId: undefined,
+          driverPayoutModified: false,
+          updateQuotationPayout: undefined,
+          tripCharges: '',
+          billingAmount: String(r.billing),
+          driverPayout: r.payout != null ? String(r.payout) : '',
+        }
+        : {}),
     }));
   }, []);
 

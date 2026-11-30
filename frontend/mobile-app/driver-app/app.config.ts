@@ -63,7 +63,7 @@ const CLIENT_PROFILES = {
     // (EXPO_PUBLIC_API_URL), so it can never talk to Mercon's API by accident.
     apiUrl: process.env.EXPO_PUBLIC_API_URL || '',
     // Company-code mode (opt-in): set to the Linaul Control Center's directory, e.g.
-    // https://console.linaul.com/api/directory. Then no fixed API is needed: people type their company code.
+    // https://control.linaul.com/api/directory. Then no fixed API is needed: people type their company code.
     companyDirectory: process.env.EXPO_PUBLIC_COMPANY_DIRECTORY || '',
     brandColor: '#FD4D03',
     brandColorLight: '#FFEDE5',
@@ -185,6 +185,8 @@ export default (): ExpoConfig => ({
       });
     }) as any,
     'expo-router',
+    // iOS 27 stops apps at launch that don't use the scene life cycle (crash 30 Nov, iOS 27.2.1).
+    '../shared/tooling/with-scene-lifecycle',
     // Release signing from Codemagic's keystore (no-op elsewhere)
     '../shared/tooling/with-release-signing',
     [

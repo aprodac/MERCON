@@ -9,7 +9,7 @@ import { DriverStatus } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import ExcelJS from 'exceljs';
 import { logger } from '../utils/logger';
-import { DriverLoginConflict, claimLoginPhone, cleanPhone, driverUsername, findPhoneClash, phoneInUseMessage, phoneKey, releaseDeletedDriverPhones, syncDriverLogin } from '../services/driverLogin';
+import { DriverLoginConflict, claimLoginPhone, cleanPhone, driverUsername, findPhoneClash, phoneInUseMessage, phoneKey, releaseDeletedDriverPhones, setDriverLoginPassword, syncDriverLogin } from '../services/driverLogin';
 import { OPERATIONAL_TRIP_STATUSES, resolveVehicleLocationsForTrips } from '../services/locationResolver';
 import { driverDutyFor, driversOnTripIds } from '../services/driverDuty';
 import { AssignmentError, applyTruckAssignment } from '../services/truckAssignment';
@@ -923,27 +923,7 @@ export const setDriverPassword = async (req: Request, res: Response) => {
       });
     }
 
-    const password_hash = await bcrypt.hash(password, 10);
-    const phone = cleanPhone(driver.phone_primary);
-    const name = `${driver.first_name} ${driver.last_name}`.trim();
-    const username = driverUsername(driver, phone);
-    const login = { password_hash, name, phone, username, role: 'Driver' as const, isActive: true, deletedAt: null };
-
-    const targetUserId = await prisma.$transaction(async (tx) => {
-      if (driver.userId) {
-        // Phone may have changed since the login was made — free the number, then move the login onto it.
-        if (phone) await claimLoginPhone(tx, phone, driver.id, driver.userId);
-        await tx.user.update({ where: { id: driver.userId }, data: login });
-        return driver.userId;
-      }
-
-      const { adoptable } = phone ? await claimLoginPhone(tx, phone, driver.id, null) : { adoptable: null };
-      const userId = adoptable
-        ? (await tx.user.update({ where: { id: adoptable }, data: login })).id
-        : (await tx.user.create({ data: login })).id;
-      await tx.driver.update({ where: { id: driver.id }, data: { userId } });
-      return userId;
-    });
+    const { userId: targetUserId, username } = await setDriverLoginPassword(driver, password);
 
     res.json({
       success: true,

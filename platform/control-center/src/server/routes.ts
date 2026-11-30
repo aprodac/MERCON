@@ -12,10 +12,9 @@ import { FEATURE_KEYS, MODULE_KEYS, PLAN_KEYS } from '@mercon/shared-types';
 import { prisma } from './db';
 import { env } from './env';
 import { decrypt, encrypt } from './crypto';
-import { checkTotp, newSecret, otpauthUrl } from './totp';
 import { PlatformError, platformCall } from './platformClient';
 import { record } from './activity';
-import { countAttempt, fail, issue, presentStaff, readToken, requireStaff, tooManyAttempts, type StaffRequest } from './auth';
+import { countAttempt, fail, issue, presentStaff, requireStaff, tooManyAttempts, type StaffRequest } from './auth';
 
 export const router = Router();
 
@@ -42,28 +41,10 @@ router.post('/auth/login', async (req, res) => {
   const ok = !!staff && staff.is_active && (await bcrypt.compare(b.password, staff.password_hash));
   countAttempt(b.email, ok);
   if (!ok || !staff) return fail(res, 401, 'WRONG_PASSWORD', 'Email or password is wrong.');
-  if (staff.totp_enabled && staff.totp_secret) return res.json({ success: true, data: { step: 'code', challenge: issue(staff.id, 'mfa') } });
-  // First sign-in: set up the authenticator app before anything else.
-  const secret = newSecret();
-  await prisma.staffUser.update({ where: { id: staff.id }, data: { totp_secret: encrypt(secret), totp_enabled: false } });
-  res.json({ success: true, data: { step: 'setup', challenge: issue(staff.id, 'setup'), secret, otpauth_url: otpauthUrl(env.issuer, staff.email, secret) } });
-});
-
-router.post('/auth/verify', async (req, res) => {
-  const b = parse(z.object({ challenge: z.string().min(10), code: z.string().trim().min(6).max(8) }), req.body, res);
-  if (!b) return;
-  const setupId = readToken(b.challenge, 'setup');
-  const id = setupId ?? readToken(b.challenge, 'mfa');
-  if (!id) return fail(res, 401, 'EXPIRED', 'This sign-in took too long. Start again.');
-  const staff = await prisma.staffUser.findUnique({ where: { id } });
-  if (!staff || !staff.is_active || !staff.totp_secret) return fail(res, 401, 'EXPIRED', 'Start the sign-in again.');
-  if (tooManyAttempts(`code:${id}`)) return fail(res, 429, 'TOO_MANY', 'Too many wrong codes. Wait 15 minutes.');
-  const ok = checkTotp(decrypt(staff.totp_secret), b.code);
-  countAttempt(`code:${id}`, ok);
-  if (!ok) return fail(res, 401, 'WRONG_CODE', 'That code is not right. Use the newest code in your authenticator app.');
-  const saved = await prisma.staffUser.update({ where: { id }, data: { totp_enabled: true, last_login_at: new Date() } });
-  await record(id, setupId ? 'two-step sign-in set up' : 'signed in');
-  res.json({ success: true, data: { token: issue(id, 'session'), staff: presentStaff(saved) } });
+  // Email + password only (owner, 30 Nov: no two-step sign-in, no forced password change).
+  const saved = await prisma.staffUser.update({ where: { id: staff.id }, data: { last_login_at: new Date() } });
+  await record(staff.id, 'signed in');
+  res.json({ success: true, data: { token: issue(staff.id, 'session'), staff: presentStaff(saved) } });
 });
 
 router.get('/auth/me', requireStaff(), async (req: StaffRequest, res) => {
@@ -93,7 +74,7 @@ router.post('/staff', requireStaff('Owner'), async (req: StaffRequest, res) => {
   const b = parse(z.object({ name: z.string().trim().min(2).max(80), email: z.string().trim().toLowerCase().email(), role: z.enum(ROLES), temp_password: password }), req.body, res);
   if (!b) return;
   if (await prisma.staffUser.findUnique({ where: { email: b.email } })) return fail(res, 409, 'EXISTS', 'Someone already has this email.');
-  const s = await prisma.staffUser.create({ data: { name: b.name, email: b.email, role: b.role, password_hash: await bcrypt.hash(b.temp_password, 12), must_change_password: true } });
+  const s = await prisma.staffUser.create({ data: { name: b.name, email: b.email, role: b.role, password_hash: await bcrypt.hash(b.temp_password, 12), must_change_password: false } });
   await record(req.staff!.id, 'added staff', null, { name: s.name, email: s.email, role: s.role });
   res.status(201).json({ success: true, data: presentStaff(s) });
 });
@@ -104,7 +85,6 @@ router.patch('/staff/:id', requireStaff('Owner'), async (req: StaffRequest, res)
     email: z.string().trim().toLowerCase().email().optional(),
     role: z.enum(ROLES).optional(),
     is_active: z.boolean().optional(),
-    reset_two_step: z.boolean().optional(),
     temp_password: password.optional(),
   }), req.body, res);
   if (!b) return;
@@ -124,8 +104,7 @@ router.patch('/staff/:id', requireStaff('Owner'), async (req: StaffRequest, res)
       ...(b.email ? { email: b.email } : {}),
       ...(b.role ? { role: b.role } : {}),
       ...(b.is_active !== undefined ? { is_active: b.is_active } : {}),
-      ...(b.reset_two_step ? { totp_secret: null, totp_enabled: false } : {}),
-      ...(b.temp_password ? { password_hash: await bcrypt.hash(b.temp_password, 12), must_change_password: true } : {}),
+      ...(b.temp_password ? { password_hash: await bcrypt.hash(b.temp_password, 12), must_change_password: false } : {}),
       // Naming a placeholder (new name or email) makes it a real account.
       ...((b.name || b.email) ? { placeholder: false } : {}),
     },
@@ -388,6 +367,36 @@ router.post('/clients/:id/admin-invites', requireStaff('Owner', 'Engineer', 'Sup
       { by: req.staff!.name, name: b.name, username: b.username, email: b.email || null, phone: b.phone || null, web_base: c.web_base },
     );
     await record(req.staff!.id, 'invited an admin', c.id, { name: b.name, username: r.username });
+    res.status(201).json({ success: true, data: r });
+  } catch (e) { platformFail(res, e); }
+});
+
+// ─── Company accounts (made directly, owner 30 Nov: "create accounts, not invite") ───
+
+/** GET /clients/:id/accounts — the company's Admins, Operators and drivers. */
+router.get('/clients/:id/accounts', requireStaff(), async (req, res) => {
+  const c = await prisma.client.findUnique({ where: { id: req.params.id } });
+  if (!c) return fail(res, 404, 'NOT_FOUND', 'Company not found');
+  try { res.json({ success: true, data: await platformCall(c.api_base, decrypt(c.platform_key_enc), 'GET', '/platform/accounts') }); }
+  catch (e) { platformFail(res, e); }
+});
+
+/**
+ * POST /clients/:id/accounts — an Admin / Operator (username + password) or a driver (phone + licence,
+ * optional app password), ready to sign in. The company's system checks it (limits, duplicates, formats).
+ * The password goes to the company's system only: it is never stored here or written to Activity.
+ */
+router.post('/clients/:id/accounts', requireStaff('Owner', 'Engineer', 'Support'), async (req: StaffRequest, res) => {
+  const kind = req.body?.kind;
+  if (kind !== 'office' && kind !== 'driver') return fail(res, 400, 'VALIDATION_ERROR', 'Choose Admin, Operator or Driver');
+  const c = await prisma.client.findUnique({ where: { id: req.params.id } });
+  if (!c) return fail(res, 404, 'NOT_FOUND', 'Company not found');
+  try {
+    const r = await platformCall<{ kind: string; id: string; name: string; username?: string; role?: string; ref_id?: string; phone?: string; has_password?: boolean }>(
+      c.api_base, decrypt(c.platform_key_enc), 'POST', '/platform/accounts', { ...req.body, by: req.staff!.name },
+    );
+    await record(req.staff!.id, kind === 'office' ? `added ${String(r.role ?? 'user').toLowerCase()}` : 'added driver', c.id,
+      kind === 'office' ? { name: r.name, username: r.username, role: r.role } : { name: r.name, ref_id: r.ref_id, phone: r.phone, with_password: r.has_password });
     res.status(201).json({ success: true, data: r });
   } catch (e) { platformFail(res, e); }
 });

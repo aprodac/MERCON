@@ -1,6 +1,5 @@
 /**
- * Staff sign-in: email + password, then a code from an authenticator app (set up at the first
- * sign-in; required for everyone). Sign-ins last 12 hours. Roles: Owner, Support, Engineer.
+ * Staff sign-in: email + password (no two-step code, owner 30 Nov). Sign-ins last 12 hours. Roles: Owner, Support, Engineer.
  */
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
@@ -28,14 +27,13 @@ export interface StaffRequest extends Request { staff?: StaffUser }
 
 export const fail = (res: Response, status: number, code: string, message: string) => res.status(status).json({ success: false, error: { code, message } });
 
-/** Signed-in staff only; `roles` limits who may call. Until the first password change only /auth routes work. */
+/** Signed-in staff only; `roles` limits who may call. */
 export const requireStaff = (...roles: StaffRole[]) => async (req: StaffRequest, res: Response, next: NextFunction) => {
   const h = req.header('authorization') || '';
   const id = h.startsWith('Bearer ') ? readToken(h.slice(7), 'session') : null;
   if (!id) return fail(res, 401, 'SIGNED_OUT', 'Please sign in.');
   const staff = await prisma.staffUser.findUnique({ where: { id } });
   if (!staff || !staff.is_active) return fail(res, 401, 'SIGNED_OUT', 'Please sign in.');
-  if (staff.must_change_password && !req.originalUrl.startsWith('/api/auth/')) return fail(res, 403, 'CHANGE_PASSWORD', 'Choose your own password first.');
   if (roles.length && !roles.includes(staff.role)) return fail(res, 403, 'FORBIDDEN', `Only ${roles.join(' or ')} can do this.`);
   req.staff = staff;
   next();

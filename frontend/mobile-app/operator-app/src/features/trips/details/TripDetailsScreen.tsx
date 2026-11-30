@@ -25,7 +25,8 @@ import { PartnerCard } from './components/PartnerCard';
 import {
   invalidateOperatorTrips, needsSending, operatorService, type DriverUpdate, type OperatorDriver, type OperatorTripDocument, type OperatorVehicle, type TripDocKind,
 } from '../../../lib/operator';
-import { PickerSheet, niceName } from '../create/components/ui';
+import { PickerSheet, niceName, type PickerOption } from '../create/components/ui';
+import { fmtClash } from '../create/assignModel';
 import { useTripDetails } from './useTripDetails';
 import { ago, digits, distanceFromStop, hoursText, makeFormatters, mapsLink, metersText, minutesText, nextActionFor, photoPinsForStop, sendStatus, sortedStops, stopName, updateForLogEntry, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
 import { needsPin } from './components/StopsTab';
@@ -145,6 +146,33 @@ export default function TripDetailsScreen() {
   const [sheet, setSheet] = useState<'more' | 'upload' | 'activity' | 'charges' | 'stepback' | null>(null);
   const [fullMap, setFullMap] = useState(false);
   const [picker, setPicker] = useState<{ kind: 'driver' | 'truck'; drivers?: OperatorDriver[]; vehicles?: OperatorVehicle[] } | null>(null);
+  // Trucks / drivers already on another open trip over this trip's hours: shown "Booked on …"
+  // and not pickable in the picker (the server refuses a double booking, as on Create).
+  const [booked, setBooked] = useState<Map<string, { ref: string | null; start: string }>>(new Map());
+  const loadBookings = useCallback(async () => {
+    if (!trip?.planned_start || trip.is_third_party) { setBooked(new Map()); return; }
+    const HOUR = 3_600_000;
+    const start = Date.parse(trip.planned_start);
+    const end = trip.planned_end ? Date.parse(trip.planned_end) : start + 4 * HOUR;
+    try {
+      const trips = await operatorService.openTripsBetween(new Date(start - 3 * 24 * HOUR).toISOString(), new Date(end).toISOString());
+      const m = new Map<string, { ref: string | null; start: string }>();
+      for (const t of trips) {
+        if (t.id === trip.id || !t.planned_start || t.is_third_party) continue;
+        const ts = Date.parse(t.planned_start);
+        const te = t.planned_end ? Date.parse(t.planned_end) : ts + 4 * HOUR;
+        if (!(ts < end && te > start)) continue;
+        const hit = { ref: t.ref_id ?? null, start: t.planned_start };
+        const ids = [t.vehicle?.id && `v:${t.vehicle.id}`, t.driver?.id && `d:${t.driver.id}`, (t as any).co_driver_id && `d:${(t as any).co_driver_id}`];
+        for (const k of ids) if (k && !m.has(k)) m.set(k, hit);
+      }
+      setBooked(m);
+    } catch {
+      setBooked(new Map());
+    }
+  }, [trip]);
+  const loadBookingsRef = useRef(loadBookings);
+  useEffect(() => { loadBookingsRef.current = loadBookings; });
   const [uploading, setUploading] = useState(false);
   // Past the map, a solid top bar takes over so content doesn't slide under the clock and the Back button.
   const [pastMap, setPastMap] = useState(false);
@@ -215,6 +243,7 @@ export default function TripDetailsScreen() {
       .then((list) => {
         if (!live) return;
         setPicker(assignKind === 'driver' ? { kind: 'driver', drivers: list as OperatorDriver[] } : { kind: 'truck', vehicles: list as OperatorVehicle[] });
+        void loadBookingsRef.current();
       })
       .catch(() => {});
     return () => { live = false; };
@@ -320,6 +349,7 @@ export default function TripDetailsScreen() {
     try {
       if (kind === 'driver') setPicker({ kind, drivers: await operatorService.availableDrivers() });
       else setPicker({ kind, vehicles: await operatorService.availableVehicles() });
+      void loadBookings();
     } catch (e) {
       Alert.alert(kind === 'driver' ? 'Could not load drivers' : 'Could not load trucks', getApiErrorMessage(e));
     }
@@ -943,8 +973,12 @@ export default function TripDetailsScreen() {
         title={picker?.kind === 'driver' ? (trip.driver ? 'Change driver' : 'Assign driver') : (trip.vehicle ? 'Change truck' : 'Assign truck')}
         options={
           picker?.kind === 'driver'
-            ? (picker.drivers ?? []).map((d) => ({ value: d.id, label: niceName(`${d.first_name} ${d.last_name}`), sub: [d.ref_id, d.phone_primary].filter(Boolean).join(' · ') }))
-            : (picker?.vehicles ?? []).map((v) => ({ value: v.id, label: v.plate_number, sub: [v.capacity_kg ? `${Math.round(v.capacity_kg / 1000)} ton` : null, v.asset_type].filter(Boolean).join(' · ') }))
+            ? (picker.drivers ?? []).map((d) => withBooking(booked.get(`d:${d.id}`), d.id === trip.driver?.id, tz,
+                { value: d.id, label: niceName(`${d.first_name} ${d.last_name}`), sub: [d.ref_id, d.phone_primary].filter(Boolean).join(' · ') }))
+            : (picker?.vehicles ?? []).map((v) => withBooking(booked.get(`v:${v.id}`), v.id === trip.vehicle?.id, tz,
+                { value: v.id, label: v.plate_number, sub: [v.capacity_kg ? `${Math.round(v.capacity_kg / 1000)} ton` : null, v.asset_type].filter(Boolean).join(' · ') }))
+                // Free trucks first; booked ones stay listed (greyed) so the operator sees why.
+                .sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled))
         }
         value={picker?.kind === 'driver' ? trip.driver?.id : trip.vehicle?.id}
         onSelect={pickValue}
@@ -1025,3 +1059,12 @@ const s = StyleSheet.create({
   waitRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
   waitText: { flex: 1, fontSize: 13, fontWeight: '600', color: MUTED },
 });
+
+/** A picker row for a driver / truck booked on another open trip over this trip's hours: greyed with "Booked on …". */
+function withBooking(
+  hit: { ref: string | null; start: string } | undefined, current: boolean, tz: string,
+  option: { value: string; label: string; sub?: string },
+): PickerOption {
+  if (!hit || current) return option;
+  return { ...option, disabled: true, chips: [{ label: `Booked on ${hit.ref ?? 'another trip'} · ${fmtClash(hit.start, tz)}`, tone: 'warning' }] };
+}

@@ -26,7 +26,7 @@ services:
       control-db:
         condition: service_healthy
     ports:
-      # Loopback only: the host's nginx is the one way in (nginx/linaul-console.conf).
+      # Loopback only: the host's nginx is the one way in (nginx/linaul-control.conf).
       - "127.0.0.1:3070:3070"
     environment:
       CC_DATABASE_URL: "postgresql://${CC_DB_USER}:${CC_DB_PASSWORD}@control-db:5432/linaul_control?schema=public"

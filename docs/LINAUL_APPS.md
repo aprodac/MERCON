@@ -112,7 +112,7 @@ About 30 minutes later both builds are in TestFlight.
 ## Company code (one Linaul app for every company)
 
 A Linaul build can ask for a **company code** instead of using one fixed server.
-Build it with `EXPO_PUBLIC_COMPANY_DIRECTORY=https://console.linaul.com/api/directory`
+Xcode Cloud Linaul builds do this by default since 30 Nov (`post-clone.sh` sets `EXPO_PUBLIC_COMPANY_DIRECTORY=https://control.linaul.com/api/directory`; set it empty in the Xcode Cloud workflow for a fixed-server build). Company code `DEMO` = demo.linaul.com. Built with
 (the Linaul Control Center's public directory). The first screen is then "Your company":
 the person types the code (set per company in the Control Center → company → Settings),
 confirms the company's name and logo, and signs in to that company's server. The sign-in
