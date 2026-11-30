@@ -18,7 +18,8 @@
  * Glass light or dark with the map, like the web's GLASS.
  */
 import React, { useState } from 'react';
-import { Image, Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ImageStyle, type StyleProp } from 'react-native';
+import { Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ImageStyle, type StyleProp } from 'react-native';
+import { Image } from 'expo-image';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { Check, ChevronDown, ChevronRight, ChevronUp, MessageCircle, Navigation, Phone, Play, Smartphone, TriangleAlert, Truck } from 'lucide-react-native';
 import type { LiveGpsFix, LiveTripMedia, LiveUnit, TripHalt, TripMediaItem } from '../../lib/operator';

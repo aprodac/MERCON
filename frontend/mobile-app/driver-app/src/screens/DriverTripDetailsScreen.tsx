@@ -14,14 +14,13 @@ import { Colors, Spacing, Radius, Typography, Shadows } from '@mercon/mobile-sha
 import { tripService, statusLabel, stopLabel, stopAddress, getTripChargeValue, getLegEndpoints, plannedTransitMinutes, transitText, type MobileTrip, type TripStatus } from '@mercon/mobile-shared/lib/trips';
 import { BilingualText } from '@mercon/mobile-shared/components/BilingualText';
 import { useLanguage, formatCurrency, getLocalizedStatus } from '@mercon/mobile-shared/lib/language-context';
-import { API_URL } from '@mercon/mobile-shared/lib/api';
+import { fileOrigin } from '@mercon/mobile-shared/lib/api';
 
 import { parseTripRouteNodes } from '../utils/routeParser';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
 
-const FILE_BASE = API_URL.replace(/\/api\/?$/, '');
 
 function formatDateTime(iso?: string | null): string {
   if (!iso) return '—';
@@ -49,7 +48,7 @@ function resolveLogoUrl(rawLogo?: string | null): string | null {
   let fullUrl = trimmed;
   if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://') && !trimmed.startsWith('file://') && !trimmed.startsWith('data:')) {
     const cleanPath = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
-    fullUrl = `${FILE_BASE}${cleanPath}`;
+    fullUrl = `${fileOrigin()}${cleanPath}`;
   }
   return isValidUri(fullUrl) ? fullUrl : null;
 }
@@ -163,7 +162,11 @@ export default function DriverTripDetailsScreen() {
                 <Text style={styles.customerName} numberOfLines={1}>
                   {trip.customer?.name ?? brandText('Mercon Logistics')}
                 </Text>
-                <Text style={[styles.tripRefId, { writingDirection: 'ltr' }]}>{trip.ref_id ?? `TRP-${trip.id.slice(0, 8)}`}</Text>
+                <Text style={[styles.tripRefId, { writingDirection: 'ltr' }]}>
+                  {trip.ref_id ?? `TRP-${trip.id.slice(0, 8)}`}
+                  {/* Linaul job orders: which customer order this trip belongs to */}
+                  {trip.job_order_ref ? ` · ${language === 'ur' ? 'آرڈر' : 'Order'} ${trip.job_order_ref}` : ''}
+                </Text>
                 {plannedTransitMinutes(trip) ? (
                   <Text style={styles.tripRefId}>
                     {language === 'ur' ? `سفر ${transitText(plannedTransitMinutes(trip)!, true)}` : `Transit ${transitText(plannedTransitMinutes(trip)!)}`}

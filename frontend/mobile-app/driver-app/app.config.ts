@@ -62,6 +62,9 @@ const CLIENT_PROFILES = {
     // No fallback on purpose: a Linaul build must be told which server to use
     // (EXPO_PUBLIC_API_URL), so it can never talk to Mercon's API by accident.
     apiUrl: process.env.EXPO_PUBLIC_API_URL || '',
+    // Company-code mode (opt-in): set to the Linaul Control Center's directory, e.g.
+    // https://console.linaul.com/api/directory. Then no fixed API is needed: people type their company code.
+    companyDirectory: process.env.EXPO_PUBLIC_COMPANY_DIRECTORY || '',
     brandColor: '#FD4D03',
     brandColorLight: '#FFEDE5',
     brandColorDark: '#D63F00',
@@ -98,7 +101,7 @@ if (!client) {
     `Unknown APP_CLIENT "${process.env.APP_CLIENT}" — add a profile for it in app.config.ts's CLIENT_PROFILES.`,
   );
 }
-if (!client.apiUrl) {
+if (!client.apiUrl && !('companyDirectory' in client && client.companyDirectory)) {
   throw new Error(`APP_CLIENT "${clientKey}" has no API URL — set EXPO_PUBLIC_API_URL for this build.`);
 }
 
@@ -246,6 +249,8 @@ export default (): ExpoConfig => ({
     // isn't set — per-client, so a misconfigured build can't silently talk to
     // another client's API.
     apiUrl: client.apiUrl,
+    // Read by shared/lib/api.ts: when set, the app asks for a company code instead of using apiUrl.
+    companyDirectory: 'companyDirectory' in client ? client.companyDirectory : '',
     // Read by shared/lib/brand.ts: which client's name and logos the screens show.
     client: clientKey,
     brandColor: client.brandColor,

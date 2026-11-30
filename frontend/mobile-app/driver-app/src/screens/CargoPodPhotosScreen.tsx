@@ -7,14 +7,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { ArrowLeft, Camera, Image as ImageIcon, Package, FileCheck, MapPin } from 'lucide-react-native';
 import { Colors, Spacing, Radius, Typography, Shadows } from '@mercon/mobile-shared/theme/tokens';
-import { API_URL } from '@mercon/mobile-shared/lib/api';
+import { fileOrigin } from '@mercon/mobile-shared/lib/api';
 import { useCargoPodPhotos, docTypeLabel, type DriverDocument } from '@mercon/mobile-shared/lib/documents';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { GoogleMapsGeotagPreview } from '../components/GoogleMapsGeotagPreview';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 
-const FILE_BASE = API_URL.replace(/\/api\/?$/, '');
 
 function formatDate(iso?: string | null): string {
   if (!iso) return '—';
@@ -24,13 +23,13 @@ function formatDate(iso?: string | null): string {
 }
 
 function openFile(fileUrl: string) {
-  const url = fileUrl.startsWith('http') ? fileUrl : `${FILE_BASE}${fileUrl}`;
+  const url = fileUrl.startsWith('http') ? fileUrl : `${fileOrigin()}${fileUrl}`;
   Linking.openURL(url).catch(() => {});
 }
 
 const PhotoCard = ({ photo }: { photo: DriverDocument & { customer_name?: string } }) => {
   const { t } = useLanguage();
-  const fullUrl = photo.file_url.startsWith('http') ? photo.file_url : `${FILE_BASE}${photo.file_url}`;
+  const fullUrl = photo.file_url.startsWith('http') ? photo.file_url : `${fileOrigin()}${photo.file_url}`;
   const isPod = photo.doc_type === 'POD';
 
   return (

@@ -1,3 +1,4 @@
+import { useFeatureEnabled } from '@/components/auth/RequireModule';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -70,7 +71,9 @@ export default function CustomerOverviewTab({
 }) {
   const navigate = useNavigate();
   const tz = useDeploymentTimezone();
-  const trackingOn = customer.tracking_enabled ?? true;
+  // Off when the customer has tracking off, or the company has customer tracking links switched off.
+  const trackingFeature = useFeatureEnabled('trips:tracking-links');
+  const trackingOn = (customer.tracking_enabled ?? true) && trackingFeature;
 
   const liveIds = liveTrips.map((t) => t.id);
   const { data: tripLinks, isLoading: tripLinksLoading } = useQuery({

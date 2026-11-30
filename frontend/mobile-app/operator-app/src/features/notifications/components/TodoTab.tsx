@@ -14,6 +14,7 @@ import type { ActionGroup, ActionIntent, ActionItem, ActionKind, Urgency } from 
 import { ActionRow, GroupRow, KindSheet, groupByKind } from '../../dashboard/actions/NeedsAction';
 import { Chips, EmptyState, SectionLabel, SkeletonCard, p, tap, INK } from './parts';
 import { useCards } from '../hooks/useCards';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 export type GroupFilter = 'all' | ActionGroup;
 
@@ -65,7 +66,7 @@ export function TodoTab({ items, hidden = 0, onMarkRead, onShowRead, initialFilt
     <>
       <ScrollView
         contentContainerStyle={{ paddingTop: 12, paddingBottom: 120, gap: 20 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#FA634E" />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
       >
         {items.length > 0 ? <Chips options={chips} value={active} onChange={setFilter} /> : null}
         {(onMarkRead && shown.some((i) => i.kind !== 'emergency')) || (hidden > 0 && onShowRead) ? (
@@ -77,7 +78,7 @@ export function TodoTab({ items, hidden = 0, onMarkRead, onShowRead, initialFilt
             ) : <View />}
             {onMarkRead && shown.some((i) => i.kind !== 'emergency') ? (
               <TouchableOpacity onPress={() => { tap(); onMarkRead(shown); }} hitSlop={8} accessibilityRole="button">
-                <Text style={{ fontSize: 13, fontWeight: '700', color: '#FA634E' }}>Mark all read</Text>
+                <Text style={{ fontSize: 13, fontWeight: '700', color: Colors.primary }}>Mark all read</Text>
               </TouchableOpacity>
             ) : null}
           </View>

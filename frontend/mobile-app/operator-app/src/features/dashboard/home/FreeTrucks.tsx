@@ -8,7 +8,8 @@
  * Create trip with that truck (and its driver) already chosen.
  */
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Image, StyleSheet, Linking } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Linking } from 'react-native';
+import { Image } from 'expo-image';
 import { ChevronRight, Phone, Plus, Truck, UserX } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
@@ -209,7 +210,7 @@ const s = StyleSheet.create({
   meta: { fontSize: 12, color: MUTED },
   driver: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 9, paddingTop: 9, borderTopWidth: 1, borderTopColor: '#F1F1F3' },
   avatar: { width: 28, height: 28, borderRadius: 14 },
-  initials: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF0EB' },
+  initials: { alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primaryLight },
   initialsText: { fontSize: 11, fontWeight: '700', color: '#E8450F' },
   driverName: { fontSize: 13, fontWeight: '600', color: INK },
   call: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F0FDF4' },

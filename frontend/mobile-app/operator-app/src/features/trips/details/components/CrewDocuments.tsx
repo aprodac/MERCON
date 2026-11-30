@@ -16,7 +16,8 @@
  * document and every file in it — the web's per-owner folder).
  */
 import React, { useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, Image, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Check, ChevronRight, FileStack, FileText, Files, FolderOpen, Plus, Truck, X } from 'lucide-react-native';

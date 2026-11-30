@@ -3,6 +3,7 @@
  * (invoices + totals), their trips, quotations and saved places — all existing
  * endpoints the web customer page uses too.
  */
+import { TRACKING_OFF_MESSAGE, featureOn } from '@mercon/mobile-shared/lib/modules';
 import { api } from '@mercon/mobile-shared/lib/api';
 import { dateInZone, zonedWallTimeToUtcIso } from '@mercon/shared-types';
 import type { OperatorTrip } from '../../../lib/operator';
@@ -77,6 +78,7 @@ export interface TrackingOpen {
 export const customerDetailApi = {
   /** POST /customers/:id/tracking-link — the all-trucks link, created on first ask (same call the web makes). */
   async trackingLink(id: string): Promise<CustomerTrackingLink> {
+    if (!(await featureOn('trips:tracking-links'))) throw new Error(TRACKING_OFF_MESSAGE);
     const { data } = await api.post(`/customers/${id}/tracking-link`, { renew: false });
     return data.data as CustomerTrackingLink;
   },

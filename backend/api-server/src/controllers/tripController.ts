@@ -29,6 +29,8 @@ import { pinTripStop, PinError } from '../services/locationPin';
 import { whatsappService } from '../services/whatsappService';
 import { getTripMediaPurge } from '../services/media/tripMediaRetention';
 import { findSameDayTrips } from '../services/sameDayTrips';
+import { findLeaveClash } from '../services/driverLeave';
+import { isFeatureEnabled } from './settingsController';
 import { blocksTripDelete, notifyCompletedTripsDeleted } from '../services/tripDeleteNotice';
 import { PENDING_SEND_WHERE } from '../services/timesToCheck';
 
@@ -901,6 +903,11 @@ export const createTrip = async (req: Request, res: Response) => {
         return res.status(409).json({ success: false, error: { code: 'SCHEDULE_CLASH', message: clash.message, details: clash } });
       }
     }
+    // A driver on approved leave can't be booked (module driver-leave; never skipped).
+    if (!is_third_party && !CLASH_IGNORED_STATUSES.includes(targetStatus)) {
+      const leave = await findLeaveClash({ driverIds: [driver_id, co_driver_id].filter((x) => typeof x === 'string' && isUuid(x)), start: parsedPlannedStart, end: parsedPlannedEnd });
+      if (leave) return res.status(409).json({ success: false, error: { code: 'DRIVER_ON_LEAVE', message: leave.message, details: leave } });
+    }
 
     const carrierName = await getCompanyLegalName();
 
@@ -1079,7 +1086,8 @@ export const createTrip = async (req: Request, res: Response) => {
               ref_id,
               ...(awb_number ? { awb_number: String(awb_number).trim() } : {}),
               customerId: customer_id,
-              driver_workflow: customer.driver_workflow || 'NATIVE',
+              // Customer-app check switched off (feature trips:customer-app): new trips use the normal driver flow.
+              driver_workflow: (await isFeatureEnabled('trips:customer-app')) ? customer.driver_workflow || 'NATIVE' : 'NATIVE',
               ...(driver_id ? { driverId: driver_id } : {}),
               ...(co_driver_id ? { co_driver_id: co_driver_id } : {}),
               ...(vehicle_id ? { vehicleId: vehicle_id } : {}),
@@ -1348,6 +1356,8 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
             bufferHours: 0,
           });
           if (clash) throw new Error(clash.message);
+          const leave = await findLeaveClash({ driverIds: [driverId, row.co_driver_id].filter((x) => typeof x === 'string' && isUuid(x)), start: parsedPlannedStart, end: parsedPlannedEnd });
+          if (leave) throw new Error(leave.message);
         }
 
 
@@ -1460,7 +1470,8 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
               ...(rowAwb ? { awb_number: rowAwb } : {}),
               carrier_name: carrierName,
               customerId: customer.id,
-              driver_workflow: customer.driver_workflow || 'NATIVE',
+              // Customer-app check switched off (feature trips:customer-app): new trips use the normal driver flow.
+              driver_workflow: (await isFeatureEnabled('trips:customer-app')) ? customer.driver_workflow || 'NATIVE' : 'NATIVE',
               ...(driverId ? { driverId } : {}),
               ...(row.co_driver_id ? { co_driver_id: row.co_driver_id } : {}),
               co_driver_payout: finalRowCoDriverPayout,
@@ -1735,14 +1746,20 @@ export const dispatchTrip = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'driver_id or vehicle_id required' } });
     }
 
-    // No double booking — the same rule as createTrip: a driver or truck being
-    // put on this trip must not already be on another open trip in its window.
-    // Only the newly assigned ones are checked, so an existing clash never
-    // blocks changing the other one.
     const current = await prisma.trip.findFirst({
       where: { id: tripId, deletedAt: null },
       select: { status: true, is_third_party: true, planned_start: true, planned_end: true, driverId: true, vehicleId: true },
     });
+
+    if (driver_id && current && current.driverId !== driver_id) {
+      const leave = await findLeaveClash({ driverIds: [driver_id], start: current.planned_start, end: current.planned_end });
+      if (leave) return res.status(409).json({ success: false, error: { code: 'DRIVER_ON_LEAVE', message: leave.message, details: leave } });
+    }
+
+    // No double booking — the same rule as createTrip: a driver or truck being
+    // put on this trip must not already be on another open trip in its window.
+    // Only the newly assigned ones are checked, so an existing clash never
+    // blocks changing the other one.
     if (current && !current.is_third_party && !CLASH_IGNORED_STATUSES.includes(current.status)) {
       const newDriver = typeof driver_id === 'string' && isUuid(driver_id) && driver_id !== current.driverId ? driver_id : null;
       const newVehicle = typeof vehicle_id === 'string' && isUuid(vehicle_id) && vehicle_id !== current.vehicleId ? vehicle_id : null;
@@ -1885,6 +1902,12 @@ export const replaceDriver = async (req: Request, res: Response) => {
       : null;
     if (!newDriver) {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'New driver not found' } });
+    }
+    {
+      const when = await prisma.trip.findFirst({ where: { id: tripId }, select: { planned_start: true, planned_end: true } });
+      // Taking over a trip already on the road starts now, whatever its planned start was.
+      const leave = when ? await findLeaveClash({ driverIds: [new_driver_id], start: when.planned_start && when.planned_start > new Date() ? when.planned_start : new Date(), end: when.planned_end }) : null;
+      if (leave) return res.status(409).json({ success: false, error: { code: 'DRIVER_ON_LEAVE', message: leave.message, details: leave } });
     }
 
     let oldDriverIdToNotify: string | null = null;
@@ -2556,6 +2579,12 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
       if (clash) {
         return res.status(409).json({ success: false, error: { code: 'SCHEDULE_CLASH', message: clash.message, details: clash } });
       }
+      const leave = await findLeaveClash({
+        driverIds: [existingTrip.driverId, existingTrip.co_driver_id],
+        start: parsedPlannedStart ?? existingTrip.planned_start,
+        end: parsedPlannedEnd ?? existingTrip.planned_end,
+      });
+      if (leave) return res.status(409).json({ success: false, error: { code: 'DRIVER_ON_LEAVE', message: leave.message, details: leave } });
     }
 
     // One stop at a time, not Promise.all: a round trip names the same new

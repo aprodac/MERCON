@@ -5,7 +5,12 @@
  */
 
 // ─── Enums / unions ──────────────────────────────────────────────
-/** Mirrors the Prisma `Role` enum in backend/api-server/prisma/schema.prisma */
+/**
+ * Mirrors the Prisma `Role` enum in backend/api-server/prisma/schema.prisma.
+ * The real roles are Admin, Operator and Driver. 'SuperAdmin' is a leftover enum value that is never
+ * assigned (the seed moves any account on it to Admin + the flag); superadmin is the `isSuperAdmin`
+ * flag on an Admin. Never check `role === 'SuperAdmin'`.
+ */
 export type UserRole = 'SuperAdmin' | 'Admin' | 'Operator' | 'Driver';
 export type UserStatus = 'Active' | 'Inactive';
 
@@ -232,34 +237,16 @@ export function expenseLinkProblem(e: ExpenseLinkInput): string | null {
 export const EXPENSE_PAYMENT_METHODS = ['Cash', 'Bank Transfer', 'Cheque', 'Card'] as const;
 export type ExpensePaymentMethod = (typeof EXPENSE_PAYMENT_METHODS)[number];
 
-/**
- * Platform modules that deployment superadmins can toggle via Settings.
- * Supports Agile phased deployment where any page/module can be enabled/disabled.
- */
-export const MODULE_KEYS = [
-  'dashboard',
-  'quotations',
-  'trips',
-  'drivers',
-  'vehicles',
-  'customers',
-  'locations',
-  'taxonomy',
-  'expenses',
-  'documents',
-  'reports',
-  'company-reports',
-  'report-builder',
-  'maintenance',
-  'third-party',
-  'invoices',
-  'aprodac-documents',
-  'learning',
-  'recycle-bin',
-  'finance',
-  'zatca',
-] as const;
-export type ModuleKey = (typeof MODULE_KEYS)[number];
+// Modules: see ./modules.ts (MODULE_KEYS, MODULES registry, features, business packs).
+import type { ModuleKey } from './modules';
+
+/** Driver leave (module `driver-leave`): kinds and states, mirroring the Prisma enums. */
+export const DRIVER_LEAVE_TYPES = ['Annual', 'Sick', 'Emergency', 'Unpaid', 'Other'] as const;
+export type DriverLeaveType = (typeof DRIVER_LEAVE_TYPES)[number];
+export const DRIVER_LEAVE_TYPE_LABEL: Record<DriverLeaveType, string> = {
+  Annual: 'Annual leave', Sick: 'Sick leave', Emergency: 'Emergency leave', Unpaid: 'Unpaid leave', Other: 'Leave',
+};
+export type DriverLeaveStatus = 'Requested' | 'Approved' | 'Rejected' | 'Cancelled';
 
 export type AccountType = 'Asset' | 'Liability' | 'Equity' | 'Revenue' | 'Expense';
 export type CashFlowCategory = 'Operating' | 'Investing' | 'Financing';
@@ -422,6 +409,8 @@ export interface User {
   lastLogin?: string;
   isSuperAdmin?: boolean;
   createdAt?: string;
+  /** Set while signed in through a Linaul support session (who, why, until when). */
+  support?: { session_id: string; staff_name: string; reason: string; ends_at: string } | null;
 }
 
 /**
@@ -543,6 +532,8 @@ export interface Settings {
   maintenanceBanner?: string | null;
   enabledModules: ModuleKey[];
   hiddenModules: ModuleKey[];
+  /** Features (switches inside a module, FEATURE_KEYS) that are off; a feature is on unless listed. */
+  disabledFeatures?: string[];
   /** IANA timezone (e.g. "Asia/Riyadh") the frontends convert UTC timestamps to for display. */
   timezone: string;
   /** Lowest driver-app version allowed ("1.2.0"); older installs must update. Null = no check. */
@@ -878,8 +869,14 @@ export interface Bill {
   tax_amount: number | string;
   total_amount: number | string;
   paid_amount: number | string;
+  /** Taken off by supplier credits (debit notes). */
+  credited_amount?: number | string;
   balance_due: number | string;
   currency: string;
+  /** The supplier's own invoice (scan / PDF). */
+  attachment_url?: string | null;
+  /** The supplier's invoice number. */
+  supplier_ref?: string | null;
   lines?: BillLine[];
   payments?: BillPayment[];
   journalEntryId?: string | null;
@@ -1290,3 +1287,5 @@ export * from './delayReport';
 export * from './fuel';
 export * from './updateHeadline';
 export * from './dutyStopNames';
+export * from './modules';
+export * from './plans';

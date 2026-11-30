@@ -70,13 +70,34 @@ export async function findTripAhead(trip: QueueTrip, driverId: string, tz?: stri
   return tripAheadIn(trip, others, zone);
 }
 
-/** Trips on the road — a driver can only be on one at a time. */
+/** Statuses a trip on the road can have. Delayed counts only once the trip was started (isOnTheRoad). */
 export const ON_THE_ROAD_STATUSES: TripStatus[] = [TripStatus.Loading, TripStatus.InTransit, TripStatus.Delayed];
 
+type StartFields = { status: TripStatus; actual_start?: Date | null; driver_workflow_state?: string | null };
+
+/** The trip was started: it has a start time, or the driver moved it past ASSIGNED. */
+export const tripHasStarted = (t: { actual_start?: Date | null; driver_workflow_state?: string | null }) =>
+  !!t.actual_start || (!!t.driver_workflow_state && t.driver_workflow_state !== 'ASSIGNED');
+
+/**
+ * The trip is on the road: Loading / In transit, or Delayed after it was started.
+ * The delay monitor also marks a trip Delayed when it is late to *start*; that
+ * trip is still waiting, not on the road. Counting it as on the road made two
+ * late, unstarted trips of one driver block each other ("Finish TRP-0308
+ * first" on TRP-0340, Lazin 14 Nov #9570) and put the wrong one on Home.
+ */
+export const isOnTheRoad = (t: StartFields) =>
+  t.status === TripStatus.Loading || t.status === TripStatus.InTransit || (t.status === TripStatus.Delayed && tripHasStarted(t));
+
+/** The trip has not started yet: Draft / Scheduled with no driver step, or Delayed (late to start) and never started. */
+export const isWaitingToStart = (t: StartFields) =>
+  ((t.status === TripStatus.Draft || t.status === TripStatus.Scheduled) && !t.driver_workflow_state) ||
+  (t.status === TripStatus.Delayed && !tripHasStarted(t));
+
 /** The driver's other trip that is on the road (any day), from `others`. Oldest start first. */
-export function tripOnTheRoadIn<T extends { id: string; status: TripStatus; actual_start?: Date | null; createdAt: Date }>(tripId: string, others: T[]): T | null {
+export function tripOnTheRoadIn<T extends StartFields & { id: string; createdAt: Date }>(tripId: string, others: T[]): T | null {
   const open = others
-    .filter((o) => o.id !== tripId && ON_THE_ROAD_STATUSES.includes(o.status))
+    .filter((o) => o.id !== tripId && isOnTheRoad(o))
     .sort((a, b) => (a.actual_start ?? a.createdAt).getTime() - (b.actual_start ?? b.createdAt).getTime());
   return open[0] ?? null;
 }
@@ -91,7 +112,7 @@ export function tripOnTheRoadIn<T extends { id: string; status: TripStatus; actu
 export async function findTripOnTheRoad(tripId: string, driverId: string) {
   const others = await prisma.trip.findMany({
     where: { driverId, deletedAt: null, id: { not: tripId }, status: { in: ON_THE_ROAD_STATUSES } },
-    select: { id: true, ref_id: true, status: true, actual_start: true, createdAt: true },
+    select: { id: true, ref_id: true, status: true, actual_start: true, driver_workflow_state: true, createdAt: true },
   });
   return tripOnTheRoadIn(tripId, others);
 }

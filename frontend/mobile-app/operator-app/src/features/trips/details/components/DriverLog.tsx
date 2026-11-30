@@ -11,7 +11,8 @@
  * keeps its screenshot visible so it can be tapped, zoomed and rechecked.
  */
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image, ScrollView, TextInput, Alert } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, Alert } from 'react-native';
+import { Image } from 'expo-image';
 import { Check, ChevronDown, ChevronUp, CircleCheck, Clock3, MapPin, ScanText, Sparkles } from 'lucide-react-native';
 import { isoToWall, tripLogEntries, suggestForEntry, type TripLogEntry, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';

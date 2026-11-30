@@ -11,7 +11,8 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, FlatList, RefreshControl, ActivityIndicator, Alert, ScrollView, TextInput } from 'react-native';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, ArrowDownUp, ArrowUp, Building2, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDot, Clock3, Search, Trash2, Truck, UserRound, X, type LucideIcon } from 'lucide-react-native';
+import { ArrowDown, ArrowDownUp, ArrowUp, Building2, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDot, Clock3, Download, Search, SlidersHorizontal, Timer, Trash2, Truck, X, type LucideIcon } from 'lucide-react-native';
+import { shareCsv } from '@/lib/exportData';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { OperatorTrip } from '../../../lib/operator';
@@ -42,7 +43,7 @@ interface Row {
   /** Planned transit time of the first leg, minutes. */
   tt: number | null;
   status: string;
-  tone: { bg: string; fg: string };
+  tone: { bg: string; fg: string; dot: string };
   amount: number | null;
   deleted: boolean;
   trip: OperatorTrip | null;
@@ -58,7 +59,9 @@ const numberOf = (ref?: string | null) => {
 };
 /** "TRP-DEL-0042-3b3af753" → "TRP-0042". */
 const liveRef = (name: string) => name.replace(/-DEL-/i, '-').replace(/^([A-Z]+-\d+)-[0-9a-f]{4,}$/i, '$1');
-const DELETED_TONE = { bg: '#F1F1F3', fg: '#9898A4' };
+/** "Bandar Aziz" → "BA". */
+const initials = (name: string) => name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('');
+const DELETED_TONE = { bg: '#F1F1F3', fg: '#9898A4', dot: '#9898A4' };
 
 export function TripLedger({ f, todayKey, scope, customer, onPickCustomer, onClearCustomer, onOpen }: {
   f: TimeFmt;
@@ -83,7 +86,8 @@ export function TripLedger({ f, todayKey, scope, customer, onPickCustomer, onCle
   const queryClient = useQueryClient();
   /** One status only ("Delivered", "On the road" …); null = every status. */
   const [statusFilter, setStatusFilter] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<'month' | 'status' | 'day' | 'sort' | null>(null);
+  const [sheet, setSheet] = useState<'filters' | 'month' | 'status' | 'day' | 'sort' | null>(null);
+  const [exporting, setExporting] = useState(false);
   /** Search within the month shown (TestFlight 30 Oct: "keep the search bar also"). */
   const [query, setQuery] = useState('');
   /** Select mode: the trip ids picked for deleting. null = not selecting. */
@@ -131,7 +135,7 @@ export function TripLedger({ f, todayKey, scope, customer, onPickCustomer, onCle
         driver: driverNameOf(t),
         tt: plannedTransitMin(t),
         status: statusText(t),
-        tone: t.status === 'Invoiced' ? { bg: '#E7EEFC', fg: '#2449A8' } : { bg: ph.bg, fg: ph.fg },
+        tone: t.status === 'Invoiced' ? { bg: '#E7EEFC', fg: '#2449A8', dot: '#2F5FD0' } : { bg: ph.bg, fg: ph.fg, dot: ph.dot },
         amount: t.billing_amount != null ? Number(t.billing_amount) : null,
         deleted: false,
         trip: t,
@@ -250,28 +254,53 @@ export function TripLedger({ f, todayKey, scope, customer, onPickCustomer, onCle
     );
   };
 
+  const dayText = dayFilter ? f.day(days.find(([k]) => k === dayFilter)?.[1].iso) || dayFilter : 'All days';
+  const sortChanged = !(sortBy === 'no' && order === 'desc');
+  const sortText = sortBy === 'no' ? (order === 'desc' ? 'Trip no., newest' : 'Trip no., oldest') : order === 'desc' ? 'Latest loading' : 'Earliest loading';
+  const activeFilters = [customer, statusFilter, dayFilter, sortChanged ? 'sort' : null].filter(Boolean).length;
+  const exportRows = async () => {
+    if (exporting || !shown.length) return;
+    setExporting(true);
+    try {
+      await shareCsv(
+        `trip_ledger_${monthKey}`,
+        ['Trip no.', 'Loading day', 'Loading time', 'Customer', 'Route', 'Driver', 'Truck', 'Status', 'SAR'],
+        shown.map((r) => [r.ref, r.day ? f.day(r.day) : '', r.day ? f.time(r.day) : '', r.customer, r.route, r.driver, r.plate, r.status, r.amount != null ? Math.round(r.amount) : '']),
+      );
+    } catch (e) {
+      Alert.alert('Could not export', getApiErrorMessage(e));
+    } finally {
+      setExporting(false);
+    }
+  };
   const monthName = (n: number) => new Date(Date.UTC(y, m - 1 - n, 1)).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   const monthCount = 12;
   const header = (
     <View style={s.head}>
-      {/* Search, then the month, then two filters (owner 30 Oct: "keep the search bar", "drop-downs, better spaced"). */}
-      <View style={s.searchBar}>
-        <Search size={17} color={MUTED} />
-        <TextInput
-          style={s.searchInput}
-          value={query}
-          onChangeText={setQuery}
-          placeholder="Trip no., customer, driver, truck, place"
-          placeholderTextColor="#9A9AA6"
-          autoCorrect={false}
-          autoCapitalize="none"
-          returnKeyType="search"
-        />
-        {query ? (
-          <TouchableOpacity onPress={() => setQuery('')} hitSlop={8} accessibilityLabel="Clear search">
-            <X size={16} color={MUTED} />
-          </TouchableOpacity>
-        ) : null}
+      {/* Search + one Filters button, then the month (owner 25 Nov: the six controls took half the screen). */}
+      <View style={s.topRow}>
+        <View style={[s.searchBar, { flex: 1 }]}>
+          <Search size={17} color={MUTED} />
+          <TextInput
+            style={s.searchInput}
+            value={query}
+            onChangeText={setQuery}
+            placeholder="Trip no., customer, driver, truck"
+            placeholderTextColor="#9A9AA6"
+            autoCorrect={false}
+            autoCapitalize="none"
+            returnKeyType="search"
+          />
+          {query ? (
+            <TouchableOpacity onPress={() => setQuery('')} hitSlop={8} accessibilityLabel="Clear search">
+              <X size={16} color={MUTED} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
+        <TouchableOpacity style={[s.filterBtn, activeFilters > 0 && s.filterBtnOn]} onPress={() => setSheet('filters')} accessibilityRole="button" accessibilityLabel={`Filters${activeFilters ? `, ${activeFilters} on` : ''}`}>
+          <SlidersHorizontal size={18} color={activeFilters ? '#fff' : INK} />
+          {activeFilters ? <View style={s.filterBadge}><Text style={s.filterBadgeText}>{activeFilters}</Text></View> : null}
+        </TouchableOpacity>
       </View>
 
       <View style={s.month}>
@@ -299,40 +328,44 @@ export function TripLedger({ f, todayKey, scope, customer, onPickCustomer, onCle
         </TouchableOpacity>
       </View>
 
-      <View style={s.filters}>
-        <Pill icon={Building2} value={customer ?? 'All customers'} on={!!customer} onPress={() => onPickCustomer?.()} onClear={customer ? onClearCustomer : undefined} label="Customer" />
-        <Pill icon={CircleDot} value={statusFilter ?? 'All statuses'} on={!!statusFilter} onPress={() => setSheet('status')} onClear={statusFilter ? () => setStatusFilter(null) : undefined} label="Status" />
-      </View>
-      <View style={s.filters}>
-        <Pill icon={CalendarDays} value={dayFilter ? f.day(days.find(([k]) => k === dayFilter)?.[1].iso) || dayFilter : 'All days'} on={!!dayFilter} onPress={() => setSheet('day')} onClear={dayFilter ? () => setDayFilter(null) : undefined} label="Loading day" />
-        <Pill icon={ArrowDownUp} value={sortBy === 'no' ? (order === 'desc' ? 'Trip no. ↓' : 'Trip no. ↑') : order === 'desc' ? 'Latest loading' : 'Earliest loading'} onPress={() => setSheet('sort')} label="Sort" />
-      </View>
+      {/* Only the filters that are on, each with ✕ */}
+      {activeFilters ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.onRow}>
+          {customer ? <OnChip icon={Building2} text={customer} onPress={() => onPickCustomer?.()} onClear={onClearCustomer} /> : null}
+          {statusFilter ? <OnChip icon={CircleDot} text={statusFilter} onPress={() => setSheet('status')} onClear={() => setStatusFilter(null)} /> : null}
+          {dayFilter ? <OnChip icon={CalendarDays} text={dayText} onPress={() => setSheet('day')} onClear={() => setDayFilter(null)} /> : null}
+          {sortChanged ? <OnChip icon={ArrowDownUp} text={sortText} onPress={() => setSheet('sort')} onClear={() => { setSortBy('no'); setOrder('desc'); }} /> : null}
+        </ScrollView>
+      ) : null}
 
       <View style={s.summary}>
         <View style={s.sumTop}>
-          <View>
-            <Text style={s.bigNum}>{live.length}</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={s.bigNum}>{trips.isLoading ? '…' : live.length}</Text>
             <Text style={s.bigLabel}>{live.length === 1 ? 'trip' : 'trips'}{rows.length > live.length ? ` · ${rows.length - live.length} deleted` : ''}</Text>
           </View>
           <View style={{ alignItems: 'flex-end', gap: 2 }}>
-            <Text style={s.range}>{lo != null && hi != null ? `${pad(lo)} → ${pad(hi)}` : '—'}</Text>
-            {billed > 0 ? <Text style={s.bigLabel}>{`SAR ${Math.round(billed).toLocaleString('en-US')} billed`}</Text> : null}
-            {missing > 0 ? <Text style={[s.bigLabel, { color: '#B54708' }]}>{`${missing} number${missing === 1 ? '' : 's'} not used`}</Text> : null}
+            <Text style={s.billed}>{billed > 0 ? `SAR ${Math.round(billed).toLocaleString('en-US')}` : 'SAR —'}</Text>
+            <Text style={s.bigLabel}>billed</Text>
           </View>
+        </View>
+        <View style={s.sumFoot}>
+          <Text style={s.range}>{lo != null && hi != null ? `${pad(lo)} → ${pad(hi)}` : '—'}</Text>
+          {missing > 0 ? <Text style={[s.range, { color: '#F5C57A' }]}>{`${missing} number${missing === 1 ? '' : 's'} not used`}</Text> : null}
         </View>
         {counts.length ? (
           <>
             {/* Share of each status; the legend below doubles as a status filter. */}
             <View style={s.bar100}>
-              {counts.map(([label, c]) => <View key={label} style={{ flex: c.n, backgroundColor: c.tone.fg, opacity: statusFilter && statusFilter !== label ? 0.25 : 1 }} />)}
+              {counts.map(([label, c]) => <View key={label} style={{ flex: c.n, backgroundColor: c.tone.dot, opacity: statusFilter && statusFilter !== label ? 0.25 : 1 }} />)}
             </View>
             <View style={s.legend}>
               {counts.map(([label, c]) => {
                 const on = statusFilter === label;
                 return (
-                  <TouchableOpacity key={label} style={[s.leg, on && { backgroundColor: c.tone.bg, borderColor: c.tone.fg }]} onPress={() => setStatusFilter(on ? null : label)} accessibilityRole="button" accessibilityState={{ selected: on }}>
-                    <View style={[s.legDot, { backgroundColor: c.tone.fg }]} />
-                    <Text style={s.legText}><Text style={{ fontWeight: '800', color: INK }}>{c.n}</Text>{` ${label.toLowerCase()}`}</Text>
+                  <TouchableOpacity key={label} style={[s.leg, on && s.legOn]} onPress={() => setStatusFilter(on ? null : label)} accessibilityRole="button" accessibilityState={{ selected: on }}>
+                    <View style={[s.legDot, { backgroundColor: c.tone.dot }]} />
+                    <Text style={[s.legText, on && { color: INK }]}><Text style={{ fontWeight: '800', color: on ? INK : '#fff' }}>{c.n}</Text>{` ${label.toLowerCase()}`}</Text>
                   </TouchableOpacity>
                 );
               })}
@@ -346,6 +379,12 @@ export function TripLedger({ f, todayKey, scope, customer, onPickCustomer, onCle
           {term ? `${shown.length} match${shown.length === 1 ? '' : 'es'}` : statusFilter ? `${shown.length} ${statusFilter.toLowerCase()}` : `${shown.length} row${shown.length === 1 ? '' : 's'}`}
           {dayFilter ? ` · ${f.day(days.find(([k]) => k === dayFilter)?.[1].iso)}` : ''}
         </Text>
+        {!picked ? (
+          <TouchableOpacity style={[s.selectBtn, s.iconBtn, (!shown.length || exporting) && { opacity: 0.4 }]} disabled={!shown.length || exporting} onPress={exportRows} accessibilityRole="button" accessibilityLabel="Export these rows as a spreadsheet">
+            {exporting ? <ActivityIndicator size="small" color={INK} /> : <Download size={15} color={INK} />}
+            <Text style={s.selectText}>Export</Text>
+          </TouchableOpacity>
+        ) : null}
         <TouchableOpacity style={[s.selectBtn, picked && s.selectOn]} onPress={() => setPicked((p) => (p ? null : new Set()))} accessibilityRole="button">
           <Text style={[s.selectText, picked && { color: '#fff' }]}>{picked ? 'Done' : 'Select'}</Text>
         </TouchableOpacity>
@@ -391,28 +430,27 @@ export function TripLedger({ f, todayKey, scope, customer, onPickCustomer, onCle
           <View style={s.cNo}>
             <Text style={[s.no, r.deleted && s.struck]}>{r.no != null ? String(r.no).padStart(4, '0') : '—'}</Text>
             <Text style={s.day}>{r.day ? f.day(r.day) : ''}</Text>
+            <View style={[s.status, { backgroundColor: r.tone.bg }]}>
+              <Text style={[s.statusText, { color: r.tone.fg }]} numberOfLines={1}>{r.status}</Text>
+            </View>
           </View>
-          {/* Loading time, route, transit time, driver and truck (TestFlight 30 Oct: "should be visible"). */}
+          {/* Customer + route, then chips: loading time, TT, driver's face, truck (TestFlight 30 Oct: "should be visible"). */}
           <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
             <Text style={[s.cust, r.deleted && s.struck]} numberOfLines={1}>{r.customer}</Text>
-            <Text style={s.route} numberOfLines={2}>{r.route}</Text>
-            {!r.deleted && (r.day || r.tt != null) ? (
-              <View style={s.meta}>
-                <Clock3 size={12} color={MUTED} />
-                <Text style={s.metaText} numberOfLines={1}>
-                  {[r.day ? `Load ${f.time(r.day)}` : null, r.tt != null ? `TT ${shortDuration(r.tt)}` : 'No TT'].filter(Boolean).join('  ·  ')}
-                </Text>
+            <Text style={s.route} numberOfLines={1}>{r.route}</Text>
+            {!r.deleted && (r.day || r.tt != null || r.driver || r.plate) ? (
+              <View style={s.chips}>
+                {r.day ? <View style={s.chip}><Clock3 size={11} color={MUTED} strokeWidth={2.4} /><Text style={s.chipText}>{f.time(r.day)}</Text></View> : null}
+                {r.tt != null ? <View style={s.chip}><Timer size={11} color={MUTED} strokeWidth={2.4} /><Text style={s.chipText}>{shortDuration(r.tt)}</Text></View> : null}
+                {r.driver ? (
+                  <View style={s.chip}>
+                    <View style={s.face}><Text style={s.faceText}>{initials(r.driver)}</Text></View>
+                    <Text style={s.chipText} numberOfLines={1}>{r.driver.split(' ')[0]}</Text>
+                  </View>
+                ) : null}
+                {r.plate ? <View style={s.chip}><Truck size={11} color={MUTED} strokeWidth={2.4} /><Text style={s.chipText}>{r.plate}</Text></View> : null}
               </View>
             ) : null}
-            {r.driver || r.plate ? (
-              <View style={s.meta}>
-                {r.driver ? <><UserRound size={12} color={MUTED} /><Text style={[s.metaText, { flexShrink: 1 }]} numberOfLines={1}>{r.driver}</Text></> : null}
-                {r.plate ? <><Truck size={12} color={MUTED} style={r.driver ? { marginLeft: 6 } : undefined} /><Text style={[s.metaText, { flexShrink: 0 }]}>{r.plate}</Text></> : null}
-              </View>
-            ) : null}
-            <View style={[s.status, { backgroundColor: r.tone.bg }]}>
-              <Text style={[s.statusText, { color: r.tone.fg }]}>{r.status}</Text>
-            </View>
           </View>
           <Text style={[s.amt, s.cAmt, (r.deleted || r.trip?.status === 'Cancelled') && s.struck]}>
             {r.amount != null ? Math.round(r.amount).toLocaleString('en-US') : '—'}
@@ -430,6 +468,19 @@ export function TripLedger({ f, todayKey, scope, customer, onPickCustomer, onCle
         </View>
       ) : <Text style={s.empty}>No trips in {back === null ? 'any month' : title}.</Text>}
     />
+    <AppModal visible={sheet === 'filters'} onClose={() => setSheet(null)} type="bottom-sheet" title="Filters" maxHeight="80%">
+      <View>
+        <FilterRow icon={Building2} label="Customer" value={customer ?? 'All customers'} on={!!customer} onPress={() => { setSheet(null); onPickCustomer?.(); }} />
+        <FilterRow icon={CircleDot} label="Status" value={statusFilter ?? 'All statuses'} on={!!statusFilter} onPress={() => setSheet('status')} />
+        <FilterRow icon={CalendarDays} label="Loading day" value={dayText} on={!!dayFilter} onPress={() => setSheet('day')} />
+        <FilterRow icon={ArrowDownUp} label="Sort" value={sortText} on={sortChanged} onPress={() => setSheet('sort')} />
+        {activeFilters ? (
+          <TouchableOpacity style={s.clearAll} onPress={() => { onClearCustomer?.(); setStatusFilter(null); setDayFilter(null); setSortBy('no'); setOrder('desc'); setSheet(null); }} accessibilityRole="button">
+            <Text style={s.clearAllText}>Clear all</Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+    </AppModal>
     <OptionSheet
       visible={sheet === 'month'}
       title="Month"
@@ -483,19 +534,29 @@ export function TripLedger({ f, todayKey, scope, customer, onPickCustomer, onCle
   );
 }
 
-/** A filter that opens a list: icon, the choice and a chevron; dark when set, with ✕ to clear. */
-function Pill({ icon: Icon, label, value, on, onPress, onClear }: { icon: LucideIcon; label: string; value: string; on?: boolean; onPress: () => void; onClear?: () => void }) {
+/** A filter that is on: icon, its value, ✕ to clear; tap to change it. */
+function OnChip({ icon: Icon, text, onPress, onClear }: { icon: LucideIcon; text: string; onPress: () => void; onClear?: () => void }) {
   return (
-    <TouchableOpacity style={[s.pill, on && s.pillOn]} onPress={onPress} activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={`${label}: ${value}`}>
-      <Icon size={15} color={on ? '#fff' : MUTED} />
-      <Text style={[s.pillText, on && { color: '#fff' }]} numberOfLines={1}>{value}</Text>
+    <TouchableOpacity style={s.onChip} onPress={onPress} activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={`${text}. Change`}>
+      <Icon size={14} color="#fff" />
+      <Text style={s.onChipText} numberOfLines={1}>{text}</Text>
       {onClear ? (
-        <TouchableOpacity onPress={onClear} hitSlop={10} accessibilityLabel={`Clear ${label}`}>
-          <X size={15} color="#fff" strokeWidth={2.6} />
+        <TouchableOpacity onPress={onClear} hitSlop={10} accessibilityLabel={`Clear ${text}`}>
+          <X size={14} color="#fff" strokeWidth={2.6} />
         </TouchableOpacity>
-      ) : (
-        <ChevronDown size={15} color={MUTED} />
-      )}
+      ) : null}
+    </TouchableOpacity>
+  );
+}
+
+/** One row of the Filters sheet: what it filters, its value, and › to open its list. */
+function FilterRow({ icon: Icon, label, value, on, onPress }: { icon: LucideIcon; label: string; value: string; on?: boolean; onPress: () => void }) {
+  return (
+    <TouchableOpacity style={s.fRow} onPress={onPress} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={`${label}: ${value}`}>
+      <View style={[s.fIcon, on && { backgroundColor: INK }]}><Icon size={16} color={on ? '#fff' : MUTED} /></View>
+      <Text style={s.fLabel}>{label}</Text>
+      <Text style={[s.fValue, on && { color: INK, fontWeight: '800' }]} numberOfLines={1}>{value}</Text>
+      <ChevronRight size={16} color="#B8BCC8" />
     </TouchableOpacity>
   );
 }
@@ -546,33 +607,47 @@ const s = StyleSheet.create({
   stepOff: { opacity: 0.25 },
   monthMid: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 38 },
   monthText: { fontSize: 16, fontWeight: '800', color: INK },
-  filters: { flexDirection: 'row', gap: 8 },
-  pill: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 7, height: 40, borderRadius: 20, paddingHorizontal: 13, backgroundColor: '#fff', borderWidth: 1, borderColor: '#E4E6EB' },
-  pillOn: { backgroundColor: INK, borderColor: INK },
-  pillText: { flex: 1, fontSize: 14, fontWeight: '700', color: INK },
-  bar100: { flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', gap: 2 },
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  filterBtn: { width: 46, height: 46, borderRadius: 14, backgroundColor: '#fff', borderWidth: 1, borderColor: '#E9EAEE', alignItems: 'center', justifyContent: 'center' },
+  filterBtnOn: { backgroundColor: INK, borderColor: INK },
+  filterBadge: { position: 'absolute', top: -5, right: -5, minWidth: 19, height: 19, borderRadius: 10, paddingHorizontal: 4, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#F4F5F8' },
+  filterBadgeText: { color: '#fff', fontSize: 10.5, fontWeight: '800' },
+  onRow: { gap: 8 },
+  onChip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 34, borderRadius: 17, paddingHorizontal: 12, backgroundColor: INK, maxWidth: 240 },
+  onChipText: { flexShrink: 1, fontSize: 13, fontWeight: '700', color: '#fff' },
+  fRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E4E6EB' },
+  fIcon: { width: 34, height: 34, borderRadius: 10, backgroundColor: '#F1F3F7', alignItems: 'center', justifyContent: 'center' },
+  fLabel: { fontSize: 15, fontWeight: '700', color: INK },
+  fValue: { flex: 1, textAlign: 'right', fontSize: 14, fontWeight: '600', color: MUTED },
+  clearAll: { alignSelf: 'center', marginTop: 14, paddingHorizontal: 18, height: 38, borderRadius: 19, backgroundColor: '#F1F3F7', justifyContent: 'center' },
+  clearAllText: { fontSize: 14, fontWeight: '800', color: INK },
+  bar100: { flexDirection: 'row', height: 8, borderRadius: 4, overflow: 'hidden', gap: 2, backgroundColor: 'rgba(255,255,255,0.08)' },
   legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  leg: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, height: 28, borderRadius: 14, borderWidth: 1, borderColor: 'transparent', backgroundColor: '#F6F6F8' },
+  leg: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, height: 28, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.08)' },
+  legOn: { backgroundColor: '#fff' },
   legDot: { width: 8, height: 8, borderRadius: 4 },
-  legText: { fontSize: 12.5, color: MUTED },
+  legText: { fontSize: 12.5, color: 'rgba(255,255,255,0.7)' },
   listBar: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
   listCount: { flex: 1, fontSize: 13, fontWeight: '700', color: MUTED },
   selectBtn: { paddingHorizontal: 16, height: 34, borderRadius: 17, backgroundColor: '#fff', borderWidth: 1, borderColor: '#E4E6EB', justifyContent: 'center' },
   selectOn: { backgroundColor: INK, borderColor: INK },
   selectText: { fontSize: 13, fontWeight: '700', color: INK },
+  iconBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   opt: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 14, paddingHorizontal: 4, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#E4E6EB' },
   optOn: { backgroundColor: '#FFF6F3' },
   optDot: { width: 9, height: 9, borderRadius: 5 },
   optLabel: { flex: 1, fontSize: 15, fontWeight: '600', color: INK },
   optSub: { fontSize: 13, color: MUTED, fontVariant: ['tabular-nums'] },
-  summary: { backgroundColor: '#fff', borderRadius: 16, padding: 16, gap: 12 },
+  summary: { backgroundColor: INK, borderRadius: 22, padding: 16, gap: 12 },
+  sumFoot: { flexDirection: 'row', justifyContent: 'space-between', gap: 10, marginTop: -4 },
+  billed: { fontSize: 20, fontWeight: '800', color: '#fff', fontVariant: ['tabular-nums'] },
   sumTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  bigNum: { fontSize: 30, fontWeight: '800', color: INK, fontVariant: ['tabular-nums'] },
-  bigLabel: { fontSize: 12.5, fontWeight: '600', color: MUTED },
-  range: { fontSize: 14, fontWeight: '800', color: INK, fontVariant: ['tabular-nums'] },
+  bigNum: { fontSize: 32, fontWeight: '800', color: '#fff', fontVariant: ['tabular-nums'] },
+  bigLabel: { fontSize: 12.5, fontWeight: '600', color: 'rgba(255,255,255,0.6)' },
+  range: { fontSize: 12.5, fontWeight: '700', color: 'rgba(255,255,255,0.75)', fontVariant: ['tabular-nums'] },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, marginTop: 2 },
   h: { fontSize: 11, fontWeight: '800', color: MUTED, letterSpacing: 0.4, textTransform: 'uppercase' },
-  cNo: { width: 74 },
+  cNo: { width: 78 },
   sortBtn: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   cAmt: { width: 64, textAlign: 'right' },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: '#fff', paddingHorizontal: 12, paddingVertical: 10 },
@@ -582,10 +657,14 @@ const s = StyleSheet.create({
   no: { fontSize: 16, fontWeight: '800', color: INK, fontVariant: ['tabular-nums'] },
   day: { fontSize: 11, color: MUTED, marginTop: 1 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0 },
-  metaText: { fontSize: 12, color: '#55545C' },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, marginTop: 2 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 21, borderRadius: 11, paddingHorizontal: 7, backgroundColor: '#F1F2F5', maxWidth: 120 },
+  chipText: { flexShrink: 1, fontSize: 11.5, fontWeight: '700', color: '#55545C', fontVariant: ['tabular-nums'] },
+  face: { width: 15, height: 15, borderRadius: 8, marginLeft: -4, backgroundColor: Colors.primaryLight, alignItems: 'center', justifyContent: 'center' },
+  faceText: { fontSize: 7.5, fontWeight: '800', color: Colors.primaryDark },
   cust: { fontSize: 14, fontWeight: '700', color: INK },
   route: { fontSize: 12, color: MUTED },
-  status: { alignSelf: 'flex-start', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 1, marginTop: 2 },
+  status: { alignSelf: 'flex-start', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 1, marginTop: 5, maxWidth: 74 },
   statusText: { fontSize: 11, fontWeight: '700' },
   amt: { fontSize: 14, fontWeight: '700', color: INK, fontVariant: ['tabular-nums'] },
   struck: { textDecorationLine: 'line-through', color: '#A1A1AA' },

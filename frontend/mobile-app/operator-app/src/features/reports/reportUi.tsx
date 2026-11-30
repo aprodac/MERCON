@@ -5,7 +5,8 @@
  * "how late", sheet tabs along the bottom like a workbook, and the .xlsx it downloads as.
  */
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Modal, Pressable, ScrollView, TextInput, Image } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Modal, Pressable, ScrollView, TextInput } from 'react-native';
+import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Check, ChevronDown, Route as RouteIcon, Search, Truck, X } from 'lucide-react-native';
 import Svg, { Circle } from 'react-native-svg';
@@ -14,6 +15,7 @@ import { DriverAvatar } from '../drivers/components/DriverAvatar';
 import { CompanyLogo } from '../quotations/components/CompanyLogo';
 import { initialsOf } from '../trips/create/components/ui';
 import { tap } from '../trips/details/components/parts';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 /** Report palette: Mercon ink and coral, Excel's green for the workbook parts, grid greys. */
 export const R = {
@@ -28,7 +30,7 @@ export const R = {
   rowNo: '#F4F6F9',
   xl: '#1D6F42',
   xlSoft: '#E6F2EA',
-  coral: '#FA634E',
+  coral: Colors.primary,
   late: '#C2372B',
   lateSoft: '#FBE4E1',
   warn: '#B26A00',

@@ -11,6 +11,8 @@ export interface DraftLine {
   key: string;
   kind: 'trip' | 'manual';
   tripId?: string;
+  /** A job order's equipment / manpower work this line bills; kept so it isn't billed twice. */
+  jobOrderWorkId?: string;
   description: string;
   quantity: number;
   rate: number;
@@ -113,6 +115,7 @@ export function buildInvoicePayload(header: DraftHeader, lines: DraftLine[]): Cr
     lines: lines.filter(keptManual).map((l) => {
       const f = lineFigures(l, header.taxRate);
       return {
+        ...(l.jobOrderWorkId ? { jobOrderWorkId: l.jobOrderWorkId } : {}),
         description: l.description.trim(),
         quantity: Number(l.quantity) > 0 ? Number(l.quantity) : 1,
         rate: Number(l.rate) || 0,
@@ -157,6 +160,7 @@ export function linesFromInvoice(inv: Invoice): DraftLine[] {
       key: l.tripId ?? `saved-${l.id ?? i}`,
       kind: l.tripId ? 'trip' : 'manual',
       tripId: l.tripId ?? undefined,
+      jobOrderWorkId: (l as { jobOrderWorkId?: string | null }).jobOrderWorkId ?? undefined,
       description: l.description,
       quantity: Number(l.quantity) || 1,
       rate: Number(l.rate) || 0,

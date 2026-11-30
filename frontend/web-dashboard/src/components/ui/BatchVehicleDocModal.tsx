@@ -595,9 +595,10 @@ export default function BatchVehicleDocModal({
                 <input
                   type="file"
                   ref={folderInputRef}
-                  // @ts-ignore
-                  webkitdirectory=""
-                  directory=""
+                  // Folder picker. Non-standard attributes, passed untyped: @types/react
+                  // 19.3 dropped `directory`, which broke the Docker build (it installs
+                  // without the lockfile).
+                  {...({ webkitdirectory: '', directory: '' } as Record<string, string>)}
                   multiple
                   onChange={handleFolderSelect}
                   className="hidden"

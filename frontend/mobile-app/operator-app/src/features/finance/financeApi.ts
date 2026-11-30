@@ -192,7 +192,7 @@ export interface BillableTrip {
   driver: string | null;
 }
 
-export interface NewLine { tripId?: string | null; description: string; quantity: number; rate: number; discount_pct?: number; tax_rate?: number }
+export interface NewLine { tripId?: string | null; /** Job-order work this line bills (kept through edits). */ jobOrderWorkId?: string | null; description: string; quantity: number; rate: number; discount_pct?: number; tax_rate?: number }
 export interface InvoiceInput {
   customerId: string;
   invoice_date: string;

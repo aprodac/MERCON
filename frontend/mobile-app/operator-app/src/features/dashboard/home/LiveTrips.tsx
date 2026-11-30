@@ -10,7 +10,8 @@
  * "Map" opens the Fleet map with every truck (15 Nov: replaced its own row).
  */
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Image, StyleSheet, Linking, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Linking, useWindowDimensions } from 'react-native';
+import { Image } from 'expo-image';
 import { Map as MapIcon, MapPin, Maximize2, Navigation, Phone, Truck, UserX } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
@@ -357,7 +358,7 @@ const s = StyleSheet.create({
 
   driver: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F1F1F3' },
   avatar: { width: 34, height: 34, borderRadius: 17 },
-  initials: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFF0EB' },
+  initials: { alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.primaryLight },
   initialsText: { fontSize: 12, fontWeight: '700', color: '#E8450F' },
   driverName: { fontSize: 13, fontWeight: '600', color: INK },
   call: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F0FDF4' },

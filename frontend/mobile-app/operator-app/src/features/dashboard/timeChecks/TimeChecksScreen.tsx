@@ -14,7 +14,8 @@
  * waiting on), older ones folded away below so a month-old trip never comes first.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { MediaThumb } from '../../../components/ZoomableImage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -32,6 +33,7 @@ import { initialsOf, niceName } from '../../trips/create/components/ui';
 import { DriverAvatar } from '../../drivers/components/DriverAvatar';
 import { useActionIntent } from '../actions/useActionIntent';
 import { groupsOf, isFresh, waitOf, type Group } from './timeChecksModel';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 /** A card from what the to-check list already knows, until the full one (faces) arrives. */
 const cardFrom = (g: Group): TripCard => ({
@@ -110,7 +112,7 @@ export default function TimeChecksScreen() {
         {g.thumbs.length ? (
           <TouchableOpacity activeOpacity={0.85} onPress={() => check(g.tripId)} style={s.thumbs} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             {g.thumbs.slice(0, 4).map((t, i) => (
-              <Image key={`${t}-${i}`} source={{ uri: resolveMediaUrl(t) ?? undefined }} style={s.thumb} />
+              <MediaThumb key={`${t}-${i}`} uri={resolveMediaUrl(t)} style={s.thumb} />
             ))}
             {g.count > 4 ? <View style={[s.thumb, s.thumbMore]}><Text style={s.thumbMoreText}>{`+${g.count - 4}`}</Text></View> : null}
           </TouchableOpacity>
@@ -139,7 +141,7 @@ export default function TimeChecksScreen() {
       <AppTopBar title="Check timestamp" onBack={back} />
       <ScrollView
         contentContainerStyle={s.body}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} tintColor="#FA634E" />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} tintColor={Colors.primary} />}
       >
         {q.isLoading ? (
           <SkeletonCard rows={4} />
@@ -207,7 +209,7 @@ const s = StyleSheet.create({
   heroBig: { fontSize: 28, fontWeight: '800', color: '#fff', fontVariant: ['tabular-nums'] },
   heroUnit: { fontSize: 15, fontWeight: '700', color: 'rgba(255,255,255,0.75)' },
   heroSub: { fontSize: 13, color: 'rgba(255,255,255,0.65)', fontWeight: '600', marginTop: 1 },
-  heroBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#FA634E', borderRadius: 14, paddingVertical: 13, paddingHorizontal: 16 },
+  heroBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: Colors.primary, borderRadius: 14, paddingVertical: 13, paddingHorizontal: 16 },
   heroBtnText: { flexShrink: 1, color: '#fff', fontSize: 15.5, fontWeight: '800' },
   card: { backgroundColor: '#fff', borderRadius: 20, padding: 14, gap: 12, borderWidth: 1, borderColor: '#EDEDF0' },
   cardTop: { flexDirection: 'row', gap: 12 },

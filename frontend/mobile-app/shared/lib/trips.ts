@@ -192,6 +192,8 @@ export interface MobileTrip {
    * web dashboard about a trip's route again.
    */
   route_timeline?: unknown[] | null;
+  /** Linaul job orders: the order this trip belongs to (ORD-0001), else null. */
+  job_order_ref?: string | null;
   /**
    * History only (GET /mobile/trips/history): when the trip ended — delivery
    * time for a finished trip, cancellation for a cancelled one. The list is

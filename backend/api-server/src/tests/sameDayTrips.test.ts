@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TripStatus } from '@prisma/client';
 import { sameDayCheckRows, sameDayWarning } from '@mercon/shared-types';
-import { orderDriverQueue, tripAheadIn, tripOnTheRoadIn, tripLogFinishAllowed, tripLogFinishProblem, tripWaitingError } from '../services/sameDayTrips';
+import { isOnTheRoad, isWaitingToStart, orderDriverQueue, tripAheadIn, tripOnTheRoadIn, tripLogFinishAllowed, tripLogFinishProblem, tripWaitingError } from '../services/sameDayTrips';
 import { isValidTransition } from '../services/tripLifecycle';
 
 const TZ = 'Asia/Riyadh';
@@ -60,6 +60,36 @@ describe('one trip on the road at a time', () => {
   it('Loading and Delayed count as on the road', () => {
     assert.ok(tripOnTheRoadIn('X', [road('A', TripStatus.Loading, '2026-10-21T00:00:00Z')]));
     assert.ok(tripOnTheRoadIn('X', [road('A', TripStatus.Delayed, '2026-10-21T00:00:00Z')]));
+  });
+
+  it('a Delayed trip that was never started is late to start, not on the road (#9570)', () => {
+    // The delay monitor marks a trip Delayed when its pickup is overdue, before the driver starts it.
+    const lateToStart = { id: 'TRP-0308', ref_id: 'TRP-0308', status: TripStatus.Delayed, actual_start: null, driver_workflow_state: null, createdAt: new Date('2026-11-13T00:00:00Z') };
+    assert.equal(tripOnTheRoadIn('TRP-0340', [lateToStart]), null);
+    assert.equal(tripOnTheRoadIn('TRP-0340', [{ ...lateToStart, driver_workflow_state: 'ASSIGNED' }]), null);
+    assert.equal(isOnTheRoad(lateToStart), false);
+    assert.equal(isWaitingToStart(lateToStart), true);
+  });
+
+  it('two late, unstarted trips no longer block each other', () => {
+    const late = (id: string) => ({ id, ref_id: id, status: TripStatus.Delayed, actual_start: null, driver_workflow_state: null, createdAt: new Date('2026-11-13T00:00:00Z') });
+    assert.equal(tripOnTheRoadIn('TRP-0340', [late('TRP-0308')]), null);
+    assert.equal(tripOnTheRoadIn('TRP-0308', [late('TRP-0340')]), null);
+  });
+
+  it('a Delayed trip that was started is on the road', () => {
+    const started = { id: 'A', status: TripStatus.Delayed, actual_start: null, driver_workflow_state: 'TRIP_LOG', createdAt: new Date() };
+    assert.equal(isOnTheRoad(started), true);
+    assert.equal(isWaitingToStart(started), false);
+    assert.equal(isOnTheRoad({ ...started, driver_workflow_state: null, actual_start: new Date() }), true);
+  });
+
+  it('a late, unstarted trip still waits its turn on its day', () => {
+    // Created first, same day, late to start: the later trip still waits for it (Home shows it first).
+    const first = { ...trip('TRP-0308', '2026-11-14T07:00:00Z', '2026-11-13T08:00:00Z', TripStatus.Delayed) };
+    const second = trip('TRP-0340', '2026-11-14T11:00:00Z', '2026-11-13T09:00:00Z', TripStatus.Delayed);
+    assert.equal(tripAheadIn(second, [first], TZ)?.id, 'TRP-0308');
+    assert.deepEqual(orderDriverQueue([second, first], TZ).map((t) => t.id), ['TRP-0308', 'TRP-0340']);
   });
 
   it('a previous trip that is completed does not block', () => {

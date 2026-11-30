@@ -8,7 +8,8 @@
  * Both feed the stop times and Photos to send like a company driver's app.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, Image, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Image } from 'expo-image';
 import { Camera, Clock3, Link2, MapPin, PenLine, PlusCircle, RefreshCw, Send, Truck, X } from 'lucide-react-native';
 import { isoToWall } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';

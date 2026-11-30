@@ -11,6 +11,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Defs, Ellipse, LinearGradient, Path, Rect, Stop, Circle, Line, Pattern, G, Text as SvgText } from 'react-native-svg';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 export type CrewChiefMood = 'idle' | 'greet' | 'ask' | 'think' | 'happy' | 'thrilled' | 'nod' | 'oops' | 'sleep' | 'concerned';
 
@@ -24,11 +25,11 @@ export interface CrewChiefHandle {
 
 // Tile colour per mood — all warm, all in the brand family (same as the web).
 const PAL: Record<CrewChiefMood, string> = {
-  idle: '#fa634e', greet: '#ff7a59', ask: '#fa6a52', think: '#f68f4e', happy: '#ffaa4f',
+  idle: Colors.primary, greet: '#ff7a59', ask: '#fa6a52', think: '#f68f4e', happy: '#ffaa4f',
   thrilled: '#ffbb4c', nod: '#f86a52', oops: '#ef5350', sleep: '#ab838b', concerned: '#f47a4c',
 };
 const INK = '#2d2b2c';
-const BRAND_DOT = '#FA634E';
+const BRAND_DOT = Colors.primary;
 
 const lerpHex = (a: string, b: string, t: number) => {
   const pa = [1, 3, 5].map((i) => parseInt(a.slice(i, i + 2), 16));
@@ -332,7 +333,7 @@ const CrewChief = forwardRef<CrewChiefHandle, { size?: number; look?: CrewChiefL
             <AccLayer k={k} style={[{ transformOrigin: [pct(108, ACC.x, ACC.w), pct(-22, ACC.y, ACC.h), 0] }, pennantStyle]}>
               <Defs>
                 <LinearGradient id="ccPennant" x1="0" y1="0" x2="1" y2="0">
-                  <Stop offset="0" stopColor="#FF8B72" /><Stop offset="1" stopColor="#FA634E" />
+                  <Stop offset="0" stopColor="#FF8B72" /><Stop offset="1" stopColor={Colors.primary} />
                 </LinearGradient>
                 <Pattern id="ccChecker" width="6" height="6" patternUnits="userSpaceOnUse">
                   <Rect width="6" height="6" fill="#fff" /><Rect width="3" height="3" fill={INK} /><Rect x="3" y="3" width="3" height="3" fill={INK} />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { AlertCircle, ArrowUp, Check, Eye, EyeOff, Loader2, WifiOff } from 'lucide-react';
 import { authStore, type RememberedUser } from '@/store/authStore';
 import { authService } from '@/services/authService';
@@ -30,8 +30,10 @@ const initials = (name: string) =>
 
 export default function LoginPage() {
   const navigate = useNavigate();
-  const [remembered, setRemembered] = useState<RememberedUser | null>(() => authStore.getRememberedUser());
-  const [username, setUsername] = useState(() => authStore.getRememberedUser()?.username ?? '');
+  // Arriving from /welcome (an invite): their password is saved, so fill in the username for them.
+  const welcomed = (useLocation().state as { welcome?: string } | null)?.welcome ?? null;
+  const [remembered, setRemembered] = useState<RememberedUser | null>(() => (welcomed ? null : authStore.getRememberedUser()));
+  const [username, setUsername] = useState(() => welcomed ?? authStore.getRememberedUser()?.username ?? '');
   const [password, setPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [capsOn, setCapsOn] = useState(false);
@@ -181,6 +183,10 @@ export default function LoginPage() {
                     Not you?
                   </button>
                 </div>
+              )}
+
+              {welcomed && (
+                <p role="status" className="mt-5 flex items-center gap-2 rounded-xl bg-[#e9f7ef] px-3.5 py-3 text-[13px] font-semibold text-[#1e7a46]"><Check className="size-4 shrink-0" /> Your password is saved. Sign in with it now.</p>
               )}
 
               <form onSubmit={submit} noValidate className="mt-5 grid gap-4">

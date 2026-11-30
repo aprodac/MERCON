@@ -44,7 +44,7 @@ export function SettleDriverSheet({ driver, onOpenChange }: { driver: { id: stri
   const expenseAccounts = useMemo(() => ((glRes?.data ?? []) as Account[]).filter((a) => a.account_type === 'Expense' && a.is_postable && a.isActive), [glRes]);
   const { data: periodsRes } = useQuery({ queryKey: ['accountingPeriods'], queryFn: () => financeService.getAccountingPeriods(), enabled: open });
   const role = authStore.getUser()?.role as string | undefined;
-  const isAdmin = role === 'Admin' || role === 'SuperAdmin';
+  const isAdmin = role === 'Admin';
 
   const trips = payable.data?.trips ?? [];
   const advances = payable.data?.advances ?? [];

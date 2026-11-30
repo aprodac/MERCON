@@ -49,9 +49,9 @@ interface DriverCardProps {
 }
 
 /** The driver app on their phone as one short tag (the Drivers summary on top says the totals). */
-function phoneTag(p: FleetPhoneRow): { text: string; tone: Tone } {
-  // Grey, not red: most drivers can be without it and the summary on top already counts them.
-  if (!p.lastSeenAt) return { text: 'No app', tone: 'gray' };
+function phoneTag(p: FleetPhoneRow): { text: string; tone: Tone } | null {
+  // Nothing at all when the app isn't installed: the summary on top already counts them (one warning, not fourteen).
+  if (!p.lastSeenAt) return null;
   if (p.level === 'green') return { text: `App · ${timeAgo(p.lastSeenAt)}`, tone: 'green' };
   return { text: 'Check app', tone: 'amber' };
 }
@@ -89,8 +89,9 @@ export function DriverCard({ driver, onCall, onTrack, onView, phone }: DriverCar
         <View style={s.text}>
           <Text style={s.name} numberOfLines={1}>{name}</Text>
           <View style={s.tags}>
-            <Tag text={st.label} tone={tone} />
-            {plate ? <Tag icon={Truck} text={plate} mono /> : <Tag icon={Truck} text="No truck" />}
+            {/* Available is the normal case: the green dot on the photo says it; other states get a tag. */}
+            {driver.status !== 'Available' ? <Tag text={st.label} tone={tone} /> : null}
+            {plate ? <Tag icon={Truck} text={plate} mono /> : null}
             {app ? <Tag icon={Smartphone} text={app.text} tone={app.tone} /> : null}
             {docs ? <Tag icon={FileWarning} text={docs.text} tone={docs.tone} /> : null}
           </View>

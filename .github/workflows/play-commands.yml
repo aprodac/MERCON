@@ -1,0 +1,110 @@
+name: Play Commands
+
+# Google Play from a GitHub comment — works from the GitHub phone app and from
+# Claude sessions in the cloud. Comment on the issue labelled `play`
+# ("Play releases"); the reply comes back on the same issue.
+#
+#   /play status                     versions, tracks, tester groups, join links
+#   /play upload driver|operator|both   build from main + upload to internal testing
+#   /play group <name>@googlegroups.com add that Google Group as testers to every
+#                                       test track (both apps)
+#   /play help
+#
+# Only repo owners, members and collaborators can run commands; anyone else's
+# comment is ignored. Uses PLAY_SERVICE_ACCOUNT_JSON (docs/ANDROID_PLAY_RELEASE.md).
+# The result of an upload is posted by play-report.yml when the build finishes.
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+  actions: write
+
+concurrency:
+  group: play-commands
+  cancel-in-progress: false
+
+jobs:
+  command:
+    if: >-
+      startsWith(github.event.comment.body, '/play')
+      && contains(github.event.issue.labels.*.name, 'play')
+      && contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      ISSUE: ${{ github.event.issue.number }}
+      COMMENT_ID: ${{ github.event.comment.id }}
+      BODY: ${{ github.event.comment.body }}
+    steps:
+      - name: Read the command
+        id: cmd
+        run: |
+          gh api -X POST "repos/$REPO/issues/comments/$COMMENT_ID/reactions" -f content=eyes >/dev/null || true
+          # First line only, lower-case, words split — never run as shell.
+          line=$(printf '%s\n' "$BODY" | head -n1 | tr -d '\r')
+          read -r _ verb arg rest <<< "$line"
+          verb=$(printf '%s' "$verb" | tr 'A-Z' 'a-z')
+          arg=$(printf '%s' "$arg" | tr 'A-Z' 'a-z')
+          case "$verb" in
+            status|help|"") ;;
+            upload) case "$arg" in driver|operator|both) ;; *) verb=bad; arg="upload needs driver, operator or both" ;; esac ;;
+            group) printf '%s' "$arg" | grep -Eq '^[a-z0-9._%+-]+@googlegroups\.com$' || { verb=bad; arg="group needs a <name>@googlegroups.com address"; } ;;
+            *) arg="unknown command '$verb'"; verb=bad ;;
+          esac
+          { echo "verb=$verb"; echo "arg=$arg"; } >> "$GITHUB_OUTPUT"
+
+      - name: Help
+        if: steps.cmd.outputs.verb == 'help' || steps.cmd.outputs.verb == '' || steps.cmd.outputs.verb == 'bad'
+        env:
+          WHY: ${{ steps.cmd.outputs.verb == 'bad' && steps.cmd.outputs.arg || '' }}
+        run: |
+          {
+            [ -n "$WHY" ] && echo "⚠️ $WHY" && echo
+            echo "**Play commands** (comment on this issue):"
+            echo "- \`/play status\`: versions, tracks, tester groups and join links of both apps"
+            echo "- \`/play upload driver\` · \`operator\` · \`both\`: build from \`main\` and upload to internal testing (about an hour; the result is posted here)"
+            echo "- \`/play group <name>@googlegroups.com\`: add that Google Group as testers to every test track"
+          } > reply.md
+          gh issue comment "$ISSUE" --repo "$REPO" --body-file reply.md
+
+      - uses: actions/checkout@v4
+        if: steps.cmd.outputs.verb == 'status' || steps.cmd.outputs.verb == 'group'
+        with:
+          sparse-checkout: scripts/play-status.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        if: steps.cmd.outputs.verb == 'status' || steps.cmd.outputs.verb == 'group'
+        with:
+          python-version: '3.12'
+      - name: Status / tester group
+        if: steps.cmd.outputs.verb == 'status' || steps.cmd.outputs.verb == 'group'
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY_OUT: reply.md
+          VERB: ${{ steps.cmd.outputs.verb }}
+          ARG: ${{ steps.cmd.outputs.arg }}
+        run: |
+          pip install --quiet google-auth requests
+          if [ "$VERB" = group ]; then
+            python scripts/play-status.py add-group "$ARG" || echo "⚠️ Failed — see ${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}" >> reply.md
+          else
+            python scripts/play-status.py || echo "⚠️ Failed — see ${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }}" >> reply.md
+          fi
+          gh issue comment "$ISSUE" --repo "$REPO" --body-file reply.md
+
+      - name: Upload
+        if: steps.cmd.outputs.verb == 'upload'
+        env:
+          APP: ${{ steps.cmd.outputs.arg }}
+        run: |
+          gh workflow run eas-build.yml --repo "$REPO" --ref main \
+            -f app="$APP" -f platform=android -f profile=production -f builder=github -f play_upload=true
+          sleep 8
+          run=$(gh run list --repo "$REPO" --workflow eas-build.yml --branch main --limit 1 --json url -q '.[0].url')
+          gh issue comment "$ISSUE" --repo "$REPO" --body "🚀 Building **$APP** from \`main\` and uploading to Play internal testing: $run — about an hour. The result will be posted here."

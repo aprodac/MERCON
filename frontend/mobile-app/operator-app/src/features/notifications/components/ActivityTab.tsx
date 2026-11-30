@@ -65,7 +65,7 @@ export function ActivityTab({ items, loading, error, now, refreshing, onRefresh,
       keyExtractor={(n) => n.id}
       stickySectionHeadersEnabled={false}
       contentContainerStyle={{ paddingTop: 12, paddingBottom: 120 }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#FA634E" />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
       ListHeaderComponent={
         items.length > 0 ? (
           <View style={{ gap: 12, marginBottom: 8 }}>
@@ -221,7 +221,7 @@ const s = StyleSheet.create({
   message: { fontSize: 13, color: MUTED, lineHeight: 18 },
   messageUnread: { color: INK, fontWeight: '600' },
   trail: { width: 16, alignItems: 'center', alignSelf: 'center' },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#FA634E', alignSelf: 'center' },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.primary, alignSelf: 'center' },
   readBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginTop: 6, borderWidth: 1, borderColor: '#D4D4D8', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   readText: { fontSize: 12, fontWeight: '700', color: INK },
   markAll: { fontSize: 13, fontWeight: '600', color: INK },

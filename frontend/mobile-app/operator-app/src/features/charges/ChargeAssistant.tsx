@@ -18,8 +18,9 @@ import {
 import { CompanyAvatar, initialsOf, niceName, shortName } from '../trips/create/components/ui';
 import { DriverAvatar } from '../drivers/components/DriverAvatar';
 import { splitLegs } from '../trips/tripLegs';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
-const BRAND = '#FA634E';
+const BRAND = Colors.primary;
 const INK = '#2D2B2C';
 const MUTED = '#7B7678';
 const LINE = '#E7E3E1';

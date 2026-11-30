@@ -43,6 +43,10 @@ const TYPE_LABEL: Record<CustomerStatementLine['type'], string> = {
   Payment: 'Payment',
   AdvanceApplied: 'Advance applied',
   InvoiceVoided: 'Invoice voided',
+  CreditNote: 'Credit note',
+  CreditNoteVoided: 'Credit note voided',
+  Refund: 'Refund',
+  RefundVoided: 'Refund voided',
 };
 
 const exportColumns: ExportColumn<CustomerStatementLine>[] = [
@@ -279,6 +283,12 @@ export function CustomerStatementSheet({
                   <p className="text-[11px] text-muted-foreground">
                     You also have <span className="fin-num font-medium text-foreground">SAR {formatMoney(statement.unapplied_advances)}</span> in
                     advance payments with us, not yet applied to invoices.
+                  </p>
+                )}
+                {(statement.unapplied_credits ?? 0) > 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    You also have <span className="fin-num font-medium text-foreground">SAR {formatMoney(statement.unapplied_credits ?? 0)}</span> of
+                    credit from credit notes, not yet used on an invoice or refunded.
                   </p>
                 )}
               </div>

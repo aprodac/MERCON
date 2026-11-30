@@ -1,5 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '../db';
+import { noRoomMessage } from '../services/plan/access';
 import { sumDriverTripCharges } from '../services/driverCharges';
 import { DOCUMENT_LIST_SELECT, DOCUMENT_FILES_SELECT } from '../utils/documentSelect';
 import { generateRefId } from '../utils/refId';
@@ -378,6 +379,10 @@ export const getDriverById = async (req: Request, res: Response) => {
 export const createDriver = async (req: Request, res: Response) => {
   try {
     const { first_name, last_name, phone_primary, license_number, license_expiry, assigned_vehicle_id, avatar_url } = req.body; // validated by createDriverBody
+
+    // Linaul plan limit on active drivers.
+    const noRoom = await noRoomMessage('drivers');
+    if (noRoom) return res.status(409).json({ success: false, error: { code: 'PLAN_LIMIT', message: noRoom } });
 
     // Same number in another spelling ("+966 5…" vs "05…") would make two drivers one login.
     const clash = await findPhoneClash(prisma, phone_primary);

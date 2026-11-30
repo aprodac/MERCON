@@ -282,7 +282,9 @@ export function DriverNotificationManager() {
         notificationService.markOpened(notifId).catch(() => {});
       }
 
-      if (eventType === 'TripDelayPrompt') {
+      if (eventType === 'driver_leave') {
+        router.push('/leave' as any);
+      } else if (eventType === 'TripDelayPrompt') {
         handleOpenDelayWorkflow(tripId);
       } else if (eventType === 'TripAssigned' || eventType === 'TripStartingSoon') {
         queryClient.invalidateQueries();

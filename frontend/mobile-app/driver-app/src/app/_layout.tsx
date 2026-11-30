@@ -7,6 +7,7 @@ import { View, StyleSheet, Image } from 'react-native';
 import { QueryClientProvider } from '@tanstack/react-query';
 
 import { AuthProvider, useAuth } from '@mercon/mobile-shared/lib/auth-context';
+import { CompanyGate } from '@mercon/mobile-shared/lib/company-context';
 import { queryClient } from '@mercon/mobile-shared/lib/query-client';
 import { loadCompanyTimeZone } from '@mercon/mobile-shared/lib/dates';
 import { DriverBottomNav } from '@/navigation/DriverBottomNav';
@@ -82,6 +83,7 @@ function RootNavigator() {
         <Stack.Screen name="vehicle" options={{ animation: 'none' }} />
         <Stack.Screen name="settings" options={{ animation: 'none' }} />
         <Stack.Screen name="driver-charges" />
+        <Stack.Screen name="leave" />
         {/* Trip flow */}
         <Stack.Screen name="trip/details" />
         <Stack.Screen name="trip/pickup" />
@@ -119,6 +121,7 @@ function RootNavigator() {
 export default function RootLayout() {
   return (
     <QueryClientProvider client={queryClient}>
+      <CompanyGate>
       <AuthProvider
         signIn={signInDriver}
         allowedRoles={['Driver']}
@@ -131,6 +134,7 @@ export default function RootLayout() {
           </ThemeProvider>
         </LanguageProvider>
       </AuthProvider>
+      </CompanyGate>
     </QueryClientProvider>
   );
 }
