@@ -5,9 +5,8 @@ import { ArrowLeft, Check, Copy, ExternalLink, LifeBuoy, Lock, RefreshCw, Shield
 import {
   BUSINESS_PACKS, MODULES, MODULE_GROUPS, checkModules, dependentsOf, packSelection, requirementsOf, type FeatureKey, type ModuleKey,
 } from '@mercon/shared-types';
-import { api, logoSrc, type Activity, type Company, type CompanyStatus, type Invite, type SupportSession } from '../api';
-import { InviteDialog } from '../invite';
-import { AccountsTab, AddAccountDialog } from '../accounts';
+import { api, logoSrc, type Activity, type Company, type CompanyStatus, type SupportSession } from '../api';
+import { AccountsTab, AddAccountDialog, type Made } from '../accounts';
 import { PlanTab } from './PlanTab';
 import { Page, can, useMe } from '../App';
 import { BrandForm, BrandPreview, type BrandDraft } from '../brand';
@@ -30,12 +29,11 @@ export default function CompanyPage() {
     onSuccess: (c) => { qc.setQueryData(['company', id], c); qc.invalidateQueries({ queryKey: ['companies'] }); toast(c.last_check?.ok ? 'Checked: the system answers.' : 'Could not reach the system.', c.last_check?.ok ? 'ok' : 'bad'); },
   });
   const [supportOpen, setSupportOpen] = useState(false);
-  const [addOpen, setAddOpen] = useState(false);
-  // The New company wizard hands over the first admin's invite link to show once.
+  // The New company wizard hands over the first admin's sign-in details to show once.
   const loc = useLocation();
-  const [firstInvite] = useState<Invite | null>(() => (loc.state as { invite?: Invite } | null)?.invite ?? null);
-  const [inviteOpen, setInviteOpen] = useState(!!firstInvite);
-  useEffect(() => { if (firstInvite) window.history.replaceState({}, ''); }, [firstInvite]);
+  const [firstAdmin, setFirstAdmin] = useState<{ r: Made; password: string | null } | null>(() => (loc.state as { firstAdmin?: { r: Made; password: string | null } } | null)?.firstAdmin ?? null);
+  const [addOpen, setAddOpen] = useState(!!firstAdmin);
+  useEffect(() => { if (firstAdmin) window.history.replaceState({}, ''); }, [firstAdmin]);
   const c = q.data;
   if (q.isLoading) return <Page title="…"><div className="h-64 animate-pulse rounded-xl bg-sunk" /></Page>;
   if (!c) return <Page title="Company not found"><Link to="/companies" className="text-accent-ink">Back to companies</Link></Page>;
@@ -75,8 +73,7 @@ export default function CompanyPage() {
       {tab === 'settings' && <SettingsTab c={c} />}
       {tab === 'activity' && <CompanyActivity c={c} />}
       <SupportDialog c={c} open={supportOpen} onClose={() => setSupportOpen(false)} />
-      <AddAccountDialog c={c} open={addOpen} onClose={() => setAddOpen(false)} />
-      <InviteDialog c={c} open={inviteOpen} initial={firstInvite} onClose={() => { setInviteOpen(false); qc.invalidateQueries({ queryKey: ['activity', c.id] }); }} />
+      <AddAccountDialog c={c} open={addOpen} initial={firstAdmin} onClose={() => { setAddOpen(false); setFirstAdmin(null); }} />
     </Page>
   );
 }

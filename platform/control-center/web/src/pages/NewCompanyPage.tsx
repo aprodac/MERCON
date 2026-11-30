@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Boxes, Check, CheckCircle2, Copy, PlugZap, Server, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Boxes, Check, CheckCircle2, Copy, PlugZap, RefreshCw, Server, TriangleAlert } from 'lucide-react';
 import { BUSINESS_PACKS, MODULES, PLANS, TRIAL_DAYS, TRIAL_PLAN, packSelection, planDef } from '@mercon/shared-types';
-import { ApiError, api, type Company, type CompanyStatus, type Invite } from '../api';
+import { ApiError, api, type Company, type CompanyStatus } from '../api';
+import { randomPassword, type Made } from '../accounts';
 import { slugUser } from '../invite';
 import { Page, can, useMe } from '../App';
 import { BrandForm, BrandPreview, type BrandDraft } from '../brand';
@@ -36,7 +37,7 @@ export default function NewCompanyPage() {
   const [apiTouched, setApiTouched] = useState(false);
   const [platformKey, setPlatformKey] = useState('');
   const [test, setTest] = useState<{ ok: boolean; text: string; web?: string | null } | null>(null);
-  const [admin, setAdmin] = useState({ on: true, name: '', username: '', email: '', phone: '' });
+  const [admin, setAdmin] = useState(() => ({ on: true, name: '', username: '', email: '', phone: '', password: randomPassword() }));
   const [testing, setTesting] = useState(false);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +51,7 @@ export default function NewCompanyPage() {
     !!pack,
     brand.appName.trim().length > 0 && /^#[0-9a-fA-F]{6}$/.test(brand.color),
     url(web) && url(effectiveApi) && platformKey.trim().length >= 32 && test?.ok === true,
-    !admin.on || (admin.name.trim().length >= 2 && /^[a-z0-9._-]{3,40}$/.test(admin.username)),
+    !admin.on || (admin.name.trim().length >= 2 && /^[a-z0-9._-]{3,40}$/.test(admin.username) && admin.password.length >= 8),
     true,
   ];
 
@@ -85,13 +86,15 @@ export default function NewCompanyPage() {
       try {
         await api(`/clients/${c.id}/plan`, { method: 'PUT', body: { plan, ...(status === 'Trial' ? { trial_ends_at: new Date(Date.now() + TRIAL_DAYS * 86_400_000).toISOString() } : {}) } });
       } catch (e) { toast(`The plan was not set: ${(e as Error).message}. Set it on the company’s Plan tab.`, 'bad'); }
-      let invite: Invite | null = null;
+      let firstAdmin: { r: Made; password: string } | null = null;
       if (admin.on) {
-        try { invite = await api<Invite>(`/clients/${c.id}/admin-invites`, { body: { name: admin.name.trim(), username: admin.username, email: admin.email.trim() || null, phone: admin.phone.trim() || null } }); }
-        catch (e) { toast(`The first admin was not invited: ${(e as Error).message}. Use “Invite an admin” on its page.`, 'bad'); }
+        try {
+          const r = await api<Made>(`/clients/${c.id}/accounts`, { body: { kind: 'office', role: 'Admin', name: admin.name.trim(), username: admin.username, password: admin.password, email: admin.email.trim() || null, phone: admin.phone.trim() || null } });
+          firstAdmin = { r, password: admin.password };
+        } catch (e) { toast(`The first admin was not made: ${(e as Error).message}. Use “Add account” on its page.`, 'bad'); }
       }
       qc.invalidateQueries({ queryKey: ['companies'] });
-      nav(`/companies/${c.id}`, { state: invite ? { invite } : null });
+      nav(`/companies/${c.id}`, { state: firstAdmin ? { firstAdmin } : null });
     } catch (e) { setError((e as Error).message); } finally { setCreating(false); }
   };
 
@@ -204,12 +207,16 @@ export default function NewCompanyPage() {
           <div className="grid max-w-2xl gap-4">
             <label className="flex items-start gap-3 rounded-xl border border-line p-3.5">
               <input id="admin-on" type="checkbox" className="mt-1 h-4 w-4 accent-[var(--color-accent)]" checked={admin.on} onChange={(e) => setAdmin({ ...admin, on: e.target.checked })} />
-              <span><span className="block font-bold">Invite the company’s first admin</span><span className="block text-[13px] text-muted">They get the Admin role and a one-time link to choose their own password. You send them the link.</span></span>
+              <span><span className="block font-bold">Make the company’s first admin</span><span className="block text-[13px] text-muted">They get the Admin role and can sign in straight away with this username and password. You send them the details (shown again after adding).</span></span>
             </label>
             {admin.on && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Name" className="sm:col-span-2"><input id="admin-name" className={inputCls} value={admin.name} onChange={(e) => setAdmin({ ...admin, name: e.target.value, username: !admin.username || admin.username === slugUser(admin.name) ? slugUser(e.target.value) : admin.username })} /></Field>
                 <Field label="Username" hint="They sign in with it."><input id="admin-username" className={cn(inputCls, 'font-mono')} value={admin.username} onChange={(e) => setAdmin({ ...admin, username: e.target.value.toLowerCase() })} /></Field>
+                <Field label="Password" hint="At least 8 characters.">
+                  <div className="flex gap-2"><input id="admin-password" className={cn(inputCls, 'font-mono')} value={admin.password} onChange={(e) => setAdmin({ ...admin, password: e.target.value })} />
+                    <Button type="button" kind="outline" onClick={() => setAdmin({ ...admin, password: randomPassword() })} aria-label="New password"><RefreshCw className="h-4 w-4" /></Button></div>
+                </Field>
                 <Field label="Phone (optional)"><input id="admin-phone" className={inputCls} value={admin.phone} onChange={(e) => setAdmin({ ...admin, phone: e.target.value })} /></Field>
                 <Field label="Email (optional)" className="sm:col-span-2"><input id="admin-email" type="email" className={inputCls} value={admin.email} onChange={(e) => setAdmin({ ...admin, email: e.target.value })} /></Field>
               </div>
@@ -230,7 +237,7 @@ export default function NewCompanyPage() {
               <dt className="text-muted">Web address</dt><dd className="break-all">{web}</dd>
               <dt className="text-muted">API address</dt><dd className="break-all">{effectiveApi}</dd>
               <dt className="text-muted">Connection</dt><dd className="text-ok font-semibold">{test?.text}</dd>
-              <dt className="text-muted">First admin</dt><dd>{admin.on ? <>{admin.name} <span className="font-mono text-[12px] text-muted">({admin.username})</span> — link shown after adding</> : 'None now'}</dd>
+              <dt className="text-muted">First admin</dt><dd>{admin.on ? <>{admin.name} <span className="font-mono text-[12px] text-muted">({admin.username})</span> — can sign in straight away; details shown after adding</> : 'None now'}</dd>
             </dl>
             <BrandPreview value={brand} />
             {error && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm font-semibold text-bad lg:col-span-2">{error}</p>}
