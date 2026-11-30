@@ -35,6 +35,8 @@ export interface ClientStatus {
   branding?: { app_name: string | null; legal_name: string | null; legal_name_ar: string | null; logo_url: string | null; primary_color: string | null };
   counts: { users: number; drivers: number; trucks: number; trips_this_month: number };
   modules: { enabled: ModuleKey[]; hidden: ModuleKey[]; disabled_features: FeatureKey[] };
+  /** Kind of company saved in their system (older systems don't send it). */
+  business_pack?: string | null;
   maintenance: { on: boolean; banner: string | null };
   active_support_sessions: number;
   /** Linaul plan (client stacks from Phase 5 on; older ones don't send it). */

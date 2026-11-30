@@ -2424,6 +2424,11 @@ model Settings {
   // product later on once (when it is on by default) and never again after someone turned it off.
   knownModules          String[] @default([])
   defaultRedirectModule String?  @default("quotations")
+  // Kind of company (BUSINESS_PACKS key in shared-types: contract, multi-service, long-haul, equipment, core).
+  // Set by Linaul (Control Center or a superadmin applying a pack); decides how the apps are laid out
+  // (what "+ New" creates, the operator bottom nav, menu order) — packExperience() in shared-types.
+  // Null = not set: the apps behave as Contract (trips first), as before.
+  businessPack          String?
 
   // Theme palette and custom status colors for UI branding customization
   themeColors Json?

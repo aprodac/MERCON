@@ -83,6 +83,8 @@ export default function CompanyPage() {
 function Overview({ c }: { c: Company }) {
   const st = c.last_check?.status;
   const pack = BUSINESS_PACKS.find((p) => p.key === c.pack);
+  // Their system's own record of the kind (it lays out their apps); older systems don't report it.
+  const reported = st?.business_pack === undefined ? undefined : BUSINESS_PACKS.find((p) => p.key === st.business_pack) ?? null;
   const modulesOn = st ? MODULES.filter((m) => !m.internal && st.modules.enabled.includes(m.key)) : [];
   return (
     <div className="grid gap-4 lg:grid-cols-3">
@@ -102,7 +104,7 @@ function Overview({ c }: { c: Company }) {
       <Card className="p-4">
         <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-2 text-[13px]">
           <dt className="text-muted">Short name</dt><dd className="font-mono">{c.key}</dd>
-          <dt className="text-muted">Kind</dt><dd>{pack?.label ?? '—'}</dd>
+          <dt className="text-muted">Kind</dt><dd>{pack?.label ?? '—'}{reported !== undefined && reported?.key !== pack?.key && <span className="block text-[12px] text-warn">Their system: {reported?.label ?? 'not set'} — save it in Settings</span>}</dd>
           <dt className="text-muted">Version</dt><dd className="font-mono">{st?.version || 'not reported'}</dd>
           <dt className="text-muted">App code</dt><dd>{c.app_code ? <span className="font-mono font-bold">{c.app_code}</span> : <span className="text-muted">Not in the Linaul apps</span>}</dd>
           <dt className="text-muted">Release ring</dt><dd>{c.ring === 'pilot' ? <Pill tone="accent">Pilot</Pill> : 'Everyone'}</dd>
@@ -379,10 +381,10 @@ function SettingsTab({ c }: { c: Company }) {
   const qc = useQueryClient();
   const toast = useToast();
   const editable = can.connect(me);
-  const [form, setForm] = useState({ name: c.name, status: c.status as CompanyStatus, ring: c.ring, app_code: c.app_code ?? '', notes: c.notes ?? '', web_base: c.web_base, api_base: c.api_base, platform_key: '' });
+  const [form, setForm] = useState({ name: c.name, pack: c.pack ?? '', status: c.status as CompanyStatus, ring: c.ring, app_code: c.app_code ?? '', notes: c.notes ?? '', web_base: c.web_base, api_base: c.api_base, platform_key: '' });
   const [archiveOpen, setArchiveOpen] = useState(false);
   const save = useMutation({
-    mutationFn: () => api<Company>(`/clients/${c.id}`, { method: 'PATCH', body: { name: form.name, status: form.status, ring: form.ring, app_code: form.app_code.trim(), notes: form.notes, web_base: form.web_base, api_base: form.api_base, ...(form.platform_key.trim() ? { platform_key: form.platform_key.trim() } : {}) } }),
+    mutationFn: () => api<Company>(`/clients/${c.id}`, { method: 'PATCH', body: { name: form.name, ...(form.pack ? { pack: form.pack } : {}), status: form.status, ring: form.ring, app_code: form.app_code.trim(), notes: form.notes, web_base: form.web_base, api_base: form.api_base, ...(form.platform_key.trim() ? { platform_key: form.platform_key.trim() } : {}) } }),
     onSuccess: (x) => { qc.setQueryData(['company', c.id], x); qc.invalidateQueries({ queryKey: ['companies'] }); setForm((f) => ({ ...f, platform_key: '' })); toast('Saved.'); },
     onError: (e) => toast((e as Error).message, 'bad'),
   });
@@ -397,6 +399,12 @@ function SettingsTab({ c }: { c: Company }) {
         <Field label="Status">
           <select id="set-status" className={inputCls} value={form.status} disabled={!editable} onChange={(e) => setForm({ ...form, status: e.target.value as CompanyStatus })}>
             {(['Live', 'Trial', 'Demo', 'Suspended'] as const).map((s) => <option key={s}>{s}</option>)}
+          </select>
+        </Field>
+        <Field label="Kind of business" hint="Lays out their apps: what + creates, the phone's bottom bar and what leads the menu. Modules are not changed — use Apply a business pack on the Modules tab for that." className="sm:col-span-2">
+          <select id="set-pack" className={inputCls} value={form.pack} disabled={!editable} onChange={(e) => setForm({ ...form, pack: e.target.value })}>
+            {!form.pack && <option value="">Not set (laid out as Contract)</option>}
+            {BUSINESS_PACKS.map((p) => <option key={p.key} value={p.key}>{p.label} — {p.example}</option>)}
           </select>
         </Field>
         <Field label="Company code (Linaul apps)" hint="Drivers and operators type it in the Linaul app to reach this company. 3–12 letters or digits; empty = not in the apps.">

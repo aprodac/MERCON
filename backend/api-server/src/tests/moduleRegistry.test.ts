@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BUSINESS_PACKS, DEFAULT_MODULE_KEYS, MODULES, MODULE_KEYS, OPT_IN_MODULE_KEYS, checkModules, dependentsOf, isFeatureOn, packSelection, requirementsOf,
+  BUSINESS_PACKS, BUSINESS_PACK_KEYS, DEFAULT_MODULE_KEYS, MODULES, MODULE_KEYS, OPT_IN_MODULE_KEYS, checkModules, dependentsOf, isFeatureOn, packExperience, packSelection, requirementsOf,
 } from '@mercon/shared-types';
 
 test('every module key has exactly one registry entry, and requirements point at real modules', () => {
@@ -41,4 +41,21 @@ test('every pack gives a valid set', () => {
     assert.ok(sel.enabledModules.includes('recycle-bin'));
   }
   assert.ok(packSelection(BUSINESS_PACKS.find((p) => p.key === 'multi-service')!).enabledModules.includes('job-orders'));
+});
+
+test('every pack has a key the settings accept, and a layout', () => {
+  assert.deepEqual(BUSINESS_PACKS.map((p) => p.key).sort(), [...BUSINESS_PACK_KEYS].sort());
+  for (const p of BUSINESS_PACKS) assert.ok(packExperience(p.key, packSelection(p).enabledModules).createLabel, p.key);
+});
+
+test('pack layout: orders first only while job orders is on; no pack = trips first (as before)', () => {
+  const ms = BUSINESS_PACKS.find((p) => p.key === 'multi-service')!;
+  const on = packSelection(ms).enabledModules;
+  assert.equal(packExperience('multi-service', on).create, 'order');
+  assert.equal(packExperience('multi-service', on).workTab, 'orders');
+  assert.equal(packExperience('multi-service', on.filter((k) => k !== 'job-orders')).create, 'trip');
+  assert.equal(packExperience('multi-service', null).create, 'trip');
+  assert.equal(packExperience('contract', on).create, 'trip');
+  assert.equal(packExperience(null, on).create, 'trip');
+  assert.equal(packExperience('nonsense', on).pack, null);
 });

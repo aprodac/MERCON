@@ -4,6 +4,8 @@
  * pages, then Fleet / Finance / Records / Settings groups, and a New trip
  * button. Each row carries a coloured icon tile (Fleet blue, Finance amber,
  * Records sky, Settings gray) and a badge where something needs attention.
+ * The company's kind of business (lib/experience.ts) decides what leads the top group (Orders before
+ * Trips for an orders-first company) and what the New button creates.
  * Account, version and Log out live on the Profile tab, not here.
  *
  * Badges read the same React Query caches the home uses, so opening the menu
@@ -30,6 +32,7 @@ import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TONE, type Tone } from '@/features/trips/details/tripDetailsModel';
 import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
 import { MODULE_STATE_KEY, allows, fetchModuleState, type ModuleGate } from '@mercon/mobile-shared/lib/modules';
+import { useCreatePrimary, usePackExperience } from '@/lib/experience';
 
 /**
  * Menu routes that belong to a module or a feature (shared-types MODULES); hidden while it is off for
@@ -263,13 +266,20 @@ export function OperatorSidebarDrawer({ visible, onClose, side = 'right' }: Oper
   const { role } = useAuth();
   // Modules and features switched on for this deployment (Settings → Modules on the web).
   const modules = useQuery({ queryKey: MODULE_STATE_KEY, queryFn: fetchModuleState, enabled: visible, staleTime: 5 * 60_000 });
+  const exp = usePackExperience();
+  const primary = useCreatePrimary();
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
+    // Top group: Home, then the pack's lead pages in its order, then the rest as listed.
+    const lead = (i: MenuItem) => { const m = ROUTE_GATES[i.route]?.module; const n = m ? exp.menuFirst.indexOf(m) : -1; return n < 0 ? exp.menuFirst.length : n; };
+    const ordered = GROUPS.map((g) => (g.title !== null ? g : {
+      ...g, items: [...g.items].sort((a, b) => (a.route === '/' ? -1 : b.route === '/' ? 1 : lead(a) - lead(b))),
+    }));
     const visible = (i: MenuItem) => (!i.adminOnly || role === 'Admin')
       && allows(modules.data, ROUTE_GATES[i.route])
       && (!q || `${i.label} ${i.keywords ?? ''}`.toLowerCase().includes(q));
-    return GROUPS.map((g) => ({ ...g, items: g.items.filter(visible) })).filter((g) => g.items.length);
-  }, [query, role, modules.data]);
+    return ordered.map((g) => ({ ...g, items: g.items.filter(visible) })).filter((g) => g.items.length);
+  }, [query, role, modules.data, exp.menuFirst]);
 
   const go = (route: string) => {
     onClose();
@@ -378,9 +388,9 @@ export function OperatorSidebarDrawer({ visible, onClose, side = 'right' }: Oper
           </ScrollView>
 
           <View style={styles.footer}>
-            <TouchableOpacity style={styles.newTrip} onPress={() => go('/create-trip')} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="New trip">
+            <TouchableOpacity style={styles.newTrip} onPress={() => { onClose(); setQuery(''); setTimeout(primary.create, 150); }} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel={primary.label}>
               <Plus size={17} color="#FFFFFF" strokeWidth={2.5} />
-              <Text style={styles.newTripText}>New trip</Text>
+              <Text style={styles.newTripText}>{primary.label}</Text>
             </TouchableOpacity>
           </View>
           <View style={{ height: Math.max(insets.bottom, 12) }} />

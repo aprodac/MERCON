@@ -90,6 +90,8 @@ export const platformStatus = async (_req: Request, res: Response) => {
         },
         counts: { users, drivers, trucks, trips_this_month: tripsThisMonth },
         modules: { enabled: settings?.enabledModules ?? [], hidden: settings?.hiddenModules ?? [], disabled_features: settings?.disabledFeatures ?? [] },
+        // Kind of company saved in its settings (null = not set yet).
+        business_pack: settings?.businessPack ?? null,
         maintenance: { on: settings?.maintenanceMode ?? false, banner: settings?.maintenanceBanner ?? null },
         active_support_sessions: activeSupport,
         // Linaul plan, limits with usage, trial and access (services/plan/access.ts).

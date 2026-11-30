@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '../db';
-import { DEFAULT_MODULE_KEYS, COMMON_TIMEZONES, FEATURE_KEYS, MODULE_KEYS, checkModules, isFeatureOn, moduleDef, featureDef, normalizeAssistantConfig, type FeatureKey } from '@mercon/shared-types';
+import { DEFAULT_MODULE_KEYS, COMMON_TIMEZONES, FEATURE_KEYS, MODULE_KEYS, checkModules, isFeatureOn, isBusinessPackKey, moduleDef, featureDef, normalizeAssistantConfig, BUSINESS_PACK_KEYS, type FeatureKey } from '@mercon/shared-types';
 import { logAuditEvent } from '../services/auditService';
 
 const SINGLETON_ID = 'singleton';
@@ -354,6 +354,14 @@ export const updateSettings = async (req: Request, res: Response) => {
       }
       data.disabledFeatures = [...new Set(disabledFeatures as string[])];
     }
+    // The kind of company (business pack): saved, so the apps lay themselves out for it (packExperience
+    // in shared-types). Only Linaul sets it — this route is superadmin-only and /platform/config is signed.
+    if (pack !== undefined && pack !== null) {
+      if (!isBusinessPackKey(pack)) {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: `pack must be one of: ${BUSINESS_PACK_KEYS.join(', ')}` } });
+      }
+      data.businessPack = pack;
+    }
     data.updated_by = userId;
 
     const before = await getOrCreateSettings();
@@ -381,6 +389,10 @@ export const updateSettings = async (req: Request, res: Response) => {
     const changes = moduleChanges(before, settings);
     if (changes.length) {
       await logAuditEvent({ req, action: 'MODULES_UPDATED', entityType: 'Settings', entityId: SINGLETON_ID, metadata: { changes, ...(typeof pack === 'string' && pack ? { pack } : {}), ...((req as any).platformActor ? { platform_actor: (req as any).platformActor } : {}) } });
+    }
+
+    if ((before as any).businessPack !== settings.businessPack) {
+      await logAuditEvent({ req, action: 'BUSINESS_PACK_CHANGED', entityType: 'Settings', entityId: SINGLETON_ID, metadata: { from: (before as any).businessPack ?? null, to: settings.businessPack, ...((req as any).platformActor ? { platform_actor: (req as any).platformActor } : {}) } });
     }
 
     return res.json({ success: true, data: settings });

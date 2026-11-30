@@ -194,8 +194,13 @@ export function requirementsOf(key: ModuleKey): ModuleKey[] {
 
 // ─── Business packs ──────────────────────────────────────────────────────────
 
+/** The kinds of company Linaul sets up. Saved per company in Settings.businessPack. */
+export const BUSINESS_PACK_KEYS = ['contract', 'multi-service', 'long-haul', 'equipment', 'core'] as const;
+export type BusinessPackKey = (typeof BUSINESS_PACK_KEYS)[number];
+export const isBusinessPackKey = (k: unknown): k is BusinessPackKey => typeof k === 'string' && (BUSINESS_PACK_KEYS as readonly string[]).includes(k);
+
 export interface BusinessPack {
-  key: string;
+  key: BusinessPackKey;
   label: string;
   description: string;
   /** Who it is for, in a few words. */
