@@ -8,6 +8,7 @@
  * released instead of blocking the save with a unique-constraint error.
  */
 import { Prisma } from '@prisma/client';
+import bcrypt from 'bcrypt';
 import { prisma } from '../db';
 
 type Db = Prisma.TransactionClient | typeof prisma;
@@ -129,4 +130,37 @@ export function phoneInUseMessage(d: { first_name: string; last_name: string; re
 /** A deleted driver keeps its number; let a live driver have it. */
 export async function releaseDeletedDriverPhones(db: Db, ids: string[]) {
   if (ids.length) await db.driver.updateMany({ where: { id: { in: ids }, deletedAt: { not: null } }, data: { phone_primary: null } });
+}
+
+/**
+ * Sets a driver's app password: makes their Driver login (or reuses / moves the one on their
+ * phone) and links it. Used by the office's "Set password" and by the Linaul Control Center when
+ * it creates a driver account.
+ */
+export async function setDriverLoginPassword(
+  driver: { id: string; userId: string | null; ref_id: string | null; first_name: string; last_name: string; phone_primary: string | null },
+  password: string,
+): Promise<{ userId: string; username: string }> {
+  const password_hash = await bcrypt.hash(password, 10);
+  const phone = cleanPhone(driver.phone_primary);
+  const name = `${driver.first_name} ${driver.last_name}`.trim();
+  const username = driverUsername(driver, phone);
+  const login = { password_hash, name, phone, username, role: 'Driver' as const, isActive: true, deletedAt: null };
+
+  const userId = await prisma.$transaction(async (tx) => {
+    if (driver.userId) {
+      // Phone may have changed since the login was made — free the number, then move the login onto it.
+      if (phone) await claimLoginPhone(tx, phone, driver.id, driver.userId);
+      await tx.user.update({ where: { id: driver.userId }, data: login });
+      return driver.userId;
+    }
+
+    const { adoptable } = phone ? await claimLoginPhone(tx, phone, driver.id, null) : { adoptable: null };
+    const id = adoptable
+      ? (await tx.user.update({ where: { id: adoptable }, data: login })).id
+      : (await tx.user.create({ data: login })).id;
+    await tx.driver.update({ where: { id: driver.id }, data: { userId: id } });
+    return id;
+  });
+  return { userId, username };
 }

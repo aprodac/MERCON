@@ -16,7 +16,7 @@ each company's system only through that system's signed platform API (`/platform
 | Support | See companies, check them, change modules / branding / banner, open a company as support |
 | Engineer | See companies, check them, add companies and change how they are reached |
 
-Everyone can invite a company's first admin (one-time link). Owner and Support set a company's plan,
+Everyone can add accounts to a company from its page (**Add account** / Accounts tab): Admin or Operator with a username + password, or a Driver with phone + licence and an optional app password; they can sign in straight away (`POST /platform/accounts` on the company's system, which applies its plan limits and duplicate checks; passwords are never stored in the Control Center). The New company wizard can still make a one-time invite link for the first admin. Owner and Support set a company's plan,
 limits, trial, read-only and pause on its Plan tab (rules: `packages/shared-types/src/plans.ts`). The Linaul apps look up a company by its
 **company code** at the public `GET /api/directory/:code` (name, API address, logo and colour only).
 
