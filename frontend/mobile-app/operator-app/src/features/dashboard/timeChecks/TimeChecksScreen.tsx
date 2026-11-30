@@ -14,7 +14,8 @@
  * waiting on), older ones folded away below so a month-old trip never comes first.
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { MediaThumb } from '../../../components/ZoomableImage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -110,7 +111,7 @@ export default function TimeChecksScreen() {
         {g.thumbs.length ? (
           <TouchableOpacity activeOpacity={0.85} onPress={() => check(g.tripId)} style={s.thumbs} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             {g.thumbs.slice(0, 4).map((t, i) => (
-              <Image key={`${t}-${i}`} source={{ uri: resolveMediaUrl(t) ?? undefined }} style={s.thumb} />
+              <MediaThumb key={`${t}-${i}`} uri={resolveMediaUrl(t)} style={s.thumb} />
             ))}
             {g.count > 4 ? <View style={[s.thumb, s.thumbMore]}><Text style={s.thumbMoreText}>{`+${g.count - 4}`}</Text></View> : null}
           </TouchableOpacity>
