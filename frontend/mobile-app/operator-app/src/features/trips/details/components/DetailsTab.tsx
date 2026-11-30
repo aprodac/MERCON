@@ -3,7 +3,8 @@
  * and driver, money, the key facts, and paperwork.
  */
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Linking, Image } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Linking } from 'react-native';
+import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import {
   Check, ChevronRight, FileText, Files, ListOrdered, Phone, Plus, Receipt, Smartphone, Truck, UploadCloud, X,

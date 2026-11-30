@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Image, Text, View, type ImageSourcePropType } from 'react-native';
+import { Text, View, type ImageSourcePropType } from 'react-native';
+import { Image } from 'expo-image';
 import { OnlineIndicator } from './OnlineIndicator';
 
 interface DriverAvatarProps {

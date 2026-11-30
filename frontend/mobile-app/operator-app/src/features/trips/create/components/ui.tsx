@@ -1,6 +1,7 @@
 /** Small building blocks shared by the create-trip steps. */
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, TextInput, StyleSheet, FlatList, Image, type KeyboardTypeOptions } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, StyleSheet, FlatList, type KeyboardTypeOptions } from 'react-native';
+import { Image } from 'expo-image';
 import { Check, ChevronDown, Search, X, type LucideIcon } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { SkeletonBlock } from '@mercon/mobile-shared/ui';

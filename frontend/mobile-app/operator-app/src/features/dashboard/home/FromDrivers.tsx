@@ -4,7 +4,8 @@
  * trip with its share sheet on that set. Hidden when nothing is waiting.
  */
 import React from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Image, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import { ImageOff, Play } from 'lucide-react-native';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { needsSending, type DriverUpdate } from '../../../lib/operator';

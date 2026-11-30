@@ -10,7 +10,8 @@
  * "Map" opens the Fleet map with every truck (15 Nov: replaced its own row).
  */
 import React, { useMemo, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Image, StyleSheet, Linking, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Linking, useWindowDimensions } from 'react-native';
+import { Image } from 'expo-image';
 import { Map as MapIcon, MapPin, Maximize2, Navigation, Phone, Truck, UserX } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
