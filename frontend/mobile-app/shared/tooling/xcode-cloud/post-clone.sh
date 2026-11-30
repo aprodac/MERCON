@@ -60,6 +60,10 @@ case "$CLIENT" in
     # Linaul's own demo server, never a Mercon one. The Xcode Cloud workflow
     # can point a build elsewhere with an EXPO_PUBLIC_API_URL environment variable.
     API_URL="${EXPO_PUBLIC_API_URL:-https://demo.linaul.com/api}"
+    # One Linaul app for every company: the first screen asks for the company code and
+    # looks it up in the Control Center (DEMO = demo.linaul.com). Set the variable to an
+    # empty value in the Xcode Cloud workflow to build a fixed-server app instead.
+    COMPANY_DIRECTORY="${EXPO_PUBLIC_COMPANY_DIRECTORY-https://control.linaul.com/api/directory}"
     ;;
   *)
     API_URL="${EXPO_PUBLIC_API_URL:?no API for client $CLIENT: set EXPO_PUBLIC_API_URL in its Xcode Cloud workflow}"
@@ -74,7 +78,11 @@ EXPO_PUBLIC_API_URL=$API_URL
 APS_ENVIRONMENT=production
 EOF
 export APP_CLIENT="$CLIENT" EXPO_PUBLIC_API_URL="$API_URL"
-echo "$APP ($CLIENT) → $API_URL"
+if [[ -n "${COMPANY_DIRECTORY:-}" ]]; then
+  echo "EXPO_PUBLIC_COMPANY_DIRECTORY=$COMPANY_DIRECTORY" >> "$APP_DIR/.env.local"
+  export EXPO_PUBLIC_COMPANY_DIRECTORY="$COMPANY_DIRECTORY"
+fi
+echo "$APP ($CLIENT) → $API_URL${COMPANY_DIRECTORY:+ · company code via $COMPANY_DIRECTORY}"
 
 # app.config.ts uses the higher of version.json and BUILD_NUMBER, so every
 # Xcode Cloud build gets a new build number (set the starting number in

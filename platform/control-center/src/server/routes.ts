@@ -371,6 +371,36 @@ router.post('/clients/:id/admin-invites', requireStaff('Owner', 'Engineer', 'Sup
   } catch (e) { platformFail(res, e); }
 });
 
+// ─── Company accounts (made directly, owner 30 Nov: "create accounts, not invite") ───
+
+/** GET /clients/:id/accounts — the company's Admins, Operators and drivers. */
+router.get('/clients/:id/accounts', requireStaff(), async (req, res) => {
+  const c = await prisma.client.findUnique({ where: { id: req.params.id } });
+  if (!c) return fail(res, 404, 'NOT_FOUND', 'Company not found');
+  try { res.json({ success: true, data: await platformCall(c.api_base, decrypt(c.platform_key_enc), 'GET', '/platform/accounts') }); }
+  catch (e) { platformFail(res, e); }
+});
+
+/**
+ * POST /clients/:id/accounts — an Admin / Operator (username + password) or a driver (phone + licence,
+ * optional app password), ready to sign in. The company's system checks it (limits, duplicates, formats).
+ * The password goes to the company's system only: it is never stored here or written to Activity.
+ */
+router.post('/clients/:id/accounts', requireStaff('Owner', 'Engineer', 'Support'), async (req: StaffRequest, res) => {
+  const kind = req.body?.kind;
+  if (kind !== 'office' && kind !== 'driver') return fail(res, 400, 'VALIDATION_ERROR', 'Choose Admin, Operator or Driver');
+  const c = await prisma.client.findUnique({ where: { id: req.params.id } });
+  if (!c) return fail(res, 404, 'NOT_FOUND', 'Company not found');
+  try {
+    const r = await platformCall<{ kind: string; id: string; name: string; username?: string; role?: string; ref_id?: string; phone?: string; has_password?: boolean }>(
+      c.api_base, decrypt(c.platform_key_enc), 'POST', '/platform/accounts', { ...req.body, by: req.staff!.name },
+    );
+    await record(req.staff!.id, kind === 'office' ? `added ${String(r.role ?? 'user').toLowerCase()}` : 'added driver', c.id,
+      kind === 'office' ? { name: r.name, username: r.username, role: r.role } : { name: r.name, ref_id: r.ref_id, phone: r.phone, with_password: r.has_password });
+    res.status(201).json({ success: true, data: r });
+  } catch (e) { platformFail(res, e); }
+});
+
 // ─── Activity ─────────────────────────────────────────────────────────────────
 
 router.get('/activity', requireStaff(), async (req, res) => {

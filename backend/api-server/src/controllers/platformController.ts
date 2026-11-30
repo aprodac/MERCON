@@ -7,6 +7,7 @@
  *   POST /platform/support-sessions           open a named, time-limited support session → one-time sign-in link
  *   GET  /platform/support-sessions           recent sessions
  *   POST /platform/support-sessions/:id/end   end one now
+ *   GET/POST /platform/accounts               the company's Admins, Operators and drivers; make one (platformAccountsController)
  * Web (public): POST /auth/support-login {token} → a token that stops working when the session ends.
  * Support staff:  POST /auth/support-session/end
  * Client Admins:  GET /support-sessions, POST /support-sessions/:id/end

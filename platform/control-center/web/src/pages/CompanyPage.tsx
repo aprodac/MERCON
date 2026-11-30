@@ -7,13 +7,14 @@ import {
 } from '@mercon/shared-types';
 import { api, logoSrc, type Activity, type Company, type CompanyStatus, type Invite, type SupportSession } from '../api';
 import { InviteDialog } from '../invite';
+import { AccountsTab, AddAccountDialog } from '../accounts';
 import { PlanTab } from './PlanTab';
 import { Page, can, useMe } from '../App';
 import { BrandForm, BrandPreview, type BrandDraft } from '../brand';
 import { ActivityList } from './ActivityPage';
 import { Button, Card, CompanyLogo, Dialog, Field, Pill, STATUS_TONE, Tabs, ago, cn, health, inputCls, useToast, when } from '../ui';
 
-type Tab = 'overview' | 'plan' | 'modules' | 'branding' | 'support' | 'settings' | 'activity';
+type Tab = 'overview' | 'accounts' | 'plan' | 'modules' | 'branding' | 'support' | 'settings' | 'activity';
 
 export default function CompanyPage() {
   const { id } = useParams();
@@ -29,6 +30,7 @@ export default function CompanyPage() {
     onSuccess: (c) => { qc.setQueryData(['company', id], c); qc.invalidateQueries({ queryKey: ['companies'] }); toast(c.last_check?.ok ? 'Checked: the system answers.' : 'Could not reach the system.', c.last_check?.ok ? 'ok' : 'bad'); },
   });
   const [supportOpen, setSupportOpen] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   // The New company wizard hands over the first admin's invite link to show once.
   const loc = useLocation();
   const [firstInvite] = useState<Invite | null>(() => (loc.state as { invite?: Invite } | null)?.invite ?? null);
@@ -51,7 +53,7 @@ export default function CompanyPage() {
       actions={
         <>
           <Button kind="outline" onClick={() => refresh.mutate()} busy={refresh.isPending}><RefreshCw className="h-4 w-4" /> Check now</Button>
-          {can.invite(me) && <Button kind="outline" onClick={() => setInviteOpen(true)} disabled={c.status === 'Suspended' || !c.last_check?.ok}><UserPlus className="h-4 w-4" /> Invite an admin</Button>}
+          {can.invite(me) && <Button kind="outline" onClick={() => setAddOpen(true)} disabled={c.status === 'Suspended' || !c.last_check?.ok}><UserPlus className="h-4 w-4" /> Add account</Button>}
           {can.support(me) && <Button onClick={() => setSupportOpen(true)} disabled={c.status === 'Suspended' || !c.last_check?.ok}><LifeBuoy className="h-4 w-4" /> Open as support</Button>}
         </>
       }
@@ -61,10 +63,11 @@ export default function CompanyPage() {
           <span><b>Can’t reach this company’s system.</b> {c.last_check.error} Its modules, brand and support can’t be changed until it answers.</span></div>
       )}
       <Tabs<Tab> value={tab} onChange={setTab} items={[
-        { key: 'overview', label: 'Overview' }, { key: 'plan', label: 'Plan' }, { key: 'modules', label: 'Modules' }, { key: 'branding', label: 'Branding' },
+        { key: 'overview', label: 'Overview' }, { key: 'accounts', label: 'Accounts' }, { key: 'plan', label: 'Plan' }, { key: 'modules', label: 'Modules' }, { key: 'branding', label: 'Branding' },
         { key: 'support', label: 'Support', badge: st?.active_support_sessions || undefined }, { key: 'settings', label: 'Settings' }, { key: 'activity', label: 'Activity' },
       ]} />
       {tab === 'overview' && <Overview c={c} />}
+      {tab === 'accounts' && <AccountsTab c={c} canAdd={can.invite(me) && c.status !== 'Suspended'} onAdd={() => setAddOpen(true)} />}
       {tab === 'plan' && <PlanTab c={c} />}
       {tab === 'modules' && <ModulesTab c={c} />}
       {tab === 'branding' && <BrandingTab c={c} />}
@@ -72,6 +75,7 @@ export default function CompanyPage() {
       {tab === 'settings' && <SettingsTab c={c} />}
       {tab === 'activity' && <CompanyActivity c={c} />}
       <SupportDialog c={c} open={supportOpen} onClose={() => setSupportOpen(false)} />
+      <AddAccountDialog c={c} open={addOpen} onClose={() => setAddOpen(false)} />
       <InviteDialog c={c} open={inviteOpen} initial={firstInvite} onClose={() => { setInviteOpen(false); qc.invalidateQueries({ queryKey: ['activity', c.id] }); }} />
     </Page>
   );
