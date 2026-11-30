@@ -25,6 +25,14 @@ name: Mobile Build (EAS)
 # code from Expo (appVersionSource: remote + autoIncrement), so numbers never
 # repeat or jump. The APK/AAB is attached to the run as an artifact; the job
 # prints its SHA-1 and API URL to check before uploading (ANDROID_PLAY_RELEASE.md).
+#
+# play_upload (with builder = github, profile = production): the AAB also goes
+# straight to Play Console → internal testing, rolled out to internal testers.
+# It is refused unless the build talks to https://mercon.tech/api. Uses the
+# PLAY_SERVICE_ACCOUNT_JSON secret: the JSON key of
+# play-upload@mercon-play-publish.iam.gserviceaccount.com (Google Cloud project
+# mercon-play-publish), which Play Console lets release to testing tracks of the
+# two MERCON apps only — it cannot publish to production.
 
 on:
   workflow_dispatch:
@@ -49,6 +57,10 @@ on:
         type: choice
         options: [expo, github]
         default: expo
+      play_upload:
+        description: 'After a github + production Android build: upload the AAB to Play Console internal testing'
+        type: boolean
+        default: false
       publish_run_id:
         description: 'Instead of building: publish the APK from this earlier run as a plain download link (GitHub pre-release)'
         type: string
@@ -242,3 +254,27 @@ jobs:
           path: ${{ env.OUT }}
           retention-days: 14
           if-no-files-found: error
+
+      - name: Upload to Play Console (internal testing)
+        if: ${{ inputs.play_upload && inputs.profile == 'production' }}
+        id: play
+        env:
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          [ -n "$PLAY_JSON" ] || { echo "::error::PLAY_SERVICE_ACCOUNT_JSON secret is not set"; exit 1; }
+          api=$(unzip -p "$OUT" base/assets/app.config | grep -o 'https://[a-z.]*mercon.tech/api' | head -1)
+          [ "$api" = "https://mercon.tech/api" ] || { echo "::error::Build talks to '$api', not https://mercon.tech/api — not uploading"; exit 1; }
+          case "${{ matrix.app }}" in
+            driver-app)   echo "package=tech.mercon.driver" >> "$GITHUB_OUTPUT" ;;
+            operator-app) echo "package=tech.mercon.operator" >> "$GITHUB_OUTPUT" ;;
+          esac
+
+      - name: Send AAB to Play
+        if: ${{ steps.play.outcome == 'success' }}
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: ${{ steps.play.outputs.package }}
+          releaseFiles: ${{ env.OUT }}
+          track: internal
+          status: completed
