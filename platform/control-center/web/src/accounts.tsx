@@ -17,7 +17,7 @@ type AccountRole = 'Admin' | 'Operator' | 'Driver';
 interface OfficeAccount { id: string; name: string; username: string; role: 'Admin' | 'Operator'; phone: string | null; email: string | null; active: boolean; can_sign_in: boolean; created_at: string }
 interface DriverAccount { id: string; ref_id: string | null; name: string; phone: string | null; status: string; active: boolean; has_password: boolean; created_at: string }
 interface Accounts { users: OfficeAccount[]; drivers: DriverAccount[] }
-interface Made { kind: 'office' | 'driver'; name: string; username?: string; role?: string; ref_id?: string; phone?: string; has_password?: boolean }
+export interface Made { kind: 'office' | 'driver'; name: string; username?: string; role?: string; ref_id?: string; phone?: string; has_password?: boolean }
 
 const ROLE_HELP: Record<AccountRole, string> = {
   Admin: 'Everything in the company, including users and settings.',
@@ -48,7 +48,8 @@ function CopyLine({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function AddAccountDialog({ c, open, onClose }: { c: Company; open: boolean; onClose: () => void }) {
+/** `initial`: an account made elsewhere (the New company wizard's first admin), shown as "Account ready". */
+export function AddAccountDialog({ c, open, onClose, initial }: { c: Company; open: boolean; onClose: () => void; initial?: { r: Made; password: string | null } | null }) {
   const qc = useQueryClient();
   const [role, setRole] = useState<AccountRole>('Operator');
   const [name, setName] = useState(''); const [username, setUsername] = useState(''); const [password, setPassword] = useState('');
@@ -60,9 +61,9 @@ export function AddAccountDialog({ c, open, onClose }: { c: Company; open: boole
 
   useEffect(() => {
     if (!open) return;
-    setMade(null); setError(null); setRole('Operator'); setName(''); setUsername(''); setPassword(randomPassword()); setPhone(''); setEmail('');
+    setMade(initial ?? null); setError(null); setRole('Operator'); setName(''); setUsername(''); setPassword(randomPassword()); setPhone(''); setEmail('');
     setFirst(''); setLast(''); setLicence(''); setExpiry(''); setDriverPw(true);
-  }, [open]);
+  }, [open, initial]);
 
   const office = role !== 'Driver';
   const ok = office
