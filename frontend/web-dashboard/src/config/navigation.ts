@@ -5,9 +5,10 @@ import {
   FolderTree, CalendarCheck, BarChart3, FileBarChart, Coins, TrendingUp,
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
-  ArrowLeftRight, Percent, Banknote, Eraser, Sparkles,
+  ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, FileMinus2, ClipboardList, ListChecks, ClipboardCheck,
+  CalendarOff, LifeBuoy,
 } from 'lucide-react';
-import type { ModuleKey } from '@mercon/shared-types';
+import { OPT_IN_MODULE_KEYS, type ModuleKey } from '@mercon/shared-types';
 
 /**
  * Single source of truth for the app's navigation. The sidebar, the ⌘K palette, the "+ New" menu,
@@ -22,7 +23,7 @@ export interface NavAccessFields {
   permissionKey?: string;
   /** Mirrors <RequireRole roles={['Admin']}>: Admin, or a super admin. */
   adminOnly?: boolean;
-  /** Mirrors <RequireRole roles={['SuperAdmin']}> / super-admin-only entries. */
+  /** Mirrors <RequireSuperAdmin> (the isSuperAdmin flag): super-admin-only entries. */
   superAdminOnly?: boolean;
 }
 
@@ -147,8 +148,17 @@ export const NAV_PAGES: NavPage[] = [
   },
   {
     id: 'trips', label: 'Trips', path: '/trips', icon: Truck, section: 'operations', moduleKey: 'trips', keywords: ['dispatch', 'shipments'],
-    match: (p) => p === '/trips' || (p.startsWith('/trips/') && !p.startsWith('/trips/monthly')),
+    match: (p) => p === '/trips' || (p.startsWith('/trips/') && !p.startsWith('/trips/monthly') && !p.startsWith('/trips/check-timestamp')),
   },
+  {
+    id: 'check-timestamp', label: 'Check timestamp', path: '/trips/check-timestamp', icon: ClipboardCheck, section: 'operations', moduleKey: 'trips',
+    keywords: ['screenshots', 'stop times', 'verify times', 'timestamps', 'driver photos', 'times to check'],
+  },
+  {
+    id: 'job-orders', label: 'Orders', path: '/orders', icon: ClipboardList, section: 'operations', moduleKey: 'job-orders', keywords: ['job orders', 'customer orders', 'services'],
+    match: (p) => p === '/orders' || (p.startsWith('/orders/') && !p.startsWith('/orders/services')),
+  },
+  { id: 'service-catalogue', label: 'Service catalogue', path: '/orders/services', icon: ListChecks, section: 'operations', moduleKey: 'job-orders', keywords: ['services', 'service types', 'custom fields', 'crane', 'packaging', 'manpower'] },
   { id: 'monthly-trips', label: 'Monthly trips', path: '/trips/monthly', icon: CalendarRange, section: 'operations', moduleKey: 'trips', keywords: ['agreement', 'contract'] },
   {
     id: 'quotations', label: 'Quotations', path: '/quotations', icon: Calculator, section: 'operations', moduleKey: 'quotations', permissionKey: 'quotations.view',
@@ -163,16 +173,19 @@ export const NAV_PAGES: NavPage[] = [
     match: (p) => (p === '/vehicles' || p.startsWith('/vehicles/')) && !isVehicleFinancials(p),
   },
   { id: 'drivers', label: 'Drivers', path: '/drivers', icon: Users, section: 'fleet', moduleKey: 'drivers' },
+  { id: 'driver-availability', label: 'Driver availability', path: '/driver-availability', icon: CalendarOff, section: 'fleet', moduleKey: 'driver-leave', keywords: ['leave', 'vacation', 'holiday', 'sick', 'off days', 'calendar', 'schedule', 'who is free'] },
   { id: 'maintenance', label: 'Maintenance', path: '/maintenance', icon: Wrench, section: 'fleet', moduleKey: 'maintenance', keywords: ['service', 'workshop'] },
   { id: 'third-party', label: 'Third-party fleet', path: '/third-party', icon: Handshake, section: 'fleet', moduleKey: 'third-party', keywords: ['3pl', 'providers', 'subcontract'] },
 
   // Finance — Sales
   { id: 'invoices', label: 'Invoices', path: '/finance/invoices', icon: ReceiptText, section: 'finance', group: 'sales', moduleKey: 'finance', keywords: ['billing', 'ar'] },
+  { id: 'credit-notes', label: 'Credit notes & refunds', path: '/finance/credit-notes', icon: FileMinus2, section: 'finance', group: 'sales', moduleKey: 'finance', keywords: ['sales return', 'refund', 'credit note', 'customer credit'] },
   { id: 'receivables', label: 'Receivables', path: '/finance/ar-ageing', icon: Clock, section: 'finance', group: 'sales', moduleKey: 'finance', keywords: ['ar ageing', 'aging', 'outstanding'] },
   // Finance — Purchases
   { id: 'bills', label: 'Bills', path: '/finance/bills', icon: CreditCard, section: 'finance', group: 'purchases', moduleKey: 'finance', keywords: ['vendor bills', 'ap'] },
   { id: 'expenses', label: 'Expenses', path: '/expenses', icon: Wallet, section: 'finance', group: 'purchases', moduleKey: 'expenses', permissionKey: 'reports.view', keywords: ['operating expenses', 'fuel', 'costs'] },
   { id: 'driver-pay', label: 'Driver pay', path: '/finance/driver-pay', icon: Banknote, section: 'finance', group: 'purchases', moduleKey: 'finance', keywords: ['driver settlement', 'trip pay', 'payout', 'pay drivers', 'driver payouts by month', 'monthly payouts'] },
+  { id: 'supplier-credits', label: 'Supplier credits', path: '/finance/supplier-credits', icon: FileMinus2, section: 'finance', group: 'purchases', moduleKey: 'finance', keywords: ['debit note', 'purchase return', 'supplier refund', 'vendor credit'] },
   { id: 'payables', label: 'Payables', path: '/finance/ap-ageing', icon: Clock, section: 'finance', group: 'purchases', moduleKey: 'finance', keywords: ['ap ageing', 'aging', 'pay bills'] },
   // Finance — Banking
   { id: 'bank-accounts', label: 'Bank accounts', path: '/finance/bank-accounts', icon: Landmark, section: 'finance', group: 'banking', moduleKey: 'finance', keywords: ['cash', 'transfer'] },
@@ -214,6 +227,7 @@ export const NAV_PAGES: NavPage[] = [
 
 export const NAV_ACTIONS: NavAction[] = [
   { id: 'new-trip', label: 'New trip', path: '/trips/new', icon: Truck, section: 'operations', moduleKey: 'trips', shortcut: 'Alt+T' },
+  { id: 'new-job-order', label: 'New order', path: '/orders/new', icon: ClipboardList, section: 'operations', moduleKey: 'job-orders' },
   { id: 'new-quotation', label: 'New quotation', path: '/quotations/new', icon: Calculator, section: 'operations', moduleKey: 'quotations', permissionKey: 'quotations.view' },
   { id: 'new-customer', label: 'New customer', path: '/customers/new', icon: Building2, section: 'operations', moduleKey: 'customers' },
   { id: 'new-vehicle', label: 'New vehicle', path: '/vehicles/new', icon: Car, section: 'fleet', moduleKey: 'vehicles' },
@@ -240,6 +254,7 @@ export const SETTINGS_PAGES: SettingsNavPage[] = [
   { id: 'branding', label: 'Branding', path: '/settings/branding', icon: Palette, settingsGroup: 'general', superAdminOnly: true, keywords: ['logo', 'colors', 'theme'] },
   { id: 'assistant', label: 'Assistant', path: '/settings/assistant', icon: Smile, settingsGroup: 'general', adminOnly: true, keywords: ['assistant', 'mascot', 'extra charges', 'reminders', 'cap', 'flag', 'headset'] },
   { id: 'zatca', label: 'ZATCA e-invoicing', path: '/settings/zatca', icon: FileCheck2, settingsGroup: 'general', adminOnly: true, moduleKey: 'zatca', keywords: ['fatoora', 'e-invoice', 'vat', 'tax', 'csid', 'certificate'] },
+  { id: 'support-access', label: 'Support access', path: '/settings/support-access', icon: LifeBuoy, settingsGroup: 'access', adminOnly: true, keywords: ['linaul support', 'aprodac', 'platform', 'sessions', 'who signed in'] },
   { id: 'module-governance', label: 'Modules', path: '/settings/module-governance', icon: ShieldCheck, settingsGroup: 'access', superAdminOnly: true, keywords: ['module governance', 'enable', 'disable', 'features'] },
   {
     id: 'locations', label: 'Locations', path: '/locations', icon: MapPin, settingsGroup: 'master-data', moduleKey: 'locations', permissionKey: 'settings.view', keywords: ['places', 'sites'],
@@ -281,6 +296,11 @@ export function resolveNavAccess(entry: NavAccessFields, ctx: NavAccessContext):
   if (entry.superAdminOnly && !ctx.isSuperAdmin) return 'hidden';
   if (entry.adminOnly && !(ctx.isSuperAdmin || ctx.userRole === 'Admin')) return 'hidden';
   if (entry.permissionKey && !ctx.can(entry.permissionKey)) return 'hidden';
+  // Opt-in modules (job orders) stay out of the menu until switched on — for super admins too,
+  // so a deployment that doesn't use them (Mercon) looks exactly as before.
+  if (entry.moduleKey && OPT_IN_MODULE_KEYS.includes(entry.moduleKey) && !(ctx.enabledModules ?? []).includes(entry.moduleKey)) {
+    return 'hidden';
+  }
   if (entry.moduleKey && !ctx.isSuperAdmin && Array.isArray(ctx.enabledModules) && !ctx.enabledModules.includes(entry.moduleKey)) {
     return ctx.hiddenModules?.includes(entry.moduleKey) ? 'hidden' : 'locked';
   }

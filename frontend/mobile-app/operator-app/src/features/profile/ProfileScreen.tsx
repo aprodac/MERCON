@@ -17,7 +17,7 @@ import Constants from 'expo-constants';
 import * as Location from 'expo-location';
 import { Bell, ChevronRight, Globe, HelpCircle, Info, Lock, LogOut, Mail, Phone, Settings, ShieldCheck, SquarePen, User, UserCog, type LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
-import { api, API_URL, getApiErrorMessage, setAuthToken, TOKEN_KEY } from '@mercon/mobile-shared/lib/api';
+import { api, getApiUrl, getApiErrorMessage, setAuthToken, TOKEN_KEY } from '@mercon/mobile-shared/lib/api';
 import { safeSecureStore as SecureStore } from '@mercon/mobile-shared/lib/secure-store';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
@@ -92,12 +92,12 @@ export default function ProfileScreen() {
 
   const support = (company.data?.supportWhatsapp ?? '').replace(/[^0-9]/g, '');
   // The web dashboard lives on the same host as the API this app talks to.
-  const webUrl = (API_URL || '').replace(/\/api\/?$/, '');
+  const webUrl = (getApiUrl() || '').replace(/\/api\/?$/, '');
   const isAdmin = userRole === 'Admin';
   const version = Constants.expoConfig?.version;
   const build = Constants.expoConfig?.ios?.buildNumber ?? Constants.expoConfig?.android?.versionCode;
   const versionLabel = version ? `Version ${version}${build ? ` (${build})` : ''}` : null;
-  const server = (API_URL || '').replace(/^https?:\/\//, '').replace(/\/api\/?$/, '');
+  const server = (getApiUrl() || '').replace(/^https?:\/\//, '').replace(/\/api\/?$/, '');
   const companyName = company.data?.companyLegalName || company.data?.appName || '';
 
   // What each row would otherwise only describe: say what is actually there.
@@ -115,7 +115,8 @@ export default function ProfileScreen() {
     {
       title: 'Account',
       rows: [
-        { icon: User, tone: 'blue', label: 'Edit profile', sub: profileSub, onPress: () => setSheet('edit'), disabled: !me.data },
+        // Only when something is missing — the pencil on the card edits otherwise.
+        ...(me.data && missing.length ? [{ icon: User, tone: 'blue' as const, label: 'Complete your profile', sub: profileSub, onPress: () => setSheet('edit') }] : []),
         { icon: Lock, tone: 'amber', label: 'Change password', sub: username ? `For the login ${username}` : 'Use at least 8 characters', onPress: () => setSheet('password') },
         { icon: ShieldCheck, tone: 'violet', label: 'Access level', sub: `${userRole}${me.data?.isSuperAdmin ? ' · platform admin' : ''}`, onPress: () => setSheet('access') },
       ],
@@ -124,7 +125,7 @@ export default function ProfileScreen() {
       title: 'Workspace',
       rows: [
         { icon: Bell, tone: 'brand', label: 'Notifications', sub: unread ? `${unread} unread` : 'You’re all caught up', badge: unread || undefined, onPress: () => router.push('/notifications') },
-        { icon: UserCog, tone: 'violet', label: 'User management', sub: teamSub, badge: noLogin || undefined, onPress: () => router.push(noLogin ? '/user-management?tab=nologin' : '/user-management') },
+        { icon: UserCog, tone: 'violet', label: 'User management', sub: teamSub, onPress: () => router.push(noLogin ? '/user-management?tab=nologin' : '/user-management') },
         { icon: Globe, tone: 'sky', label: 'Web dashboard', sub: webUrl ? webUrl.replace(/^https?:\/\//, '') : 'Not available', onPress: () => { Linking.openURL(webUrl).catch(() => Alert.alert('Couldn’t open the dashboard')); }, disabled: !webUrl },
       ],
     },

@@ -1,3 +1,5 @@
+import { useModuleEnabled } from '@/components/auth/RequireModule';
+import { CalendarOff } from 'lucide-react';
 import React, { useState, useMemo, useCallback } from 'react';
 import { toast } from 'sonner';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
@@ -146,6 +148,7 @@ export default function DriverListPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const tz = useDeploymentTimezone();
+  const leaveOn = useModuleEnabled('driver-leave');
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -791,6 +794,12 @@ export default function DriverListPage() {
         </DropdownMenuContent>
       </DropdownMenu>
 
+      {leaveOn && (
+        <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs font-bold rounded-md px-3" onClick={() => navigate('/driver-availability')}>
+          <CalendarOff className="h-4 w-4" />
+          Availability
+        </Button>
+      )}
       <Button
         size="sm"
         className="h-8 gap-1.5 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs rounded-md px-3.5"
@@ -800,7 +809,7 @@ export default function DriverListPage() {
         Add Driver
       </Button>
     </div>
-  ), [handleQuickExport, navigate]);
+  ), [handleQuickExport, navigate, leaveOn]);
 
   return (
     <DashboardLayout 

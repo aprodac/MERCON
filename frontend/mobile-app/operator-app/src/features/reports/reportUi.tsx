@@ -14,6 +14,7 @@ import { DriverAvatar } from '../drivers/components/DriverAvatar';
 import { CompanyLogo } from '../quotations/components/CompanyLogo';
 import { initialsOf } from '../trips/create/components/ui';
 import { tap } from '../trips/details/components/parts';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 /** Report palette: Mercon ink and coral, Excel's green for the workbook parts, grid greys. */
 export const R = {
@@ -28,7 +29,7 @@ export const R = {
   rowNo: '#F4F6F9',
   xl: '#1D6F42',
   xlSoft: '#E6F2EA',
-  coral: '#FA634E',
+  coral: Colors.primary,
   late: '#C2372B',
   lateSoft: '#FBE4E1',
   warn: '#B26A00',

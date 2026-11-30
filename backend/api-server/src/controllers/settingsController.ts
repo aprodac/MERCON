@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { prisma } from '../db';
-import { MODULE_KEYS, COMMON_TIMEZONES, normalizeAssistantConfig } from '@mercon/shared-types';
+import { DEFAULT_MODULE_KEYS, COMMON_TIMEZONES, FEATURE_KEYS, MODULE_KEYS, checkModules, isFeatureOn, moduleDef, featureDef, normalizeAssistantConfig, type FeatureKey } from '@mercon/shared-types';
+import { logAuditEvent } from '../services/auditService';
 
 const SINGLETON_ID = 'singleton';
 
@@ -15,8 +16,10 @@ const DEFAULT_SETTINGS = {
   timezone: 'Asia/Riyadh',
   defaultCountryCode: 'SA',
   defaultCountryDialCode: '+966',
-  enabledModules: [...MODULE_KEYS],
+  enabledModules: [...DEFAULT_MODULE_KEYS],
   hiddenModules: [],
+  disabledFeatures: [],
+  knownModules: [...MODULE_KEYS],
   defaultRedirectModule: 'quotations',
   themeColors: null,
   taxonomyConfig: null,
@@ -44,9 +47,22 @@ export async function getCompanyLegalName(): Promise<string> {
 export async function getEnabledModules(): Promise<Set<string>> {
   try {
     const settings = await getOrCreateSettings();
-    return new Set(settings?.enabledModules || MODULE_KEYS);
+    return new Set(settings?.enabledModules || DEFAULT_MODULE_KEYS);
   } catch {
-    return new Set(MODULE_KEYS);
+    return new Set(DEFAULT_MODULE_KEYS);
+  }
+}
+
+/**
+ * Is a feature (a switch inside a module, FEATURE_KEYS) on for this deployment? On unless its module
+ * is off or it is listed in Settings.disabledFeatures.
+ */
+export async function isFeatureEnabled(feature: FeatureKey): Promise<boolean> {
+  try {
+    const settings = await getOrCreateSettings();
+    return isFeatureOn(feature, settings?.enabledModules || DEFAULT_MODULE_KEYS, (settings as any)?.disabledFeatures || []);
+  } catch {
+    return true;
   }
 }
 
@@ -63,7 +79,7 @@ async function getOrCreateSettings() {
       update: {},
       create: { 
         id: SINGLETON_ID, 
-        enabledModules: [...MODULE_KEYS], 
+        enabledModules: [...DEFAULT_MODULE_KEYS], knownModules: [...MODULE_KEYS], 
         hiddenModules: [], 
         defaultRedirectModule: 'quotations',
         vatNumber: '312709215800003',
@@ -224,6 +240,56 @@ export const updateSupportWhatsapp = async (req: Request, res: Response) => {
   }
 };
 
+type ModuleState = 'on' | 'coming soon' | 'hidden';
+const stateOf = (s: { enabledModules: string[]; hiddenModules: string[] }, key: string): ModuleState =>
+  s.enabledModules.includes(key) ? 'on' : s.hiddenModules.includes(key) ? 'hidden' : 'coming soon';
+
+/** What changed in modules, features and the landing page between two Settings rows. */
+export function moduleChanges(
+  a: { enabledModules: string[]; hiddenModules: string[]; disabledFeatures?: string[]; defaultRedirectModule?: string | null },
+  b: { enabledModules: string[]; hiddenModules: string[]; disabledFeatures?: string[]; defaultRedirectModule?: string | null },
+): { key: string; label: string; from: string; to: string }[] {
+  const out: { key: string; label: string; from: string; to: string }[] = [];
+  for (const k of MODULE_KEYS) {
+    const from = stateOf(a, k), to = stateOf(b, k);
+    if (from !== to) out.push({ key: k, label: moduleDef(k)?.label ?? k, from, to });
+  }
+  for (const f of FEATURE_KEYS) {
+    const from = (a.disabledFeatures ?? []).includes(f) ? 'off' : 'on';
+    const to = (b.disabledFeatures ?? []).includes(f) ? 'off' : 'on';
+    if (from !== to) out.push({ key: f, label: featureDef(f)?.label ?? f, from, to });
+  }
+  if ((a.defaultRedirectModule ?? '') !== (b.defaultRedirectModule ?? '')) {
+    out.push({ key: 'landing', label: 'Landing page', from: moduleDef(a.defaultRedirectModule ?? '')?.label ?? (a.defaultRedirectModule || '—'), to: moduleDef(b.defaultRedirectModule ?? '')?.label ?? (b.defaultRedirectModule || '—') });
+  }
+  return out;
+}
+
+/** GET /settings/module-history — recent module changes (who, when, what), newest first. */
+export const getModuleHistory = async (_req: Request, res: Response) => {
+  try {
+    const rows = await prisma.auditLog.findMany({
+      where: { action: 'MODULES_UPDATED' },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+      select: { id: true, createdAt: true, metadata: true, user: { select: { name: true, username: true } } },
+    });
+    res.json({
+      success: true,
+      data: rows.map((r) => {
+        const m = (r.metadata ?? {}) as { changes?: unknown; pack?: unknown; platform_actor?: unknown; support_staff?: unknown };
+        const by = typeof m.platform_actor === 'string' ? m.platform_actor
+          : typeof m.support_staff === 'string' ? `Linaul support (${m.support_staff})`
+            : r.user?.name || r.user?.username || 'Someone';
+        return { id: r.id, at: r.createdAt.toISOString(), by, pack: typeof m.pack === 'string' ? m.pack : null, changes: Array.isArray(m.changes) ? m.changes : [] };
+      }),
+    });
+  } catch (error) {
+    console.error('[Settings] module history failed:', error);
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not load the module history' } });
+  }
+};
+
 /* ─── Update settings — requireSuperAdmin gated ─────────────────────────────── */
 export const updateSettings = async (req: Request, res: Response) => {
   try {
@@ -244,7 +310,9 @@ export const updateSettings = async (req: Request, res: Response) => {
       defaultCountryDialCode,
       enabledModules,
       hiddenModules,
+      disabledFeatures,
       defaultRedirectModule,
+      pack,
     } = req.body;
 
 
@@ -280,10 +348,40 @@ export const updateSettings = async (req: Request, res: Response) => {
       }
       data.hiddenModules = hiddenModules;
     }
+    if (disabledFeatures !== undefined) {
+      if (!Array.isArray(disabledFeatures) || !disabledFeatures.every((f) => (FEATURE_KEYS as readonly string[]).includes(f))) {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: `disabledFeatures must only hold: ${FEATURE_KEYS.join(', ')}` } });
+      }
+      data.disabledFeatures = [...new Set(disabledFeatures as string[])];
+    }
     data.updated_by = userId;
 
-    await getOrCreateSettings();
+    const before = await getOrCreateSettings();
+
+    // Module rules (shared-types MODULES): known keys only, core modules stay on, requirements met;
+    // a module can't be on and hidden at once.
+    if (enabledModules !== undefined || hiddenModules !== undefined) {
+      const nextEnabled: string[] = [...new Set((data.enabledModules as string[] | undefined) ?? (before.enabledModules as string[]))];
+      const unknown = nextEnabled.filter((k) => !(MODULE_KEYS as readonly string[]).includes(k));
+      if (unknown.length) {
+        return res.status(400).json({ success: false, error: { code: 'UNKNOWN_MODULE', message: `Unknown module: ${unknown.join(', ')}` } });
+      }
+      const problems = checkModules(nextEnabled);
+      if (problems.length) {
+        return res.status(400).json({ success: false, error: { code: 'MODULE_RULES', message: problems.map((p) => p.message).join(' '), details: problems } });
+      }
+      data.enabledModules = nextEnabled;
+      const nextHidden = ((data.hiddenModules as string[] | undefined) ?? (before.hiddenModules as string[])).filter((k: string) => !nextEnabled.includes(k));
+      data.hiddenModules = [...new Set(nextHidden)];
+    }
+
     const settings = await prisma.settings.update({ where: { id: SINGLETON_ID }, data });
+
+    // Change history for Settings → Modules (audit log, action MODULES_UPDATED).
+    const changes = moduleChanges(before, settings);
+    if (changes.length) {
+      await logAuditEvent({ req, action: 'MODULES_UPDATED', entityType: 'Settings', entityId: SINGLETON_ID, metadata: { changes, ...(typeof pack === 'string' && pack ? { pack } : {}), ...((req as any).platformActor ? { platform_actor: (req as any).platformActor } : {}) } });
+    }
 
     return res.json({ success: true, data: settings });
   } catch (error: any) {

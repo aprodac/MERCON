@@ -44,7 +44,6 @@ import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { DatePickerModal } from '@mercon/mobile-shared/components/common/DateTimePickerModal';
 import { EmptyState, ErrorState, SkeletonBlock } from '@mercon/mobile-shared/ui';
 import { AppTopBar } from '@/components/AppTopBar';
-import { FilterChips } from '@/components/FilterChips';
 import { ListSearch, listPage } from '@/components/ListSearch';
 import { CompanyAvatar, shortName } from '@/features/trips/create/components/ui';
 import { WhatsAppIcon } from '@/features/dashboard/components/VehicleCard';
@@ -333,8 +332,7 @@ export default function DocumentsScreen() {
     </View>
   );
 
-  const chip = (key: Filter, label: string, dot?: string) => ({ key, label, dot, count: first ? '–' : counts[key] });
-
+  
   return (
     <SafeAreaView style={listPage.page} edges={['top']}>
       <StatusBar barStyle="dark-content" backgroundColor="#F6F6F7" />
@@ -365,36 +363,29 @@ export default function DocumentsScreen() {
           key="folders"
           data={first ? [] : shown}
           keyExtractor={(g) => g.owner.id}
-          numColumns={2}
-          columnWrapperStyle={{ gap: 10 }}
           contentContainerStyle={listPage.list}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
+          ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
           ListHeaderComponent={
             <View style={listPage.header}>
               {segment}
-              <FilterChips<Filter>
-                value={filter}
-                onChange={setFilter}
-                items={[
-                  chip('all', 'All'),
-                  chip('expired', 'Expired', '#D92D20'),
-                  chip('missing', 'Missing', '#D92D20'),
-                  chip('expiring', 'Expiring', '#F59E0B'),
-                  chip('valid', 'Valid', '#1F9D55'),
-                ]}
-              />
+              {/* Four counts that are also the filter: tap one to see only those, again for all. */}
+              <View style={s.stats}>
+                {(['expired', 'missing', 'expiring', 'valid'] as const).map((k) => (
+                  <StatTile key={k} state={k} n={first ? null : counts[k]} on={filter === k} onPress={() => setFilter(filter === k ? 'all' : k)} />
+                ))}
+              </View>
               <ListSearch value={query} onChangeText={setQuery} placeholder={kind === 'Vehicle' ? 'Search plate or document' : 'Search driver or document'} />
-              {!first ? <Text style={listPage.count}>{shown.length} {shown.length === 1 ? 'folder' : 'folders'}</Text> : null}
+              {!first ? <Text style={listPage.count}>{filter === 'all' ? `${shown.length} ${kind === 'Vehicle' ? 'trucks' : 'drivers'}` : `${shown.length} with ${TONE[filter].label.toLowerCase()} documents`}</Text> : null}
             </View>
           }
-          renderItem={({ item: g }) => <Folder group={g} onPress={() => setOpenId(g.owner.id)} />}
+          renderItem={({ item: g }) => <OwnerRow group={g} onPress={() => setOpenId(g.owner.id)} />}
           ListEmptyComponent={
             first ? (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                {[0, 1, 2, 3].map((i) => <View key={i} style={{ width: '48.4%' }}><SkeletonBlock height={132} radius={14} /></View>)}
+              <View style={{ gap: 8 }}>
+                {[0, 1, 2, 3, 4].map((i) => <SkeletonBlock key={i} height={66} radius={16} />)}
               </View>
             ) : (
               <EmptyState
@@ -455,24 +446,53 @@ function summary(g: Group) {
   return { state, text, onFile, attention: expired + missing + expiring };
 }
 
-/** One driver's or truck's folder in the grid: a tab, then the body in the colour of its worst document. */
-function Folder({ group: g, onPress }: { group: Group; onPress: () => void }) {
+/** A count that is also a filter: the state's colour, the number, its name. */
+function StatTile({ state, n, on, onPress }: { state: Exclude<State, 'optional'>; n: number | null; on: boolean; onPress: () => void }) {
+  const t = TONE[state];
+  return (
+    <TouchableOpacity style={[s.stat, { backgroundColor: on ? t.fg : '#FFFFFF', borderColor: on ? t.fg : n ? t.edge : '#ECECEF' }]} activeOpacity={0.8} onPress={onPress}
+      accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${n ?? 0} ${t.label}${on ? ', showing only these' : ''}`}>
+      <Text style={[s.statNum, { color: on ? '#FFFFFF' : n ? t.fg : '#B4B4BD' }]}>{n == null ? '–' : n}</Text>
+      <Text style={[s.statLabel, { color: on ? 'rgba(255,255,255,0.85)' : MUTED }]} numberOfLines={1}>{t.label}</Text>
+    </TouchableOpacity>
+  );
+}
+
+/** One coloured mark per document: filled for on file, an outline when missing. */
+function SlotDots({ slots }: { slots: Slot[] }) {
+  const list = slots.filter((x) => x.state !== 'optional' || x.doc).sort((a, b) => RANK[a.state] - RANK[b.state]);
+  return (
+    <View style={s.dots}>
+      {list.map((x) => {
+        const t = TONE[x.state];
+        return <View key={x.type.id} style={[s.dotDoc, x.state === 'missing' ? { borderWidth: 1.5, borderColor: t.fg, backgroundColor: '#FFFFFF' } : { backgroundColor: x.state === 'valid' ? '#1F9D55' : x.state === 'expiring' ? '#F59E0B' : '#D92D20' }]} />;
+      })}
+    </View>
+  );
+}
+
+/** One driver or truck: face, name, a dot per document, and the count to deal with (or a green tick). */
+function OwnerRow({ group: g, onPress }: { group: Group; onPress: () => void }) {
   const sum = summary(g);
   const tone = TONE[sum.state];
+  const worst = g.slots.slice().sort((a, b) => RANK[a.state] - RANK[b.state])[0];
   return (
-    <TouchableOpacity style={s.folderWrap} activeOpacity={0.8} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${g.owner.name} folder, ${sum.onFile} documents, ${sum.text}`}>
-      <View style={[s.folderTab, { backgroundColor: tone.fold }]} />
-      <View style={[s.folder, { backgroundColor: tone.bg, borderColor: tone.edge }]}>
-        <View style={s.folderTop}>
-          {g.owner.kind === 'Driver' ? <CompanyAvatar name={g.owner.name} url={g.owner.photo} size={34} /> : (
-            <View style={[s.folderIcon, { backgroundColor: '#FFFFFF' }]}><Truck size={17} color={tone.fg} /></View>
-          )}
-          {sum.attention ? <View style={[s.folderBadge, { backgroundColor: tone.fg }]}><Text style={s.folderBadgeText}>{sum.attention}</Text></View> : null}
-        </View>
-        <Text style={s.folderName} numberOfLines={1}>{g.owner.name}</Text>
-        <Text style={s.folderCount}>{sum.onFile} {sum.onFile === 1 ? 'document' : 'documents'}</Text>
-        <Text style={[s.folderState, { color: tone.fg }]} numberOfLines={1}>{sum.text}</Text>
+    <TouchableOpacity style={s.row} activeOpacity={0.8} onPress={onPress} accessibilityRole="button" accessibilityLabel={`${g.owner.name}, ${sum.onFile} documents, ${sum.text}`}>
+      {g.owner.kind === 'Driver' ? <CompanyAvatar name={g.owner.name} url={g.owner.photo} size={40} /> : (
+        <View style={s.truckIcon}><Truck size={18} color={MUTED} /></View>
+      )}
+      <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+        <Text style={s.rowName} numberOfLines={1}>{g.owner.name}</Text>
+        <SlotDots slots={g.slots} />
       </View>
+      {sum.attention ? (
+        <View style={{ alignItems: 'flex-end', gap: 3, maxWidth: 120 }}>
+          <View style={[s.rowBadge, { backgroundColor: tone.fg }]}><Text style={s.rowBadgeText}>{sum.attention}</Text></View>
+          {worst && worst.state !== 'valid' && worst.state !== 'optional' ? <Text style={[s.rowWorst, { color: tone.fg }]} numberOfLines={1}>{worst.type.name}</Text> : null}
+        </View>
+      ) : (
+        <View style={s.okBadge}><Check size={15} color="#FFFFFF" strokeWidth={3} /></View>
+      )}
     </TouchableOpacity>
   );
 }
@@ -777,6 +797,19 @@ const s = StyleSheet.create({
   segText: { fontSize: 13, fontWeight: '600', color: MUTED },
   segTextOn: { color: INK },
   segCount: { fontSize: 12, fontWeight: '700', color: '#9898A4', fontVariant: ['tabular-nums'] },
+  stats: { flexDirection: 'row', gap: 8 },
+  stat: { flex: 1, alignItems: 'center', gap: 1, borderWidth: 1.5, borderRadius: 14, paddingVertical: 9 },
+  statNum: { fontSize: 20, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  statLabel: { fontSize: 11.5, fontWeight: '700' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#ECECEF', paddingHorizontal: 12, paddingVertical: 11 },
+  truckIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#F1F1F3', alignItems: 'center', justifyContent: 'center' },
+  rowName: { fontSize: 15, fontWeight: '700', color: INK, letterSpacing: -0.2 },
+  dots: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  dotDoc: { width: 16, height: 6, borderRadius: 3 },
+  rowBadge: { minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 7, alignItems: 'center', justifyContent: 'center' },
+  rowBadgeText: { fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' },
+  rowWorst: { fontSize: 11.5, fontWeight: '700' },
+  okBadge: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#1F9D55', alignItems: 'center', justifyContent: 'center' },
   folderWrap: { flex: 1, maxWidth: '48.6%' },
   folderTab: { width: '46%', height: 13, borderTopLeftRadius: 9, borderTopRightRadius: 9 },
   folder: { borderWidth: 1, borderRadius: 14, borderTopLeftRadius: 0, padding: 11, gap: 3, minHeight: 122 },

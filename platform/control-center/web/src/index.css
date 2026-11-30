@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+/* Linaul Control Center — same palette as the platform plan: warm neutrals, Linaul orange, dark ink sidebar. */
+@theme {
+  --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+  --color-bg: #F6F5F3;
+  --color-surface: #FFFFFF;
+  --color-sunk: #EFEDEA;
+  --color-line: #E2DFDA;
+  --color-ink: #24211F;
+  --color-muted: #6E6863;
+  --color-accent: #FD4D03;
+  --color-accent-soft: #FFEDE4;
+  --color-accent-ink: #C23A00;
+  --color-ok: #1E8E4E;
+  --color-ok-soft: #E3F4EA;
+  --color-warn: #B26A00;
+  --color-warn-soft: #FDF1DC;
+  --color-bad: #C0352B;
+  --color-bad-soft: #FBE7E5;
+  --color-info: #2A62C9;
+  --color-info-soft: #E5EDFB;
+}
+
+html, body, #root { height: 100%; }
+body { background: var(--color-bg); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+.tabular { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

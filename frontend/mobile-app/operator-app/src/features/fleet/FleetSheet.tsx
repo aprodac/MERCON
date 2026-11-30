@@ -32,11 +32,12 @@ import { SILENT_COLOR, STATE_STYLE, TONE, unitState, unitTone, type UnitTone } f
 import { ArrivalRow, DriverRow, GLASS, PanelIconButton, ShareEtaButton, UnitDetails, UnitHead, type Glass, type OpenMedia } from './LivePanels';
 import type { MapTheme } from './mapStyle';
 import { agoText, formatDuration, formatKm, isSilent, located, nextStop, type EtaInfo } from './fleetModel';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
 const LINE = '#E9E9EC';
-const BRAND = '#FA634E';
+const BRAND = Colors.primary;
 
 
 /** How far a finger has to travel before a swipe or drag counts. */

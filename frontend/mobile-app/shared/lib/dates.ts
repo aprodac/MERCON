@@ -20,6 +20,12 @@ export function companyTimeZone(): string {
   return companyZone;
 }
 
+/** Forget the time zone (company-code builds, when another company is chosen). */
+export function resetCompanyTimeZone() {
+  companyZone = DEFAULT_TIME_ZONE;
+  zoneRequest = null;
+}
+
 /** Reads the company time zone from the server once; call at app start. */
 export function loadCompanyTimeZone(): Promise<string> {
   if (!zoneRequest) {

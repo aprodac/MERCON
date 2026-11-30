@@ -27,6 +27,14 @@ export interface ServerSnapshotStatus {
   running: { startedAt: string; state: string } | null;
 }
 
+export interface ModuleHistoryEntry {
+  id: string;
+  at: string;
+  by: string;
+  pack: string | null;
+  changes: { key: string; label: string; from: string; to: string }[];
+}
+
 export const settingsService = {
   async getPublic(): Promise<PublicSettings> {
     try {
@@ -125,6 +133,12 @@ export const settingsService = {
   }> {
     const res = await api.get('/settings/audit-logs', { params });
     return res.data;
+  },
+
+  /** Settings → Modules change history (who changed which module or feature, newest first). */
+  async getModuleHistory(): Promise<ModuleHistoryEntry[]> {
+    const res = await api.get<ApiResponse<ModuleHistoryEntry[]>>('/settings/module-history');
+    return res.data.data;
   },
 
   /**

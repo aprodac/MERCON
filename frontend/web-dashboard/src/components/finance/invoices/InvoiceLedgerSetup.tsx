@@ -22,7 +22,7 @@ const SETUP_KEY = ['invoices', 'ledger-setup'];
 
 const isAdminUser = () => {
   const role = authStore.getUser()?.role as string | undefined;
-  return role === 'Admin' || role === 'SuperAdmin';
+  return role === 'Admin';
 };
 
 /** The invoice posting accounts and the chart they're picked from. */

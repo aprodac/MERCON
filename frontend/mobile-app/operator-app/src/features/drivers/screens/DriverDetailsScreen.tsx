@@ -182,11 +182,12 @@ export default function DriverDetailsScreen() {
                 </Card>
               )}
 
-              {/* Three numbers, one strip */}
+              {/* The numbers, one strip */}
               <Card>
                 <View style={s.figures}>
                   <Figure value={String(performance.completedTrips)} label="Trips done" />
-                  <Figure value={performance.onTimeRatePct == null ? '—' : `${Math.round(performance.onTimeRatePct)}%`} label="On time" />
+                  {/* On time lives in the month card below — one definition (the delay report's), not two numbers that disagree. */}
+                  {assignment?.vehicle?.plateNumber || vehicle ? <Figure value={vehicle?.plateNumber ?? assignment?.vehicle?.plateNumber ?? '—'} label="Truck" /> : null}
                   <Figure value={monthYear(driver.createdAt)} label="Joined" />
                 </View>
               </Card>

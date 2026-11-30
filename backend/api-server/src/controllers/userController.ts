@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { logger } from '../utils/logger';
 import { prisma } from '../db';
+import { noRoomMessage } from '../services/plan/access';
 import bcrypt from 'bcrypt';
 import { logAuditEvent } from '../services/auditService';
 
@@ -8,15 +9,9 @@ import { logAuditEvent } from '../services/auditService';
 // record) are listed by the Drivers module, never here.
 export const getUsers = async (req: Request, res: Response) => {
   try {
-    const requesterId = (req as any).user?.id;
-    const requester = requesterId ? await prisma.user.findUnique({ where: { id: requesterId }, select: { role: true, isSuperAdmin: true } }) : null;
-    const isRequesterSuperAdmin = Boolean(requester?.isSuperAdmin || requester?.role === 'SuperAdmin');
-
+    // Everyone sees the accounts with platform (superadmin) access too, so a client's admins know
+    // who at Linaul can reach their system; only superadmins can change those accounts (update/delete below).
     const whereClause: any = { role: { not: 'Driver' }, driver: { is: null } };
-    if (!isRequesterSuperAdmin) {
-      whereClause.isSuperAdmin = false;
-      whereClause.role = { notIn: ['Driver', 'SuperAdmin'] };
-    }
 
     const users = await prisma.user.findMany({
       where: whereClause,
@@ -58,11 +53,8 @@ export const createUser = async (req: Request, res: Response) => {
 
     const requesterId = (req as any).user?.id;
     const requester = requesterId ? await prisma.user.findUnique({ where: { id: requesterId }, select: { role: true, isSuperAdmin: true } }) : null;
-    const isRequesterSuperAdmin = Boolean(requester?.isSuperAdmin || requester?.role === 'SuperAdmin');
+    const isRequesterSuperAdmin = Boolean(requester?.isSuperAdmin);
 
-    if (role === 'SuperAdmin' && !isRequesterSuperAdmin) {
-      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Only a SuperAdmin can create a SuperAdmin account' } });
-    }
 
     const cleanPhone = phone ? String(phone).trim() : null;
     const cleanEmail = email ? String(email).trim() : null;
@@ -88,6 +80,12 @@ export const createUser = async (req: Request, res: Response) => {
 
     const password_hash = await bcrypt.hash(password, 10);
     const isActive = status ? status === 'Active' : true;
+
+    // Linaul plan limit on active office users.
+    if (isActive) {
+      const noRoom = await noRoomMessage('users');
+      if (noRoom) return res.status(409).json({ success: false, error: { code: 'PLAN_LIMIT', message: noRoom } });
+    }
 
     const newUser = await prisma.user.create({
       data: {
@@ -138,24 +136,20 @@ export const updateUser = async (req: Request, res: Response) => {
 
     const requesterId = (req as any).user?.id;
     const requester = requesterId ? await prisma.user.findUnique({ where: { id: requesterId }, select: { role: true, isSuperAdmin: true } }) : null;
-    const isRequesterSuperAdmin = Boolean(requester?.isSuperAdmin || requester?.role === 'SuperAdmin');
+    const isRequesterSuperAdmin = Boolean(requester?.isSuperAdmin);
 
-    const targetUser = await prisma.user.findUnique({ where: { id: id as string }, select: { id: true, role: true, isSuperAdmin: true, driver: { select: { id: true } } } });
+    const targetUser = await prisma.user.findUnique({ where: { id: id as string }, select: { id: true, role: true, isActive: true, isSuperAdmin: true, driver: { select: { id: true } } } });
     if (!targetUser) {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found' } });
     }
     if (isDriverLogin(targetUser)) return res.status(403).json(DRIVER_LOGIN_FORBIDDEN);
 
     // Protection rule: Only a SuperAdmin can edit a SuperAdmin account
-    const isTargetSuperAdmin = Boolean(targetUser.isSuperAdmin || targetUser.role === 'SuperAdmin');
+    const isTargetSuperAdmin = Boolean(targetUser.isSuperAdmin);
     if (isTargetSuperAdmin && !isRequesterSuperAdmin) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Only a SuperAdmin can modify a SuperAdmin account' } });
     }
 
-    // Protection rule: Only a SuperAdmin can assign or promote a user to SuperAdmin role
-    if (role === 'SuperAdmin' && !isRequesterSuperAdmin) {
-      return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Only a SuperAdmin can assign the SuperAdmin role' } });
-    }
 
     // Target hierarchy rule: Operators cannot modify Admin accounts
     if (requester?.role === 'Operator' && targetUser.role === 'Admin') {
@@ -174,6 +168,11 @@ export const updateUser = async (req: Request, res: Response) => {
     }
     if (role) dataToUpdate.role = role;
     if (status) dataToUpdate.isActive = status === 'Active';
+    // Switching an office user back on counts against the Linaul plan limit.
+    if (dataToUpdate.isActive === true && !targetUser.isActive && !targetUser.isSuperAdmin && ['Admin', 'Operator'].includes(String(role ?? targetUser.role))) {
+      const noRoom = await noRoomMessage('users');
+      if (noRoom) return res.status(409).json({ success: false, error: { code: 'PLAN_LIMIT', message: noRoom } });
+    }
     if (password) {
       dataToUpdate.password_hash = await bcrypt.hash(password, 10);
     }
@@ -244,8 +243,8 @@ export const deleteUser = async (req: Request, res: Response) => {
     if (isDriverLogin(targetUser)) return res.status(403).json(DRIVER_LOGIN_FORBIDDEN);
 
     const requester = requesterId ? await prisma.user.findUnique({ where: { id: requesterId }, select: { isSuperAdmin: true, role: true } }) : null;
-    const isRequesterSuperAdmin = Boolean(requester?.isSuperAdmin || requester?.role === 'SuperAdmin');
-    const isTargetSuperAdmin = Boolean(targetUser.isSuperAdmin || targetUser.role === 'SuperAdmin');
+    const isRequesterSuperAdmin = Boolean(requester?.isSuperAdmin);
+    const isTargetSuperAdmin = Boolean(targetUser.isSuperAdmin);
 
     if (isTargetSuperAdmin && !isRequesterSuperAdmin) {
       return res.status(403).json({ success: false, error: { code: 'FORBIDDEN', message: 'Only a SuperAdmin can delete a SuperAdmin account' } });

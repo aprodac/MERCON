@@ -9,13 +9,12 @@ import { ArrowLeft, TriangleAlert } from 'lucide-react-native';
 import { Colors, Spacing, Radius, Typography, Shadows } from '@mercon/mobile-shared/theme/tokens';
 import { Badge } from '@mercon/mobile-shared/components/Badge';
 import { formatCalendarDate } from '@mercon/mobile-shared/lib/dates';
-import { API_URL } from '@mercon/mobile-shared/lib/api';
+import { fileOrigin } from '@mercon/mobile-shared/lib/api';
 import { useDocuments, docNameKey, docIcon, docStatus, type DriverDocument, type DocKind } from '@mercon/mobile-shared/lib/documents';
 
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 
-const FILE_BASE = API_URL.replace(/\/api\/?$/, '');
 
 const BADGE_COLORS: Record<DocKind, { color: string; bg: string }> = {
   expired: { color: '#B91C1C', bg: '#FEE2E2' },
@@ -25,7 +24,7 @@ const BADGE_COLORS: Record<DocKind, { color: string; bg: string }> = {
 };
 
 function openFile(fileUrl: string) {
-  const url = fileUrl.startsWith('http') ? fileUrl : `${FILE_BASE}${fileUrl}`;
+  const url = fileUrl.startsWith('http') ? fileUrl : `${fileOrigin()}${fileUrl}`;
   Linking.openURL(url).catch(() => {});
 }
 

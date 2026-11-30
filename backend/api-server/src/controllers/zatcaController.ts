@@ -88,7 +88,7 @@ export const activateZatcaProduction = async (req: AuthenticatedRequest, res: Re
 
 export const resetZatca = async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const config = await resetConnection({ userId: req.user?.id, isSuperAdmin: req.user?.isSuperAdmin === true || req.user?.role === 'SuperAdmin' });
+    const config = await resetConnection({ userId: req.user?.id, isSuperAdmin: req.user?.isSuperAdmin === true });
     await logAuditEvent({ req, action: 'ZATCA_CONNECTION_RESET', entityType: 'ZatcaConfig', entityId: config.id, metadata: { environment: config.environment } });
     res.json({ success: true, data: toStatus(config) });
   } catch (err) {

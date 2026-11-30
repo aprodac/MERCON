@@ -225,19 +225,20 @@ export default function DelayReportScreen() {
               <OnTimeBar onTime={sum.on_time} late={sum.late} road={road} none={sum.legs - sum.measured - road} />
             </View>
 
-            <View>
-              {tab === 'trips' ? (
-                <Sheet cols={tripCols} rows={rows} keyOf={(r) => `${r.trip_id}-${r.leg}`} onRow={(r) => router.push({ pathname: '/trip-details', params: { id: r.trip_id } })} footer={rows.length ? tripFooter : undefined} empty="No trips in this period. Change the period or a filter." />
-              ) : (
-                <Sheet cols={groupCols} rows={groups} keyOf={(g) => g.key} onRow={drill} empty="No trips in this period." />
-              )}
+            {/* How to look at it first, then the sheet (it used to sit under the table). */}
+            <View style={{ gap: 8 }}>
               <SheetTabs<Tab>
                 value={tab}
                 onChange={setTab}
                 tabs={[['trips', 'Trips', rows.length], ['driver', 'By driver', d?.groups.driver.length], ['vehicle', 'By truck', d?.groups.vehicle.length], ['route', 'By route', d?.groups.route.length], ['customer', 'By customer', d?.groups.customer.length]]}
               />
+              {tab === 'trips' ? (
+                <Sheet cols={tripCols} rows={rows} keyOf={(r) => `${r.trip_id}-${r.leg}`} onRow={(r) => router.push({ pathname: '/trip-details', params: { id: r.trip_id } })} footer={rows.length ? tripFooter : undefined} empty="No trips in this period. Change the period or a filter." />
+              ) : (
+                <Sheet cols={groupCols} rows={groups} keyOf={(g) => g.key} onRow={drill} empty="No trips in this period." />
+              )}
             </View>
-            <Text style={s.note}>{tab === 'trips' ? 'Tap a row to open the trip. Swipe the sheet sideways for more columns.' : 'Tap a row to see its trips.'} Late = more than {sum.grace_min} min over the TT.</Text>
+            <Text style={s.note}>{`Late = over ${sum.grace_min} min past the TT`}</Text>
           </>
         ) : null}
       </ScrollView>

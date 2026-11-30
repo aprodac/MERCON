@@ -78,7 +78,7 @@ export function checkPermission(userRole: UserRole | string | undefined | null, 
 export function usePermissions() {
   const user = authStore.getUser();
   const userRole = user?.role || 'Operator';
-  const isSuperAdmin = Boolean(user?.isSuperAdmin || userRole === 'SuperAdmin');
+  const isSuperAdmin = Boolean(user?.isSuperAdmin);
 
   const can = (permissionKey: string): boolean => {
     if (isSuperAdmin) return true;

@@ -1,3 +1,5 @@
+import SupportBanner from './SupportBanner';
+import PlanBanner from './PlanBanner';
 import { useEffect, useState, useRef, Suspense } from 'react';
 import { canFullscreen, enterFullscreen, fullscreenElement, isTouchDevice } from '@/utils/fullscreen';
 import { Outlet, useLocation } from 'react-router-dom';
@@ -111,6 +113,8 @@ function ShellInner() {
       />
 
       <div className="flex flex-col flex-1 min-w-0 bg-[#F8FAFC]">
+        <SupportBanner />
+        <PlanBanner />
         {!meta.hideHeader && !isHeaderCollapsed && (
           <Header
             title={meta.title}

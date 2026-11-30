@@ -5,6 +5,7 @@ import { env } from '../config/env';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcrypt';
 import { prisma } from '../db';
+import { companyPlan } from '../services/plan/access';
 import { createNotification } from './notificationController';
 import { phoneVariants } from './mobileAuthController';
 
@@ -52,6 +53,11 @@ export const login = async (req: Request, res: Response) => {
         success: false,
         error: { code: 'INVALID_CREDENTIALS', message: 'Invalid username or password' }
       });
+    }
+
+    // Linaul plan: a suspended company signs nobody in except Linaul's own accounts.
+    if (!user.isSuperAdmin && !(await companyPlan()).access.canSignIn) {
+      return res.status(403).json({ success: false, error: { code: 'COMPANY_SUSPENDED', message: 'This company’s account is paused. Contact Linaul.' } });
     }
 
     const jwtPayload = { 
@@ -110,6 +116,9 @@ export const getMe = async (req: Request, res: Response) => {
         phone: user.phone,
         role: user.role,
         isSuperAdmin: user.isSuperAdmin,
+        // A Linaul support session: who, why and until when (the web shows a banner).
+        support: (req as any).user?.support ?? null,
+        ...((req as any).user?.support ? { name: `Linaul support (${(req as any).user.support.staff_name})` } : {}),
         driver: user.driver ? {
           id: user.driver.id,
           first_name: user.driver.first_name,

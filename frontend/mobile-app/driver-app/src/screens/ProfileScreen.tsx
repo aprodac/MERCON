@@ -9,14 +9,16 @@ import Svg, { Path, G, Circle } from 'react-native-svg';
 import {
   FileText, Truck, Settings, IdCard, Globe, ShieldCheck,
   ChevronRight, ChevronLeft, ChevronDown, Camera, CheckCircle2, Award, Check, Wallet, X, Lock, ExternalLink,
-User, HeartPulse, HelpCircle, LogOut, Bell, Siren, ChevronRight as ChevronRightIcon } from 'lucide-react-native';
+User, HeartPulse, HelpCircle, LogOut, Bell, Siren, CalendarDays, ChevronRight as ChevronRightIcon } from 'lucide-react-native';
+import { myLeaveApi } from '@mercon/mobile-shared/lib/leave';
+import { allows, fetchModuleState } from '@mercon/mobile-shared/lib/modules';
 import { Avatar } from '@mercon/mobile-shared/components/Avatar';
 import { DriverChargePill } from '../components/DriverChargePill';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { useProfile } from '../hooks/use-profile';
 import { initialsOf } from '../services/profile';
 import { useDocuments, docTypeLabel, docStatus } from '@mercon/mobile-shared/lib/documents';
-import { API_URL } from '@mercon/mobile-shared/lib/api';
+import { fileOrigin } from '@mercon/mobile-shared/lib/api';
 import { useLanguage, formatCurrency } from '@mercon/mobile-shared/lib/language-context';
 import { useNotifications } from '../hooks/use-notifications';
 import { HelpSupportSheet } from '../components/HelpSupportSheet';
@@ -24,10 +26,9 @@ import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const FILE_BASE = API_URL.replace(/\/api\/?$/, '');
 
 function openFile(fileUrl: string) {
-  const url = fileUrl.startsWith('http') ? fileUrl : `${FILE_BASE}${fileUrl}`;
+  const url = fileUrl.startsWith('http') ? fileUrl : `${fileOrigin()}${fileUrl}`;
   Linking.openURL(url).catch(() => {});
 }
 
@@ -83,7 +84,7 @@ async function shareDocToWhatsApp(
     vehiclePlate ? `*Assigned Vehicle:* ${vehiclePlate}` : null,
     `*Expiry Date:* ${doc.expiry}`,
     `*Status:* ${doc.statusLabel}`,
-    doc.fileUrl ? `*Document Link:* ${doc.fileUrl.startsWith('http') ? doc.fileUrl : `${FILE_BASE}${doc.fileUrl}`}` : null,
+    doc.fileUrl ? `*Document Link:* ${doc.fileUrl.startsWith('http') ? doc.fileUrl : `${fileOrigin()}${doc.fileUrl}`}` : null,
   ].filter(Boolean).join('\n');
 
   const encodedText = encodeURIComponent(text);
@@ -152,6 +153,12 @@ export default function ProfileScreen() {
   const [avatarZoomed, setAvatarZoomed] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState<any | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  // "My leave" only where the office uses leave (module driver-leave); a 403 hides it.
+  const [leaveOn, setLeaveOn] = useState(false);
+  useFocusEffect(React.useCallback(() => { myLeaveApi.list().then(() => setLeaveOn(true), () => setLeaveOn(false)); }, []));
+  // Documents hide while the Documents module is off for the company (Settings → Modules on the web).
+  const [documentsOn, setDocumentsOn] = useState(true);
+  useFocusEffect(React.useCallback(() => { fetchModuleState().then((st) => setDocumentsOn(allows(st, { module: 'documents' }))); }, []));
   const { items: notifications } = useNotifications();
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
@@ -186,7 +193,7 @@ export default function ProfileScreen() {
     if (!rawAvatar) return null;
     return rawAvatar.startsWith('http') || rawAvatar.startsWith('data:')
       ? rawAvatar
-      : `${FILE_BASE}${rawAvatar}`;
+      : `${fileOrigin()}${rawAvatar}`;
   }, [rawAvatar]);
 
   const langTag = language === 'ur' ? 'اردو / EN' : 'EN / اردو';
@@ -344,6 +351,8 @@ export default function ProfileScreen() {
           </TouchableOpacity>
           <View style={styles.menuDivider} />
 
+{documentsOn && (
+            <>
           <TouchableOpacity style={styles.menuItem} activeOpacity={0.7} onPress={() => router.push('/documents' as any)}>
             <View style={[styles.iconCircle, { backgroundColor: '#EFF6FF' }]}>
               <FileText size={20} color="#2563EB" strokeWidth={1.8} />
@@ -354,6 +363,8 @@ export default function ProfileScreen() {
             <ChevronRightIcon size={18} color="#A1A1AA" style={flipInRTL} />
           </TouchableOpacity>
           <View style={styles.menuDivider} />
+            </>
+          )}
 
           <TouchableOpacity style={styles.menuItem} activeOpacity={0.7} onPress={() => router.push('/notifications' as any)}>
             <View style={[styles.iconCircle, { backgroundColor: '#FFF0ED' }]}>
@@ -396,6 +407,22 @@ export default function ProfileScreen() {
             <ChevronRightIcon size={18} color="#A1A1AA" style={flipInRTL} />
           </TouchableOpacity>
           <View style={styles.menuDivider} />
+
+          {leaveOn && (
+            <>
+              <TouchableOpacity style={styles.menuItem} activeOpacity={0.7} onPress={() => router.push('/leave' as any)}>
+                <View style={[styles.iconCircle, { backgroundColor: '#F3E8FF' }]}>
+                  <CalendarDays size={20} color="#7C3AED" strokeWidth={1.8} />
+                </View>
+                <View style={styles.menuTextCol}>
+                  <Text style={styles.menuItemTitle}>{t('title_my_leave', 'My leave')}</Text>
+                  <Text style={styles.menuItemSub}>{t('menu_my_leave_sub', 'Ask for days off')}</Text>
+                </View>
+                <ChevronRightIcon size={18} color="#A1A1AA" style={flipInRTL} />
+              </TouchableOpacity>
+              <View style={styles.menuDivider} />
+            </>
+          )}
 
           <TouchableOpacity style={styles.menuItem} activeOpacity={0.7} onPress={() => router.push('/change-password' as any)}>
             <View style={[styles.iconCircle, { backgroundColor: '#ECFDF5' }]}>
@@ -552,7 +579,7 @@ export default function ProfileScreen() {
                     onPress={() => openFile(selectedDoc.fileUrl!)}
                   >
                     <Image
-                      source={{ uri: selectedDoc.fileUrl.startsWith('http') ? selectedDoc.fileUrl : `${FILE_BASE}${selectedDoc.fileUrl}` }}
+                      source={{ uri: selectedDoc.fileUrl.startsWith('http') ? selectedDoc.fileUrl : `${fileOrigin()}${selectedDoc.fileUrl}` }}
                       style={styles.docImagePreviewImg}
                       resizeMode="cover"
                     />

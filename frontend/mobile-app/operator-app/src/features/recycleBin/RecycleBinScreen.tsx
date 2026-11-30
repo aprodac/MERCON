@@ -92,7 +92,7 @@ export default function RecycleBinScreen() {
       <AppTopBar title="Recycle bin" />
       <ScrollView
         contentContainerStyle={{ paddingTop: 12, paddingBottom: 120, gap: 14 }}
-        refreshControl={<RefreshControl refreshing={bin.isRefetching} onRefresh={() => bin.refetch()} tintColor="#FA634E" />}
+        refreshControl={<RefreshControl refreshing={bin.isRefetching} onRefresh={() => bin.refetch()} tintColor={Colors.primary} />}
       >
         {items.length ? <Chips options={chips} value={active} onChange={setType} /> : null}
         <View style={s.pad}>

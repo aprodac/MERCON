@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
-import { FileCheck2, FilePlus2, HandCoins, Pencil, Send, Trash2, Truck, XCircle, type LucideIcon } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { FileCheck2, FilePlus2, HandCoins, Pencil, Send, Trash2, Truck, Undo2, XCircle, type LucideIcon } from 'lucide-react';
 import type { Invoice } from '@mercon/shared-types';
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -15,6 +14,9 @@ import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
 import { InvoiceActions, InvoiceStateChip } from './InvoiceActions';
 import { InvoiceTripSheetButton } from './InvoiceTripSheetButton';
+import { CreditNoteList, RowMenu } from '@/components/finance/credits/CreditNoteList';
+import { ReversePaymentDialog, type PaymentToReverse } from '@/components/finance/payments/ReversePaymentDialog';
+import { useCreditWorkflow } from '@/components/finance/credits/useCreditWorkflow';
 import type { InvoiceCommand } from './useInvoiceWorkflow';
 
 const n = (v: number | string | null | undefined) => Number(v ?? 0);
@@ -27,6 +29,7 @@ const ACTIVITY: Record<string, { label: string; icon: LucideIcon; tone?: keyof t
   INVOICE_SENT: { label: 'Sent', icon: Send, tone: 'violet' },
   INVOICE_VOIDED: { label: 'Voided', icon: XCircle, tone: 'negative' },
   INVOICE_DRAFT_DELETED: { label: 'Draft deleted', icon: Trash2, tone: 'negative' },
+  INVOICE_PAYMENT_REVERSED: { label: 'Payment reversed', icon: Undo2, tone: 'negative' },
 };
 const CHANNEL: Record<string, string> = { whatsapp: 'by WhatsApp', email: 'by email', copy: 'message copied', download: 'PDF downloaded', print: 'printed' };
 
@@ -60,8 +63,9 @@ function ActivityList({ id }: { id: string }) {
               <p className="font-medium text-foreground">
                 {meta.label}
                 {a.details.channel && <span className="font-normal text-muted-foreground"> {CHANNEL[a.details.channel] ?? a.details.channel}</span>}
-                {a.action === 'INVOICE_PAYMENT_RECORDED' && a.details.amount !== undefined && <span className="fin-num font-normal"> · SAR {formatMoney(a.details.amount)}</span>}
+                {(a.action === 'INVOICE_PAYMENT_RECORDED' || a.action === 'INVOICE_PAYMENT_REVERSED') && a.details.amount !== undefined && <span className="fin-num font-normal"> · SAR {formatMoney(a.details.amount)}</span>}
               </p>
+              {a.action === 'INVOICE_PAYMENT_REVERSED' && a.details.reason && <p className="text-[11px] text-foreground">“{a.details.reason}”{a.details.reversal_entry ? ` · ${a.details.reversal_entry}` : ''}</p>}
               <p className="text-[11px] text-muted-foreground">
                 {formatDate(a.at)} {new Date(a.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                 {a.by && ` · ${a.by}`}
@@ -74,58 +78,43 @@ function ActivityList({ id }: { id: string }) {
   );
 }
 
-/** The invoice's credit notes, each with its reason and a two-step Void. */
-function CreditNotes({ invoiceId }: { invoiceId: string }) {
-  const queryClient = useQueryClient();
-  const { data } = useQuery({ queryKey: ['credit-notes', invoiceId], queryFn: () => financeService.getCreditNotes({ invoice_id: invoiceId }) });
-  const [confirmId, setConfirmId] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const notes: CreditNote[] = data ?? [];
-  if (!notes.length) return null;
-  const doVoid = async (n: CreditNote) => {
-    setBusyId(n.id);
-    try {
-      await financeService.voidCreditNote(n.id);
-      toast.success(`${n.ref_id} voided; the invoice balance is back`);
-      ['invoices', 'credit-notes', 'finance-reports'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error?.message || 'Could not void the credit note.');
-    } finally {
-      setBusyId(null);
-      setConfirmId(null);
-    }
-  };
+/**
+ * Credit notes on this invoice, and credit from the customer's other notes used on it — each with
+ * Refund / Use on another invoice / Void. An invoice that still owes shows the customer's unused credit.
+ */
+function CreditNotes({ invoice, canTakeCredit }: { invoice: Invoice; canTakeCredit: boolean }) {
+  const { data } = useQuery({ queryKey: ['credit-notes', 'customer', invoice.customerId], queryFn: () => financeService.getCreditNotes({ customer_id: invoice.customerId }) });
+  const flow = useCreditWorkflow();
+  const all: CreditNote[] = data ?? [];
+  const own = all.filter((x) => x.invoice_id === invoice.id);
+  const usedHere = all.filter((x) => x.invoice_id !== invoice.id && x.status === 'Issued' && x.applications.some((a) => a.invoice_id === invoice.id));
+  const available = all.filter((x) => x.status === 'Issued').reduce((t, x) => t + Number(x.remaining_amount), 0);
+  if (!own.length && !usedHere.length && !(canTakeCredit && available > 0.005)) return null;
   return (
-    <div className="space-y-1.5">
-      <p className="text-[11px] font-medium text-muted-foreground">Credit notes</p>
-      <ul className="divide-y rounded-lg border">
-        {notes.map((n) => {
-          const voided = n.status === 'Void';
-          return (
-            <li key={n.id} className={cn('flex items-center justify-between gap-3 px-3 py-2 text-xs', voided && 'text-muted-foreground')}>
-              <div className="min-w-0">
-                <p className="font-medium text-foreground">
-                  {n.ref_id} <span className="font-normal text-muted-foreground">· {formatDate(n.credit_date)}{voided ? ' · voided' : ''}</span>
-                </p>
-                <p className="truncate text-[11px] text-muted-foreground" title={n.lines.map((l) => l.description).join(', ')}>{n.reason}</p>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <span className={cn('fin-num font-semibold', voided ? 'line-through' : TONE_CLASSES.warning.fg)}>−{formatMoney(n.total_amount)}</span>
-                {!voided &&
-                  (confirmId === n.id ? (
-                    <button type="button" disabled={busyId === n.id} onClick={() => doVoid(n)} className={cn('rounded px-1.5 py-0.5 text-[11px] font-medium', TONE_CLASSES.negative.bg, TONE_CLASSES.negative.fg)}>
-                      {busyId === n.id ? 'Voiding…' : 'Confirm void'}
-                    </button>
-                  ) : (
-                    <button type="button" onClick={() => setConfirmId(n.id)} className="text-[11px] text-muted-foreground hover:text-foreground">
-                      Void
-                    </button>
-                  ))}
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+    <div className="space-y-2">
+      {canTakeCredit && available > 0.005 && (
+        <div className={cn('flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs', TONE_CLASSES.info.bg, TONE_CLASSES.info.border)}>
+          <span className={TONE_CLASSES.info.fg}>
+            {invoice.customer?.name ?? 'This customer'} has <span className="fin-num font-semibold">SAR {formatMoney(available)}</span> of unused credit.
+          </span>
+          <button type="button" onClick={() => flow.useOnInvoice(invoice)} className={cn('shrink-0 rounded-md px-2 py-1 text-[11px] font-medium hover:underline', TONE_CLASSES.info.fg)}>
+            Use on this invoice
+          </button>
+        </div>
+      )}
+      {own.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-medium text-muted-foreground">Credit notes</p>
+          <CreditNoteList notes={own} invoiceId={invoice.id} flow={flow} />
+        </div>
+      )}
+      {usedHere.length > 0 && (
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-medium text-muted-foreground">Credit from other credit notes</p>
+          <CreditNoteList notes={usedHere} invoiceId={invoice.id} flow={flow} />
+        </div>
+      )}
+      {flow.sheets}
     </div>
   );
 }
@@ -150,6 +139,7 @@ export function InvoiceRecord({
 }) {
   const { data, isLoading, isError } = useQuery({ queryKey: invoiceDetailKey(id), queryFn: () => financeService.getInvoiceById(id) });
   const inv: Invoice | undefined = data?.data;
+  const [reversing, setReversing] = useState<PaymentToReverse | null>(null);
 
   if (isLoading) {
     return (
@@ -262,7 +252,8 @@ export function InvoiceRecord({
           </TabsContent>
 
           <TabsContent value="payments" className="mt-0 space-y-3">
-            <CreditNotes invoiceId={inv.id} />
+            <ReversePaymentDialog payment={reversing} onClose={() => setReversing(null)} />
+            <CreditNotes invoice={inv} canTakeCredit={state === 'unpaid' || state === 'part_paid' || state === 'overdue'} />
             {payments.length === 0 ? (
               <p className="py-6 text-center text-xs text-muted-foreground">
                 {state === 'draft' ? 'Issue the invoice before recording payments.' : 'No payments recorded yet.'}
@@ -270,14 +261,30 @@ export function InvoiceRecord({
             ) : (
               <ul className="divide-y rounded-lg border">
                 {payments.map((p: any) => (
-                  <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                  <li key={p.id} className="group flex items-center justify-between gap-3 px-3 py-2 text-xs">
                     <div>
                       <p className="font-medium text-foreground">{formatDate(p.payment_date)}</p>
                       <p className="text-[11px] text-muted-foreground">
                         {[p.payment_method, p.reference, p.account ? `into ${p.account.name}` : null].filter(Boolean).join(' · ')}
                       </p>
                     </div>
-                    <span className={cn('fin-num font-semibold', TONE_CLASSES.positive.fg)}>{formatMoney(p.amount)}</span>
+                    <span className="flex items-center gap-1">
+                      <span className={cn('fin-num font-semibold', TONE_CLASSES.positive.fg)}>{formatMoney(p.amount)}</span>
+                      {state !== 'void' && (
+                        <RowMenu
+                          label={`Actions for payment of ${formatMoney(p.amount)}`}
+                          items={[{
+                            label: 'Reverse payment…',
+                            icon: Undo2,
+                            danger: true,
+                            onClick: () => setReversing({
+                              kind: 'invoice', id: p.id, amount: p.amount, payment_date: p.payment_date, payment_method: p.payment_method, reference: p.reference,
+                              account: p.account?.name ?? null, journalEntryId: p.journalEntryId ?? null, docRef: inv.ref_id ?? 'the invoice', docBalance: inv.balance_due,
+                            }),
+                          }]}
+                        />
+                      )}
+                    </span>
                   </li>
                 ))}
               </ul>

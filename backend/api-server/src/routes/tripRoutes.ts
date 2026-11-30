@@ -12,7 +12,7 @@ import { autoCheckTripLog, readTripLogEntry, deleteTripPhoto, logEntryOffStop, l
 import { getTripDriverTrail } from '../controllers/driverPhoneController';
 import { addPartnerStep, createPartnerLink, getPartnerLink, getPartnerWatch, partnerPhotoUpload, revokePartnerLink } from '../controllers/partnerLinkController';
 import { authenticateJWT } from '../middlewares/auth';
-import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
+import { authorizeRoles, requireFeatureEnabled, requireModuleEnabled } from '../middlewares/rbac';
 import { validate } from '../middlewares/validate';
 import { createTripBody, listQuery, logStopDelayBody, confirmEvidenceTimeBody, confirmTripTimesBody, bulkImportTripsBody, updateTripStopBody, updateTripStopsRouteBody, extraStopChargeBody, pinBody, reviewTripChargesBody, tripStepBackBody } from '../schemas';
 import { repeatTrips, repeatTripsBody } from '../controllers/tripRepeatController';
@@ -39,7 +39,7 @@ router.post('/bulk-delete', bulkDeleteTrips);
 router.post('/bulk-update-status', bulkUpdateTripStatus);
 router.post('/bulk-assign', bulkAssignTrips);
 // Customer tracking links for several trips at once (trip list share).
-router.post('/tracking-links', validate({ body: trackingLinksBody }), getTripTrackingLinks);
+router.post('/tracking-links', requireFeatureEnabled('trips:tracking-links'), validate({ body: trackingLinksBody }), getTripTrackingLinks);
 // Create Trip: does the driver already have a trip that day?
 router.post('/same-day-check', sameDayCheck);
 router.post('/repeat', validate({ body: repeatTripsBody }), repeatTrips);
@@ -114,7 +114,7 @@ router.post('/:id/delivery/verify', deliveryVerify);
 // Phase 3: Operator WhatsApp Media Dispatch
 router.post('/:id/share-whatsapp', shareTripMediaToWhatsApp);
 // The customer tracking link for this trip (created on first ask; renew issues a new one).
-router.post('/:id/tracking-link', validate({ params: idParam, body: trackingLinkBody }), getTripTrackingLink);
+router.post('/:id/tracking-link', requireFeatureEnabled('trips:tracking-links'), validate({ params: idParam, body: trackingLinkBody }), getTripTrackingLink);
 
 export default router;
 

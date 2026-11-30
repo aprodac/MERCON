@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2, Eye, CheckCircle2, CreditCard, AlertTriangle, FileText } from 'lucide-react';
+import { Plus, Trash2, Eye, CheckCircle2, CreditCard, AlertTriangle, FileText, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 
 import { financeService } from '@/services/financeService';
+import { ReversePaymentDialog, type PaymentToReverse } from '@/components/finance/payments/ReversePaymentDialog';
 import type { Bill, BillStatus, Account } from '@mercon/shared-types';
 
 const STATUS_BADGES: Record<BillStatus, string> = {
@@ -45,6 +46,7 @@ export default function BillsPage() {
   const perPage = 25;
 
   const [viewingBill, setViewingBill] = useState<Bill | null>(null);
+  const [reversing, setReversing] = useState<PaymentToReverse | null>(null);
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
 
@@ -183,7 +185,7 @@ export default function BillsPage() {
       className: 'text-right',
       accessor: (bill) => (
         <div className="space-x-1">
-          <Button variant="ghost" size="sm" onClick={() => setViewingBill(bill)} className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground">
+          <Button variant="ghost" size="sm" onClick={() => navigate(`/finance/bills/${bill.id}`)} className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground">
             <Eye className="w-3.5 h-3.5 mr-1" />
             View
           </Button>
@@ -297,6 +299,8 @@ export default function BillsPage() {
           totalCount={pagination.total}
         />
 
+        <ReversePaymentDialog payment={reversing} onClose={() => setReversing(null)} onDone={() => setViewingBill(null)} />
+
         {/* View / Detail Modal */}
         <Dialog open={!!viewingBill} onOpenChange={() => setViewingBill(null)}>
           <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
@@ -346,9 +350,23 @@ export default function BillsPage() {
                     <span className="text-muted-foreground font-medium block mb-1">Payments Recorded</span>
                     <div className="border border-border rounded-lg divide-y divide-border/60">
                       {viewingBill.payments.map((p) => (
-                        <div key={p.id} className="p-2 flex justify-between">
+                        <div key={p.id} className="p-2 flex items-center justify-between gap-2">
                           <span className="text-muted-foreground">{new Date(p.payment_date).toLocaleDateString()} {p.payment_method ? `— ${p.payment_method}` : ''}</span>
-                          <span className="font-mono font-semibold text-emerald-700">SAR {Number(p.amount).toFixed(2)}</span>
+                          <span className="flex items-center gap-2">
+                            <span className="font-mono font-semibold text-emerald-700">SAR {Number(p.amount).toFixed(2)}</span>
+                            {viewingBill.status !== 'Void' && (
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-destructive"
+                                onClick={() => setReversing({
+                                  kind: 'bill', id: p.id, amount: p.amount, payment_date: String(p.payment_date), payment_method: p.payment_method ?? null, reference: (p as any).reference ?? null,
+                                  account: (p as any).account?.name ?? null, journalEntryId: (p as any).journalEntryId ?? null, docRef: viewingBill.ref_id ?? 'the bill', docBalance: viewingBill.balance_due,
+                                })}
+                              >
+                                <Undo2 className="size-3" /> Reverse
+                              </button>
+                            )}
+                          </span>
                         </div>
                       ))}
                     </div>

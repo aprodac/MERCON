@@ -1,0 +1,103 @@
+// Linaul Control Center database — its own Postgres database, never a client's.
+// Holds platform staff, the client list (with each client's platform key, encrypted), the last
+// status read from each client, and what staff did. No client business data.
+// docs/linaul-platform/LINAUL_PLATFORM_PLAN.html, Phase 3.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("CC_DATABASE_URL")
+}
+
+// Platform staff roles (Aprodac people). Not the client roles (Admin / Operator / Driver), which stay
+// exactly three inside every client stack.
+enum StaffRole {
+  Owner
+  Support
+  Engineer
+}
+
+enum ClientStatus {
+  Live
+  Trial
+  Demo
+  Suspended
+}
+
+model StaffUser {
+  id            String    @id @default(uuid()) @db.Uuid
+  name          String
+  email         String    @unique
+  role          StaffRole
+  password_hash String
+  // Authenticator-app secret, encrypted (CC_ENCRYPTION_KEY). Two-step sign-in is required: set up at first sign-in.
+  totp_secret   String?
+  totp_enabled  Boolean   @default(false)
+  must_change_password Boolean @default(true)
+  // Made by the seed as a stand-in until the owner names the real staff.
+  placeholder   Boolean   @default(false)
+  is_active     Boolean   @default(true)
+  last_login_at DateTime? @db.Timestamptz
+  createdAt     DateTime  @default(now()) @db.Timestamptz
+  updatedAt     DateTime  @default(now()) @updatedAt @db.Timestamptz
+
+  activity ActivityLog[]
+}
+
+model Client {
+  id               String       @id @default(uuid()) @db.Uuid
+  // Short name, the stack's CLIENT_NAME (mercon, dev, linaul-demo…).
+  key              String       @unique
+  name             String
+  status           ClientStatus @default(Live)
+  // e.g. https://mercon.tech/api — where /platform/* is reached.
+  api_base         String
+  // e.g. https://mercon.tech — the client's web dashboard (support links land here).
+  web_base         String
+  // Business pack it was set up with (shared-types BUSINESS_PACKS), informational.
+  pack             String?
+  // Release ring: 'pilot' gets a release first, 'general' after (Releases page).
+  ring             String       @default("general")
+  // Company code typed into the Linaul apps (e.g. MMT); the public directory maps it to api_base. Null = not in the apps.
+  app_code         String?      @unique
+  notes            String?
+  // The client's PLATFORM_API_KEY, encrypted (CC_ENCRYPTION_KEY). Never sent to the browser.
+  platform_key_enc String
+  archived_at      DateTime?    @db.Timestamptz
+  createdAt        DateTime     @default(now()) @db.Timestamptz
+  updatedAt        DateTime     @default(now()) @updatedAt @db.Timestamptz
+
+  snapshots ClientSnapshot[]
+  activity  ActivityLog[]
+}
+
+// The answer of GET /platform/status each time it was read (latest per client shown in the list).
+model ClientSnapshot {
+  id        String   @id @default(uuid()) @db.Uuid
+  clientId  String   @db.Uuid
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  ok        Boolean
+  status    Json?
+  error     String?
+  ms        Int?
+  createdAt DateTime @default(now()) @db.Timestamptz
+
+  @@index([clientId, createdAt])
+}
+
+model ActivityLog {
+  id        String     @id @default(uuid()) @db.Uuid
+  staffId   String?    @db.Uuid
+  staff     StaffUser? @relation(fields: [staffId], references: [id], onDelete: SetNull)
+  clientId  String?    @db.Uuid
+  client    Client?    @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  action    String
+  detail    Json?
+  createdAt DateTime   @default(now()) @db.Timestamptz
+
+  @@index([createdAt])
+  @@index([clientId, createdAt])
+}

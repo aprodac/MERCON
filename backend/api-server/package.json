@@ -24,6 +24,11 @@
     "test:routing": "node -r ts-node/register --test src/services/routing/routeProvider.test.ts src/services/routing/routeAhead.test.ts",
     "test:fleet-rules": "node -r ts-node/register --test src/tests/fleetRules.test.ts src/services/tracking/tripHalts.test.ts",
     "test:server-snapshot": "node -r ts-node/register --test src/services/hostinger/vpsSnapshot.test.ts",
+    "test:platform": "node -r ts-node/register --test src/tests/platformSignature.test.ts",
+    "test:modules": "node -r ts-node/register --test src/tests/moduleRegistry.test.ts",
+    "test:plans": "node -r ts-node/register --test src/tests/plans.test.ts",
+    "test:driver-leave": "node -r ts-node/register --test src/tests/driverLeave.test.ts",
+    "test:job-orders": "node -r ts-node/register --test src/services/jobOrders/engine.test.ts src/services/jobOrders/catalogue.test.ts",
     "test:receipt-read": "node -r ts-node/register --test src/tests/receiptRead.test.ts",
     "test:cash-flow-db": "node -r ts-node/register --test src/tests/cashFlowSigns.test.ts",
     "test:trip-financials": "node -r ts-node/register --test src/services/tripFinancials.test.ts",
@@ -39,6 +44,11 @@
     "test:trip-profitability": "node -r ts-node/register --test src/services/tripProfitability/engine.test.ts",
     "test:driver-settlement": "node -r ts-node/register --test src/tests/driverSettlement.test.ts",
     "test:credit-notes": "node -r ts-node/register --test src/tests/creditNote.test.ts",
+    "test:sales-return-db": "node -r ts-node/register --test src/tests/salesReturnRefund.test.ts",
+    "test:audit-metadata": "node -r ts-node/register --test src/tests/auditMetadata.test.ts",
+    "test:advance-settle-db": "node -r ts-node/register --test src/tests/advanceSettle.test.ts",
+    "test:supplier-credit-db": "node -r ts-node/register --test src/tests/supplierCredit.test.ts",
+    "test:payment-reversal-db": "node -r ts-node/register --test src/tests/paymentReversal.test.ts",
     "test:vat-return": "node -r ts-node/register --test src/tests/vatReturn.test.ts",
     "test:purchase-vat": "node -r ts-node/register --test src/tests/purchaseVat.test.ts",
     "test:driver-payouts": "node -r ts-node/register --test src/tests/driverPayouts.test.ts",
@@ -81,7 +91,7 @@
     "test:transit-delay-report": "node -r ts-node/register --test src/services/reports/transitDelayReport.test.ts",
     "test:fuel": "node -r ts-node/register --test src/services/fuel/fuel.test.ts",
     "test:shared-trip-sheet": "node -r ts-node/register --test src/tests/sharedTripSheet.test.ts",
-    "test:tax-invoice-pdf": "node -r ts-node/register --test src/services/taxInvoicePdf.test.ts"
+    "test:tax-invoice-pdf": "node -r ts-node/register --test src/services/taxInvoicePdf.test.ts src/utils/invoiceLineText.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"
