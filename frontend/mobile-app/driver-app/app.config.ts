@@ -185,6 +185,8 @@ export default (): ExpoConfig => ({
       });
     }) as any,
     'expo-router',
+    // iOS 27 stops apps at launch that don't use the scene life cycle (crash 30 Nov, iOS 27.2.1).
+    '../shared/tooling/with-scene-lifecycle',
     // Release signing from Codemagic's keystore (no-op elsewhere)
     '../shared/tooling/with-release-signing',
     [
