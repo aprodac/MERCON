@@ -25,6 +25,16 @@ App: **MERCON Driver**, package `tech.mercon.driver`, built with EAS (project
 - **Release the server to production first** (`dev` → `main`,
   `docs/RELEASE_PROCESS.md`): the store app talks to mercon.tech, so the
   server must already have the endpoints the app uses.
+- **Upload straight to Play (internal testing):** same run with builder
+  `github` and `play_upload` ticked (`gh workflow run eas-build.yml -f app=both
+  -f platform=android -f profile=production -f builder=github -f play_upload=true`).
+  The AAB goes to the internal testing track, rolled out to internal testers;
+  the job refuses any build not pointed at `https://mercon.tech/api`. Promote
+  to production by hand in Play Console. Uploads use the
+  `PLAY_SERVICE_ACCOUNT_JSON` repo secret = the JSON key of
+  `play-upload@mercon-play-publish.iam.gserviceaccount.com` (Google Cloud project
+  `mercon-play-publish`, set up 2026-11-30). In Play Console that account may
+  only release to testing tracks of MERCON Operator and Mercon Driver.
 
 ## 3. Location — why no "Allow all the time" review
 
