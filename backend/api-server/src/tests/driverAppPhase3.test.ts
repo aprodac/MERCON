@@ -20,6 +20,12 @@ import { deliveryPunctuality, summarisePerformance, historyFinishedAt } from '..
 import { findDriverVehicle, pickActiveMaintenance } from '../services/driverVehicle';
 import { sumDriverTripCharges } from '../services/driverCharges';
 
+// The Linaul plan check in sign-in and add-driver (services/plan/access.ts) reads Settings and
+// counts drivers/users. No database here: no plan set means no limits, and nothing counted.
+(prisma.settings as any).findUnique = async () => null;
+(prisma.driver as any).count = async () => 0;
+(prisma.user as any).count = async () => 0;
+
 function mockRes() {
   let status = 200;
   let body: any = null;
