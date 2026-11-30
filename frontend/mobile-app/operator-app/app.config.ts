@@ -61,7 +61,7 @@ const CLIENT_PROFILES = {
     // (EXPO_PUBLIC_API_URL), so it can never talk to Mercon's API by accident.
     apiUrl: process.env.EXPO_PUBLIC_API_URL || '',
     // Company-code mode (opt-in): set to the Linaul Control Center's directory, e.g.
-    // https://console.linaul.com/api/directory. Then no fixed API is needed: people type their company code.
+    // https://control.linaul.com/api/directory. Then no fixed API is needed: people type their company code.
     companyDirectory: process.env.EXPO_PUBLIC_COMPANY_DIRECTORY || '',
     brandColor: '#FD4D03',
     brandColorLight: '#FFEDE5',

@@ -1,6 +1,6 @@
 # Linaul Control Center
 
-Aprodac's console for every company on Linaul (`console.linaul.com`): the company list with health and
+Aprodac's console for every company on Linaul (`control.linaul.com`): the company list with health and
 usage, a New company wizard (kind of business, brand, connection), each company's modules, branding,
 maintenance banner and support sessions, platform staff, and a record of everything staff do.
 
@@ -53,6 +53,29 @@ applied to the company's system. The key is stored encrypted and never shown aga
 | `CC_PLACEHOLDER_PASSWORD` | First-sign-in password of the placeholder staff; leave empty to not create them |
 | `PORT` | Default 3070 |
 
+## Where it runs today
+
+On the Mercon dev server (82.29.167.128), next to the Linaul demo (`demo.linaul.com`), as its own compose
+project `linaul-control` with its own database volume — never the production server. Every push to `dev`
+deploys it in the `linaul-control` job of `.github/workflows/ci-cd-dev.yml` (a failure there never fails
+the dev deploy), then serves `https://control.linaul.com` once its DNS record points at the server:
+
+- Cloudflare → `linaul.com` → DNS → **A** record `control` → `82.29.167.128`, proxy **DNS only** (grey cloud).
+  Added later? Re-run the dev workflow (Actions → CI/CD Pipeline (Dev) → Run workflow) to get the certificate.
+
+The keys live in `/etc/aprodac/control-center.env` on that server (root only), made on the first deploy.
+**Back up `CC_ENCRYPTION_KEY`** off the server: without it the stored company keys can't be read.
+
+**First sign-in (Owner).** Set the repository secrets `LINAUL_CC_OWNER_EMAIL` and `LINAUL_CC_OWNER_PASSWORD`
+before the first deploy, or read what the first deploy made on the server:
+
+```bash
+sudo grep -E '^CC_OWNER_(EMAIL|PASSWORD)=' /etc/aprodac/control-center.env
+```
+
+(`owner@linaul.com` and a random password when no secrets were set.) That password works once: the Owner
+then chooses a new one and sets up an authenticator app (Google Authenticator, 1Password, …), required.
+
 ## Run it
 
 Local (needs a local Postgres):
@@ -72,5 +95,5 @@ Server (from the repo root, env file at `/etc/aprodac/control-center.env`, `chmo
 docker compose -f platform/control-center/docker-compose.yml --env-file /etc/aprodac/control-center.env up -d --build
 ```
 
-Then point `console.linaul.com` at the server, get its certificate, and install
-`nginx/linaul-console.conf`.
+Then point `control.linaul.com` at the server, get its certificate, and install
+`nginx/linaul-control.conf`.
