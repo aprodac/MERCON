@@ -12,7 +12,8 @@
  * plate, route) — components/RowCard.
  */
 import React, { useMemo } from 'react';
-import { View, Text, ScrollView, RefreshControl, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, RefreshControl, TouchableOpacity, StyleSheet } from 'react-native';
+import { Image } from 'expo-image';
 import { Check, CheckCheck, CircleCheckBig, ImageOff, MessageCircle, Play, TriangleAlert, Camera, type LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';

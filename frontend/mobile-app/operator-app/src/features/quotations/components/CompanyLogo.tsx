@@ -3,7 +3,8 @@
  * the image fails to load). Same look as the customer details page.
  */
 import React, { useState } from 'react';
-import { Image, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 export const initialsOf = (name: string) => {
