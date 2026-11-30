@@ -467,6 +467,21 @@ jobs:
           fi
           echo; echo "✓ Control Center healthy on 127.0.0.1:3070"
 
+          # The Linaul demo on this same server is always listed as a company (company code DEMO).
+          # Its platform key is read here and handed straight to the Control Center, never printed.
+          # Already listed: only its addresses / key are kept up to date. Skipped while the demo has no key.
+          DEMO_KEY="$(sudo bash scripts/provision/client-secrets.sh show-platform linaul 2>/dev/null | tail -n 1 | tr -d '[:space:]' || true)"
+          if [ -n "$DEMO_KEY" ]; then
+            echo "::add-mask::$DEMO_KEY"
+            docker compose -f platform/control-center/docker-compose.yml --env-file "$TMP_ENV" exec -T \
+              -e CLIENT_KEY=linaul -e CLIENT_NAME="Linaul Demo" -e CLIENT_STATUS=Demo -e CLIENT_APP_CODE=DEMO -e CLIENT_RING=pilot \
+              -e CLIENT_API_BASE=https://demo.linaul.com/api -e CLIENT_WEB_BASE=https://demo.linaul.com -e CLIENT_PLATFORM_KEY="$DEMO_KEY" \
+              control-center node dist/server/registerClient.js \
+              || echo "::warning::Could not register the Linaul demo in the Control Center (see above)."
+          else
+            echo "::warning::The Linaul demo has no platform key yet; not registered in the Control Center."
+          fi
+
       - name: Certificate and nginx for control.linaul.com
         run: |
           set -euo pipefail
