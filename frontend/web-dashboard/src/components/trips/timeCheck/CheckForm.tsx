@@ -306,7 +306,7 @@ export default function CheckForm({ tripId, row, rows, stops, duty, tz, noun, cu
         {/* Times */}
         <section>
           <SectionLabel>Times</SectionLabel>
-          <div className={cn('grid gap-2', loading && 'sm:grid-cols-2')}>
+          <div className="grid gap-2">
             <TimeField label="Arrived" iso={arrive} tz={tz} onDate={(v) => setTime('arrive', 'date', v)} onClock={(v) => setTime('arrive', 'clock', v)}
               read={readArrive} onUseRead={() => { setArrive(readArrive); setTouched(true); }} />
             {loading && (
