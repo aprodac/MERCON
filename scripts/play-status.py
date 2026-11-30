@@ -1,7 +1,8 @@
 """
 Where the two MERCON Android apps stand on Google Play, read through the
-Play Developer API with the play-upload service account (read only: it opens
-an edit, reads it and throws it away — nothing is ever committed).
+Play Developer API with the play-upload service account. The status report is
+read only: it opens an edit, reads it and throws it away. Only add-group saves
+a change (tester groups on test tracks).
 
 Prints, per app: every track (internal / closed / open / production) with its
 releases (version name, version codes, status, rollout %), the tester groups
@@ -12,11 +13,15 @@ Not in Google's API (read the Play Console dashboard for these): how many
 testers opted in, the 14-day closed-test clock, App content forms, and
 production access.
 
-Usage: PLAY_JSON='<service account key JSON>' python scripts/play-status.py
-Run by .github/workflows/play-status.yml.
+Usage (PLAY_JSON = the service account key JSON):
+  python scripts/play-status.py                    status of both apps (read only)
+  python scripts/play-status.py add-group <email>  add a Google Group as testers to
+                                                   every test track that has a release
+Run by .github/workflows/play-status.yml and play-commands.yml (/play comments).
 """
 import json
 import os
+import re
 import sys
 
 from google.oauth2 import service_account
@@ -79,8 +84,47 @@ def app_report(s: AuthorizedSession, name: str, pkg: str, internal_link: str) ->
     return out
 
 
+def add_group(s: AuthorizedSession, group: str) -> list[str]:
+    """Adds a Google Group to the testers of every test track that has a release.
+    Email-list testers set in Play Console are untouched (the API cannot see them)."""
+    if not re.fullmatch(r"[A-Za-z0-9._%+-]+@googlegroups\.com", group):
+        sys.exit(f"Not a Google Groups address: {group!r}")
+    out = [f"# Add tester group `{group}`", ""]
+    for name, pkg, _ in APPS:
+        edit = s.post(f"{API}/{pkg}/edits").json()["id"]
+        changed = []
+        try:
+            for t in s.get(f"{API}/{pkg}/edits/{edit}/tracks").json().get("tracks", []):
+                track = t["track"]
+                if track == "production" or not t.get("releases"):
+                    continue
+                cur = s.get(f"{API}/{pkg}/edits/{edit}/testers/{track}")
+                groups = cur.json().get("googleGroups", []) if cur.status_code == 200 else []
+                if group in groups:
+                    out.append(f"- {name} · {TRACK_LABEL.get(track, track)}: already there")
+                    continue
+                r = s.put(f"{API}/{pkg}/edits/{edit}/testers/{track}", json={"googleGroups": groups + [group]})
+                if r.status_code != 200:
+                    out.append(f"- {name} · {TRACK_LABEL.get(track, track)}: FAILED HTTP {r.status_code} {r.text[:200]}")
+                    continue
+                changed.append(track)
+                out.append(f"- {name} · {TRACK_LABEL.get(track, track)}: added")
+            if changed:
+                c = s.post(f"{API}/{pkg}/edits/{edit}:commit")
+                if c.status_code != 200:
+                    out.append(f"- {name}: saving FAILED HTTP {c.status_code} {c.text[:200]}")
+                edit = None
+        finally:
+            if edit:
+                s.delete(f"{API}/{pkg}/edits/{edit}")
+    return out + [""]
+
+
 def main() -> None:
     s = session()
+    if len(sys.argv) >= 3 and sys.argv[1] == "add-group":
+        write("\n".join(add_group(s, sys.argv[2])))
+        return
     lines = ["# Google Play status", ""]
     for name, pkg, link in APPS:
         lines += app_report(s, name, pkg, link)
@@ -88,12 +132,16 @@ def main() -> None:
         "_Opted-in tester count, the 14-day closed-test clock, App content forms and production access are not in Google's API — see each app's Play Console dashboard._",
         "",
     ]
-    text = "\n".join(lines)
+    write("\n".join(lines))
+
+
+def write(text: str) -> None:
+    """Prints the report, adds it to the run summary and, when PLAY_OUT is set, to that file."""
     print(text)
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary:
-        with open(summary, "a", encoding="utf-8") as f:
-            f.write(text)
+    for path in (os.environ.get("GITHUB_STEP_SUMMARY"), os.environ.get("PLAY_OUT")):
+        if path:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(text + "\n")
 
 
 if __name__ == "__main__":
