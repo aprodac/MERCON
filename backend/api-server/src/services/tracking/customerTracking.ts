@@ -172,7 +172,7 @@ export interface TrackingTripMeta {
   /** The line type: a 10 / 12 h duty has no transit time to judge stops by. */
   rate_category?: string | null;
   /** The quotation's line type — says "10 / 12 hours" when the trip's own category is empty. */
-  quotation_line_type?: string | null;
+  quotation?: { line_type: string | null } | null;
   planned_start: Date | null;
   actual_start: Date | null;
   actual_end: Date | null;
@@ -436,7 +436,7 @@ export function buildPublicTracking(input: {
       ref: meta.ref_id,
       phase,
       route_label: routeLabel(stops.map((s) => s.name)),
-      duty_hours: dutyHours(meta.rate_category) ?? dutyHours(meta.quotation_line_type),
+      duty_hours: dutyHours(meta.rate_category) ?? dutyHours(meta.quotation?.line_type),
       started_at: meta.actual_start?.toISOString() ?? null,
       finished_at: meta.actual_end?.toISOString() ?? null,
       planned_start: meta.planned_start?.toISOString() ?? null,
@@ -555,7 +555,7 @@ export const CUSTOMER_TRACKING_SELECT = {
 
 const META_SELECT = {
   created_by: true,
-  ref_id: true, status: true, vehicle_type: true, rate_category: true, quotation_line_type: true, planned_start: true, actual_start: true, actual_end: true, updatedAt: true, is_third_party: true,
+  ref_id: true, status: true, vehicle_type: true, rate_category: true, quotation: { select: { line_type: true } }, planned_start: true, actual_start: true, actual_end: true, updatedAt: true, is_third_party: true,
   vehicle: { select: { id: true, plate_number: true, asset_type: true, image_url: true } },
   driver: { select: { id: true, first_name: true, avatar_url: true } },
   subcontract: { select: { vehiclePlate: true, vehicleType: true, driverName: true } },

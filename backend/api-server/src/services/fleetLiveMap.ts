@@ -180,7 +180,8 @@ export interface LiveTripRow {
   updatedAt: Date;
   customerId?: string | null;
   rate_category?: string | null;
-  quotation_line_type?: string | null;
+  /** The quotation's line type — says "10 / 12 hours" when the trip's own category is empty. */
+  quotation?: { line_type: string | null } | null;
   customer: { name: string; logo_url: string | null } | null;
   driver: LiveDriverRow | null;
   stops: Array<{
@@ -287,7 +288,7 @@ function driverOut(d: LiveDriverRow | null): LiveUnit['driver'] {
 
 export function tripOut(t: LiveTripRow | undefined): LiveUnit['trip'] {
   if (!t) return null;
-  const stops: LiveStop[] = dutyStopsShown([...t.stops].sort((a, b) => a.stop_sequence - b.stop_sequence), [t.rate_category, t.quotation_line_type])
+  const stops: LiveStop[] = dutyStopsShown([...t.stops].sort((a, b) => a.stop_sequence - b.stop_sequence), [t.rate_category, t.quotation?.line_type])
     .map((s) => ({
       id: s.id,
       sequence: s.stop_sequence,
@@ -500,7 +501,7 @@ export async function loadLiveUnits(db: PrismaClient): Promise<LiveUnit[]> {
         vehicleId: true,
         customerId: true,
         rate_category: true,
-        quotation_line_type: true,
+        quotation: { select: { line_type: true } },
         actual_start: true,
         driver_workflow_state: true,
         planned_start: true,
