@@ -1,7 +1,8 @@
 /**
  * Operator App Bottom Navigation
  * Dark floating pill, 4 items + centre FAB (white circle, orange plus, orange border)
- * Items: Home | Trips | [FAB] | Ledger | Profile
+ * Items: Home | Trips | [FAB] | Ledger | Profile — or Home | Orders | [FAB] | … for an orders-first
+ * company (business pack, lib/experience.ts), where + makes a job order.
  * (Ledger replaced Drivers on 30 Oct — TestFlight: "make this the trip ledger instead of drivers";
  * Drivers stays in the side menu.)
  * The active item is marked by an orange capsule behind its icon.
@@ -9,10 +10,11 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
-import { BookOpen, House, Truck, User, Plus, type LucideIcon } from 'lucide-react-native';
+import { BookOpen, ClipboardList, House, Truck, User, Plus, type LucideIcon } from 'lucide-react-native';
 import { Colors, Spacing, Radius, Shadows } from '@mercon/mobile-shared/theme/tokens';
+import { useCreatePrimary, usePackExperience } from '@/lib/experience';
 
-export type OperatorTab = 'Home' | 'Trips' | 'Ledger' | 'Profile';
+export type OperatorTab = 'Home' | 'Trips' | 'Orders' | 'Ledger' | 'Profile';
 
 interface OperatorBottomNavProps {
   activeTab?: OperatorTab | string;
@@ -20,9 +22,7 @@ interface OperatorBottomNavProps {
   onFabPress?: () => void;
 }
 
-const DEFAULT_FAB_ROUTE = '/create-trip';
-
-const LEFT_TABS:  { label: 'Home' | 'Trips'; Icon: LucideIcon }[]   = [{ label: 'Home', Icon: House }, { label: 'Trips', Icon: Truck }];
+const ROUTES: Record<OperatorTab, string> = { Home: '/', Trips: '/trips', Orders: '/orders', Ledger: '/ledger', Profile: '/profile' };
 const RIGHT_TABS: { label: 'Ledger' | 'Profile'; Icon: LucideIcon }[] = [{ label: 'Ledger', Icon: BookOpen }, { label: 'Profile', Icon: User }];
 
 const INACTIVE = 'rgba(238, 241, 246, 0.65)'; // Light Cool Gray (#EEF1F6) matching web dashboard sidebar text
@@ -30,6 +30,12 @@ const INACTIVE = 'rgba(238, 241, 246, 0.65)'; // Light Cool Gray (#EEF1F6) match
 export function OperatorBottomNav({ activeTab: explicitActive, onTabPress, onFabPress }: OperatorBottomNavProps = {}) {
   const router = useRouter();
   const pathname = usePathname();
+  const exp = usePackExperience();
+  const primary = useCreatePrimary();
+  const LEFT_TABS: { label: OperatorTab; Icon: LucideIcon }[] = [
+    { label: 'Home', Icon: House },
+    exp.workTab === 'orders' ? { label: 'Orders', Icon: ClipboardList } : { label: 'Trips', Icon: Truck },
+  ];
 
   // Capsule settles in when the active tab changes. Start fully visible (1) so the
   // first paint doesn't flash or hide the capsule before the entrance animation.
@@ -45,7 +51,7 @@ export function OperatorBottomNav({ activeTab: explicitActive, onTabPress, onFab
   };
 
   const renderTab = ({ label, Icon }: { label: OperatorTab; Icon: LucideIcon }) => {
-    const route = label === 'Home' ? '/' : label === 'Trips' ? '/trips' : label === 'Ledger' ? '/ledger' : '/profile';
+    const route = ROUTES[label];
     const active = explicitActive
       ? explicitActive === label
       : route === '/' ? pathname === '/' : pathname.startsWith(route);
@@ -83,11 +89,11 @@ export function OperatorBottomNav({ activeTab: explicitActive, onTabPress, onFab
           {/* FAB */}
           <View style={styles.fabSlot}>
             <TouchableOpacity
-              onPress={onFabPress ?? (() => router.push(DEFAULT_FAB_ROUTE as any))}
+              onPress={onFabPress ?? primary.create}
               activeOpacity={0.85}
               style={styles.fab}
               accessibilityRole="button"
-              accessibilityLabel="Create a trip"
+              accessibilityLabel={primary.label}
             >
               <Plus size={26} color={Colors.primary} strokeWidth={2.8} />
             </TouchableOpacity>

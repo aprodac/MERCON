@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BUSINESS_PACKS, DEFAULT_MODULE_KEYS, MODULES, MODULE_KEYS, OPT_IN_MODULE_KEYS, checkModules, dependentsOf, isFeatureOn, packSelection, requirementsOf,
+  BUSINESS_PACKS, BUSINESS_PACK_KEYS, DEFAULT_MODULE_KEYS, MODULES, MODULE_KEYS, OPT_IN_MODULE_KEYS, checkModules, dependentsOf, isFeatureOn, packExperience, packSelection, requirementsOf,
 } from '@mercon/shared-types';
 
 test('every module key has exactly one registry entry, and requirements point at real modules', () => {
@@ -41,4 +41,63 @@ test('every pack gives a valid set', () => {
     assert.ok(sel.enabledModules.includes('recycle-bin'));
   }
   assert.ok(packSelection(BUSINESS_PACKS.find((p) => p.key === 'multi-service')!).enabledModules.includes('job-orders'));
+});
+
+test('every pack has a key the settings accept, and a layout', () => {
+  assert.deepEqual(BUSINESS_PACKS.map((p) => p.key).sort(), [...BUSINESS_PACK_KEYS].sort());
+  for (const p of BUSINESS_PACKS) assert.ok(packExperience(p.key, packSelection(p).enabledModules).createLabel, p.key);
+});
+
+test('pack layout: orders first only while job orders is on; no pack = trips first (as before)', () => {
+  const ms = BUSINESS_PACKS.find((p) => p.key === 'multi-service')!;
+  const on = packSelection(ms).enabledModules;
+  assert.equal(packExperience('multi-service', on).create, 'order');
+  assert.equal(packExperience('multi-service', on).workTab, 'orders');
+  assert.equal(packExperience('multi-service', on.filter((k) => k !== 'job-orders')).create, 'trip');
+  assert.equal(packExperience('multi-service', null).create, 'trip');
+  assert.equal(packExperience('contract', on).create, 'trip');
+  assert.equal(packExperience(null, on).create, 'trip');
+  assert.equal(packExperience('nonsense', on).pack, null);
+});
+
+test('each pack has its own layout; Contract and no pack keep the usual menu order', () => {
+  const on = (k: string) => packSelection(BUSINESS_PACKS.find((p) => p.key === k)!).enabledModules;
+  const exp = (k: string) => packExperience(k, on(k));
+  assert.deepEqual(exp('contract').menuFirst, []);
+  assert.deepEqual(packExperience(null, on('contract')).home, exp('contract').home);
+  assert.ok(exp('contract').home.includes('monthly'));
+  assert.ok(!exp('long-haul').home.includes('monthly'));
+  assert.deepEqual(exp('long-haul').menuFirst.slice(0, 2), ['trips', 'quotations']);
+  assert.equal(exp('equipment').firstService, 'Equipment');
+  assert.equal(exp('equipment').home[1], 'orders');
+  assert.equal(exp('multi-service').home[1], 'orders');
+  // Every lead page and Home section of a pack is one its modules allow.
+  for (const p of BUSINESS_PACKS) {
+    const e = exp(p.key);
+    for (const m of e.menuFirst) assert.ok(on(p.key).includes(m), `${p.key}: ${m} is off`);
+    if (e.home.includes('orders') || e.home.includes('work')) assert.ok(on(p.key).includes('job-orders'), p.key);
+  }
+  // Orders-first without Job orders: no Orders page or section, + makes a trip.
+  const eq = packExperience('equipment', on('equipment').filter((k) => k !== 'job-orders'));
+  assert.equal(eq.create, 'trip');
+  assert.ok(!eq.home.includes('orders') && !eq.menuFirst.includes('job-orders'));
+  assert.ok(!eq.home.includes('work'));
+  assert.equal(eq.words.liveTitle, 'Live trips');
+  assert.equal(eq.firstService, null);
+});
+
+test('words follow the kind of company: orders-first says trucks and orders, trips-first keeps its words', () => {
+  const on = (k: string) => packSelection(BUSINESS_PACKS.find((p) => p.key === k)!).enabledModules;
+  const exp = (k: string) => packExperience(k, on(k));
+  assert.equal(exp('contract').words.liveTitle, 'Live trips');
+  assert.equal(exp('contract').words.searchRoute, '/trips');
+  assert.equal(exp('long-haul').words.soonTitle, 'Starting soon');
+  assert.equal(exp('multi-service').words.liveTitle, 'Trucks on the road');
+  assert.equal(exp('multi-service').words.searchRoute, '/orders');
+  assert.equal(exp('equipment').words.soonTitle, 'Trips starting soon');
+  assert.deepEqual(exp('multi-service').home.slice(0, 3), ['needs', 'orders', 'work']);
+  assert.ok(exp('equipment').home.includes('work'));
+  for (const k of ['contract', 'long-haul', 'core']) assert.ok(!exp(k).home.includes('work'), k);
+  // Same object for the same layout, so it can sit in a hook's dependencies.
+  assert.equal(exp('multi-service').words, exp('equipment').words);
 });

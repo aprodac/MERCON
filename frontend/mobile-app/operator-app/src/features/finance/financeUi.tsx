@@ -242,10 +242,11 @@ export function ActionSheet({ visible, title, actions, onClose }: { visible: boo
 }
 
 /** Full-width coral (or ghost) button used on detail screens. */
-export function BigButton({ label, onPress, icon: Icon, ghost, busy, disabled }: { label: string; onPress: () => void; icon?: LucideIcon; ghost?: boolean; busy?: boolean; disabled?: boolean }) {
+/** `color` overrides the main button's fill (e.g. violet for partner actions). */
+export function BigButton({ label, onPress, icon: Icon, ghost, busy, disabled, color }: { label: string; onPress: () => void; icon?: LucideIcon; ghost?: boolean; busy?: boolean; disabled?: boolean; color?: string }) {
   return (
     <TouchableOpacity
-      style={[f.btn, ghost ? f.btnGhost : f.btnMain, { flex: 1, flexDirection: 'row', gap: 8 }, (disabled || busy) && (ghost ? { opacity: 0.45 } : f.btnOff)]}
+      style={[f.btn, ghost ? f.btnGhost : f.btnMain, !ghost && color ? { backgroundColor: color } : null, { flex: 1, flexDirection: 'row', gap: 8 }, (disabled || busy) && (ghost ? { opacity: 0.45 } : f.btnOff)]}
       disabled={disabled || busy}
       onPress={() => { tap(); onPress(); }}
       accessibilityRole="button"

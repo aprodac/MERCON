@@ -4,6 +4,8 @@
  * pages, then Fleet / Finance / Records / Settings groups, and a New trip
  * button. Each row carries a coloured icon tile (Fleet blue, Finance amber,
  * Records sky, Settings gray) and a badge where something needs attention.
+ * The company's kind of business (lib/experience.ts) decides what leads the top group (Orders before
+ * Trips for an orders-first company) and what the New button creates.
  * Account, version and Log out live on the Profile tab, not here.
  *
  * Badges read the same React Query caches the home uses, so opening the menu
@@ -19,9 +21,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
   Map as MapIcon,
-  BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, HandCoins, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wallet, Wrench, X,
+  BadgeCheck, BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, HandCoins, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wallet, Wrench, X,
   type LucideIcon,
-  Trash2, CalendarDays
+  Trash2, CalendarDays, HardHat
 } from 'lucide-react-native';
 import { useNotifications } from '@/features/notifications/hooks/useNotifications';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
@@ -30,6 +32,8 @@ import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TONE, type Tone } from '@/features/trips/details/tripDetailsModel';
 import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
 import { MODULE_STATE_KEY, allows, fetchModuleState, type ModuleGate } from '@mercon/mobile-shared/lib/modules';
+import type { ModuleKey } from '@mercon/shared-types';
+import { useCreatePrimary, usePackExperience } from '@/lib/experience';
 
 /**
  * Menu routes that belong to a module or a feature (shared-types MODULES); hidden while it is off for
@@ -41,6 +45,10 @@ const ROUTE_GATES: Record<string, ModuleGate> = {
   '/orders': { module: 'job-orders' },
   '/drivers': { module: 'drivers' },
   '/leave': { module: 'driver-leave' },
+  '/workers': { module: 'job-orders' },
+  '/agreed-rates': { module: 'job-orders' },
+  '/quotes': { module: 'job-orders' },
+  '/planning': { module: 'job-orders' },
   '/fleet-map': { module: 'trips' },
   '/fuel': { module: 'expenses', feature: 'expenses:fuel-log' },
   '/transit': { module: 'quotations' },
@@ -62,6 +70,12 @@ const ROUTE_GATES: Record<string, ModuleGate> = {
   '/customers': { module: 'customers' },
   '/links': { module: 'trips', feature: 'trips:tracking-links' },
   '/recycle-bin': { module: 'recycle-bin' },
+};
+
+/** The page a business pack's lead module opens (lib/experience.ts → packExperience().menuFirst). */
+const MODULE_MAIN_ROUTE: Partial<Record<ModuleKey, string>> = {
+  trips: '/trips', 'job-orders': '/orders', quotations: '/quotations', documents: '/documents',
+  maintenance: '/maintenance', vehicles: '/vehicles', drivers: '/drivers', customers: '/customers',
 };
 
 const ZINC = {
@@ -106,8 +120,12 @@ const GROUPS: MenuGroup[] = [
       { Icon: House, label: 'Home', route: '/', keywords: 'dashboard needs action', tone: 'brand' },
       { Icon: Route, label: 'Trips', route: '/trips', badges: ['trips', 'tripsLate'], keywords: 'schedule history', tone: 'violet' },
       { Icon: ClipboardList, label: 'Orders', route: '/orders', keywords: 'job orders customer orders services', tone: 'violet' },
+      { Icon: CalendarDays, label: 'Planning', route: '/planning', keywords: 'planning board schedule calendar who is free availability double booked roster', tone: 'violet' },
+      { Icon: FileText, label: 'Quotes', route: '/quotes', keywords: 'quote quotes offer proposal pdf equipment manpower crane customer tender', tone: 'violet' },
+      { Icon: BadgeCheck, label: 'Agreed rates', route: '/agreed-rates', keywords: 'rates prices equipment manpower crane hourly daily contract customer prices quotations', tone: 'green' },
       { Icon: Users, label: 'Drivers', route: '/drivers', tone: 'green' },
       { Icon: CalendarDays, label: 'Driver leave', route: '/leave', keywords: 'leave vacation holiday sick off days requests', tone: 'violet' },
+      { Icon: HardHat, label: 'Workers', route: '/workers', keywords: 'manpower labour labourers crew riggers operators iqama partner workers third party manpower', tone: 'violet' },
       { Icon: Bell, label: 'Notifications', route: '/notifications', badges: ['notifications'], keywords: 'alerts', tone: 'amber' },
     ],
   },
@@ -263,13 +281,25 @@ export function OperatorSidebarDrawer({ visible, onClose, side = 'right' }: Oper
   const { role } = useAuth();
   // Modules and features switched on for this deployment (Settings → Modules on the web).
   const modules = useQuery({ queryKey: MODULE_STATE_KEY, queryFn: fetchModuleState, enabled: visible, staleTime: 5 * 60_000 });
+  const exp = usePackExperience();
+  const primary = useCreatePrimary();
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
+    // Top group: Home, then the pack's lead pages in its order — moved up from whichever group they are
+    // in, keeping their colour (Long-haul: Quotations; Equipment: Maintenance, Vehicles) — then the rest.
+    const leadRoutes = exp.menuFirst.map((m) => MODULE_MAIN_ROUTE[m]).filter((r): r is string => !!r);
+    const leads = leadRoutes.flatMap((r) => GROUPS.flatMap((g) => g.items.filter((i) => i.route === r).map((i) => ({ ...i, tone: i.tone ?? g.tone }))));
+    const ordered = GROUPS.map((g) => {
+      const rest = g.items.filter((i) => !leadRoutes.includes(i.route));
+      if (g.title !== null) return { ...g, items: rest };
+      const home = rest.filter((i) => i.route === '/');
+      return { ...g, items: [...home, ...leads, ...rest.filter((i) => i.route !== '/')] };
+    });
     const visible = (i: MenuItem) => (!i.adminOnly || role === 'Admin')
       && allows(modules.data, ROUTE_GATES[i.route])
       && (!q || `${i.label} ${i.keywords ?? ''}`.toLowerCase().includes(q));
-    return GROUPS.map((g) => ({ ...g, items: g.items.filter(visible) })).filter((g) => g.items.length);
-  }, [query, role, modules.data]);
+    return ordered.map((g) => ({ ...g, items: g.items.filter(visible) })).filter((g) => g.items.length);
+  }, [query, role, modules.data, exp.menuFirst]);
 
   const go = (route: string) => {
     onClose();
@@ -378,9 +408,9 @@ export function OperatorSidebarDrawer({ visible, onClose, side = 'right' }: Oper
           </ScrollView>
 
           <View style={styles.footer}>
-            <TouchableOpacity style={styles.newTrip} onPress={() => go('/create-trip')} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="New trip">
+            <TouchableOpacity style={styles.newTrip} onPress={() => { onClose(); setQuery(''); setTimeout(primary.create, 150); }} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel={primary.label}>
               <Plus size={17} color="#FFFFFF" strokeWidth={2.5} />
-              <Text style={styles.newTripText}>New trip</Text>
+              <Text style={styles.newTripText}>{primary.label}</Text>
             </TouchableOpacity>
           </View>
           <View style={{ height: Math.max(insets.bottom, 12) }} />

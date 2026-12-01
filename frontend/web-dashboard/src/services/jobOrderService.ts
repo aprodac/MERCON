@@ -1,4 +1,5 @@
 import { api, ApiResponse } from '@/lib/api';
+import type { CrewMember, CrewOptions, CrewPayload, TimesheetDayPayload, TimesheetSignPayload, TimesheetView, WorkBoard, WorkTimesheetState } from '@mercon/shared-types';
 
 /** Job orders (module `job-orders`): one customer order, several service lines, each fulfilled by trips. */
 
@@ -102,6 +103,23 @@ export interface JobOrderWork {
   late: boolean;
   price: number;
   cost: number;
+  /** Named crew from the workers register (or a machine's operator); lead first. */
+  members?: CrewMember[];
+  /** Members also booked on another work entry the same day. */
+  crew_clashes?: number;
+  /** Signed daily timesheets: when `units` is set it is the whole entry's billed units. */
+  timesheet?: WorkTimesheetState;
+  /** The partner's supplier bill this work is on (partner lines). */
+  partner_bill?: { id: string; ref_id: string | null; status: string } | null;
+}
+
+/** What we owe partners for their equipment / manpower on the order (Multi-service phase 4). */
+export interface JobOrderPartnerBilling {
+  to_bill_count: number;
+  /** Before VAT. */
+  to_bill_amount: number;
+  no_cost_count: number;
+  bills: { id: string; ref_id: string | null; status: string; provider: string | null }[];
 }
 
 /** Who drives trip n of a transport line (own fleet); nulls = left for dispatch. */
@@ -120,6 +138,8 @@ export interface JobOrderSpec { key: string; label: string; type: 'text' | 'numb
 export interface JobOrderLine {
   id: string;
   catalogue: { type_id: string; type: string; service_id: string; service: string } | null;
+  /** Priced from the customer's agreed rate (equipment / manpower). */
+  service_rate_id?: string | null;
   specs: JobOrderSpec[];
   /** "Weight: 1,200 kg · Fragile: Yes" */
   specs_text: string;
@@ -177,7 +197,9 @@ export interface JobOrder {
   billing: JobOrderBilling;
   lines: JobOrderLine[];
   progress: JobOrderProgress;
-  attention: { needs_driver: number; missing: number; overdue: boolean };
+  attention: { needs_driver: number; missing: number; overdue: boolean; crew_clashes?: number; unsigned_days?: number };
+  /** Order page only; null in lists. */
+  partner_billing?: JobOrderPartnerBilling | null;
   needs_attention: boolean;
   timeline?: JobOrderTimelineEvent[];
   planned: JobOrderMoney;
@@ -196,6 +218,8 @@ export interface JobOrderListSummary {
 export interface JobOrderLinePayload {
   service: JobOrderService;
   service_type_id?: string | null;
+  /** Equipment / manpower: the customer's agreed rate the price came from. */
+  service_rate_id?: string | null;
   spec_values?: Record<string, string | number | boolean | null> | null;
   resource_type?: string | null;
   rate_unit?: Exclude<JobOrderRateUnit, 'Trip'> | null;
@@ -262,6 +286,11 @@ export const JOB_ORDER_STATUS_LABEL: Record<JobOrderStatus, string> = {
 };
 
 export const jobOrderService = {
+  /** Machines and crews by day (Home's Working today, the planning board). Dates YYYY-MM-DD; default today and tomorrow. */
+  async workBoard(params: { from?: string; to?: string } = {}): Promise<WorkBoard> {
+    const res = await api.get('/job-orders/work', { params });
+    return { from: res.data.from, to: res.data.to, today: res.data.today, data: res.data.data ?? [] };
+  },
   async list(params: JobOrderListParams = {}) {
     const res = await api.get<ApiResponse<JobOrder[]> & { summary: JobOrderListSummary; meta: { page: number; per_page: number; total: number } }>('/job-orders', { params });
     return res.data;
@@ -319,6 +348,42 @@ export const jobOrderService = {
   },
   async updateWork(id: string, workId: string, payload: WorkUpdatePayload) {
     const res = await api.patch<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}`, payload);
+    return res.data.data;
+  },
+  /** Workers that can be named on this work entry, with same-day bookings elsewhere. */
+  async crewOptions(id: string, workId: string) {
+    const res = await api.get<ApiResponse<CrewOptions>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/crew-options`);
+    return res.data.data;
+  },
+  /** Replace the work's crew; refused with CREW_CLASH (details.clashes) unless allow_clash. */
+  async setCrew(id: string, workId: string, payload: CrewPayload) {
+    const res = await api.put<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/crew`, payload);
+    return res.data.data;
+  },
+  /** Draft a supplier bill per partner for their finished equipment / manpower not billed yet. */
+  async billPartners(id: string, payload: { provider_id?: string | null; tax_rate?: number } = {}) {
+    const res = await api.post<ApiResponse<JobOrder> & {
+      bills: { id: string; ref_id: string | null; provider: string; added: number; amount: number; total_amount: number; updated: boolean }[];
+      no_cost: string[];
+      needs_account: boolean;
+    }>(`/job-orders/${encodeURIComponent(id)}/bill-partners`, payload);
+    return res.data;
+  },
+  /** Every timesheet day of a work entry, its crew and the signed summary. */
+  async timesheets(id: string, workId: string) {
+    const res = await api.get<ApiResponse<TimesheetView>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/timesheets`);
+    return res.data.data;
+  },
+  async saveTimesheetDay(id: string, workId: string, day: string, payload: TimesheetDayPayload) {
+    const res = await api.put<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/timesheets/${day}`, payload);
+    return res.data.data;
+  },
+  async signTimesheetDay(id: string, workId: string, day: string, payload: TimesheetSignPayload) {
+    const res = await api.post<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/timesheets/${day}/sign`, payload);
+    return res.data.data;
+  },
+  async unsignTimesheetDay(id: string, workId: string, day: string, reason: string) {
+    const res = await api.delete<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/timesheets/${day}/sign`, { data: { reason } });
     return res.data.data;
   },
   async setLineQuantity(id: string, lineId: string, quantity: number) {

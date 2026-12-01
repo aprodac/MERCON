@@ -5,20 +5,24 @@
  * bills the hours or days between start and finish (exact hours can be corrected on the web).
  * A draft can be confirmed here; a confirmed order whose trips failed can create the missing ones.
  * Trips not started yet can be given a driver / truck here (one trip, or one driver for all the
- * line's trips without one); a double booking is shown with "Assign anyway".
+ * line's trips without one); a double booking is shown with "Assign anyway". Each machine / crew
+ * shows its named people (lead crowned, double-booked in amber) and Crew / Operator opens the picker.
  */
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, ChevronRight, FileText, Play, ReceiptText, RefreshCw, RotateCcw, Square, Truck, UserPlus, X } from 'lucide-react-native';
+import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardCheck, Crown, FileText, Handshake, PenLine, Play, ReceiptText, RefreshCw, RotateCcw, ShieldAlert, Square, Truck, UserPlus, Users, X } from 'lucide-react-native';
+import { memberLook, partnerBillLook, workSheetLook } from '@mercon/shared-types';
+import { Tag as UiTag, tone as uiTone } from '@/ui';
+import { CUE_TONE, CuePill } from '../workers/workerBits';
 import { formatDay, formatDayTime } from '@mercon/mobile-shared/lib/dates';
 import { tap } from '../trips/create/components/ui';
 import { C, FormHeader } from '../costs/formUi';
 import { BigButton, Card, Heading, InfoRow, MONO, Tag, money, shadow } from '../finance/financeUi';
 import {
-  canAssignTrip, invoicesEnabled, lineWhat, ordersApi, STATUS_TEXT, STATUS_TONE, unitsText, WORK_TEXT, WORK_TONE,
+  canAssignTrip, financeEnabled, invoicesEnabled, lineWhat, ordersApi, STATUS_TEXT, STATUS_TONE, unitsText, WORK_TEXT, WORK_TONE,
   type AssignSkip, type Order, type OrderLine, type OrderTrip, type OrderWork,
 } from './ordersApi';
 import { ServiceLabel } from './orderBits';
@@ -44,6 +48,8 @@ export default function OrderDetailsScreen() {
   const [clash, setClash] = useState<{ pick: { driver_id?: string; vehicle_id?: string }; skipped: AssignSkip[]; target: AssignTarget } | null>(null);
   const q = useQuery({ queryKey: ['job-orders', 'one', id], queryFn: () => ordersApi.get(String(id)), enabled: !!id });
   const invoicesOn = useQuery({ queryKey: ['settings', 'invoices-on'], queryFn: invoicesEnabled, staleTime: 5 * 60_000 });
+  const financeOn = useQuery({ queryKey: ['settings', 'finance-on'], queryFn: financeEnabled, staleTime: 5 * 60_000 });
+  const [partnerVat, setPartnerVat] = useState<15 | 0>(15);
   const [vat, setVat] = useState<15 | 0>(15);
   const o = q.data;
 
@@ -76,6 +82,26 @@ export default function OrderDetailsScreen() {
     try {
       store(await ordersApi.work(o.id, w.id, { action }));
       setNote({ text: ACTION_DONE[action] });
+    } catch (e) {
+      setNote({ text: (e as Error).message, error: true });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Draft what we owe partners for their finished equipment / crews (one bill per partner). */
+  const billPartners = async () => {
+    if (!o) return;
+    setBusy('partners');
+    setNote(null);
+    try {
+      const r = await ordersApi.billPartners(o.id, partnerVat);
+      store(r.order);
+      queryClient.invalidateQueries({ queryKey: ['bills'] });
+      const parts = r.bills.map((b) => (b.updated ? `${b.added} added to ${b.ref_id} (${b.provider})` : `${b.ref_id} drafted for ${b.provider} · ${money(b.total_amount)}`));
+      if (r.noCost.length) parts.push(`${r.noCost.join(', ')}: no partner cost`);
+      if (r.needsAccount) parts.push('set the default expense account before approving');
+      setNote({ text: parts.join(' · ') });
     } catch (e) {
       setNote({ text: (e as Error).message, error: true });
     } finally {
@@ -169,11 +195,11 @@ export default function OrderDetailsScreen() {
           ) : null}
         </Card>
 
-        {running && o.needs_attention ? (
+        {running && (o.needs_attention || !!o.attention.crew_clashes || !!o.attention.unsigned_days) ? (
           <View style={s.warn}>
             <AlertTriangle size={16} color="#854F0B" />
             <Text style={s.warnText}>
-              {[o.attention.needs_driver ? `${o.attention.needs_driver} trip${o.attention.needs_driver === 1 ? ' needs' : 's need'} a driver` : '', o.attention.missing ? `${o.attention.missing} not created` : '', o.attention.overdue ? 'past the needed-by date' : ''].filter(Boolean).join(' · ')}
+              {[o.attention.needs_driver ? `${o.attention.needs_driver} trip${o.attention.needs_driver === 1 ? ' needs' : 's need'} a driver` : '', o.attention.missing ? `${o.attention.missing} not created` : '', o.attention.overdue ? 'past the needed-by date' : '', o.attention.crew_clashes ? `${o.attention.crew_clashes} double-booked` : '', o.attention.unsigned_days ? `${o.attention.unsigned_days} timesheet day${o.attention.unsigned_days === 1 ? '' : 's'} to sign` : ''].filter(Boolean).join(' · ')}
             </Text>
           </View>
         ) : null}
@@ -251,6 +277,45 @@ export default function OrderDetailsScreen() {
           </>
         ) : null}
 
+        {financeOn.data && !draft && o.partner_billing && (o.partner_billing.to_bill_count > 0 || o.partner_billing.bills.length > 0) ? (
+          <>
+            <Heading title="Partners' bills" />
+            <Card>
+              <View style={s.figures}>
+                <Figure label="Owed, not billed" value={money(o.partner_billing.to_bill_amount)} tone={o.partner_billing.to_bill_count ? uiTone.violet.fg : undefined} />
+              </View>
+              <Text style={s.muted}>
+                {o.partner_billing.to_bill_count
+                  ? `${o.partner_billing.to_bill_count} finished, at the partner cost · before VAT`
+                  : 'Everything finished is on a partner\'s bill'}
+                {o.partner_billing.no_cost_count ? ` · ${o.partner_billing.no_cost_count} with no cost` : ''}
+              </Text>
+              {o.partner_billing.to_bill_count > 0 ? (
+                <>
+                  <View style={[s.actions, { marginTop: 10 }]}>
+                    <SmallButton label="VAT 15%" icon={ReceiptText} kind={partnerVat === 15 ? 'main' : 'ghost'} onPress={() => setPartnerVat(15)} />
+                    <SmallButton label="VAT 0%" icon={ReceiptText} kind={partnerVat === 0 ? 'main' : 'ghost'} onPress={() => setPartnerVat(0)} />
+                  </View>
+                  <View style={{ flexDirection: 'row', marginTop: 10 }}>
+                    <BigButton icon={Handshake} busy={busy === 'partners'} label="Bill the partners" onPress={billPartners} color={uiTone.violet.dot} />
+                  </View>
+                </>
+              ) : null}
+              {o.partner_billing.bills.map((b) => (
+                <TouchableOpacity key={b.id} style={s.row} onPress={() => { tap(); router.push({ pathname: '/bill-details', params: { id: b.id } } as any); }} accessibilityRole="button" accessibilityLabel={`Bill ${b.ref_id ?? ''}`}>
+                  <Handshake size={16} color={uiTone.violet.dot} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={s.rowRef}>{b.ref_id ?? 'Bill'}</Text>
+                    <Text style={s.rowSub} numberOfLines={1}>{b.provider ?? 'Partner'}</Text>
+                  </View>
+                  <CuePill look={partnerBillLook(b.status)} />
+                  <ChevronRight size={15} color={C.faint} />
+                </TouchableOpacity>
+              ))}
+            </Card>
+          </>
+        ) : null}
+
         <Heading title="Order" />
         <Card>
           <InfoRow label="Customer" value={o.customer.name} />
@@ -267,6 +332,8 @@ export default function OrderDetailsScreen() {
           <LineCard key={l.id} l={l} draft={draft} running={running} busy={busy}
             onTrip={(t) => router.push({ pathname: '/trip-details', params: { id: t.id } })}
             onWork={workAction}
+            onCrew={(w) => router.push({ pathname: '/work-crew', params: { order: o.id, work: w.id } } as any)}
+            onHours={(w) => router.push({ pathname: '/work-timesheet', params: { order: o.id, work: w.id } } as any)}
             onAssign={(trips, kind) => { setClash(null); setTarget({ line: l, trips, kind }); }} />
         ))}
         {draft ? <Text style={s.muted}>Nothing goes out until the order is confirmed. Trips are created without a driver; assign them as usual.</Text> : null}
@@ -302,9 +369,9 @@ function SmallButton({ label, icon: Icon, onPress, kind = 'ghost', disabled }: {
   );
 }
 
-function LineCard({ l, draft, running, busy, onTrip, onWork, onAssign }: {
+function LineCard({ l, draft, running, busy, onTrip, onWork, onCrew, onHours, onAssign }: {
   l: OrderLine; draft: boolean; running: boolean; busy: string | null;
-  onTrip: (t: OrderTrip) => void; onWork: (w: OrderWork, a: WorkAction) => void;
+  onTrip: (t: OrderTrip) => void; onWork: (w: OrderWork, a: WorkAction) => void; onCrew: (w: OrderWork) => void; onHours: (w: OrderWork) => void;
   onAssign: (trips: OrderTrip[], kind: 'driver' | 'truck') => void;
 }) {
   const waiting = (l.trips ?? []).filter((t) => canAssignTrip(t, running) && !t.driver);
@@ -371,12 +438,29 @@ function LineCard({ l, draft, running, busy, onTrip, onWork, onAssign }: {
                       crew ? `${w.headcount} people` : w.operator_name ? `Operator ${w.operator_name}` : '',
                       w.actual_start ? `Started ${formatDayTime(w.actual_start)}` : `Planned ${formatDayTime(w.planned_start)}`,
                       w.actual_end ? `Done ${formatDayTime(w.actual_end)}` : '',
-                      `${unitsText(l.rate_unit, w.billed_units)} · ${money(w.price)}`,
+                      w.timesheet?.units != null ? money(w.price) : `${unitsText(l.rate_unit, w.billed_units)} · ${money(w.price)}`,
                     ].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
                 <Tag text={w.late ? 'Not started' : WORK_TEXT[w.status]} tone={w.late ? 'warn' : WORK_TONE[w.status]} />
               </View>
+              <CrewChips w={w} crew={crew} onName={() => onCrew(w)} />
+              {w.timesheet?.units != null || w.timesheet?.days_open || w.partner_bill ? (
+                <View style={s.crew}>
+                  {w.timesheet?.units != null ? (
+                    <UiTag tone="green" icon={ClipboardCheck} text={`${w.timesheet.units} ${l.rate_unit === 'Hour' ? 'h' : 'person-days'} signed`} />
+                  ) : null}
+                  {w.timesheet?.days_open && w.status !== 'Cancelled' ? (
+                    <TouchableOpacity onPress={() => onHours(w)} accessibilityRole="button" accessibilityLabel="Open the hours to get the signature">
+                      <UiTag tone="amber" icon={PenLine} text={workSheetLook({ ...w.timesheet, units: null }, l.rate_unit)!.label} />
+                    </TouchableOpacity>
+                  ) : null}
+                  {w.partner_bill ? (() => {
+                    const look = partnerBillLook(w.partner_bill.status);
+                    return <UiTag tone={look.cue === 'quiet' ? 'violet' : CUE_TONE[look.cue]} icon={Handshake} text={`${w.partner_bill.ref_id ?? 'Partner bill'} · ${look.label}`} />;
+                  })() : null}
+                </View>
+              ) : null}
               {running ? (
                 <View style={s.actions}>
                   {working ? <ActivityIndicator color={C.brand} /> : (
@@ -385,6 +469,8 @@ function LineCard({ l, draft, running, busy, onTrip, onWork, onAssign }: {
                       {w.status === 'InProgress' ? <SmallButton label="Finish" icon={Square} kind="main" onPress={() => onWork(w, 'finish')} /> : null}
                       {w.status === 'Planned' ? <SmallButton label="Finish" icon={Square} onPress={() => onWork(w, 'finish')} /> : null}
                       {w.invoice ? <Text style={s.rowSub}>{`On ${w.invoice.ref_id ?? 'an invoice'} · ${w.invoice.status === 'PartiallyPaid' ? 'part paid' : w.invoice.status.toLowerCase()}`}</Text> : null}
+                      {w.status !== 'Cancelled' && l.rate_unit !== 'Job' ? <SmallButton label="Hours" icon={ClipboardCheck} kind={w.status === 'InProgress' ? 'main' : 'ghost'} onPress={() => onHours(w)} /> : null}
+                      {w.status !== 'Cancelled' ? <SmallButton label={crew ? 'Crew' : 'Operator'} icon={Users} onPress={() => onCrew(w)} /> : null}
                       {w.status === 'Planned' || w.status === 'InProgress' ? <SmallButton label="Cancel" icon={X} kind="bad" onPress={() => onWork(w, 'cancel')} /> : null}
                       {(w.status === 'Done' || w.status === 'Cancelled') && !w.invoice ? <SmallButton label="Reopen" icon={RotateCcw} onPress={() => onWork(w, 'reopen')} /> : null}
                     </>
@@ -400,7 +486,42 @@ function LineCard({ l, draft, running, busy, onTrip, onWork, onAssign }: {
   );
 }
 
+/**
+ * Named people on a machine / crew, each in their state's colour (memberLook — the same as the
+ * web): Iqama expired red, double-booked amber, a partner's violet, our own grey; the lead crowned.
+ * "+N to name" opens the crew picker.
+ */
+function CrewChips({ w, crew, onName }: { w: OrderWork; crew: boolean; onName: () => void }) {
+  const members = w.members ?? [];
+  const open = crew && w.status !== 'Cancelled' ? Math.max(0, w.headcount - members.length) : 0;
+  if (!members.length && !open) return null;
+  return (
+    <View style={s.crew}>
+      {members.map((m) => {
+        const look = memberLook(m);
+        const alert = look.cue === 'bad' || look.cue === 'warn';
+        return (
+          <View key={m.id} style={m.unavailable ? { opacity: 0.6 } : null}
+            accessibilityLabel={`${m.name}${m.is_lead ? ', lead' : ''}${alert ? `, ${look.label}` : ''}`}>
+            <UiTag tone={CUE_TONE[look.cue]} icon={look.cue === 'bad' ? ShieldAlert : look.cue === 'warn' ? AlertTriangle : m.is_lead ? Crown : undefined}
+              text={`${m.name}${m.is_lead && alert ? ' · lead' : ''}`} />
+          </View>
+        );
+      })}
+      {open ? (
+        <TouchableOpacity onPress={() => { tap(); onName(); }} accessibilityRole="button" style={s.toName}>
+          <UserPlus size={12} color={uiTone.amber.fg} strokeWidth={2.4} />
+          <Text style={s.toNameText}>{members.length ? `+${open} to name` : `${open} to name`}</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  crew: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  toName: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: 8, borderWidth: 1, borderStyle: 'dashed', borderColor: uiTone.amber.dot },
+  toNameText: { fontSize: 12, fontWeight: '700', color: uiTone.amber.fg },
   safe: { flex: 1, backgroundColor: C.page },
   page: { flex: 1, backgroundColor: C.page },
   center: { alignItems: 'center', justifyContent: 'center' },

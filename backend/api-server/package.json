@@ -93,7 +93,15 @@
     "test:transit-delay-report": "node -r ts-node/register --test src/services/reports/transitDelayReport.test.ts",
     "test:fuel": "node -r ts-node/register --test src/services/fuel/fuel.test.ts",
     "test:shared-trip-sheet": "node -r ts-node/register --test src/tests/sharedTripSheet.test.ts",
-    "test:tax-invoice-pdf": "node -r ts-node/register --test src/services/taxInvoicePdf.test.ts src/utils/invoiceLineText.test.ts"
+    "test:tax-invoice-pdf": "node -r ts-node/register --test src/services/taxInvoicePdf.test.ts src/utils/invoiceLineText.test.ts",
+    "test:workers": "node -r ts-node/register --test src/tests/workers.test.ts",
+    "test:crew": "node -r ts-node/register --test src/tests/crew.test.ts",
+    "test:timesheet": "node -r ts-node/register --test src/tests/timesheet.test.ts",
+    "test:partner-bills": "node -r ts-node/register --test src/tests/partnerBills.test.ts",
+    "test:ms-look": "node -r ts-node/register --test src/tests/multiServiceLook.test.ts",
+    "test:service-rates": "node -r ts-node/register --test src/tests/serviceRates.test.ts",
+    "test:service-quotes": "node -r ts-node/register --test src/tests/serviceQuotes.test.ts",
+    "test:board": "node -r ts-node/register --test src/tests/planningBoard.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

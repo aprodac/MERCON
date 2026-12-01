@@ -6,7 +6,12 @@
 import { OPT_IN_MODULE_KEYS, isFeatureOn, type FeatureKey, type ModuleKey } from '@mercon/shared-types';
 import { api } from './api';
 
-export interface ModuleState { enabledModules: string[]; disabledFeatures: string[] }
+export interface ModuleState {
+  enabledModules: string[];
+  disabledFeatures: string[];
+  /** Kind of company (BUSINESS_PACKS key) — lays out the apps (packExperience in shared-types). Null = not set. */
+  businessPack: string | null;
+}
 export interface ModuleGate { module?: ModuleKey; feature?: FeatureKey }
 
 /** GET /settings (any signed-in user). Null when it can't be read. */
@@ -15,7 +20,11 @@ export async function fetchModuleState(): Promise<ModuleState | null> {
     const { data } = await api.get('/settings');
     const s = data?.data ?? {};
     if (!Array.isArray(s.enabledModules)) return null;
-    return { enabledModules: s.enabledModules, disabledFeatures: Array.isArray(s.disabledFeatures) ? s.disabledFeatures : [] };
+    return {
+      enabledModules: s.enabledModules,
+      disabledFeatures: Array.isArray(s.disabledFeatures) ? s.disabledFeatures : [],
+      businessPack: typeof s.businessPack === 'string' ? s.businessPack : null,
+    };
   } catch {
     return null;
   }

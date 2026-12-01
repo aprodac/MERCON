@@ -352,7 +352,7 @@ export default function BillDetailPage() {
                   <tbody className="divide-y divide-border/60">
                     {(bill.lines ?? []).map((l: any) => (
                       <tr key={l.id}>
-                        <td className="px-3 py-2 text-foreground">{l.description}{l.vehicle?.plate_number && <span className="ml-1.5 text-[11px] text-muted-foreground">· {l.vehicle.plate_number}</span>}</td>
+                        <td className="px-3 py-2 text-foreground">{l.description}{l.vehicle?.plate_number && <span className="ml-1.5 text-[11px] text-muted-foreground">· {l.vehicle.plate_number}</span>}{l.job_order && <Link to={`/orders/${l.job_order.id}`} className="ml-1.5 inline-flex rounded bg-teal-50 dark:bg-teal-950/50 px-1.5 py-0.5 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline">{l.job_order.ref_id ?? 'Job order'}</Link>}</td>
                         <td className="px-3 py-2 text-muted-foreground">{l.account ? `${l.account.account_code} · ${l.account.name}` : '—'}</td>
                         <td className="fin-num px-3 py-2 text-right">{formatMoney(l.amount)}</td>
                       </tr>

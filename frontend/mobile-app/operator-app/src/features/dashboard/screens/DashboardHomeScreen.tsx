@@ -6,6 +6,14 @@
  *   EmergencyStrip    only while a driver emergency is open
  *   NeedsCard         what needs you, a separate card per kind (Not started, No GPS,
  *                     Photos to send, Check stop times…) naming its trip, most important first
+ *   OrdersStrip       orders-first companies only (business pack, lib/experience.ts): open,
+ *                     need attention, drafts, open value — each opens Orders on its tab
+ *   WorkToday         orders-first only: machines and crews on site now and starting today /
+ *                     tomorrow; there the trip sections are titled "Trucks on the road" and
+ *                     "Trips starting soon" (packExperience().words)
+ * Which sections show, and in what order, comes from the company's business pack
+ * (shared-types packExperience().home): Contract as above; Multi-service and Equipment put
+ * Orders second; Long-haul, Equipment and Start small have no Monthly | Extra block.
  *   BillingSplitCard  Monthly | Extra: each customer's set with its logo, progress
  *                     and drivers' faces; today's extra trips one row each
  *   LiveTrips         a card per trip on the road (map, truck photo, customer
@@ -39,6 +47,10 @@ import { FleetUtilisation } from '../home/FleetUtilisation';
 import { BillingSplitCard } from '../home/BillingSplitCard';
 import { YesterdayLine } from '../home/YesterdayLine';
 import { StartingSoon } from '../home/StartingSoon';
+import { OrdersStrip } from '../home/OrdersStrip';
+import { WorkToday } from '../home/WorkToday';
+import { usePackExperience } from '@/lib/experience';
+import type { HomeSection } from '@mercon/shared-types';
 import { needTiles } from '../home/needsTiles';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
@@ -61,6 +73,7 @@ export default function DashboardHomeScreen() {
   const { refreshing, refresh } = useDashboardRefresh();
 
   const inbox = useActionInbox();
+  const pack = usePackExperience();
   const { data: me } = useCurrentUser();
   const { onIntent, openTrip, toast, setToast } = useActionIntent();
 
@@ -69,9 +82,54 @@ export default function DashboardHomeScreen() {
 
   const trips = (view: string) => router.push({ pathname: '/trips', params: { view } });
 
+  /** Every Home section; the pack picks which show and in what order. */
+  const sections: Record<HomeSection, React.ReactNode> = {
+    needs: (
+      <NeedsCard
+        needs={needs}
+        items={inbox.items}
+        loading={inbox.loading}
+        onTodo={() => router.push({ pathname: '/notifications', params: { tab: 'todo' } })}
+        onKind={(kind) => router.push({ pathname: '/needs-action', params: { kind } })}
+      />
+    ),
+    orders: <OrdersStrip onOpen={(tab) => router.push({ pathname: '/orders', params: tab ? { tab } : {} } as any)} />,
+    work: <WorkToday tz={inbox.tz} title={pack.words.workTitle} onOpenOrder={(id) => router.push({ pathname: '/order-details', params: { id } } as any)} onAll={() => router.push('/planning' as any)} />,
+    monthly: <BillingSplitCard tz={inbox.tz} now={now} onOpen={(p) => router.push({ pathname: '/monthly-sets', params: p } as any)} onOpenTrip={(id) => openTrip(id)} />,
+    live: (
+      <View style={{ gap: 24 }}>
+        {inbox.liveError ? <ErrorState message={`Couldn't load ${pack.words.liveTitle.toLowerCase()}.`} onRetry={inbox.retry} /> : null}
+        <LiveTrips
+          units={inbox.units}
+          loading={inbox.loading}
+          tz={inbox.tz}
+          now={now}
+          onOpenTrip={(id) => openTrip(id)}
+          title={pack.words.liveTitle}
+          allLabel={pack.words.liveAll}
+          onTrack={(trip) => router.push({ pathname: '/fleet-map', params: { trip } })}
+          onAll={() => trips('now')}
+          onMap={() => router.push('/fleet-map')}
+        />
+      </View>
+    ),
+    soon: <StartingSoon units={inbox.units} tz={inbox.tz} now={now} title={pack.words.soonTitle} onOpenTrip={(id) => openTrip(id)} onAll={() => trips('schedule')} />,
+    fleet: (
+      <FleetUtilisation units={inbox.units} onAll={() => router.push('/vehicles')}
+        onOpenTruck={(id) => router.push({ pathname: '/vehicle-details', params: { id } })} onOpenTrip={(id) => openTrip(id)} />
+    ),
+    yesterday: (
+      <YesterdayLine
+        onOpen={() => router.push({ pathname: '/report-delays', params: { period: 'yesterday' } })}
+        onWeek={() => router.push({ pathname: '/report-delays', params: { period: 'week' } })}
+        onReports={() => router.push('/reports')}
+      />
+    ),
+  };
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#F6F6F7' }} edges={['top']}>
-      <AppTopBar urgent={inbox.counts.now} actions={[{ icon: Search, label: 'Search trips', onPress: () => router.push('/trips') }]} />
+      <AppTopBar urgent={inbox.counts.now} actions={[{ icon: Search, label: pack.words.searchLabel, onPress: () => router.push(pack.words.searchRoute as any) }]} />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 120, gap: 24 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
@@ -93,40 +151,9 @@ export default function DashboardHomeScreen() {
           onAll={() => router.push({ pathname: '/notifications', params: { tab: 'todo' } })}
         />
 
-        {/* Alerts first, then Monthly | Extra as the main block (Lazin, 15 Nov #9642–#9643). */}
-        <NeedsCard
-          needs={needs}
-          items={inbox.items}
-          loading={inbox.loading}
-          onTodo={() => router.push({ pathname: '/notifications', params: { tab: 'todo' } })}
-          onKind={(kind) => router.push({ pathname: '/needs-action', params: { kind } })}
-        />
-
-        <BillingSplitCard tz={inbox.tz} now={now} onOpen={(p) => router.push({ pathname: '/monthly-sets', params: p } as any)} onOpenTrip={(id) => openTrip(id)} />
-
-        {inbox.liveError ? <ErrorState message="Couldn't load live trips." onRetry={inbox.retry} /> : null}
-
-        <LiveTrips
-          units={inbox.units}
-          loading={inbox.loading}
-          tz={inbox.tz}
-          now={now}
-          onOpenTrip={(id) => openTrip(id)}
-          onTrack={(trip) => router.push({ pathname: '/fleet-map', params: { trip } })}
-          onAll={() => trips('now')}
-          onMap={() => router.push('/fleet-map')}
-        />
-
-        <StartingSoon units={inbox.units} tz={inbox.tz} now={now} onOpenTrip={(id) => openTrip(id)} onAll={() => trips('schedule')} />
-
-        <FleetUtilisation units={inbox.units} onAll={() => router.push('/vehicles')}
-          onOpenTruck={(id) => router.push({ pathname: '/vehicle-details', params: { id } })} onOpenTrip={(id) => openTrip(id)} />
-
-        <YesterdayLine
-          onOpen={() => router.push({ pathname: '/report-delays', params: { period: 'yesterday' } })}
-          onWeek={() => router.push({ pathname: '/report-delays', params: { period: 'week' } })}
-          onReports={() => router.push('/reports')}
-        />
+        {/* Sections in the business pack's order (shared-types packExperience().home; Contract keeps
+            Lazin's order of 15 Nov: alerts, then Monthly | Extra as the main block). */}
+        {pack.home.map((id) => <React.Fragment key={id}>{sections[id]}</React.Fragment>)}
       </ScrollView>
       {/* Finished trips waiting for an answer on extra charges */}
       <ChargeAssistant userName={me?.name || me?.username || undefined} />

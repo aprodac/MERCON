@@ -3,6 +3,9 @@ import { z } from 'zod';
 import {
   addJobOrderWork,
   addWorkBody,
+  crewBody,
+  getCrewOptions,
+  setWorkCrew,
   assignJobOrderTrips,
   assignTripsBody,
   cancelJobOrder,
@@ -42,6 +45,12 @@ import {
   updateService,
   updateType,
 } from '../controllers/jobServiceController';
+import { dayParams, getTimesheets, saveTimesheetDay, signBody, signTimesheetDay, timesheetDayBody, unsignBody, unsignTimesheetDay } from '../controllers/jobOrderTimesheetController';
+import { billJobOrderPartners, billPartnersBody } from '../controllers/jobOrderPartnerBillController';
+import { getWorkBoard, workBoardQuery } from '../controllers/jobOrderWorkController';
+import { boardQuery, getBoard } from '../controllers/jobOrderBoardController';
+import { createRate, deleteRate, listRates, rateBody, rateUpdateBody, ratesQuery, updateRate } from '../controllers/jobServiceRateController';
+import { acceptQuote, createQuote, deleteQuote, getQuote, listQuotes, orderFromQuote, quoteBody, quotePdf, quotesQuery, rejectBody, rejectQuote, reopenQuote, sendQuote, updateQuote } from '../controllers/serviceQuoteController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 import { validate } from '../middlewares/validate';
@@ -66,9 +75,31 @@ router.delete('/catalogue/services/:id', validate({ params: idParam }), deleteSe
 router.post('/catalogue/services/:id/types', validate({ params: idParam, body: typeBody }), createType);
 router.patch('/catalogue/types/:id', validate({ params: idParam, body: typeUpdateBody }), updateType);
 router.delete('/catalogue/types/:id', validate({ params: idParam }), deleteType);
+// Customers' agreed rates for equipment and manpower types (before /:id).
+router.get('/rates', validate({ query: ratesQuery }), listRates);
+router.post('/rates', validate({ body: rateBody }), createRate);
+router.patch('/rates/:id', validate({ params: idParam, body: rateUpdateBody }), updateRate);
+router.delete('/rates/:id', validate({ params: idParam }), deleteRate);
+// Service quotes: several services for a customer, as a PDF; accepted → a draft job order (before /:id).
+const quoteParam = z.object({ id: z.string().min(1).max(64) });
+router.get('/quotes', validate({ query: quotesQuery }), listQuotes);
+router.post('/quotes', validate({ body: quoteBody }), createQuote);
+router.get('/quotes/:id', validate({ params: quoteParam }), getQuote);
+router.get('/quotes/:id/pdf', validate({ params: quoteParam }), quotePdf);
+router.put('/quotes/:id', validate({ params: quoteParam, body: quoteBody }), updateQuote);
+router.post('/quotes/:id/send', validate({ params: quoteParam }), sendQuote);
+router.post('/quotes/:id/accept', validate({ params: quoteParam }), acceptQuote);
+router.post('/quotes/:id/reject', validate({ params: quoteParam, body: rejectBody }), rejectQuote);
+router.post('/quotes/:id/reopen', validate({ params: quoteParam }), reopenQuote);
+router.post('/quotes/:id/order', validate({ params: quoteParam }), orderFromQuote);
+router.delete('/quotes/:id', validate({ params: quoteParam }), deleteQuote);
 
 router.get('/', validate({ query: listJobOrdersQuery }), listJobOrders);
 router.get('/suggestions', validate({ query: suggestionsQuery }), getJobOrderSuggestions);
+// Machines and crews by day (Home's Working today, the planning board) — before /:id.
+router.get('/work', validate({ query: workBoardQuery }), getWorkBoard);
+// The planning board: trucks, drivers, machines, workers by day (before /:id).
+router.get('/board', validate({ query: boardQuery }), getBoard);
 router.post('/check-assignments', validate({ body: checkAssignmentsBody }), checkJobOrderAssignments);
 router.post('/', validate({ body: createJobOrderBody }), createJobOrder);
 router.get('/:id', getJobOrder);
@@ -78,6 +109,13 @@ router.post('/:id/cancel', validate({ body: cancelJobOrderBody }), cancelJobOrde
 router.patch('/:id/lines/:lineId', validate({ params: lineParams, body: lineQuantityBody }), updateJobOrderLineQuantity);
 router.post('/:id/lines/:lineId/work', validate({ params: lineParams, body: addWorkBody }), addJobOrderWork);
 router.patch('/:id/work/:workId', validate({ params: workParams, body: workUpdateBody }), updateJobOrderWork);
+router.get('/:id/work/:workId/crew-options', validate({ params: workParams }), getCrewOptions);
+router.put('/:id/work/:workId/crew', validate({ params: workParams, body: crewBody }), setWorkCrew);
+router.post('/:id/bill-partners', validate({ body: billPartnersBody }), billJobOrderPartners);
+router.get('/:id/work/:workId/timesheets', validate({ params: workParams }), getTimesheets);
+router.put('/:id/work/:workId/timesheets/:day', validate({ params: dayParams, body: timesheetDayBody }), saveTimesheetDay);
+router.post('/:id/work/:workId/timesheets/:day/sign', validate({ params: dayParams, body: signBody }), signTimesheetDay);
+router.delete('/:id/work/:workId/timesheets/:day/sign', validate({ params: dayParams, body: unsignBody }), unsignTimesheetDay);
 router.post('/:id/duplicate', duplicateJobOrder);
 router.post('/:id/assign', validate({ body: assignTripsBody }), assignJobOrderTrips);
 router.post('/:id/invoice', validate({ body: invoiceJobOrderBody }), invoiceJobOrder);

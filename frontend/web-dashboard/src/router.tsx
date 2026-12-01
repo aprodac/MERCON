@@ -55,6 +55,12 @@ const OrderListPage           = lazyWithRetry(() => import('@/pages/orders/Order
 const CreateOrderPage         = lazyWithRetry(() => import('@/pages/orders/CreateOrderPage'));
 const OrderDetailsPage        = lazyWithRetry(() => import('@/pages/orders/OrderDetailsPage'));
 const ServiceCataloguePage    = lazyWithRetry(() => import('@/pages/orders/ServiceCataloguePage'));
+const AgreedRatesPage         = lazyWithRetry(() => import('@/pages/orders/AgreedRatesPage'));
+const PlanningBoardPage       = lazyWithRetry(() => import('@/pages/orders/PlanningBoardPage'));
+const ServiceQuotesPage       = lazyWithRetry(() => import('@/pages/orders/quotes/ServiceQuotesPage'));
+const ServiceQuoteEditor      = lazyWithRetry(() => import('@/pages/orders/quotes/ServiceQuoteEditor'));
+const ServiceQuoteDetailPage  = lazyWithRetry(() => import('@/pages/orders/quotes/ServiceQuoteDetailPage'));
+const WorkersPage             = lazyWithRetry(() => import('@/pages/workers/WorkersPage'));
 const ThirdPartyListPage      = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyListPage'));
 const ThirdPartyDetailsPage   = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyDetailsPage'));
 
@@ -349,6 +355,12 @@ export default function AppRouter() {
             <Route path="/orders"                   element={<RequireModule moduleKey="job-orders"><OrderListPage /></RequireModule>} />
             <Route path="/orders/new"               element={<RequireModule moduleKey="job-orders"><CreateOrderPage /></RequireModule>} />
             <Route path="/orders/services"          element={<RequireModule moduleKey="job-orders"><ServiceCataloguePage /></RequireModule>} />
+            <Route path="/orders/rates"             element={<RequireModule moduleKey="job-orders"><AgreedRatesPage /></RequireModule>} />
+            <Route path="/orders/board"             element={<RequireModule moduleKey="job-orders"><PlanningBoardPage /></RequireModule>} />
+            <Route path="/orders/quotes"            element={<RequireModule moduleKey="job-orders"><ServiceQuotesPage /></RequireModule>} />
+            <Route path="/orders/quotes/new"        element={<RequireModule moduleKey="job-orders"><ServiceQuoteEditor /></RequireModule>} />
+            <Route path="/orders/quotes/:id"        element={<RequireModule moduleKey="job-orders"><ServiceQuoteDetailPage /></RequireModule>} />
+            <Route path="/orders/quotes/:id/edit"   element={<RequireModule moduleKey="job-orders"><ServiceQuoteEditor /></RequireModule>} />
             <Route path="/orders/:id"               element={<RequireModule moduleKey="job-orders"><WithIdKey Page={OrderDetailsPage} /></RequireModule>} />
             <Route path="/orders/:id/edit"          element={<RequireModule moduleKey="job-orders"><WithIdKey Page={CreateOrderPage} /></RequireModule>} />
             <Route path="/trips/monthly/new"        element={<Navigate to="/trips/new?mode=monthly" replace />} />
@@ -366,6 +378,8 @@ export default function AppRouter() {
             <Route path="/drivers/:id/edit"         element={<RequireModule moduleKey="drivers"><EditDriverPage /></RequireModule>} />
             <Route path="/drivers/:id/documents"    element={<RequireModule moduleKey="drivers"><DriverDocumentsPage /></RequireModule>} />
             <Route path="/driver-availability"      element={<RequireModule moduleKey="driver-leave"><DriverAvailabilityPage /></RequireModule>} />
+            {/* Workers register: job orders manpower, own and partners' (Admin + Operator, like every route here). */}
+            <Route path="/workers"                  element={<RequireModule moduleKey="job-orders"><WorkersPage /></RequireModule>} />
 
             {/* Vehicles */}
             <Route path="/vehicles"                 element={<RequireModule moduleKey="vehicles"><VehicleListPage /></RequireModule>} />

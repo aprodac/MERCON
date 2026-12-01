@@ -1,3 +1,5 @@
+import type { Cue, CrewClash, IqamaStatus, Look } from '@mercon/shared-types';
+import { Chip, type ChipTone } from '@/components/ui/chip';
 import { Construction, Truck, Users, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatMoney } from '@/lib/finance/format';
@@ -45,10 +47,14 @@ export function WorkStatusPill({ status, late }: { status: JobOrderWorkStatus; l
 }
 
 /** Each service keeps one colour and icon everywhere. */
+/**
+ * Service colours, the same as the operator app (orderBits.tsx SERVICE_LOOK): never red, amber /
+ * orange or green, which mean problem, needs something and ready / done.
+ */
 export const SERVICE_META: Record<JobOrderService, { Icon: LucideIcon; tile: string; dot: string; hint: string }> = {
-  Transport: { Icon: Truck, tile: 'bg-orange-50 text-orange-600 dark:bg-orange-950/50 dark:text-orange-300', dot: 'bg-orange-500', hint: 'Trucks from A to B, run as trips' },
-  Equipment: { Icon: Construction, tile: 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300', dot: 'bg-sky-500', hint: 'Cranes, forklifts, lifts on site' },
-  Manpower: { Icon: Users, tile: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300', dot: 'bg-emerald-500', hint: 'Labourers, riggers, supervisors' },
+  Transport: { Icon: Truck, tile: 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300', dot: 'bg-blue-600', hint: 'Trucks from A to B, run as trips' },
+  Equipment: { Icon: Construction, tile: 'bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300', dot: 'bg-violet-600', hint: 'Cranes, forklifts, lifts on site' },
+  Manpower: { Icon: Users, tile: 'bg-cyan-50 text-cyan-700 dark:bg-cyan-950/50 dark:text-cyan-300', dot: 'bg-cyan-600', hint: 'Labourers, riggers, supervisors' },
 };
 
 /** `compact` = a smaller chip for tables and summaries. */
@@ -95,8 +101,10 @@ export function ProgressBar({ done, started, wanted }: { done: number; started: 
 }
 
 /** "Needs a driver ×2", "1 not created", "Late" — what to fix on an order. */
-export function AttentionChips({ attention }: { attention: { needs_driver: number; missing: number; overdue: boolean } }) {
+export function AttentionChips({ attention }: { attention: { needs_driver: number; missing: number; overdue: boolean; crew_clashes?: number; unsigned_days?: number } }) {
   const chips: string[] = [];
+  if (attention.unsigned_days) chips.push(`${attention.unsigned_days} timesheet day${attention.unsigned_days === 1 ? '' : 's'} to sign`);
+  if (attention.crew_clashes) chips.push(`${attention.crew_clashes} double-booked`);
   if (attention.needs_driver) chips.push(`${attention.needs_driver} need${attention.needs_driver === 1 ? 's' : ''} a driver`);
   if (attention.missing) chips.push(`${attention.missing} not created`);
   if (attention.overdue) chips.push('Past needed-by');
@@ -110,3 +118,41 @@ export function AttentionChips({ attention }: { attention: { needs_driver: numbe
 
 export const apiError = (err: unknown, fallback: string) =>
   (err as any)?.response?.data?.error?.message || (err as any)?.message || fallback;
+
+/* ─── Crew (workers named on work entries) ─── */
+
+const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+/** "2 Dec – 5 Dec" for the days a work entry takes up. */
+export const daysText = (days: string[]) => (!days.length ? 'No start yet' : days.length === 1 ? dayText(days[0]) : `${dayText(days[0])} – ${dayText(days[days.length - 1])}`);
+/** "ORD-0015 · Riggers 1 · 2 Dec": where else a worker is booked. */
+export const clashText = (c: CrewClash) => `${c.order_ref ?? 'Another order'} · ${c.what} ${c.work_no} · ${c.days.map(dayText).join(', ')}`;
+
+/* ─── Multi-service states: one look (shared-types multiServiceLook) on the dashboard's Chip ─── */
+
+export const CUE_TONE: Record<Cue, ChipTone> = { bad: 'negative', warn: 'warning', good: 'positive', info: 'info', partner: 'violet', quiet: 'neutral' };
+
+/** A Multi-service state as a chip: Iqama, crew, timesheet day, work, partner bill. */
+export function CueChip({ look, icon, short, size = 'sm', className, title }: { look: Look; icon?: LucideIcon; short?: boolean; size?: 'sm' | 'md'; className?: string; title?: string }) {
+  return (
+    <Chip tone={CUE_TONE[look.cue]} size={size} dot={!icon} icon={icon} className={className} title={title ?? (short ? look.label : undefined)}>
+      {short ? look.short : look.label}
+    </Chip>
+  );
+}
+
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
+
+/**
+ * A worker's initials on their supplier's colour (violet = a partner's, grey = our own), with a red
+ * or amber dot when their Iqama is expired or due — the same as the phone's worker cards.
+ */
+export function WorkerAvatar({ name, partner, iqama, size = 36 }: { name: string; partner?: boolean; iqama?: IqamaStatus; size?: number }) {
+  const dot = iqama === 'expired' ? 'bg-rose-600' : iqama === 'due' ? 'bg-amber-500' : null;
+  return (
+    <span className={cn('relative grid shrink-0 place-items-center rounded-xl font-bold', partner ? 'bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }} aria-hidden>
+      {initials(name)}
+      {dot && <span className={cn('absolute -right-1 -top-1 h-3 w-3 rounded-full ring-2 ring-white dark:ring-slate-900', dot)} />}
+    </span>
+  );
+}

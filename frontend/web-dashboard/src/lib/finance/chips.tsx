@@ -21,6 +21,7 @@ import {
   Check,
   XCircle,
   LucideIcon,
+  HardHat,
 } from 'lucide-react';
 import { Chip, type ChipTone } from '@/components/ui/chip';
 import { formatDate } from './format';
@@ -109,6 +110,7 @@ export const SOURCE_TYPES_REGISTRY: Record<string, RegistryItem> = {
   SupplierCredit: { label: 'Supplier Credit', tone: 'violet', icon: ReceiptText },
   SupplierRefund: { label: 'Supplier Refund', tone: 'positive', icon: BadgeDollarSign },
   TripSubcontract: { label: 'Trip Subcontract', tone: 'orange', icon: Truck },
+  JobOrderWork: { label: 'Job Order Work', tone: 'teal', icon: HardHat },
   FiscalYearClosing: { label: 'Year Closing', tone: 'neutral', icon: Lock },
   IMPORT: { label: 'Import', tone: 'violet', icon: Upload },
 };

@@ -16,8 +16,10 @@ import { inText, startingSoon } from './startingSoon';
 
 const SHOWN = 5;
 
-export function StartingSoon({ units, tz, now, onOpenTrip, onAll }: {
+export function StartingSoon({ units, tz, now, onOpenTrip, onAll, title = 'Starting soon' }: {
   units: LiveUnit[]; tz: string; now: number; onOpenTrip: (id: string) => void; onAll: () => void;
+  /** The heading, per kind of company (packExperience().words). */
+  title?: string;
 }) {
   const soon = useMemo(() => startingSoon(units, now), [units, now]);
   if (!soon.length) return null;
@@ -25,7 +27,7 @@ export function StartingSoon({ units, tz, now, onOpenTrip, onAll }: {
 
   return (
     <View style={{ gap: 10 }}>
-      <SectionHead title="Starting soon" icon={Hourglass} tone="sky" count={soon.length} link={soon.length > SHOWN ? 'Schedule' : undefined} onLink={onAll} />
+      <SectionHead title={title} icon={Hourglass} tone="sky" count={soon.length} link={soon.length > SHOWN ? 'Schedule' : undefined} onLink={onAll} />
       <View style={s.card}>
         {soon.slice(0, SHOWN).map((x, i) => {
           const u = x.unit;

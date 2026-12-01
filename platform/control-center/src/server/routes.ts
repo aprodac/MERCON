@@ -8,7 +8,7 @@ import { Router, type Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import type { Client, ClientSnapshot } from '@prisma/client';
-import { FEATURE_KEYS, MODULE_KEYS, PLAN_KEYS } from '@mercon/shared-types';
+import { BUSINESS_PACK_KEYS, FEATURE_KEYS, MODULE_KEYS, PLAN_KEYS } from '@mercon/shared-types';
 import { prisma } from './db';
 import { env } from './env';
 import { decrypt, encrypt } from './crypto';
@@ -155,7 +155,7 @@ const clientBody = z.object({
   status: z.enum(['Live', 'Trial', 'Demo', 'Suspended']).default('Live'),
   api_base: base,
   web_base: base,
-  pack: z.string().trim().max(40).optional().nullable(),
+  pack: z.enum(BUSINESS_PACK_KEYS).optional().nullable(),
   notes: z.string().trim().max(1000).optional().nullable(),
   ring: z.enum(['pilot', 'general']).default('general'),
   app_code: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{3,12}$/, 'Company code: 3–12 letters or digits').optional().nullable().or(z.literal('').transform(() => null)),
@@ -210,6 +210,11 @@ router.patch('/clients/:id', requireStaff('Owner', 'Engineer'), async (req: Staf
   const key = b.platform_key ?? decrypt(c.platform_key_enc);
   if (b.api_base || b.platform_key) {
     try { await platformCall(apiBase, key, 'GET', '/platform/status'); } catch (e) { return platformFail(res, e); }
+  }
+  // The kind of company lives in their system too (Settings.businessPack): it lays out their apps.
+  if (b.pack && b.pack !== c.pack) {
+    try { await platformCall(apiBase, key, 'PUT', '/platform/config', { by: req.staff!.name, pack: b.pack }); }
+    catch (e) { return platformFail(res, e); }
   }
   // Suspended here = paused in their system too (nobody signs in); leaving Suspended switches it back on.
   if (b.status && (b.status === 'Suspended') !== (c.status === 'Suspended')) {
@@ -268,7 +273,7 @@ const configBody = z.object({
   primaryColor: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, 'Colour like #FD4D03').optional(),
   maintenanceMode: z.boolean().optional(),
   maintenanceBanner: z.string().trim().max(300).nullable().optional(),
-  pack: z.string().trim().max(40).optional(),
+  pack: z.enum(BUSINESS_PACK_KEYS).optional(),
 });
 
 router.put('/clients/:id/config', requireStaff('Owner', 'Support'), async (req: StaffRequest, res) => {
@@ -279,6 +284,7 @@ router.put('/clients/:id/config', requireStaff('Owner', 'Support'), async (req: 
   try {
     await platformCall(c.api_base, decrypt(c.platform_key_enc), 'PUT', '/platform/config', { ...b, by: req.staff!.name });
   } catch (e) { return platformFail(res, e); }
+  if (b.pack && b.pack !== c.pack) await prisma.client.update({ where: { id: c.id }, data: { pack: b.pack } });
   await record(req.staff!.id, 'changed client settings', c.id, { changed: Object.keys(b) });
   await checkClient(c);
   const row = await prisma.client.findUniqueOrThrow({ where: { id: c.id }, include: withLast });

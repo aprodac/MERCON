@@ -40,7 +40,7 @@ export const needsSending = (u: Pick<DriverUpdate, 'items' | 'sent_ids' | 'marke
 
 export interface ExpiryItem {
   key: string;
-  entity_type: 'Vehicle' | 'Driver' | 'Customer' | 'Company' | 'Other';
+  entity_type: 'Vehicle' | 'Driver' | 'Customer' | 'Company' | 'Other' | 'Worker';
   entity_id: string;
   entity_name: string;
   label: string;

@@ -534,6 +534,8 @@ export interface Settings {
   hiddenModules: ModuleKey[];
   /** Features (switches inside a module, FEATURE_KEYS) that are off; a feature is on unless listed. */
   disabledFeatures?: string[];
+  /** Kind of company (BUSINESS_PACKS key); drives the layout via packExperience(). Null = not set (Contract layout). */
+  businessPack?: string | null;
   /** IANA timezone (e.g. "Asia/Riyadh") the frontends convert UTC timestamps to for display. */
   timezone: string;
   /** Lowest driver-app version allowed ("1.2.0"); older installs must update. Null = no check. */
@@ -1289,4 +1291,11 @@ export * from './fuel';
 export * from './updateHeadline';
 export * from './dutyStopNames';
 export * from './modules';
+export * from './experience';
+export * from './workers';
+export * from './timesheets';
+export * from './multiServiceLook';
+export * from './workBoard';
+export * from './serviceRates';
+export * from './serviceQuotes';
 export * from './plans';

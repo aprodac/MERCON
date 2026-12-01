@@ -1,11 +1,11 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Home, Truck, CalendarRange, Calculator, Building2, Car, Users, Wrench, Handshake,
+  Home, Truck, CalendarRange, Calculator, Building2, Car, Users, Wrench, Handshake, HardHat,
   ReceiptText, Clock, CreditCard, Wallet, Landmark, Scale, HandCoins, BookOpen, BookOpenText,
   FolderTree, CalendarCheck, BarChart3, FileBarChart, Coins, TrendingUp,
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
-  ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, FileMinus2, ClipboardList, ListChecks, ClipboardCheck,
+  ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, FileMinus2, ClipboardList, ListChecks, ClipboardCheck, BadgeCheck, FileText,
   CalendarOff, LifeBuoy,
 } from 'lucide-react';
 import { OPT_IN_MODULE_KEYS, type ModuleKey } from '@mercon/shared-types';
@@ -156,9 +156,12 @@ export const NAV_PAGES: NavPage[] = [
   },
   {
     id: 'job-orders', label: 'Orders', path: '/orders', icon: ClipboardList, section: 'operations', moduleKey: 'job-orders', keywords: ['job orders', 'customer orders', 'services'],
-    match: (p) => p === '/orders' || (p.startsWith('/orders/') && !p.startsWith('/orders/services')),
+    match: (p) => p === '/orders' || (p.startsWith('/orders/') && !p.startsWith('/orders/services') && !p.startsWith('/orders/rates') && !p.startsWith('/orders/quotes') && !p.startsWith('/orders/board')),
   },
   { id: 'service-catalogue', label: 'Service catalogue', path: '/orders/services', icon: ListChecks, section: 'operations', moduleKey: 'job-orders', keywords: ['services', 'service types', 'custom fields', 'crane', 'packaging', 'manpower'] },
+  { id: 'planning-board', label: 'Planning board', path: '/orders/board', icon: CalendarRange, section: 'operations', moduleKey: 'job-orders', keywords: ['planning', 'board', 'schedule', 'calendar', 'who is free', 'availability', 'double booked', 'roster', 'dispatch board'] },
+  { id: 'service-quotes', label: 'Quotes', path: '/orders/quotes', icon: FileText, section: 'operations', moduleKey: 'job-orders', keywords: ['quote', 'quotes', 'offer', 'proposal', 'quotation pdf', 'equipment quote', 'manpower quote', 'tender'] },
+  { id: 'agreed-rates', label: 'Agreed rates', path: '/orders/rates', icon: BadgeCheck, section: 'operations', moduleKey: 'job-orders', keywords: ['rates', 'prices', 'equipment rates', 'manpower rates', 'customer prices', 'contract rates', 'quotations equipment', 'crane rate', 'hourly rate'] },
   { id: 'monthly-trips', label: 'Monthly trips', path: '/trips/monthly', icon: CalendarRange, section: 'operations', moduleKey: 'trips', keywords: ['agreement', 'contract'] },
   {
     id: 'quotations', label: 'Quotations', path: '/quotations', icon: Calculator, section: 'operations', moduleKey: 'quotations', permissionKey: 'quotations.view',
@@ -173,6 +176,7 @@ export const NAV_PAGES: NavPage[] = [
     match: (p) => (p === '/vehicles' || p.startsWith('/vehicles/')) && !isVehicleFinancials(p),
   },
   { id: 'drivers', label: 'Drivers', path: '/drivers', icon: Users, section: 'fleet', moduleKey: 'drivers' },
+  { id: 'workers', label: 'Workers', path: '/workers', icon: HardHat, section: 'fleet', moduleKey: 'job-orders', keywords: ['manpower', 'labour', 'labourers', 'crew', 'riggers', 'operators', 'iqama', 'third-party manpower', 'partner workers'] },
   { id: 'driver-availability', label: 'Driver availability', path: '/driver-availability', icon: CalendarOff, section: 'fleet', moduleKey: 'driver-leave', keywords: ['leave', 'vacation', 'holiday', 'sick', 'off days', 'calendar', 'schedule', 'who is free'] },
   { id: 'maintenance', label: 'Maintenance', path: '/maintenance', icon: Wrench, section: 'fleet', moduleKey: 'maintenance', keywords: ['service', 'workshop'] },
   { id: 'third-party', label: 'Third-party fleet', path: '/third-party', icon: Handshake, section: 'fleet', moduleKey: 'third-party', keywords: ['3pl', 'providers', 'subcontract'] },
@@ -232,6 +236,7 @@ export const NAV_ACTIONS: NavAction[] = [
   { id: 'new-customer', label: 'New customer', path: '/customers/new', icon: Building2, section: 'operations', moduleKey: 'customers' },
   { id: 'new-vehicle', label: 'New vehicle', path: '/vehicles/new', icon: Car, section: 'fleet', moduleKey: 'vehicles' },
   { id: 'new-driver', label: 'New driver', path: '/drivers/new', icon: Users, section: 'fleet', moduleKey: 'drivers' },
+  { id: 'new-worker', label: 'New worker', path: '/workers?new=1', icon: HardHat, section: 'fleet', moduleKey: 'job-orders' },
   { id: 'new-maintenance', label: 'Schedule maintenance', path: '/maintenance/new', icon: Wrench, section: 'fleet', moduleKey: 'maintenance' },
   { id: 'new-invoice', label: 'New invoice', path: '/finance/invoices/new', icon: ReceiptText, section: 'finance', moduleKey: 'finance' },
   { id: 'new-bill', label: 'New bill', path: '/finance/bills/new', icon: CreditCard, section: 'finance', moduleKey: 'finance' },

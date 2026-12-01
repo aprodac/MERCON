@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams, Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Copy, Trash2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ArrowRight, BadgeCheck, ChevronDown, ChevronUp, Copy, Trash2 } from 'lucide-react';
+import { agreedRateText, type AgreedPrice } from '@mercon/shared-types';
+import { Chip } from '@/components/ui/chip';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -38,6 +40,8 @@ interface LineDraft {
   /** Catalogue type and the answers to its questions. */
   service_type_id: string;
   spec_values: Record<string, string | boolean>;
+  /** Equipment / manpower: the customer's agreed rate that filled the price ('' = none). */
+  service_rate_id: string;
   // transport
   routeMode: 'quotation' | 'places';
   quotation_id: string;
@@ -86,7 +90,7 @@ const plural = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? o
 
 function blankLine(tz: string, service: JobOrderService): LineDraft {
   return {
-    key: newKey(), service, open: true, service_type_id: '', spec_values: {},
+    key: newKey(), service, open: true, service_type_id: '', spec_values: {}, service_rate_id: '',
     routeMode: 'quotation', quotation_id: '', origin_location_id: '', destination_location_id: '',
     vehicle_type: '', line_type: '', driver_payout: '',
     driverMode: 'later', same: emptyPick(), each: [],
@@ -156,7 +160,12 @@ export default function CreateOrderPage() {
   const [customerRef, setCustomerRef] = useState('');
   const [neededBy, setNeededBy] = useState('');
   const [notes, setNotes] = useState('');
-  const [lines, setLines] = useState<LineDraft[]>(() => [blankLine(tz, 'Transport')]);
+  // ?service=Equipment (the Equipment rental pack's New) starts with that service instead of Transport.
+  const [startParams] = useSearchParams();
+  const [lines, setLines] = useState<LineDraft[]>(() => {
+    const sv = startParams.get('service');
+    return [blankLine(tz, sv === 'Equipment' || sv === 'Manpower' ? sv : 'Transport')];
+  });
   const [loadedId, setLoadedId] = useState<string | null>(null);
 
   const { data: existing } = useQuery({ queryKey: ['job-order', editId], queryFn: () => jobOrderService.get(editId!), enabled: !!editId });
@@ -181,6 +190,7 @@ export default function CreateOrderPage() {
         ...blankLine(tz, l.service),
         driverMode: !anyPick ? 'later' : allSame || l.quantity === 1 ? 'same' : 'each',
         service_type_id: l.catalogue?.type_id ?? '',
+        service_rate_id: l.service_rate_id ?? '',
         spec_values: Object.fromEntries((l.specs ?? []).filter((x) => x.value !== null).map((x) => [x.key, typeof x.value === 'boolean' ? x.value : String(x.value)])),
         same: anyPick ? picks[0] : emptyPick(),
         each: picks,
@@ -232,7 +242,8 @@ export default function CreateOrderPage() {
     staleTime: 60_000,
   });
   const vehicles: VehicleLite[] = useMemo(() => ((vehiclesRes as any)?.data ?? []).map((v: any) => ({ id: v.id, plate_number: v.plate_number, asset_type: v.asset_type, status: v.status })), [vehiclesRes]);
-  const { data: catalogue = [] } = useQuery({ queryKey: ['service-catalogue', 'active'], queryFn: () => serviceCatalogueService.list(), staleTime: 60_000 });
+  // With the customer: each type carries their agreed rate in force (equipment / manpower prices).
+  const { data: catalogue = [] } = useQuery({ queryKey: ['service-catalogue', 'active', customerId || null], queryFn: () => serviceCatalogueService.list(false, customerId || null), staleTime: 60_000 });
   const typeById = useMemo(() => {
     const m = new Map<string, { type: CatalogueType; service: CatalogueService }>();
     for (const sv of catalogue) for (const t of sv.types) m.set(t.id, { type: t, service: sv });
@@ -301,7 +312,7 @@ export default function CreateOrderPage() {
   /** Picking a catalogue type fills what it knows (name, unit, prices, who may supply); answers start empty. */
   const pickType = (key: string, typeId: string) => setLines((prev) => prev.map((l) => {
     if (l.key !== key) return l;
-    if (!typeId) return { ...l, service_type_id: '', spec_values: {} };
+    if (!typeId) return { ...l, service_type_id: '', spec_values: {}, service_rate_id: '' };
     const hit = typeById.get(typeId);
     if (!hit) return l;
     const { type: t, service: sv } = hit;
@@ -322,8 +333,29 @@ export default function CreateOrderPage() {
           ...(t.unit_price != null ? { unit_price: String(t.unit_price) } : {}),
         }),
       ...(t.unit_cost != null && (l.service !== 'Transport' || fulfilment === 'ThirdParty') ? { unit_cost: String(t.unit_cost) } : {}),
+      // The customer's agreed rate wins over the catalogue's default price.
+      ...(l.service !== 'Transport' ? agreedPatch(t.agreed ?? null) : {}),
     };
   }));
+  /** What an agreed rate puts on a line (or clears the link when there is none). */
+  const agreedPatch = (a: AgreedPrice | null): Partial<LineDraft> => (a
+    ? { service_rate_id: a.id, rate_unit: a.rate_unit, unit_price: String(a.unit_price), ...(a.unit_cost != null ? { unit_cost: String(a.unit_cost) } : {}) }
+    : { service_rate_id: '' });
+  const agreedOf = (l: LineDraft) => (l.service !== 'Transport' && l.service_type_id ? typeById.get(l.service_type_id)?.type.agreed ?? null : null);
+  // A new customer (or the catalogue loading) brings their own agreed rates to the lines already typed.
+  useEffect(() => {
+    setLines((prev) => {
+      let changed = false;
+      const next = prev.map((l) => {
+        const a = agreedOf(l);
+        if (a && l.service_rate_id !== a.id) { changed = true; return { ...l, ...agreedPatch(a) }; }
+        if (!a && l.service_rate_id && typeById.size) { changed = true; return { ...l, service_rate_id: '' }; }
+        return l;
+      });
+      return changed ? next : prev;
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typeById]);
   const fieldsOf = (l: LineDraft): CatalogueField[] => (l.service_type_id ? typeById.get(l.service_type_id)?.type.fields ?? [] : []);
   /** "Weight: 1,200 kg · Fragile: Yes" from the form. */
   const answersText = (l: LineDraft) => fieldsOf(l)
@@ -432,6 +464,8 @@ export default function CreateOrderPage() {
         ...base,
         resource_type: l.resource_type.trim() || null,
         site_name: l.site_name.trim() || null,
+        // Linked to the agreed rate only while the line still has its price and unit.
+        service_rate_id: (() => { const a = agreedOf(l); return a && l.service_rate_id === a.id && n(l.unit_price) === a.unit_price && l.rate_unit === a.rate_unit ? a.id : null; })(),
         rate_unit: l.rate_unit,
         planned_units: l.rate_unit === 'Job' ? null : n(l.planned_units),
         unit_cost: n(l.unit_cost),
@@ -733,6 +767,7 @@ export default function CreateOrderPage() {
 
                           <Field label={`Price per ${l.service === 'Manpower' ? 'person per ' : l.service === 'Equipment' ? 'machine per ' : ''}${RATE_UNIT_LABEL[l.service === 'Transport' ? 'Trip' : l.rate_unit]} (SAR)`} htmlFor={`price-${l.key}`}>
                             <Input id={`price-${l.key}`} type="number" min={0} step="0.01" value={l.unit_price} onChange={(e) => setLine(l.key, { unit_price: e.target.value })} placeholder={l.service === 'Transport' ? 'From the quotation' : ''} />
+                            <AgreedHint agreed={agreedOf(l)} price={n(l.unit_price)} unit={l.rate_unit} onUse={(a) => setLine(l.key, agreedPatch(a))} />
                           </Field>
                           {l.service === 'Transport' && l.fulfilment === 'OwnFleet' ? (
                             <Field label="Driver pay per trip (SAR)" htmlFor={`pay-${l.key}`}>
@@ -931,4 +966,18 @@ function ReviewStep({ customerName, requestedBy, division, customerRef, neededBy
       <p className="text-xs text-slate-500">Confirming sends the transport trips to dispatch (picked drivers are told at once, as with Create trip) and lists the equipment and crews on the order page, ready to start.</p>
     </div>
   );
+}
+
+/** Under an equipment / manpower price: the customer's agreed rate, and whether the line still uses it. */
+function AgreedHint({ agreed, price, unit, onUse }: { agreed: AgreedPrice | null; price: number | null; unit: string; onUse: (a: AgreedPrice) => void }) {
+  if (!agreed) return null;
+  const same = price === agreed.unit_price && unit === agreed.rate_unit;
+  const until = agreed.valid_to ? ` · to ${new Date(`${agreed.valid_to}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}` : '';
+  return same
+    ? <Chip tone="positive" size="sm" icon={BadgeCheck} className="mt-1.5" title={agreed.notes ?? undefined}>Agreed rate · {agreedRateText(agreed)}{until}</Chip>
+    : (
+      <Chip tone="warning" size="sm" icon={AlertTriangle} className="mt-1.5" onClick={() => onUse(agreed)} role="button" title="Use the agreed rate">
+        Agreed {agreedRateText(agreed)} · use it
+      </Chip>
+    );
 }

@@ -10,6 +10,8 @@ import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { isUuid } from '../utils/uuid';
 import { STARTER_CATALOGUE, fieldDefSchema, normalizeFields, type FieldDef } from '../services/jobOrders/catalogue';
+import { deploymentTimezone } from '../services/sameDayTrips';
+import { dateOf, ratesInForce } from '../services/jobOrders/serviceRates';
 
 const text = (max: number) => z.string().trim().max(max);
 const money = z.coerce.number().min(0).max(10_000_000);
@@ -46,7 +48,12 @@ export const typeBody = z.object({
 });
 export const typeUpdateBody = typeBody.partial().extend({ fields: z.array(fieldDefSchema).max(30).optional() });
 
-export const catalogueQuery = z.object({ all: z.enum(['true', 'false']).optional() });
+export const catalogueQuery = z.object({
+  all: z.enum(['true', 'false']).optional(),
+  /** Add each type's agreed rate for this customer (in force on `on`, default today). */
+  customer_id: z.string().uuid().optional(),
+  on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
 
 class CatalogueError extends Error {
   constructor(public status: number, public code: string, message: string) { super(message); }
@@ -91,7 +98,20 @@ async function loadCatalogue(all: boolean) {
 /** GET /job-orders/catalogue — active services and types (`?all=true` for the settings page). */
 export const getCatalogue = async (req: Request, res: Response) => {
   try {
-    res.json({ success: true, data: await loadCatalogue((req.query as any).all === 'true') });
+    const q = req.query as z.infer<typeof catalogueQuery>;
+    const data = await loadCatalogue(q.all === 'true');
+    if (q.customer_id) {
+      // The customer's agreed price per type, so the order forms fill it instead of the default.
+      const on = q.on ?? new Date().toLocaleDateString('en-CA', { timeZone: await deploymentTimezone() });
+      const rates = await ratesInForce(q.customer_id, on);
+      for (const s of data) {
+        for (const t of s.types as (ReturnType<typeof presentType> & { agreed?: unknown })[]) {
+          const r = rates.get(t.id);
+          t.agreed = r ? { id: r.id, rate_unit: r.rate_unit, unit_price: Number(r.unit_price), unit_cost: num(r.unit_cost), valid_to: dateOf(r.valid_to), notes: r.notes } : null;
+        }
+      }
+    }
+    res.json({ success: true, data });
   } catch (err) { fail(res, err, 'load the catalogue'); }
 };
 

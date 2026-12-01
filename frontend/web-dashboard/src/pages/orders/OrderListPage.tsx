@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { AlertTriangle, ChevronDown, ChevronRight, ClipboardList, Download, Plus, Search, X } from 'lucide-react';
@@ -51,7 +51,12 @@ function monthRange(month: string): { from?: string; to?: string } {
 export default function OrderListPage() {
   const navigate = useNavigate();
   const tz = useDeploymentTimezone();
-  const [tab, setTab] = useState<Tab>('Open');
+  // ?tab=Attention (from the home page's Orders strip) opens on that tab.
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = searchParams.get('tab');
+    return TABS.find((x) => x.value === t)?.value ?? 'Open';
+  });
   const [search, setSearch] = useState('');
   const [service, setService] = useState<JobOrderService | ''>('');
   const [customerId, setCustomerId] = useState('');
@@ -116,7 +121,7 @@ export default function OrderListPage() {
 
   const kpis = [
     { label: 'Open orders', value: String(openData?.summary.open ?? '—'), sub: 'Confirmed or in progress' },
-    { label: 'Need attention', value: String(openData?.summary.attention ?? '—'), sub: 'No driver, missing trips or late', warn: (openData?.summary.attention ?? 0) > 0 },
+    { label: 'Need attention', value: String(openData?.summary.attention ?? '—'), sub: 'No driver, late, double-booked or to sign', warn: (openData?.summary.attention ?? 0) > 0 },
     { label: filtered || tab !== 'all' ? 'Value shown' : 'Value', value: sar(summary?.money.price), sub: `${total} order${total === 1 ? '' : 's'}` },
     { label: 'Margin shown', value: summary?.money.margin_pct != null ? `${summary.money.margin_pct}%` : '—', sub: summary ? sar(summary.money.margin) : '' },
   ];

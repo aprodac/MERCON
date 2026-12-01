@@ -14,12 +14,13 @@ import { generateRefId } from '../utils/refId';
 const ENTITY_MODULE: Record<string, string> = {
   MaintenanceRecord: 'maintenance',
   Expense: 'expenses',
+  Worker: 'job-orders',
 };
 
 export async function getTrashItems(req: Request, res: Response) {
   try {
     const enabledModules = await getEnabledModules();
-    const [customers, drivers, vehicles, trips, maintenance, rateCards, expenses, locations] = await Promise.all([
+    const [customers, drivers, vehicles, trips, maintenance, rateCards, expenses, locations, workers] = await Promise.all([
       prisma.customer.findMany({ where: { deletedAt: { not: null } } }),
       prisma.driver.findMany({ where: { deletedAt: { not: null } } }),
       prisma.vehicle.findMany({ where: { deletedAt: { not: null } } }),
@@ -36,6 +37,9 @@ export async function getTrashItems(req: Request, res: Response) {
       prisma.quotation.findMany({ where: { deletedAt: { not: null } } }),
       enabledModules.has('expenses') ? prisma.expense.findMany({ where: { deletedAt: { not: null } } }) : Promise.resolve([]),
       prisma.location.findMany({ where: { deletedAt: { not: null } } }),
+      enabledModules.has('job-orders')
+        ? prisma.worker.findMany({ where: { deletedAt: { not: null } }, include: { provider: { select: { name: true } } } })
+        : Promise.resolve([]),
     ]);
 
     const trashItems: any[] = [
@@ -64,6 +68,7 @@ export async function getTrashItems(req: Request, res: Response) {
       ...rateCards.map(r => ({ id: r.id, type: 'Quotation', name: `${r.name || 'Quotation'} (${r.rate} ${r.currency})`, deletedAt: r.deletedAt })),
       ...expenses.map(e => ({ id: e.id, type: 'Expense', name: `${e.category} (${e.currency} ${e.amount})`, deletedAt: e.deletedAt })),
       ...locations.map(l => ({ id: l.id, type: 'Location', name: `${l.code} — ${l.name}`, deletedAt: l.deletedAt })),
+      ...workers.map(w => ({ id: w.id, type: 'Worker', name: `${w.name}${w.trade ? ` · ${w.trade}` : ''}${w.provider ? ` (${w.provider.name})` : ''}`, deletedAt: w.deletedAt })),
     ];
 
     // Sort newest deletions first
@@ -148,6 +153,14 @@ export async function restoreTrashItem(req: Request, res: Response) {
       case 'Location':
         await prisma.location.update({ where: { id }, data: { deletedAt: null } });
         break;
+      case 'Worker': {
+        // Deleting freed the number ("WKR-DEL-…"); a restored worker gets the next free one.
+        await prisma.worker.update({
+          where: { id },
+          data: { deletedAt: null, deleted_by: null, isActive: true, ref_id: await generateRefId('WKR', () => prisma.worker.findMany({ select: { ref_id: true } })) },
+        });
+        break;
+      }
       default:
         return res.status(400).json({ error: { message: 'Invalid entity type for restoration' } });
     }
@@ -258,6 +271,15 @@ export async function hardDeleteTrashItem(req: Request, res: Response) {
       case 'Location':
         await prisma.location.deleteMany({ where: { id } });
         break;
+      case 'Worker': {
+        // Their name stays on the job orders they worked: a worker on any crew is kept.
+        const onCrews = await prisma.jobOrderWorkMember.count({ where: { workerId: id } });
+        if (onCrews) {
+          return res.status(409).json({ error: { code: 'WORKER_ON_CREWS', message: `This worker is named on ${onCrews} job order work ${onCrews === 1 ? 'entry' : 'entries'}, so it stays in the recycle bin to keep that record.` } });
+        }
+        await prisma.worker.deleteMany({ where: { id, deletedAt: { not: null } } });
+        break;
+      }
       default:
         return res.status(400).json({ error: { message: 'Invalid entity type for permanent deletion' } });
     }
