@@ -5,7 +5,7 @@
  * create/CreateOrderScreen.tsx (the web's New order, without catalogue fields and driver picking).
  */
 import { api } from '@mercon/mobile-shared/lib/api';
-import type { CrewClash, CrewMember, CrewOptions, CrewPayload, TimesheetDayPayload, TimesheetSignPayload, TimesheetView, WorkBoard, WorkTimesheetState } from '@mercon/shared-types';
+import type { CrewClash, CrewMember, CrewOptions, CrewPayload, TimesheetDayPayload, TimesheetSignPayload, TimesheetView, WorkBoard, WorkTimesheetState, AgreedPrice, AgreedRate, AgreedRatePayload } from '@mercon/shared-types';
 import { ApiProblem } from '../costs/costsApi';
 
 const problem = (e: any): never => {
@@ -184,6 +184,8 @@ export interface CatalogueType {
   unit_price: number | null;
   unit_cost: number | null;
   fields: CatalogueField[];
+  /** Asked with a customer: their agreed rate in force (null = none). */
+  agreed?: AgreedPrice | null;
 }
 export interface CatalogueService {
   id: string;
@@ -200,6 +202,8 @@ export interface NewOrderLine {
   /** Catalogue type and its answers (dates "YYYY-MM-DD", yes/no as booleans). */
   service_type_id?: string | null;
   spec_values?: Record<string, string | boolean> | null;
+  /** Equipment / manpower: the customer's agreed rate the price came from. */
+  service_rate_id?: string | null;
   /** Own fleet transport: who drives each trip, by trip number (null = later). */
   assignments?: ({ driver_id: string | null; vehicle_id: string | null } | null)[] | null;
   quotation_id?: string | null;
@@ -275,9 +279,10 @@ export const ordersApi = {
     } catch (e) { return problem(e); }
   },
   /** Active services and types of the company's catalogue (Orders → Service catalogue on the web). */
-  async catalogue(): Promise<CatalogueService[]> {
+  /** With a customer: each type carries their agreed rate in force (`agreed`). */
+  async catalogue(customerId?: string | null): Promise<CatalogueService[]> {
     try {
-      const { data } = await api.get('/job-orders/catalogue');
+      const { data } = await api.get('/job-orders/catalogue', { params: customerId ? { customer_id: customerId } : {} });
       return data.data ?? [];
     } catch (e) { return problem(e); }
   },
@@ -294,6 +299,23 @@ export const ordersApi = {
       const { data } = await api.get('/job-orders/work', { params: { ...(from ? { from } : {}), ...(to ? { to } : {}) } });
       return { from: data.from, to: data.to, today: data.today, data: data.data ?? [] };
     } catch (e) { return problem(e); }
+  },
+  /** Customers' agreed rates for equipment and manpower types. */
+  async rates(params: { customer_id?: string; search?: string; all?: boolean } = {}): Promise<{ data: AgreedRate[]; summary: { in_force: number; customers: number; ending_soon: number } }> {
+    try {
+      const { data } = await api.get('/job-orders/rates', { params: { ...params, all: params.all ? 'true' : undefined } });
+      return { data: data.data ?? [], summary: data.summary };
+    } catch (e) { return problem(e); }
+  },
+  async saveRate(id: string | null, body: AgreedRatePayload): Promise<AgreedRate> {
+    try {
+      const { customer_id, type_id, ...rest } = body;
+      const { data } = id ? await api.patch(`/job-orders/rates/${id}`, rest) : await api.post('/job-orders/rates', { customer_id, type_id, ...rest });
+      return data.data;
+    } catch (e) { return problem(e); }
+  },
+  async deleteRate(id: string): Promise<void> {
+    try { await api.delete(`/job-orders/rates/${id}`); } catch (e) { return problem(e); }
   },
   async list(): Promise<{ rows: Order[]; summary: OrdersSummary }> {
     try {

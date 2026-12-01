@@ -48,6 +48,7 @@ import {
 import { dayParams, getTimesheets, saveTimesheetDay, signBody, signTimesheetDay, timesheetDayBody, unsignBody, unsignTimesheetDay } from '../controllers/jobOrderTimesheetController';
 import { billJobOrderPartners, billPartnersBody } from '../controllers/jobOrderPartnerBillController';
 import { getWorkBoard, workBoardQuery } from '../controllers/jobOrderWorkController';
+import { createRate, deleteRate, listRates, rateBody, rateUpdateBody, ratesQuery, updateRate } from '../controllers/jobServiceRateController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 import { validate } from '../middlewares/validate';
@@ -72,6 +73,11 @@ router.delete('/catalogue/services/:id', validate({ params: idParam }), deleteSe
 router.post('/catalogue/services/:id/types', validate({ params: idParam, body: typeBody }), createType);
 router.patch('/catalogue/types/:id', validate({ params: idParam, body: typeUpdateBody }), updateType);
 router.delete('/catalogue/types/:id', validate({ params: idParam }), deleteType);
+// Customers' agreed rates for equipment and manpower types (before /:id).
+router.get('/rates', validate({ query: ratesQuery }), listRates);
+router.post('/rates', validate({ body: rateBody }), createRate);
+router.patch('/rates/:id', validate({ params: idParam, body: rateUpdateBody }), updateRate);
+router.delete('/rates/:id', validate({ params: idParam }), deleteRate);
 
 router.get('/', validate({ query: listJobOrdersQuery }), listJobOrders);
 router.get('/suggestions', validate({ query: suggestionsQuery }), getJobOrderSuggestions);

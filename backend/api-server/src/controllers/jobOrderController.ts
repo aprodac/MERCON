@@ -87,6 +87,8 @@ const lineInput = z.object({
   /** Catalogue type the line is made from; its custom fields are answered in `spec_values`. */
   service_type_id: z.string().uuid().optional().nullable(),
   spec_values: z.record(z.string().max(60), z.union([z.string().max(500), z.number(), z.boolean(), z.null()])).optional().nullable(),
+  /** Equipment / manpower: the customer's agreed rate the price came from (GET /job-orders/catalogue?customer_id= → agreed). */
+  service_rate_id: z.string().uuid().optional().nullable(),
   // Transport
   quotation_id: z.string().uuid().optional().nullable(),
   origin_location_id: z.string().uuid().optional().nullable(),
@@ -281,9 +283,19 @@ async function resolveLine(tx: Prisma.TransactionClient, customerId: string, lin
     catalogue = { serviceTypeId: t.id, specs: specs.length ? (specs as unknown as Prisma.InputJsonValue) : Prisma.DbNull, typeName: t.name };
   }
 
+  // The agreed rate behind an equipment / manpower price: this customer's, for this type.
+  let serviceRateId: string | null = null;
+  if (line.service !== 'Transport' && line.service_rate_id) {
+    const r = await tx.customerServiceRate.findFirst({ where: { id: line.service_rate_id, customerId, deletedAt: null }, select: { id: true, serviceTypeId: true } });
+    if (!r) throw new OrderError(400, 'VALIDATION_ERROR', `Service ${lineNo}: that agreed rate isn't one of this customer's.`);
+    if (r.serviceTypeId !== catalogue.serviceTypeId) throw new OrderError(400, 'VALIDATION_ERROR', `Service ${lineNo}: the agreed rate is for another type.`);
+    serviceRateId = r.id;
+  }
+
   const common = {
     line_no: lineNo,
     serviceTypeId: catalogue.serviceTypeId,
+    serviceRateId,
     specs: catalogue.specs,
     service: line.service,
     quantity: line.quantity,
@@ -617,6 +629,8 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
       stops,
       route: l.service === 'Transport' ? routeLabel(stops) : l.site_name,
       catalogue: l.serviceType ? { type_id: l.serviceType.id, type: l.serviceType.name, service_id: l.serviceType.service.id, service: l.serviceType.service.name } : null,
+      /** Priced from the customer's agreed rate (equipment / manpower). */
+      service_rate_id: l.serviceRateId,
       specs: (l.specs as unknown as SpecValue[] | null) ?? [],
       specs_text: specsText(l.specs as unknown as SpecValue[] | null),
       assignments: presentAssignments(l.assignments, names),
@@ -1101,8 +1115,9 @@ export const createJobOrder = async (req: Request, res: Response) => {
       needed_by: toDate(body.needed_by),
       notes: body.notes || null,
       created_by: createdBy,
-      lines: { create: lines.map(({ providerId, quotationId, serviceTypeId, ...l }) => ({
+      lines: { create: lines.map(({ providerId, quotationId, serviceTypeId, serviceRateId, ...l }) => ({
         ...l,
+        ...(serviceRateId ? { serviceRate: { connect: { id: serviceRateId } } } : {}),
         ...(providerId ? { provider: { connect: { id: providerId } } } : {}),
         ...(quotationId ? { quotation: { connect: { id: quotationId } } } : {}),
         ...(serviceTypeId ? { serviceType: { connect: { id: serviceTypeId } } } : {}),

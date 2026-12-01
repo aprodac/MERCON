@@ -21,7 +21,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
   Map as MapIcon,
-  BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, HandCoins, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wallet, Wrench, X,
+  BadgeCheck, BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, HandCoins, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wallet, Wrench, X,
   type LucideIcon,
   Trash2, CalendarDays, HardHat
 } from 'lucide-react-native';
@@ -46,6 +46,7 @@ const ROUTE_GATES: Record<string, ModuleGate> = {
   '/drivers': { module: 'drivers' },
   '/leave': { module: 'driver-leave' },
   '/workers': { module: 'job-orders' },
+  '/agreed-rates': { module: 'job-orders' },
   '/fleet-map': { module: 'trips' },
   '/fuel': { module: 'expenses', feature: 'expenses:fuel-log' },
   '/transit': { module: 'quotations' },
@@ -117,6 +118,7 @@ const GROUPS: MenuGroup[] = [
       { Icon: House, label: 'Home', route: '/', keywords: 'dashboard needs action', tone: 'brand' },
       { Icon: Route, label: 'Trips', route: '/trips', badges: ['trips', 'tripsLate'], keywords: 'schedule history', tone: 'violet' },
       { Icon: ClipboardList, label: 'Orders', route: '/orders', keywords: 'job orders customer orders services', tone: 'violet' },
+      { Icon: BadgeCheck, label: 'Agreed rates', route: '/agreed-rates', keywords: 'rates prices equipment manpower crane hourly daily contract customer prices quotations', tone: 'green' },
       { Icon: Users, label: 'Drivers', route: '/drivers', tone: 'green' },
       { Icon: CalendarDays, label: 'Driver leave', route: '/leave', keywords: 'leave vacation holiday sick off days requests', tone: 'violet' },
       { Icon: HardHat, label: 'Workers', route: '/workers', keywords: 'manpower labour labourers crew riggers operators iqama partner workers third party manpower', tone: 'violet' },

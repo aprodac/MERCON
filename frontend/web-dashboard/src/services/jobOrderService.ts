@@ -138,6 +138,8 @@ export interface JobOrderSpec { key: string; label: string; type: 'text' | 'numb
 export interface JobOrderLine {
   id: string;
   catalogue: { type_id: string; type: string; service_id: string; service: string } | null;
+  /** Priced from the customer's agreed rate (equipment / manpower). */
+  service_rate_id?: string | null;
   specs: JobOrderSpec[];
   /** "Weight: 1,200 kg · Fragile: Yes" */
   specs_text: string;
@@ -216,6 +218,8 @@ export interface JobOrderListSummary {
 export interface JobOrderLinePayload {
   service: JobOrderService;
   service_type_id?: string | null;
+  /** Equipment / manpower: the customer's agreed rate the price came from. */
+  service_rate_id?: string | null;
   spec_values?: Record<string, string | number | boolean | null> | null;
   resource_type?: string | null;
   rate_unit?: Exclude<JobOrderRateUnit, 'Trip'> | null;

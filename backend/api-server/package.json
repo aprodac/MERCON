@@ -98,7 +98,8 @@
     "test:crew": "node -r ts-node/register --test src/tests/crew.test.ts",
     "test:timesheet": "node -r ts-node/register --test src/tests/timesheet.test.ts",
     "test:partner-bills": "node -r ts-node/register --test src/tests/partnerBills.test.ts",
-    "test:ms-look": "node -r ts-node/register --test src/tests/multiServiceLook.test.ts"
+    "test:ms-look": "node -r ts-node/register --test src/tests/multiServiceLook.test.ts",
+    "test:service-rates": "node -r ts-node/register --test src/tests/serviceRates.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

@@ -1,5 +1,6 @@
 import { api, ApiResponse } from '@/lib/api';
 import type { JobOrderRateUnit, JobOrderService } from '@/services/jobOrderService';
+import type { AgreedPrice, AgreedRate, AgreedRatePayload } from '@mercon/shared-types';
 
 /** Service catalogue for job orders: services → types → custom fields an order line answers. */
 
@@ -32,6 +33,8 @@ export interface CatalogueType {
   sort: number;
   /** Order lines made from it (it can't be deleted then, only switched off). */
   used_on: number;
+  /** Asked with a customer: that customer's agreed rate in force (null = none), else absent. */
+  agreed?: AgreedPrice | null;
 }
 
 export interface CatalogueService {
@@ -73,7 +76,13 @@ export const FIELD_TYPE_LABEL: Record<FieldType, string> = { text: 'Text', numbe
 const data = <T,>(p: Promise<{ data: ApiResponse<T> }>) => p.then((r) => r.data.data);
 
 export const serviceCatalogueService = {
-  list: (all = false) => data<CatalogueService[]>(api.get('/job-orders/catalogue', { params: all ? { all: 'true' } : {} })),
+  /** With `customerId`: each type carries that customer's agreed rate in force (`agreed`). */
+  list: (all = false, customerId?: string | null) => data<CatalogueService[]>(api.get('/job-orders/catalogue', { params: { ...(all ? { all: 'true' } : {}), ...(customerId ? { customer_id: customerId } : {}) } })),
+  rates: (params: { customer_id?: string; type_id?: string; search?: string; all?: boolean } = {}) =>
+    api.get('/job-orders/rates', { params: { ...params, all: params.all ? 'true' : undefined } }).then((r) => r.data as { data: AgreedRate[]; today: string; summary: { in_force: number; customers: number; ending_soon: number } }),
+  createRate: (p: AgreedRatePayload) => data<AgreedRate>(api.post('/job-orders/rates', p)),
+  updateRate: (id: string, p: Partial<Omit<AgreedRatePayload, 'customer_id' | 'type_id'>>) => data<AgreedRate>(api.patch(`/job-orders/rates/${id}`, p)),
+  deleteRate: (id: string) => api.delete(`/job-orders/rates/${id}`),
   starter: () => data<CatalogueService[]>(api.post('/job-orders/catalogue/starter')),
   createService: (p: ServicePayload) => data<CatalogueService[]>(api.post('/job-orders/catalogue/services', p)),
   updateService: (id: string, p: Partial<ServicePayload>) => data<CatalogueService[]>(api.patch(`/job-orders/catalogue/services/${id}`, p)),

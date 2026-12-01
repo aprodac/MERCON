@@ -20,8 +20,9 @@ import { View, Text, ScrollView, Pressable, StyleSheet, KeyboardAvoidingView, Pl
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowLeft, Briefcase, CalendarDays, Check, ChevronDown, ChevronUp, CircleDot, Clock, FileText, Handshake, Layers, ListOrdered, MapPin, Tag as TagIcon, Truck, User, Users, Wrench } from 'lucide-react-native';
-import { addDaysToDateStr, dateInZone, zonedWallTimeToUtcIso } from '@mercon/shared-types';
+import { AlertCircle, AlertTriangle, ArrowLeft, BadgeCheck, Briefcase, CalendarDays, Check, ChevronDown, ChevronUp, CircleDot, Clock, FileText, Handshake, Layers, ListOrdered, MapPin, Tag as TagIcon, Truck, User, Users, Wrench } from 'lucide-react-native';
+import { addDaysToDateStr, agreedRateText, dateInZone, zonedWallTimeToUtcIso, type AgreedPrice } from '@mercon/shared-types';
+import { Tag } from '@/ui';
 import { Colors, Spacing } from '@mercon/mobile-shared/theme/tokens';
 import { CompanyAvatar, PickerSheet, SkeletonRows, fmtDay, fmtSar, tap, type PickerOption } from '../../trips/create/components/ui';
 import { WhenSheet, type WhenValue } from '../../trips/create/components/WhenSheet';
@@ -181,7 +182,8 @@ export default function CreateOrderScreen() {
   const quotationById = useMemo(() => new Map((quotationsQ.data ?? []).map((q) => [q.id, q])), [quotationsQ.data]);
   const locationById = useMemo(() => new Map((locationsQ.data ?? []).map((l) => [l.id, l])), [locationsQ.data]);
   const providerById = useMemo(() => new Map((providersQ.data ?? []).map((p) => [p.id, p])), [providersQ.data]);
-  const catalogueQ = useQuery({ queryKey: ['job-orders', 'catalogue'], queryFn: () => ordersApi.catalogue(), staleTime: 5 * 60_000 });
+  // With the customer: each type carries their agreed rate in force (equipment / manpower prices).
+  const catalogueQ = useQuery({ queryKey: ['job-orders', 'catalogue', customerId], queryFn: () => ordersApi.catalogue(customerId), staleTime: 5 * 60_000 });
   const typeById = useMemo(() => {
     const m = new Map<string, TypeHit>();
     for (const sv of catalogueQ.data ?? []) for (const t of sv.types) m.set(t.id, { type: t, service: sv });
@@ -284,9 +286,17 @@ export default function CreateOrderScreen() {
       if (t.planned_units != null) patch.units = String(t.planned_units);
       if (t.unit_price != null) patch.price = String(t.unit_price);
       if (t.unit_cost != null) patch.cost = String(t.unit_cost);
+      // The customer's agreed rate wins over the catalogue's default price.
+      if (t.agreed) Object.assign(patch, agreedPatch(t.agreed));
     }
     update(key, patch);
   };
+  /** What an agreed rate puts on a line. */
+  const agreedPatch = (a: AgreedPrice): Partial<LineDraft> => ({ rateUnit: a.rate_unit, price: String(a.unit_price), ...(a.unit_cost != null ? { cost: String(a.unit_cost) } : {}) });
+  const agreedOf = (l: LineDraft) => (l.service !== 'Transport' && l.typeId ? typeById.get(l.typeId)?.type.agreed ?? null : null);
+  /** Linked to the agreed rate only while the line still has its price and unit. */
+  const usesAgreed = (l: LineDraft) => { const a = agreedOf(l); return !!a && optNum(l.price) === a.unit_price && l.rateUnit === a.rate_unit; };
+  // A customer picked after the types: the line shows "Agreed … · use it" (below the price) to take it.
 
   const update = (key: string, patch: Partial<LineDraft>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const lineOf = (key: string) => lines.find((l) => l.key === key);
@@ -368,6 +378,7 @@ export default function CreateOrderScreen() {
           planned_start: zonedWallTimeToUtcIso(l.start.date, l.start.time, tz),
           service_type_id: l.typeId,
           spec_values: l.typeId ? l.specs : null,
+          service_rate_id: usesAgreed(l) ? agreedOf(l)!.id : null,
         };
         if (l.service === 'Transport') {
           return {
@@ -673,6 +684,13 @@ export default function CreateOrderScreen() {
                       ? <Field style={s.half} accent={A} caption="Driver pay / trip" prefix="SAR" value={l.driverPay} onChangeText={(v) => update(l.key, { driverPay: v })} keyboardType="decimal-pad" />
                       : <Field style={s.half} accent={A} caption={`Cost / ${per}`} prefix="SAR" value={l.cost} onChangeText={(v) => update(l.key, { cost: v })} keyboardType="decimal-pad" />}
                   </View>
+                  {agreedOf(l) ? (usesAgreed(l)
+                    ? <View style={{ alignSelf: 'flex-start' }}><Tag tone="green" icon={BadgeCheck} text={`Agreed rate · ${agreedRateText(agreedOf(l)!)}`} /></View>
+                    : (
+                      <Pressable onPress={() => { tap(); update(l.key, agreedPatch(agreedOf(l)!)); }} style={{ alignSelf: 'flex-start' }} accessibilityRole="button" accessibilityLabel="Use the agreed rate">
+                        <Tag tone="amber" icon={AlertTriangle} text={`Agreed ${agreedRateText(agreedOf(l)!)} · use it`} />
+                      </Pressable>
+                    )) : null}
 
                   {m.price > 0 || m.cost > 0 ? (
                     <View style={[s.lineMoney, { backgroundColor: A.bg }]}>
