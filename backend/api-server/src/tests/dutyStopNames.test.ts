@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { dutyStopName, renumberDutyStops } from '@mercon/shared-types';
+import { dutyStopName, dutyStopsShown, renumberDutyStops } from '@mercon/shared-types';
 
 // Lazin, 14 Nov (#9581): "Load 1, Offload 1, Offload 2, Load 3, Offload 2" — the numbers must follow the order.
 describe('duty stop names', () => {
@@ -36,4 +36,21 @@ describe('duty stop names', () => {
   it('returns nothing when the names are already right', () => {
     assert.equal(renumberDutyStops([st('a', 'Riyadh load 1'), st('b', 'Riyadh offload 1'), st('c', 'Riyadh load 2')]).size, 0);
   });
+});
+
+it('dutyStopsShown: a duty drops its untimed Riyadh → Riyadh plan once a real stop has a time', () => {
+  const t = '2026-11-30T16:51:00Z';
+  const stops = [
+    { id: 'l1', actual_arrival: t, actual_departure: null },
+    { id: 'start', actual_arrival: null, actual_departure: null },
+    { id: 'sent', actual_arrival: null, actual_departure: null },
+    { id: 'left', actual_arrival: null, actual_departure: t },
+    { id: 'end', actual_arrival: null, actual_departure: null },
+  ];
+  assert.deepEqual(dutyStopsShown(stops, '12_HRS', new Set(['sent'])).map((s) => s.id), ['l1', 'sent', 'left']);
+  assert.deepEqual(dutyStopsShown(stops, [null, '10 Hours']).map((s) => s.id), ['l1', 'left']);
+  // Nothing timed yet: the plan stays.
+  assert.deepEqual(dutyStopsShown([stops[1], stops[4]], '12_HRS').map((s) => s.id), ['start', 'end']);
+  // Not a duty: every stop.
+  assert.equal(dutyStopsShown(stops, 'One Way').length, 5);
 });

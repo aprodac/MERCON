@@ -35,14 +35,14 @@ function resolveAvatarSource(avatarUrl?: string | null, imageUri?: ImageSourcePr
 /** Purely circular driver avatar component with image loading skeleton & status dot indicator. */
 export function DriverAvatar({ initials, avatarUrl, imageUri, status, size = 40, style }: DriverAvatarProps) {
   const [hasError, setHasError] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
-  // Kept stable across renders: a new { uri } object makes the image start loading again, which
-  // sets isLoading, re-renders, and loops (seen in the web build's truck picker).
+  // Kept stable across renders: a new { uri } object makes the image start loading again.
   const resolved = useMemo(() => resolveAvatarSource(avatarUrl, imageUri), [avatarUrl, imageUri]);
   const source = !hasError ? resolved : null;
-  const onStart = useCallback(() => setIsLoading(true), []);
-  const onEnd = useCallback(() => setIsLoading(false), []);
-  const onFail = useCallback(() => { setHasError(true); setIsLoading(false); }, []);
+  // No hiding while it loads: expo-image is see-through until the photo is drawn, so the initials
+  // underneath show until then. Hiding on onLoadStart and showing on onLoadEnd left faces stuck on
+  // initials after a flash, as expo-image fires no end for a load it cancels and restarts
+  // (owner video 1 Dec, Monthly sets: photo appears for a moment, then "MU" / "SU").
+  const onFail = useCallback(() => setHasError(true), []);
   const halfSize = Math.round(size / 2);
 
   return (
@@ -67,11 +67,10 @@ export function DriverAvatar({ initials, avatarUrl, imageUri, status, size = 40,
         {source ? (
           <Image
             source={source}
-            resizeMode="cover"
-            onLoadStart={onStart}
-            onLoadEnd={onEnd}
+            contentFit="cover"
+            transition={150}
             onError={onFail}
-            style={{ position: 'absolute', top: 0, left: 0, width: size, height: size, borderRadius: halfSize, opacity: isLoading ? 0 : 1 }}
+            style={{ position: 'absolute', top: 0, left: 0, width: size, height: size, borderRadius: halfSize }}
           />
         ) : null}
       </View>

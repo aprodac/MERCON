@@ -28,7 +28,7 @@ import {
 import { PickerSheet, niceName, type PickerOption } from '../create/components/ui';
 import { fmtClash } from '../create/assignModel';
 import { useTripDetails } from './useTripDetails';
-import { ago, digits, distanceFromStop, hoursText, makeFormatters, mapsLink, metersText, minutesText, nextActionFor, photoPinsForStop, sendStatus, sortedStops, stopName, updateForLogEntry, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
+import { ago, digits, distanceFromStop, hoursText, makeFormatters, mapsLink, metersText, minutesText, nextActionFor, photoPinsForStop, sendStatus, shownStops, sortedStops, stopName, updateForLogEntry, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
 import { needsPin } from './components/StopsTab';
 import { TripMap } from './components/TripMap';
 import { TripHeader } from './components/TripHeader';
@@ -281,6 +281,8 @@ export default function TripDetailsScreen() {
   }
 
   const stops = sortedStops(trip);
+  // A duty's map leaves out its booked Riyadh → Riyadh pins once real stops exist (shownStops).
+  const mapStops = shownStops(trip);
   const next = nextActionFor(trip.status);
   // Not started yet and planned for a later day: the status buttons wait for that day
   // (a trip booked for the 28th must not be marked loaded today by mistake).
@@ -720,7 +722,7 @@ export default function TripDetailsScreen() {
         {/* 0 · map + header */}
         <View>
           <View style={s.mapClip}>
-            <TripMap stops={stops} overview={overview} phase={phase} height={MAP_H} padding={{ top: insets.top + 24, bottom: 60 }} />
+            <TripMap stops={mapStops} overview={overview} phase={phase} height={MAP_H} padding={{ top: insets.top + 24, bottom: 60 }} />
           </View>
           <View style={s.mapBottom}>
             {gps && phase === 'active' ? (
@@ -1003,7 +1005,7 @@ export default function TripDetailsScreen() {
       {/* Full-screen map */}
       <Modal visible={fullMap} animationType="slide" onRequestClose={() => setFullMap(false)} statusBarTranslucent>
         <View style={{ flex: 1, backgroundColor: PAGE }}>
-          <TripMap stops={stops} overview={overview} phase={phase} interactive padding={{ top: insets.top + 70, bottom: 60 }} />
+          <TripMap stops={mapStops} overview={overview} phase={phase} interactive padding={{ top: insets.top + 70, bottom: 60 }} />
           <TouchableOpacity style={[s.back, { top: insets.top + 8 }]} onPress={() => setFullMap(false)} accessibilityLabel="Close map">
             <X size={20} color={INK} strokeWidth={2.4} />
           </TouchableOpacity>
