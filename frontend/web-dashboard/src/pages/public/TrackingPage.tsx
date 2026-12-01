@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Layer, Marker, Source, type MapRef } from 'react-map-gl/maplibre';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { AlertTriangle, ArrowDown, ArrowUp, BadgeCheck, Check, ChevronLeft, Clock, Clock3, ExternalLink, Focus, Hash, Loader2, MapPin, MapPinOff, Play, RefreshCw, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronLeft, Clock, Clock3, ExternalLink, Focus, Hash, Loader2, MapPin, MapPinOff, Play, RefreshCw, Truck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveFileUrl } from '@/lib/documents';
 import { mergeNearbyStops, type StopGroup } from '@/lib/fleetLive';
@@ -101,7 +101,6 @@ export default function TrackingPage() {
         <div className="mb-3 flex justify-center md:hidden"><span className="h-1.5 w-10 rounded-full bg-slate-200" /></div>
         <Headline data={data} text={text} />
         <Progress data={data} text={text} />
-        <ProofOfDelivery data={data} text={text} onOpen={setPhoto} />
         <DelayUpdates data={data} text={text} />
         <Timeline data={data} text={text} onPhoto={setPhoto} />
         {/* No Ask button while the location is old: live location is an extra, not a promise (Lazin #9896–#9897). */}
@@ -399,18 +398,6 @@ function dutyView(data: PublicTracking, text: TrackingText) {
   return { hours, city, name, loads, offloads: data.stops.length - loads };
 }
 
-/**
- * The delivery whose photos are the proof of delivery: the last finished drop-off with photos.
- * Shown big once at the top, and not again in the stop list (owner, 1 Dec: "repetition").
- */
-function podStopIndex(data: PublicTracking): number {
-  for (let i = data.stops.length - 1; i >= 0; i--) {
-    const s = data.stops[i];
-    if (s.type === 'Dropoff' && s.state === 'done' && s.photos.some((p) => !p.delay)) return i;
-  }
-  return -1;
-}
-
 function StatusChips({ data, text }: { data: PublicTracking; text: TrackingText }) {
   const { phase } = data.trip;
   const pos = data.position;
@@ -581,7 +568,6 @@ function Timeline({ data, text, onPhoto }: { data: PublicTracking; text: Trackin
   if (data.stops.length === 0) return null;
   const done = data.stops.filter((s) => s.state === 'done').length;
   const duty = dutyView(data, text);
-  const pod = podStopIndex(data);
   // Stops under a heading per day ("Mon 30 Nov", "Tue 1 Dec"), so each line is just its times.
   const whenOf = (s: PublicTrackingStop) => s.actual_arrival ?? s.due_at ?? null;
   const days = new Set(data.stops.map(whenOf).filter((w): w is string => !!w).map(text.dayKey));
@@ -600,8 +586,9 @@ function Timeline({ data, text, onPhoto }: { data: PublicTracking; text: Trackin
           const when = whenOf(s);
           const prevWhen = data.stops.slice(0, i).reverse().map(whenOf).find(Boolean) ?? null;
           const heading = grouped && when && (!prevWhen || text.dayKey(prevWhen) !== text.dayKey(when)) ? text.day(when) : null;
-          // The proof-of-delivery stop's photos are already big at the top.
-          const photos = i === pod ? [] : s.photos.filter((ph) => !ph.delay);
+          // Every stop's photos sit on the stop itself — no separate proof-of-delivery block that
+          // repeated the offloads' photos (owner, 1 Dec).
+          const photos = s.photos.filter((ph) => !ph.delay);
           return (
             <Fragment key={i}>
             {heading && (
@@ -661,49 +648,6 @@ function MediaThumb({ url, video }: { url: string; video: boolean }) {
     );
   }
   return <img src={resolveFileUrl(url)} alt="" loading="lazy" className="size-full object-cover" />;
-}
-
-/**
- * Proof of delivery: the photos taken at the delivery stops, large, newest
- * delivery first — what a customer forwards to their own customer.
- */
-function ProofOfDelivery({ data, text, onOpen }: { data: PublicTracking; text: TrackingText; onOpen: (url: string) => void }) {
-  const deliveries = data.stops
-    .filter((s) => s.type === 'Dropoff' && s.state === 'done')
-    .map((s) => ({ stop: s, media: s.photos.filter((p) => !p.delay).sort((a, b) => (a.kind === 'pod' ? -1 : 0) - (b.kind === 'pod' ? -1 : 0)) }))
-    .filter((d) => d.media.length > 0)
-    .reverse()
-    // Only the final delivery: a duty has many offloads, and every one of them showed here and
-    // again in the stop list (owner, 1 Dec). The others' photos stay on their stops below.
-    .slice(0, 1);
-  if (deliveries.length === 0) return null;
-  return (
-    <section className="mt-5 border-t border-slate-100 pt-4">
-      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900"><BadgeCheck className="size-4 text-emerald-600" /> {text.t.proofOfDelivery}</h3>
-      <div className="mt-3 space-y-4">
-        {deliveries.map(({ stop, media }, i) => (
-          <div key={i}>
-            <p className="mb-1.5 text-xs text-slate-500">
-              {text.t.deliveredAtStop(dutyView(data, text).name(data.stops.indexOf(stop)), stop.actual_arrival ? text.clock(stop.actual_arrival) : text.t.delivered)}
-            </p>
-            <div className="grid grid-cols-3 gap-1.5">
-              {media.map((m, k) => (
-                <button
-                  key={m.url}
-                  type="button"
-                  onClick={() => onOpen(m.url)}
-                  className={cn('relative aspect-square overflow-hidden rounded-xl bg-slate-100 ring-1 ring-black/5', k === 0 && media.length > 2 && 'col-span-2 row-span-2')}
-                  aria-label={m.kind === 'video' ? text.t.playVideo : text.t.photos}
-                >
-                  <MediaThumb url={m.url} video={m.kind === 'video'} />
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
 }
 
 /** The driver's delay photos and videos, playable right here, with the stop and time. */
