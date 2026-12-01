@@ -139,14 +139,15 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
   // Resolve access once per render for every page / action
   const pages = useMemo(() => {
     const list = NAV_PAGES.filter((p) => !p.hiddenInSidebar).map((p) => ({ page: p, state: access(p) })).filter((x) => x.state !== 'hidden');
-    // Orders-first: the pack's lead pages (page ids equal their module keys: job-orders, trips) open
-    // their section, in the pack's order. Trips-first companies keep the usual order.
-    if (exp.create !== 'order') return list;
+    // The pack's lead pages (page ids equal their module keys) open their section, in the pack's order:
+    // Multi-service Orders → Trips; Long-haul Trips → Quotations; Equipment Orders, and Maintenance →
+    // Trucks in Fleet. Contract and Start small list nothing, so they keep the usual order.
+    if (!exp.menuFirst.length) return list;
     const lead = (id: string) => { const i = (exp.menuFirst as readonly string[]).indexOf(id); return i < 0 ? exp.menuFirst.length : i; };
     return [...list].sort((a, b) => (a.page.section === b.page.section ? lead(a.page.id) - lead(b.page.id) : 0));
   }, [access, exp.create, exp.menuFirst]);
   // The pack's default "New" (job order or trip), when this user may open it.
-  const primaryAction = NAV_ACTIONS.find((a) => a.path === exp.createPath && access(a) === 'visible');
+  const primaryAction = NAV_ACTIONS.find((a) => a.path === exp.createPath.split('?')[0] && access(a) === 'visible');
   const actions = useMemo(() => NAV_ACTIONS.filter((a) => access(a) === 'visible'), [access]);
   // Sends whose stop time is still to check — the count on "Check timestamp" (same query as the page).
   const timeCheckVisible = pages.some((x) => x.page.id === 'check-timestamp' && x.state === 'visible');
@@ -316,7 +317,7 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
         {primaryAction && (
           <button
             type="button"
-            onClick={() => { onClose?.(); navigate(primaryAction.path); }}
+            onClick={() => { onClose?.(); navigate(exp.createPath); }}
             aria-label={primaryAction.label}
             title={`${primaryAction.label} (Alt+N)`}
             className={cn(

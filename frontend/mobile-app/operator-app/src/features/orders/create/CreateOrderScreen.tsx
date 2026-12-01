@@ -143,7 +143,8 @@ function lineMoney(l: LineDraft): { price: number; cost: number } {
 export default function CreateOrderScreen() {
   const router = useRouter();
   const qc = useQueryClient();
-  const params = useLocalSearchParams<{ customerId?: string }>();
+  // ?service=Equipment (the Equipment rental pack's +) opens with that service already added.
+  const params = useLocalSearchParams<{ customerId?: string; service?: string }>();
   const scrollRef = useRef<ScrollView>(null);
 
   const tzQ = useQuery({ queryKey: ['settings', 'timezone'], queryFn: () => operatorService.deploymentTimezone(), staleTime: Infinity });
@@ -158,8 +159,10 @@ export default function CreateOrderScreen() {
   const [neededBy, setNeededBy] = useState<WhenValue>({ date: '', time: '' });
   const [notes, setNotes] = useState('');
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [lines, setLines] = useState<LineDraft[]>([]);
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [lines, setLines] = useState<LineDraft[]>(() => (
+    params.service === 'Transport' || params.service === 'Equipment' || params.service === 'Manpower' ? [newLine(params.service, { date: '', time: '' })] : []
+  ));
+  const [openKey, setOpenKey] = useState<string | null>(() => lines[0]?.key ?? null);
   const [picker, setPicker] = useState<Picker | null>(null);
   const [when, setWhen] = useState<When | null>(null);
   /** The driver / truck sheet: which service, what, and for which trip ('same' = all of them). */

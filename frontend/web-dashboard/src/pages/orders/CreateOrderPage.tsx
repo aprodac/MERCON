@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams, Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Copy, Trash2 } from 'lucide-react';
@@ -156,7 +156,12 @@ export default function CreateOrderPage() {
   const [customerRef, setCustomerRef] = useState('');
   const [neededBy, setNeededBy] = useState('');
   const [notes, setNotes] = useState('');
-  const [lines, setLines] = useState<LineDraft[]>(() => [blankLine(tz, 'Transport')]);
+  // ?service=Equipment (the Equipment rental pack's New) starts with that service instead of Transport.
+  const [startParams] = useSearchParams();
+  const [lines, setLines] = useState<LineDraft[]>(() => {
+    const sv = startParams.get('service');
+    return [blankLine(tz, sv === 'Equipment' || sv === 'Manpower' ? sv : 'Transport')];
+  });
   const [loadedId, setLoadedId] = useState<string | null>(null);
 
   const { data: existing } = useQuery({ queryKey: ['job-order', editId], queryFn: () => jobOrderService.get(editId!), enabled: !!editId });

@@ -59,3 +59,27 @@ test('pack layout: orders first only while job orders is on; no pack = trips fir
   assert.equal(packExperience(null, on).create, 'trip');
   assert.equal(packExperience('nonsense', on).pack, null);
 });
+
+test('each pack has its own layout; Contract and no pack keep the usual menu order', () => {
+  const on = (k: string) => packSelection(BUSINESS_PACKS.find((p) => p.key === k)!).enabledModules;
+  const exp = (k: string) => packExperience(k, on(k));
+  assert.deepEqual(exp('contract').menuFirst, []);
+  assert.deepEqual(packExperience(null, on('contract')).home, exp('contract').home);
+  assert.ok(exp('contract').home.includes('monthly'));
+  assert.ok(!exp('long-haul').home.includes('monthly'));
+  assert.deepEqual(exp('long-haul').menuFirst.slice(0, 2), ['trips', 'quotations']);
+  assert.equal(exp('equipment').firstService, 'Equipment');
+  assert.equal(exp('equipment').home[1], 'orders');
+  assert.equal(exp('multi-service').home[1], 'orders');
+  // Every lead page and Home section of a pack is one its modules allow.
+  for (const p of BUSINESS_PACKS) {
+    const e = exp(p.key);
+    for (const m of e.menuFirst) assert.ok(on(p.key).includes(m), `${p.key}: ${m} is off`);
+    if (e.home.includes('orders')) assert.ok(on(p.key).includes('job-orders'), p.key);
+  }
+  // Orders-first without Job orders: no Orders page or section, + makes a trip.
+  const eq = packExperience('equipment', on('equipment').filter((k) => k !== 'job-orders'));
+  assert.equal(eq.create, 'trip');
+  assert.ok(!eq.home.includes('orders') && !eq.menuFirst.includes('job-orders'));
+  assert.equal(eq.firstService, null);
+});

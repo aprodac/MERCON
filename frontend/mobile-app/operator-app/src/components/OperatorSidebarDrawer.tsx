@@ -32,6 +32,7 @@ import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TONE, type Tone } from '@/features/trips/details/tripDetailsModel';
 import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
 import { MODULE_STATE_KEY, allows, fetchModuleState, type ModuleGate } from '@mercon/mobile-shared/lib/modules';
+import type { ModuleKey } from '@mercon/shared-types';
 import { useCreatePrimary, usePackExperience } from '@/lib/experience';
 
 /**
@@ -65,6 +66,12 @@ const ROUTE_GATES: Record<string, ModuleGate> = {
   '/customers': { module: 'customers' },
   '/links': { module: 'trips', feature: 'trips:tracking-links' },
   '/recycle-bin': { module: 'recycle-bin' },
+};
+
+/** The page a business pack's lead module opens (lib/experience.ts → packExperience().menuFirst). */
+const MODULE_MAIN_ROUTE: Partial<Record<ModuleKey, string>> = {
+  trips: '/trips', 'job-orders': '/orders', quotations: '/quotations', documents: '/documents',
+  maintenance: '/maintenance', vehicles: '/vehicles', drivers: '/drivers', customers: '/customers',
 };
 
 const ZINC = {
@@ -270,11 +277,16 @@ export function OperatorSidebarDrawer({ visible, onClose, side = 'right' }: Oper
   const primary = useCreatePrimary();
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
-    // Top group: Home, then the pack's lead pages in its order, then the rest as listed.
-    const lead = (i: MenuItem) => { const m = ROUTE_GATES[i.route]?.module; const n = m ? exp.menuFirst.indexOf(m) : -1; return n < 0 ? exp.menuFirst.length : n; };
-    const ordered = GROUPS.map((g) => (g.title !== null ? g : {
-      ...g, items: [...g.items].sort((a, b) => (a.route === '/' ? -1 : b.route === '/' ? 1 : lead(a) - lead(b))),
-    }));
+    // Top group: Home, then the pack's lead pages in its order — moved up from whichever group they are
+    // in, keeping their colour (Long-haul: Quotations; Equipment: Maintenance, Vehicles) — then the rest.
+    const leadRoutes = exp.menuFirst.map((m) => MODULE_MAIN_ROUTE[m]).filter((r): r is string => !!r);
+    const leads = leadRoutes.flatMap((r) => GROUPS.flatMap((g) => g.items.filter((i) => i.route === r).map((i) => ({ ...i, tone: i.tone ?? g.tone }))));
+    const ordered = GROUPS.map((g) => {
+      const rest = g.items.filter((i) => !leadRoutes.includes(i.route));
+      if (g.title !== null) return { ...g, items: rest };
+      const home = rest.filter((i) => i.route === '/');
+      return { ...g, items: [...home, ...leads, ...rest.filter((i) => i.route !== '/')] };
+    });
     const visible = (i: MenuItem) => (!i.adminOnly || role === 'Admin')
       && allows(modules.data, ROUTE_GATES[i.route])
       && (!q || `${i.label} ${i.keywords ?? ''}`.toLowerCase().includes(q));

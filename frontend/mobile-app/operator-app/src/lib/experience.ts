@@ -41,6 +41,9 @@ export const CREATE_ROUTE = { trip: '/create-trip', order: '/order-new' } as con
 export function useCreatePrimary(): { label: string; create: () => void } {
   const router = useRouter();
   const exp = usePackExperience();
-  const create = useCallback(() => router.push(CREATE_ROUTE[exp.create] as any), [exp.create, router]);
+  // Equipment rental: the new order opens with an Equipment service already added.
+  const create = useCallback(() => router.push((exp.create === 'order' && exp.firstService
+    ? { pathname: CREATE_ROUTE.order, params: { service: exp.firstService } }
+    : CREATE_ROUTE[exp.create]) as any), [exp.create, exp.firstService, router]);
   return { label: exp.createLabel, create };
 }

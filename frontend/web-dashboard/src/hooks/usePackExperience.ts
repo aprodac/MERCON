@@ -17,5 +17,7 @@ export function usePackExperience(): PackExperience & { createPath: string; crea
   // a change made in the Linaul Control Center shows within two minutes, or when the tab is focused again.
   const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: settingsService.get, staleTime: 60000, refetchInterval: 2 * 60_000, refetchOnWindowFocus: true });
   const exp = packExperience(settings?.businessPack, settings?.enabledModules ?? null);
-  return { ...exp, createPath: CREATE_PATH[exp.create], createShort: CREATE_SHORT[exp.create] };
+  // Equipment rental: New job order starts with an Equipment service.
+  const createPath = exp.create === 'order' && exp.firstService ? `${CREATE_PATH.order}?service=${exp.firstService}` : CREATE_PATH[exp.create];
+  return { ...exp, createPath, createShort: CREATE_SHORT[exp.create] };
 }
