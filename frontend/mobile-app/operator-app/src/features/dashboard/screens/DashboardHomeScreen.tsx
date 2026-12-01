@@ -6,6 +6,8 @@
  *   EmergencyStrip    only while a driver emergency is open
  *   NeedsCard         what needs you, a separate card per kind (Not started, No GPS,
  *                     Photos to send, Check stop times…) naming its trip, most important first
+ *   OrdersStrip       orders-first companies only (business pack, lib/experience.ts): open,
+ *                     need attention, drafts, open value — each opens Orders on its tab
  *   BillingSplitCard  Monthly | Extra: each customer's set with its logo, progress
  *                     and drivers' faces; today's extra trips one row each
  *   LiveTrips         a card per trip on the road (map, truck photo, customer
@@ -39,6 +41,8 @@ import { FleetUtilisation } from '../home/FleetUtilisation';
 import { BillingSplitCard } from '../home/BillingSplitCard';
 import { YesterdayLine } from '../home/YesterdayLine';
 import { StartingSoon } from '../home/StartingSoon';
+import { OrdersStrip } from '../home/OrdersStrip';
+import { usePackExperience } from '@/lib/experience';
 import { needTiles } from '../home/needsTiles';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
@@ -61,6 +65,7 @@ export default function DashboardHomeScreen() {
   const { refreshing, refresh } = useDashboardRefresh();
 
   const inbox = useActionInbox();
+  const pack = usePackExperience();
   const { data: me } = useCurrentUser();
   const { onIntent, openTrip, toast, setToast } = useActionIntent();
 
@@ -101,6 +106,10 @@ export default function DashboardHomeScreen() {
           onTodo={() => router.push({ pathname: '/notifications', params: { tab: 'todo' } })}
           onKind={(kind) => router.push({ pathname: '/needs-action', params: { kind } })}
         />
+
+        {pack.create === 'order' ? (
+          <OrdersStrip onOpen={(tab) => router.push({ pathname: '/orders', params: tab ? { tab } : {} } as any)} />
+        ) : null}
 
         <BillingSplitCard tz={inbox.tz} now={now} onOpen={(p) => router.push({ pathname: '/monthly-sets', params: p } as any)} onOpenTrip={(id) => openTrip(id)} />
 

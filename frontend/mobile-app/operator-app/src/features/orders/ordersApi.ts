@@ -179,6 +179,29 @@ export interface NewOrder {
 
 export interface OrderSuggestions { requested_by: string[]; division: string[]; equipment: string[]; manpower: string[]; sites: string[] }
 
+/** Confirmed or in progress. */
+export const isOpenOrder = (o: Order) => o.status === 'Confirmed' || o.status === 'InProgress';
+
+/** The numbers the Orders screen and the Home strip show, from one list (same query, same rules). */
+export function summarize(all: Order[]) {
+  const open = all.filter(isOpenOrder);
+  const price = open.reduce((a, o) => a + o.money.price, 0);
+  const margin = open.reduce((a, o) => a + o.money.margin, 0);
+  return {
+    open: open.length,
+    attention: open.filter((o) => o.needs_attention).length,
+    drafts: all.filter((o) => o.status === 'Draft').length,
+    done: all.filter((o) => o.status === 'Completed').length,
+    openValue: price,
+    openMargin: margin,
+    marginPct: price > 0 ? Math.round((margin / price) * 100) : null,
+    tripsLeft: open.reduce((a, o) => a + (o.progress.wanted - o.progress.done), 0),
+  };
+}
+
+/** The query both screens share. */
+export const ORDERS_LIST_KEY = ['job-orders', 'list'] as const;
+
 export const ordersApi = {
   /** Saves a draft, or confirms it straight away (trips and work are created; some may fail). */
   async create(body: NewOrder): Promise<{ order: Order; created: number; failed: { line_no: number; trip_number: number; message: string }[] }> {

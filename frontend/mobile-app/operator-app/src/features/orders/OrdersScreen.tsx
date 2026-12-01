@@ -7,7 +7,7 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ChevronRight, ClipboardList, Plus } from 'lucide-react-native';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
@@ -21,7 +21,7 @@ import { niceName, tap } from '../trips/create/components/ui';
 import { Face } from '../reports/reportUi';
 import { C } from '../costs/formUi';
 import { Hero, HeroStat, MONO, Tag, money, shadow, u } from '../finance/financeUi';
-import { lineWhat, ordersApi, STATUS_TEXT, STATUS_TONE, type Order } from './ordersApi';
+import { isOpenOrder, lineWhat, ordersApi, ORDERS_LIST_KEY, STATUS_TEXT, STATUS_TONE, summarize, type Order } from './ordersApi';
 import { ServiceDot } from './orderBits';
 
 type Tab = 'open' | 'attention' | 'Draft' | 'done' | 'all';
@@ -32,27 +32,27 @@ const TABS: { key: Tab; label: string; dot?: string }[] = [
   { key: 'done', label: 'Done', dot: Colors.success },
   { key: 'all', label: 'All' },
 ];
-const isOpen = (o: Order) => o.status === 'Confirmed' || o.status === 'InProgress';
+const isOpen = isOpenOrder;
 const inTab = (o: Order, t: Tab) => (t === 'all' ? true : t === 'open' ? isOpen(o) : t === 'attention' ? isOpen(o) && o.needs_attention : t === 'done' ? o.status === 'Completed' : o.status === t);
 
 export default function OrdersScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const [tab, setTab] = useState<Tab>('open');
+  // ?tab=attention / Draft (from the Home orders strip) opens on that tab.
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState<Tab>(() => TABS.find((t) => t.key === params.tab)?.key ?? 'open');
   const [search, setSearch] = useState('');
-  const q = useQuery({ queryKey: ['job-orders', 'list'], queryFn: () => ordersApi.list() });
+  const q = useQuery({ queryKey: ORDERS_LIST_KEY, queryFn: () => ordersApi.list() });
   const all = useMemo(() => q.data?.rows ?? [], [q.data]);
+  const sum = useMemo(() => summarize(all), [all]);
+  const { openValue, openMargin, tripsLeft, attention } = sum;
   const open = all.filter(isOpen);
-  const openValue = open.reduce((a, o) => a + o.money.price, 0);
-  const openMargin = open.reduce((a, o) => a + o.money.margin, 0);
-  const tripsLeft = open.reduce((a, o) => a + (o.progress.wanted - o.progress.done), 0);
 
   const shown = useMemo(() => all
     .filter((o) => inTab(o, tab))
     .filter((o) => matchesSearch(search, [o.ref_id, o.customer.name, o.customer_reference ?? '', o.division ?? '', ...o.lines.map((l) => `${l.route ?? ''} ${l.resource_type ?? ''} ${l.vehicle_type ?? ''}`)])),
   [all, tab, search]);
-  const attention = open.filter((o) => o.needs_attention).length;
-  const counts: Record<Tab, number> = { open: open.length, attention, Draft: all.filter((o) => o.status === 'Draft').length, done: all.filter((o) => o.status === 'Completed').length, all: all.length };
+  const counts: Record<Tab, number> = { open: sum.open, attention, Draft: sum.drafts, done: sum.done, all: all.length };
 
   return (
     <SafeAreaView style={s.page} edges={['top']}>
