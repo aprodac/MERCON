@@ -52,7 +52,7 @@ export function WorkToday({ tz, title, onOpenOrder, onAll }: {
   if (q.isError) return null;
   return (
     <View style={{ gap: 10 }}>
-      <SectionHead title={title} icon={HardHat} tone="violet" count={onSite || null} link={rows.length > SHOWN ? `All ${rows.length}` : 'Orders'} onLink={onAll} />
+      <SectionHead title={title} icon={HardHat} tone="violet" count={onSite || null} link="Planning" onLink={onAll} />
       {q.isLoading ? <SkeletonBlock height={140} radius={16} />
         : !rows.length ? (
           <View style={s.card}><Text style={s.empty}>No machines or crews on site today or tomorrow.</Text></View>

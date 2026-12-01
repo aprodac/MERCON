@@ -48,6 +48,7 @@ import {
 import { dayParams, getTimesheets, saveTimesheetDay, signBody, signTimesheetDay, timesheetDayBody, unsignBody, unsignTimesheetDay } from '../controllers/jobOrderTimesheetController';
 import { billJobOrderPartners, billPartnersBody } from '../controllers/jobOrderPartnerBillController';
 import { getWorkBoard, workBoardQuery } from '../controllers/jobOrderWorkController';
+import { boardQuery, getBoard } from '../controllers/jobOrderBoardController';
 import { createRate, deleteRate, listRates, rateBody, rateUpdateBody, ratesQuery, updateRate } from '../controllers/jobServiceRateController';
 import { acceptQuote, createQuote, deleteQuote, getQuote, listQuotes, orderFromQuote, quoteBody, quotePdf, quotesQuery, rejectBody, rejectQuote, reopenQuote, sendQuote, updateQuote } from '../controllers/serviceQuoteController';
 import { authenticateJWT } from '../middlewares/auth';
@@ -97,6 +98,8 @@ router.get('/', validate({ query: listJobOrdersQuery }), listJobOrders);
 router.get('/suggestions', validate({ query: suggestionsQuery }), getJobOrderSuggestions);
 // Machines and crews by day (Home's Working today, the planning board) — before /:id.
 router.get('/work', validate({ query: workBoardQuery }), getWorkBoard);
+// The planning board: trucks, drivers, machines, workers by day (before /:id).
+router.get('/board', validate({ query: boardQuery }), getBoard);
 router.post('/check-assignments', validate({ body: checkAssignmentsBody }), checkJobOrderAssignments);
 router.post('/', validate({ body: createJobOrderBody }), createJobOrder);
 router.get('/:id', getJobOrder);

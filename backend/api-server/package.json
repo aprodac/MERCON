@@ -100,7 +100,8 @@
     "test:partner-bills": "node -r ts-node/register --test src/tests/partnerBills.test.ts",
     "test:ms-look": "node -r ts-node/register --test src/tests/multiServiceLook.test.ts",
     "test:service-rates": "node -r ts-node/register --test src/tests/serviceRates.test.ts",
-    "test:service-quotes": "node -r ts-node/register --test src/tests/serviceQuotes.test.ts"
+    "test:service-quotes": "node -r ts-node/register --test src/tests/serviceQuotes.test.ts",
+    "test:board": "node -r ts-node/register --test src/tests/planningBoard.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

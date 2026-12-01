@@ -48,3 +48,48 @@ export interface WorkBoard {
   today: string;
   data: WorkBoardItem[];
 }
+
+/* ─── The planning board (Multi-service round 2, phase 4): GET /job-orders/board ─── */
+
+export interface BoardBlock {
+  id: string;
+  kind: 'trip' | 'work';
+  /** "TRP-0102" / "ORD-0031 · Crane 50 TON 1" */
+  ref: string;
+  title: string;
+  status: string;
+  start: string | null;
+  end: string | null;
+  /** Days (YYYY-MM-DD) in the range the booking takes up. */
+  days: string[];
+  order_id: string | null;
+  trip_id: string | null;
+  /** Days on this row where it clashes with another booking. */
+  clash_days: string[];
+}
+
+export interface BoardRow {
+  id: string;
+  label: string;
+  sub: string | null;
+  partner: string | null;
+  iqama_status?: IqamaStatus;
+  blocks: BoardBlock[];
+  /** Days in the range with nothing booked. */
+  free_days: string[];
+}
+
+export interface BoardGroup { key: 'trucks' | 'drivers' | 'workers' | 'machines' | 'crews'; title: string; rows: BoardRow[] }
+
+export interface PlanningBoard {
+  from: string;
+  to: string;
+  today: string;
+  /** The company's time zone (IANA), for the booking times. */
+  tz: string;
+  days: string[];
+  /** Trips (trucks, drivers) are on the board only while the Trips module is on. */
+  trips_on: boolean;
+  groups: BoardGroup[];
+  summary: { clashes: number; free_on: string; free_trucks: number; free_drivers: number; free_workers: number; crews_to_name: number };
+}

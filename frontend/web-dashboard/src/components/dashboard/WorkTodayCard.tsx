@@ -42,7 +42,7 @@ export default function WorkTodayCard({ title = 'Working today' }: { title?: str
         <span className="grid place-items-center h-9 w-9 rounded-lg bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300"><HardHat className="h-4 w-4" aria-hidden /></span>
         <h2 className="text-[15px] font-extrabold text-slate-900 dark:text-slate-100">{title}</h2>
         {onSite > 0 && <Chip tone="info" size="sm" dot>{onSite} on site</Chip>}
-        <Link to="/orders" className="ml-auto text-xs font-semibold text-slate-500 hover:underline">All orders</Link>
+        <Link to="/orders/board" className="ml-auto text-xs font-semibold text-slate-500 hover:underline">Planning board</Link>
       </div>
       {isLoading ? <div className="h-24 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />
         : !rows.length ? <p className="text-sm text-slate-500 px-1">No machines or crews on site today or tomorrow.</p>

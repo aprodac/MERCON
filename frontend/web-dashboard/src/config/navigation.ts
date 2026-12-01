@@ -156,9 +156,10 @@ export const NAV_PAGES: NavPage[] = [
   },
   {
     id: 'job-orders', label: 'Orders', path: '/orders', icon: ClipboardList, section: 'operations', moduleKey: 'job-orders', keywords: ['job orders', 'customer orders', 'services'],
-    match: (p) => p === '/orders' || (p.startsWith('/orders/') && !p.startsWith('/orders/services') && !p.startsWith('/orders/rates') && !p.startsWith('/orders/quotes')),
+    match: (p) => p === '/orders' || (p.startsWith('/orders/') && !p.startsWith('/orders/services') && !p.startsWith('/orders/rates') && !p.startsWith('/orders/quotes') && !p.startsWith('/orders/board')),
   },
   { id: 'service-catalogue', label: 'Service catalogue', path: '/orders/services', icon: ListChecks, section: 'operations', moduleKey: 'job-orders', keywords: ['services', 'service types', 'custom fields', 'crane', 'packaging', 'manpower'] },
+  { id: 'planning-board', label: 'Planning board', path: '/orders/board', icon: CalendarRange, section: 'operations', moduleKey: 'job-orders', keywords: ['planning', 'board', 'schedule', 'calendar', 'who is free', 'availability', 'double booked', 'roster', 'dispatch board'] },
   { id: 'service-quotes', label: 'Quotes', path: '/orders/quotes', icon: FileText, section: 'operations', moduleKey: 'job-orders', keywords: ['quote', 'quotes', 'offer', 'proposal', 'quotation pdf', 'equipment quote', 'manpower quote', 'tender'] },
   { id: 'agreed-rates', label: 'Agreed rates', path: '/orders/rates', icon: BadgeCheck, section: 'operations', moduleKey: 'job-orders', keywords: ['rates', 'prices', 'equipment rates', 'manpower rates', 'customer prices', 'contract rates', 'quotations equipment', 'crane rate', 'hourly rate'] },
   { id: 'monthly-trips', label: 'Monthly trips', path: '/trips/monthly', icon: CalendarRange, section: 'operations', moduleKey: 'trips', keywords: ['agreement', 'contract'] },

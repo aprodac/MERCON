@@ -94,7 +94,7 @@ export default function DashboardHomeScreen() {
       />
     ),
     orders: <OrdersStrip onOpen={(tab) => router.push({ pathname: '/orders', params: tab ? { tab } : {} } as any)} />,
-    work: <WorkToday tz={inbox.tz} title={pack.words.workTitle} onOpenOrder={(id) => router.push({ pathname: '/order-details', params: { id } } as any)} onAll={() => router.push('/orders' as any)} />,
+    work: <WorkToday tz={inbox.tz} title={pack.words.workTitle} onOpenOrder={(id) => router.push({ pathname: '/order-details', params: { id } } as any)} onAll={() => router.push('/planning' as any)} />,
     monthly: <BillingSplitCard tz={inbox.tz} now={now} onOpen={(p) => router.push({ pathname: '/monthly-sets', params: p } as any)} onOpenTrip={(id) => openTrip(id)} />,
     live: (
       <View style={{ gap: 24 }}>
