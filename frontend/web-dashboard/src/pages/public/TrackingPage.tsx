@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronLeft, Clock, Clock3, Hash, Loader2, MapPin, MapPinOff, Play, RefreshCw, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowDown, Info, ArrowUp, Check, ChevronLeft, Clock, Clock3, Hash, Loader2, MapPin, MapPinOff, Play, RefreshCw, Truck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveFileUrl } from '@/lib/documents';
 import { trackingService, type PublicTracking, type PublicTrackingStop } from '@/services/trackingService';
@@ -221,16 +221,17 @@ function StatusChips({ data, text }: { data: PublicTracking; text: TrackingText 
   const main = phase === 'done' ? <Chip tone="green"><Check className="size-3.5" strokeWidth={3} /> {text.t.delivered}</Chip>
     : phase === 'planned' ? <Chip tone="violet"><Clock className="size-3.5" /> {text.t.scheduled}</Chip>
     : phase === 'cancelled' ? <Chip tone="slate">{text.t.cancelled}</Chip>
-    : pos?.fresh && !pos.moving ? <Chip tone="amber"><span className="size-1.5 rounded-full bg-amber-500" /> {text.t.stopped}</Chip>
+    : pos?.fresh && !pos.moving ? <Chip tone="blue"><span className="size-1.5 rounded-full bg-blue-500" /> {text.t.stopped}</Chip>
     : <Chip tone="blue"><Truck className="size-3.5" /> {text.t.onTheWay}</Chip>;
   const p = data.punctuality;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {main}
+      {/* Running behind reads as a new time, never "late" in red; on time is said, gladly (owner, 1 Dec). */}
       {p && (p.late_min > 0
-        ? <Chip tone="red"><Clock className="size-3.5" /> {text.t.expectedLate(text.duration(p.late_min * 60))}</Chip>
+        ? data.eta && <Chip tone="blue"><Clock className="size-3.5" /> {text.t.updatedArrival(text.clock(data.eta.arrival))}</Chip>
         : <Chip tone="green"><Check className="size-3.5" strokeWidth={3} /> {text.t.onTime}</Chip>)}
-      {data.delay && <Chip tone="amber"><AlertTriangle className="size-3.5" /> {text.t.delayed} · {text.delayReason(data.delay.reason)}</Chip>}
+      {data.delay && <Chip tone="slate"><Info className="size-3.5" /> {text.delayReason(data.delay.reason)}</Chip>}
     </div>
   );
 }
@@ -276,7 +277,8 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
     label = <>{phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} <span className="font-semibold text-slate-800">{duty.name(eta!.stop_index)}</span></>;
     big = clock(eta.arrival);
     details.push(`${t.in} ${duration(eta.seconds)}`);
-    if (target.due_at) details.push(`${t.due} ${clock(target.due_at)}`);
+    // The due time only while the truck is on it: next to a later ETA it would just say "late".
+    if (target.due_at && Date.parse(eta.arrival) <= Date.parse(target.due_at)) details.push(`${t.due} ${clock(target.due_at)}`);
     if (phase === 'active' && after > 0) details.push(t.thenMore(after));
   } else if (phase === 'planned') {
     if (data.trip.planned_start) {
@@ -489,8 +491,8 @@ function DelayUpdates({ data, text }: { data: PublicTracking; text: TrackingText
   if (items.length === 0) return null;
   return (
     <section className="mt-5 border-t border-slate-100 pt-4">
-      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900"><Clock3 className="size-4 text-amber-600" /> {text.t.delayUpdates}</h3>
-      {data.delay?.reason && <p className="mt-1 text-xs text-slate-500">{data.delay.reason}</p>}
+      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900"><Clock3 className="size-4 text-blue-600" /> {text.t.delayUpdates}</h3>
+      {data.delay?.reason && <p className="mt-1 text-xs text-slate-500">{text.delayReason(data.delay.reason)}</p>}
       <div className="mt-3 space-y-3">
         {items.map((m) => (
           <figure key={m.url} className="overflow-hidden rounded-2xl bg-slate-50 ring-1 ring-black/5">
@@ -545,12 +547,15 @@ function stopLine(s: PublicTrackingStop, i: number, data: PublicTracking, text: 
     const parts = [arr && dep && stayed >= 60
       ? `${clock(arr)} → ${clock(dep)} · ${t.atStop(duration(stayed))}`
       : arr ? `${t.arrived} ${clock(arr)}` : null];
-    if (s.late_min != null) parts.push(s.late_min > 0 ? t.arrivedLate(duration(s.late_min * 60)) : t.onTime);
+    // On time is worth saying; a late arrival just shows its time (owner, 1 Dec).
+    if (s.late_min != null && s.late_min <= 0) parts.push(t.onTime);
     return parts.filter(Boolean).join(' · ');
   }
   if (s.state === 'next') {
-    const parts = [data.eta?.stop_index === i ? `${t.eta} ${clock(data.eta.arrival)}` : t.nextStop];
-    if (due) parts.push(due);
+    const etaHere = data.eta?.stop_index === i ? data.eta : null;
+    const parts = [etaHere ? `${t.eta} ${clock(etaHere.arrival)}` : t.nextStop];
+    // Its due time only while the ETA is within it.
+    if (due && (!etaHere || !s.due_at || Date.parse(etaHere.arrival) <= Date.parse(s.due_at))) parts.push(due);
     return parts.join(' · ');
   }
   return due ?? '';

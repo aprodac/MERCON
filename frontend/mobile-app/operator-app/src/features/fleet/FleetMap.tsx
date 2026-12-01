@@ -48,7 +48,7 @@ import { Animated, Easing, View, Text, Image, StyleSheet, useWindowDimensions } 
 import { MapPin } from 'lucide-react-native';
 import Supercluster from 'supercluster';
 import type { LiveUnit, TripHalt } from '../../lib/operator';
-import { bearingBetween, feedsApart, isDelayed, isFree, isLongStop, isSilent, lateMin, lateText, located, minText, shortAgo, stoppedMin, tripProgress, unitPriority } from './fleetModel';
+import { bearingBetween, feedsApart, liveStopLabel, placedStops, isDelayed, isFree, isLongStop, isSilent, lateMin, lateText, located, minText, shortAgo, stoppedMin, tripProgress, unitPriority } from './fleetModel';
 import { MAP_BG, MAP_STYLES, loadMapStyle, readyMapStyle, type MapTheme, type StyleJson } from './mapStyle';
 import { ML } from '../../lib/maplibre';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
@@ -57,6 +57,9 @@ export { MAP_STYLES, type MapTheme };
 
 /** How long the map waits for its coloured style before opening on the plain one. */
 const STYLE_WAIT_MS = 1500;
+/** Stop pin colours — the trip page's (TripMap): amber loading, green offloading. */
+const STOP_LOAD = '#D97706';
+const STOP_OFFLOAD = '#16A34A';
 /** Matches the camera's follow animation, so a followed truck and the map move together. */
 const GLIDE_MS = 1200;
 /** Further than this (≈5 km) is a jump — a tracker back online — not driving: snap. */
@@ -310,8 +313,11 @@ export const FleetMap = forwardRef<FleetMapHandle, Props>(function FleetMap({
   }, [theme]);
 
   // The selected truck's trip: its stops (numbered) and where it's heading.
-  const stops = useMemo(() => (sel?.trip?.stops ?? []).filter((s) => s.lat != null && s.lng != null && !(s.lat === 0 && s.lng === 0)), [sel]);
-  const next = sel?.trip && sel.trip.next_stop_index != null ? sel.trip.stops[sel.trip.next_stop_index] : null;
+  // Only believable pins (placedStops): a pin in the wrong country or a duty's region centre is left off.
+  const placed = useMemo(() => placedStops(sel ?? null).stops, [sel]);
+  const stops = useMemo(() => placed.map(({ s }) => s), [placed]);
+  const nextRaw = sel?.trip && sel.trip.next_stop_index != null ? sel.trip.stops[sel.trip.next_stop_index] : null;
+  const next = nextRaw && stops.some((s) => s.id === nextRaw.id) ? nextRaw : null;
   // A static preview with a truck picked (Home's trip cards) frames the truck and its stops, not just the truck.
   const still = useMemo(
     () => (!interactive && sel?.position && stops.length ? boundsOf([sel.position, ...stops.map((s) => ({ lat: s.lat!, lng: s.lng! }))], 0.02, 0.05) : bounds),
@@ -707,13 +713,30 @@ export const FleetMap = forwardRef<FleetMapHandle, Props>(function FleetMap({
         ))
         : null}
 
-      {stops.map((s, i) => {
+      {placed.map(({ s, n }) => {
+        // As on the trip page: the trip's own numbers, amber loading / green offloading (filled once
+        // done), the next stop blue with its name; a guessed pin has a dashed edge.
         const done = !!s.actual_arrival;
         const isNext = next?.id === s.id;
+        const kind = s.type === 'Pickup' ? STOP_LOAD : STOP_OFFLOAD;
         return (
-          <ViewAnnotation key={`stop-${s.id}`} id={`stop-${s.id}`} lngLat={[s.lng!, s.lat!]} anchor="center">
-            <View style={[st.stop, done && st.stopDone, isNext && st.stopNext]}>
-              <Text style={[st.stopText, (done || isNext) && { color: '#FFFFFF' }]}>{i + 1}</Text>
+          <ViewAnnotation key={`stop-${s.id}`} id={`stop-${s.id}`} lngLat={[s.lng!, s.lat!]} anchor="bottom">
+            <View style={st.stopWrap}>
+              {isNext && interactive ? (
+                <View style={st.stopLabel}><Text style={st.stopLabelText} numberOfLines={1}>{liveStopLabel(s)}</Text></View>
+              ) : null}
+              <View
+                style={[
+                  st.stop,
+                  { borderColor: done || isNext ? '#FFFFFF' : kind },
+                  done && { backgroundColor: kind },
+                  isNext && st.stopNext,
+                  s.exact === false && { borderStyle: 'dashed' },
+                ]}
+              >
+                <Text style={[st.stopText, { color: done || isNext ? '#FFFFFF' : kind }]}>{n}</Text>
+              </View>
+              <View style={[st.stopStem, { backgroundColor: done ? kind : isNext ? '#2F5FD0' : '#A1A1AA' }]} />
             </View>
           </ViewAnnotation>
         );
@@ -979,8 +1002,11 @@ const st = StyleSheet.create({
   haltNow: { borderColor: '#D97706' },
   haltIcon: { fontSize: 8, fontWeight: '900', color: '#52525B', letterSpacing: -1 },
   haltText: { fontSize: 10, fontWeight: '800', color: '#3F3F46', fontVariant: ['tabular-nums'] },
-  stop: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#FFFFFF', borderWidth: 2, borderColor: '#71717A', alignItems: 'center', justifyContent: 'center' },
-  stopDone: { backgroundColor: '#3E3C3D', borderColor: '#FFFFFF' },
-  stopNext: { backgroundColor: Colors.primary, borderColor: '#FFFFFF' },
-  stopText: { fontSize: 10, fontWeight: '800', color: '#3F3F46' },
+  stopWrap: { alignItems: 'center' },
+  stop: { minWidth: 24, height: 24, borderRadius: 12, paddingHorizontal: 4, backgroundColor: '#FFFFFF', borderWidth: 2.5, borderColor: '#71717A', alignItems: 'center', justifyContent: 'center' },
+  stopNext: { backgroundColor: '#2F5FD0', borderColor: '#FFFFFF' },
+  stopText: { fontSize: 10.5, fontWeight: '800', color: '#3F3F46' },
+  stopStem: { width: 2, height: 5, borderRadius: 1, marginTop: -1 },
+  stopLabel: { marginBottom: 3, maxWidth: 170, backgroundColor: 'rgba(255,255,255,0.97)', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2, borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(0,0,0,0.12)' },
+  stopLabelText: { fontSize: 11, fontWeight: '700', color: '#2F5FD0' },
 });

@@ -15,11 +15,13 @@
 import { useMemo } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { operatorService, type LiveUnit } from '../../lib/operator';
-import { computeEta, nextStop, onTrip, truckDriveSeconds } from './fleetModel';
+import { computeEta, nextStop, onTrip, placedStops, truckDriveSeconds } from './fleetModel';
 
 export function useTripRoute(unit: LiveUnit | null, liveUpdatedAt: number, now: number) {
   const next = unit ? nextStop(unit) : null;
-  const target = next && next.lat != null && next.lng != null ? { lat: next.lat, lng: next.lng } : null;
+  // A next stop whose pin is plainly wrong gets no road (it would lead to the wrong city).
+  const nextPlaced = !!next && placedStops(unit).stops.some(({ s }) => s.id === next.id);
+  const target = next && nextPlaced && next.lat != null && next.lng != null ? { lat: next.lat, lng: next.lng } : null;
   const running = !!unit && onTrip(unit);
 
   const aheadQ = useQuery({
@@ -34,7 +36,9 @@ export function useTripRoute(unit: LiveUnit | null, liveUpdatedAt: number, now: 
   const restStops = useMemo(() => {
     const t = unit?.trip;
     if (!t || t.next_stop_index == null) return [];
-    return t.stops.slice(t.next_stop_index).filter((x) => x.lat != null && x.lng != null && !(x.lat === 0 && x.lng === 0)).map((x) => ({ lat: x.lat!, lng: x.lng! }));
+    // Only stops with a believable pin: the rest of the trip never routes to a pin in the wrong country.
+    const ok = new Set(placedStops(unit).stops.map(({ s }) => s.id));
+    return t.stops.slice(t.next_stop_index).filter((x) => ok.has(x.id)).map((x) => ({ lat: x.lat!, lng: x.lng! }));
   }, [unit?.trip]);
   const restQ = useQuery({
     queryKey: ['fleet', 'trip-rest', unit?.trip?.id, unit?.trip?.next_stop_index, restStops.length],

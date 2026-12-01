@@ -71,6 +71,8 @@ export interface LiveStop {
   actual_departure: string | null;
   /** 0 the way out, 1 the way back (round trip). */
   leg_index?: number | null;
+  /** The pin is someone's real pin (EXACT), not a guess from a place name — maps leave far-off guesses out (shared-types placeMapStops). */
+  exact?: boolean;
 }
 
 export interface LiveUnit {
@@ -193,6 +195,7 @@ export interface LiveTripRow {
     actual_arrival: Date | null;
     actual_departure: Date | null;
     leg_index?: number | null;
+    location_coordinate_precision?: string | null;
   }>;
 }
 
@@ -297,6 +300,7 @@ export function tripOut(t: LiveTripRow | undefined): LiveUnit['trip'] {
       actual_arrival: iso(s.actual_arrival),
       actual_departure: iso(s.actual_departure),
       leg_index: s.leg_index ?? null,
+      exact: s.location_coordinate_precision === 'EXACT',
     }));
   // Same rule the driver app routes by: the first stop not yet arrived at.
   const next = stops.findIndex((s) => s.actual_arrival === null);
@@ -518,6 +522,7 @@ export async function loadLiveUnits(db: PrismaClient): Promise<LiveUnit[]> {
             actual_arrival: true,
             actual_departure: true,
             leg_index: true,
+            location_coordinate_precision: true,
           },
         },
       },
