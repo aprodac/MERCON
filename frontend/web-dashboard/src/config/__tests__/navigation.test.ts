@@ -53,7 +53,8 @@ describe('navigation config', () => {
   it('only links to routes that exist in router.tsx', () => {
     const router = readFileSync(resolve(__dirname, '../../router.tsx'), 'utf8');
     const routePaths = new Set([...router.matchAll(/path="([^"]+)"/g)].map((m) => m[1]));
-    const linked = [...allDestinations.map((d) => d.path), ...NAV_ACTIONS.map((a) => a.path)];
+    // A query string (e.g. "/finance/contra?new=1" opens the page's new-entry sheet) isn't part of the route.
+    const linked = [...allDestinations.map((d) => d.path), ...NAV_ACTIONS.map((a) => a.path)].map((p) => p.split('?')[0]);
     expect(linked.filter((p) => !routePaths.has(p))).toEqual([]);
   });
 
