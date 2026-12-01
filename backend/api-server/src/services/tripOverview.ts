@@ -99,6 +99,7 @@ export async function loadTripOverview(db: PrismaClient, tripId: string, now = n
         select: {
           id: true, stop_sequence: true, stop_type: true, location_name: true, location_address: true,
           location_lat: true, location_lng: true, planned_arrival: true, actual_arrival: true, actual_departure: true,
+          location_coordinate_precision: true,
         },
       },
     },

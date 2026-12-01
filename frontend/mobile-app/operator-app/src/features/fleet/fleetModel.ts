@@ -7,6 +7,7 @@
  */
 import {
   formatDriveTime,
+  placeMapStops,
   haversineKm,
   isDelayed,
   isFree,
@@ -22,6 +23,22 @@ export {
   bearingBetween, computeEta, feedsApart, FEEDS_APART_M, formatKm, haversineKm, isDelayed, isFree, isLongStop, isSilent, lateMin, located,
   liveStopLabel, LONG_STOP_MIN, MOTION_LABEL, nextStop, onTrip, phoneMissing, punctuality, stoppedMin, trackerMissing, truckDriveSeconds, type EtaInfo,
 } from '@mercon/shared-types';
+
+type LiveTripStop = NonNullable<LiveUnit['trip']>['stops'][number];
+
+/**
+ * The picked truck's stops that go on the map, numbered as in its trip (owner, 1 Dec: the
+ * trip page leaves out plainly wrong pins — a pin in Yemen, a duty's "Riyadh region" — and the
+ * live maps do the same, so the road ahead never heads for one). Servers older than 1 Dec
+ * don't say which pins are exact: then every pin counts as exact, as before.
+ */
+export function placedStops(u: LiveUnit | null): { stops: Array<{ s: LiveTripStop; n: number }>; offMap: number } {
+  const t = u?.trip;
+  if (!t) return { stops: [], offMap: 0 };
+  const numbered = t.stops.map((s, i) => ({ s, n: i + 1 }));
+  const { placed, offMap } = placeMapStops(numbered, ({ s }) => ({ lat: s.lat, lng: s.lng, precision: s.exact === false ? 'APPROXIMATE' : 'EXACT' }), { duty: !!t.duty_hours });
+  return { stops: placed, offMap: offMap.length };
+}
 
 /** "45 min" · "2 h 5 min" · "3 d 4 h" (shared fleetRules). */
 export const formatDuration = formatDriveTime;

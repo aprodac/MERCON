@@ -409,7 +409,8 @@ export interface LiveUnit {
     /** What the transit time is judged by (servers from 15 Nov; absent before). */
     actual_start?: string | null;
     rate_category?: string | null;
-    stops: { id: string; sequence: number; type: string; name: string | null; address: string | null; lat: number | null; lng: number | null; planned_arrival: string | null; actual_arrival: string | null; actual_departure: string | null; leg_index?: number | null }[];
+    /** `exact`: a real pin, not a guess from a place name (servers from 1 Dec; absent before). */
+    stops: { id: string; sequence: number; type: string; name: string | null; address: string | null; lat: number | null; lng: number | null; planned_arrival: string | null; actual_arrival: string | null; actual_departure: string | null; leg_index?: number | null; exact?: boolean }[];
     next_stop_index: number | null;
   } | null;
   vehicle_gps: LiveGpsFix | null;

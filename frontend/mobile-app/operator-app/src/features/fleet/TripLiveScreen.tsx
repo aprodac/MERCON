@@ -26,7 +26,7 @@ import { ChevronDown, Compass, LocateFixed, Moon, Navigation, Route, Sun, type L
 import { FleetMap, type FleetMapHandle, type FocusMode, type MapView } from './FleetMap';
 import { TripShareFlow } from './FleetShare';
 import { HaltSheet } from './HaltSheet';
-import { EtaStrip, GLASS as PANEL, NextStopCard, UnitPanel } from './LivePanels';
+import { DutyCard, EtaStrip, GLASS as PANEL, NextStopCard, UnitPanel } from './LivePanels';
 import { located, stoppedMin } from './fleetModel';
 import type { MapTheme } from './mapStyle';
 import { useFleetPrefs, type FleetPrefs } from './useFleetMapState';
@@ -127,7 +127,9 @@ export default function TripLiveScreen() {
   const lastHalt = route.halts?.[route.halts.length - 1];
   const stoodMin = stoppedMin(unit, now) ?? (lastHalt?.ongoing ? lastHalt.minutes : null);
   const breaks = route.halts?.filter((h) => h.kind === 'break') ?? [];
-  const hasNextCard = !!route.next;
+  // A duty has no next stop: its card says how the duty is going instead (DutyCard).
+  const duty = !!unit?.trip?.duty_hours && !route.next;
+  const hasNextCard = !!route.next || duty;
   // Above the panel: the arrival strip, then Recenter / the speed.
   const stripBottom = cardH + 16;
 
@@ -167,7 +169,7 @@ export default function TripLiveScreen() {
       {/* Top: the next stop, as on the web live map */}
       {hasNextCard ? (
         <View style={[s.nextWrap, { top: insets.top + 8 }]} onLayout={(e) => setTopH(e.nativeEvent.layout.height)} pointerEvents="none">
-          <NextStopCard unit={unit} eta={eta} final={route.final} f={f} theme={theme} />
+          {duty ? <DutyCard unit={unit!} f={f} theme={theme} now={now} /> : <NextStopCard unit={unit!} eta={eta} final={route.final} f={f} theme={theme} />}
         </View>
       ) : null}
 
