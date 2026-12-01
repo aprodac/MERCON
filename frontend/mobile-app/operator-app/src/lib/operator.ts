@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
 import type { MonthlyBoardCompany, AssignmentPreview, DriverGroup, DriverReason, SameDayConflict } from '@mercon/shared-types';
+import { mergeMonthlyBoards } from '@mercon/shared-types';
 import { transitPlan } from '@mercon/shared-types';
 
 export interface Kpi { value: number; delta: number | null }
@@ -962,7 +963,9 @@ export const operatorService = {
   /** GET /trips/monthly for several months at once (a set can span a month end), merged. */
   async monthlyBoards(months: string[]): Promise<MonthlyBoardCompany[]> {
     const boards = await Promise.all(months.map((month) => api.get('/trips/monthly', { params: { month } }).then(({ data }) => (data?.data?.companies ?? []) as MonthlyBoardCompany[])));
-    return boards.flat();
+    // One entry per customer across the months (shared-types mergeMonthlyBoards): flat, every
+    // customer showed twice around the 1st of a month (TestFlight 1 Dec, "showing two times").
+    return mergeMonthlyBoards(boards);
   },
 
   async drivers(): Promise<OperatorDriver[]> {
