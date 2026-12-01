@@ -5,21 +5,23 @@
  * state: signed ✓ green, filled waiting for the signature amber, empty grey. A signed day is
  * read-only with its signature; taking the signature off asks why. Only signed days are billed.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, TextInput, ActivityIndicator, Modal, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, CircleDot, Copy, Lock, PenLine, Plus, Save, Undo2, X } from 'lucide-react-native';
-import { sheetHours, type TimesheetDay, type TimesheetView } from '@mercon/shared-types';
+import { sheetHours, timesheetDayLook, type Cue, type TimesheetDay, type TimesheetView } from '@mercon/shared-types';
+import { Tag, tone } from '@/ui';
+import { CUE_TONE } from '../../workers/workerBits';
 import { Colors, Spacing } from '@mercon/mobile-shared/theme/tokens';
 import { SkeletonRows, tap } from '../../trips/create/components/ui';
 import { Note } from '../create/orderFormUi';
 import { ordersApi, type Order } from '../ordersApi';
 import { SignaturePad, SignatureImage } from './SignaturePad';
 
-const GREEN = { bg: '#EAF3DE', fg: '#27500A' };
-const AMBER = { bg: '#FAEEDA', fg: '#854F0B' };
+const GREEN = tone.green;
+const AMBER = tone.amber;
 
 type Row = { key: string; worker_id: string | null; name: string; label: string; start: string; end: string; brk: string; hours: string };
 
@@ -42,6 +44,9 @@ export default function WorkTimesheetScreen() {
   const key = ['job-orders', 'timesheets', workId];
   const q = useQuery({ queryKey: key, queryFn: () => ordersApi.timesheets(String(orderId), String(workId)), enabled: !!orderId && !!workId });
   const [picked, setPicked] = useState<string | null>(null);
+  // Keep the day being shown in view in the day strip (it opens on the first day still to do).
+  const strip = useRef<ScrollView>(null);
+  const dayX = useRef<Record<string, number>>({});
   const v = q.data;
   const days = v?.days ?? [];
   const current = picked ?? (days.find((d) => d.rows.length && !d.signoff) ?? days.find((d) => !d.rows.length) ?? days[days.length - 1])?.day ?? null;
@@ -72,22 +77,26 @@ export default function WorkTimesheetScreen() {
           : (
             <View style={s.body}>
               <View style={s.strip}>
-                {v.summary ? <Chip look={GREEN} icon={<Check size={13} color={GREEN.fg} strokeWidth={3} />} text={`${v.summary.units} ${unit} signed`} />
+                {v.summary ? <Tag tone="green" icon={Check} text={`${v.summary.units} ${unit} signed`} />
                   : <Text style={s.muted}>{v.work.rate_unit === 'Job' ? 'Billed as a whole job' : 'Nothing signed yet'}</Text>}
-                {toSign ? <Chip look={AMBER} icon={<PenLine size={13} color={AMBER.fg} />} text={`${toSign} to sign`} /> : null}
-                {v.locked ? <Chip look={{ bg: Colors.gray100, fg: Colors.gray600 }} icon={<Lock size={12} color={Colors.gray600} />} text={v.locked} /> : null}
+                {toSign ? <Tag tone="amber" icon={PenLine} text={`${toSign} to sign`} /> : null}
+                {v.locked ? <Tag tone="gray" icon={Lock} text={v.locked} /> : null}
               </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.days} style={{ flexGrow: 0 }}>
+              <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.days} style={{ flexGrow: 0 }}>
                 {days.map((d) => {
                   const on = d.day === current;
-                  const state = d.signoff ? 'signed' : d.rows.length ? 'filled' : 'empty';
+                  const look = timesheetDayLook(d);
+                  const t = tone[CUE_TONE[look.cue]];
+                  const quiet = look.cue === 'quiet';
                   return (
                     <Pressable key={d.day} onPress={() => { tap(); setPicked(d.day); }} accessibilityRole="tab" accessibilityState={{ selected: on }}
-                      accessibilityLabel={`${dayLabel(d.day)}, ${state === 'signed' ? 'signed' : state === 'filled' ? 'waiting for signature' : 'empty'}`}
-                      style={[s.dayChip, on && s.dayOn]}>
-                      {state === 'signed' ? <Check size={14} color={on ? Colors.white : GREEN.fg} strokeWidth={3} />
-                        : <CircleDot size={12} color={on ? Colors.white : state === 'filled' ? '#D97706' : Colors.gray400} />}
-                      <Text style={[s.dayText, on && { color: Colors.white }]}>{dayLabel(d.day)}</Text>
+                      onLayout={(e) => { dayX.current[d.day] = e.nativeEvent.layout.x; if (on && !picked) strip.current?.scrollTo({ x: Math.max(0, e.nativeEvent.layout.x - 24), animated: false }); }}
+                      accessibilityLabel={`${dayLabel(d.day)}, ${look.label}`}
+                      style={[s.dayChip, { backgroundColor: quiet ? Colors.white : t.bg, borderColor: on ? (quiet ? Colors.charcoal : t.dot) : 'transparent' }]}>
+                      {look.cue === 'good' ? <Check size={14} color={t.fg} strokeWidth={3} />
+                        : look.cue === 'warn' ? <PenLine size={13} color={t.dot} /> : <CircleDot size={12} color={Colors.gray400} />}
+                      <Text style={[s.dayText, { color: quiet ? Colors.charcoal : t.fg }]}>{dayLabel(d.day)}</Text>
+                      {d.total_hours > 0 ? <Text style={[s.dayHours, { color: quiet ? Colors.gray500 : t.fg }]}>{`${d.total_hours} h`}</Text> : null}
                     </Pressable>
                   );
                 })}
@@ -101,8 +110,15 @@ export default function WorkTimesheetScreen() {
   );
 }
 
-function Chip({ look, icon, text }: { look: { bg: string; fg: string }; icon: React.ReactNode; text: string }) {
-  return <View style={[s.chip, { backgroundColor: look.bg }]}>{icon}<Text style={[s.chipText, { color: look.fg }]} numberOfLines={1}>{text}</Text></View>;
+/** One line on what state the day is in, in its cue's colour — the same words as the web. */
+function DayStatus({ cue, text }: { cue: Cue; text: string }) {
+  const t = tone[CUE_TONE[cue]];
+  const Icon = cue === 'good' ? Check : cue === 'warn' ? PenLine : CircleDot;
+  return (
+    <View style={[s.status, { backgroundColor: t.bg }]} accessibilityRole="text">
+      <Icon size={14} color={t.fg} strokeWidth={2.6} /><Text style={[s.statusText, { color: t.fg }]}>{text}</Text>
+    </View>
+  );
 }
 
 function OpenDay({ orderId, workId, view, day, onStored }: { orderId: string; workId: string; view: TimesheetView; day: TimesheetDay; onStored: (o: Order) => void }) {
@@ -153,6 +169,7 @@ function OpenDay({ orderId, workId, view, day, onStored }: { orderId: string; wo
   return (
     <>
       <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+        <DayStatus cue={saved ? 'warn' : 'quiet'} text={saved ? `${day.total_hours} h saved · waiting for the client's signature` : day.rows.length ? 'Changes not saved yet' : locked ? 'Not filled' : 'Not filled yet: fill the hours and save, then the client signs'} />
         {rows.map((r, i) => {
           const auto = sheetHours(tidyTime(r.start), tidyTime(r.end), Number(r.brk || 0));
           const h = hoursOf(r);
@@ -203,7 +220,7 @@ function OpenDay({ orderId, workId, view, day, onStored }: { orderId: string; wo
             <Text style={s.total}>{`${total} h`}</Text>
           </View>
           {saved ? (
-            <Pressable onPress={() => { tap(); setSigning(true); }} accessibilityRole="button" style={({ pressed }) => [s.save, { backgroundColor: '#1F7A3A' }, pressed && { opacity: 0.85 }]}>
+            <Pressable onPress={() => { tap(); setSigning(true); }} accessibilityRole="button" style={({ pressed }) => [s.save, { backgroundColor: GREEN.fg }, pressed && { opacity: 0.85 }]}>
               <PenLine size={18} color={Colors.white} /><Text style={s.saveText}>Client signs</Text>
             </Pressable>
           ) : (
@@ -265,7 +282,7 @@ function SignModal({ visible, hours, dayText, onClose, onSign }: {
           </ScrollView>
           <View style={s.bar}>
             <Pressable onPress={() => { tap(); void go(); }} disabled={!ready || busy} accessibilityRole="button"
-              style={({ pressed }) => [s.save, { backgroundColor: '#1F7A3A' }, (!ready || busy) && { opacity: 0.5 }, pressed && { opacity: 0.85 }]}>
+              style={({ pressed }) => [s.save, { backgroundColor: GREEN.fg }, (!ready || busy) && { opacity: 0.5 }, pressed && { opacity: 0.85 }]}>
               {busy ? <ActivityIndicator color={Colors.white} /> : <><Check size={18} color={Colors.white} strokeWidth={3} /><Text style={s.saveText}>{`Sign ${hours} h`}</Text></>}
             </Pressable>
           </View>
@@ -287,6 +304,7 @@ function SignedDay({ orderId, workId, view, day, onStored }: { orderId: string; 
   };
   return (
     <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+      <DayStatus cue="good" text={`${day.total_hours} h signed by ${sign.signer_name}: locked and billed`} />
       <View style={s.card}>
         {day.rows.map((r, i) => (
           <View key={r.id} style={[s.signedRow, i > 0 && s.sep]}>
@@ -299,7 +317,7 @@ function SignedDay({ orderId, workId, view, day, onStored }: { orderId: string; 
         ))}
         <View style={[s.signedRow, s.sep]}><Text style={[s.name, { flex: 1 }]}>Total</Text><Text style={[s.hours, { color: GREEN.fg }]}>{`${day.total_hours} h`}</Text></View>
       </View>
-      <View style={[s.card, { backgroundColor: '#F3F9EC' }]}>
+      <View style={[s.card, { backgroundColor: GREEN.bg }]}>
         <View style={s.signedHead}><Check size={16} color={GREEN.fg} strokeWidth={3} /><Text style={s.signedBy}>{`Signed by ${sign.signer_name}${sign.signer_role ? ` · ${sign.signer_role}` : ''}`}</Text></View>
         <SignatureImage uri={sign.signature} />
         <Text style={s.muted}>{`${when}${sign.signed_by ? ` · taken by ${sign.signed_by}` : ''}`}</Text>
@@ -332,13 +350,13 @@ const s = StyleSheet.create({
   pad: { padding: Spacing.md },
   scroll: { padding: Spacing.md, paddingTop: 4, paddingBottom: Spacing['2xl'], gap: 10 },
   strip: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingHorizontal: Spacing.md, paddingTop: 10 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 28, borderRadius: 14, maxWidth: 260 },
-  chipText: { fontSize: 12.5, fontWeight: '800' },
   muted: { fontSize: 12.5, color: Colors.gray500 },
   days: { paddingHorizontal: Spacing.md, paddingVertical: 10, gap: 6 },
-  dayChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 36, borderRadius: 18, backgroundColor: Colors.white },
-  dayOn: { backgroundColor: Colors.charcoal },
+  dayChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, height: 36, borderRadius: 18, backgroundColor: Colors.white, borderWidth: 2 },
   dayText: { fontSize: 13, fontWeight: '800', color: Colors.charcoal },
+  dayHours: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  status: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9 },
+  statusText: { fontSize: 13, fontWeight: '700', flexShrink: 1 },
   card: { backgroundColor: Colors.white, borderRadius: 18, padding: 12, gap: 10 },
   rowHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   name: { flex: 1, fontSize: 15.5, fontWeight: '800', color: Colors.charcoal },

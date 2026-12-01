@@ -13,23 +13,17 @@ import { Handshake, ReceiptText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { jobOrderService, type JobOrder } from '@/services/jobOrderService';
-import { apiError, sar } from './orderUi';
+import { partnerBillLook } from '@mercon/shared-types';
+import { Chip } from '@/components/ui/chip';
+import { CUE_TONE, apiError, sar } from './orderUi';
 
-const BILL_TONE: Record<string, { label: string; tone: string }> = {
-  Draft: { label: 'Draft', tone: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
-  Approved: { label: 'Approved', tone: 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300' },
-  PartiallyPaid: { label: 'Part paid', tone: 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300' },
-  Paid: { label: 'Paid', tone: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300' },
-};
-
-/** "BIL-0004 · Draft" — links to the supplier bill. */
+/** "BIL-0004 · Draft" — links to the supplier bill; the colour is the bill's state (partnerBillLook). */
 export function PartnerBillBadge({ bill }: { bill: { id: string; ref_id: string | null; status: string } }) {
-  const st = BILL_TONE[bill.status] ?? BILL_TONE.Draft;
+  const look = partnerBillLook(bill.status);
   return (
-    <Link to={`/finance/bills/${bill.id}`} onClick={(e) => e.stopPropagation()} title="The partner's bill"
-      className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap hover:underline', st.tone)}>
-      <Handshake className="h-3 w-3" aria-hidden />{bill.ref_id ?? 'Bill'} · {st.label}
-    </Link>
+    <Chip asChild tone={look.cue === 'quiet' ? 'violet' : CUE_TONE[look.cue]} size="sm" icon={Handshake}>
+      <Link to={`/finance/bills/${bill.id}`} onClick={(e) => e.stopPropagation()} title="The partner's bill">{bill.ref_id ?? 'Bill'} · {look.label}</Link>
+    </Chip>
   );
 }
 
@@ -56,16 +50,31 @@ export default function PartnerBillsPanel({ order, onChange }: { order: JobOrder
   const canBill = order.stored_status !== 'Draft' && pb.to_bill_count > 0;
   const partners = [...new Set(partnerLines.map((l) => l.provider?.name).filter(Boolean))];
 
+  const drafts = pb.bills.filter((b) => b.status === 'Draft').length;
   return (
-    <section className="flex flex-col gap-3" aria-label="Partner bills">
+    <section className="flex flex-col gap-4" aria-label="Partner bills">
       <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800 dark:text-slate-100"><Handshake className="h-4 w-4 text-violet-600" /> Partners' bills</h3>
-      <div className={cn('rounded-xl border bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center gap-3', canBill ? 'border-violet-300 dark:border-violet-800' : 'border-slate-200 dark:border-slate-800')}>
-        <div className="min-w-[140px]">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className={cn('rounded-xl border bg-white dark:bg-slate-900 px-4 py-3', canBill ? 'border-violet-400/70 dark:border-violet-700' : 'border-slate-200 dark:border-slate-800')}>
           <div className="text-xs font-semibold text-slate-500">Owed, not billed</div>
-          <div className="text-xl font-extrabold tabular-nums">{sar(pb.to_bill_amount)}</div>
-          <div className="text-[11px] text-slate-500">{pb.to_bill_count} finished item{pb.to_bill_count === 1 ? '' : 's'} · before VAT{pb.no_cost_count ? ` · ${pb.no_cost_count} with no cost` : ''}</div>
+          <div className={cn('text-xl font-extrabold tabular-nums', canBill && 'text-violet-700 dark:text-violet-300')}>{sar(pb.to_bill_amount)}</div>
+          <div className="text-[11px] text-slate-500">{pb.to_bill_count} finished item{pb.to_bill_count === 1 ? '' : 's'} not on a partner's bill · before VAT</div>
         </div>
-        <div className="flex-1 min-w-[220px] text-sm text-slate-600 dark:text-slate-300">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3">
+          <div className="text-xs font-semibold text-slate-500">Partner bills</div>
+          <div className="text-xl font-extrabold tabular-nums">{pb.bills.length}</div>
+          <div className="text-[11px] text-slate-500">{pb.bills.length ? `${drafts} draft${drafts === 1 ? '' : 's'} to check and approve` : 'None drafted yet'}</div>
+        </div>
+        <div className={cn('rounded-xl border bg-white dark:bg-slate-900 px-4 py-3', pb.no_cost_count ? 'border-amber-300 dark:border-amber-800' : 'border-slate-200 dark:border-slate-800')}>
+          <div className="text-xs font-semibold text-slate-500">No partner cost</div>
+          <div className={cn('text-xl font-extrabold tabular-nums', pb.no_cost_count > 0 && 'text-amber-700 dark:text-amber-300')}>{pb.no_cost_count}</div>
+          <div className="text-[11px] text-slate-500">{pb.no_cost_count ? 'Set the cost on the order to bill these' : 'Every partner line has a cost'}</div>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap items-center gap-3">
+        <ReceiptText className="h-5 w-5 text-violet-600" aria-hidden />
+        <div className="flex-1 min-w-[220px] text-sm">
           {order.stored_status === 'Draft' ? 'Confirm the order first.'
             : canBill ? <>Draft what we owe {partners.join(' and ') || 'the partners'} for their finished equipment and crews, at the partner cost on the order (signed timesheets where there are any).</>
               : pb.bills.length ? 'Everything finished is on a partner\'s bill.' : 'Nothing to bill yet: partners\' equipment and crews must be marked done.'}
@@ -86,10 +95,17 @@ export default function PartnerBillsPanel({ order, onChange }: { order: JobOrder
           </Button>
         )}
       </div>
+
       {pb.bills.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-          {pb.bills.map((b) => <span key={b.id} className="inline-flex items-center gap-1.5"><PartnerBillBadge bill={b} /><span>{b.provider}</span></span>)}
-        </div>
+        <ul className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
+          {pb.bills.map((b) => (
+            <li key={b.id} className="flex items-center gap-3 px-3 py-2.5 text-sm">
+              <PartnerBillBadge bill={b} />
+              <span className="font-semibold text-slate-700 dark:text-slate-200">{b.provider ?? 'Partner'}</span>
+              <Link to={`/finance/bills/${b.id}`} className="ml-auto text-xs font-semibold text-violet-700 dark:text-violet-300 hover:underline">{b.status === 'Draft' ? 'Check and approve' : 'Open'}</Link>
+            </li>
+          ))}
+        </ul>
       )}
     </section>
   );

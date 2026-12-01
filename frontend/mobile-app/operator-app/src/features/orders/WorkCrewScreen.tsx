@@ -12,18 +12,18 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, Check, Crown, Handshake, HardHat, Plus, X } from 'lucide-react-native';
-import type { CrewClash, CrewWorker } from '@mercon/shared-types';
+import { crewLook, iqamaLook, memberLook, supplierLook, type CrewClash, type CrewWorker } from '@mercon/shared-types';
 import { matchesSearch } from '@mercon/mobile-shared/lib/search';
 import { Colors, Spacing } from '@mercon/mobile-shared/theme/tokens';
 import { ListSearch } from '@/components/ListSearch';
 import { SkeletonRows, tap } from '../trips/create/components/ui';
 import { Note } from './create/orderFormUi';
-import { IQAMA_LOOK } from '../workers/WorkersScreen';
+import { EmptyState, tone } from '@/ui';
+import { CuePill, WorkerAvatar } from '../workers/workerBits';
 import { WORKERS_KEY } from '../workers/workersApi';
 import { ordersApi, type Order } from './ordersApi';
 
-const VIOLET = { bg: '#EFEAFD', fg: '#6D28D9' };
-const AMBER = { bg: '#FAEEDA', fg: '#854F0B' };
+const AMBER = tone.amber;
 
 type Pick = { worker_id: string; role: string; is_lead: boolean };
 
@@ -116,16 +116,9 @@ function CrewForm({ orderId, orderRef, lineWhat, isCrew, work, opts }: {
       <View style={s.body}>
         <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           <View style={s.strip}>
-            <View style={[s.chip, { backgroundColor: partner ? VIOLET.bg : Colors.gray100 }]}>
-              {partner ? <Handshake size={13} color={VIOLET.fg} /> : <HardHat size={13} color={Colors.gray600} />}
-              <Text style={[s.chipText, { color: partner ? VIOLET.fg : Colors.gray600 }]} numberOfLines={1}>{data ? (partner ? data.supplier.partner?.name ?? 'Partner' : 'Our own people') : '…'}</Text>
-            </View>
+            {data ? <CuePill look={partner ? supplierLook(data.supplier.partner?.name ?? 'Partner') : { ...supplierLook(null), label: 'Our own people' }} icon={partner ? Handshake : HardHat} /> : null}
             {data ? <Text style={s.days}>{daysText(data.days)}</Text> : null}
-            {limit != null ? (
-              <View style={[s.count, picks.length === limit && { backgroundColor: '#EAF3DE' }]}>
-                <Text style={[s.countText, picks.length === limit && { color: '#27500A' }]}>{`${picks.length} of ${limit}`}</Text>
-              </View>
-            ) : null}
+            {limit != null ? <View style={{ marginLeft: 'auto' }}><CuePill look={crewLook(picks.length, limit)} size="md" /></View> : null}
           </View>
 
           {picks.length ? (
@@ -134,10 +127,12 @@ function CrewForm({ orderId, orderRef, lineWhat, isCrew, work, opts }: {
                 const w = byId.get(p.worker_id);
                 if (!w) return null;
                 const clash = w.clashes[0];
+                const state = memberLook(w);
+                const edge = state.cue === 'bad' ? tone.red.dot : state.cue === 'warn' ? tone.amber.dot : null;
                 return (
-                  <View key={p.worker_id} style={[s.picked, i > 0 && s.sep]}>
+                  <View key={p.worker_id} style={[s.picked, i > 0 && s.sep, edge ? { borderLeftWidth: 3, borderLeftColor: edge, paddingLeft: 8, marginLeft: -12 + 1 } : null]}>
                     <Pressable onPress={() => lead(p.worker_id)} hitSlop={6} accessibilityRole="button" accessibilityLabel={p.is_lead ? `${w.name} leads` : `Make ${w.name} the lead`}
-                      style={[s.crown, p.is_lead && { backgroundColor: '#F5B400' }]}>
+                      style={[s.crown, p.is_lead && { backgroundColor: tone.amber.dot }]}>
                       <Crown size={15} color={p.is_lead ? Colors.white : Colors.gray400} strokeWidth={2.4} />
                     </Pressable>
                     <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -145,9 +140,7 @@ function CrewForm({ orderId, orderRef, lineWhat, isCrew, work, opts }: {
                       <TextInput value={p.role} onChangeText={(v) => role(p.worker_id, v)} placeholder={w.trade ?? 'Role on this job'} placeholderTextColor={Colors.gray400}
                         style={s.role} accessibilityLabel={`${w.name}'s role`} />
                       {clash ? <Text style={s.clash} numberOfLines={1}>{`Also on ${clashText(clash)}`}</Text> : null}
-                      {w.iqama_status === 'expired' || w.iqama_status === 'due' ? (
-                        <Text style={[s.clash, { color: IQAMA_LOOK[w.iqama_status].fg }]}>{w.iqama_status === 'expired' ? 'Iqama expired' : 'Iqama due soon'}</Text>
-                      ) : null}
+                      {w.iqama_status === 'expired' || w.iqama_status === 'due' ? <CuePill look={iqamaLook(w)} short /> : null}
                     </View>
                     <Pressable onPress={() => drop(p.worker_id)} hitSlop={8} style={s.x} accessibilityRole="button" accessibilityLabel={`Take ${w.name} off`}>
                       <X size={16} color={Colors.gray500} />
@@ -164,23 +157,17 @@ function CrewForm({ orderId, orderRef, lineWhat, isCrew, work, opts }: {
           {opts.isLoading ? <SkeletonRows rows={4} height={60} />
             : opts.isError ? <Note tone="bad" text={(opts.error as Error).message} />
               : !rest.length ? (
-                <View style={s.empty}>
-                  <HardHat size={22} color={Colors.gray400} />
-                  <Text style={s.emptyText}>{search ? 'No worker matches' : picks.length ? 'Everyone available is on the crew' : partner ? `No workers from ${data?.supplier.partner?.name ?? 'this partner'} yet` : 'No workers yet'}</Text>
-                  {!search && !picks.length ? (
-                    <Pressable onPress={() => { tap(); router.push('/worker-edit' as any); }} style={s.addBtn} accessibilityRole="button">
-                      <Plus size={15} color={VIOLET.fg} strokeWidth={2.6} /><Text style={s.addText}>Add worker</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
+                <EmptyState icon={HardHat}
+                  title={search ? 'No worker matches' : picks.length ? 'Everyone available is on the crew' : partner ? `No workers from ${data?.supplier.partner?.name ?? 'this partner'} yet` : 'No workers yet'}
+                  action={!search && !picks.length ? 'Add worker' : undefined} onAction={() => router.push('/worker-edit' as any)} />
               ) : (
                 <View style={s.card}>
                   {rest.map((w, i) => {
-                    const look = w.iqama_status === 'expired' || w.iqama_status === 'due' ? IQAMA_LOOK[w.iqama_status] : null;
+                    const iq = w.iqama_status === 'expired' || w.iqama_status === 'due' ? iqamaLook(w) : null;
                     return (
                       <Pressable key={w.id} onPress={() => add(w.id)} disabled={full} accessibilityRole="button" accessibilityLabel={`Add ${w.name}`}
                         style={({ pressed }) => [s.option, i > 0 && s.sep, full && { opacity: 0.45 }, pressed && { opacity: 0.7 }]}>
-                        <View style={s.tick}><Plus size={14} color={Colors.gray500} strokeWidth={2.6} /></View>
+                        <WorkerAvatar name={w.name} partner={!!w.provider} iqama={w.iqama_status} size={38} />
                         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                           <Text style={s.name} numberOfLines={1}>{w.name}</Text>
                           <Text style={s.meta} numberOfLines={1}>{[w.trade, w.ref_id].filter(Boolean).join(' · ') || 'No trade yet'}</Text>
@@ -188,7 +175,8 @@ function CrewForm({ orderId, orderRef, lineWhat, isCrew, work, opts }: {
                             <View style={s.clashRow}><AlertTriangle size={12} color={AMBER.fg} /><Text style={s.clash} numberOfLines={1}>{`Booked: ${clashText(w.clashes[0])}`}</Text></View>
                           ) : null}
                         </View>
-                        {look ? <View style={[s.iq, { backgroundColor: look.bg }]}><Text style={[s.iqText, { color: look.fg }]}>{w.iqama_status === 'expired' ? 'Iqama expired' : 'Iqama due'}</Text></View> : null}
+                        {iq ? <CuePill look={iq} short /> : null}
+                        <View style={s.tick}><Plus size={14} color={Colors.gray500} strokeWidth={2.6} /></View>
                       </Pressable>
                     );
                   })}
@@ -205,7 +193,7 @@ function CrewForm({ orderId, orderRef, lineWhat, isCrew, work, opts }: {
           ) : null}
           {error ? <Note tone="bad" text={error} /> : null}
           <Pressable onPress={() => { tap(); void save(!!clashes?.length); }} disabled={saving || !data} accessibilityRole="button"
-            style={({ pressed }) => [s.save, clashes?.length ? { backgroundColor: '#B45309' } : null, (saving || !data) && { opacity: 0.6 }, pressed && { opacity: 0.85 }]}>
+            style={({ pressed }) => [s.save, clashes?.length ? { backgroundColor: tone.amber.dot } : null, (saving || !data) && { opacity: 0.6 }, pressed && { opacity: 0.85 }]}>
             {saving ? <ActivityIndicator color={Colors.white} /> : (
               <><Check size={18} color={Colors.white} strokeWidth={3} /><Text style={s.saveText}>{clashes?.length ? 'Name anyway' : picks.length ? `Save ${isCrew ? 'crew' : 'operator'}` : 'Clear'}</Text></>
             )}
@@ -225,11 +213,7 @@ const s = StyleSheet.create({
   body: { flex: 1, backgroundColor: Colors.coolGray },
   scroll: { padding: Spacing.md, paddingBottom: Spacing['2xl'], gap: 12 },
   strip: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, height: 28, borderRadius: 14, maxWidth: 220 },
-  chipText: { fontSize: 12.5, fontWeight: '800' },
   days: { fontSize: 12.5, fontWeight: '700', color: Colors.gray600 },
-  count: { marginLeft: 'auto', paddingHorizontal: 10, height: 28, borderRadius: 14, backgroundColor: Colors.white, justifyContent: 'center' },
-  countText: { fontSize: 12.5, fontWeight: '800', color: Colors.charcoal },
   card: { backgroundColor: Colors.white, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 4 },
   sep: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.gray200 },
   picked: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 },
@@ -242,13 +226,7 @@ const s = StyleSheet.create({
   meta: { fontSize: 12.5, color: Colors.gray500 },
   clashRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   clash: { fontSize: 12, fontWeight: '700', color: AMBER.fg, flexShrink: 1 },
-  iq: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
-  iqText: { fontSize: 11, fontWeight: '800' },
   hint: { fontSize: 12.5, color: Colors.gray500, paddingHorizontal: 4 },
-  empty: { alignItems: 'center', gap: 8, paddingVertical: 28 },
-  emptyText: { fontSize: 14.5, fontWeight: '700', color: Colors.gray600 },
-  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 14, borderRadius: 12, backgroundColor: VIOLET.bg },
-  addText: { fontSize: 14, fontWeight: '800', color: VIOLET.fg },
   bar: { backgroundColor: Colors.white, borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingHorizontal: Spacing.base, paddingTop: 12, paddingBottom: 10, gap: 8,
     shadowColor: '#000', shadowOpacity: 0.07, shadowRadius: 14, shadowOffset: { width: 0, height: -3 }, elevation: 8 },
   warn: { backgroundColor: AMBER.bg, borderRadius: 14, padding: 10, gap: 3 },

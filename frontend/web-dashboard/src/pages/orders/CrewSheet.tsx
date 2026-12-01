@@ -10,21 +10,24 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { AlertTriangle, Check, Crown, Handshake, HardHat, Plus, Search } from 'lucide-react';
-import type { CrewClash, CrewOptions, CrewPayload } from '@mercon/shared-types';
+import { crewLook, iqamaLook, memberLook, supplierLook, type CrewClash, type CrewOptions, type CrewPayload } from '@mercon/shared-types';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { jobOrderService, type JobOrder, type JobOrderLine, type JobOrderWork } from '@/services/jobOrderService';
-import { apiError, clashText, daysText } from './orderUi';
+import { CueChip, WorkerAvatar, apiError, clashText, daysText } from './orderUi';
 
 type Pick = { worker_id: string; role: string; is_lead: boolean };
 
-
-const IQAMA_CHIP: Record<string, { text: string; cls: string } | undefined> = {
-  expired: { text: 'Iqama expired', cls: 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300' },
-  due: { text: 'Iqama due', cls: 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-200' },
+/** A picked person's row, tinted by their state (memberLook). */
+const CARD_TONE: Record<string, string> = {
+  bad: 'border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/30',
+  warn: 'border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30',
+  partner: 'border-violet-100 bg-violet-50/60 dark:border-violet-900 dark:bg-violet-950/20',
+  quiet: 'border-slate-100 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60',
 };
+
 
 export default function CrewSheet({ order, line, work, onClose, onSaved }: {
   order: JobOrder; line: JobOrderLine; work: JobOrderWork | null;
@@ -90,11 +93,9 @@ function CrewForm({ order, line, work, onClose, onSaved }: {
         <SheetTitle>{isCrew ? 'Crew' : 'Operator'} · {title}</SheetTitle>
         <SheetDescription asChild>
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold', partner ? 'bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300')}>
-              {partner ? <Handshake className="h-3 w-3" /> : <HardHat className="h-3 w-3" />}{partner ? opts?.supplier.partner?.name ?? 'Partner' : 'Our own people'}
-            </span>
+            {opts && <CueChip look={partner ? supplierLook(opts.supplier.partner?.name ?? 'Partner') : { ...supplierLook(null), label: 'Our own people' }} icon={partner ? Handshake : HardHat} />}
             {opts && <span className="text-slate-500">{daysText(opts.days)}</span>}
-            {limit != null && <span className={cn('font-semibold', picks.length === limit ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-300')}>{picks.length} of {limit} named</span>}
+            {limit != null && <CueChip look={crewLook(picks.length, limit)} />}
           </div>
         </SheetDescription>
       </SheetHeader>
@@ -106,7 +107,7 @@ function CrewForm({ order, line, work, onClose, onSaved }: {
               const w = byId.get(p.worker_id) ?? work.members?.find((m) => m.id === p.worker_id);
               if (!w) return null;
               return (
-                <div key={p.worker_id} className={cn('flex items-center gap-2 rounded-lg px-3 py-2', w.clashes.length ? 'bg-amber-50 dark:bg-amber-950/30' : 'bg-slate-50 dark:bg-slate-800/60')}>
+                <div key={p.worker_id} className={cn('flex items-center gap-2 rounded-lg border px-3 py-2', CARD_TONE[memberLook(w).cue] ?? CARD_TONE.quiet)}>
                   <button type="button" onClick={() => setLead(p.worker_id)} aria-pressed={p.is_lead} aria-label={`${w.name} leads`}
                     title={p.is_lead ? 'Leads the crew' : 'Make lead'}
                     className={cn('grid place-items-center h-7 w-7 rounded-full shrink-0', p.is_lead ? 'bg-amber-400 text-white' : 'text-slate-400 hover:text-amber-500')}>
@@ -114,6 +115,7 @@ function CrewForm({ order, line, work, onClose, onSaved }: {
                   </button>
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-semibold truncate">{w.name}{w.unavailable ? <span className="ml-1 text-xs font-normal text-slate-500">(no longer available)</span> : null}</div>
+                    {w.iqama_status === 'expired' && <div className="text-xs font-semibold text-rose-700 dark:text-rose-300 truncate">Iqama expired: can't work legally</div>}
                     {w.clashes.length > 0 && <div className="text-xs text-amber-800 dark:text-amber-300 truncate">Also on {clashText(w.clashes[0])}</div>}
                   </div>
                   <Input aria-label={`${w.name}'s role`} value={p.role} placeholder={w.trade ?? 'Role'} onChange={(e) => setRole(p.worker_id, e.target.value)} className="h-8 w-32 text-xs" />
@@ -133,7 +135,7 @@ function CrewForm({ order, line, work, onClose, onSaved }: {
           : q.isError ? <p className="text-sm text-rose-600">{apiError(q.error, 'Could not load the workers')}</p>
             : !shown.length ? (
               <div className="flex flex-col items-center gap-2 py-8 text-center">
-                <HardHat className="h-6 w-6 text-slate-400" />
+                <div className="grid h-11 w-11 place-items-center rounded-xl bg-slate-100 dark:bg-slate-800"><HardHat className="h-5 w-5 text-slate-500" /></div>
                 <p className="text-sm font-semibold">{search ? 'No worker matches' : partner ? `No workers from ${opts?.supplier.partner?.name ?? 'this partner'} yet` : 'No workers yet'}</p>
                 <Button asChild size="sm" variant="outline" className="gap-1"><Link to={`/workers?new=1${partner && opts?.supplier.partner ? `&partner=${opts.supplier.partner.id}` : ''}`} target="_blank"><Plus className="h-3.5 w-3.5" /> Add worker</Link></Button>
               </div>
@@ -141,19 +143,20 @@ function CrewForm({ order, line, work, onClose, onSaved }: {
               <ul className="flex flex-col divide-y divide-slate-100 dark:divide-slate-800">
                 {shown.map((w) => {
                   const on = picks.some((p) => p.worker_id === w.id);
-                  const iq = IQAMA_CHIP[w.iqama_status];
+                  const iq = w.iqama_status === 'expired' || w.iqama_status === 'due' ? iqamaLook(w) : null;
                   const blocked = !on && full;
                   return (
                     <li key={w.id}>
                       <button type="button" onClick={() => toggle(w.id)} disabled={blocked} aria-pressed={on}
                         className={cn('w-full flex items-center gap-3 py-2.5 text-left rounded-md px-1', blocked ? 'opacity-50 cursor-not-allowed' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50')}>
                         <span className={cn('grid place-items-center h-5 w-5 rounded-md border shrink-0', on ? 'bg-primary border-primary text-white' : 'border-slate-300 dark:border-slate-600')}>{on && <Check className="h-3.5 w-3.5" />}</span>
+                        <WorkerAvatar name={w.name} partner={!!w.provider} iqama={w.iqama_status} size={34} />
                         <span className="min-w-0 flex-1">
                           <span className="block text-sm font-semibold truncate">{w.name}</span>
                           <span className="block text-xs text-slate-500 truncate">{[w.trade, w.ref_id].filter(Boolean).join(' · ')}</span>
                           {w.clashes.length > 0 && <span className="mt-0.5 flex items-center gap-1 text-xs font-semibold text-amber-800 dark:text-amber-300"><AlertTriangle className="h-3 w-3 shrink-0" /><span className="truncate">Booked: {clashText(w.clashes[0])}{w.clashes.length > 1 ? ` +${w.clashes.length - 1}` : ''}</span></span>}
                         </span>
-                        {iq && <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap', iq.cls)}>{iq.text}</span>}
+                        {iq && <CueChip look={iq} short />}
                       </button>
                     </li>
                   );

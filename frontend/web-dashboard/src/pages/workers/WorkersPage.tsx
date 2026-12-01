@@ -9,8 +9,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { CalendarClock, Crown, Download, HardHat, Handshake, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
-import { IQAMA_WARN_DAYS, type IqamaStatus, type WorkerRecord } from '@mercon/shared-types';
+import { CalendarClock, Crown, Download, HardHat, Handshake, IdCard, Pencil, Plus, Search, ShieldAlert, Trash2, Users, X } from 'lucide-react';
+import { IQAMA_WARN_DAYS, iqamaLook, supplierLook, workLook, type WorkerRecord } from '@mercon/shared-types';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,27 +20,17 @@ import { PhoneInput } from '@/components/ui/PhoneInput';
 import { Switch } from '@/components/ui/switch';
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import KpiCard from '@/components/ui/KpiCard';
+import { Chip } from '@/components/ui/chip';
 import { cn } from '@/lib/utils';
 import { downloadCSVTable } from '@/utils/exportUtils';
 import { workerService, type WorkerListParams, type WorkerPayload } from '@/services/workerService';
 import { thirdPartyService } from '@/services/thirdPartyService';
-import { apiError } from '@/pages/orders/orderUi';
+import { CueChip, WorkerAvatar, apiError } from '@/pages/orders/orderUi';
 
 type Supplier = 'all' | 'own' | 'partner';
 type IqamaFilter = NonNullable<WorkerListParams['iqama']>;
 
-const IQAMA_TONE: Record<IqamaStatus, string> = {
-  none: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
-  valid: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300',
-  due: 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300',
-  expired: 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300',
-};
-const day = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-const iqamaText = (w: WorkerRecord) =>
-  w.iqama_status === 'none' ? 'No date'
-    : w.iqama_status === 'expired' ? `Expired ${day(w.iqama_expiry)}`
-      : w.iqama_status === 'due' ? `${w.iqama_days === 0 ? 'Expires today' : `${w.iqama_days} days left`}`
-        : `Valid to ${day(w.iqama_expiry)}`;
 const sar = (n: number | null) => (n === null ? null : `SAR ${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`);
 
 interface Draft {
@@ -129,13 +119,23 @@ export default function WorkersPage() {
     'workers.csv',
   );
 
-  const kpis = [
-    { label: 'Workers', value: s?.total ?? '—', sub: s ? `${s.own} own · ${s.partner} from partners` : '', onClick: () => { reset(); } },
-    { label: "Partners' workers", value: s?.partner ?? '—', sub: 'third-party manpower', onClick: () => { reset(); setSupplier('partner'); } },
-    { label: 'On a job today', value: s?.on_job_today ?? '—', sub: s ? `${Math.max(0, s.total - s.on_job_today)} free` : '', info: (s?.on_job_today ?? 0) > 0, onClick: () => { reset(); setToday('busy'); } },
-    { label: `Iqama due in ${IQAMA_WARN_DAYS} days`, value: s?.iqama_due ?? '—', sub: 'renew soon', warn: (s?.iqama_due ?? 0) > 0, onClick: () => { reset(); setIqama('due'); } },
-    { label: 'Iqama expired', value: s?.iqama_expired ?? '—', sub: 'cannot work legally', bad: (s?.iqama_expired ?? 0) > 0, onClick: () => { reset(); setIqama('expired'); } },
-  ];
+  // Which tile is the current filter, so the tile shows as selected.
+  const onlyFilter = (k: 'partner' | 'busy' | 'due' | 'expired' | 'all') =>
+    k === 'all' ? !filtered
+      : k === 'partner' ? supplier === 'partner' && !partner && !today && iqama === 'all' && !trade && !search.trim()
+        : k === 'busy' ? today === 'busy' && iqama === 'all' && supplier === 'all'
+          : iqama === k && !today && supplier === 'all';
+  const kpis = s ? [
+    {
+      key: 'all' as const, title: 'WORKERS', icon: Users, variant: 'slate' as const, value: s.total, description: `${s.own} our own · ${s.partner} from partners`,
+      segments: s.total ? [{ label: 'Our own', value: s.own, count: s.own, color: '#64748B' }, { label: 'Partners', value: s.partner, count: s.partner, color: '#7C3AED' }] : undefined,
+      onClick: reset,
+    },
+    { key: 'partner' as const, title: "PARTNERS' WORKERS", icon: Handshake, variant: 'purple' as const, value: s.partner, description: 'Third-party manpower', onClick: () => { reset(); setSupplier('partner'); } },
+    { key: 'busy' as const, title: 'ON A JOB TODAY', icon: CalendarClock, variant: 'blue' as const, value: s.on_job_today, description: `${Math.max(0, s.total - s.on_job_today)} free today`, onClick: () => { reset(); setToday('busy'); } },
+    { key: 'due' as const, title: `IQAMA DUE IN ${IQAMA_WARN_DAYS} DAYS`, icon: IdCard, variant: (s.iqama_due ? 'amber' : 'slate') as 'amber' | 'slate', value: s.iqama_due, description: s.iqama_due ? 'Renew soon' : 'None due', onClick: () => { reset(); setIqama('due'); } },
+    { key: 'expired' as const, title: 'IQAMA EXPIRED', icon: ShieldAlert, variant: (s.iqama_expired ? 'rose' : 'slate') as 'rose' | 'slate', value: s.iqama_expired, description: s.iqama_expired ? 'Cannot work legally' : 'None expired', onClick: () => { reset(); setIqama('expired'); } },
+  ] : [];
 
   return (
     <DashboardLayout active="/workers" title="Workers">
@@ -152,15 +152,11 @@ export default function WorkersPage() {
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-          {kpis.map((k) => (
-            <button key={k.label} type="button" onClick={k.onClick}
-              className={cn('text-left rounded-xl border bg-white dark:bg-slate-900 px-4 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60',
-                k.bad ? 'border-rose-300 dark:border-rose-800' : k.warn ? 'border-amber-300 dark:border-amber-800' : k.info ? 'border-sky-300 dark:border-sky-800' : 'border-slate-200 dark:border-slate-800')}>
-              <div className={cn('text-xs font-semibold', k.bad ? 'text-rose-700 dark:text-rose-300' : k.warn ? 'text-amber-700 dark:text-amber-300' : k.info ? 'text-sky-700 dark:text-sky-300' : 'text-slate-500')}>{k.label}</div>
-              <div className="text-xl font-extrabold tabular-nums text-slate-900 dark:text-slate-50">{k.value}</div>
-              <div className="text-[11px] text-slate-500">{k.sub}</div>
-            </button>
-          ))}
+          {!s ? Array.from({ length: 5 }, (_, i) => <div key={i} className="h-[118px] rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 animate-pulse" />)
+            : kpis.map((k) => (
+              <KpiCard key={k.key} title={k.title} icon={k.icon} variant={k.variant} value={k.value} description={k.description}
+                trend="neutral" trendValue={k.description} progressSegments={k.segments} isActive={onlyFilter(k.key)} onClick={k.onClick} role="button" aria-label={`${k.title.toLowerCase()}: ${k.value}`} />
+            ))}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -184,9 +180,9 @@ export default function WorkersPage() {
           </select>
           <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300"><Switch checked={showInactive} onCheckedChange={setShowInactive} /> Show inactive</label>
           {today && (
-            <button type="button" onClick={() => setToday('')} className="inline-flex items-center gap-1 rounded-full bg-sky-50 dark:bg-sky-950/50 px-3 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
-              <CalendarClock className="h-3.5 w-3.5" />{today === 'busy' ? 'On a job today' : 'Free today'}<X className="h-3.5 w-3.5" />
-            </button>
+            <Chip tone="info" icon={CalendarClock} trailing={<X className="h-3.5 w-3.5" />} onClick={() => setToday('')} role="button" aria-label="Clear the today filter">
+              {today === 'busy' ? 'On a job today' : 'Free today'}
+            </Chip>
           )}
           {filtered && <Button variant="ghost" size="sm" className="gap-1" onClick={reset}><X className="h-3.5 w-3.5" /> Clear</Button>}
         </div>
@@ -210,31 +206,37 @@ export default function WorkersPage() {
                 <tr><td colSpan={6} className="px-3 py-10 text-center text-rose-600">Could not load the workers.</td></tr>
               ) : !workers.length ? (
                 <tr><td colSpan={6} className="px-3 py-12 text-center">
-                  <HardHat className="mx-auto h-8 w-8 text-slate-300" />
-                  <p className="mt-2 font-semibold text-slate-700 dark:text-slate-200">{filtered ? 'No worker matches' : 'No workers yet'}</p>
-                  {!filtered && <Button className="mt-3 gap-1.5" size="sm" onClick={() => open('new')}><Plus className="h-4 w-4" /> Add worker</Button>}
+                  <div className="mx-auto grid h-12 w-12 place-items-center rounded-xl bg-slate-100 dark:bg-slate-800"><HardHat className="h-6 w-6 text-slate-500" /></div>
+                  <p className="mt-3 font-semibold text-slate-800 dark:text-slate-100">{filtered ? 'No worker matches these filters' : 'No workers yet'}</p>
+                  <p className="mt-1 text-xs text-slate-500">{filtered ? 'Try fewer filters, or clear them to see everyone.' : 'Add your own crew and the people partners supply, then name them on job orders.'}</p>
+                  {filtered
+                    ? <Button className="mt-3 gap-1.5" size="sm" variant="outline" onClick={reset}><X className="h-4 w-4" /> Clear filters</Button>
+                    : <Button className="mt-3 gap-1.5" size="sm" onClick={() => open('new')}><Plus className="h-4 w-4" /> Add worker</Button>}
                 </td></tr>
               ) : workers.map((w) => (
-                <tr key={w.id} className={cn('border-b border-slate-100 dark:border-slate-800 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer', !w.is_active && 'opacity-60')} onClick={() => open(w)}>
+                <tr key={w.id} className={cn('border-b border-slate-100 dark:border-slate-800 last:border-0 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer', !w.is_active && 'opacity-60',
+                  w.is_active && w.iqama_status === 'expired' && 'shadow-[inset_3px_0_0_#E11D48]', w.is_active && w.iqama_status === 'due' && 'shadow-[inset_3px_0_0_#D97706]')} onClick={() => open(w)}>
                   <td className="px-3 py-2.5">
-                    <div className="font-semibold text-slate-900 dark:text-slate-100">{w.name}{!w.is_active && <span className="ml-2 text-[11px] font-semibold text-slate-500">Inactive</span>}</div>
+                    <div className="flex items-start gap-3">
+                    <WorkerAvatar name={w.name} partner={!!w.provider} iqama={w.is_active ? w.iqama_status : undefined} />
+                    <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 dark:text-slate-100">{w.name}{!w.is_active && <Chip size="sm" className="ml-2 align-middle">Inactive</Chip>}</div>
                     <div className="text-xs text-slate-500">{[w.ref_id, w.trade, w.nationality].filter(Boolean).join(' · ')}</div>
                     {w.today && (
-                      <Link to={`/orders/${w.today.order_id}`} onClick={(e) => e.stopPropagation()}
-                        className="mt-1 inline-flex items-center gap-1 rounded-md bg-sky-50 dark:bg-sky-950/50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:underline">
-                        <CalendarClock className="h-3 w-3" />Today: {w.today.order_ref ?? 'order'} · {w.today.what}
-                      </Link>
+                      <Chip asChild tone="info" size="sm" icon={CalendarClock} className="mt-1">
+                        <Link to={`/orders/${w.today.order_id}`} onClick={(e) => e.stopPropagation()}>Today: {w.today.order_ref ?? 'order'} · {w.today.what}</Link>
+                      </Chip>
                     )}
+                    </div>
+                    </div>
                   </td>
                   <td className="px-3 py-2.5">
-                    {w.provider
-                      ? <span className="inline-flex items-center gap-1 rounded-md bg-violet-50 dark:bg-violet-950/50 px-2 py-0.5 text-xs font-semibold text-violet-700 dark:text-violet-300"><Handshake className="h-3.5 w-3.5" />{w.provider.name}</span>
-                      : <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-700 dark:text-slate-300"><HardHat className="h-3.5 w-3.5" />Our own</span>}
+                    <CueChip look={supplierLook(w.provider?.name)} icon={w.provider ? Handshake : HardHat} size="md" />
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap tabular-nums text-slate-700 dark:text-slate-300">{w.phone ?? '—'}</td>
                   <td className="px-3 py-2.5">
                     <div className="tabular-nums text-slate-700 dark:text-slate-300">{w.iqama_number ?? '—'}</div>
-                    <span className={cn('inline-block mt-0.5 rounded px-1.5 py-0.5 text-[11px] font-semibold', IQAMA_TONE[w.iqama_status])}>{iqamaText(w)}</span>
+                    <CueChip look={iqamaLook(w)} className="mt-0.5" />
                   </td>
                   <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums text-slate-700 dark:text-slate-300">
                     {[sar(w.cost_per_hour) && `${sar(w.cost_per_hour)}/h`, sar(w.cost_per_day) && `${sar(w.cost_per_day)}/day`].filter(Boolean).join(' · ') || '—'}
@@ -340,7 +342,7 @@ function WorkerJobs({ id }: { id: string }) {
                       <span className="block font-semibold text-slate-800 dark:text-slate-100 truncate">{j.order_ref ?? 'Order'} · {j.what} {j.work_no}{j.role ? ` · ${j.role}` : ''}</span>
                       <span className="block text-slate-500 truncate">{[j.customer, j.first_day ? `${day(j.first_day)}${j.last_day && j.last_day !== j.first_day ? ` – ${day(j.last_day)}` : ''}` : 'No date yet'].filter(Boolean).join(' · ')}</span>
                     </span>
-                    <span className={cn('rounded-full px-2 py-0.5 font-bold', JOB_TONE[j.status] ?? JOB_TONE.Planned)}>{JOB_TEXT[j.status] ?? j.status}</span>
+                    <CueChip look={workLook(j.status)} />
                   </Link>
                 </li>
               ))}
@@ -349,11 +351,3 @@ function WorkerJobs({ id }: { id: string }) {
     </div>
   );
 }
-
-const JOB_TEXT: Record<string, string> = { Planned: 'Planned', InProgress: 'On site', Done: 'Done', Cancelled: 'Cancelled' };
-const JOB_TONE: Record<string, string> = {
-  Planned: 'bg-slate-200/70 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
-  InProgress: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-200',
-  Done: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200',
-  Cancelled: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
-};

@@ -4,11 +4,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   AlertTriangle, ArrowLeft, CheckCircle2, Copy, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, XCircle,
-  CircleDot, Flag, Truck, Ban, PackageCheck, UserPlus, ReceiptText, Users, Crown, ClipboardCheck, PenLine,
+  CircleDot, Flag, Truck, Ban, PackageCheck, UserPlus, ReceiptText, Users, Crown, ClipboardCheck, PenLine, ShieldAlert,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Chip } from '@/components/ui/chip';
+import { memberLook, workSheetLook } from '@mercon/shared-types';
 import { cn } from '@/lib/utils';
 import { formatInDeploymentTz, localDateTimeToUtcIso, useDeploymentTimezone } from '@/lib/datetime';
 import {
@@ -30,7 +32,7 @@ import BillingPanel, { InvoiceBadge } from './BillingPanel';
 import PartnerBillsPanel, { PartnerBillBadge } from './PartnerBillsPanel';
 import { useModuleEnabled } from '@/components/auth/RequireModule';
 import type { VehicleLite } from './DriverPicks';
-import { AttentionChips, MarginText, OrderStatusPill, ProgressBar, ServiceBadge, TripStatusPill, WorkStatusPill, apiError, clashText, sar } from './orderUi';
+import { AttentionChips, CUE_TONE, MarginText, OrderStatusPill, ProgressBar, ServiceBadge, TripStatusPill, WorkStatusPill, apiError, clashText, sar } from './orderUi';
 
 function Meta({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -205,11 +207,11 @@ function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOr
                     {isCrew && w.operator_name ? ` · ${w.operator_name}` : ''}
                     {w.reference ? ` · ${w.reference}` : ''}
                   </div>
-                  <CrewChips work={w} isCrew={isCrew} />
+                  <CrewChips work={w} isCrew={isCrew} onName={() => setCrewFor(w.id)} />
                   {!!w.timesheet?.days_open && w.status !== 'Cancelled' && (
-                    <button type="button" onClick={() => setSheetFor(w.id)} className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-950/50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
-                      <PenLine className="h-3 w-3" />{w.timesheet.days_open} day{w.timesheet.days_open === 1 ? '' : 's'} to sign
-                    </button>
+                    <Chip tone="warning" size="sm" icon={PenLine} className="mt-1" onClick={() => setSheetFor(w.id)} role="button" title="Open the timesheets to get the client's signature">
+                      {workSheetLook(w.timesheet, line.rate_unit)!.label}
+                    </Chip>
                   )}
                 </td>
                 <td className="px-3 py-2 tabular-nums whitespace-nowrap">{dt(w.planned_start)}</td>
@@ -262,25 +264,32 @@ function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOr
   );
 }
 
-/** The named crew (lead first), double-booked people in amber, and how many are still unnamed. */
-function CrewChips({ work, isCrew }: { work: JobOrderWork; isCrew: boolean }) {
+/**
+ * The named crew (lead first, with a crown), each person in their state's colour (memberLook:
+ * Iqama expired red, double-booked amber, a partner's violet, our own grey), and how many are still
+ * to name — that chip opens the crew sheet.
+ */
+function CrewChips({ work, isCrew, onName }: { work: JobOrderWork; isCrew: boolean; onName: () => void }) {
   const members = work.members ?? [];
   const open = isCrew && work.status !== 'Cancelled' ? Math.max(0, work.headcount - members.length) : 0;
   if (!members.length && !open) return null;
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1">
-      {members.map((m) => (
-        <span key={m.id} title={m.clashes.length ? `Also on ${clashText(m.clashes[0])}` : m.role ?? m.trade ?? undefined}
-          className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold',
-            m.clashes.length ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
-              : m.provider ? 'bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-            m.unavailable && 'line-through opacity-70')}>
-          {m.is_lead && <Crown className="h-3 w-3" />}
-          {m.clashes.length > 0 && <AlertTriangle className="h-3 w-3" />}
-          {m.name}
-        </span>
-      ))}
-      {open > 0 && <span className="text-[11px] font-semibold text-slate-400">{members.length ? `+${open} to name` : `${open} to name`}</span>}
+      {members.map((m) => {
+        const look = memberLook(m);
+        const why = look.cue === 'bad' || look.cue === 'warn' ? (m.clashes.length && look.cue === 'warn' ? `Also on ${clashText(m.clashes[0])}` : look.label) : m.role ?? m.trade ?? undefined;
+        return (
+          <Chip key={m.id} tone={CUE_TONE[look.cue]} size="sm" title={why} className={cn(m.unavailable && 'line-through opacity-70')}
+            icon={look.cue === 'bad' ? ShieldAlert : look.cue === 'warn' ? AlertTriangle : m.is_lead ? Crown : undefined}>
+            {m.name}{m.is_lead && (look.cue === 'bad' || look.cue === 'warn') ? ' · lead' : ''}
+          </Chip>
+        );
+      })}
+      {open > 0 && (
+        <Chip tone="warning" variant="outline" size="sm" icon={UserPlus} onClick={onName} role="button" className="border-dashed">
+          {members.length ? `+${open} to name` : `${open} to name`}
+        </Chip>
+      )}
     </div>
   );
 }

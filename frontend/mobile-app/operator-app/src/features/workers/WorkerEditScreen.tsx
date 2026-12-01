@@ -11,14 +11,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, BadgeCheck, CalendarDays, Check, ChevronRight, Crown, Handshake, HardHat, Trash2, Wrench } from 'lucide-react-native';
-import { WORKER_TRADES, iqamaStatus, type WorkerJob, type WorkerRecord } from '@mercon/shared-types';
+import { WORKER_TRADES, iqamaLook, iqamaStatus, supplierLook, workLook, type WorkerJob, type WorkerRecord } from '@mercon/shared-types';
 import { DatePickerModal } from '@mercon/mobile-shared/components/common/DateTimePickerModal';
 import { Colors, Spacing } from '@mercon/mobile-shared/theme/tokens';
 import { operatorService } from '@/lib/operator';
 import { PickerSheet, SkeletonRows } from '../trips/create/components/ui';
 import { Choice, Field, Note, Pick, type Accent } from '../orders/create/orderFormUi';
 import { WORKERS_KEY, workersApi, type WorkerPayload } from './workersApi';
-import { IQAMA_LOOK } from './WorkersScreen';
+import { SectionLabel, tone } from '@/ui';
+import { CuePill, WorkerAvatar } from './workerBits';
 
 const ACCENT: Accent = { bg: '#EFEAFD', fg: '#6D28D9' };
 
@@ -113,9 +114,16 @@ function WorkerForm({ id, initial, refId, jobs = [] }: { id: string | null; init
     <SafeAreaView style={s.safe} edges={['top']}>
       <View style={s.header}>
         <Pressable onPress={back} hitSlop={10} style={({ pressed }) => [s.round, pressed && { opacity: 0.6 }]} accessibilityRole="button" accessibilityLabel="Back"><ArrowLeft size={20} color={Colors.charcoal} /></Pressable>
+        {editing && draft.name.trim() ? <WorkerAvatar name={draft.name} partner={draft.supplier === 'partner'} iqama={status} size={40} /> : null}
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text style={s.title} numberOfLines={1}>{editing ? draft.name || 'Worker' : 'New worker'}</Text>
-          <Text style={s.sub} numberOfLines={1}>{editing ? refId ?? '' : draft.supplier === 'partner' ? 'From a partner' : 'Our own crew'}</Text>
+          {editing ? (
+            <View style={s.headPills}>
+              {refId ? <Text style={s.sub}>{refId}</Text> : null}
+              <CuePill look={supplierLook(draft.supplier === 'partner' ? partnerName ?? 'Partner' : null)} icon={draft.supplier === 'partner' ? Handshake : HardHat} />
+              <CuePill look={iqamaLook({ iqama_status: status, iqama_expiry: draft.iqama_expiry || null })} short />
+            </View>
+          ) : <Text style={s.sub} numberOfLines={1}>{draft.supplier === 'partner' ? 'From a partner' : 'Our own crew'}</Text>}
         </View>
         {editing ? <Pressable onPress={remove} hitSlop={10} style={({ pressed }) => [s.round, pressed && { opacity: 0.6 }]} accessibilityRole="button" accessibilityLabel="Delete worker"><Trash2 size={18} color={Colors.gray600} /></Pressable> : null}
       </View>
@@ -139,7 +147,7 @@ function WorkerForm({ id, initial, refId, jobs = [] }: { id: string | null; init
                 <Field style={s.half} accent={ACCENT} caption="Iqama / ID" value={draft.iqama_number} onChangeText={(v) => set({ iqama_number: v })} keyboardType="number-pad" />
                 <Field style={s.half} accent={ACCENT} caption="Nationality" value={draft.nationality} onChangeText={(v) => set({ nationality: v })} />
               </View>
-              <Pick accent={status === 'expired' || status === 'due' ? { bg: IQAMA_LOOK[status].bg, fg: IQAMA_LOOK[status].fg } : ACCENT} icon={CalendarDays} caption="Iqama expiry"
+              <Pick accent={status === 'expired' || status === 'due' ? { bg: tone[status === 'expired' ? 'red' : 'amber'].bg, fg: tone[status === 'expired' ? 'red' : 'amber'].fg } : ACCENT} icon={CalendarDays} caption="Iqama expiry"
                 value={draft.iqama_expiry ? dayText(draft.iqama_expiry) : null} placeholder="Pick the date" open={dateOpen} onPress={() => setDateOpen(true)} />
               {status === 'expired' ? <Note tone="bad" text="Expired: cannot be put on jobs legally" /> : status === 'due' ? <Note text="Expires within 30 days" /> : null}
             </View>
@@ -187,31 +195,24 @@ function WorkerForm({ id, initial, refId, jobs = [] }: { id: string | null; init
   );
 }
 
-const JOB_LOOK: Record<string, { text: string; bg: string; fg: string }> = {
-  Planned: { text: 'Planned', bg: '#F1F1F3', fg: '#52525B' },
-  InProgress: { text: 'On site', bg: '#E0F2FE', fg: '#0369A1' },
-  Done: { text: 'Done', bg: '#EAF3DE', fg: '#27500A' },
-  Cancelled: { text: 'Cancelled', bg: '#F1F1F3', fg: '#9A9AA3' },
-};
 const shortDay = (ymd: string | null) => (ymd ? new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null);
 
 /** Job order work entries the worker is named on, latest first. */
 function Jobs({ jobs, onOpen }: { jobs: WorkerJob[]; onOpen: (orderId: string) => void }) {
   return (
     <View style={s.card}>
-      <Text style={s.jobsTitle}>Jobs</Text>
+      <SectionLabel title="Jobs" count={jobs.length} />
       {!jobs.length ? <Text style={s.jobsEmpty}>Not named on a job yet. Name crews from an order.</Text> : jobs.slice(0, 12).map((j, i) => {
-        const look = JOB_LOOK[j.status] ?? JOB_LOOK.Planned;
         const a = shortDay(j.first_day); const b = shortDay(j.last_day);
         return (
           <Pressable key={j.work_id} onPress={() => onOpen(j.order_id)} accessibilityRole="button" accessibilityLabel={`${j.order_ref ?? 'Order'}, ${j.what}`}
             style={({ pressed }) => [s.job, i > 0 && s.jobSep, j.status === 'Cancelled' && { opacity: 0.55 }, pressed && { opacity: 0.7 }]}>
-            {j.is_lead ? <Crown size={14} color="#B7791F" /> : null}
+            {j.is_lead ? <Crown size={14} color={tone.amber.dot} /> : null}
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={s.jobRef} numberOfLines={1}>{`${j.order_ref ?? 'Order'} · ${j.what} ${j.work_no}${j.role ? ` · ${j.role}` : ''}`}</Text>
               <Text style={s.jobSub} numberOfLines={1}>{[j.customer, a ? (b && b !== a ? `${a} – ${b}` : a) : 'No date yet'].filter(Boolean).join(' · ')}</Text>
             </View>
-            <View style={[s.jobTag, { backgroundColor: look.bg }]}><Text style={[s.jobTagText, { color: look.fg }]}>{look.text}</Text></View>
+            <CuePill look={workLook(j.status)} />
             <ChevronRight size={15} color={Colors.gray400} />
           </Pressable>
         );
@@ -221,19 +222,17 @@ function Jobs({ jobs, onOpen }: { jobs: WorkerJob[]; onOpen: (orderId: string) =
 }
 
 const s = StyleSheet.create({
-  jobsTitle: { fontSize: 15, fontWeight: '800', color: Colors.charcoal },
   jobsEmpty: { fontSize: 13, color: Colors.gray500 },
   job: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 9 },
   jobSep: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.gray200 },
   jobRef: { fontSize: 14, fontWeight: '800', color: Colors.charcoal },
   jobSub: { fontSize: 12.5, color: Colors.gray500, marginTop: 1 },
-  jobTag: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
-  jobTagText: { fontSize: 11, fontWeight: '800' },
   safe: { flex: 1, backgroundColor: Colors.white },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: Spacing.base, paddingTop: Spacing.sm, paddingBottom: 12, backgroundColor: Colors.white },
   round: { width: 36, height: 36, borderRadius: 12, backgroundColor: Colors.gray100, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 19, fontWeight: '800', color: Colors.charcoal },
   sub: { fontSize: 12.5, fontWeight: '600', color: Colors.gray500, marginTop: 1 },
+  headPills: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 3 },
   body: { flex: 1, backgroundColor: Colors.coolGray },
   scroll: { padding: Spacing.md, paddingBottom: Spacing['2xl'], gap: 12 },
   card: { backgroundColor: Colors.white, borderRadius: 18, padding: 14, gap: 8 },

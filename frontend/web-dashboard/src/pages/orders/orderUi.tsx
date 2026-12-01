@@ -1,4 +1,5 @@
-import type { CrewClash } from '@mercon/shared-types';
+import type { Cue, CrewClash, IqamaStatus, Look } from '@mercon/shared-types';
+import { Chip, type ChipTone } from '@/components/ui/chip';
 import { Construction, Truck, Users, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatMoney } from '@/lib/finance/format';
@@ -125,3 +126,33 @@ const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en
 export const daysText = (days: string[]) => (!days.length ? 'No start yet' : days.length === 1 ? dayText(days[0]) : `${dayText(days[0])} – ${dayText(days[days.length - 1])}`);
 /** "ORD-0015 · Riggers 1 · 2 Dec": where else a worker is booked. */
 export const clashText = (c: CrewClash) => `${c.order_ref ?? 'Another order'} · ${c.what} ${c.work_no} · ${c.days.map(dayText).join(', ')}`;
+
+/* ─── Multi-service states: one look (shared-types multiServiceLook) on the dashboard's Chip ─── */
+
+export const CUE_TONE: Record<Cue, ChipTone> = { bad: 'negative', warn: 'warning', good: 'positive', info: 'info', partner: 'violet', quiet: 'neutral' };
+
+/** A Multi-service state as a chip: Iqama, crew, timesheet day, work, partner bill. */
+export function CueChip({ look, icon, short, size = 'sm', className, title }: { look: Look; icon?: LucideIcon; short?: boolean; size?: 'sm' | 'md'; className?: string; title?: string }) {
+  return (
+    <Chip tone={CUE_TONE[look.cue]} size={size} dot={!icon} icon={icon} className={className} title={title ?? (short ? look.label : undefined)}>
+      {short ? look.short : look.label}
+    </Chip>
+  );
+}
+
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || '?';
+
+/**
+ * A worker's initials on their supplier's colour (violet = a partner's, grey = our own), with a red
+ * or amber dot when their Iqama is expired or due — the same as the phone's worker cards.
+ */
+export function WorkerAvatar({ name, partner, iqama, size = 36 }: { name: string; partner?: boolean; iqama?: IqamaStatus; size?: number }) {
+  const dot = iqama === 'expired' ? 'bg-rose-600' : iqama === 'due' ? 'bg-amber-500' : null;
+  return (
+    <span className={cn('relative grid shrink-0 place-items-center rounded-xl font-bold', partner ? 'bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }} aria-hidden>
+      {initials(name)}
+      {dot && <span className={cn('absolute -right-1 -top-1 h-3 w-3 rounded-full ring-2 ring-white dark:ring-slate-900', dot)} />}
+    </span>
+  );
+}
