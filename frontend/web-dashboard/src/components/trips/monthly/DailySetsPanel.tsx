@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react';
-import { monthlySetDay, shiftDay, statusHeadline } from '@mercon/shared-types';
+import { mergeMonthlyBoards, monthlySetDay, shiftDay, statusHeadline } from '@mercon/shared-types';
 
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -55,7 +55,8 @@ export default function DailySetsPanel() {
   const loading = queries.some((q) => q.isLoading);
   const failed = queries.some((q) => q.isError);
   const companies = useMemo<MonthlyBoardCompany[]>(
-    () => queries.flatMap((q) => q.data?.companies ?? []),
+    // One entry per customer across the months (shared-types mergeMonthlyBoards).
+    () => mergeMonthlyBoards(queries.map((q) => q.data?.companies ?? [])),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [queries.map((q) => q.dataUpdatedAt).join(',')],
   );
