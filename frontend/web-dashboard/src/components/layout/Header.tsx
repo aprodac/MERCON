@@ -38,6 +38,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { isTopLevelPath } from '@/config/navigation';
 import { openCommandPalette } from '@/lib/navigation/navStore';
 import PinnedBar from './PinnedBar';
+import { usePackExperience } from '@/hooks/usePackExperience';
 
 interface HeaderProps {
   title?: string;
@@ -197,21 +198,27 @@ export default function Header({ title, icon, breadcrumb, hideBackButton, onBack
     else enterFullscreen();
   };
 
-  // Global Keyboard Shortcut: Alt + T or Alt + N opens Create New Trip Modal from any page
+  // Global shortcuts from any page: Alt + T = new trip; Alt + N = the company's default "New"
+  // (a job order for orders-first business packs, else a trip — usePackExperience).
+  const createPath = usePackExperience().createPath;
   useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
         const key = e.key.toLowerCase();
-        if (key === 't' || key === 'n' || e.code === 'KeyT' || e.code === 'KeyN') {
+        if (key === 't' || e.code === 'KeyT') {
           e.preventDefault();
           navigate('/trips/new');
+        } else if (key === 'n' || e.code === 'KeyN') {
+          e.preventDefault();
+          navigate(createPath);
         }
       }
     };
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createPath]);
 
   return (
     <div className="shrink-0 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 relative z-20 flex flex-col">

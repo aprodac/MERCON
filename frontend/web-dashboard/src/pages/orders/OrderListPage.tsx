@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { AlertTriangle, ChevronDown, ChevronRight, ClipboardList, Download, Plus, Search, X } from 'lucide-react';
@@ -51,7 +51,12 @@ function monthRange(month: string): { from?: string; to?: string } {
 export default function OrderListPage() {
   const navigate = useNavigate();
   const tz = useDeploymentTimezone();
-  const [tab, setTab] = useState<Tab>('Open');
+  // ?tab=Attention (from the home page's Orders strip) opens on that tab.
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = searchParams.get('tab');
+    return TABS.find((x) => x.value === t)?.value ?? 'Open';
+  });
   const [search, setSearch] = useState('');
   const [service, setService] = useState<JobOrderService | ''>('');
   const [customerId, setCustomerId] = useState('');

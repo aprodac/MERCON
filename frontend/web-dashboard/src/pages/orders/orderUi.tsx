@@ -45,10 +45,14 @@ export function WorkStatusPill({ status, late }: { status: JobOrderWorkStatus; l
 }
 
 /** Each service keeps one colour and icon everywhere. */
+/**
+ * Service colours, the same as the operator app (orderBits.tsx SERVICE_LOOK): never red, amber /
+ * orange or green, which mean problem, needs something and ready / done.
+ */
 export const SERVICE_META: Record<JobOrderService, { Icon: LucideIcon; tile: string; dot: string; hint: string }> = {
-  Transport: { Icon: Truck, tile: 'bg-orange-50 text-orange-600 dark:bg-orange-950/50 dark:text-orange-300', dot: 'bg-orange-500', hint: 'Trucks from A to B, run as trips' },
-  Equipment: { Icon: Construction, tile: 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300', dot: 'bg-sky-500', hint: 'Cranes, forklifts, lifts on site' },
-  Manpower: { Icon: Users, tile: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300', dot: 'bg-emerald-500', hint: 'Labourers, riggers, supervisors' },
+  Transport: { Icon: Truck, tile: 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300', dot: 'bg-blue-600', hint: 'Trucks from A to B, run as trips' },
+  Equipment: { Icon: Construction, tile: 'bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300', dot: 'bg-violet-600', hint: 'Cranes, forklifts, lifts on site' },
+  Manpower: { Icon: Users, tile: 'bg-cyan-50 text-cyan-700 dark:bg-cyan-950/50 dark:text-cyan-300', dot: 'bg-cyan-600', hint: 'Labourers, riggers, supervisors' },
 };
 
 /** `compact` = a smaller chip for tables and summaries. */

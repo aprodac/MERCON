@@ -70,6 +70,8 @@ import ExportModal, { ExportColumn } from '@/components/ui/ExportModal';
 import { exportToCSV } from '@/utils/exportUtils';
 import { cn } from '@/lib/utils';
 import FleetCommandMap from '@/components/maps/live/FleetCommandMap';
+import OrdersStrip from '@/components/dashboard/OrdersStrip';
+import { usePackExperience } from '@/hooks/usePackExperience';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
 
 const DATE_FILTER_OPTIONS = [
@@ -244,6 +246,7 @@ function DashboardLocationCell({ rawTrip }: { rawTrip?: any }) {
 
 export default function DashboardPage() {
   const navigate = useNavigate();
+  const pack = usePackExperience();
   const queryClient = useQueryClient();
   const tz = useDeploymentTimezone();
 
@@ -858,11 +861,13 @@ export default function DashboardPage() {
 
             {/* Right: Actions */}
             <div className="flex items-center gap-2">
+              {/* The company's default "New" (business pack): New job order for orders-first companies. */}
               <Button
-                onClick={() => navigate('/trips/new')}
+                onClick={() => navigate(pack.createPath)}
+                title={`${pack.createLabel} (Alt+N)`}
                 className="h-8 gap-1.5 px-3.5 bg-brand hover:bg-brand-hover text-white text-xs font-extrabold rounded-lg shadow-sm transition-all active:scale-[0.97]"
               >
-                New Trip
+                {pack.createLabel}
               </Button>
 
               {/* More Actions Dropdown Menu */}
@@ -908,6 +913,9 @@ export default function DashboardPage() {
               </Button>
             </div>
           </div>
+
+          {/* Orders-first companies (business pack): their orders before the fleet. */}
+          {pack.create === 'order' && <OrdersStrip />}
 
           {/* ── TOP ROW: live fleet map + the operator's inbox ─────────── */}
           <div className="flex flex-col lg:flex-row gap-4 items-stretch transition-all duration-300 ease-in-out">

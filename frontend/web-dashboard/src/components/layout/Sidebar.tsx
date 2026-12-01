@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
-  ChevronRight, ChevronsLeft, ChevronsRight, Keyboard, Lock, LogOut, Moon, Pin, PinOff, Plus, Search,
+  ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, Keyboard, Lock, LogOut, Moon, Pin, PinOff, Plus, Search,
   Settings, Sun, X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
@@ -10,6 +10,7 @@ import type { LucideIcon } from 'lucide-react';
 import { authStore } from '@/store/authStore';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useNavAccess } from '@/hooks/useNavAccess';
+import { usePackExperience } from '@/hooks/usePackExperience';
 import {
   FINANCE_GROUPS, NAV_ACTIONS, NAV_ACTION_SECTIONS, NAV_PAGES, NAV_SECTIONS, SECTION_TONES, SETTINGS_PAGES,
   findActiveEntry, isSettingsArea, type FinanceGroupId, type NavAccessState, type NavPage,
@@ -115,6 +116,8 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
   const user = authStore.getUser();
   const { userRole, isSuperAdmin } = usePermissions();
   const access = useNavAccess();
+  // Kind of business (Settings.businessPack): orders-first companies get Orders on top and New → job order.
+  const exp = usePackExperience();
   const pinnedIds = usePinnedIds();
   const sidebarTheme = useSidebarTheme();
   const S = SIDEBAR_THEMES[sidebarTheme];
@@ -134,10 +137,16 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
   const roleLabel = isSuperAdmin ? 'Super admin' : userRole || '';
 
   // Resolve access once per render for every page / action
-  const pages = useMemo(
-    () => NAV_PAGES.filter((p) => !p.hiddenInSidebar).map((p) => ({ page: p, state: access(p) })).filter((x) => x.state !== 'hidden'),
-    [access],
-  );
+  const pages = useMemo(() => {
+    const list = NAV_PAGES.filter((p) => !p.hiddenInSidebar).map((p) => ({ page: p, state: access(p) })).filter((x) => x.state !== 'hidden');
+    // Orders-first: the pack's lead pages (page ids equal their module keys: job-orders, trips) open
+    // their section, in the pack's order. Trips-first companies keep the usual order.
+    if (exp.create !== 'order') return list;
+    const lead = (id: string) => { const i = (exp.menuFirst as readonly string[]).indexOf(id); return i < 0 ? exp.menuFirst.length : i; };
+    return [...list].sort((a, b) => (a.page.section === b.page.section ? lead(a.page.id) - lead(b.page.id) : 0));
+  }, [access, exp.create, exp.menuFirst]);
+  // The pack's default "New" (job order or trip), when this user may open it.
+  const primaryAction = NAV_ACTIONS.find((a) => a.path === exp.createPath && access(a) === 'visible');
   const actions = useMemo(() => NAV_ACTIONS.filter((a) => access(a) === 'visible'), [access]);
   // Sends whose stop time is still to check — the count on "Check timestamp" (same query as the page).
   const timeCheckVisible = pages.some((x) => x.page.id === 'check-timestamp' && x.state === 'visible');
@@ -299,27 +308,57 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
   };
 
   // ── Quick actions (search + new) ───────────────────────────────────
+  // "New": a split button — the main part creates the pack's default (New trip / New job order),
+  // ▾ opens every create action. The collapsed rail keeps one + that opens the menu.
   const newMenu = (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label="Create new"
-          title="Create new"
-          className={cn(
-            'flex items-center justify-center gap-1.5 h-8 rounded-md text-[13px] font-medium outline-none focus-visible:ring-2 transition-colors',
-            S.newBtn,
-            S.ring,
-            collapsed ? 'lg:w-10 lg:mx-auto px-2.5' : 'px-2.5',
-          )}
-        >
-          <Plus size={15} strokeWidth={2} />
-          <span className={cn(collapsed && 'lg:hidden')}>New</span>
-        </button>
-      </DropdownMenuTrigger>
+      <div className={cn('flex shrink-0 items-stretch h-8 rounded-md', S.newBtn, collapsed && 'lg:w-10 lg:mx-auto')}>
+        {primaryAction && (
+          <button
+            type="button"
+            onClick={() => { onClose?.(); navigate(primaryAction.path); }}
+            aria-label={primaryAction.label}
+            title={`${primaryAction.label} (Alt+N)`}
+            className={cn(
+              'flex items-center gap-1.5 pl-2.5 pr-2 rounded-l-md text-[13px] font-medium outline-none focus-visible:ring-2 transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]',
+              S.ring,
+              collapsed && 'lg:hidden',
+            )}
+          >
+            <Plus size={15} strokeWidth={2} />
+            {exp.createShort}
+          </button>
+        )}
+        {primaryAction && <span aria-hidden className={cn('w-px my-1.5 bg-current opacity-20', collapsed && 'lg:hidden')} />}
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            aria-label="Create new"
+            title="Create new"
+            className={cn(
+              'flex items-center justify-center gap-1.5 text-[13px] font-medium outline-none focus-visible:ring-2 transition-colors hover:bg-black/[0.04] dark:hover:bg-white/[0.06]',
+              S.ring,
+              primaryAction ? 'px-1.5 rounded-r-md' : 'px-2.5 rounded-md',
+              collapsed && 'lg:w-10 lg:px-0 lg:rounded-md',
+            )}
+          >
+            {primaryAction ? (
+              <>
+                <ChevronDown size={14} strokeWidth={2} className={cn(collapsed && 'lg:hidden')} />
+                <Plus size={15} strokeWidth={2} className={cn('hidden', collapsed && 'lg:block')} />
+              </>
+            ) : (
+              <>
+                <Plus size={15} strokeWidth={2} />
+                <span className={cn(collapsed && 'lg:hidden')}>New</span>
+              </>
+            )}
+          </button>
+        </DropdownMenuTrigger>
+      </div>
       <DropdownMenuContent side={collapsed ? 'right' : 'bottom'} align="start" className="w-56">
         {NAV_ACTION_SECTIONS.map((section) => {
-          const items = actions.filter((a) => a.section === section.id);
+          const items = actions.filter((a) => a.section === section.id).sort((a, b) => Number(b.id === primaryAction?.id) - Number(a.id === primaryAction?.id));
           if (items.length === 0) return null;
           return (
             <div key={section.id}>
@@ -331,11 +370,13 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
                     onClose?.();
                     navigate(a.path);
                   }}
-                  className="gap-2 text-[13px]"
+                  className={cn('gap-2 text-[13px]', a.id === primaryAction?.id && 'font-semibold')}
                 >
-                  <a.icon size={15} strokeWidth={1.75} className="text-muted-foreground" />
+                  <a.icon size={15} strokeWidth={a.id === primaryAction?.id ? 2.25 : 1.75} className={a.id === primaryAction?.id ? 'text-[#FA634E]' : 'text-muted-foreground'} />
                   {a.label}
-                  {a.shortcut && <DropdownMenuShortcut>{a.shortcut}</DropdownMenuShortcut>}
+                  {(a.id === primaryAction?.id ? a.shortcut ?? 'Alt+N' : a.shortcut) && (
+                    <DropdownMenuShortcut>{a.id === primaryAction?.id ? a.shortcut ?? 'Alt+N' : a.shortcut}</DropdownMenuShortcut>
+                  )}
                 </DropdownMenuItem>
               ))}
             </div>
@@ -355,12 +396,13 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
         'flex items-center gap-2 h-8 rounded-md text-[13px] outline-none focus-visible:ring-2 transition-colors',
         S.search,
         S.ring,
-        collapsed ? 'lg:w-10 lg:mx-auto lg:justify-center px-2.5 flex-1 lg:flex-none' : 'flex-1 px-2.5',
+        collapsed ? 'lg:w-10 lg:mx-auto lg:justify-center px-2.5 flex-1 lg:flex-none' : 'flex-1 min-w-0 px-2.5',
       )}
     >
       <Search size={15} strokeWidth={1.75} className="shrink-0" />
       <span className={cn('flex-1 text-left truncate', collapsed && 'lg:hidden')}>Search…</span>
-      <kbd className={cn('text-[10px] font-medium border rounded px-1', S.kbd, collapsed && 'lg:hidden')}>
+      {/* No room for the hint next to the split New button (the header's search shows it). */}
+      <kbd className={cn('text-[10px] font-medium border rounded px-1', S.kbd, collapsed && 'lg:hidden', primaryAction && 'hidden')}>
         Ctrl K
       </kbd>
     </button>
