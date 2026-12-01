@@ -90,7 +90,7 @@ export async function loadTripOverview(db: PrismaClient, tripId: string, now = n
     where: { id: tripId, deletedAt: null },
     select: {
       id: true, ref_id: true, status: true, vehicleId: true, driverId: true, is_third_party: true,
-      planned_start: true, planned_end: true, updatedAt: true,
+      planned_start: true, planned_end: true, updatedAt: true, rate_category: true, quotation_line_type: true,
       customer: { select: { name: true } },
       driver: { select: { ...DRIVER_SELECT, license_expiry: true } },
       vehicle: { select: VEHICLE_SELECT },

@@ -7,7 +7,7 @@
 import { stageTitle } from '../../dashboard/actions/actionModel';
 import { tone as uiTone, type Tone as UiTone } from '@/ui/tokens';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import { dutyEndsAt, dutyHours, isDutyCategory, formatTripStatusMessage, haltActivityLabel, insertByTime, renumberDutyStops, TRANSIT_GRACE_MIN, projectLeg, routeStops, stopVerdict, transitLegs, transitPlan, tripTransitVerdict, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
+import { dutyEndsAt, dutyHours, dutyStopsShown, isDutyCategory, formatTripStatusMessage, haltActivityLabel, insertByTime, renumberDutyStops, TRANSIT_GRACE_MIN, projectLeg, routeStops, stopVerdict, transitLegs, transitPlan, tripTransitVerdict, tripLogEntries, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
 import { niceName } from '../create/components/ui';
 import { legLabel, liveLegOf, splitLegs } from '../tripLegs';
@@ -108,6 +108,17 @@ export const sortedStops = (t: OperatorTripDetail): Stop[] => {
   const names = renumberDutyStops(stops);
   return names.size ? stops.map((st) => (names.has(st.id) ? { ...st, location_name: names.get(st.id)! } : st)) : stops;
 };
+
+/** The stops each driver send was put on (its screenshots' `stop_id`). */
+export const dutySentOn = (t: OperatorTripDetail): Set<string> =>
+  new Set((t.documents ?? []).map((d) => d.ai_extracted_json?.stop_id).filter((x): x is string => typeof x === 'string'));
+
+/**
+ * The stops to show on the Stops tab and the trip map: a 10 / 12 h duty leaves out its booked
+ * Riyadh → Riyadh once a real load / offload has a time (shared-types dutyStopsShown).
+ */
+export const shownStops = (t: OperatorTripDetail): Stop[] =>
+  dutyStopsShown(sortedStops(t), [t.rate_category, t.quotation_line_type], dutySentOn(t));
 
 /** A round trip's way out and way back (see tripLegs); a one-way trip is all `outbound`. */
 export const tripLegsOf = (t: OperatorTripDetail) => splitLegs(sortedStops(t), t.rate_category || t.rateCard?.rate_category);

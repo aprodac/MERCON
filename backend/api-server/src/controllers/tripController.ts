@@ -2,7 +2,7 @@ import { logAuditEvent } from '../services/auditService';
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
-import { DISPATCH_RULES, TRIP_LOG_OPERATION, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
+import { DISPATCH_RULES, TRIP_LOG_OPERATION, dutyStopsShown, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
@@ -3574,7 +3574,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
           where: { deletedAt: null },
           orderBy: { stop_sequence: 'asc' },
           select: {
-            stop_sequence: true, stop_type: true, location_name: true, actual_arrival: true, leg_index: true,
+            stop_sequence: true, stop_type: true, location_name: true, actual_arrival: true, actual_departure: true, leg_index: true,
             location: { select: { id: true, name: true, code: true } },
           },
         },
@@ -3624,7 +3624,12 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
               avatar_url: trip.driver.avatar_url ?? null,
             }
           : null,
-        stops: { done: trip.stops.filter((s) => s.actual_arrival).length, total: trip.stops.length },
+        // A duty counts its real loads / offloads, not the Riyadh → Riyadh it was booked with
+        // ("0/2 stops" on every duty card, owner 1 Dec) — shared-types dutyStopsShown.
+        stops: (() => {
+          const shown = dutyStopsShown(trip.stops, [trip.rate_category, trip.quotation?.line_type]);
+          return { done: shown.filter((s) => s.actual_arrival).length, total: shown.length };
+        })(),
         to_check: toCheckByTrip.get(trip.id) ?? 0,
         vehicle: trip.vehicle,
         vehicle_type: trip.vehicle_type ?? trip.quotation?.source_vehicle_label ?? trip.quotation?.vehicle_class ?? null,
