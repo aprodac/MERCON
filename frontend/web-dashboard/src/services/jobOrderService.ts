@@ -1,5 +1,5 @@
 import { api, ApiResponse } from '@/lib/api';
-import type { CrewMember, CrewOptions, CrewPayload } from '@mercon/shared-types';
+import type { CrewMember, CrewOptions, CrewPayload, TimesheetDayPayload, TimesheetSignPayload, TimesheetView, WorkTimesheetState } from '@mercon/shared-types';
 
 /** Job orders (module `job-orders`): one customer order, several service lines, each fulfilled by trips. */
 
@@ -107,6 +107,8 @@ export interface JobOrderWork {
   members?: CrewMember[];
   /** Members also booked on another work entry the same day. */
   crew_clashes?: number;
+  /** Signed daily timesheets: when `units` is set it is the whole entry's billed units. */
+  timesheet?: WorkTimesheetState;
 }
 
 /** Who drives trip n of a transport line (own fleet); nulls = left for dispatch. */
@@ -182,7 +184,7 @@ export interface JobOrder {
   billing: JobOrderBilling;
   lines: JobOrderLine[];
   progress: JobOrderProgress;
-  attention: { needs_driver: number; missing: number; overdue: boolean; crew_clashes?: number };
+  attention: { needs_driver: number; missing: number; overdue: boolean; crew_clashes?: number; unsigned_days?: number };
   needs_attention: boolean;
   timeline?: JobOrderTimelineEvent[];
   planned: JobOrderMoney;
@@ -334,6 +336,23 @@ export const jobOrderService = {
   /** Replace the work's crew; refused with CREW_CLASH (details.clashes) unless allow_clash. */
   async setCrew(id: string, workId: string, payload: CrewPayload) {
     const res = await api.put<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/crew`, payload);
+    return res.data.data;
+  },
+  /** Every timesheet day of a work entry, its crew and the signed summary. */
+  async timesheets(id: string, workId: string) {
+    const res = await api.get<ApiResponse<TimesheetView>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/timesheets`);
+    return res.data.data;
+  },
+  async saveTimesheetDay(id: string, workId: string, day: string, payload: TimesheetDayPayload) {
+    const res = await api.put<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/timesheets/${day}`, payload);
+    return res.data.data;
+  },
+  async signTimesheetDay(id: string, workId: string, day: string, payload: TimesheetSignPayload) {
+    const res = await api.post<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/timesheets/${day}/sign`, payload);
+    return res.data.data;
+  },
+  async unsignTimesheetDay(id: string, workId: string, day: string, reason: string) {
+    const res = await api.delete<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/timesheets/${day}/sign`, { data: { reason } });
     return res.data.data;
   },
   async setLineQuantity(id: string, lineId: string, quantity: number) {

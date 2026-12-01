@@ -23,6 +23,7 @@ import { withDetails } from '../utils/invoiceLineText';
 import { checkSpecs, specsText, type FieldDef, type SpecValue } from '../services/jobOrders/catalogue';
 import { bookingsOf, clashesFor, workDays, workerBrief, workerBriefSelect, type Booking } from '../services/jobOrders/crew';
 import { deploymentTimezone } from '../services/sameDayTrips';
+import { peopleText, signedSummary, ymdOf, type SheetRate } from '../services/jobOrders/timesheet';
 import {
   UNSTARTED_TRIP_STATUSES,
   WORK_AS_TRIP,
@@ -225,13 +226,13 @@ type LineInput = z.infer<typeof lineInput>;
 
 /* ─── Helpers ────────────────────────────────────────────────────────────── */
 
-class OrderError extends Error {
+export class OrderError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: unknown) {
     super(message);
   }
 }
 
-const fail = (res: Response, err: unknown, what: string) => {
+export const fail = (res: Response, err: unknown, what: string) => {
   if (err instanceof OrderError) {
     return res.status(err.status).json({ success: false, error: { code: err.code, message: err.message, ...(err.details ? { details: err.details } : {}) } });
   }
@@ -239,11 +240,11 @@ const fail = (res: Response, err: unknown, what: string) => {
   return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: `Could not ${what}` } });
 };
 
-const userId = (req: Request) => (isUuid((req as any).user?.id) ? (req as any).user.id as string : null);
+export const userId = (req: Request) => (isUuid((req as any).user?.id) ? (req as any).user.id as string : null);
 const num = (d: Prisma.Decimal | number | null | undefined) => (d == null ? null : Number(d));
 const toDate = (v: string | null | undefined) => (v ? new Date(v) : null);
 
-async function findOrderId(idOrRef: string): Promise<string> {
+export async function findOrderId(idOrRef: string): Promise<string> {
   const order = await prisma.jobOrder.findFirst({
     where: { deletedAt: null, ...(isUuid(idOrRef) ? { id: idOrRef } : { ref_id: idOrRef.toUpperCase() }) },
     select: { id: true },
@@ -418,6 +419,31 @@ const tripInclude = {
   invoiceLines: { where: { invoice: { status: { not: 'Void' } } }, select: { invoice: { select: invoiceBrief } } },
 } satisfies Prisma.TripInclude;
 
+/** What a timesheet row needs for billing and cost. */
+const sheetRowSelect = {
+  day: true, hours: true, label: true,
+  worker: { select: { id: true, name: true, cost_per_hour: true, cost_per_day: true } },
+} as const;
+type SheetRowDb = { day: Date; hours: Prisma.Decimal; label: string | null; worker: { id: string; name: string; cost_per_hour: Prisma.Decimal | null; cost_per_day: Prisma.Decimal | null } | null };
+
+/**
+ * The signed timesheets of a work entry, summed for billing and cost (null: none signed, or a
+ * whole-job line), plus how many filled-in days still wait for the client's signature.
+ */
+function sheetOf(
+  l: { rate_unit: string; fulfilment: 'OwnFleet' | 'ThirdParty'; unit_cost: Prisma.Decimal | null },
+  w: { timesheets: SheetRowDb[]; signoffs: { day: Date }[] },
+) {
+  const signed = new Set(w.signoffs.map((x) => ymdOf(x.day)));
+  const rows = w.timesheets.map((r) => ({
+    day: ymdOf(r.day), hours: Number(r.hours), label: r.label,
+    worker: r.worker ? { id: r.worker.id, name: r.worker.name, cost_per_hour: num(r.worker.cost_per_hour), cost_per_day: num(r.worker.cost_per_day) } : null,
+  }));
+  const summary = signedSummary({ rate_unit: l.rate_unit as SheetRate, fulfilment: l.fulfilment, unit_cost: num(l.unit_cost) }, rows, signed);
+  const filled = new Set(rows.map((r) => r.day));
+  return { summary, days_open: [...filled].filter((d) => !signed.has(d)).length, days_filled: filled.size };
+}
+
 const orderInclude = {
   customer: { select: { id: true, name: true, logo_url: true } },
   lines: {
@@ -432,6 +458,8 @@ const orderInclude = {
         include: {
           invoiceLines: { where: { invoice: { status: { not: 'Void' } } }, select: { invoice: { select: invoiceBrief } } },
           members: { orderBy: [{ is_lead: 'desc' }, { createdAt: 'asc' }], include: { worker: { select: workerBriefSelect } } },
+          timesheets: { select: sheetRowSelect },
+          signoffs: { select: { day: true, signer_name: true, signer_role: true, signed_at: true } },
         },
       },
     },
@@ -544,7 +572,10 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
     const plan = planOf(l);
     const planMoney = plannedMoney(plan);
     const tripsMoney = l.trips.map((t) => ({ t, m: tripMoney(t, expenses) }));
-    const worksMoney = l.works.map((w) => ({ w, m: workMoney(plan, { status: w.status, headcount: w.headcount, actual_units: num(w.actual_units) }) }));
+    const worksMoney = l.works.map((w) => {
+      const sheet = sheetOf(l, w);
+      return { w, sheet, m: workMoney(plan, { status: w.status, headcount: w.headcount, actual_units: num(w.actual_units), sheet: sheet.summary }) };
+    });
     const act = sumTrips([...tripsMoney.map((x) => x.m), ...worksMoney.map((x) => x.m)]);
     const statuses = l.service === 'Transport' ? l.trips.map((t) => t.status) : l.works.map((w) => WORK_AS_TRIP[w.status]);
     const progress = lineProgress(wantedFor(l.service, l.quantity), statuses);
@@ -609,7 +640,7 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
             billable: tripBillable(t),
           };
         }),
-        works: worksMoney.map(({ w, m }) => ({
+        works: worksMoney.map(({ w, m, sheet }) => ({
           id: w.id,
           work_no: w.work_no,
           status: w.status,
@@ -620,6 +651,15 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
           actual_end: w.actual_end,
           actual_units: num(w.actual_units),
           billed_units: l.rate_unit === 'Job' ? 1 : (num(w.actual_units) ?? num(l.planned_units) ?? 0),
+          /** Signed timesheets: when `units` is set it is the whole entry's billed units (all people). */
+          timesheet: {
+            units: sheet.summary?.units ?? null,
+            hours: sheet.summary?.hours ?? null,
+            days_signed: sheet.summary?.days_signed ?? w.signoffs.length,
+            days_open: sheet.days_open,
+            people: sheet.summary?.people ?? [],
+            last_signed: w.signoffs.length ? w.signoffs.map((x) => ymdOf(x.day)).sort().pop() : null,
+          },
           resource_label: w.resource_label,
           operator_name: w.operator_name,
           reference: w.reference,
@@ -664,7 +704,7 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
       if (inv) seen.set(inv.id, inv);
       else if (w.status === 'Done') {
         toBillCount++;
-        toBillAmount += workMoney(plan, { status: w.status, headcount: w.headcount, actual_units: num(w.actual_units) }).price;
+        toBillAmount += workMoney(plan, { status: w.status, headcount: w.headcount, actual_units: num(w.actual_units), sheet: sheetOf(l, w).summary }).price;
       }
     }
   }
@@ -682,6 +722,8 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
     needs_driver: status === 'Cancelled' || status === 'Draft' ? 0 : needsDriver,
     /** Crew members booked on another work entry the same day (order page only). */
     crew_clashes: status === 'Cancelled' ? 0 : lines.reduce((a, l) => a + ((l as { works?: { crew_clashes: number }[] }).works ?? []).reduce((b, w) => b + w.crew_clashes, 0), 0),
+    /** Filled-in timesheet days the client hasn't signed yet. */
+    unsigned_days: status === 'Cancelled' ? 0 : lines.reduce((a, l) => a + ((l as { works?: { status: string; timesheet: { days_open: number } }[] }).works ?? []).filter((w) => w.status !== 'Cancelled').reduce((b, w) => b + w.timesheet.days_open, 0), 0),
     missing: progress.missing,
     overdue,
   };
@@ -716,7 +758,7 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
   };
 }
 
-async function loadOrder(id: string, full = true) {
+export async function loadOrder(id: string, full = true) {
   const o = await prisma.jobOrder.findFirst({ where: { id, deletedAt: null }, include: orderInclude });
   if (!o) throw new OrderError(404, 'NOT_FOUND', 'Order not found');
   const workerIds = o.lines.flatMap((l) => l.works.flatMap((w) => w.members.map((m) => m.workerId)));
@@ -1542,7 +1584,14 @@ export const invoiceJobOrder = async (req: Request, res: Response) => {
           orderBy: { line_no: 'asc' },
           include: {
             trips: { where: { deletedAt: null, status: 'Completed', invoiceId: null }, select: { id: true, ref_id: true, billing_amount: true, invoiceLines: { select: { invoiceId: true, invoice: { select: { status: true } } } } } },
-            works: { where: { status: 'Done' }, include: { invoiceLines: { select: { invoiceId: true, invoice: { select: { status: true } } } } } },
+            works: {
+              where: { status: 'Done' },
+              include: {
+                invoiceLines: { select: { invoiceId: true, invoice: { select: { status: true } } } },
+                timesheets: { select: sheetRowSelect },
+                signoffs: { select: { day: true } },
+              },
+            },
           },
         },
       },
@@ -1566,9 +1615,11 @@ export const invoiceJobOrder = async (req: Request, res: Response) => {
     const taxRate = body.tax_rate ?? (draft ? Number(draft.tax_rate) : 15);
     const tripLines = await populateLinesFromTrips(priced.map((t) => t.id), taxRate);
     const workLines = works.map(({ l, w }) => {
+      const sheet = sheetOf(l, w).summary;
       const b = workInvoiceLine(
         { service: l.service, resource_type: l.resource_type, site_name: l.site_name, rate_unit: l.rate_unit, planned_units: num(l.planned_units), unit_price: num(l.unit_price) },
         { headcount: w.headcount, actual_units: num(w.actual_units), resource_label: w.resource_label, reference: w.reference },
+        sheet ? { units: sheet.units, days_signed: sheet.days_signed, people_text: peopleText(l.rate_unit as SheetRate, sheet.people) } : null,
       );
       return {
         tripId: null, jobOrderWorkId: w.id,

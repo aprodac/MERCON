@@ -100,8 +100,9 @@ export function ProgressBar({ done, started, wanted }: { done: number; started: 
 }
 
 /** "Needs a driver ×2", "1 not created", "Late" — what to fix on an order. */
-export function AttentionChips({ attention }: { attention: { needs_driver: number; missing: number; overdue: boolean; crew_clashes?: number } }) {
+export function AttentionChips({ attention }: { attention: { needs_driver: number; missing: number; overdue: boolean; crew_clashes?: number; unsigned_days?: number } }) {
   const chips: string[] = [];
+  if (attention.unsigned_days) chips.push(`${attention.unsigned_days} timesheet day${attention.unsigned_days === 1 ? '' : 's'} to sign`);
   if (attention.crew_clashes) chips.push(`${attention.crew_clashes} double-booked`);
   if (attention.needs_driver) chips.push(`${attention.needs_driver} need${attention.needs_driver === 1 ? 's' : ''} a driver`);
   if (attention.missing) chips.push(`${attention.missing} not created`);

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   AlertTriangle, ArrowLeft, CheckCircle2, Copy, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, XCircle,
-  CircleDot, Flag, Truck, Ban, PackageCheck, UserPlus, ReceiptText, Users, Crown,
+  CircleDot, Flag, Truck, Ban, PackageCheck, UserPlus, ReceiptText, Users, Crown, ClipboardCheck, PenLine,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
@@ -25,6 +25,7 @@ import {
 import { vehicleService } from '@/services/vehicleService';
 import AssignPanel from './AssignPanel';
 import CrewSheet from './CrewSheet';
+import TimesheetSheet from './TimesheetSheet';
 import BillingPanel, { InvoiceBadge } from './BillingPanel';
 import { useModuleEnabled } from '@/components/auth/RequireModule';
 import type { VehicleLite } from './DriverPicks';
@@ -90,6 +91,8 @@ function WorkForm({ line, work, mode, tz, busy, onSubmit, onClose }: {
   const [reference, setReference] = useState(work.reference ?? '');
   const [headcount, setHeadcount] = useState(String(work.headcount));
   const isCrew = line.service === 'Manpower';
+  // Signed timesheets decide the bill; the typed units are then not used.
+  const fromSheets = work.timesheet?.units != null;
 
   // What the times work out to, as a hint next to the billable units
   const s = fromLocalInput(start, tz);
@@ -103,7 +106,7 @@ function WorkForm({ line, work, mode, tz, busy, onSubmit, onClose }: {
     ...(mode === 'finish' ? { action: 'finish' as const } : {}),
     ...(start ? { actual_start: s } : {}),
     ...(end ? { actual_end: e } : {}),
-    ...(units.trim() !== '' && line.rate_unit !== 'Job' ? { actual_units: Number(units) } : {}),
+    ...(units.trim() !== '' && line.rate_unit !== 'Job' && !fromSheets ? { actual_units: Number(units) } : {}),
     resource_label: label.trim() || null,
     operator_name: operator.trim() || null,
     reference: reference.trim() || null,
@@ -124,7 +127,11 @@ function WorkForm({ line, work, mode, tz, busy, onSubmit, onClose }: {
         <Input id={`ws-${work.id}`} type="datetime-local" value={start} max={nowLocal} onChange={(x) => setStart(x.target.value)} className="h-9" /></label>
       <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-500">Finished
         <Input id={`we-${work.id}`} type="datetime-local" value={end} max={nowLocal} onChange={(x) => setEnd(x.target.value)} className="h-9" /></label>
-      {line.rate_unit !== 'Job' && (
+      {line.rate_unit !== 'Job' && fromSheets && (
+        <div className="flex flex-col gap-1 text-[11px] font-semibold text-slate-500">Billable {line.rate_unit === 'Hour' ? 'hours' : 'days'}
+          <span className="h-9 flex items-center text-sm font-bold text-emerald-700 dark:text-emerald-400">{work.timesheet!.units} · signed</span></div>
+      )}
+      {line.rate_unit !== 'Job' && !fromSheets && (
         <label className="flex flex-col gap-1 text-[11px] font-semibold text-slate-500">Billable {line.rate_unit === 'Hour' ? 'hours' : 'days'}
           <Input id={`wu-${work.id}`} type="number" min={0} step={line.rate_unit === 'Hour' ? '0.25' : '1'} value={units} onChange={(x) => setUnits(x.target.value)}
             placeholder={fromTimes != null ? String(fromTimes) : String(line.planned_units ?? '')} className="h-9" /></label>
@@ -134,7 +141,8 @@ function WorkForm({ line, work, mode, tz, busy, onSubmit, onClose }: {
       <div className="col-span-2 lg:col-span-6 flex flex-wrap items-center gap-2">
         <Button size="sm" disabled={busy || (mode === 'finish' && !end)} onClick={submit}>{mode === 'finish' ? 'Mark done' : 'Save'}</Button>
         <Button size="sm" variant="ghost" onClick={onClose}>Back</Button>
-        {line.rate_unit !== 'Job' && (
+        {line.rate_unit !== 'Job' && fromSheets && <span className="text-xs text-slate-500">Billed from the signed timesheets ({work.timesheet!.days_signed} day{work.timesheet!.days_signed === 1 ? '' : 's'}).</span>}
+        {line.rate_unit !== 'Job' && !fromSheets && (
           <span className="text-xs text-slate-500">
             {units.trim() === '' ? `Leave billable ${line.rate_unit === 'Hour' ? 'hours' : 'days'} empty to use ${fromTimes != null ? `the times (${fromTimes})` : `the plan (${line.planned_units})`}.` : ''}
           </span>
@@ -147,6 +155,7 @@ function WorkForm({ line, work, mode, tz, busy, onSubmit, onClose }: {
 function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOrderLine; tz: string; onChange: (o: JobOrder, msg?: string) => void }) {
   const [form, setForm] = useState<{ id: string; mode: 'finish' | 'edit' } | null>(null);
   const [crewFor, setCrewFor] = useState<string | null>(null);
+  const [sheetFor, setSheetFor] = useState<string | null>(null);
   const confirmed = order.stored_status === 'Confirmed';
   const act = useMutation({
     mutationFn: ({ work, payload }: { work: JobOrderWork; payload: WorkUpdatePayload }) => jobOrderService.updateWork(order.id, work.id, payload),
@@ -196,11 +205,20 @@ function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOr
                     {w.reference ? ` · ${w.reference}` : ''}
                   </div>
                   <CrewChips work={w} isCrew={isCrew} />
+                  {!!w.timesheet?.days_open && w.status !== 'Cancelled' && (
+                    <button type="button" onClick={() => setSheetFor(w.id)} className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-950/50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 dark:text-amber-200">
+                      <PenLine className="h-3 w-3" />{w.timesheet.days_open} day{w.timesheet.days_open === 1 ? '' : 's'} to sign
+                    </button>
+                  )}
                 </td>
                 <td className="px-3 py-2 tabular-nums whitespace-nowrap">{dt(w.planned_start)}</td>
                 <td className="px-3 py-2 tabular-nums whitespace-nowrap">{dt(w.actual_start)}</td>
                 <td className="px-3 py-2 tabular-nums whitespace-nowrap">{dt(w.actual_end)}</td>
-                <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{unitsText(line.rate_unit, w.billed_units)}{isCrew && line.rate_unit !== 'Job' ? ` × ${w.headcount}` : ''}</td>
+                <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                  {w.timesheet?.units != null
+                    ? <span title={w.timesheet.people.map((p) => `${p.name}: ${p.units}`).join(', ')} className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-400"><ClipboardCheck className="h-3.5 w-3.5" />{line.rate_unit === 'Hour' ? `${w.timesheet.units} h` : `${w.timesheet.units} person-day${w.timesheet.units === 1 ? '' : 's'}`}</span>
+                    : <>{unitsText(line.rate_unit, w.billed_units)}{isCrew && line.rate_unit !== 'Job' ? ` × ${w.headcount}` : ''}</>}
+                </td>
                 <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{sar(w.price)}</td>
                 <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{sar(w.cost)}</td>
                 <td className="px-3 py-2"><span className="inline-flex flex-wrap items-center gap-1"><WorkStatusPill status={w.status} late={w.late} />{w.invoice && <InvoiceBadge invoice={w.invoice} />}</span></td>
@@ -209,6 +227,7 @@ function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOr
                     <div className="flex items-center justify-end gap-1 whitespace-nowrap">
                       {w.status === 'Planned' && <Button size="sm" variant="outline" className="h-7 gap-1" disabled={act.isPending} onClick={() => act.mutate({ work: w, payload: { action: 'start' } })}><Play className="h-3.5 w-3.5" /> Start</Button>}
                       {(w.status === 'Planned' || w.status === 'InProgress') && <Button size="sm" className="h-7 gap-1" onClick={() => setForm({ id: w.id, mode: 'finish' })}><Square className="h-3.5 w-3.5" /> Finish</Button>}
+                      {w.status !== 'Cancelled' && line.rate_unit !== 'Job' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2" aria-label="Timesheets" title="Daily timesheets and the client's sign-off" onClick={() => setSheetFor(w.id)}><ClipboardCheck className="h-3.5 w-3.5" />Hours</Button>}
                       {w.status !== 'Cancelled' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2" aria-label={isCrew ? 'Name the crew' : 'Name the operator'} title={isCrew ? 'Name the crew' : 'Name the operator'} onClick={() => setCrewFor(w.id)}><Users className="h-3.5 w-3.5" />{isCrew ? 'Crew' : 'Operator'}</Button>}
                       {w.status !== 'Cancelled' && <Button size="sm" variant="ghost" className="h-7 px-2" aria-label="Edit" onClick={() => setForm({ id: w.id, mode: 'edit' })}><Pencil className="h-3.5 w-3.5" /></Button>}
                       {(w.status === 'Planned' || w.status === 'InProgress') && <Button size="sm" variant="ghost" className="h-7 px-2 text-rose-600" aria-label="Cancel" disabled={act.isPending} onClick={() => act.mutate({ work: w, payload: { action: 'cancel' } })}><XCircle className="h-3.5 w-3.5" /></Button>}
@@ -228,6 +247,7 @@ function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOr
           ))}
         </tbody>
       </table>
+      <TimesheetSheet order={order} work={works.find((w) => w.id === sheetFor) ?? null} onClose={() => setSheetFor(null)} onChange={(o, msg) => onChange(o, msg)} />
       <CrewSheet order={order} line={line} work={works.find((w) => w.id === crewFor) ?? null} onClose={() => setCrewFor(null)}
         onSaved={(o, msg) => { setCrewFor(null); onChange(o, msg); }} />
       {confirmed && (
@@ -498,7 +518,7 @@ export default function OrderDetailsPage() {
               </Button>
             )}
           </div>
-          {(order.needs_attention || !!order.attention.crew_clashes) && !isCancelled && (
+          {(order.needs_attention || !!order.attention.crew_clashes || !!order.attention.unsigned_days) && !isCancelled && (
             <div className="w-full flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
               <AlertTriangle className="h-4 w-4" /> <span className="font-semibold">Needs attention:</span> <AttentionChips attention={order.attention} />
             </div>

@@ -5,7 +5,7 @@
  * create/CreateOrderScreen.tsx (the web's New order, without catalogue fields and driver picking).
  */
 import { api } from '@mercon/mobile-shared/lib/api';
-import type { CrewClash, CrewMember, CrewOptions, CrewPayload } from '@mercon/shared-types';
+import type { CrewClash, CrewMember, CrewOptions, CrewPayload, TimesheetDayPayload, TimesheetSignPayload, TimesheetView, WorkTimesheetState } from '@mercon/shared-types';
 import { ApiProblem } from '../costs/costsApi';
 
 const problem = (e: any): never => {
@@ -58,6 +58,8 @@ export interface OrderWork {
   members?: CrewMember[];
   /** Members also booked on another work entry the same day. */
   crew_clashes?: number;
+  /** Signed daily timesheets: when `units` is set it is the whole entry's billed units. */
+  timesheet?: WorkTimesheetState;
 }
 
 export interface OrderInvoiceRef { id: string; ref_id: string | null; status: string; total_amount: number; balance_due: number; invoice_date: string }
@@ -118,7 +120,7 @@ export interface Order {
   billing: OrderBilling;
   lines: OrderLine[];
   progress: OrderProgress;
-  attention: { needs_driver: number; missing: number; overdue: boolean; crew_clashes?: number };
+  attention: { needs_driver: number; missing: number; overdue: boolean; crew_clashes?: number; unsigned_days?: number };
   needs_attention: boolean;
   money: OrderMoney;
   planned: OrderMoney;
@@ -330,6 +332,19 @@ export const ordersApi = {
       if (err?.code === 'CREW_CLASH') return { clashes: err.details?.clashes ?? [] };
       return problem(e);
     }
+  },
+  /** A work entry's daily timesheets, its crew and the signed summary. */
+  async timesheets(orderId: string, workId: string): Promise<TimesheetView> {
+    try { return (await api.get(`/job-orders/${encodeURIComponent(orderId)}/work/${workId}/timesheets`)).data.data; } catch (e) { return problem(e); }
+  },
+  async saveTimesheetDay(orderId: string, workId: string, day: string, body: TimesheetDayPayload): Promise<Order> {
+    try { return (await api.put(`/job-orders/${encodeURIComponent(orderId)}/work/${workId}/timesheets/${day}`, body)).data.data; } catch (e) { return problem(e); }
+  },
+  async signTimesheetDay(orderId: string, workId: string, day: string, body: TimesheetSignPayload): Promise<Order> {
+    try { return (await api.post(`/job-orders/${encodeURIComponent(orderId)}/work/${workId}/timesheets/${day}/sign`, body)).data.data; } catch (e) { return problem(e); }
+  },
+  async unsignTimesheetDay(orderId: string, workId: string, day: string, reason: string): Promise<Order> {
+    try { return (await api.delete(`/job-orders/${encodeURIComponent(orderId)}/work/${workId}/timesheets/${day}/sign`, { data: { reason } })).data.data; } catch (e) { return problem(e); }
   },
   /** Start / finish / cancel / reopen a machine's or crew's work. Finish without units bills the times. */
   async work(orderId: string, workId: string, body: { action: 'start' | 'finish' | 'cancel' | 'reopen'; resource_label?: string | null; reference?: string | null }): Promise<Order> {

@@ -109,6 +109,8 @@ export interface WorkLike {
   status: WorkStatus;
   headcount: number;
   actual_units: number | null;
+  /** Signed timesheets (Multi-service phase 3): when set, they are the billed units and the cost. */
+  sheet?: { units: number; cost: number } | null;
 }
 
 /** Billable units of one work entry: what was entered when it finished, else the plan. */
@@ -118,9 +120,9 @@ export function workUnits(line: Pick<PlanLine, 'rate_unit' | 'planned_units'>, w
 }
 
 export function workMoney(line: PlanLine, w: WorkLike): MoneyTrip {
-  const units = workUnits(line, w) * Math.max(1, w.headcount);
+  const units = w.sheet ? w.sheet.units : workUnits(line, w) * Math.max(1, w.headcount);
   const price = r2(units * (line.unit_price ?? 0));
-  const cost = r2(units * (line.unit_cost ?? 0));
+  const cost = w.sheet ? r2(w.sheet.cost) : r2(units * (line.unit_cost ?? 0));
   const own = line.fulfilment === 'OwnFleet';
   return { status: WORK_AS_TRIP[w.status], price, driverPay: 0, subcontract: own ? 0 : cost, operating: own ? cost : 0, expenses: 0 };
 }
@@ -325,7 +327,16 @@ export interface WorkBillLine {
  * line's price. Main text "Crane 50 TON · 8.25 h"; details "Jeddah – Site A · CR-50-07 · TS-5521"
  * (printed on the second row of the tax invoice, with the catalogue answers after them).
  */
-export function workInvoiceLine(line: WorkBillLine, w: { headcount: number; actual_units: number | null; resource_label: string | null; reference: string | null }) {
+export function workInvoiceLine(line: WorkBillLine, w: { headcount: number; actual_units: number | null; resource_label: string | null; reference: string | null },
+  sheet?: { units: number; days_signed: number; people_text: string } | null) {
+  const what0 = line.resource_type || line.service;
+  if (sheet) {
+    // Signed timesheets: the hours / person-days the client signed, with who worked how much.
+    const unitText = line.rate_unit === 'Hour' ? `${sheet.units} h` : `${sheet.units} person-day${sheet.units === 1 ? '' : 's'}`;
+    const description = `${what0} · ${unitText} · ${sheet.days_signed} signed timesheet${sheet.days_signed === 1 ? '' : 's'}`;
+    const details = [line.site_name, w.resource_label, w.reference, sheet.people_text].filter(Boolean).join(' · ');
+    return { description, details, quantity: Math.round(sheet.units * 100) / 100, rate: line.unit_price ?? 0 };
+  }
   const units = workUnits(line, w);
   const people = Math.max(1, w.headcount);
   const unitText = line.rate_unit === 'Hour' ? `${units} h` : line.rate_unit === 'Day' ? `${units} day${units === 1 ? '' : 's'}` : 'whole job';

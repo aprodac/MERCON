@@ -639,8 +639,9 @@ model Worker {
   provider   ThirdPartyProvider? @relation(fields: [providerId], references: [id])
   notes      String?             @db.Text
   isActive   Boolean             @default(true)
-  /// Work entries this worker is named on.
+  /// Work entries this worker is named on, and their daily hours.
   crews      JobOrderWorkMember[]
+  timesheets JobOrderTimesheet[]
 
   created_by String?   @db.Uuid
   updated_by String?   @db.Uuid
@@ -3155,6 +3156,9 @@ model JobOrderWork {
   invoiceLines InvoiceLine[]
   /// Named people on this crew / machine, from the workers register.
   members      JobOrderWorkMember[]
+  /// Daily hours per person (or the machine), and the client's sign-off per day.
+  timesheets   JobOrderTimesheet[]
+  signoffs     JobOrderTimesheetSignoff[]
 
   created_by String?  @db.Uuid
   updated_by String?  @db.Uuid
@@ -3185,6 +3189,54 @@ model JobOrderWorkMember {
 
   @@unique([workId, workerId])
   @@index([workerId])
+}
+
+/// One person's (or the machine's) hours on one day of a work entry — the daily timesheet.
+/// Signed days are what the customer is invoiced for and what our own people cost.
+model JobOrderTimesheet {
+  id         String       @id @default(uuid()) @db.Uuid
+  workId     String       @db.Uuid
+  work       JobOrderWork @relation(fields: [workId], references: [id], onDelete: Cascade)
+  /// The calendar day worked (deployment time zone).
+  day        DateTime     @db.Date
+  /// The crew member; empty = the machine itself (equipment) — see `label`.
+  workerId   String?      @db.Uuid
+  worker     Worker?      @relation(fields: [workerId], references: [id], onDelete: Restrict)
+  label      String?
+  /// Clock times as typed on site ("07:00", "17:30"); a finish before the start runs past midnight.
+  start_time String?
+  end_time   String?
+  break_minutes Int       @default(0)
+  /// Hours worked that day (from the times less the break, or typed).
+  hours      Decimal      @db.Decimal(5, 2)
+  notes      String?
+
+  created_by String?  @db.Uuid
+  updated_by String?  @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  updatedAt  DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  @@index([workId, day])
+  @@index([workerId])
+}
+
+/// The client's sign-off of one day's timesheet for a work entry: who signed and their signature.
+/// A signed day is locked; taking the signature off is recorded in the audit log.
+model JobOrderTimesheetSignoff {
+  id          String       @id @default(uuid()) @db.Uuid
+  workId      String       @db.Uuid
+  work        JobOrderWork @relation(fields: [workId], references: [id], onDelete: Cascade)
+  day         DateTime     @db.Date
+  signer_name String
+  /// Site supervisor, foreman, engineer…
+  signer_role String?
+  /// The drawn signature as an image data URL (PNG from the web, SVG from the phone).
+  signature   String       @db.Text
+  signed_at   DateTime     @default(now()) @db.Timestamptz
+  /// The operator who held the phone / screen.
+  signed_by   String?      @db.Uuid
+
+  @@unique([workId, day])
 }
 
 /// Service catalogue (job orders): what the company sells — Transport, Crane, Packaging… Each

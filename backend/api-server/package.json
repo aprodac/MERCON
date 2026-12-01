@@ -93,7 +93,8 @@
     "test:shared-trip-sheet": "node -r ts-node/register --test src/tests/sharedTripSheet.test.ts",
     "test:tax-invoice-pdf": "node -r ts-node/register --test src/services/taxInvoicePdf.test.ts src/utils/invoiceLineText.test.ts",
     "test:workers": "node -r ts-node/register --test src/tests/workers.test.ts",
-    "test:crew": "node -r ts-node/register --test src/tests/crew.test.ts"
+    "test:crew": "node -r ts-node/register --test src/tests/crew.test.ts",
+    "test:timesheet": "node -r ts-node/register --test src/tests/timesheet.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

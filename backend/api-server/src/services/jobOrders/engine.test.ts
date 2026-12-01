@@ -167,3 +167,15 @@ test('due date follows the customer payment terms', () => {
   assert.equal(dueDateFromTerms(null, d), null);
   assert.equal(dueDateFromTerms('end of month', d), null);
 });
+
+test('signed timesheets replace the planned units and cost of a work entry', () => {
+  const line = { service: 'Manpower' as const, quantity: 2, rate_unit: 'Hour' as const, planned_units: 10, unit_price: 35, unit_cost: 20, fulfilment: 'ThirdParty' as const, driver_payout: null };
+  const m = workMoney(line as any, { status: 'InProgress', headcount: 2, actual_units: null, sheet: { units: 17.5, cost: 350 } });
+  assert.equal(m.price, 612.5);
+  assert.equal(m.subcontract, 350);
+  const inv = workInvoiceLine({ service: 'Manpower', resource_type: 'Labourer', site_name: 'Site A', rate_unit: 'Hour', planned_units: 10, unit_price: 35 },
+    { headcount: 2, actual_units: null, resource_label: null, reference: null }, { units: 17.5, days_signed: 1, people_text: 'Suresh Kumar 9 h · Ali 8.5 h' });
+  assert.equal(inv.quantity, 17.5);
+  assert.match(inv.description, /17.5 h · 1 signed timesheet$/);
+  assert.match(inv.details, /Suresh Kumar 9 h/);
+});

@@ -13,7 +13,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, ChevronRight, Crown, FileText, Play, ReceiptText, RefreshCw, RotateCcw, Square, Truck, UserPlus, Users, X } from 'lucide-react-native';
+import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardCheck, Crown, FileText, PenLine, Play, ReceiptText, RefreshCw, RotateCcw, Square, Truck, UserPlus, Users, X } from 'lucide-react-native';
 import { formatDay, formatDayTime } from '@mercon/mobile-shared/lib/dates';
 import { tap } from '../trips/create/components/ui';
 import { C, FormHeader } from '../costs/formUi';
@@ -170,11 +170,11 @@ export default function OrderDetailsScreen() {
           ) : null}
         </Card>
 
-        {running && (o.needs_attention || !!o.attention.crew_clashes) ? (
+        {running && (o.needs_attention || !!o.attention.crew_clashes || !!o.attention.unsigned_days) ? (
           <View style={s.warn}>
             <AlertTriangle size={16} color="#854F0B" />
             <Text style={s.warnText}>
-              {[o.attention.needs_driver ? `${o.attention.needs_driver} trip${o.attention.needs_driver === 1 ? ' needs' : 's need'} a driver` : '', o.attention.missing ? `${o.attention.missing} not created` : '', o.attention.overdue ? 'past the needed-by date' : '', o.attention.crew_clashes ? `${o.attention.crew_clashes} double-booked` : ''].filter(Boolean).join(' · ')}
+              {[o.attention.needs_driver ? `${o.attention.needs_driver} trip${o.attention.needs_driver === 1 ? ' needs' : 's need'} a driver` : '', o.attention.missing ? `${o.attention.missing} not created` : '', o.attention.overdue ? 'past the needed-by date' : '', o.attention.crew_clashes ? `${o.attention.crew_clashes} double-booked` : '', o.attention.unsigned_days ? `${o.attention.unsigned_days} timesheet day${o.attention.unsigned_days === 1 ? '' : 's'} to sign` : ''].filter(Boolean).join(' · ')}
             </Text>
           </View>
         ) : null}
@@ -269,6 +269,7 @@ export default function OrderDetailsScreen() {
             onTrip={(t) => router.push({ pathname: '/trip-details', params: { id: t.id } })}
             onWork={workAction}
             onCrew={(w) => router.push({ pathname: '/work-crew', params: { order: o.id, work: w.id } } as any)}
+            onHours={(w) => router.push({ pathname: '/work-timesheet', params: { order: o.id, work: w.id } } as any)}
             onAssign={(trips, kind) => { setClash(null); setTarget({ line: l, trips, kind }); }} />
         ))}
         {draft ? <Text style={s.muted}>Nothing goes out until the order is confirmed. Trips are created without a driver; assign them as usual.</Text> : null}
@@ -304,9 +305,9 @@ function SmallButton({ label, icon: Icon, onPress, kind = 'ghost', disabled }: {
   );
 }
 
-function LineCard({ l, draft, running, busy, onTrip, onWork, onCrew, onAssign }: {
+function LineCard({ l, draft, running, busy, onTrip, onWork, onCrew, onHours, onAssign }: {
   l: OrderLine; draft: boolean; running: boolean; busy: string | null;
-  onTrip: (t: OrderTrip) => void; onWork: (w: OrderWork, a: WorkAction) => void; onCrew: (w: OrderWork) => void;
+  onTrip: (t: OrderTrip) => void; onWork: (w: OrderWork, a: WorkAction) => void; onCrew: (w: OrderWork) => void; onHours: (w: OrderWork) => void;
   onAssign: (trips: OrderTrip[], kind: 'driver' | 'truck') => void;
 }) {
   const waiting = (l.trips ?? []).filter((t) => canAssignTrip(t, running) && !t.driver);
@@ -373,13 +374,23 @@ function LineCard({ l, draft, running, busy, onTrip, onWork, onCrew, onAssign }:
                       crew ? `${w.headcount} people` : w.operator_name ? `Operator ${w.operator_name}` : '',
                       w.actual_start ? `Started ${formatDayTime(w.actual_start)}` : `Planned ${formatDayTime(w.planned_start)}`,
                       w.actual_end ? `Done ${formatDayTime(w.actual_end)}` : '',
-                      `${unitsText(l.rate_unit, w.billed_units)} · ${money(w.price)}`,
+                      w.timesheet?.units != null ? money(w.price) : `${unitsText(l.rate_unit, w.billed_units)} · ${money(w.price)}`,
                     ].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
                 <Tag text={w.late ? 'Not started' : WORK_TEXT[w.status]} tone={w.late ? 'warn' : WORK_TONE[w.status]} />
               </View>
               <CrewChips w={w} crew={crew} />
+              {w.timesheet?.units != null || w.timesheet?.days_open ? (
+                <View style={s.crew}>
+                  {w.timesheet?.units != null ? (
+                    <View style={[s.member, { backgroundColor: '#EAF3DE' }]}><ClipboardCheck size={11} color="#27500A" strokeWidth={2.6} /><Text style={[s.memberText, { color: '#27500A' }]}>{`${w.timesheet.units} ${l.rate_unit === 'Hour' ? 'h' : 'person-days'} signed`}</Text></View>
+                  ) : null}
+                  {w.timesheet?.days_open && w.status !== 'Cancelled' ? (
+                    <View style={[s.member, { backgroundColor: '#FAEEDA' }]}><PenLine size={11} color="#854F0B" strokeWidth={2.6} /><Text style={[s.memberText, { color: '#854F0B' }]}>{`${w.timesheet.days_open} day${w.timesheet.days_open === 1 ? '' : 's'} to sign`}</Text></View>
+                  ) : null}
+                </View>
+              ) : null}
               {running ? (
                 <View style={s.actions}>
                   {working ? <ActivityIndicator color={C.brand} /> : (
@@ -388,6 +399,7 @@ function LineCard({ l, draft, running, busy, onTrip, onWork, onCrew, onAssign }:
                       {w.status === 'InProgress' ? <SmallButton label="Finish" icon={Square} kind="main" onPress={() => onWork(w, 'finish')} /> : null}
                       {w.status === 'Planned' ? <SmallButton label="Finish" icon={Square} onPress={() => onWork(w, 'finish')} /> : null}
                       {w.invoice ? <Text style={s.rowSub}>{`On ${w.invoice.ref_id ?? 'an invoice'} · ${w.invoice.status === 'PartiallyPaid' ? 'part paid' : w.invoice.status.toLowerCase()}`}</Text> : null}
+                      {w.status !== 'Cancelled' && l.rate_unit !== 'Job' ? <SmallButton label="Hours" icon={ClipboardCheck} kind={w.status === 'InProgress' ? 'main' : 'ghost'} onPress={() => onHours(w)} /> : null}
                       {w.status !== 'Cancelled' ? <SmallButton label={crew ? 'Crew' : 'Operator'} icon={Users} onPress={() => onCrew(w)} /> : null}
                       {w.status === 'Planned' || w.status === 'InProgress' ? <SmallButton label="Cancel" icon={X} kind="bad" onPress={() => onWork(w, 'cancel')} /> : null}
                       {(w.status === 'Done' || w.status === 'Cancelled') && !w.invoice ? <SmallButton label="Reopen" icon={RotateCcw} onPress={() => onWork(w, 'reopen')} /> : null}
