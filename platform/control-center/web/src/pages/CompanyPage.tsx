@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, Copy, ExternalLink, LifeBuoy, Lock, RefreshCw, ShieldAlert, UserPlus } from 'lucide-react';
 import {
-  BUSINESS_PACKS, MODULES, MODULE_GROUPS, checkModules, dependentsOf, packSelection, requirementsOf, type FeatureKey, type ModuleKey,
+  BUSINESS_PACKS, MODULES, MODULE_GROUPS, checkModules, dependentsOf, packExperience, packSelection, requirementsOf, type FeatureKey, type ModuleKey,
 } from '@mercon/shared-types';
 import { api, logoSrc, type Activity, type Company, type CompanyStatus, type SupportSession } from '../api';
 import { AccountsTab, AddAccountDialog, type Made } from '../accounts';
@@ -406,6 +406,16 @@ function SettingsTab({ c }: { c: Company }) {
             {!form.pack && <option value="">Not set (laid out as Contract)</option>}
             {BUSINESS_PACKS.map((p) => <option key={p.key} value={p.key}>{p.label} — {p.example}</option>)}
           </select>
+          {/* An orders-first kind needs Job orders on, or their apps stay trips-first (packExperience). */}
+          {(() => {
+            const enabled = c.last_check?.status?.modules.enabled;
+            if (!enabled || !form.pack) return null;
+            const exp = packExperience(form.pack, enabled);
+            const wantsOrders = packExperience(form.pack, ['job-orders']).create === 'order';
+            return wantsOrders && exp.create !== 'order' ? (
+              <p className="mt-1.5 text-[12.5px] font-semibold text-warn">Job orders is off for this company, so their apps stay trips-first. Switch it on in the Modules tab (or Apply a business pack there).</p>
+            ) : null;
+          })()}
         </Field>
         <Field label="Company code (Linaul apps)" hint="Drivers and operators type it in the Linaul app to reach this company. 3–12 letters or digits; empty = not in the apps.">
           <input id="set-app-code" className={cn(inputCls, 'font-mono uppercase')} value={form.app_code} disabled={!editable} maxLength={12} onChange={(e) => setForm({ ...form, app_code: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '') })} />

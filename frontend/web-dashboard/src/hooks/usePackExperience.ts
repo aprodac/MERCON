@@ -13,7 +13,9 @@ export const CREATE_PATH = { trip: '/trips/new', order: '/orders/new' } as const
 export const CREATE_SHORT = { trip: 'Trip', order: 'Order' } as const;
 
 export function usePackExperience(): PackExperience & { createPath: string; createShort: string } {
-  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: settingsService.get, staleTime: 60000 });
+  // The sidebar always mounts this, so it keeps ['settings'] (pack and modules) current for every page:
+  // a change made in the Linaul Control Center shows within two minutes, or when the tab is focused again.
+  const { data: settings } = useQuery({ queryKey: ['settings'], queryFn: settingsService.get, staleTime: 60000, refetchInterval: 2 * 60_000, refetchOnWindowFocus: true });
   const exp = packExperience(settings?.businessPack, settings?.enabledModules ?? null);
   return { ...exp, createPath: CREATE_PATH[exp.create], createShort: CREATE_SHORT[exp.create] };
 }

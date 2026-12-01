@@ -19,6 +19,7 @@ import { ThemeProvider } from '@mercon/mobile-shared/lib/theme-context';
 import { OPERATOR_APP_ROLES, signInOperator } from '@/lib/auth';
 import { registerOperatorPush, unregisterOperatorPush } from '@/lib/push';
 import { OperatorPushManager } from '@/components/OperatorPushManager';
+import { useLiveCompanySettings } from '@/lib/experience';
 import { BRAND } from '@mercon/mobile-shared/lib/brand';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -34,6 +35,8 @@ function RootNavigator() {
   const router = useRouter();
   const { isLoggedIn, isLoading } = useAuth();
   const pathname = usePathname();
+  // A pack / module change from the Control Center shows when the app comes back to the front.
+  useLiveCompanySettings();
 
   // Photo time stamps show in the company's time zone; Riyadh until this answers.
   useEffect(() => {
