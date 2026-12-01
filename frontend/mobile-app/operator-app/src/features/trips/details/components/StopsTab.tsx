@@ -6,7 +6,7 @@ import { Camera, Check, CheckCheck, Clock3, Image as ImageIcon, ImageOff, MapPin
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import type { DriverUpdate, LiveMediaItem, OperatorTripDetail, TripPhase } from '../../../../lib/operator';
-import { ON_TIME_GRACE_MIN, TONE, delayText, mapsLink, minutesText, photoPinsForStop, sendStatus, sortedStops, stopDueIso, stopName, stopProjection, stopTiming, tripStopProgress, tripLegsOf, updateTitle, type Formatters, type Stop } from '../tripDetailsModel';
+import { ON_TIME_GRACE_MIN, TONE, delayText, mapsLink, minutesText, photoPinsForStop, sendStatus, shownStops, sortedStops, stopDueIso, stopName, stopProjection, stopTiming, tripStopProgress, tripLegsOf, updateTitle, type Formatters, type Stop } from '../tripDetailsModel';
 import { extraStopNote, isDutyCategory } from '@mercon/shared-types';
 import { liveLegOf } from '../../tripLegs';
 import { Card, Chip, INK, MUTED, WA, WA_INK, WA_LIGHT, tap } from './parts';
@@ -72,14 +72,11 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
   // ("Riyadh load 1", "load 2"). One left with no time and nothing sent on it is just the plan — it
   // read "riyadh · Load · passed · no time yet" between load 1 and load 2 (TestFlight 14 Nov, TRP-0252: "?").
   const dutyTrip = isDutyCategory(trip.rate_category);
-  const sentOn = new Set((trip.documents ?? []).map((d) => d.ai_extracted_json?.stop_id).filter(Boolean));
   // Once the driver's sends have times, the plan is only noise, ahead too: the booked "Riyadh · Offload"
   // still showed under offload 3 (Lazin 16 Nov, #9778–#9779: "avoid those extra showing stops").
-  // Before the first send the plan is all there is, so it stays.
-  const anyTimed = allStops.some((x) => x.actual_arrival || x.actual_departure);
-  const stops = dutyTrip && anyTimed
-    ? allStops.filter((x) => x.actual_arrival || x.actual_departure || sentOn.has(x.id))
-    : allStops;
+  // Before the first send the plan is all there is, so it stays. Same rule as the customer link,
+  // live map, trip map and Monthly sets count (shared-types dutyStopsShown).
+  const stops = shownStops(trip);
   const oneFlow = trip.driver_workflow === 'EXTERNAL_APP';
   // A duty has no route to edit; a finished or cancelled trip's route is locked.
   const editStops = onEditStops && !dutyTrip && (phase === 'planned' || phase === 'active') ? onEditStops : undefined;
