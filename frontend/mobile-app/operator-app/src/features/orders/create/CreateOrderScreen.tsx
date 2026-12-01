@@ -20,13 +20,14 @@ import { View, Text, ScrollView, Pressable, StyleSheet, KeyboardAvoidingView, Pl
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowLeft, Briefcase, CalendarDays, Check, ChevronDown, ChevronUp, CircleDot, Clock, FileText, Handshake, MapPin, Tag as TagIcon, Truck, Users, Wrench } from 'lucide-react-native';
+import { AlertCircle, ArrowLeft, Briefcase, CalendarDays, Check, ChevronDown, ChevronUp, CircleDot, Clock, FileText, Handshake, Layers, MapPin, Tag as TagIcon, Truck, Users, Wrench } from 'lucide-react-native';
 import { addDaysToDateStr, dateInZone, zonedWallTimeToUtcIso } from '@mercon/shared-types';
 import { Colors, Spacing } from '@mercon/mobile-shared/theme/tokens';
 import { CompanyAvatar, PickerSheet, SkeletonRows, fmtDay, fmtSar, tap, type PickerOption } from '../../trips/create/components/ui';
 import { WhenSheet, type WhenValue } from '../../trips/create/components/WhenSheet';
 import { getQuotationRoute, operatorService } from '../../../lib/operator';
-import { ordersApi, type NewOrderLine, type OrderService } from '../ordersApi';
+import { ordersApi, type CatalogueService, type CatalogueType, type NewOrderLine, type OrderService } from '../ordersApi';
+import { SpecFields, specProblem, specSummary, type SpecValues } from './SpecFields';
 import { BRAND, Choice, CustomerCard, Field, GOOD, Note, Pick, ServiceAdder, ServiceCard, StepStrip, WARN, accentOf, type StepState } from './orderFormUi';
 
 type Fulfil = 'OwnFleet' | 'ThirdParty';
@@ -54,14 +55,20 @@ interface LineDraft {
   fulfilment: Fulfil;
   providerId: string | null;
   cost: string;
+  // Catalogue type (Orders → Service catalogue) and its answers
+  typeId: string | null;
+  specs: SpecValues;
 }
+
+/** A catalogue type with the service it belongs to (kind, who may supply it). */
+type TypeHit = { type: CatalogueType; service: CatalogueService };
 
 type Picker =
   | { kind: 'customer' }
-  | { kind: 'quotation' | 'from' | 'to' | 'provider' | 'resource'; key: string };
+  | { kind: 'quotation' | 'from' | 'to' | 'provider' | 'resource' | 'type'; key: string };
 type When = { kind: 'needed' } | { kind: 'start'; key: string };
 /** The field a problem points at, so it is shown as missing. */
-type FieldKey = 'quantity' | 'route' | 'resource' | 'units' | 'start' | 'price' | 'provider';
+type FieldKey = 'quantity' | 'route' | 'resource' | 'units' | 'start' | 'price' | 'provider' | 'spec';
 
 const MAX_TRIPS = 50;
 const MAX_HEADCOUNT = 500;
@@ -72,7 +79,7 @@ let seq = 0;
 const newLine = (service: OrderService, start: WhenValue): LineDraft => ({
   key: `l${++seq}`, service, routeMode: 'quotation', quotationId: null, fromId: null, toId: null, driverPay: '', interval: '24',
   resource: '', rateUnit: service === 'Manpower' ? 'Day' : 'Hour', units: '', site: '',
-  quantity: '1', start, price: '', fulfilment: 'OwnFleet', providerId: null, cost: '',
+  quantity: '1', start, price: '', fulfilment: 'OwnFleet', providerId: null, cost: '', typeId: null, specs: {},
 });
 
 const num = (s: string) => { const n = Number(String(s).replace(/,/g, '')); return Number.isFinite(n) ? n : NaN; };
@@ -81,7 +88,7 @@ const whenText = (w: WhenValue) => (w.date && w.time ? `${fmtDay(w.date)} · ${w
 const plural = (n: number, [one, many]: [string, string]) => `${n} ${n === 1 ? one : many}`;
 
 /** What's missing on a service, in the server's words (createJobOrderBody), and the field it is about. */
-function lineProblem(l: LineDraft): { text: string; field: FieldKey } | null {
+function lineProblem(l: LineDraft, hit?: TypeHit): { text: string; field: FieldKey; specKey?: string } | null {
   const q = num(l.quantity);
   if (!Number.isInteger(q) || q < 1) return { text: `How many ${COUNT_WORD[l.service][1]}?`, field: 'quantity' };
   if (l.service !== 'Manpower' && q > MAX_TRIPS) return { text: `At most ${MAX_TRIPS} ${COUNT_WORD[l.service][1]}`, field: 'quantity' };
@@ -93,6 +100,8 @@ function lineProblem(l: LineDraft): { text: string; field: FieldKey } | null {
     if (!l.resource.trim()) return { text: l.service === 'Equipment' ? 'Which equipment?' : 'Which workers?', field: 'resource' };
     if (l.rateUnit !== 'Job' && !(num(l.units) > 0)) return { text: `How many ${l.rateUnit === 'Hour' ? 'hours' : 'days'}?`, field: 'units' };
   }
+  const spec = hit ? specProblem(hit.type.fields, l.specs) : null;
+  if (spec) return { text: spec.text, field: 'spec', specKey: spec.key };
   if (!l.start.date || !l.start.time) return { text: 'When does it start?', field: 'start' };
   for (const v of [l.price, l.cost, l.driverPay]) if (v.trim() && !(num(v) >= 0)) return { text: 'Check the amounts', field: 'price' };
   if (l.fulfilment === 'ThirdParty' && !l.providerId) return { text: 'Which partner?', field: 'provider' };
@@ -146,6 +155,37 @@ export default function CreateOrderScreen() {
   const quotationById = useMemo(() => new Map((quotationsQ.data ?? []).map((q) => [q.id, q])), [quotationsQ.data]);
   const locationById = useMemo(() => new Map((locationsQ.data ?? []).map((l) => [l.id, l])), [locationsQ.data]);
   const providerById = useMemo(() => new Map((providersQ.data ?? []).map((p) => [p.id, p])), [providersQ.data]);
+  const catalogueQ = useQuery({ queryKey: ['job-orders', 'catalogue'], queryFn: () => ordersApi.catalogue(), staleTime: 5 * 60_000 });
+  const typeById = useMemo(() => {
+    const m = new Map<string, TypeHit>();
+    for (const sv of catalogueQ.data ?? []) for (const t of sv.types) m.set(t.id, { type: t, service: sv });
+    return m;
+  }, [catalogueQ.data]);
+  const hasTypes = (kind: OrderService) => (catalogueQ.data ?? []).some((sv) => sv.kind === kind && sv.types.length > 0);
+
+  /** Picking a catalogue type fills what it knows (name, unit, prices, who may supply), as on the web; answers start empty. */
+  const pickType = (key: string, typeId: string | null) => {
+    const l = lineOf(key);
+    if (!l) return;
+    if (!typeId) { update(key, { typeId: null, specs: {} }); return; }
+    const hit = typeById.get(typeId);
+    if (!hit) return;
+    const { type: t, service: sv } = hit;
+    const oldName = l.typeId ? typeById.get(l.typeId)?.type.name : undefined;
+    const fulfilment: Fulfil = !sv.own_allowed ? 'ThirdParty' : !sv.partner_allowed ? 'OwnFleet' : l.fulfilment;
+    const patch: Partial<LineDraft> = { typeId, specs: {}, fulfilment };
+    if (l.service === 'Transport') {
+      if (t.unit_price != null && !l.quotationId) patch.price = String(t.unit_price);
+      if (t.unit_cost != null && fulfilment === 'ThirdParty') patch.cost = String(t.unit_cost);
+    } else {
+      if (!l.resource.trim() || l.resource === oldName) patch.resource = t.name;
+      if (t.rate_unit && t.rate_unit !== 'Trip') patch.rateUnit = t.rate_unit;
+      if (t.planned_units != null) patch.units = String(t.planned_units);
+      if (t.unit_price != null) patch.price = String(t.unit_price);
+      if (t.unit_cost != null) patch.cost = String(t.unit_cost);
+    }
+    update(key, patch);
+  };
 
   const update = (key: string, patch: Partial<LineDraft>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const lineOf = (key: string) => lines.find((l) => l.key === key);
@@ -178,7 +218,7 @@ export default function CreateOrderScreen() {
     });
   };
 
-  const problems = useMemo(() => new Map(lines.map((l) => [l.key, lineProblem(l)])), [lines]);
+  const problems = useMemo(() => new Map(lines.map((l) => [l.key, lineProblem(l, l.typeId ? typeById.get(l.typeId) : undefined)])), [lines, typeById]);
   const firstBad = lines.findIndex((l) => problems.get(l.key));
   const formProblem = !customerId ? 'Pick the customer' : !lines.length ? 'Add a service' : firstBad >= 0 ? `${lines[firstBad].service} #${firstBad + 1}: ${problems.get(lines[firstBad].key)!.text.toLowerCase()}` : null;
   const totals = lines.reduce((t, l) => { const m = lineMoney(l); return { price: t.price + m.price, cost: t.cost + m.cost }; }, { price: 0, cost: 0 });
@@ -225,6 +265,8 @@ export default function CreateOrderScreen() {
           provider_id: l.fulfilment === 'ThirdParty' ? l.providerId : null,
           unit_cost: l.fulfilment === 'ThirdParty' || l.service !== 'Transport' ? optNum(l.cost) : null,
           planned_start: zonedWallTimeToUtcIso(l.start.date, l.start.time, tz),
+          service_type_id: l.typeId,
+          spec_values: l.typeId ? l.specs : null,
         };
         if (l.service === 'Transport') {
           return {
@@ -290,6 +332,18 @@ export default function CreateOrderScreen() {
         onSelect: (v) => update(l.key, picker.kind === 'from' ? { fromId: v } : { toId: v }),
         emptyText: locationsQ.isLoading ? 'Loading…' : 'No places saved for this customer yet (add them on the customer’s page)',
         options: (locationsQ.data ?? []).map((p) => ({ value: p.id, label: p.name, sub: p.city || p.address || undefined })),
+      };
+    }
+    if (picker.kind === 'type') {
+      return {
+        title: `${l.service} type`, value: l.typeId ?? '__none', onSelect: (v) => pickType(l.key, v === '__none' ? null : v),
+        options: [
+          { value: '__none', label: 'No type', sub: 'Describe it yourself' },
+          ...(catalogueQ.data ?? []).filter((sv) => sv.kind === l.service).flatMap((sv) => sv.types.map((t) => ({
+            value: t.id, label: t.name, group: sv.name,
+            sub: [t.fields.length ? `${t.fields.length} question${t.fields.length === 1 ? '' : 's'}` : '', t.unit_price != null ? `SAR ${fmtSar(t.unit_price)}` : ''].filter(Boolean).join(' · ') || undefined,
+          }))),
+        ],
       };
     }
     if (picker.kind === 'provider') {
@@ -399,13 +453,26 @@ export default function CreateOrderScreen() {
               const what = l.service === 'Transport'
                 ? `${plural(qty, COUNT_WORD.Transport)}${routeText ? ` · ${routeText}` : ''}`
                 : `${qty} × ${l.resource || l.service}${l.rateUnit === 'Job' ? ' · job' : l.units ? ` · ${l.units} ${l.rateUnit === 'Hour' ? 'h' : 'd'}` : ''}`;
+              const hit = l.typeId ? typeById.get(l.typeId) : undefined;
+              const answers = hit ? specSummary(hit.type.fields, l.specs) : '';
               const who = l.fulfilment === 'ThirdParty' ? (l.providerId ? providerById.get(l.providerId)?.name ?? 'Partner' : 'Partner') : l.service === 'Manpower' ? 'Our crew' : 'Our fleet';
               return (
                 <ServiceCard key={l.key} service={l.service} index={i + 1} problem={pr?.text ?? null} open={openKey === l.key}
                   money={m.price > 0 ? `SAR ${fmtSar(m.price)}` : null}
-                  summary={[what, [whenText(l.start), who].filter(Boolean).join(' · ')]}
+                  summary={[`${hit && l.service === 'Transport' ? `${hit.type.name} · ` : ''}${what}`, [answers, whenText(l.start), who].filter(Boolean).join(' · ')]}
                   onToggle={() => setOpenKey((k) => (k === l.key ? null : l.key))}
                   onRemove={() => { tap(); setLines((ls) => ls.filter((x) => x.key !== l.key)); setOpenKey(null); }}>
+
+                  {/* Catalogue type first: it fills the rest and brings its own questions. */}
+                  {hasTypes(l.service) ? (
+                    <Pick accent={A} icon={Layers} caption="Type" open={pickOpen('type', l.key)}
+                      value={hit?.type.name ?? null} placeholder="From the catalogue" onPress={() => setPicker({ kind: 'type', key: l.key })} />
+                  ) : null}
+                  {hit && hit.type.fields.length ? (
+                    <SpecFields fields={hit.type.fields} values={l.specs} accent={A}
+                      missing={new Set(showErrors && pr?.field === 'spec' && pr.specKey ? [pr.specKey] : [])}
+                      onChange={(k, v) => update(l.key, { specs: { ...l.specs, [k]: v } })} />
+                  ) : null}
 
                   {l.service === 'Transport' ? (
                     <>
@@ -454,7 +521,10 @@ export default function CreateOrderScreen() {
                   {l.service !== 'Transport' ? <Field accent={A} caption="Site" value={l.site} onChangeText={(v) => update(l.key, { site: v })} placeholder="—" /> : null}
 
                   <Choice accent={A} value={l.fulfilment} onChange={(v) => update(l.key, { fulfilment: v })}
-                    options={[{ value: 'OwnFleet', label: l.service === 'Manpower' ? 'Our crew' : 'Our fleet', icon: l.service === 'Manpower' ? Users : Truck }, { value: 'ThirdParty', label: 'Partner', icon: Handshake }]} />
+                    options={[
+                      { value: 'OwnFleet', label: l.service === 'Manpower' ? 'Our crew' : 'Our fleet', icon: l.service === 'Manpower' ? Users : Truck, disabled: hit ? !hit.service.own_allowed : false },
+                      { value: 'ThirdParty', label: 'Partner', icon: Handshake, disabled: hit ? !hit.service.partner_allowed : false },
+                    ]} />
                   {l.fulfilment === 'ThirdParty' ? (
                     <Pick accent={A} icon={Handshake} caption="Partner" error={bad('provider')} open={pickOpen('provider', l.key)}
                       value={l.providerId ? providerById.get(l.providerId)?.name : null} placeholder="Pick a partner" onPress={() => setPicker({ kind: 'provider', key: l.key })} />

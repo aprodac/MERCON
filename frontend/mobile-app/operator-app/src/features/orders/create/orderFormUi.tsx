@@ -9,7 +9,7 @@
  */
 import React, { useState } from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet, type KeyboardTypeOptions } from 'react-native';
-import { AlertCircle, Check, ChevronDown, ChevronUp, Plus, Trash2, type LucideIcon } from 'lucide-react-native';
+import { AlertCircle, Check, ChevronDown, ChevronUp, Lock, Plus, Trash2, type LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { CompanyAvatar, tap } from '../../trips/create/components/ui';
 import { SERVICE_LOOK } from '../orderBits';
@@ -19,7 +19,7 @@ export interface Accent { bg: string; fg: string }
 export const BRAND: Accent = { bg: Colors.primaryLight, fg: Colors.primary };
 export const GOOD: Accent = { bg: '#EAF3DE', fg: '#27500A' };
 export const WARN: Accent = { bg: '#FAEEDA', fg: '#854F0B' };
-const BAD: Accent = { bg: '#FDECEC', fg: '#B42318' };
+export const BAD: Accent = { bg: '#FDECEC', fg: '#B42318' };
 export const accentOf = (s: OrderService): Accent => ({ bg: SERVICE_LOOK[s].bg, fg: SERVICE_LOOK[s].fg });
 
 const glow = (c: string) => ({ shadowColor: c, shadowOpacity: 0.28, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 4 });
@@ -123,20 +123,23 @@ export function Field({ caption, value, onChangeText, placeholder, keyboardType,
 
 /* ───────── Choice (segmented) ───────── */
 
-export function Choice<T extends string>({ options, value, onChange, accent = BRAND }: {
-  options: { value: T; label: string; icon?: LucideIcon }[];
+export function Choice<T extends string>({ options, value, onChange, accent = BRAND, error }: {
+  /** `disabled`: shown greyed with a lock, can't be picked (e.g. a catalogue type only partners supply). */
+  options: { value: T; label: string; icon?: LucideIcon; disabled?: boolean }[];
   value: T;
   onChange: (v: T) => void;
   accent?: Accent;
+  /** Nothing picked yet and an answer is needed (after Confirm was tried). */
+  error?: boolean;
 }) {
   return (
-    <View style={x.choice} accessibilityRole="radiogroup">
+    <View style={[x.choice, error && { backgroundColor: BAD.bg }]} accessibilityRole="radiogroup">
       {options.map((o) => {
         const on = o.value === value;
-        const Icon = on ? Check : o.icon;
+        const Icon = on ? Check : o.disabled ? Lock : o.icon;
         return (
-          <Pressable key={o.value} onPress={() => { if (!on) { tap(); onChange(o.value); } }} accessibilityRole="radio" accessibilityState={{ selected: on }}
-            style={({ pressed }) => [x.choiceItem, on && x.choiceOn, pressed && !on && x.pressed]}>
+          <Pressable key={o.value} disabled={o.disabled} onPress={() => { if (!on) { tap(); onChange(o.value); } }} accessibilityRole="radio" accessibilityState={{ selected: on, disabled: !!o.disabled }}
+            style={({ pressed }) => [x.choiceItem, on && x.choiceOn, o.disabled && { opacity: 0.45 }, pressed && !on && x.pressed]}>
             {Icon ? <Icon size={14} color={on ? accent.fg : Colors.gray400} strokeWidth={on ? 3 : 2.2} /> : null}
             <Text style={[x.choiceText, on && { color: accent.fg, fontWeight: '800' }]} numberOfLines={1}>{o.label}</Text>
           </Pressable>

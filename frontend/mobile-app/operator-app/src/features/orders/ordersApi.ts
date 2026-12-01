@@ -145,9 +145,42 @@ export const STATUS_TONE: Record<OrderStatus, 'good' | 'warn' | 'bad' | 'muted' 
   Draft: 'muted', Confirmed: 'warn', InProgress: 'info', Completed: 'good', Cancelled: 'bad',
 };
 
+/** A question a catalogue type asks on an order line (server: services/jobOrders/catalogue.ts FieldDef). */
+export interface CatalogueField {
+  key: string;
+  label: string;
+  type: 'text' | 'number' | 'select' | 'yesno' | 'date';
+  options?: string[];
+  unit?: string | null;
+  required: boolean;
+  hint?: string | null;
+  on_invoice?: boolean;
+}
+export interface CatalogueType {
+  id: string;
+  serviceId: string;
+  name: string;
+  rate_unit: 'Trip' | 'Hour' | 'Day' | 'Job' | null;
+  planned_units: number | null;
+  unit_price: number | null;
+  unit_cost: number | null;
+  fields: CatalogueField[];
+}
+export interface CatalogueService {
+  id: string;
+  name: string;
+  kind: OrderService;
+  own_allowed: boolean;
+  partner_allowed: boolean;
+  types: CatalogueType[];
+}
+
 /** One service of a new order — POST /job-orders `lines[]` (server: createJobOrderBody). */
 export interface NewOrderLine {
   service: OrderService;
+  /** Catalogue type and its answers (dates "YYYY-MM-DD", yes/no as booleans). */
+  service_type_id?: string | null;
+  spec_values?: Record<string, string | boolean> | null;
   quotation_id?: string | null;
   origin_location_id?: string | null;
   destination_location_id?: string | null;
@@ -208,6 +241,13 @@ export const ordersApi = {
     try {
       const { data } = await api.post('/job-orders', body);
       return { order: data.data, created: (data.trips?.created?.length ?? 0) + (data.trips?.work_created?.length ?? 0), failed: data.trips?.failed ?? [] };
+    } catch (e) { return problem(e); }
+  },
+  /** Active services and types of the company's catalogue (Orders → Service catalogue on the web). */
+  async catalogue(): Promise<CatalogueService[]> {
+    try {
+      const { data } = await api.get('/job-orders/catalogue');
+      return data.data ?? [];
     } catch (e) { return problem(e); }
   },
   /** Names used on earlier orders (requested by, equipment, workers, sites), for quick picks. */
