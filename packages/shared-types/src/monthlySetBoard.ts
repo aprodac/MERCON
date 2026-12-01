@@ -38,6 +38,34 @@ export interface MonthlyBoardCompany {
   days: { date: string; trips: MonthlyBoardTrip[] }[];
 }
 
+/**
+ * Boards of several months as one: each customer once, its days and trips combined, a trip
+ * never twice. A set reaches into the next / previous month, so screens load two months —
+ * joined as they came, every customer showed twice on the 1st of a month (TestFlight 1 Dec,
+ * "showing two times": JDL 0/4 done, JDL 0/4 done).
+ */
+export function mergeMonthlyBoards<C extends MonthlyBoardCompany>(lists: C[][]): C[] {
+  // The first month's entry keeps its other fields (totals, drivers…); days and trips are combined.
+  const byCustomer = new Map<string, { company: C; customer: C['customer']; days: Map<string, Map<string, MonthlyBoardTrip>> }>();
+  for (const list of lists) {
+    for (const c of list) {
+      let entry = byCustomer.get(c.customer.id);
+      if (!entry) byCustomer.set(c.customer.id, (entry = { company: c, customer: c.customer, days: new Map() }));
+      else if (!entry.customer.logo_url && c.customer.logo_url) entry.customer = c.customer;
+      for (const d of c.days) {
+        let trips = entry.days.get(d.date);
+        if (!trips) entry.days.set(d.date, (trips = new Map()));
+        for (const t of d.trips) if (!trips.has(t.id)) trips.set(t.id, t);
+      }
+    }
+  }
+  return [...byCustomer.values()].map(({ company, customer, days }) => ({
+    ...company,
+    customer,
+    days: [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, trips]) => ({ date, trips: [...trips.values()] })),
+  }));
+}
+
 /** A monthly-billed trip (the board's billing_type carries "Monthly"). */
 export const isMonthlyTrip = (t: Pick<MonthlyBoardTrip, 'billing_type'>): boolean =>
   /^\s*monthly\s*$/i.test(t.billing_type ?? '');

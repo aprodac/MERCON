@@ -257,6 +257,27 @@ export function isDutyCategory(category?: string | null): boolean {
 }
 
 /**
+ * The stops to show for a trip. A 10 / 12 hours duty is booked with placeholder stops (Riyadh →
+ * Riyadh) the truck never checks in at; its real stops are the loads / offloads made from the
+ * driver's sends ("Riyadh load 1", "offload 1"). Once one has a time, a stop with no time and no
+ * send on it is just the plan and is left out — else it sat between the real ones, ticked done on
+ * the customer link, as a stray map pin, and as the "next stop" (TestFlight 14 Nov TRP-0252; owner
+ * 1 Dec, iMile link "order fully wrong"). Before the first one the plan is all there is, so it
+ * stays. Any other trip: every stop. `categories`: the trip's rate category / quotation line type.
+ */
+export function dutyStopsShown<S extends { id?: string; actual_arrival?: unknown; actual_departure?: unknown }>(
+  stops: S[],
+  categories: string | null | undefined | Array<string | null | undefined>,
+  sentOn?: ReadonlySet<string>,
+): S[] {
+  const cats = Array.isArray(categories) ? categories : [categories];
+  if (!cats.some((c) => isDutyCategory(c))) return stops;
+  const timed = (s: S) => s.actual_arrival != null || s.actual_departure != null;
+  if (!stops.some(timed)) return stops;
+  return stops.filter((s) => timed(s) || (s.id != null && !!sentOn?.has(s.id)));
+}
+
+/**
  * When a 10 / 12 hours duty ends: its real start + its hours once started (TestFlight 9 Nov:
  * "Kashif started at 20:01, 10 hours duty, it should end at 06:01 but shows 08:00" — the
  * planned end was shown). Not started yet: the planned start + its hours, else the planned end.

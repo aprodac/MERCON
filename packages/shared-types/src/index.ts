@@ -1280,6 +1280,7 @@ export * from './saudiPlate';
 export * from './quotationRef';
 export * from './statusMessage';
 export * from './fleetRules';
+export * from './tripMapStops';
 export * from './driverNotificationText';
 export * from './tripLog';
 export * from './tripLogRead';

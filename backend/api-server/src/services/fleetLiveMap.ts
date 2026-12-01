@@ -17,7 +17,7 @@
  * pin on a city centre.
  */
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { dutyEndsAt, dutyHours, isDelayedNotStarted } from '@mercon/shared-types';
+import { dutyEndsAt, dutyHours, dutyStopsShown, isDelayedNotStarted } from '@mercon/shared-types';
 
 interface LatestTripFix {
   tripId: string;
@@ -71,6 +71,8 @@ export interface LiveStop {
   actual_departure: string | null;
   /** 0 the way out, 1 the way back (round trip). */
   leg_index?: number | null;
+  /** The pin is someone's real pin (EXACT), not a guess from a place name — maps leave far-off guesses out (shared-types placeMapStops). */
+  exact?: boolean;
 }
 
 export interface LiveUnit {
@@ -178,6 +180,8 @@ export interface LiveTripRow {
   updatedAt: Date;
   customerId?: string | null;
   rate_category?: string | null;
+  /** The quotation's line type — says "10 / 12 hours" when the trip's own category is empty. */
+  quotation?: { line_type: string | null } | null;
   customer: { name: string; logo_url: string | null } | null;
   driver: LiveDriverRow | null;
   stops: Array<{
@@ -192,6 +196,7 @@ export interface LiveTripRow {
     actual_arrival: Date | null;
     actual_departure: Date | null;
     leg_index?: number | null;
+    location_coordinate_precision?: string | null;
   }>;
 }
 
@@ -283,8 +288,7 @@ function driverOut(d: LiveDriverRow | null): LiveUnit['driver'] {
 
 export function tripOut(t: LiveTripRow | undefined): LiveUnit['trip'] {
   if (!t) return null;
-  const stops: LiveStop[] = [...t.stops]
-    .sort((a, b) => a.stop_sequence - b.stop_sequence)
+  const stops: LiveStop[] = dutyStopsShown([...t.stops].sort((a, b) => a.stop_sequence - b.stop_sequence), [t.rate_category, t.quotation?.line_type])
     .map((s) => ({
       id: s.id,
       sequence: s.stop_sequence,
@@ -297,6 +301,7 @@ export function tripOut(t: LiveTripRow | undefined): LiveUnit['trip'] {
       actual_arrival: iso(s.actual_arrival),
       actual_departure: iso(s.actual_departure),
       leg_index: s.leg_index ?? null,
+      exact: s.location_coordinate_precision === 'EXACT',
     }));
   // Same rule the driver app routes by: the first stop not yet arrived at.
   const next = stops.findIndex((s) => s.actual_arrival === null);
@@ -496,6 +501,7 @@ export async function loadLiveUnits(db: PrismaClient): Promise<LiveUnit[]> {
         vehicleId: true,
         customerId: true,
         rate_category: true,
+        quotation: { select: { line_type: true } },
         actual_start: true,
         driver_workflow_state: true,
         planned_start: true,
@@ -517,6 +523,7 @@ export async function loadLiveUnits(db: PrismaClient): Promise<LiveUnit[]> {
             actual_arrival: true,
             actual_departure: true,
             leg_index: true,
+            location_coordinate_precision: true,
           },
         },
       },

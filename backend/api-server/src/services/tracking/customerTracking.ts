@@ -26,7 +26,7 @@ import { SHARE_LINK_TTL_DAYS, newShareToken } from '../operatorInbox';
 import { loadTripOverview, thinPath, type TripOverview, type TripPhase } from '../tripOverview';
 import { loadTripMedia, type LiveStop, type LiveTripMedia } from '../fleetLiveMap';
 import { publicImage } from './publicImages';
-import { whatsAppGroupUrl, TRUCK_MAX_KPH, truckDriveSeconds, transitPlan, isDutyCategory, TRANSIT_GRACE_MIN } from '@mercon/shared-types';
+import { whatsAppGroupUrl, TRUCK_MAX_KPH, truckDriveSeconds, transitPlan, isDutyCategory, dutyHours, TRANSIT_GRACE_MIN } from '@mercon/shared-types';
 import { logLinkOpen } from './linkOpens';
 import { namesFor, placeKey } from '../geo/placeNames';
 
@@ -122,6 +122,8 @@ export interface PublicTracking {
     phase: TripPhase;
     /** "Khamis Mushayt ⇄ Muhayil" — see routeLabel. */
     route_label: string | null;
+    /** 10 / 12 for a 10 / 12 hours duty (loads and offloads in one city, no fixed route); else null. */
+    duty_hours: 10 | 12 | null;
     started_at: string | null;
     finished_at: string | null;
     planned_start: string | null;
@@ -169,6 +171,8 @@ export interface TrackingTripMeta {
   vehicle_type: string | null;
   /** The line type: a 10 / 12 h duty has no transit time to judge stops by. */
   rate_category?: string | null;
+  /** The quotation's line type — says "10 / 12 hours" when the trip's own category is empty. */
+  quotation?: { line_type: string | null } | null;
   planned_start: Date | null;
   actual_start: Date | null;
   actual_end: Date | null;
@@ -432,6 +436,7 @@ export function buildPublicTracking(input: {
       ref: meta.ref_id,
       phase,
       route_label: routeLabel(stops.map((s) => s.name)),
+      duty_hours: dutyHours(meta.rate_category) ?? dutyHours(meta.quotation?.line_type),
       started_at: meta.actual_start?.toISOString() ?? null,
       finished_at: meta.actual_end?.toISOString() ?? null,
       planned_start: meta.planned_start?.toISOString() ?? null,
@@ -550,7 +555,7 @@ export const CUSTOMER_TRACKING_SELECT = {
 
 const META_SELECT = {
   created_by: true,
-  ref_id: true, status: true, vehicle_type: true, rate_category: true, planned_start: true, actual_start: true, actual_end: true, updatedAt: true, is_third_party: true,
+  ref_id: true, status: true, vehicle_type: true, rate_category: true, quotation: { select: { line_type: true } }, planned_start: true, actual_start: true, actual_end: true, updatedAt: true, is_third_party: true,
   vehicle: { select: { id: true, plate_number: true, asset_type: true, image_url: true } },
   driver: { select: { id: true, first_name: true, avatar_url: true } },
   subcontract: { select: { vehiclePlate: true, vehicleType: true, driverName: true } },

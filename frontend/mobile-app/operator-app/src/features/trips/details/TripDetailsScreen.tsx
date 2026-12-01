@@ -28,7 +28,7 @@ import {
 import { PickerSheet, niceName, type PickerOption } from '../create/components/ui';
 import { fmtClash } from '../create/assignModel';
 import { useTripDetails } from './useTripDetails';
-import { ago, digits, distanceFromStop, hoursText, makeFormatters, mapsLink, metersText, minutesText, nextActionFor, photoPinsForStop, sendStatus, sortedStops, stopName, updateForLogEntry, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
+import { ago, digits, distanceFromStop, makeFormatters, mapsLink, metersText, minutesText, nextActionFor, photoPinsForStop, sendStatus, shownStops, sortedStops, stopName, updateForLogEntry, mapStatusOf, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
 import { needsPin } from './components/StopsTab';
 import { TripMap } from './components/TripMap';
 import { TripHeader } from './components/TripHeader';
@@ -221,16 +221,33 @@ export default function TripDetailsScreen() {
   /** Customer-app trips: where the stop list sits inside the tab (it is inside the one Stops card). */
   const stopsBaseY = useRef(0);
   const [focusStop, setFocusStop] = useState<string | null>(params.stop ?? null);
-  const scrolledToStop = useRef(false);
-  const onStopLayout = useCallback((stopId: string, y: number) => {
-    if (stopId !== params.stop || scrolledToStop.current) return;
-    scrolledToStop.current = true;
+  // The stop to scroll to once it is laid out: the one in the link, or a pin tapped on the map.
+  const pendingStop = useRef<string | null>(params.stop ?? null);
+  const stopY = useRef<Record<string, number>>({});
+  const scrollToStop = useCallback((y: number) => {
     // After this frame, so the tab body's own position is known too.
     setTimeout(() => {
       scrollRef.current?.scrollTo({ y: Math.max(0, tabBodyY.current + stopsBaseY.current + y - insets.top - 80), animated: true });
     }, 150);
-    setTimeout(() => setFocusStop(null), 4000);
-  }, [params.stop, insets.top]);
+  }, [insets.top]);
+  const onStopLayout = useCallback((stopId: string, y: number) => {
+    stopY.current[stopId] = y;
+    if (stopId !== pendingStop.current) return;
+    pendingStop.current = null;
+    scrollToStop(y);
+    setTimeout(() => setFocusStop((f) => (f === stopId ? null : f)), 4000);
+  }, [scrollToStop]);
+  /** A pin tapped on the map: that stop, open and highlighted, in the Stops tab. */
+  const openStopFromMap = useCallback((stopId: string) => {
+    setFullMap(false);
+    setTab('stops');
+    setFocusStop(stopId);
+    const y = stopY.current[stopId];
+    if (y != null) {
+      scrollToStop(y);
+      setTimeout(() => setFocusStop((f) => (f === stopId ? null : f)), 4000);
+    } else pendingStop.current = stopId; // laid out once the tab opens
+  }, [scrollToStop]);
   // `photo=<document id>`: open the viewer on the photo set holding it once the trip's
   // updates arrive. Photos older than the updates window stay on the stop instead.
   const [photoLinkDone, setPhotoLinkDone] = useState(false);
@@ -281,12 +298,15 @@ export default function TripDetailsScreen() {
   }
 
   const stops = sortedStops(trip);
+  // A duty's map leaves out its booked Riyadh → Riyadh pins once real stops exist (shownStops).
+  const mapStops = shownStops(trip);
   const next = nextActionFor(trip.status);
   // Not started yet and planned for a later day: the status buttons wait for that day
   // (a trip booked for the 28th must not be marked loaded today by mistake).
   const startDay = trip.planned_start ? f.dayKey(trip.planned_start) : null;
   const notYet = !!next && (trip.status === 'Scheduled' || trip.status === 'Loading') && !!startDay && startDay > f.dayKey(new Date().toISOString());
   const position = overview?.unit?.position ? { lat: overview.unit.position.lat, lng: overview.unit.position.lng } : null;
+  const mapStatus = mapStatusOf(trip, overview?.unit?.position ?? null, phase, remaining, f);
   const gps = overview?.unit?.position;
   const liveView = phase === 'active' && !!gps;
   // The driver has progress the office can take back (not before Start, not once invoiced / cancelled).
@@ -720,16 +740,14 @@ export default function TripDetailsScreen() {
         {/* 0 · map + header */}
         <View>
           <View style={s.mapClip}>
-            <TripMap stops={stops} overview={overview} phase={phase} height={MAP_H} padding={{ top: insets.top + 24, bottom: 60 }} />
+            <TripMap stops={mapStops} overview={overview} phase={phase} duty={!!dutyOf(trip)} onStopPress={openStopFromMap} height={MAP_H} padding={{ top: insets.top + 24, bottom: 60 }} />
           </View>
           <View style={s.mapBottom}>
-            {gps && phase === 'active' ? (
-              <View style={s.gpsChip}>
-                <View style={[s.gpsDot, { backgroundColor: gps.fresh ? '#1F9D55' : '#D97706' }]} />
-                <Text style={s.gpsText}>
-                  {gps.fresh ? 'Live' : `Seen ${ago(gps.recorded_at)}`}
-                  {remaining ? ` · ${remaining.approx ? '~' : ''}${Math.round(remaining.km)} km · ${hoursText(remaining.sec).toLowerCase()}` : ''}
-                </Text>
+            {mapStatus ? (
+              // What the trip is doing right now, in one line (tripDetailsModel.mapStatusOf).
+              <View style={[s.gpsChip, { flexShrink: 1, marginRight: 8 }]}>
+                <View style={[s.gpsDot, { backgroundColor: mapStatus.tone === 'live' ? '#1F9D55' : mapStatus.tone === 'stale' ? '#D97706' : mapStatus.tone === 'planned' ? '#7651D6' : '#A1A1AA' }]} />
+                <Text style={[s.gpsText, { flexShrink: 1 }]} numberOfLines={1}>{mapStatus.text}</Text>
               </View>
             ) : <View />}
             {liveView ? (
@@ -800,7 +818,7 @@ export default function TripDetailsScreen() {
                 onSetPin={(st) => openPin(st)}
                 onEditStops={() => router.push({ pathname: '/trip-edit', params: { id: trip.id } })}
                 focusStopId={focusStop}
-                onStopLayout={params.stop ? onStopLayout : undefined}
+                onStopLayout={onStopLayout}
                 onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
                 onRestorePhotos={restorePhotos}
                 onUndoStepBack={undoStepBack}
@@ -843,7 +861,7 @@ export default function TripDetailsScreen() {
               onSetPin={(st) => openPin(st)}
                 onEditStops={() => router.push({ pathname: '/trip-edit', params: { id: trip.id } })}
               focusStopId={focusStop}
-              onStopLayout={params.stop ? onStopLayout : undefined}
+              onStopLayout={onStopLayout}
               onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
               onRestorePhotos={restorePhotos}
               onUndoStepBack={undoStepBack}
@@ -1003,7 +1021,7 @@ export default function TripDetailsScreen() {
       {/* Full-screen map */}
       <Modal visible={fullMap} animationType="slide" onRequestClose={() => setFullMap(false)} statusBarTranslucent>
         <View style={{ flex: 1, backgroundColor: PAGE }}>
-          <TripMap stops={stops} overview={overview} phase={phase} interactive padding={{ top: insets.top + 70, bottom: 60 }} />
+          <TripMap stops={mapStops} overview={overview} phase={phase} duty={!!dutyOf(trip)} onStopPress={openStopFromMap} interactive padding={{ top: insets.top + 70, bottom: 60 }} />
           <TouchableOpacity style={[s.back, { top: insets.top + 8 }]} onPress={() => setFullMap(false)} accessibilityLabel="Close map">
             <X size={20} color={INK} strokeWidth={2.4} />
           </TouchableOpacity>
