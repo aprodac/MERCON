@@ -1,7 +1,7 @@
 /** The last look before creating: who for, where, when, who drives, and the money. */
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
-import { CalendarDays, Clock3, TriangleAlert, FileText, Handshake, Receipt, Truck, Users } from 'lucide-react-native';
+import { CalendarDays, Clock3, Pencil, TriangleAlert, FileText, Handshake, Receipt, Truck, Users } from 'lucide-react-native';
 import { Colors, Spacing, Radius } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { addDaysToDateStr, dropoffDayOffset, lineTypeLabel, returnLegDayOffsets, sameDayWarning, stopKindAt, truckClassOfVehicle, type SameDayConflict } from '@mercon/shared-types';
@@ -10,6 +10,7 @@ import { UNASSIGNED, type CreateTripForm } from '../useCreateTrip';
 import type { OperatorDriverOption } from '../../../../lib/operator';
 import { CompanyAvatar, fmtDay, fmtSar, initialsOf, niceName, shortName } from './ui';
 import { transitText } from './TransitSheet';
+import { WhenSheet } from './WhenSheet';
 
 const fullName = (d?: { first_name?: string; last_name?: string } | null) => (d ? niceName(`${d.first_name || ''} ${d.last_name || ''}`.trim()) : '');
 
@@ -66,6 +67,8 @@ export function ReviewSheet({
   checking?: boolean;
 }) {
   const [pastChoice, setPastChoice] = useState<'Completed' | 'Incomplete' | null>(null);
+  // Change the pickup / drop-off time right here (TestFlight 1 Dec: "time edit option in review").
+  const [timePick, setTimePick] = useState<'pickup' | 'dropoff' | null>(null);
   // Only past trips need a choice; for the rest submit() ignores it (a null here left Create doing nothing).
   const needsChoice = form.pastTripCount > 0 && pastChoice === null;
   const asCompleted = form.pastTripCount > 0 && pastChoice === 'Completed';
@@ -172,11 +175,13 @@ export function ReviewSheet({
                   </View>
                 ) : null}
               </View>
-              <Text style={styles.muted}>
-                {form.isRoundTrip
-                  ? `Every run: ${runDay(0)} ${slot.pickupTime} → ${runDay(dropoffDayOffset(slot))} ${slot.dropoffTime}`
-                  : `Every day ${slot.pickupTime} → ${slot.dropoffTime}`}
-              </Text>
+              {/* The times are tappable: change them here instead of going back (TestFlight 1 Dec). */}
+              <View style={styles.timeLine}>
+                <Text style={styles.muted}>{form.isRoundTrip ? `Every run: ${runDay(0)}` : 'Every day'}</Text>
+                <TimeChip value={slot.pickupTime} label="Change pickup time" onPress={() => setTimePick('pickup')} />
+                <Text style={styles.muted}>{form.isRoundTrip ? `→ ${runDay(dropoffDayOffset(slot))}` : '→'}</Text>
+                <TimeChip value={slot.dropoffTime} label="Change drop-off time" onPress={() => setTimePick('dropoff')} />
+              </View>
               {form.isRoundTrip && slot.returnPickupTime ? (
                 <Text style={styles.muted}>
                   {`Way back: loads ${runDay(returnLegDayOffsets(slot).pickup ?? 0)} ${slot.returnPickupTime}`}
@@ -191,21 +196,21 @@ export function ReviewSheet({
             </>
           ) : (
             <View style={styles.when}>
-              <View style={styles.whenTile}>
+              <TouchableOpacity style={styles.whenTile} onPress={() => setTimePick('pickup')} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Change pickup time">
                 <Text style={styles.whenCap}>Pickup</Text>
                 <Text style={styles.whenDay}>{fmtDay(slot.date)}</Text>
-                <Text style={styles.whenTime}>{slot.pickupTime}</Text>
-              </View>
+                <View style={styles.whenEdit}><Text style={styles.whenTime}>{slot.pickupTime}</Text><Pencil size={12} color={Colors.primary} strokeWidth={2.4} /></View>
+              </TouchableOpacity>
               <View style={styles.whenMid}>
                 <View style={styles.whenDash} />
                 <Text style={styles.whenLen}>{durationText(slot.date, slot.pickupTime, slot.dropoffDate || slot.date, slot.dropoffTime)}</Text>
                 <View style={styles.whenDash} />
               </View>
-              <View style={[styles.whenTile, { alignItems: 'flex-end' }]}>
+              <TouchableOpacity style={[styles.whenTile, { alignItems: 'flex-end' }]} onPress={() => setTimePick('dropoff')} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel="Change drop-off time">
                 <Text style={styles.whenCap}>Drop-off</Text>
                 <Text style={styles.whenDay}>{fmtDay(slot.dropoffDate || slot.date)}</Text>
-                <Text style={styles.whenTime}>{slot.dropoffTime}</Text>
-              </View>
+                <View style={styles.whenEdit}><Text style={styles.whenTime}>{slot.dropoffTime}</Text><Pencil size={12} color={Colors.primary} strokeWidth={2.4} /></View>
+              </TouchableOpacity>
             </View>
           )}
           {!form.daysMode && form.isRoundTrip && slot.returnPickupTime ? (
@@ -330,6 +335,32 @@ export function ReviewSheet({
           </TouchableOpacity>
         </>
       )}
+      {/* The same time sheets as the Schedule step, opened from the review. */}
+      <WhenSheet
+        visible={timePick === 'pickup'}
+        title="Pickup"
+        mode={form.daysMode ? 'time' : 'datetime'}
+        value={{ date: slot.date || form.today, time: slot.pickupTime }}
+        today={form.today}
+        tz={form.tz}
+        onDone={(v) => { form.updateSlot({ date: v.date, pickupTime: v.time }); setTimePick(null); }}
+        onClose={() => setTimePick(null)}
+      />
+      <WhenSheet
+        visible={timePick === 'dropoff'}
+        title="Drop-off"
+        mode={form.daysMode ? 'time' : 'datetime'}
+        value={{ date: slot.dropoffDate || slot.date || form.today, time: slot.dropoffTime, day: dropoffDayOffset(slot) }}
+        from={slot.pickupTime ? { date: slot.date || form.today, time: slot.pickupTime, day: 0 } : undefined}
+        days={form.daysMode && form.isRoundTrip}
+        today={form.today}
+        tz={form.tz}
+        onDone={(v) => {
+          form.setDropoff(form.daysMode ? { dropoffTime: v.time, dropoffDay: form.isRoundTrip ? v.day : undefined } : { dropoffDate: v.date, dropoffTime: v.time });
+          setTimePick(null);
+        }}
+        onClose={() => setTimePick(null)}
+      />
     </AppModal>
     </EditCtx.Provider>
   );
@@ -461,7 +492,21 @@ function durationText(d1: string, t1: string, d2: string, t2: string): string {
   return `${h ? `${h} h` : ''}${h && m ? ' ' : ''}${m ? `${m} min` : ''}`;
 }
 
+/** A time in the review you can tap to change ("14:00 ✎"). */
+function TimeChip({ value, label, onPress }: { value?: string; label: string; onPress: () => void }) {
+  return (
+    <TouchableOpacity onPress={onPress} hitSlop={6} style={styles.timeChip} activeOpacity={0.7} accessibilityRole="button" accessibilityLabel={label}>
+      <Text style={styles.timeChipText}>{value || '--:--'}</Text>
+      <Pencil size={11} color={Colors.primary} strokeWidth={2.4} />
+    </TouchableOpacity>
+  );
+}
+
 const styles = StyleSheet.create({
+  timeLine: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 },
+  timeChip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 3, backgroundColor: 'rgba(224,80,59,0.08)', borderWidth: 1, borderColor: 'rgba(224,80,59,0.25)' },
+  timeChipText: { fontSize: 13, fontWeight: '700', color: Colors.charcoal, fontVariant: ['tabular-nums'] },
+  whenEdit: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   changeText: { fontSize: 13, fontWeight: '800', color: Colors.primary },
   ttRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8, paddingTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.gray200 },
   ttCap: { fontSize: 12, fontWeight: '700', color: Colors.gray500 },
