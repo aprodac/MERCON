@@ -20,7 +20,7 @@ import { View, Text, ScrollView, Pressable, StyleSheet, KeyboardAvoidingView, Pl
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowLeft, Briefcase, CalendarDays, Check, ChevronDown, ChevronUp, CircleDot, Clock, FileText, Handshake, Layers, MapPin, Tag as TagIcon, Truck, Users, Wrench } from 'lucide-react-native';
+import { AlertCircle, ArrowLeft, Briefcase, CalendarDays, Check, ChevronDown, ChevronUp, CircleDot, Clock, FileText, Handshake, Layers, ListOrdered, MapPin, Tag as TagIcon, Truck, User, Users, Wrench } from 'lucide-react-native';
 import { addDaysToDateStr, dateInZone, zonedWallTimeToUtcIso } from '@mercon/shared-types';
 import { Colors, Spacing } from '@mercon/mobile-shared/theme/tokens';
 import { CompanyAvatar, PickerSheet, SkeletonRows, fmtDay, fmtSar, tap, type PickerOption } from '../../trips/create/components/ui';
@@ -28,6 +28,7 @@ import { WhenSheet, type WhenValue } from '../../trips/create/components/WhenShe
 import { getQuotationRoute, operatorService } from '../../../lib/operator';
 import { ordersApi, type CatalogueService, type CatalogueType, type NewOrderLine, type OrderService } from '../ordersApi';
 import { SpecFields, specProblem, specSummary, type SpecValues } from './SpecFields';
+import { DriverPickSheet, useFleetLookups, type DriverPickContext } from './DriverPickSheet';
 import { BRAND, Choice, CustomerCard, Field, GOOD, Note, Pick, ServiceAdder, ServiceCard, StepStrip, WARN, accentOf, type StepState } from './orderFormUi';
 
 type Fulfil = 'OwnFleet' | 'ThirdParty';
@@ -58,7 +59,15 @@ interface LineDraft {
   // Catalogue type (Orders → Service catalogue) and its answers
   typeId: string | null;
   specs: SpecValues;
+  // Own-fleet transport: who drives — later (on the order), the same for every trip, or each trip
+  driverMode: DriverMode;
+  same: TripPick;
+  each: TripPick[];
 }
+
+type DriverMode = 'later' | 'same' | 'each';
+interface TripPick { driver_id: string | null; vehicle_id: string | null }
+const NO_PICK: TripPick = { driver_id: null, vehicle_id: null };
 
 /** A catalogue type with the service it belongs to (kind, who may supply it). */
 type TypeHit = { type: CatalogueType; service: CatalogueService };
@@ -80,12 +89,24 @@ const newLine = (service: OrderService, start: WhenValue): LineDraft => ({
   key: `l${++seq}`, service, routeMode: 'quotation', quotationId: null, fromId: null, toId: null, driverPay: '', interval: '24',
   resource: '', rateUnit: service === 'Manpower' ? 'Day' : 'Hour', units: '', site: '',
   quantity: '1', start, price: '', fulfilment: 'OwnFleet', providerId: null, cost: '', typeId: null, specs: {},
+  driverMode: 'later', same: NO_PICK, each: [],
 });
 
 const num = (s: string) => { const n = Number(String(s).replace(/,/g, '')); return Number.isFinite(n) ? n : NaN; };
 const optNum = (s: string) => (s.trim() === '' ? null : num(s));
 const whenText = (w: WhenValue) => (w.date && w.time ? `${fmtDay(w.date)} · ${w.time}` : '');
 const plural = (n: number, [one, many]: [string, string]) => `${n} ${n === 1 ? one : many}`;
+
+/** The picks to send, one per trip (null = nobody yet), or null when nobody is picked at all. Own-fleet transport only. */
+function picksOf(l: LineDraft): (TripPick | null)[] | null {
+  if (l.service !== 'Transport' || l.fulfilment !== 'OwnFleet') return null;
+  const q = num(l.quantity);
+  if (!Number.isInteger(q) || q < 1 || q > MAX_TRIPS) return null;
+  const mode: DriverMode = q === 1 ? 'same' : l.driverMode;
+  if (mode === 'later') return null;
+  const list = Array.from({ length: q }, (_, i) => (mode === 'same' ? l.same : l.each[i] ?? NO_PICK));
+  return list.some((p) => p.driver_id || p.vehicle_id) ? list.map((p) => (p.driver_id || p.vehicle_id ? { ...p } : null)) : null;
+}
 
 /** What's missing on a service, in the server's words (createJobOrderBody), and the field it is about. */
 function lineProblem(l: LineDraft, hit?: TypeHit): { text: string; field: FieldKey; specKey?: string } | null {
@@ -141,6 +162,8 @@ export default function CreateOrderScreen() {
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [picker, setPicker] = useState<Picker | null>(null);
   const [when, setWhen] = useState<When | null>(null);
+  /** The driver / truck sheet: which service, what, and for which trip ('same' = all of them). */
+  const [drv, setDrv] = useState<{ key: string; kind: 'driver' | 'truck'; trip: number | 'same' } | null>(null);
   const [showErrors, setShowErrors] = useState(false);
   const [saving, setSaving] = useState<'draft' | 'confirm' | null>(null);
 
@@ -162,6 +185,81 @@ export default function CreateOrderScreen() {
     return m;
   }, [catalogueQ.data]);
   const hasTypes = (kind: OrderService) => (catalogueQ.data ?? []).some((sv) => sv.kind === kind && sv.types.length > 0);
+
+  // Drivers and trucks (names on the form) and the live double-booking check, as on the web.
+  const ownTransport = lines.some((l) => l.service === 'Transport' && l.fulfilment === 'OwnFleet');
+  const fleet = useFleetLookups(ownTransport);
+  const tripStartIso = (l: LineDraft, i: number) => {
+    if (!l.start.date || !l.start.time) return null;
+    const first = Date.parse(zonedWallTimeToUtcIso(l.start.date, l.start.time, tz));
+    return new Date(first + i * Math.max(0, num(l.interval) || 0) * 3_600_000).toISOString();
+  };
+  const tripTime = (l: LineDraft, i: number) => {
+    const iso = tripStartIso(l, i);
+    return iso ? new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)) : '';
+  };
+  const checkLines = useMemo(() => lines.flatMap((l, i) => {
+    const picks = picksOf(l);
+    if (!picks || !l.start.date || !l.start.time) return [];
+    return [{
+      line_no: i + 1,
+      planned_start: zonedWallTimeToUtcIso(l.start.date, l.start.time, tz),
+      interval_hours: num(l.quantity) > 1 ? Math.max(0, Math.round(num(l.interval) || 0)) : 0,
+      quantity: num(l.quantity),
+      assignments: picks,
+    }];
+  }), [lines, tz]);
+  const clashQ = useQuery({
+    queryKey: ['job-orders', 'check-new-order', JSON.stringify(checkLines)],
+    queryFn: () => ordersApi.checkAssignments(checkLines),
+    enabled: checkLines.length > 0,
+    staleTime: 30_000,
+  });
+  /** Clash messages for a service (index in `lines`), optionally one trip (1-based). */
+  const clashesOf = (lineIdx: number, trip?: number) => [...new Set((checkLines.length ? clashQ.data ?? [] : [])
+    .filter((c) => c.line_no === lineIdx + 1 && (trip === undefined || c.trip_number === trip))
+    .map((c) => c.message))];
+
+  /** The sheet's context: the service's lane and the trip's time rank the drivers. */
+  const drvCtx: DriverPickContext | null = (() => {
+    if (!drv || !customerId) return null;
+    const l = lines.find((x) => x.key === drv.key);
+    if (!l) return null;
+    const q = l.routeMode === 'quotation' && l.quotationId ? quotationById.get(l.quotationId) : undefined;
+    const r = q ? getQuotationRoute(q) : null;
+    const from = l.routeMode === 'places' ? l.fromId : q?.originLocationId ?? q?.originLocation?.id ?? null;
+    const to = l.routeMode === 'places' ? l.toId : q?.destinationLocationId ?? q?.destinationLocation?.id ?? null;
+    const pick = drv.trip === 'same' ? l.same : l.each[drv.trip] ?? NO_PICK;
+    return {
+      kind: drv.kind,
+      title: drv.kind === 'truck' ? 'Truck' : drv.trip === 'same' ? (num(l.quantity) > 1 ? `Driver for all ${num(l.quantity)} trips` : 'Driver') : `Driver for trip ${drv.trip + 1}`,
+      customerId,
+      originLocationId: from,
+      destinationLocationId: to,
+      originName: r?.origin ?? (from ? locationById.get(from)?.name : undefined),
+      destinationName: r?.dest ?? (to ? locationById.get(to)?.name : undefined),
+      vehicleClass: q?.vehicle_class ?? null,
+      plannedStart: tripStartIso(l, drv.trip === 'same' ? 0 : drv.trip),
+      value: drv.kind === 'driver' ? pick.driver_id : pick.vehicle_id,
+    };
+  })();
+  const applyPick = (pick: { driver_id?: string | null; vehicle_id?: string | null }) => {
+    if (!drv) return;
+    const l = lineOf(drv.key);
+    if (!l) return;
+    const cur = drv.trip === 'same' ? l.same : l.each[drv.trip] ?? NO_PICK;
+    const next: TripPick = { ...cur };
+    if (pick.driver_id !== undefined) next.driver_id = pick.driver_id;
+    // A driver brings their usual truck when the trip has none yet; a truck picked by hand stays.
+    if (pick.vehicle_id !== undefined && (drv.kind === 'truck' || !cur.vehicle_id)) next.vehicle_id = pick.vehicle_id;
+    if (drv.trip === 'same') update(l.key, { same: next });
+    else {
+      const each = Array.from({ length: Math.max(l.each.length, drv.trip + 1) }, (_, i) => l.each[i] ?? NO_PICK);
+      each[drv.trip] = next;
+      update(l.key, { each });
+    }
+    setDrv(null);
+  };
 
   /** Picking a catalogue type fills what it knows (name, unit, prices, who may supply), as on the web; answers start empty. */
   const pickType = (key: string, typeId: string | null) => {
@@ -276,6 +374,7 @@ export default function CreateOrderScreen() {
             destination_location_id: l.routeMode === 'places' ? l.toId : null,
             driver_payout: l.fulfilment === 'OwnFleet' ? optNum(l.driverPay) : null,
             interval_hours: num(l.quantity) > 1 ? Math.max(0, Math.round(num(l.interval) || 0)) : 0,
+            assignments: picksOf(l),
           };
         }
         return {
@@ -455,7 +554,11 @@ export default function CreateOrderScreen() {
                 : `${qty} × ${l.resource || l.service}${l.rateUnit === 'Job' ? ' · job' : l.units ? ` · ${l.units} ${l.rateUnit === 'Hour' ? 'h' : 'd'}` : ''}`;
               const hit = l.typeId ? typeById.get(l.typeId) : undefined;
               const answers = hit ? specSummary(hit.type.fields, l.specs) : '';
-              const who = l.fulfilment === 'ThirdParty' ? (l.providerId ? providerById.get(l.providerId)?.name ?? 'Partner' : 'Partner') : l.service === 'Manpower' ? 'Our crew' : 'Our fleet';
+              const picked = picksOf(l);
+              const pickedNames = [...new Set((picked ?? []).map((p) => fleet.driverName(p?.driver_id)).filter(Boolean))];
+              const who = l.fulfilment === 'ThirdParty' ? (l.providerId ? providerById.get(l.providerId)?.name ?? 'Partner' : 'Partner')
+                : pickedNames.length ? pickedNames.slice(0, 2).join(', ') + (pickedNames.length > 2 ? ` +${pickedNames.length - 2}` : '')
+                : l.service === 'Manpower' ? 'Our crew' : 'Our fleet';
               return (
                 <ServiceCard key={l.key} service={l.service} index={i + 1} problem={pr?.text ?? null} open={openKey === l.key}
                   money={m.price > 0 ? `SAR ${fmtSar(m.price)}` : null}
@@ -530,6 +633,37 @@ export default function CreateOrderScreen() {
                       value={l.providerId ? providerById.get(l.providerId)?.name : null} placeholder="Pick a partner" onPress={() => setPicker({ kind: 'provider', key: l.key })} />
                   ) : null}
 
+                  {/* Who drives: own-fleet transport. A clash (busy, on leave, twice in this order) is an amber note, not a block. */}
+                  {l.service === 'Transport' && l.fulfilment === 'OwnFleet' ? (
+                    <>
+                      {qty > 1 ? (
+                        <Choice accent={A} value={l.driverMode} onChange={(v) => update(l.key, { driverMode: v })}
+                          options={[{ value: 'later', label: 'Later', icon: Clock }, { value: 'same', label: 'Same driver', icon: User }, { value: 'each', label: 'Each trip', icon: ListOrdered }]} />
+                      ) : null}
+                      {qty <= 1 || l.driverMode === 'same' ? (
+                        <View style={s.row}>
+                          <Pick style={s.half} accent={A} icon={User} caption="Driver" open={drv?.key === l.key && drv.kind === 'driver' && drv.trip === 'same'}
+                            value={fleet.driverName(l.same.driver_id)} placeholder="Later" onPress={() => setDrv({ key: l.key, kind: 'driver', trip: 'same' })} />
+                          <Pick style={s.half} accent={A} icon={Truck} caption="Truck" open={drv?.key === l.key && drv.kind === 'truck' && drv.trip === 'same'}
+                            value={fleet.plate(l.same.vehicle_id)} placeholder="Later" onPress={() => setDrv({ key: l.key, kind: 'truck', trip: 'same' })} />
+                        </View>
+                      ) : null}
+                      {qty > 1 && l.driverMode === 'each' ? Array.from({ length: Math.min(qty, MAX_TRIPS) }, (_, t) => {
+                        const p = l.each[t] ?? NO_PICK;
+                        const label = [fleet.driverName(p.driver_id), fleet.plate(p.vehicle_id)].filter(Boolean).join(' · ');
+                        const clash = clashesOf(i, t + 1);
+                        return (
+                          <View key={t} style={{ gap: 4 }}>
+                            <Pick accent={A} icon={User} caption={`Trip ${t + 1}${tripTime(l, t) ? ` · ${tripTime(l, t)}` : ''}`} open={drv?.key === l.key && drv.trip === t}
+                              value={label || null} placeholder="Later" onPress={() => setDrv({ key: l.key, kind: 'driver', trip: t })} />
+                            {clash.map((c) => <Note key={c} text={c} />)}
+                          </View>
+                        );
+                      }) : null}
+                      {qty <= 1 || l.driverMode === 'same' ? clashesOf(i).slice(0, 3).map((c) => <Note key={c} text={c} />) : null}
+                    </>
+                  ) : null}
+
                   <View style={s.row}>
                     <Field style={s.half} accent={A} caption={`Price / ${per}`} prefix="SAR" error={bad('price')} value={l.price} onChangeText={(v) => update(l.key, { price: v })} keyboardType="decimal-pad" />
                     {l.service === 'Transport' && l.fulfilment === 'OwnFleet'
@@ -591,6 +725,7 @@ export default function CreateOrderScreen() {
           onCreate={pp.onCreate} createLabel="Use"
           onSelect={(v) => { pp.onSelect(v); setPicker(null); }} onClose={() => setPicker(null)} />
       ) : null}
+      <DriverPickSheet ctx={drvCtx} onPick={applyPick} onClose={() => setDrv(null)} />
       <WhenSheet
         visible={!!when}
         title={when?.kind === 'needed' ? 'Needed by' : 'Starts'}

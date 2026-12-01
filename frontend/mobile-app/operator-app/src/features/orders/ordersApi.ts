@@ -181,6 +181,8 @@ export interface NewOrderLine {
   /** Catalogue type and its answers (dates "YYYY-MM-DD", yes/no as booleans). */
   service_type_id?: string | null;
   spec_values?: Record<string, string | boolean> | null;
+  /** Own fleet transport: who drives each trip, by trip number (null = later). */
+  assignments?: ({ driver_id: string | null; vehicle_id: string | null } | null)[] | null;
   quotation_id?: string | null;
   origin_location_id?: string | null;
   destination_location_id?: string | null;
@@ -241,6 +243,16 @@ export const ordersApi = {
     try {
       const { data } = await api.post('/job-orders', body);
       return { order: data.data, created: (data.trips?.created?.length ?? 0) + (data.trips?.work_created?.length ?? 0), failed: data.trips?.failed ?? [] };
+    } catch (e) { return problem(e); }
+  },
+  /**
+   * Before saving: would a picked driver or truck be double-booked (other trips, leave, or this
+   * order's own trips)? Same rule as Create trip. One entry per clash.
+   */
+  async checkAssignments(lines: { line_no: number; planned_start: string; interval_hours: number; quantity: number; assignments: ({ driver_id: string | null; vehicle_id: string | null } | null)[] }[]): Promise<{ line_no: number; trip_number: number; by: 'driver' | 'truck'; message: string }[]> {
+    try {
+      const { data } = await api.post('/job-orders/check-assignments', { lines });
+      return data.data ?? [];
     } catch (e) { return problem(e); }
   },
   /** Active services and types of the company's catalogue (Orders → Service catalogue on the web). */
