@@ -1,18 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Layer, Marker, Source, type MapRef } from 'react-map-gl/maplibre';
-import type { Map as MapLibreMap } from 'maplibre-gl';
-import { AlertTriangle, BadgeCheck, Check, ChevronLeft, Clock, Clock3, ExternalLink, Focus, Hash, Loader2, MapPin, MapPinOff, Play, RefreshCw, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, Check, ChevronLeft, Clock, Clock3, Hash, Loader2, MapPin, MapPinOff, Play, RefreshCw, Truck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveFileUrl } from '@/lib/documents';
-import { mergeNearbyStops, type StopGroup } from '@/lib/fleetLive';
-import { StopPin } from '@/components/maps/live/LiveMapBits';
-import { SAUDI_CENTER, DEFAULT_SAUDI_ZOOM } from '@/utils/saudiMapConfig';
 import { trackingService, type PublicTracking, type PublicTrackingStop } from '@/services/trackingService';
 import { useTrackingText, type TrackingText } from './trackingI18n';
-import { PublicMap } from './publicMap';
-import { AskButton, BrandMark, Centered, Chip, LangToggle, Photo, PhotoViewer, TRACK_BLUE, TruckPuck, line, isVideoUrl } from './trackingParts';
+import { TrackingMap, wherePos } from './trackingMap';
+import { AskButton, BrandMark, Centered, Chip, LangToggle, Photo, PhotoViewer, TRACK_BLUE, isVideoUrl } from './trackingParts';
 
 /**
  * The customer tracking page (/t/:token) — what a customer opens from the
@@ -50,6 +45,21 @@ export default function TrackingPage() {
   });
   const text = useTrackingText(data?.timezone ?? 'Asia/Riyadh');
   const [photo, setPhoto] = useState<string | null>(null);
+  // Map ↔ stop list: a stop picked in the list shows on the map; a pin opens its stop in the list.
+  const [focus, setFocus] = useState<{ index: number; at: number } | null>(null);
+  const [highlight, setHighlight] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState(false);
+  const pickOnMap = useCallback((i: number) => {
+    setExpanded(false);
+    setHighlight(i);
+    // After a collapse the card moves: scroll once it has.
+    setTimeout(() => document.getElementById(`trk-stop-${i}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+    setTimeout(() => setHighlight((h) => (h === i ? null : h)), 2600);
+  }, []);
+  const showOnMap = useCallback((i: number) => {
+    setFocus({ index: i, at: Date.now() });
+    document.getElementById('trk-map')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
 
   // Re-render every 15 s so "updated 40s ago" stays honest between fetches.
   const [, tick] = useState(0);
@@ -80,6 +90,12 @@ export default function TrackingPage() {
   }
 
   const about = [data.trip.ref, data.vehicle.plate].filter(Boolean).join(' · ');
+  const stopName = dutyView(data, text).name;
+  // The map's share of a phone screen by stage: the truck matters most while live, the list once done.
+  const mapH = expanded ? 'h-[100dvh]'
+    : data.trip.phase === 'active' ? 'h-[46dvh] min-h-[280px]'
+    : data.trip.phase === 'planned' ? 'h-[34dvh] min-h-[240px]'
+    : 'h-[32dvh] min-h-[250px]';
 
   return (
     // Phone: one scrolling page — a short map (a quarter of the screen) with the
@@ -87,8 +103,16 @@ export default function TrackingPage() {
     // always slides it over the whole map, however short the details are.
     // Wide screen: full-screen map with the card floating beside it.
     <div dir={text.rtl ? 'rtl' : 'ltr'} className="relative flex h-[100dvh] flex-col overflow-y-auto overscroll-none bg-[#f6f4ef] text-slate-900 md:block md:overflow-hidden">
-      <div dir="ltr" className="relative h-[36dvh] min-h-[240px] shrink-0 overflow-hidden md:absolute md:inset-0 md:h-auto">
-        <TrackingMap data={data} text={text} />
+      <div id="trk-map" dir="ltr" className={cn('relative shrink-0 overflow-hidden transition-[height] duration-300 md:absolute md:inset-0 md:h-auto md:min-h-0', mapH)}>
+        <TrackingMap
+          data={data}
+          text={text}
+          stopName={stopName}
+          focus={focus}
+          onPick={pickOnMap}
+          expanded={expanded}
+          onToggleExpand={() => setExpanded((x) => !x)}
+        />
         <MapTopBar data={data} text={text} fleetToken={fleetToken} />
       </div>
       <section
@@ -101,9 +125,8 @@ export default function TrackingPage() {
         <div className="mb-3 flex justify-center md:hidden"><span className="h-1.5 w-10 rounded-full bg-slate-200" /></div>
         <Headline data={data} text={text} />
         <Progress data={data} text={text} />
-        <ProofOfDelivery data={data} text={text} onOpen={setPhoto} />
         <DelayUpdates data={data} text={text} />
-        <Timeline data={data} text={text} onPhoto={setPhoto} />
+        <Timeline data={data} text={text} onPhoto={setPhoto} onShowOnMap={showOnMap} highlight={highlight} />
         {/* No Ask button while the location is old: live location is an extra, not a promise (Lazin #9896–#9897). */}
         {(data.trip.phase === 'active' || data.trip.phase === 'planned') && data.eta_gap !== 'stale' && data.eta_gap !== 'no_position' && (
           <div className="mt-5"><AskButton brand={data.brand} text={text} about={about || text.t.trip} /></div>
@@ -113,209 +136,6 @@ export default function TrackingPage() {
       <PhotoViewer url={photo} onClose={() => setPhoto(null)} closeLabel={text.t.close} />
     </div>
   );
-}
-
-// ── Map ─────────────────────────────────────────────────────────────────────
-
-type Pt = { lat: number; lng: number };
-
-function TrackingMap({ data, text }: { data: PublicTracking; text: TrackingText }) {
-  const mapRef = useRef<MapRef>(null);
-  const phase = data.trip.phase;
-  const pos = data.position;
-
-  const groups = useMemo<StopGroup[]>(() => {
-    const out = new Map<string, StopGroup>();
-    data.stops.forEach((s, i) => {
-      if (s.lat == null || s.lng == null) return;
-      const k = `${s.lat.toFixed(3)},${s.lng.toFixed(3)}`;
-      const g = out.get(k);
-      if (g) {
-        g.numbers.push(i + 1);
-        g.done = g.done && s.state === 'done';
-        g.isNext = g.isNext || s.state === 'next';
-      } else {
-        out.set(k, { lat: s.lat, lng: s.lng, numbers: [i + 1], name: s.name, done: s.state === 'done', isNext: s.state === 'next' });
-      }
-    });
-    return [...out.values()];
-  }, [data.stops]);
-
-  // The trip's box, and room for the pin labels (drawn above each pin), the top
-  // bar and the card (beside the map on a wide screen, overlapping it on a phone).
-  const frame = useCallback(() => {
-    const pts: Pt[] = [...groups, ...(pos ? [pos] : [])];
-    if (pts.length === 0) return null;
-    const lngs = pts.map((p) => p.lng);
-    const lats = pts.map((p) => p.lat);
-    const wide = window.matchMedia('(min-width: 768px)').matches;
-    const side = wide ? 450 : 50;
-    // On a phone the map is short: padding is a share of its size (room for the
-    // top bar and pin labels above, the card's rounded edge below). A fixed
-    // padding taller than the map makes MapLibre give up and leave the map
-    // wherever it was — far from the trip.
-    const box = mapRef.current?.getContainer();
-    const h = box?.clientHeight || Math.max(240, window.innerHeight * 0.36);
-    const w = box?.clientWidth || window.innerWidth;
-    return {
-      bounds: [[Math.min(...lngs), Math.min(...lats)], [Math.max(...lngs), Math.max(...lats)]] as [[number, number], [number, number]],
-      options: {
-        padding: wide
-          ? { top: 110, bottom: 60, left: text.rtl ? 80 : side, right: text.rtl ? side : 80 }
-          : { top: Math.round(h * 0.38), bottom: Math.round(h * 0.12), left: Math.round(w * 0.12), right: Math.round(w * 0.12) },
-        maxZoom: 13,
-      },
-    };
-  }, [groups, pos, text.rtl]);
-
-  // Framed from the data when the map is created — not on the map's load event,
-  // which waits for the basemap tiles and may come late (or never) on a slow line.
-  const [initialView] = useState(() => {
-    const f = frame();
-    return f
-      ? { bounds: f.bounds, fitBoundsOptions: f.options }
-      : { longitude: SAUDI_CENTER[1], latitude: SAUDI_CENTER[0], zoom: DEFAULT_SAUDI_ZOOM };
-  });
-
-  // `target`: the map from its own load event — on load the component ref isn't attached yet.
-  const fit = useCallback((animate: boolean, target?: MapLibreMap) => {
-    const map = target ?? mapRef.current?.getMap();
-    const f = frame();
-    if (!map || !f) return;
-    map.fitBounds(f.bounds, { ...f.options, duration: animate ? 1000 : 0 });
-  }, [frame]);
-
-  // Re-frame when the map's box settles to a new size (phone toolbars, the
-  // card's height) — until the person moves the map.
-  const userMoved = useRef(false);
-  const onLoad = useCallback((e: { target: MapLibreMap }) => {
-    const map = e.target;
-    fit(false, map);
-    // Once more after the page has settled — the map's box can still change size right after load.
-    setTimeout(() => { if (!userMoved.current) fit(false, map); }, 400);
-  }, [fit]);
-  const onResize = useCallback(() => {
-    if (!userMoved.current) fit(false);
-  }, [fit]);
-
-  // Pins that would overlap at this zoom share one pin, and split again when zoomed in.
-  const [shownGroups, setShownGroups] = useState<StopGroup[]>(groups);
-  const remerge = useCallback((target?: MapLibreMap) => {
-    const map = target ?? mapRef.current?.getMap();
-    if (!map) return setShownGroups(groups);
-    setShownGroups(mergeNearbyStops(groups, (lat, lng) => {
-      const p = map.project([lng, lat]);
-      return [p.x, p.y];
-    }));
-  }, [groups]);
-  useEffect(() => { remerge(); }, [remerge]);
-
-  const eta = data.eta;
-
-  // The truck's card: where it is (town · time) and a link to open the spot in Google Maps.
-  const [truckOpen, setTruckOpen] = useState(false);
-  const truckTapAt = useRef(0);
-
-  return (
-    <PublicMap
-      ref={mapRef}
-      initialViewState={initialView}
-      onLoad={(e) => { onLoad(e); remerge(e.target); setTimeout(() => remerge(e.target), 450); }}
-      onResize={onResize}
-      onDragStart={() => { userMoved.current = true; }}
-      onZoomStart={(e) => { if (e.originalEvent) userMoved.current = true; }}
-      onZoomEnd={() => remerge()}
-      onClick={() => { if (Date.now() - truckTapAt.current > 300) setTruckOpen(false); }}
-      controls={
-        <button
-          type="button"
-          onClick={() => { userMoved.current = false; fit(true); }}
-          aria-label={text.t.showAll}
-          className="pointer-events-auto flex size-10 items-center justify-center rounded-xl border border-black/5 bg-white/90 text-slate-700 shadow-md backdrop-blur"
-        >
-          <Focus className="size-4" />
-        </button>
-      }
-    >
-      {data.route && (
-        <Source id="trk-route" type="geojson" data={line(data.route)}>
-          <Layer id="trk-route-line" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-            paint={{
-              'line-color': phase === 'done' ? '#16a34a' : phase === 'cancelled' ? '#a8a29e' : '#7c3aed',
-              'line-width': ['interpolate', ['linear'], ['zoom'], 5, 3, 13, 6],
-              ...(phase === 'done' ? {} : { 'line-dasharray': [2, 1.6] }),
-            }} />
-        </Source>
-      )}
-      {data.path.length >= 2 && (
-        <Source id="trk-path" type="geojson" data={line(data.path)}>
-          <Layer id="trk-path-line" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-            paint={{ 'line-color': phase === 'done' ? '#16a34a' : '#94a3b8', 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 3, 13, 6] }} />
-        </Source>
-      )}
-      {data.ahead && (
-        <Source id="trk-ahead" type="geojson" data={line(data.ahead)}>
-          <Layer id="trk-ahead-casing" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-            paint={{ 'line-color': TRACK_BLUE, 'line-width': 12, 'line-opacity': 0.18, 'line-blur': 2 }} />
-          <Layer id="trk-ahead-line" type="line" layout={{ 'line-cap': 'round', 'line-join': 'round' }}
-            paint={{ 'line-color': TRACK_BLUE, 'line-width': ['interpolate', ['linear'], ['zoom'], 5, 3, 13, 7], ...(pos?.fresh ? {} : { 'line-opacity': 0.5 }) }} />
-        </Source>
-      )}
-
-      {shownGroups.map((g) => (
-        <StopPin
-          key={g.numbers.join('-')}
-          group={g}
-          tone={phase === 'done' ? 'done' : phase === 'planned' ? 'planned' : phase === 'cancelled' ? 'cancelled' : 'live'}
-          eta={g.isNext && eta ? text.clock(eta.arrival) : null}
-        />
-      ))}
-
-      {pos && (
-        <Marker
-          longitude={pos.lng}
-          latitude={pos.lat}
-          anchor="center"
-          style={{ zIndex: 20, cursor: 'pointer' }}
-          onClick={(e) => {
-            e.originalEvent.stopPropagation();
-            truckTapAt.current = Date.now();
-            if (truckOpen) return setTruckOpen(false);
-            setTruckOpen(true);
-            // Close enough to see the towns and roads around the truck.
-            const map = mapRef.current?.getMap();
-            if (map) {
-              userMoved.current = true;
-              map.flyTo({ center: [pos.lng, pos.lat], zoom: Math.max(map.getZoom(), 10), duration: 800 });
-            }
-          }}
-        >
-          <TruckPuck heading={pos.moving ? pos.heading_deg : null} live={pos.fresh} />
-        </Marker>
-      )}
-      {pos && truckOpen && (
-        <Marker longitude={pos.lng} latitude={pos.lat} anchor="bottom" offset={[0, -26]} style={{ zIndex: 30 }}>
-          <div dir={text.rtl ? 'rtl' : 'ltr'} className="w-max max-w-[240px] rounded-xl bg-white px-3 py-2.5 text-xs shadow-lg ring-1 ring-black/5">
-            <p className="font-semibold text-slate-900">{wherePos(pos, text)}</p>
-            <a
-              href={`https://www.google.com/maps?q=${pos.lat},${pos.lng}`}
-              target="_blank"
-              rel="noreferrer"
-              className="mt-1.5 inline-flex items-center gap-1 font-semibold text-blue-600"
-            >
-              <ExternalLink className="size-3.5" /> {text.t.openInMaps}
-            </a>
-          </div>
-        </Marker>
-      )}
-    </PublicMap>
-  );
-}
-
-/** "Near Al Quwayiyah · 15:32" — the town once the server has named it, else just the time. */
-function wherePos(pos: NonNullable<PublicTracking['position']>, text: TrackingText): string {
-  const at = text.clock(pos.recorded_at);
-  return pos.place ? text.t.nearAt(pos.place, at) : text.t.locationAt(at);
 }
 
 /** The all-trucks page token from `?c=` — only a well-formed token, so the back link can only lead to a /c/ page. */
@@ -366,6 +186,35 @@ function MapTopBar({ data, text, fleetToken }: { data: PublicTracking; text: Tra
 
 // ── Card ────────────────────────────────────────────────────────────────────
 
+/** "Riyadh load 3" / "الرياض Load 3" — a duty stop made from the driver's screenshot (shared-types dutyStopNames). */
+const DUTY_STOP = /^(.*?)\s+(load|offload)\s+(\d+)$/i;
+
+/**
+ * A 10 / 12 h duty, as the customer reads it: the city once in the title, and each stop as
+ * "Load 2" / "Offload 1" in the page's language — not "Riyadh load 1 → Riyadh load 2 → …"
+ * with the city on every line and English and Arabic mixed (owner, 1 Dec).
+ */
+function dutyView(data: PublicTracking, text: TrackingText) {
+  const hours = data.trip.duty_hours ?? null;
+  const parsed = data.stops.map((s) => {
+    const m = DUTY_STOP.exec(s.name.trim());
+    return m ? { place: m[1].trim(), load: m[2].toLowerCase() === 'load', n: Number(m[3]) } : null;
+  });
+  // The city: the place most stops name, in the page's script when there is one.
+  const arabic = /[\u0600-\u06FF]/;
+  const counts = new Map<string, number>();
+  for (const p of parsed) if (p?.place) counts.set(p.place, (counts.get(p.place) ?? 0) + 1);
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([place]) => place);
+  const city = ranked.find((c) => arabic.test(c) === text.rtl) ?? ranked[0] ?? null;
+  const name = (i: number) => {
+    const p = hours ? parsed[i] : null;
+    if (!p) return data.stops[i]?.name ?? '';
+    return p.load ? text.t.loadN(p.n) : text.t.offloadN(p.n);
+  };
+  const loads = data.stops.filter((s) => s.type === 'Pickup').length;
+  return { hours, city, name, loads, offloads: data.stops.length - loads };
+}
+
 function StatusChips({ data, text }: { data: PublicTracking; text: TrackingText }) {
   const { phase } = data.trip;
   const pos = data.position;
@@ -403,16 +252,28 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
   let bigIsTime = true;
   const details: string[] = [];
 
+  const duty = dutyView(data, text);
+  let dutyBar: { pct: number; over: boolean } | null = null;
   if (phase === 'done') {
-    label = data.trip.finished_at ? t.deliveredAtLabel : null;
-    big = data.trip.finished_at ? clock(data.trip.finished_at) : t.delivered;
-    bigIsTime = !!data.trip.finished_at;
-    details.push(t.deliveredAll);
+    const end = data.trip.finished_at;
+    label = end ? t.deliveredAtLabel : null;
+    big = end ? text.time(end) : t.delivered;
+    bigIsTime = !!end;
+    // Which day — the big time alone didn't say (a duty often ends the next morning).
+    if (end) details.push(text.day(end));
+    const start = data.trip.started_at;
+    if (duty.hours && start && end) {
+      // A duty is billed on its hours: start → end against the 10 / 12.
+      const used = Math.max(0, (Date.parse(end) - Date.parse(start)) / 1000);
+      details.push(`${t.dutyLabel} ${text.time(start)} → ${text.time(end)} · ${t.dutyUsed(duration(used), duty.hours)}`);
+      // Always calm green: hours past the duty are extra time, not a fault to show the customer.
+      dutyBar = { pct: Math.min(100, (used / (duty.hours * 3600)) * 100), over: used > duty.hours * 3600 };
+    } else if (!end) details.push(t.deliveredAll);
   } else if (phase === 'cancelled') {
     big = t.cancelled;
     bigIsTime = false;
   } else if (eta && target) {
-    label = <>{phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} <span className="font-semibold text-slate-800">{target.name}</span></>;
+    label = <>{phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} <span className="font-semibold text-slate-800">{duty.name(eta!.stop_index)}</span></>;
     big = clock(eta.arrival);
     details.push(`${t.in} ${duration(eta.seconds)}`);
     if (target.due_at) details.push(`${t.due} ${clock(target.due_at)}`);
@@ -426,11 +287,11 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
       bigIsTime = false;
       details.push(t.soon);
     }
-    if (next) details.push(`${next.type === 'Pickup' ? t.loading : t.stop}: ${next.name}`);
+    if (next) details.push(`${next.type === 'Pickup' ? t.loading : t.stop}: ${duty.name(data.next_stop_index!)}`);
   } else {
     // On the way, but no arrival time just now (old location, or no route yet).
     label = next ? t.headingTo : null;
-    big = next ? next.name : t.onTheWay;
+    big = next ? duty.name(data.next_stop_index!) : t.onTheWay;
     bigIsTime = false;
   }
 
@@ -455,7 +316,12 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
         >
           {big}
         </p>
-        {details.length > 0 && <p className="mt-2 text-sm leading-snug text-slate-500">{details.join(' · ')}</p>}
+        {details.length > 0 && <p className="mt-2 text-sm leading-snug text-slate-600">{details.join(' · ')}</p>}
+        {dutyBar && (
+          <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-emerald-100" dir="ltr">
+            <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.max(3, dutyBar.pct)}%` }} />
+          </div>
+        )}
         <LocationLine data={data} text={text} />
       </div>
     </header>
@@ -477,17 +343,22 @@ function LocationLine({ data, text }: { data: PublicTracking; text: TrackingText
 /** Route, truck and dates in one line — "Khamis Mushayt ⇄ Muhayil · 10 TON · Scheduled Thu 2 Oct, 23:40". */
 function TripSummary({ data, text }: { data: PublicTracking; text: TrackingText }) {
   const { t, clock } = text;
+  const duty = dutyView(data, text);
+  // A duty: "12 h duty · Riyadh" and its counts. Its booked time isn't a promise once it has
+  // started ("Scheduled 22:00 · Started 19:50" read as a mistake), so only the start shows then.
+  const title = duty.hours ? t.dutyTitle(duty.hours, duty.city) : data.trip.route_label;
   const facts = [
+    duty.hours && data.stops.length > 0 && t.stopCounts(duty.loads, duty.offloads),
     data.vehicle.type,
-    data.trip.planned_start && `${t.scheduledFor} ${clock(data.trip.planned_start)}`,
+    data.trip.planned_start && !(duty.hours && data.trip.started_at) && `${t.scheduledFor} ${clock(data.trip.planned_start)}`,
     data.trip.started_at && `${t.startedAt} ${clock(data.trip.started_at)}`,
   ].filter(Boolean);
-  if (!data.trip.route_label && facts.length === 0 && !data.customer) return null;
+  if (!title && facts.length === 0 && !data.customer) return null;
   return (
     <div className="mt-3 flex items-center gap-3">
       {data.customer && <Photo url={data.customer.logo_url} name={data.customer.name} kind="logo" size={44} />}
       <div className="min-w-0">
-        {data.trip.route_label && <p className="text-base font-semibold text-slate-900">{data.trip.route_label}</p>}
+        {title && <p className="text-base font-semibold text-slate-900">{title}</p>}
         {facts.length > 0 && <p className="text-xs text-slate-500">{facts.join(' · ')}</p>}
       </div>
     </div>
@@ -511,9 +382,16 @@ function Progress({ data, text }: { data: PublicTracking; text: TrackingText }) 
   );
 }
 
-function Timeline({ data, text, onPhoto }: { data: PublicTracking; text: TrackingText; onPhoto: (url: string) => void }) {
+function Timeline({ data, text, onPhoto, onShowOnMap, highlight }: {
+  data: PublicTracking; text: TrackingText; onPhoto: (url: string) => void; onShowOnMap: (i: number) => void; highlight: number | null;
+}) {
   if (data.stops.length === 0) return null;
   const done = data.stops.filter((s) => s.state === 'done').length;
+  const duty = dutyView(data, text);
+  // Stops under a heading per day ("Mon 30 Nov", "Tue 1 Dec"), so each line is just its times.
+  const whenOf = (s: PublicTrackingStop) => s.actual_arrival ?? s.due_at ?? null;
+  const days = new Set(data.stops.map(whenOf).filter((w): w is string => !!w).map(text.dayKey));
+  const grouped = days.size > 0;
   return (
     <section className="mt-5 border-t border-slate-100 pt-4">
       <div className="mb-2 flex items-baseline justify-between">
@@ -524,25 +402,50 @@ function Timeline({ data, text, onPhoto }: { data: PublicTracking; text: Trackin
         {data.stops.map((s, i) => {
           const last = i === data.stops.length - 1;
           const kind = s.type === 'Pickup' ? text.t.loading : s.type === 'Dropoff' ? text.t.delivery : text.t.stop;
-          const line = stopLine(s, i, data, text);
+          const line = stopLine(s, i, data, text, grouped);
+          const when = whenOf(s);
+          const prevWhen = data.stops.slice(0, i).reverse().map(whenOf).find(Boolean) ?? null;
+          const heading = grouped && when && (!prevWhen || text.dayKey(prevWhen) !== text.dayKey(when)) ? text.day(when) : null;
+          // Every stop's photos sit on the stop itself — no separate proof-of-delivery block that
+          // repeated the offloads' photos (owner, 1 Dec).
+          const photos = s.photos.filter((ph) => !ph.delay);
           return (
-            <li key={i} className="flex gap-2.5">
+            <Fragment key={i}>
+            {heading && (
+              <li className={cn('mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500', i > 0 && 'mt-1')}>
+                <span>{heading}</span><span className="h-px flex-1 bg-slate-100" />
+              </li>
+            )}
+            <li id={`trk-stop-${i}`} className="flex scroll-mt-24 gap-2.5">
               <div className="flex flex-col items-center pt-2.5">
                 <StopDot stop={s} />
                 {!last && <span className={cn('mt-1 -mb-1.5 w-0.5 flex-1 rounded-full', s.state === 'done' ? 'bg-emerald-400' : 'bg-slate-200')} />}
               </div>
-              <div className={cn('min-w-0 flex-1 rounded-xl px-2.5 py-2', s.state === 'next' && 'bg-blue-50/80 ring-1 ring-blue-100', !last && 'mb-1.5')}>
-                <div className="flex items-center gap-2">
-                  <p className={cn('min-w-0 truncate text-sm font-semibold', s.state === 'upcoming' ? 'text-slate-500' : 'text-slate-900')}>{s.name}</p>
+              <div className={cn(
+                'min-w-0 flex-1 rounded-xl px-2.5 py-2 transition-colors duration-500',
+                s.state === 'next' && 'bg-blue-50/80 ring-1 ring-blue-100',
+                highlight === i && 'bg-amber-50 ring-2 ring-amber-300',
+                !last && 'mb-1.5',
+              )}>
+                {/* The row's number is the pin's number; tapping the row shows the stop on the map. */}
+                <button
+                  type="button"
+                  disabled={s.lat == null || s.lng == null}
+                  onClick={() => onShowOnMap(i)}
+                  className="flex w-full items-center gap-2 text-start disabled:cursor-default"
+                >
+                  <span className="w-4 shrink-0 text-[11px] font-semibold text-slate-400 tabular-nums" dir="ltr">{i + 1}</span>
+                  <p className={cn('min-w-0 truncate text-sm font-semibold', s.state === 'upcoming' ? 'text-slate-500' : 'text-slate-900')}>{duty.name(i)}</p>
                   <span className={cn(
                     'shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold',
                     s.type === 'Pickup' ? 'bg-amber-50 text-amber-700' : s.type === 'Dropoff' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600',
                   )}>{kind}</span>
-                </div>
-                {line && <p className="mt-0.5 text-xs text-slate-500">{line}</p>}
-                {s.photos.some((ph) => !ph.delay) && (
+                  {s.lat != null && s.lng != null && <MapPin className="ms-auto size-3.5 shrink-0 text-slate-300" aria-hidden />}
+                </button>
+                {line && <p className="mt-0.5 text-xs text-slate-600" dir={text.rtl ? undefined : 'ltr'}>{line}</p>}
+                {photos.length > 0 && (
                   <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
-                    {s.photos.filter((ph) => !ph.delay).map((ph) => (
+                    {photos.map((ph) => (
                       <button
                         key={ph.url}
                         type="button"
@@ -557,6 +460,7 @@ function Timeline({ data, text, onPhoto }: { data: PublicTracking; text: Trackin
                 )}
               </div>
             </li>
+            </Fragment>
           );
         })}
       </ol>
@@ -577,46 +481,6 @@ function MediaThumb({ url, video }: { url: string; video: boolean }) {
     );
   }
   return <img src={resolveFileUrl(url)} alt="" loading="lazy" className="size-full object-cover" />;
-}
-
-/**
- * Proof of delivery: the photos taken at the delivery stops, large, newest
- * delivery first — what a customer forwards to their own customer.
- */
-function ProofOfDelivery({ data, text, onOpen }: { data: PublicTracking; text: TrackingText; onOpen: (url: string) => void }) {
-  const deliveries = data.stops
-    .filter((s) => s.type === 'Dropoff' && s.state === 'done')
-    .map((s) => ({ stop: s, media: s.photos.filter((p) => !p.delay).sort((a, b) => (a.kind === 'pod' ? -1 : 0) - (b.kind === 'pod' ? -1 : 0)) }))
-    .filter((d) => d.media.length > 0)
-    .reverse();
-  if (deliveries.length === 0) return null;
-  return (
-    <section className="mt-5 border-t border-slate-100 pt-4">
-      <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900"><BadgeCheck className="size-4 text-emerald-600" /> {text.t.proofOfDelivery}</h3>
-      <div className="mt-3 space-y-4">
-        {deliveries.map(({ stop, media }, i) => (
-          <div key={i}>
-            <p className="mb-1.5 text-xs text-slate-500">
-              {text.t.deliveredAtStop(stop.name, stop.actual_arrival ? text.clock(stop.actual_arrival) : text.t.delivered)}
-            </p>
-            <div className="grid grid-cols-3 gap-1.5">
-              {media.map((m, k) => (
-                <button
-                  key={m.url}
-                  type="button"
-                  onClick={() => onOpen(m.url)}
-                  className={cn('relative aspect-square overflow-hidden rounded-xl bg-slate-100 ring-1 ring-black/5', k === 0 && media.length > 2 && 'col-span-2 row-span-2')}
-                  aria-label={m.kind === 'video' ? text.t.playVideo : text.t.photos}
-                >
-                  <MediaThumb url={m.url} video={m.kind === 'video'} />
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
 }
 
 /** The driver's delay photos and videos, playable right here, with the stop and time. */
@@ -643,23 +507,44 @@ function DelayUpdates({ data, text }: { data: PublicTracking; text: TrackingText
   );
 }
 
+/**
+ * Loading (↑, amber) and offloading (↓, green) tell apart at a glance; filled once done, with a
+ * small tick. The next stop is the blue dot; later ones are outlines.
+ */
 function StopDot({ stop }: { stop: PublicTrackingStop }) {
+  const Icon = stop.type === 'Pickup' ? ArrowUp : stop.type === 'Dropoff' ? ArrowDown : null;
   if (stop.state === 'done') {
-    return <span className="flex size-5 items-center justify-center rounded-full bg-emerald-500 text-white"><Check className="size-3" strokeWidth={3.5} /></span>;
+    return (
+      <span className={cn('relative flex size-6 items-center justify-center rounded-full text-white', stop.type === 'Pickup' ? 'bg-amber-500' : 'bg-emerald-500')}>
+        {Icon ? <Icon className="size-3.5" strokeWidth={3} /> : <Check className="size-3.5" strokeWidth={3.5} />}
+        {Icon && (
+          <span className="absolute -right-1 -bottom-1 flex size-3 items-center justify-center rounded-full bg-white ring-1 ring-emerald-500">
+            <Check className="size-2 text-emerald-600" strokeWidth={4} />
+          </span>
+        )}
+      </span>
+    );
   }
   if (stop.state === 'next') {
-    return <span className="flex size-5 items-center justify-center rounded-full border-[3px] border-blue-100" style={{ backgroundColor: TRACK_BLUE }} />;
+    return <span className="flex size-6 items-center justify-center rounded-full border-[3px] border-blue-100 text-white" style={{ backgroundColor: TRACK_BLUE }}>{Icon && <Icon className="size-3" strokeWidth={3} />}</span>;
   }
-  return <span className="size-5 rounded-full border-2 border-slate-300 bg-white" />;
+  return <span className="flex size-6 items-center justify-center rounded-full border-2 border-slate-300 bg-white text-slate-400">{Icon && <Icon className="size-3" strokeWidth={2.5} />}</span>;
 }
 
 /** The times under a stop — its kind (Loading / Delivery) is the badge beside the name. */
-function stopLine(s: PublicTrackingStop, i: number, data: PublicTracking, text: TrackingText): string {
-  const { t, clock, duration } = text;
+function stopLine(s: PublicTrackingStop, i: number, data: PublicTracking, text: TrackingText, grouped = false): string {
+  const { t, duration } = text;
+  // Under a day heading the day is already said: just the time.
+  const clock = grouped ? text.time : text.clock;
   const due = s.due_at ? `${t.due} ${clock(s.due_at)}` : null;
   if (s.state === 'done') {
-    const parts = [s.actual_arrival ? `${t.arrived} ${clock(s.actual_arrival)}` : null];
-    if (s.actual_departure) parts.push(`${t.left} ${clock(s.actual_departure)}`);
+    const arr = s.actual_arrival;
+    const dep = s.actual_departure;
+    const stayed = arr && dep ? (Date.parse(dep) - Date.parse(arr)) / 1000 : 0;
+    // "19:51 → 21:50 · 2 h at stop": the wait is what customers ask about.
+    const parts = [arr && dep && stayed >= 60
+      ? `${clock(arr)} → ${clock(dep)} · ${t.atStop(duration(stayed))}`
+      : arr ? `${t.arrived} ${clock(arr)}` : null];
     if (s.late_min != null) parts.push(s.late_min > 0 ? t.arrivedLate(duration(s.late_min * 60)) : t.onTime);
     return parts.filter(Boolean).join(' · ');
   }

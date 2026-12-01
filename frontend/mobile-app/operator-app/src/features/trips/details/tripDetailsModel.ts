@@ -120,6 +120,46 @@ export const dutySentOn = (t: OperatorTripDetail): Set<string> =>
 export const shownStops = (t: OperatorTripDetail): Stop[] =>
   dutyStopsShown(sortedStops(t), [t.rate_category, t.quotation_line_type], dutySentOn(t));
 
+/**
+ * What the trip is doing, in one line under the trip map (owner, 1 Dec: "sometimes we don't know
+ * what it's doing in the trip details"): the GPS state, then where the truck is in the trip —
+ * "Live · At Load 3 · 25 min", "GPS 38 min ago · To Al Hofuf · 168 km · 2 hrs",
+ * "No GPS yet · 12 h duty · 6 h 10 min used · 4 stops". Planned: when it starts. Null once done.
+ */
+export function mapStatusOf(
+  t: OperatorTripDetail,
+  gps: { fresh: boolean; recorded_at: string } | null,
+  phase: TripPhase,
+  remaining: Remaining | null,
+  f: Formatters,
+  now = Date.now(),
+): { text: string; tone: 'live' | 'stale' | 'none' | 'planned' } | null {
+  if (phase === 'planned') return { text: t.planned_start ? `Starts ${f.smart(t.planned_start)}` : 'Not started yet', tone: 'planned' };
+  if (phase !== 'active') return null;
+  const stops = shownStops(t);
+  const parts: string[] = [gps ? (gps.fresh ? 'Live' : `GPS ${ago(gps.recorded_at)}`) : 'No GPS yet'];
+  const mins = (iso: string) => Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
+  const span = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`);
+  // At a stop: the latest stop reached, not left yet.
+  const lastReached = stops.reduce((n, x, i) => (x.actual_arrival ? i : n), -1);
+  const at = lastReached >= 0 && !stops[lastReached].actual_departure ? stops[lastReached] : null;
+  const duty = dutyOf(t);
+  if (duty) {
+    const start = t.actual_start ?? stops.find((x) => x.actual_arrival)?.actual_arrival ?? null;
+    parts.push(`${duty} h duty`);
+    if (start) parts.push(`${span(mins(start))} used`);
+    if (at) parts.push(`At ${stopName(at, lastReached)} · ${span(mins(at.actual_arrival!))}`);
+    else parts.push(`${stops.filter((x) => x.actual_arrival).length} ${stops.filter((x) => x.actual_arrival).length === 1 ? 'stop' : 'stops'}`);
+  } else if (at) {
+    parts.push(`At ${stopName(at, lastReached)} · ${span(mins(at.actual_arrival!))}`);
+  } else {
+    const nextI = stops.findIndex((x) => !x.actual_arrival);
+    if (nextI >= 0) parts.push(`To ${stopName(stops[nextI], nextI)}`);
+    if (remaining) parts.push(`${remaining.approx ? '~' : ''}${Math.round(remaining.km)} km · ${hoursText(remaining.sec).toLowerCase()}`);
+  }
+  return { text: parts.join(' · '), tone: !gps ? 'none' : gps.fresh ? 'live' : 'stale' };
+}
+
 /** A round trip's way out and way back (see tripLegs); a one-way trip is all `outbound`. */
 export const tripLegsOf = (t: OperatorTripDetail) => splitLegs(sortedStops(t), t.rate_category || t.rateCard?.rate_category);
 

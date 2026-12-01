@@ -55,7 +55,12 @@ export interface PublicTracking {
   brand: TrackingBrand;
   timezone: string;
   options: TrackingOptions;
-  trip: { ref: string | null; phase: TrackingPhase; route_label: string | null; started_at: string | null; finished_at: string | null; planned_start: string | null };
+  trip: {
+    ref: string | null; phase: TrackingPhase; route_label: string | null;
+    /** 10 / 12 for a 10 / 12 hours duty (loads and offloads in one city); null otherwise. Absent from older servers. */
+    duty_hours?: 10 | 12 | null;
+    started_at: string | null; finished_at: string | null; planned_start: string | null;
+  };
   customer: { name: string; logo_url: string | null } | null;
   vehicle: { plate: string | null; type: string | null; photo_url: string | null };
   driver_first_name: string | null;
