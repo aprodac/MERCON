@@ -1,3 +1,4 @@
+import type { CrewClash } from '@mercon/shared-types';
 import { Construction, Truck, Users, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatMoney } from '@/lib/finance/format';
@@ -99,8 +100,9 @@ export function ProgressBar({ done, started, wanted }: { done: number; started: 
 }
 
 /** "Needs a driver ×2", "1 not created", "Late" — what to fix on an order. */
-export function AttentionChips({ attention }: { attention: { needs_driver: number; missing: number; overdue: boolean } }) {
+export function AttentionChips({ attention }: { attention: { needs_driver: number; missing: number; overdue: boolean; crew_clashes?: number } }) {
   const chips: string[] = [];
+  if (attention.crew_clashes) chips.push(`${attention.crew_clashes} double-booked`);
   if (attention.needs_driver) chips.push(`${attention.needs_driver} need${attention.needs_driver === 1 ? 's' : ''} a driver`);
   if (attention.missing) chips.push(`${attention.missing} not created`);
   if (attention.overdue) chips.push('Past needed-by');
@@ -114,3 +116,11 @@ export function AttentionChips({ attention }: { attention: { needs_driver: numbe
 
 export const apiError = (err: unknown, fallback: string) =>
   (err as any)?.response?.data?.error?.message || (err as any)?.message || fallback;
+
+/* ─── Crew (workers named on work entries) ─── */
+
+const dayText = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+/** "2 Dec – 5 Dec" for the days a work entry takes up. */
+export const daysText = (days: string[]) => (!days.length ? 'No start yet' : days.length === 1 ? dayText(days[0]) : `${dayText(days[0])} – ${dayText(days[days.length - 1])}`);
+/** "ORD-0015 · Riggers 1 · 2 Dec": where else a worker is booked. */
+export const clashText = (c: CrewClash) => `${c.order_ref ?? 'Another order'} · ${c.what} ${c.work_no} · ${c.days.map(dayText).join(', ')}`;

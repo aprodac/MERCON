@@ -2,13 +2,14 @@
  * Workers (module job-orders, Admin + Operator): manpower for job orders — our own staff and
  * partners' people (third-party manpower). Records only: a worker never signs in. Iqama expiry is
  * tracked here and in the dashboard's Documents alerts (Update opens ?edit=<id>). ?new=1 opens the
- * add form. Deleted workers go to the recycle bin.
+ * add form (with &partner=<id>, for that partner). Each row shows the job a worker is on today; the
+ * edit panel lists their jobs (crews on job order work). Deleted workers go to the recycle bin.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Download, HardHat, Handshake, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { CalendarClock, Crown, Download, HardHat, Handshake, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { IQAMA_WARN_DAYS, type IqamaStatus, type WorkerRecord } from '@mercon/shared-types';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
@@ -63,6 +64,7 @@ export default function WorkersPage() {
   const [trade, setTrade] = useState('');
   const [iqama, setIqama] = useState<IqamaFilter>('all');
   const [showInactive, setShowInactive] = useState(false);
+  const [today, setToday] = useState<'' | 'busy' | 'free'>('');
   const [editing, setEditing] = useState<WorkerRecord | 'new' | null>(null);
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [deleting, setDeleting] = useState<WorkerRecord | null>(null);
@@ -73,6 +75,7 @@ export default function WorkersPage() {
     ...(trade ? { trade } : {}),
     ...(iqama !== 'all' ? { iqama } : {}),
     active: showInactive ? 'all' : 'true',
+    ...(today ? { today } : {}),
   };
   const { data, isLoading, isError, isFetching } = useQuery({ queryKey: ['workers', query], queryFn: () => workerService.list(query), placeholderData: keepPreviousData });
   const { data: partners } = useQuery({ queryKey: ['third-party', 'worker-picker'], queryFn: () => thirdPartyService.getAll({ per_page: 500 }), staleTime: 60_000 });
@@ -86,7 +89,7 @@ export default function WorkersPage() {
   useEffect(() => {
     const edit = params.get('edit');
     const fromPartner = params.get('partner');
-    if (params.get('new') === '1') { setDraft(EMPTY); setEditing('new'); }
+    if (params.get('new') === '1') { setDraft({ ...EMPTY, provider_id: fromPartner ?? '' }); setEditing('new'); }
     else if (edit) workerService.get(edit).then((w) => { setDraft(draftOf(w)); setEditing(w); }).catch(() => toast.error('That worker is no longer in the register'));
     if (fromPartner) { setPartner(fromPartner); setSupplier('partner'); }
     if (params.get('new') || edit || fromPartner) { params.delete('new'); params.delete('edit'); params.delete('partner'); setParams(params, { replace: true }); }
@@ -118,8 +121,8 @@ export default function WorkersPage() {
     onError: (err) => toast.error(apiError(err, 'Could not delete the worker')),
   });
 
-  const filtered = !!(search.trim() || supplier !== 'all' || partner || trade || iqama !== 'all' || showInactive);
-  const reset = () => { setSearch(''); setSupplier('all'); setPartner(''); setTrade(''); setIqama('all'); setShowInactive(false); };
+  const filtered = !!(search.trim() || supplier !== 'all' || partner || trade || iqama !== 'all' || showInactive || today);
+  const reset = () => { setSearch(''); setSupplier('all'); setPartner(''); setTrade(''); setIqama('all'); setShowInactive(false); setToday(''); };
   const exportCsv = () => downloadCSVTable(
     ['Ref', 'Name', 'Trade', 'Supplied by', 'Phone', 'Nationality', 'Iqama / ID', 'Iqama expiry', 'Cost per hour', 'Cost per day', 'Active'],
     workers.map((w) => [w.ref_id, w.name, w.trade, w.provider?.name ?? 'Own', w.phone, w.nationality, w.iqama_number, w.iqama_expiry?.slice(0, 10), w.cost_per_hour, w.cost_per_day, w.is_active ? 'Yes' : 'No']),
@@ -129,6 +132,7 @@ export default function WorkersPage() {
   const kpis = [
     { label: 'Workers', value: s?.total ?? '—', sub: s ? `${s.own} own · ${s.partner} from partners` : '', onClick: () => { reset(); } },
     { label: "Partners' workers", value: s?.partner ?? '—', sub: 'third-party manpower', onClick: () => { reset(); setSupplier('partner'); } },
+    { label: 'On a job today', value: s?.on_job_today ?? '—', sub: s ? `${Math.max(0, s.total - s.on_job_today)} free` : '', info: (s?.on_job_today ?? 0) > 0, onClick: () => { reset(); setToday('busy'); } },
     { label: `Iqama due in ${IQAMA_WARN_DAYS} days`, value: s?.iqama_due ?? '—', sub: 'renew soon', warn: (s?.iqama_due ?? 0) > 0, onClick: () => { reset(); setIqama('due'); } },
     { label: 'Iqama expired', value: s?.iqama_expired ?? '—', sub: 'cannot work legally', bad: (s?.iqama_expired ?? 0) > 0, onClick: () => { reset(); setIqama('expired'); } },
   ];
@@ -147,12 +151,12 @@ export default function WorkersPage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
           {kpis.map((k) => (
             <button key={k.label} type="button" onClick={k.onClick}
               className={cn('text-left rounded-xl border bg-white dark:bg-slate-900 px-4 py-3 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/60',
-                k.bad ? 'border-rose-300 dark:border-rose-800' : k.warn ? 'border-amber-300 dark:border-amber-800' : 'border-slate-200 dark:border-slate-800')}>
-              <div className={cn('text-xs font-semibold', k.bad ? 'text-rose-700 dark:text-rose-300' : k.warn ? 'text-amber-700 dark:text-amber-300' : 'text-slate-500')}>{k.label}</div>
+                k.bad ? 'border-rose-300 dark:border-rose-800' : k.warn ? 'border-amber-300 dark:border-amber-800' : k.info ? 'border-sky-300 dark:border-sky-800' : 'border-slate-200 dark:border-slate-800')}>
+              <div className={cn('text-xs font-semibold', k.bad ? 'text-rose-700 dark:text-rose-300' : k.warn ? 'text-amber-700 dark:text-amber-300' : k.info ? 'text-sky-700 dark:text-sky-300' : 'text-slate-500')}>{k.label}</div>
               <div className="text-xl font-extrabold tabular-nums text-slate-900 dark:text-slate-50">{k.value}</div>
               <div className="text-[11px] text-slate-500">{k.sub}</div>
             </button>
@@ -179,6 +183,11 @@ export default function WorkersPage() {
             <option value="all">Any Iqama</option><option value="due">Due in {IQAMA_WARN_DAYS} days</option><option value="expired">Expired</option><option value="missing">No expiry date</option>
           </select>
           <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300"><Switch checked={showInactive} onCheckedChange={setShowInactive} /> Show inactive</label>
+          {today && (
+            <button type="button" onClick={() => setToday('')} className="inline-flex items-center gap-1 rounded-full bg-sky-50 dark:bg-sky-950/50 px-3 py-1.5 text-xs font-semibold text-sky-700 dark:text-sky-300">
+              <CalendarClock className="h-3.5 w-3.5" />{today === 'busy' ? 'On a job today' : 'Free today'}<X className="h-3.5 w-3.5" />
+            </button>
+          )}
           {filtered && <Button variant="ghost" size="sm" className="gap-1" onClick={reset}><X className="h-3.5 w-3.5" /> Clear</Button>}
         </div>
 
@@ -210,6 +219,12 @@ export default function WorkersPage() {
                   <td className="px-3 py-2.5">
                     <div className="font-semibold text-slate-900 dark:text-slate-100">{w.name}{!w.is_active && <span className="ml-2 text-[11px] font-semibold text-slate-500">Inactive</span>}</div>
                     <div className="text-xs text-slate-500">{[w.ref_id, w.trade, w.nationality].filter(Boolean).join(' · ')}</div>
+                    {w.today && (
+                      <Link to={`/orders/${w.today.order_id}`} onClick={(e) => e.stopPropagation()}
+                        className="mt-1 inline-flex items-center gap-1 rounded-md bg-sky-50 dark:bg-sky-950/50 px-1.5 py-0.5 text-[11px] font-semibold text-sky-700 dark:text-sky-300 hover:underline">
+                        <CalendarClock className="h-3 w-3" />Today: {w.today.order_ref ?? 'order'} · {w.today.what}
+                      </Link>
+                    )}
                   </td>
                   <td className="px-3 py-2.5">
                     {w.provider
@@ -269,6 +284,7 @@ export default function WorkersPage() {
             <Field label="Notes" htmlFor="w-notes"><textarea id="w-notes" rows={3} value={draft.notes} onChange={(e) => set({ notes: e.target.value })} className="w-full rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm" /></Field>
             <label className="inline-flex items-center gap-2 text-sm font-medium"><Switch checked={draft.is_active} onCheckedChange={(v) => set({ is_active: v })} /> Active (can be put on jobs)</label>
             {problem && <p className="text-xs font-semibold text-amber-700 dark:text-amber-300">{problem}</p>}
+            {editing && editing !== 'new' && <WorkerJobs id={editing.id} />}
             <SheetFooter className="flex-row gap-2 sm:justify-between">
               {editing !== 'new' && editing && <Button type="button" variant="ghost" className="gap-1.5 text-rose-600" onClick={() => setDeleting(editing as WorkerRecord)}><Trash2 className="h-4 w-4" /> Delete</Button>}
               <div className="flex gap-2 ml-auto">
@@ -303,3 +319,41 @@ function Field({ label, htmlFor, hint, children }: { label: string; htmlFor: str
     </div>
   );
 }
+
+/** The work entries a worker is named on, latest first (crews on job orders). */
+function WorkerJobs({ id }: { id: string }) {
+  const { data, isLoading } = useQuery({ queryKey: ['workers', 'one', id], queryFn: () => workerService.get(id) });
+  const jobs = data?.jobs ?? [];
+  const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+  return (
+    <div className="flex flex-col gap-2 border-t border-slate-100 dark:border-slate-800 pt-4">
+      <div className="text-sm font-semibold">Jobs</div>
+      {isLoading ? <p className="text-xs text-slate-500">Loading…</p>
+        : !jobs.length ? <p className="text-xs text-slate-500">Not named on any job order yet. Name crews from an order's work list.</p>
+          : (
+            <ul className="flex flex-col gap-1.5">
+              {jobs.slice(0, 12).map((j) => (
+                <li key={j.work_id}>
+                  <Link to={`/orders/${j.order_id}`} className={cn('flex items-center gap-2 rounded-lg bg-slate-50 dark:bg-slate-800/60 px-3 py-2 text-xs hover:bg-slate-100 dark:hover:bg-slate-800', j.status === 'Cancelled' && 'opacity-60')}>
+                    {j.is_lead && <Crown className="h-3.5 w-3.5 text-amber-500 shrink-0" />}
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-semibold text-slate-800 dark:text-slate-100 truncate">{j.order_ref ?? 'Order'} · {j.what} {j.work_no}{j.role ? ` · ${j.role}` : ''}</span>
+                      <span className="block text-slate-500 truncate">{[j.customer, j.first_day ? `${day(j.first_day)}${j.last_day && j.last_day !== j.first_day ? ` – ${day(j.last_day)}` : ''}` : 'No date yet'].filter(Boolean).join(' · ')}</span>
+                    </span>
+                    <span className={cn('rounded-full px-2 py-0.5 font-bold', JOB_TONE[j.status] ?? JOB_TONE.Planned)}>{JOB_TEXT[j.status] ?? j.status}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+    </div>
+  );
+}
+
+const JOB_TEXT: Record<string, string> = { Planned: 'Planned', InProgress: 'On site', Done: 'Done', Cancelled: 'Cancelled' };
+const JOB_TONE: Record<string, string> = {
+  Planned: 'bg-slate-200/70 text-slate-700 dark:bg-slate-700 dark:text-slate-200',
+  InProgress: 'bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-200',
+  Done: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200',
+  Cancelled: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+};

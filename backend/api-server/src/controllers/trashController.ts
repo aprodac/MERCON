@@ -271,9 +271,15 @@ export async function hardDeleteTrashItem(req: Request, res: Response) {
       case 'Location':
         await prisma.location.deleteMany({ where: { id } });
         break;
-      case 'Worker':
+      case 'Worker': {
+        // Their name stays on the job orders they worked: a worker on any crew is kept.
+        const onCrews = await prisma.jobOrderWorkMember.count({ where: { workerId: id } });
+        if (onCrews) {
+          return res.status(409).json({ error: { code: 'WORKER_ON_CREWS', message: `This worker is named on ${onCrews} job order work ${onCrews === 1 ? 'entry' : 'entries'}, so it stays in the recycle bin to keep that record.` } });
+        }
         await prisma.worker.deleteMany({ where: { id, deletedAt: { not: null } } });
         break;
+      }
       default:
         return res.status(400).json({ error: { message: 'Invalid entity type for permanent deletion' } });
     }

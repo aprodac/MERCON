@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   AlertTriangle, ArrowLeft, CheckCircle2, Copy, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, XCircle,
-  CircleDot, Flag, Truck, Ban, PackageCheck, UserPlus, ReceiptText,
+  CircleDot, Flag, Truck, Ban, PackageCheck, UserPlus, ReceiptText, Users, Crown,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
@@ -24,10 +24,11 @@ import {
 } from '@/services/jobOrderService';
 import { vehicleService } from '@/services/vehicleService';
 import AssignPanel from './AssignPanel';
+import CrewSheet from './CrewSheet';
 import BillingPanel, { InvoiceBadge } from './BillingPanel';
 import { useModuleEnabled } from '@/components/auth/RequireModule';
 import type { VehicleLite } from './DriverPicks';
-import { AttentionChips, MarginText, OrderStatusPill, ProgressBar, ServiceBadge, TripStatusPill, WorkStatusPill, apiError, sar } from './orderUi';
+import { AttentionChips, MarginText, OrderStatusPill, ProgressBar, ServiceBadge, TripStatusPill, WorkStatusPill, apiError, clashText, sar } from './orderUi';
 
 function Meta({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -145,6 +146,7 @@ function WorkForm({ line, work, mode, tz, busy, onSubmit, onClose }: {
 
 function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOrderLine; tz: string; onChange: (o: JobOrder, msg?: string) => void }) {
   const [form, setForm] = useState<{ id: string; mode: 'finish' | 'edit' } | null>(null);
+  const [crewFor, setCrewFor] = useState<string | null>(null);
   const confirmed = order.stored_status === 'Confirmed';
   const act = useMutation({
     mutationFn: ({ work, payload }: { work: JobOrderWork; payload: WorkUpdatePayload }) => jobOrderService.updateWork(order.id, work.id, payload),
@@ -193,6 +195,7 @@ function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOr
                     {isCrew && w.operator_name ? ` · ${w.operator_name}` : ''}
                     {w.reference ? ` · ${w.reference}` : ''}
                   </div>
+                  <CrewChips work={w} isCrew={isCrew} />
                 </td>
                 <td className="px-3 py-2 tabular-nums whitespace-nowrap">{dt(w.planned_start)}</td>
                 <td className="px-3 py-2 tabular-nums whitespace-nowrap">{dt(w.actual_start)}</td>
@@ -206,6 +209,7 @@ function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOr
                     <div className="flex items-center justify-end gap-1 whitespace-nowrap">
                       {w.status === 'Planned' && <Button size="sm" variant="outline" className="h-7 gap-1" disabled={act.isPending} onClick={() => act.mutate({ work: w, payload: { action: 'start' } })}><Play className="h-3.5 w-3.5" /> Start</Button>}
                       {(w.status === 'Planned' || w.status === 'InProgress') && <Button size="sm" className="h-7 gap-1" onClick={() => setForm({ id: w.id, mode: 'finish' })}><Square className="h-3.5 w-3.5" /> Finish</Button>}
+                      {w.status !== 'Cancelled' && <Button size="sm" variant="ghost" className="h-7 gap-1 px-2" aria-label={isCrew ? 'Name the crew' : 'Name the operator'} title={isCrew ? 'Name the crew' : 'Name the operator'} onClick={() => setCrewFor(w.id)}><Users className="h-3.5 w-3.5" />{isCrew ? 'Crew' : 'Operator'}</Button>}
                       {w.status !== 'Cancelled' && <Button size="sm" variant="ghost" className="h-7 px-2" aria-label="Edit" onClick={() => setForm({ id: w.id, mode: 'edit' })}><Pencil className="h-3.5 w-3.5" /></Button>}
                       {(w.status === 'Planned' || w.status === 'InProgress') && <Button size="sm" variant="ghost" className="h-7 px-2 text-rose-600" aria-label="Cancel" disabled={act.isPending} onClick={() => act.mutate({ work: w, payload: { action: 'cancel' } })}><XCircle className="h-3.5 w-3.5" /></Button>}
                       {(w.status === 'Done' || w.status === 'Cancelled') && !w.invoice && <Button size="sm" variant="ghost" className="h-7 gap-1" disabled={act.isPending} onClick={() => act.mutate({ work: w, payload: { action: 'reopen' } })}><RotateCcw className="h-3.5 w-3.5" /> Reopen</Button>}
@@ -224,6 +228,8 @@ function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOr
           ))}
         </tbody>
       </table>
+      <CrewSheet order={order} line={line} work={works.find((w) => w.id === crewFor) ?? null} onClose={() => setCrewFor(null)}
+        onSaved={(o, msg) => { setCrewFor(null); onChange(o, msg); }} />
       {confirmed && (
         <div className="px-3 py-2">
           <Button size="sm" variant="ghost" className="gap-1" disabled={add.isPending} onClick={() => add.mutate()}>
@@ -231,6 +237,29 @@ function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOr
           </Button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The named crew (lead first), double-booked people in amber, and how many are still unnamed. */
+function CrewChips({ work, isCrew }: { work: JobOrderWork; isCrew: boolean }) {
+  const members = work.members ?? [];
+  const open = isCrew && work.status !== 'Cancelled' ? Math.max(0, work.headcount - members.length) : 0;
+  if (!members.length && !open) return null;
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-1">
+      {members.map((m) => (
+        <span key={m.id} title={m.clashes.length ? `Also on ${clashText(m.clashes[0])}` : m.role ?? m.trade ?? undefined}
+          className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold',
+            m.clashes.length ? 'bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200'
+              : m.provider ? 'bg-violet-50 text-violet-700 dark:bg-violet-950/50 dark:text-violet-300' : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+            m.unavailable && 'line-through opacity-70')}>
+          {m.is_lead && <Crown className="h-3 w-3" />}
+          {m.clashes.length > 0 && <AlertTriangle className="h-3 w-3" />}
+          {m.name}
+        </span>
+      ))}
+      {open > 0 && <span className="text-[11px] font-semibold text-slate-400">{members.length ? `+${open} to name` : `${open} to name`}</span>}
     </div>
   );
 }
@@ -469,7 +498,7 @@ export default function OrderDetailsPage() {
               </Button>
             )}
           </div>
-          {order.needs_attention && !isCancelled && (
+          {(order.needs_attention || !!order.attention.crew_clashes) && !isCancelled && (
             <div className="w-full flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-sm text-amber-900 dark:text-amber-200">
               <AlertTriangle className="h-4 w-4" /> <span className="font-semibold">Needs attention:</span> <AttentionChips attention={order.attention} />
             </div>

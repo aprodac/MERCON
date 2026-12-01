@@ -1,4 +1,5 @@
 import { api, ApiResponse } from '@/lib/api';
+import type { CrewMember, CrewOptions, CrewPayload } from '@mercon/shared-types';
 
 /** Job orders (module `job-orders`): one customer order, several service lines, each fulfilled by trips. */
 
@@ -102,6 +103,10 @@ export interface JobOrderWork {
   late: boolean;
   price: number;
   cost: number;
+  /** Named crew from the workers register (or a machine's operator); lead first. */
+  members?: CrewMember[];
+  /** Members also booked on another work entry the same day. */
+  crew_clashes?: number;
 }
 
 /** Who drives trip n of a transport line (own fleet); nulls = left for dispatch. */
@@ -177,7 +182,7 @@ export interface JobOrder {
   billing: JobOrderBilling;
   lines: JobOrderLine[];
   progress: JobOrderProgress;
-  attention: { needs_driver: number; missing: number; overdue: boolean };
+  attention: { needs_driver: number; missing: number; overdue: boolean; crew_clashes?: number };
   needs_attention: boolean;
   timeline?: JobOrderTimelineEvent[];
   planned: JobOrderMoney;
@@ -319,6 +324,16 @@ export const jobOrderService = {
   },
   async updateWork(id: string, workId: string, payload: WorkUpdatePayload) {
     const res = await api.patch<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}`, payload);
+    return res.data.data;
+  },
+  /** Workers that can be named on this work entry, with same-day bookings elsewhere. */
+  async crewOptions(id: string, workId: string) {
+    const res = await api.get<ApiResponse<CrewOptions>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/crew-options`);
+    return res.data.data;
+  },
+  /** Replace the work's crew; refused with CREW_CLASH (details.clashes) unless allow_clash. */
+  async setCrew(id: string, workId: string, payload: CrewPayload) {
+    const res = await api.put<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/crew`, payload);
     return res.data.data;
   },
   async setLineQuantity(id: string, lineId: string, quantity: number) {

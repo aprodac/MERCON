@@ -639,6 +639,8 @@ model Worker {
   provider   ThirdPartyProvider? @relation(fields: [providerId], references: [id])
   notes      String?             @db.Text
   isActive   Boolean             @default(true)
+  /// Work entries this worker is named on.
+  crews      JobOrderWorkMember[]
 
   created_by String?   @db.Uuid
   updated_by String?   @db.Uuid
@@ -3151,6 +3153,8 @@ model JobOrderWork {
   cancelled_at   DateTime?          @db.Timestamptz
 
   invoiceLines InvoiceLine[]
+  /// Named people on this crew / machine, from the workers register.
+  members      JobOrderWorkMember[]
 
   created_by String?  @db.Uuid
   updated_by String?  @db.Uuid
@@ -3160,6 +3164,27 @@ model JobOrderWork {
   @@unique([lineId, work_no])
   @@index([lineId])
   @@index([status])
+}
+
+/// A worker named on a job order's work entry (a crew member, or a machine's operator).
+/// Removing a worker from the register keeps these rows (soft delete); a worker on any crew
+/// can't be permanently deleted.
+model JobOrderWorkMember {
+  id       String       @id @default(uuid()) @db.Uuid
+  workId   String       @db.Uuid
+  work     JobOrderWork @relation(fields: [workId], references: [id], onDelete: Cascade)
+  workerId String       @db.Uuid
+  worker   Worker       @relation(fields: [workerId], references: [id], onDelete: Restrict)
+  /// Role on this job: Supervisor, Operator, Rigger… (free text; empty = the worker's trade).
+  role     String?
+  /// The one leading the crew (or operating the machine).
+  is_lead  Boolean      @default(false)
+
+  created_by String?  @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz
+
+  @@unique([workId, workerId])
+  @@index([workerId])
 }
 
 /// Service catalogue (job orders): what the company sells — Transport, Crane, Packaging… Each

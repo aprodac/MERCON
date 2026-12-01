@@ -5,14 +5,15 @@
  * bills the hours or days between start and finish (exact hours can be corrected on the web).
  * A draft can be confirmed here; a confirmed order whose trips failed can create the missing ones.
  * Trips not started yet can be given a driver / truck here (one trip, or one driver for all the
- * line's trips without one); a double booking is shown with "Assign anyway".
+ * line's trips without one); a double booking is shown with "Assign anyway". Each machine / crew
+ * shows its named people (lead crowned, double-booked in amber) and Crew / Operator opens the picker.
  */
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, ChevronRight, FileText, Play, ReceiptText, RefreshCw, RotateCcw, Square, Truck, UserPlus, X } from 'lucide-react-native';
+import { AlertTriangle, CheckCircle2, ChevronRight, Crown, FileText, Play, ReceiptText, RefreshCw, RotateCcw, Square, Truck, UserPlus, Users, X } from 'lucide-react-native';
 import { formatDay, formatDayTime } from '@mercon/mobile-shared/lib/dates';
 import { tap } from '../trips/create/components/ui';
 import { C, FormHeader } from '../costs/formUi';
@@ -169,11 +170,11 @@ export default function OrderDetailsScreen() {
           ) : null}
         </Card>
 
-        {running && o.needs_attention ? (
+        {running && (o.needs_attention || !!o.attention.crew_clashes) ? (
           <View style={s.warn}>
             <AlertTriangle size={16} color="#854F0B" />
             <Text style={s.warnText}>
-              {[o.attention.needs_driver ? `${o.attention.needs_driver} trip${o.attention.needs_driver === 1 ? ' needs' : 's need'} a driver` : '', o.attention.missing ? `${o.attention.missing} not created` : '', o.attention.overdue ? 'past the needed-by date' : ''].filter(Boolean).join(' · ')}
+              {[o.attention.needs_driver ? `${o.attention.needs_driver} trip${o.attention.needs_driver === 1 ? ' needs' : 's need'} a driver` : '', o.attention.missing ? `${o.attention.missing} not created` : '', o.attention.overdue ? 'past the needed-by date' : '', o.attention.crew_clashes ? `${o.attention.crew_clashes} double-booked` : ''].filter(Boolean).join(' · ')}
             </Text>
           </View>
         ) : null}
@@ -267,6 +268,7 @@ export default function OrderDetailsScreen() {
           <LineCard key={l.id} l={l} draft={draft} running={running} busy={busy}
             onTrip={(t) => router.push({ pathname: '/trip-details', params: { id: t.id } })}
             onWork={workAction}
+            onCrew={(w) => router.push({ pathname: '/work-crew', params: { order: o.id, work: w.id } } as any)}
             onAssign={(trips, kind) => { setClash(null); setTarget({ line: l, trips, kind }); }} />
         ))}
         {draft ? <Text style={s.muted}>Nothing goes out until the order is confirmed. Trips are created without a driver; assign them as usual.</Text> : null}
@@ -302,9 +304,9 @@ function SmallButton({ label, icon: Icon, onPress, kind = 'ghost', disabled }: {
   );
 }
 
-function LineCard({ l, draft, running, busy, onTrip, onWork, onAssign }: {
+function LineCard({ l, draft, running, busy, onTrip, onWork, onCrew, onAssign }: {
   l: OrderLine; draft: boolean; running: boolean; busy: string | null;
-  onTrip: (t: OrderTrip) => void; onWork: (w: OrderWork, a: WorkAction) => void;
+  onTrip: (t: OrderTrip) => void; onWork: (w: OrderWork, a: WorkAction) => void; onCrew: (w: OrderWork) => void;
   onAssign: (trips: OrderTrip[], kind: 'driver' | 'truck') => void;
 }) {
   const waiting = (l.trips ?? []).filter((t) => canAssignTrip(t, running) && !t.driver);
@@ -377,6 +379,7 @@ function LineCard({ l, draft, running, busy, onTrip, onWork, onAssign }: {
                 </View>
                 <Tag text={w.late ? 'Not started' : WORK_TEXT[w.status]} tone={w.late ? 'warn' : WORK_TONE[w.status]} />
               </View>
+              <CrewChips w={w} crew={crew} />
               {running ? (
                 <View style={s.actions}>
                   {working ? <ActivityIndicator color={C.brand} /> : (
@@ -385,6 +388,7 @@ function LineCard({ l, draft, running, busy, onTrip, onWork, onAssign }: {
                       {w.status === 'InProgress' ? <SmallButton label="Finish" icon={Square} kind="main" onPress={() => onWork(w, 'finish')} /> : null}
                       {w.status === 'Planned' ? <SmallButton label="Finish" icon={Square} onPress={() => onWork(w, 'finish')} /> : null}
                       {w.invoice ? <Text style={s.rowSub}>{`On ${w.invoice.ref_id ?? 'an invoice'} · ${w.invoice.status === 'PartiallyPaid' ? 'part paid' : w.invoice.status.toLowerCase()}`}</Text> : null}
+                      {w.status !== 'Cancelled' ? <SmallButton label={crew ? 'Crew' : 'Operator'} icon={Users} onPress={() => onCrew(w)} /> : null}
                       {w.status === 'Planned' || w.status === 'InProgress' ? <SmallButton label="Cancel" icon={X} kind="bad" onPress={() => onWork(w, 'cancel')} /> : null}
                       {(w.status === 'Done' || w.status === 'Cancelled') && !w.invoice ? <SmallButton label="Reopen" icon={RotateCcw} onPress={() => onWork(w, 'reopen')} /> : null}
                     </>
@@ -400,7 +404,34 @@ function LineCard({ l, draft, running, busy, onTrip, onWork, onAssign }: {
   );
 }
 
+/** Named people on a machine / crew: lead crowned, partner people violet, double-booked amber, and who's still to name. */
+function CrewChips({ w, crew }: { w: OrderWork; crew: boolean }) {
+  const members = w.members ?? [];
+  const open = crew && w.status !== 'Cancelled' ? Math.max(0, w.headcount - members.length) : 0;
+  if (!members.length && !open) return null;
+  return (
+    <View style={s.crew}>
+      {members.map((m) => {
+        const tone = m.clashes.length ? { bg: '#FAEEDA', fg: '#854F0B' } : m.provider ? { bg: '#EFEAFD', fg: '#6D28D9' } : { bg: '#F1F1F3', fg: '#3E3C3D' };
+        return (
+          <View key={m.id} style={[s.member, { backgroundColor: tone.bg }, m.unavailable && { opacity: 0.6 }]}
+            accessibilityLabel={`${m.name}${m.is_lead ? ', lead' : ''}${m.clashes.length ? `, also on ${m.clashes[0].order_ref ?? 'another order'} that day` : ''}`}>
+            {m.is_lead ? <Crown size={11} color={tone.fg} strokeWidth={2.6} /> : null}
+            {m.clashes.length ? <AlertTriangle size={11} color={tone.fg} strokeWidth={2.6} /> : null}
+            <Text style={[s.memberText, { color: tone.fg }]} numberOfLines={1}>{m.name}</Text>
+          </View>
+        );
+      })}
+      {open ? <Text style={s.toName}>{members.length ? `+${open} to name` : `${open} to name`}</Text> : null}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  crew: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  member: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, maxWidth: '100%' },
+  memberText: { fontSize: 12, fontWeight: '800' },
+  toName: { fontSize: 12, fontWeight: '700', color: '#9A9AA3' },
   safe: { flex: 1, backgroundColor: C.page },
   page: { flex: 1, backgroundColor: C.page },
   center: { alignItems: 'center', justifyContent: 'center' },

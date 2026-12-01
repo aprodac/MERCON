@@ -50,6 +50,10 @@ export interface WorkerRecord {
   provider: { id: string; name: string } | null;
   notes: string | null;
   is_active: boolean;
+  /** The job they're on today, if any (list only). */
+  today?: { order_id: string; order_ref: string | null; what: string } | null;
+  /** Their work entries, latest first (single worker only). */
+  jobs?: WorkerJob[];
   created_at: string;
   updated_at: string;
 }
@@ -61,4 +65,76 @@ export interface WorkersSummary {
   iqama_due: number;
   iqama_expired: number;
   inactive: number;
+  /** Active workers named on a work entry that covers today. */
+  on_job_today: number;
+}
+
+/* ─── Crew on job order work (Multi-service phase 2) ─────────────────────── */
+
+/** Another work entry a worker is booked on, on at least one of the same days. */
+export interface CrewClash {
+  work_id: string;
+  work_no: number;
+  order_id: string;
+  order_ref: string | null;
+  /** What the work is: "Crane 50 TON", "Labourer"… */
+  what: string;
+  /** Shared days (YYYY-MM-DD), first few. */
+  days: string[];
+}
+
+/** A worker as shown on a crew or in the crew picker. */
+export interface CrewWorker {
+  id: string;
+  ref_id: string | null;
+  name: string;
+  trade: string | null;
+  phone: string | null;
+  provider: { id: string; name: string } | null;
+  iqama_status: IqamaStatus;
+  /** Removed from the register or inactive: stays on old crews, can't be added to new ones. */
+  unavailable: boolean;
+  clashes: CrewClash[];
+}
+
+/** A named member of a work entry's crew. */
+export interface CrewMember extends CrewWorker {
+  member_id: string;
+  /** Role on this job; null = their trade. */
+  role: string | null;
+  is_lead: boolean;
+}
+
+/** GET /job-orders/:id/work/:workId/crew-options */
+export interface CrewOptions {
+  /** Days the work takes up (YYYY-MM-DD); empty when it has no start yet. */
+  days: string[];
+  supplier: { kind: 'own' | 'partner'; partner: { id: string; name: string } | null };
+  headcount: number;
+  service: string;
+  workers: (CrewWorker & { on_crew: boolean })[];
+}
+
+/** PUT /job-orders/:id/work/:workId/crew body. */
+export interface CrewPayload {
+  members: { worker_id: string; role?: string | null; is_lead?: boolean }[];
+  allow_clash?: boolean;
+}
+
+/** A work entry a worker is (or was) named on — the worker's jobs. */
+export interface WorkerJob {
+  work_id: string;
+  work_no: number;
+  order_id: string;
+  order_ref: string | null;
+  customer: string | null;
+  what: string;
+  status: string;
+  role: string | null;
+  is_lead: boolean;
+  start: string | null;
+  end: string | null;
+  /** First and last calendar day it takes up (YYYY-MM-DD, deployment time zone); null without a start. */
+  first_day: string | null;
+  last_day: string | null;
 }

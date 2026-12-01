@@ -10,6 +10,8 @@ export interface WorkerListParams {
   trade?: string;
   iqama?: 'due' | 'expired' | 'missing' | 'all';
   active?: 'true' | 'false' | 'all';
+  /** busy = on a job today · free = not */
+  today?: 'busy' | 'free';
 }
 
 export interface WorkerPayload {

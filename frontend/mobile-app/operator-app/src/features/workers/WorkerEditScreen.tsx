@@ -3,14 +3,15 @@
  * controls and state cues as New job order (orders/create/orderFormUi): empty grey, filled tinted ✓,
  * open lifted, missing red. Our own or a partner's worker; Iqama number and expiry (the expiry drives
  * the Needs you warning); cost per hour / day; active. Delete moves the worker to the recycle bin.
+ * An existing worker also lists their jobs (job order crews they're named on); a job opens its order.
  */
 import React, { useMemo, useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, KeyboardAvoidingView, Platform, Alert, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, BadgeCheck, CalendarDays, Check, Handshake, HardHat, Trash2, Wrench } from 'lucide-react-native';
-import { WORKER_TRADES, iqamaStatus, type WorkerRecord } from '@mercon/shared-types';
+import { ArrowLeft, BadgeCheck, CalendarDays, Check, ChevronRight, Crown, Handshake, HardHat, Trash2, Wrench } from 'lucide-react-native';
+import { WORKER_TRADES, iqamaStatus, type WorkerJob, type WorkerRecord } from '@mercon/shared-types';
 import { DatePickerModal } from '@mercon/mobile-shared/components/common/DateTimePickerModal';
 import { Colors, Spacing } from '@mercon/mobile-shared/theme/tokens';
 import { operatorService } from '@/lib/operator';
@@ -42,7 +43,7 @@ export default function WorkerEditScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const one = useQuery({ queryKey: [...WORKERS_KEY, 'one', id], queryFn: () => workersApi.get(String(id)), enabled: !!id });
   if (!id) return <WorkerForm id={null} initial={EMPTY} refId={null} />;
-  if (one.data) return <WorkerForm key={one.data.id} id={one.data.id} initial={draftOf(one.data)} refId={one.data.ref_id} />;
+  if (one.data) return <WorkerForm key={one.data.id} id={one.data.id} initial={draftOf(one.data)} refId={one.data.ref_id} jobs={one.data.jobs ?? []} />;
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       <View style={s.header}>
@@ -54,7 +55,7 @@ export default function WorkerEditScreen() {
   );
 }
 
-function WorkerForm({ id, initial, refId }: { id: string | null; initial: Draft; refId: string | null }) {
+function WorkerForm({ id, initial, refId, jobs = [] }: { id: string | null; initial: Draft; refId: string | null; jobs?: WorkerJob[] }) {
   const router = useRouter();
   const qc = useQueryClient();
   const editing = !!id;
@@ -152,6 +153,7 @@ function WorkerForm({ id, initial, refId }: { id: string | null; initial: Draft;
               <Choice accent={ACCENT} value={draft.is_active ? 'yes' : 'no'} onChange={(v) => set({ is_active: v === 'yes' })}
                 options={[{ value: 'yes', label: 'Active', icon: BadgeCheck }, { value: 'no', label: 'Inactive' }]} />
             </View>
+            {editing ? <Jobs jobs={jobs} onOpen={(orderId) => router.push({ pathname: '/order-details', params: { id: orderId } } as any)} /> : null}
           </ScrollView>
 
           <View style={s.bar}>
@@ -185,7 +187,48 @@ function WorkerForm({ id, initial, refId }: { id: string | null; initial: Draft;
   );
 }
 
+const JOB_LOOK: Record<string, { text: string; bg: string; fg: string }> = {
+  Planned: { text: 'Planned', bg: '#F1F1F3', fg: '#52525B' },
+  InProgress: { text: 'On site', bg: '#E0F2FE', fg: '#0369A1' },
+  Done: { text: 'Done', bg: '#EAF3DE', fg: '#27500A' },
+  Cancelled: { text: 'Cancelled', bg: '#F1F1F3', fg: '#9A9AA3' },
+};
+const shortDay = (ymd: string | null) => (ymd ? new Date(`${ymd}T12:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : null);
+
+/** Job order work entries the worker is named on, latest first. */
+function Jobs({ jobs, onOpen }: { jobs: WorkerJob[]; onOpen: (orderId: string) => void }) {
+  return (
+    <View style={s.card}>
+      <Text style={s.jobsTitle}>Jobs</Text>
+      {!jobs.length ? <Text style={s.jobsEmpty}>Not named on a job yet. Name crews from an order.</Text> : jobs.slice(0, 12).map((j, i) => {
+        const look = JOB_LOOK[j.status] ?? JOB_LOOK.Planned;
+        const a = shortDay(j.first_day); const b = shortDay(j.last_day);
+        return (
+          <Pressable key={j.work_id} onPress={() => onOpen(j.order_id)} accessibilityRole="button" accessibilityLabel={`${j.order_ref ?? 'Order'}, ${j.what}`}
+            style={({ pressed }) => [s.job, i > 0 && s.jobSep, j.status === 'Cancelled' && { opacity: 0.55 }, pressed && { opacity: 0.7 }]}>
+            {j.is_lead ? <Crown size={14} color="#B7791F" /> : null}
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={s.jobRef} numberOfLines={1}>{`${j.order_ref ?? 'Order'} · ${j.what} ${j.work_no}${j.role ? ` · ${j.role}` : ''}`}</Text>
+              <Text style={s.jobSub} numberOfLines={1}>{[j.customer, a ? (b && b !== a ? `${a} – ${b}` : a) : 'No date yet'].filter(Boolean).join(' · ')}</Text>
+            </View>
+            <View style={[s.jobTag, { backgroundColor: look.bg }]}><Text style={[s.jobTagText, { color: look.fg }]}>{look.text}</Text></View>
+            <ChevronRight size={15} color={Colors.gray400} />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 const s = StyleSheet.create({
+  jobsTitle: { fontSize: 15, fontWeight: '800', color: Colors.charcoal },
+  jobsEmpty: { fontSize: 13, color: Colors.gray500 },
+  job: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 9 },
+  jobSep: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: Colors.gray200 },
+  jobRef: { fontSize: 14, fontWeight: '800', color: Colors.charcoal },
+  jobSub: { fontSize: 12.5, color: Colors.gray500, marginTop: 1 },
+  jobTag: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  jobTagText: { fontSize: 11, fontWeight: '800' },
   safe: { flex: 1, backgroundColor: Colors.white },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: Spacing.base, paddingTop: Spacing.sm, paddingBottom: 12, backgroundColor: Colors.white },
   round: { width: 36, height: 36, borderRadius: 12, backgroundColor: Colors.gray100, alignItems: 'center', justifyContent: 'center' },

@@ -2,14 +2,15 @@
  * Route: /workers — the workers register (module job-orders): our own crew and partners' people.
  * Filters: All · Our own · Partners · Iqama due · Iqama expired (with counts), search by name,
  * Iqama, phone, trade or partner. A card shows who they are, who supplies them and the Iqama's
- * state by colour (green valid, amber due in 30 days, red expired). + adds; a card opens the form.
+ * state by colour (green valid, amber due in 30 days, red expired), and the job they're on today
+ * (Today chip and filter). + adds; a card opens the form.
  */
 import React, { useMemo, useState } from 'react';
 import { View, Text, ScrollView, Pressable, StyleSheet, RefreshControl } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { Handshake, HardHat, Plus, X } from 'lucide-react-native';
+import { CalendarClock, Handshake, HardHat, Plus, X } from 'lucide-react-native';
 import { IQAMA_WARN_DAYS, type WorkerRecord } from '@mercon/shared-types';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
 import { matchesSearch } from '@mercon/mobile-shared/lib/search';
@@ -20,7 +21,7 @@ import { ListSearch } from '@/components/ListSearch';
 import { tap } from '../trips/create/components/ui';
 import { WORKERS_KEY, workersApi } from './workersApi';
 
-type Tab = 'all' | 'own' | 'partner' | 'due' | 'expired';
+type Tab = 'all' | 'own' | 'partner' | 'today' | 'due' | 'expired';
 
 export const IQAMA_LOOK = {
   valid: { bg: '#EAF3DE', fg: '#27500A' },
@@ -52,12 +53,13 @@ export default function WorkersScreen() {
     all: active.length,
     own: active.filter((w) => !w.provider).length,
     partner: active.filter((w) => !!w.provider).length,
+    today: active.filter((w) => !!w.today).length,
     due: active.filter((w) => w.iqama_status === 'due').length,
     expired: active.filter((w) => w.iqama_status === 'expired').length,
   };
   const shown = useMemo(() => (tab === 'all' ? all : active)
     .filter((w) => !partnerId || w.provider?.id === partnerId)
-    .filter((w) => tab === 'all' || (tab === 'own' ? !w.provider : tab === 'partner' ? !!w.provider : w.iqama_status === tab))
+    .filter((w) => tab === 'all' || (tab === 'own' ? !w.provider : tab === 'partner' ? !!w.provider : tab === 'today' ? !!w.today : w.iqama_status === tab))
     .filter((w) => matchesSearch(search, [w.name, w.ref_id ?? '', w.trade ?? '', w.phone ?? '', w.iqama_number ?? '', w.provider?.name ?? ''])),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [all, tab, search, partnerId]);
@@ -68,6 +70,7 @@ export default function WorkersScreen() {
     { key: 'all', label: 'All' },
     { key: 'own', label: 'Our own' },
     { key: 'partner', label: 'Partners', dot: '#6D28D9' },
+    { key: 'today', label: 'On a job today', dot: '#0369A1' },
     { key: 'due', label: `Iqama due ${IQAMA_WARN_DAYS}d`, dot: IQAMA_LOOK.due.fg },
     { key: 'expired', label: 'Iqama expired', dot: IQAMA_LOOK.expired.fg },
   ];
@@ -129,6 +132,12 @@ function WorkerCard({ w, onPress }: { w: WorkerRecord; onPress: () => void }) {
             <Text style={[s.chipText, { color: w.provider ? '#6D28D9' : '#52525B' }]} numberOfLines={1}>{w.provider ? w.provider.name : 'Our own'}</Text>
           </View>
           <View style={[s.chip, { backgroundColor: look.bg }]}><Text style={[s.chipText, { color: look.fg }]} numberOfLines={1}>{iqamaWords(w)}</Text></View>
+          {w.today ? (
+            <View style={[s.chip, { backgroundColor: '#E0F2FE' }]}>
+              <CalendarClock size={12} color="#0369A1" />
+              <Text style={[s.chipText, { color: '#0369A1' }]} numberOfLines={1}>{`Today: ${w.today.order_ref ?? 'order'} · ${w.today.what}`}</Text>
+            </View>
+          ) : null}
         </View>
       </View>
     </Pressable>

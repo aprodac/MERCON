@@ -3,6 +3,9 @@ import { z } from 'zod';
 import {
   addJobOrderWork,
   addWorkBody,
+  crewBody,
+  getCrewOptions,
+  setWorkCrew,
   assignJobOrderTrips,
   assignTripsBody,
   cancelJobOrder,
@@ -78,6 +81,8 @@ router.post('/:id/cancel', validate({ body: cancelJobOrderBody }), cancelJobOrde
 router.patch('/:id/lines/:lineId', validate({ params: lineParams, body: lineQuantityBody }), updateJobOrderLineQuantity);
 router.post('/:id/lines/:lineId/work', validate({ params: lineParams, body: addWorkBody }), addJobOrderWork);
 router.patch('/:id/work/:workId', validate({ params: workParams, body: workUpdateBody }), updateJobOrderWork);
+router.get('/:id/work/:workId/crew-options', validate({ params: workParams }), getCrewOptions);
+router.put('/:id/work/:workId/crew', validate({ params: workParams, body: crewBody }), setWorkCrew);
 router.post('/:id/duplicate', duplicateJobOrder);
 router.post('/:id/assign', validate({ body: assignTripsBody }), assignJobOrderTrips);
 router.post('/:id/invoice', validate({ body: invoiceJobOrderBody }), invoiceJobOrder);

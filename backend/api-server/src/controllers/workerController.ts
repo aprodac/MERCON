@@ -3,15 +3,18 @@
  * staff and partners' people (third-party manpower, providerId set). Records only; a worker never
  * signs in. /api/workers: list (search, partner, trade, Iqama, active) with counts and the trades in
  * use, one worker, add, edit, delete (to the recycle bin; restored from Settings → Recycle bin).
+ * Each worker shows the job they're on today (crews on job order work); one worker lists their jobs.
  */
 import type { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
-import { WORKER_TRADES, daysUntilIqama, iqamaStatus, type WorkerRecord, type WorkersSummary } from '@mercon/shared-types';
+import { WORKER_TRADES, daysUntilIqama, iqamaStatus, type WorkerJob, type WorkerRecord, type WorkersSummary } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { logAuditEvent } from '../services/auditService';
 import { generateRefId } from '../utils/refId';
+import { bookingsOf, workDays } from '../services/jobOrders/crew';
+import { deploymentTimezone } from '../services/sameDayTrips';
 
 const text = (max: number) => z.string().trim().max(max).optional().nullable().transform((v) => (v ? v : null));
 const money = z.coerce.number().min(0).max(100_000).optional().nullable();
@@ -41,6 +44,8 @@ export const workerListQuery = z.object({
   /** due = expires within 30 days · expired · missing = no Iqama date */
   iqama: z.enum(['due', 'expired', 'missing', 'all']).optional(),
   active: z.enum(['true', 'false', 'all']).optional(),
+  /** busy = named on a job that covers today · free = not */
+  today: z.enum(['busy', 'free']).optional(),
 });
 
 const fail = (res: Response, status: number, code: string, message: string) => res.status(status).json({ success: false, error: { code, message } });
@@ -116,9 +121,19 @@ export const listWorkers = async (req: Request, res: Response) => {
     }
     const [rows, all, tradesUsed] = await Promise.all([
       prisma.worker.findMany({ where, include, orderBy: [{ isActive: 'desc' }, { name: 'asc' }], take: 1000 }),
-      prisma.worker.findMany({ where: { deletedAt: null }, select: { providerId: true, iqama_expiry: true, isActive: true } }),
+      prisma.worker.findMany({ where: { deletedAt: null }, select: { id: true, providerId: true, iqama_expiry: true, isActive: true } }),
       prisma.worker.findMany({ where: { deletedAt: null, trade: { not: null } }, select: { trade: true }, distinct: ['trade'] }),
     ]);
+    // Who is on a job today: any live work entry they're named on that covers today.
+    const tz = await deploymentTimezone();
+    const todayKey = now.toLocaleDateString('en-CA', { timeZone: tz });
+    const bookings = await bookingsOf(all.filter((w) => w.isActive).map((w) => w.id), tz);
+    const todayOf = (id: string) => {
+      const b = bookings.get(id)?.find((x) => x.daySet.has(todayKey));
+      return b ? { order_id: b.order_id, order_ref: b.order_ref, what: b.what } : null;
+    };
+    let shown = rows;
+    if (q.today) shown = rows.filter((w) => (q.today === 'busy') === !!todayOf(w.id));
     const active = all.filter((w) => w.isActive);
     const summary: WorkersSummary = {
       total: active.length,
@@ -127,9 +142,10 @@ export const listWorkers = async (req: Request, res: Response) => {
       iqama_due: active.filter((w) => iqamaStatus(w.iqama_expiry, now) === 'due').length,
       iqama_expired: active.filter((w) => iqamaStatus(w.iqama_expiry, now) === 'expired').length,
       inactive: all.length - active.length,
+      on_job_today: active.filter((w) => !!todayOf(w.id)).length,
     };
     const trades = [...new Set([...tradesUsed.map((t) => t.trade!).filter(Boolean), ...WORKER_TRADES])];
-    res.json({ success: true, data: rows.map((w) => presentWorker(w, now)), summary, trades });
+    res.json({ success: true, data: shown.map((w) => ({ ...presentWorker(w, now), today: w.isActive ? todayOf(w.id) : null })), summary, trades });
   } catch (err) {
     logger.error({ err }, '[workers] list failed');
     fail(res, 500, 'SERVER_ERROR', 'Could not load the workers');
@@ -141,7 +157,42 @@ export const getWorker = async (req: Request, res: Response) => {
   try {
     const w = await prisma.worker.findFirst({ where: { id: String(req.params.id), deletedAt: null }, include });
     if (!w) return fail(res, 404, 'NOT_FOUND', 'Worker not found');
-    res.json({ success: true, data: presentWorker(w) });
+    // Their jobs: work entries they're named on, latest first.
+    const crews = await prisma.jobOrderWorkMember.findMany({
+      where: { workerId: w.id, work: { line: { order: { deletedAt: null } } } },
+      select: {
+        role: true, is_lead: true,
+        work: {
+          select: {
+            id: true, work_no: true, status: true, planned_start: true, planned_end: true, actual_start: true, actual_end: true,
+            line: { select: { service: true, resource_type: true, order: { select: { id: true, ref_id: true, customer: { select: { name: true } } } } } },
+          },
+        },
+      },
+    });
+    const tz = await deploymentTimezone();
+    const jobs: WorkerJob[] = crews.map((c) => {
+      const days = workDays(c.work, tz);
+      return {
+      work_id: c.work.id,
+      work_no: c.work.work_no,
+      order_id: c.work.line.order.id,
+      order_ref: c.work.line.order.ref_id,
+      customer: c.work.line.order.customer?.name ?? null,
+      what: c.work.line.resource_type || c.work.line.service,
+      status: c.work.status,
+      role: c.role,
+      is_lead: c.is_lead,
+      start: (c.work.actual_start ?? c.work.planned_start)?.toISOString() ?? null,
+      end: (c.work.actual_end ?? c.work.planned_end)?.toISOString() ?? null,
+      first_day: days[0] ?? null,
+      last_day: days[days.length - 1] ?? null,
+      };
+    })
+      // Live jobs first, latest first; cancelled ones after
+      .sort((a, b) => Number(a.status === 'Cancelled') - Number(b.status === 'Cancelled') || (b.start ?? '').localeCompare(a.start ?? ''))
+      .slice(0, 50);
+    res.json({ success: true, data: { ...presentWorker(w), jobs } });
   } catch (err) {
     logger.error({ err }, '[workers] get failed');
     fail(res, 500, 'SERVER_ERROR', 'Could not load the worker');

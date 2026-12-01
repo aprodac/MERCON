@@ -5,6 +5,7 @@
  * create/CreateOrderScreen.tsx (the web's New order, without catalogue fields and driver picking).
  */
 import { api } from '@mercon/mobile-shared/lib/api';
+import type { CrewClash, CrewMember, CrewOptions, CrewPayload } from '@mercon/shared-types';
 import { ApiProblem } from '../costs/costsApi';
 
 const problem = (e: any): never => {
@@ -53,6 +54,10 @@ export interface OrderWork {
   cost: number;
   /** The invoice it is on, if any — billed work can't be reopened. */
   invoice?: { id: string; ref_id: string | null; status: string } | null;
+  /** Named crew from the workers register (a machine's operator); lead first. */
+  members?: CrewMember[];
+  /** Members also booked on another work entry the same day. */
+  crew_clashes?: number;
 }
 
 export interface OrderInvoiceRef { id: string; ref_id: string | null; status: string; total_amount: number; balance_due: number; invoice_date: string }
@@ -113,7 +118,7 @@ export interface Order {
   billing: OrderBilling;
   lines: OrderLine[];
   progress: OrderProgress;
-  attention: { needs_driver: number; missing: number; overdue: boolean };
+  attention: { needs_driver: number; missing: number; overdue: boolean; crew_clashes?: number };
   needs_attention: boolean;
   money: OrderMoney;
   planned: OrderMoney;
@@ -304,6 +309,27 @@ export const ordersApi = {
       const { data } = await api.post(`/job-orders/${encodeURIComponent(orderId)}/invoice`, taxRate === undefined ? {} : { tax_rate: taxRate });
       return { order: data.data, invoice: data.invoice, added: (data.added?.trips ?? 0) + (data.added?.work ?? 0), noPrice: data.no_price ?? [] };
     } catch (e) { return problem(e); }
+  },
+  /** Workers that can be named on a work entry (own / the line's partner), with same-day bookings. */
+  async crewOptions(orderId: string, workId: string): Promise<CrewOptions> {
+    try {
+      const { data } = await api.get(`/job-orders/${encodeURIComponent(orderId)}/work/${workId}/crew-options`);
+      return data.data;
+    } catch (e) { return problem(e); }
+  },
+  /**
+   * Name the crew (replaces it). Someone on another work entry the same day comes back as
+   * `clashes` (nothing saved) unless `allow_clash`.
+   */
+  async setCrew(orderId: string, workId: string, body: CrewPayload): Promise<{ order: Order; clashes?: undefined } | { order?: undefined; clashes: { worker_id: string; name: string; with: CrewClash[] }[] }> {
+    try {
+      const { data } = await api.put(`/job-orders/${encodeURIComponent(orderId)}/work/${workId}/crew`, body);
+      return { order: data.data };
+    } catch (e: any) {
+      const err = e?.response?.data?.error;
+      if (err?.code === 'CREW_CLASH') return { clashes: err.details?.clashes ?? [] };
+      return problem(e);
+    }
   },
   /** Start / finish / cancel / reopen a machine's or crew's work. Finish without units bills the times. */
   async work(orderId: string, workId: string, body: { action: 'start' | 'finish' | 'cancel' | 'reopen'; resource_label?: string | null; reference?: string | null }): Promise<Order> {
