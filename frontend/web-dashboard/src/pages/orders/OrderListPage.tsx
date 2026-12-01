@@ -121,7 +121,7 @@ export default function OrderListPage() {
 
   const kpis = [
     { label: 'Open orders', value: String(openData?.summary.open ?? '—'), sub: 'Confirmed or in progress' },
-    { label: 'Need attention', value: String(openData?.summary.attention ?? '—'), sub: 'No driver, missing trips or late', warn: (openData?.summary.attention ?? 0) > 0 },
+    { label: 'Need attention', value: String(openData?.summary.attention ?? '—'), sub: 'No driver, late, double-booked or to sign', warn: (openData?.summary.attention ?? 0) > 0 },
     { label: filtered || tab !== 'all' ? 'Value shown' : 'Value', value: sar(summary?.money.price), sub: `${total} order${total === 1 ? '' : 's'}` },
     { label: 'Margin shown', value: summary?.money.margin_pct != null ? `${summary.money.margin_pct}%` : '—', sub: summary ? sar(summary.money.margin) : '' },
   ];

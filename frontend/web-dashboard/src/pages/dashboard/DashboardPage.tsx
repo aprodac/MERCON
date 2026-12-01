@@ -71,6 +71,7 @@ import { exportToCSV } from '@/utils/exportUtils';
 import { cn } from '@/lib/utils';
 import FleetCommandMap from '@/components/maps/live/FleetCommandMap';
 import OrdersStrip from '@/components/dashboard/OrdersStrip';
+import WorkTodayCard from '@/components/dashboard/WorkTodayCard';
 import { usePackExperience } from '@/hooks/usePackExperience';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
 
@@ -916,6 +917,7 @@ export default function DashboardPage() {
 
           {/* Orders-first companies (business pack): their orders before the fleet. */}
           {pack.create === 'order' && <OrdersStrip />}
+          {pack.home.includes('work') && <WorkTodayCard title={pack.words.workTitle} />}
 
           {/* ── TOP ROW: live fleet map + the operator's inbox ─────────── */}
           <div className="flex flex-col lg:flex-row gap-4 items-stretch transition-all duration-300 ease-in-out">

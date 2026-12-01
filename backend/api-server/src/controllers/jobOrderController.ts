@@ -567,6 +567,8 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
   let actual = emptyMoney();
   let planned = emptyMoney();
   let needsDriver = 0;
+  let crewClashes = 0;
+  let openDays = 0;
   const now = Date.now();
   const lines = o.lines.map((l) => {
     const stops = (l.stops as unknown as LineStop[] | null) ?? [];
@@ -582,6 +584,13 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
     const progress = lineProgress(wantedFor(l.service, l.quantity), statuses);
     const unassigned = l.trips.filter((t) => !t.is_third_party && !t.driverId && NEEDS_DRIVER.includes(t.status)).length;
     needsDriver += unassigned;
+    // Counted from the loaded work, so the list (which leaves the works out) counts them too.
+    for (const { w, sheet } of worksMoney) {
+      if (w.status === 'Cancelled') continue;
+      // A double booking only matters while the work is still to happen or under way.
+      if (w.status === 'Planned' || w.status === 'InProgress') crewClashes += presentCrew(w, crew).crew_clashes;
+      openDays += sheet.days_open;
+    }
     actual = addMoney(actual, act);
     planned = addMoney(planned, planMoney);
     return {
@@ -747,10 +756,10 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
   };
   const attention = {
     needs_driver: status === 'Cancelled' || status === 'Draft' ? 0 : needsDriver,
-    /** Crew members booked on another work entry the same day (order page only). */
-    crew_clashes: status === 'Cancelled' ? 0 : lines.reduce((a, l) => a + ((l as { works?: { crew_clashes: number }[] }).works ?? []).reduce((b, w) => b + w.crew_clashes, 0), 0),
+    /** Crew members booked on another work entry the same day (needs the crew bookings: order page and list). */
+    crew_clashes: status === 'Cancelled' ? 0 : crewClashes,
     /** Filled-in timesheet days the client hasn't signed yet. */
-    unsigned_days: status === 'Cancelled' ? 0 : lines.reduce((a, l) => a + ((l as { works?: { status: string; timesheet: { days_open: number } }[] }).works ?? []).filter((w) => w.status !== 'Cancelled').reduce((b, w) => b + w.timesheet.days_open, 0), 0),
+    unsigned_days: status === 'Cancelled' ? 0 : openDays,
     missing: progress.missing,
     overdue,
   };
@@ -777,7 +786,9 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
     lines,
     progress,
     attention,
-    needs_attention: attention.needs_driver > 0 || attention.missing > 0 || attention.overdue,
+    // Anything the order banner lists: no driver, trips not created, late, a double-booked worker, a
+    // timesheet day waiting for the client's signature.
+    needs_attention: attention.needs_driver > 0 || attention.missing > 0 || attention.overdue || attention.crew_clashes > 0 || attention.unsigned_days > 0,
     planned,
     actual,
     /** What to show: the real figures once confirmed, the plan before. */
@@ -950,7 +961,14 @@ export const listJobOrders = async (req: Request, res: Response) => {
     // Status past "Confirmed" is worked out from the trips and work, so filter after loading.
     const rows = await prisma.jobOrder.findMany({ where, include: orderInclude, orderBy: [{ order_date: 'desc' }, { createdAt: 'desc' }], take: 1000 });
     const expenses = await expensesByTrip(rows.flatMap((o) => o.lines.flatMap((l) => l.trips.map((t) => t.id))));
-    let orders = rows.map((o) => presentOrder(o, expenses, false));
+    // Crews and partner bills too, so "Needs attention" counts double-booked crews here as on the order.
+    const tz = await deploymentTimezone();
+    const live = rows.filter((o) => o.status !== 'Cancelled');
+    const [bookings, partnerBills] = await Promise.all([
+      bookingsOf(live.flatMap((o) => o.lines.flatMap((l) => l.works.flatMap((w) => w.members.map((m) => m.workerId)))), tz),
+      partnerBillsOf(live.flatMap((o) => o.lines.filter((l) => l.fulfilment === 'ThirdParty').flatMap((l) => l.works.map((w) => w.id)))),
+    ]);
+    let orders = rows.map((o) => presentOrder(o, expenses, false, undefined, { tz, bookings, partnerBills }));
     if (q.status === 'Open') orders = orders.filter((o) => o.status === 'Confirmed' || o.status === 'InProgress');
     else if (q.status === 'Attention') orders = orders.filter((o) => o.needs_attention);
     else if (q.status === 'Confirmed' || q.status === 'InProgress' || q.status === 'Completed') orders = orders.filter((o) => o.status === q.status);

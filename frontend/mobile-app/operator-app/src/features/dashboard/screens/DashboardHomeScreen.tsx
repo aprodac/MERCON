@@ -8,6 +8,9 @@
  *                     Photos to send, Check stop times…) naming its trip, most important first
  *   OrdersStrip       orders-first companies only (business pack, lib/experience.ts): open,
  *                     need attention, drafts, open value — each opens Orders on its tab
+ *   WorkToday         orders-first only: machines and crews on site now and starting today /
+ *                     tomorrow; there the trip sections are titled "Trucks on the road" and
+ *                     "Trips starting soon" (packExperience().words)
  * Which sections show, and in what order, comes from the company's business pack
  * (shared-types packExperience().home): Contract as above; Multi-service and Equipment put
  * Orders second; Long-haul, Equipment and Start small have no Monthly | Extra block.
@@ -45,6 +48,7 @@ import { BillingSplitCard } from '../home/BillingSplitCard';
 import { YesterdayLine } from '../home/YesterdayLine';
 import { StartingSoon } from '../home/StartingSoon';
 import { OrdersStrip } from '../home/OrdersStrip';
+import { WorkToday } from '../home/WorkToday';
 import { usePackExperience } from '@/lib/experience';
 import type { HomeSection } from '@mercon/shared-types';
 import { needTiles } from '../home/needsTiles';
@@ -90,23 +94,26 @@ export default function DashboardHomeScreen() {
       />
     ),
     orders: <OrdersStrip onOpen={(tab) => router.push({ pathname: '/orders', params: tab ? { tab } : {} } as any)} />,
+    work: <WorkToday tz={inbox.tz} title={pack.words.workTitle} onOpenOrder={(id) => router.push({ pathname: '/order-details', params: { id } } as any)} onAll={() => router.push('/orders' as any)} />,
     monthly: <BillingSplitCard tz={inbox.tz} now={now} onOpen={(p) => router.push({ pathname: '/monthly-sets', params: p } as any)} onOpenTrip={(id) => openTrip(id)} />,
     live: (
       <View style={{ gap: 24 }}>
-        {inbox.liveError ? <ErrorState message="Couldn't load live trips." onRetry={inbox.retry} /> : null}
+        {inbox.liveError ? <ErrorState message={`Couldn't load ${pack.words.liveTitle.toLowerCase()}.`} onRetry={inbox.retry} /> : null}
         <LiveTrips
           units={inbox.units}
           loading={inbox.loading}
           tz={inbox.tz}
           now={now}
           onOpenTrip={(id) => openTrip(id)}
+          title={pack.words.liveTitle}
+          allLabel={pack.words.liveAll}
           onTrack={(trip) => router.push({ pathname: '/fleet-map', params: { trip } })}
           onAll={() => trips('now')}
           onMap={() => router.push('/fleet-map')}
         />
       </View>
     ),
-    soon: <StartingSoon units={inbox.units} tz={inbox.tz} now={now} onOpenTrip={(id) => openTrip(id)} onAll={() => trips('schedule')} />,
+    soon: <StartingSoon units={inbox.units} tz={inbox.tz} now={now} title={pack.words.soonTitle} onOpenTrip={(id) => openTrip(id)} onAll={() => trips('schedule')} />,
     fleet: (
       <FleetUtilisation units={inbox.units} onAll={() => router.push('/vehicles')}
         onOpenTruck={(id) => router.push({ pathname: '/vehicle-details', params: { id } })} onOpenTrip={(id) => openTrip(id)} />
@@ -122,7 +129,7 @@ export default function DashboardHomeScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#F6F6F7' }} edges={['top']}>
-      <AppTopBar urgent={inbox.counts.now} actions={[{ icon: Search, label: 'Search trips', onPress: () => router.push('/trips') }]} />
+      <AppTopBar urgent={inbox.counts.now} actions={[{ icon: Search, label: pack.words.searchLabel, onPress: () => router.push(pack.words.searchRoute as any) }]} />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 120, gap: 24 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}

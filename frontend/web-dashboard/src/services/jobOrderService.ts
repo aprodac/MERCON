@@ -1,5 +1,5 @@
 import { api, ApiResponse } from '@/lib/api';
-import type { CrewMember, CrewOptions, CrewPayload, TimesheetDayPayload, TimesheetSignPayload, TimesheetView, WorkTimesheetState } from '@mercon/shared-types';
+import type { CrewMember, CrewOptions, CrewPayload, TimesheetDayPayload, TimesheetSignPayload, TimesheetView, WorkBoard, WorkTimesheetState } from '@mercon/shared-types';
 
 /** Job orders (module `job-orders`): one customer order, several service lines, each fulfilled by trips. */
 
@@ -282,6 +282,11 @@ export const JOB_ORDER_STATUS_LABEL: Record<JobOrderStatus, string> = {
 };
 
 export const jobOrderService = {
+  /** Machines and crews by day (Home's Working today, the planning board). Dates YYYY-MM-DD; default today and tomorrow. */
+  async workBoard(params: { from?: string; to?: string } = {}): Promise<WorkBoard> {
+    const res = await api.get('/job-orders/work', { params });
+    return { from: res.data.from, to: res.data.to, today: res.data.today, data: res.data.data ?? [] };
+  },
   async list(params: JobOrderListParams = {}) {
     const res = await api.get<ApiResponse<JobOrder[]> & { summary: JobOrderListSummary; meta: { page: number; per_page: number; total: number } }>('/job-orders', { params });
     return res.data;

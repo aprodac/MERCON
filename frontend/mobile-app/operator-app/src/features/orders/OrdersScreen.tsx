@@ -120,7 +120,7 @@ function OrderCard({ o, onPress }: { o: Order; onPress: () => void }) {
         <View style={s.warnRow}>
           <AlertTriangle size={13} color="#854F0B" />
           <Text style={s.warnText} numberOfLines={1}>
-            {[o.attention.needs_driver ? `${o.attention.needs_driver} need${o.attention.needs_driver === 1 ? 's' : ''} a driver` : '', o.attention.missing ? `${o.attention.missing} not created` : '', o.attention.overdue ? 'past needed-by' : ''].filter(Boolean).join(' · ')}
+            {[o.attention.needs_driver ? `${o.attention.needs_driver} need${o.attention.needs_driver === 1 ? 's' : ''} a driver` : '', o.attention.missing ? `${o.attention.missing} not created` : '', o.attention.overdue ? 'past needed-by' : '', o.attention.crew_clashes ? `${o.attention.crew_clashes} double-booked` : '', o.attention.unsigned_days ? `${o.attention.unsigned_days} day${o.attention.unsigned_days === 1 ? '' : 's'} to sign` : ''].filter(Boolean).join(' · ')}
           </Text>
         </View>
       ) : null}

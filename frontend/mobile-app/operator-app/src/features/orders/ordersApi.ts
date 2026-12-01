@@ -5,7 +5,7 @@
  * create/CreateOrderScreen.tsx (the web's New order, without catalogue fields and driver picking).
  */
 import { api } from '@mercon/mobile-shared/lib/api';
-import type { CrewClash, CrewMember, CrewOptions, CrewPayload, TimesheetDayPayload, TimesheetSignPayload, TimesheetView, WorkTimesheetState } from '@mercon/shared-types';
+import type { CrewClash, CrewMember, CrewOptions, CrewPayload, TimesheetDayPayload, TimesheetSignPayload, TimesheetView, WorkBoard, WorkTimesheetState } from '@mercon/shared-types';
 import { ApiProblem } from '../costs/costsApi';
 
 const problem = (e: any): never => {
@@ -286,6 +286,13 @@ export const ordersApi = {
     try {
       const { data } = await api.get('/job-orders/suggestions', { params: customerId ? { customer_id: customerId } : {} });
       return data.data;
+    } catch (e) { return problem(e); }
+  },
+  /** Machines and crews by day (Home's Working today, the planning board). Dates YYYY-MM-DD; default today and tomorrow. */
+  async workBoard(from?: string, to?: string): Promise<WorkBoard> {
+    try {
+      const { data } = await api.get('/job-orders/work', { params: { ...(from ? { from } : {}), ...(to ? { to } : {}) } });
+      return { from: data.from, to: data.to, today: data.today, data: data.data ?? [] };
     } catch (e) { return problem(e); }
   },
   async list(): Promise<{ rows: Order[]; summary: OrdersSummary }> {

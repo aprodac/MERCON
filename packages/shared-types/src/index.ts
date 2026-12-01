@@ -1295,4 +1295,5 @@ export * from './experience';
 export * from './workers';
 export * from './timesheets';
 export * from './multiServiceLook';
+export * from './workBoard';
 export * from './plans';

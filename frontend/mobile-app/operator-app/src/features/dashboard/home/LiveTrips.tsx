@@ -90,8 +90,11 @@ function motionOf(u: LiveUnit, now: number): string | null {
   return null;
 }
 
-export function LiveTrips({ units, loading = false, tz, now, onOpenTrip, onTrack, onAll, onMap }: {
+export function LiveTrips({ units, loading = false, tz, now, onOpenTrip, onTrack, onAll, onMap, title = 'Live trips', allLabel = 'All on the road' }: {
   units: LiveUnit[];
+  /** The heading and its link, per kind of company (packExperience().words). */
+  title?: string;
+  allLabel?: string;
   /** First load still running: grey cards, not "No trucks on the road". */
   loading?: boolean;
   tz: string;
@@ -133,7 +136,7 @@ export function LiveTrips({ units, loading = false, tz, now, onOpenTrip, onTrack
 
   return (
     <View style={{ gap: 10 }}>
-      <SectionHead title="Live trips" icon={Navigation} tone="blue" count={rows.length} link={rows.length ? 'All on the road' : undefined} onLink={onAll}
+      <SectionHead title={title} icon={Navigation} tone="blue" count={rows.length} link={rows.length ? allLabel : undefined} onLink={onAll}
         action={{ label: 'Map', icon: MapIcon, onPress: onMap }} />
 
       {rows.length === 0 && loading ? (

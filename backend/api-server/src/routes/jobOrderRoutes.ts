@@ -47,6 +47,7 @@ import {
 } from '../controllers/jobServiceController';
 import { dayParams, getTimesheets, saveTimesheetDay, signBody, signTimesheetDay, timesheetDayBody, unsignBody, unsignTimesheetDay } from '../controllers/jobOrderTimesheetController';
 import { billJobOrderPartners, billPartnersBody } from '../controllers/jobOrderPartnerBillController';
+import { getWorkBoard, workBoardQuery } from '../controllers/jobOrderWorkController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 import { validate } from '../middlewares/validate';
@@ -74,6 +75,8 @@ router.delete('/catalogue/types/:id', validate({ params: idParam }), deleteType)
 
 router.get('/', validate({ query: listJobOrdersQuery }), listJobOrders);
 router.get('/suggestions', validate({ query: suggestionsQuery }), getJobOrderSuggestions);
+// Machines and crews by day (Home's Working today, the planning board) — before /:id.
+router.get('/work', validate({ query: workBoardQuery }), getWorkBoard);
 router.post('/check-assignments', validate({ body: checkAssignmentsBody }), checkJobOrderAssignments);
 router.post('/', validate({ body: createJobOrderBody }), createJobOrder);
 router.get('/:id', getJobOrder);

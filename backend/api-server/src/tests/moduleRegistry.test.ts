@@ -75,11 +75,29 @@ test('each pack has its own layout; Contract and no pack keep the usual menu ord
   for (const p of BUSINESS_PACKS) {
     const e = exp(p.key);
     for (const m of e.menuFirst) assert.ok(on(p.key).includes(m), `${p.key}: ${m} is off`);
-    if (e.home.includes('orders')) assert.ok(on(p.key).includes('job-orders'), p.key);
+    if (e.home.includes('orders') || e.home.includes('work')) assert.ok(on(p.key).includes('job-orders'), p.key);
   }
   // Orders-first without Job orders: no Orders page or section, + makes a trip.
   const eq = packExperience('equipment', on('equipment').filter((k) => k !== 'job-orders'));
   assert.equal(eq.create, 'trip');
   assert.ok(!eq.home.includes('orders') && !eq.menuFirst.includes('job-orders'));
+  assert.ok(!eq.home.includes('work'));
+  assert.equal(eq.words.liveTitle, 'Live trips');
   assert.equal(eq.firstService, null);
+});
+
+test('words follow the kind of company: orders-first says trucks and orders, trips-first keeps its words', () => {
+  const on = (k: string) => packSelection(BUSINESS_PACKS.find((p) => p.key === k)!).enabledModules;
+  const exp = (k: string) => packExperience(k, on(k));
+  assert.equal(exp('contract').words.liveTitle, 'Live trips');
+  assert.equal(exp('contract').words.searchRoute, '/trips');
+  assert.equal(exp('long-haul').words.soonTitle, 'Starting soon');
+  assert.equal(exp('multi-service').words.liveTitle, 'Trucks on the road');
+  assert.equal(exp('multi-service').words.searchRoute, '/orders');
+  assert.equal(exp('equipment').words.soonTitle, 'Trips starting soon');
+  assert.deepEqual(exp('multi-service').home.slice(0, 3), ['needs', 'orders', 'work']);
+  assert.ok(exp('equipment').home.includes('work'));
+  for (const k of ['contract', 'long-haul', 'core']) assert.ok(!exp(k).home.includes('work'), k);
+  // Same object for the same layout, so it can sit in a hook's dependencies.
+  assert.equal(exp('multi-service').words, exp('equipment').words);
 });
