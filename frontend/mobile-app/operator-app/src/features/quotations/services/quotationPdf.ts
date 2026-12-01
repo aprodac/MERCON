@@ -64,3 +64,8 @@ export async function shareQuotationPdf(target: QuotationPdfTarget, fileName: st
 export async function shareQuotationExcel(target: { customerId?: string; ids?: string[]; driverPay: boolean }, fileName: string): Promise<void> {
   await fetchAndShare(() => api.post('/quotations/export', target, opts), XLSX, fileName, 'Send quotations');
 }
+
+/** Any PDF the API makes (signed in), into the share sheet — e.g. a service quote (`/job-orders/quotes/:id/pdf`). */
+export async function shareApiPdf(path: string, fileName: string, dialogTitle: string): Promise<void> {
+  await fetchAndShare(() => api.get(path, opts), PDF, fileName, dialogTitle);
+}

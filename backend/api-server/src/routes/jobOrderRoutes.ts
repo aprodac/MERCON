@@ -49,6 +49,7 @@ import { dayParams, getTimesheets, saveTimesheetDay, signBody, signTimesheetDay,
 import { billJobOrderPartners, billPartnersBody } from '../controllers/jobOrderPartnerBillController';
 import { getWorkBoard, workBoardQuery } from '../controllers/jobOrderWorkController';
 import { createRate, deleteRate, listRates, rateBody, rateUpdateBody, ratesQuery, updateRate } from '../controllers/jobServiceRateController';
+import { acceptQuote, createQuote, deleteQuote, getQuote, listQuotes, orderFromQuote, quoteBody, quotePdf, quotesQuery, rejectBody, rejectQuote, reopenQuote, sendQuote, updateQuote } from '../controllers/serviceQuoteController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 import { validate } from '../middlewares/validate';
@@ -78,6 +79,19 @@ router.get('/rates', validate({ query: ratesQuery }), listRates);
 router.post('/rates', validate({ body: rateBody }), createRate);
 router.patch('/rates/:id', validate({ params: idParam, body: rateUpdateBody }), updateRate);
 router.delete('/rates/:id', validate({ params: idParam }), deleteRate);
+// Service quotes: several services for a customer, as a PDF; accepted → a draft job order (before /:id).
+const quoteParam = z.object({ id: z.string().min(1).max(64) });
+router.get('/quotes', validate({ query: quotesQuery }), listQuotes);
+router.post('/quotes', validate({ body: quoteBody }), createQuote);
+router.get('/quotes/:id', validate({ params: quoteParam }), getQuote);
+router.get('/quotes/:id/pdf', validate({ params: quoteParam }), quotePdf);
+router.put('/quotes/:id', validate({ params: quoteParam, body: quoteBody }), updateQuote);
+router.post('/quotes/:id/send', validate({ params: quoteParam }), sendQuote);
+router.post('/quotes/:id/accept', validate({ params: quoteParam }), acceptQuote);
+router.post('/quotes/:id/reject', validate({ params: quoteParam, body: rejectBody }), rejectQuote);
+router.post('/quotes/:id/reopen', validate({ params: quoteParam }), reopenQuote);
+router.post('/quotes/:id/order', validate({ params: quoteParam }), orderFromQuote);
+router.delete('/quotes/:id', validate({ params: quoteParam }), deleteQuote);
 
 router.get('/', validate({ query: listJobOrdersQuery }), listJobOrders);
 router.get('/suggestions', validate({ query: suggestionsQuery }), getJobOrderSuggestions);

@@ -56,6 +56,9 @@ const CreateOrderPage         = lazyWithRetry(() => import('@/pages/orders/Creat
 const OrderDetailsPage        = lazyWithRetry(() => import('@/pages/orders/OrderDetailsPage'));
 const ServiceCataloguePage    = lazyWithRetry(() => import('@/pages/orders/ServiceCataloguePage'));
 const AgreedRatesPage         = lazyWithRetry(() => import('@/pages/orders/AgreedRatesPage'));
+const ServiceQuotesPage       = lazyWithRetry(() => import('@/pages/orders/quotes/ServiceQuotesPage'));
+const ServiceQuoteEditor      = lazyWithRetry(() => import('@/pages/orders/quotes/ServiceQuoteEditor'));
+const ServiceQuoteDetailPage  = lazyWithRetry(() => import('@/pages/orders/quotes/ServiceQuoteDetailPage'));
 const WorkersPage             = lazyWithRetry(() => import('@/pages/workers/WorkersPage'));
 const ThirdPartyListPage      = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyListPage'));
 const ThirdPartyDetailsPage   = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyDetailsPage'));
@@ -352,6 +355,10 @@ export default function AppRouter() {
             <Route path="/orders/new"               element={<RequireModule moduleKey="job-orders"><CreateOrderPage /></RequireModule>} />
             <Route path="/orders/services"          element={<RequireModule moduleKey="job-orders"><ServiceCataloguePage /></RequireModule>} />
             <Route path="/orders/rates"             element={<RequireModule moduleKey="job-orders"><AgreedRatesPage /></RequireModule>} />
+            <Route path="/orders/quotes"            element={<RequireModule moduleKey="job-orders"><ServiceQuotesPage /></RequireModule>} />
+            <Route path="/orders/quotes/new"        element={<RequireModule moduleKey="job-orders"><ServiceQuoteEditor /></RequireModule>} />
+            <Route path="/orders/quotes/:id"        element={<RequireModule moduleKey="job-orders"><ServiceQuoteDetailPage /></RequireModule>} />
+            <Route path="/orders/quotes/:id/edit"   element={<RequireModule moduleKey="job-orders"><ServiceQuoteEditor /></RequireModule>} />
             <Route path="/orders/:id"               element={<RequireModule moduleKey="job-orders"><WithIdKey Page={OrderDetailsPage} /></RequireModule>} />
             <Route path="/orders/:id/edit"          element={<RequireModule moduleKey="job-orders"><WithIdKey Page={CreateOrderPage} /></RequireModule>} />
             <Route path="/trips/monthly/new"        element={<Navigate to="/trips/new?mode=monthly" replace />} />

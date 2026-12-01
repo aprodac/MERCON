@@ -1297,4 +1297,5 @@ export * from './timesheets';
 export * from './multiServiceLook';
 export * from './workBoard';
 export * from './serviceRates';
+export * from './serviceQuotes';
 export * from './plans';

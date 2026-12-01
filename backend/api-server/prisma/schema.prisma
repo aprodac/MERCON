@@ -240,6 +240,8 @@ model Customer {
   jobOrders       JobOrder[]
   /// Agreed prices for equipment and manpower types (Multi-service round 2).
   serviceRates    CustomerServiceRate[]
+  /// Service quotes sent to the customer (Multi-service round 2).
+  serviceQuotes   ServiceQuote[]
 
   // Every customer list and picker filters on deletedAt.
   @@index([deletedAt])
@@ -3053,6 +3055,8 @@ model JobOrder {
 
   lines    JobOrderLine[]
   invoices Invoice[]
+  /// The service quote this order was made from, if any.
+  quote    ServiceQuote?
 
   created_by String?   @db.Uuid
   updated_by String?   @db.Uuid
@@ -3413,3 +3417,91 @@ model UserInvite {
 
   @@index([userId])
 }
+
+enum ServiceQuoteStatus {
+  Draft
+  Sent
+  Accepted
+  Rejected
+}
+
+/// A quote sent to a customer for a job (Multi-service round 2, phase 3): several services —
+/// transport, equipment, manpower — with prices, as a PDF. Accepted, it becomes a job order with
+/// the same lines in one step. "Expired" is worked out from valid_until, not stored.
+model ServiceQuote {
+  id            String             @id @default(uuid()) @db.Uuid
+  ref_id        String             @unique
+  customerId    String             @db.Uuid
+  customer      Customer           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  status        ServiceQuoteStatus @default(Draft)
+  quote_date    DateTime           @default(now()) @db.Date
+  valid_until   DateTime?          @db.Date
+  subject       String?
+  contact_name  String?
+  /// Printed on the PDF.
+  notes         String?
+  terms         String?
+  tax_rate      Decimal            @default(15) @db.Decimal(5, 2)
+  subtotal      Decimal            @default(0) @db.Decimal(14, 2)
+  tax_amount    Decimal            @default(0) @db.Decimal(14, 2)
+  total_amount  Decimal            @default(0) @db.Decimal(14, 2)
+  sent_at       DateTime?          @db.Timestamptz
+  accepted_at   DateTime?          @db.Timestamptz
+  rejected_at   DateTime?          @db.Timestamptz
+  reject_reason String?
+  /// The job order made from it once accepted.
+  orderId       String?            @unique @db.Uuid
+  order         JobOrder?          @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  lines ServiceQuoteLine[]
+
+  created_by String?   @db.Uuid
+  updated_by String?   @db.Uuid
+  deleted_by String?   @db.Uuid
+  createdAt  DateTime  @default(now()) @db.Timestamptz
+  updatedAt  DateTime  @default(now()) @updatedAt @db.Timestamptz
+  deletedAt  DateTime? @db.Timestamptz
+
+  @@index([customerId])
+  @@index([status])
+  @@index([deletedAt])
+}
+
+/// One service on a quote, as it will be on the job order.
+model ServiceQuoteLine {
+  id      String       @id @default(uuid()) @db.Uuid
+  quoteId String       @db.Uuid
+  quote   ServiceQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  line_no Int
+
+  service       JobOrderService
+  /// Catalogue type, the customer's agreed rate and (transport) lane quotation behind the price; ids only.
+  serviceTypeId String?          @db.Uuid
+  /// Answers to the catalogue type's questions ({ key: value }), passed to the order.
+  spec_values   Json?
+  serviceRateId String?          @db.Uuid
+  quotationId   String?          @db.Uuid
+  /// "Crane 50 TON", "Riyadh › Dammam · 12 m flatbed" — printed as the line.
+  description   String
+  /// Trips, machines or people.
+  quantity      Int              @default(1)
+  rate_unit     JobOrderRateUnit
+  /// Hours or days each (null for a trip or a whole job).
+  planned_units Decimal?         @db.Decimal(10, 2)
+  unit_price    Decimal          @db.Decimal(12, 2)
+  unit_cost     Decimal?         @db.Decimal(12, 2)
+  amount        Decimal          @db.Decimal(14, 2)
+  fulfilment    JobOrderFulfilment @default(OwnFleet)
+  site_name     String?
+  /// Transport without a lane quotation: the places (ids of Location).
+  origin_location_id      String? @db.Uuid
+  destination_location_id String? @db.Uuid
+  vehicle_type  String?
+  /// When it is wanted (copied to the order); null = set on the order.
+  planned_start DateTime?        @db.Timestamptz
+  notes         String?
+
+  @@unique([quoteId, line_no])
+  @@index([quoteId])
+}
+
