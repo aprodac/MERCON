@@ -79,6 +79,14 @@ const EN = {
   openInMaps: 'Open in Google Maps',
   stopsTitle: 'Stops',
   stopsDoneShort: (a: number, b: number) => `${a} of ${b} done`,
+  dutyTitle: (h: number, city: string | null) => (city ? `${h} h duty · ${city}` : `${h} h duty`),
+  stopCounts: (loads: number, offloads: number) =>
+    [`${loads + offloads} ${loads + offloads === 1 ? 'stop' : 'stops'}`, `${loads} ${loads === 1 ? 'load' : 'loads'}`, `${offloads} ${offloads === 1 ? 'offload' : 'offloads'}`].join(' · '),
+  loadN: (n: number) => `Load ${n}`,
+  offloadN: (n: number) => `Offload ${n}`,
+  atStop: (d: string) => `${d} at stop`,
+  dutyLabel: 'Duty',
+  dutyUsed: (used: string, h: number) => `${used} of ${h} h`,
   search: 'Search plate, trip or place',
   allRoutes: 'All routes',
   noMatch: 'No trucks match your search.',
@@ -190,6 +198,13 @@ const AR: Dict = {
   openInMaps: 'فتح في خرائط Google',
   stopsTitle: 'المحطات',
   stopsDoneShort: (a: number, b: number) => `${a} من ${b} مكتملة`,
+  dutyTitle: (h: number, city: string | null) => (city ? `دوام ${h} ساعة · ${city}` : `دوام ${h} ساعة`),
+  stopCounts: (loads: number, offloads: number) => [`${loads + offloads} محطات`, `${loads} تحميل`, `${offloads} تفريغ`].join(' · '),
+  loadN: (n: number) => `تحميل ${n}`,
+  offloadN: (n: number) => `تفريغ ${n}`,
+  atStop: (d: string) => `${d} في الموقع`,
+  dutyLabel: 'الدوام',
+  dutyUsed: (used: string, h: number) => `${used} من ${h} ساعة`,
   search: 'ابحث برقم اللوحة أو الرحلة أو المكان',
   allRoutes: 'كل المسارات',
   noMatch: 'لا توجد شاحنات مطابقة للبحث.',
@@ -268,6 +283,18 @@ export function useTrackingText(timezone: string) {
     return formatInTimeZone(new Date(iso), timezone, sameDay ? 'HH:mm' : 'EEE d MMM, HH:mm', locale);
   }, [lang, timezone]);
 
+  /** "21:15", always without the day — for lists grouped under a day heading. */
+  const time = useCallback((iso: string) => formatInTimeZone(new Date(iso), timezone, 'HH:mm'), [timezone]);
+
+  /** "Mon 30 Nov" — a day heading, in the company's timezone. */
+  const day = useCallback((iso: string) => {
+    const locale = lang === 'ar' ? { locale: arSA } : undefined;
+    return formatInTimeZone(new Date(iso), timezone, 'EEE d MMM', locale);
+  }, [lang, timezone]);
+
+  /** "2026-11-30" in the company's timezone — groups stops by day. */
+  const dayKey = useCallback((iso: string) => formatInTimeZone(new Date(iso), timezone, 'yyyy-MM-dd'), [timezone]);
+
   const duration = useCallback((seconds: number) => {
     const mins = Math.max(1, Math.round(seconds / 60));
     if (mins < 60) return `${mins} ${t.minutesShort}`;
@@ -292,7 +319,7 @@ export function useTrackingText(timezone: string) {
 
   const delayReason = useCallback((reason: string) => t.delayReasons[reason] ?? t.delayReasons.Other, [t]);
 
-  return { lang, t, toggle, clock, duration, km, ago, delayReason, rtl: lang === 'ar' };
+  return { lang, t, toggle, clock, time, day, dayKey, duration, km, ago, delayReason, rtl: lang === 'ar' };
 }
 
 export type TrackingText = ReturnType<typeof useTrackingText>;

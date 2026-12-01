@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Layer, Marker, Source, type MapRef } from 'react-map-gl/maplibre';
 import type { Map as MapLibreMap } from 'maplibre-gl';
-import { AlertTriangle, BadgeCheck, Check, ChevronLeft, Clock, Clock3, ExternalLink, Focus, Hash, Loader2, MapPin, MapPinOff, Play, RefreshCw, Truck } from 'lucide-react';
+import { AlertTriangle, ArrowDown, ArrowUp, BadgeCheck, Check, ChevronLeft, Clock, Clock3, ExternalLink, Focus, Hash, Loader2, MapPin, MapPinOff, Play, RefreshCw, Truck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveFileUrl } from '@/lib/documents';
 import { mergeNearbyStops, type StopGroup } from '@/lib/fleetLive';
@@ -124,6 +124,8 @@ function TrackingMap({ data, text }: { data: PublicTracking; text: TrackingText 
   const phase = data.trip.phase;
   const pos = data.position;
 
+  // Pin labels read like the stop list ("Load 2", not "Riyadh load 2" on a duty).
+  const stopName = dutyView(data, text).name;
   const groups = useMemo<StopGroup[]>(() => {
     const out = new Map<string, StopGroup>();
     data.stops.forEach((s, i) => {
@@ -135,11 +137,13 @@ function TrackingMap({ data, text }: { data: PublicTracking; text: TrackingText 
         g.done = g.done && s.state === 'done';
         g.isNext = g.isNext || s.state === 'next';
       } else {
-        out.set(k, { lat: s.lat, lng: s.lng, numbers: [i + 1], name: s.name, done: s.state === 'done', isNext: s.state === 'next' });
+        out.set(k, { lat: s.lat, lng: s.lng, numbers: [i + 1], name: stopName(i), done: s.state === 'done', isNext: s.state === 'next' });
       }
     });
     return [...out.values()];
-  }, [data.stops]);
+    // stopName follows data.stops and the language.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.stops, text.lang]);
 
   // The trip's box, and room for the pin labels (drawn above each pin), the top
   // bar and the card (beside the map on a wide screen, overlapping it on a phone).
@@ -366,6 +370,47 @@ function MapTopBar({ data, text, fleetToken }: { data: PublicTracking; text: Tra
 
 // ── Card ────────────────────────────────────────────────────────────────────
 
+/** "Riyadh load 3" / "الرياض Load 3" — a duty stop made from the driver's screenshot (shared-types dutyStopNames). */
+const DUTY_STOP = /^(.*?)\s+(load|offload)\s+(\d+)$/i;
+
+/**
+ * A 10 / 12 h duty, as the customer reads it: the city once in the title, and each stop as
+ * "Load 2" / "Offload 1" in the page's language — not "Riyadh load 1 → Riyadh load 2 → …"
+ * with the city on every line and English and Arabic mixed (owner, 1 Dec).
+ */
+function dutyView(data: PublicTracking, text: TrackingText) {
+  const hours = data.trip.duty_hours ?? null;
+  const parsed = data.stops.map((s) => {
+    const m = DUTY_STOP.exec(s.name.trim());
+    return m ? { place: m[1].trim(), load: m[2].toLowerCase() === 'load', n: Number(m[3]) } : null;
+  });
+  // The city: the place most stops name, in the page's script when there is one.
+  const arabic = /[\u0600-\u06FF]/;
+  const counts = new Map<string, number>();
+  for (const p of parsed) if (p?.place) counts.set(p.place, (counts.get(p.place) ?? 0) + 1);
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([place]) => place);
+  const city = ranked.find((c) => arabic.test(c) === text.rtl) ?? ranked[0] ?? null;
+  const name = (i: number) => {
+    const p = hours ? parsed[i] : null;
+    if (!p) return data.stops[i]?.name ?? '';
+    return p.load ? text.t.loadN(p.n) : text.t.offloadN(p.n);
+  };
+  const loads = data.stops.filter((s) => s.type === 'Pickup').length;
+  return { hours, city, name, loads, offloads: data.stops.length - loads };
+}
+
+/**
+ * The delivery whose photos are the proof of delivery: the last finished drop-off with photos.
+ * Shown big once at the top, and not again in the stop list (owner, 1 Dec: "repetition").
+ */
+function podStopIndex(data: PublicTracking): number {
+  for (let i = data.stops.length - 1; i >= 0; i--) {
+    const s = data.stops[i];
+    if (s.type === 'Dropoff' && s.state === 'done' && s.photos.some((p) => !p.delay)) return i;
+  }
+  return -1;
+}
+
 function StatusChips({ data, text }: { data: PublicTracking; text: TrackingText }) {
   const { phase } = data.trip;
   const pos = data.position;
@@ -403,16 +448,27 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
   let bigIsTime = true;
   const details: string[] = [];
 
+  const duty = dutyView(data, text);
+  let dutyBar: { pct: number; over: boolean } | null = null;
   if (phase === 'done') {
-    label = data.trip.finished_at ? t.deliveredAtLabel : null;
-    big = data.trip.finished_at ? clock(data.trip.finished_at) : t.delivered;
-    bigIsTime = !!data.trip.finished_at;
-    details.push(t.deliveredAll);
+    const end = data.trip.finished_at;
+    label = end ? t.deliveredAtLabel : null;
+    big = end ? text.time(end) : t.delivered;
+    bigIsTime = !!end;
+    // Which day — the big time alone didn't say (a duty often ends the next morning).
+    if (end) details.push(text.day(end));
+    const start = data.trip.started_at;
+    if (duty.hours && start && end) {
+      // A duty is billed on its hours: start → end against the 10 / 12.
+      const used = Math.max(0, (Date.parse(end) - Date.parse(start)) / 1000);
+      details.push(`${t.dutyLabel} ${text.time(start)} → ${text.time(end)} · ${t.dutyUsed(duration(used), duty.hours)}`);
+      dutyBar = { pct: Math.min(100, (used / (duty.hours * 3600)) * 100), over: used > duty.hours * 3600 };
+    } else if (!end) details.push(t.deliveredAll);
   } else if (phase === 'cancelled') {
     big = t.cancelled;
     bigIsTime = false;
   } else if (eta && target) {
-    label = <>{phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} <span className="font-semibold text-slate-800">{target.name}</span></>;
+    label = <>{phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} <span className="font-semibold text-slate-800">{duty.name(eta!.stop_index)}</span></>;
     big = clock(eta.arrival);
     details.push(`${t.in} ${duration(eta.seconds)}`);
     if (target.due_at) details.push(`${t.due} ${clock(target.due_at)}`);
@@ -426,11 +482,11 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
       bigIsTime = false;
       details.push(t.soon);
     }
-    if (next) details.push(`${next.type === 'Pickup' ? t.loading : t.stop}: ${next.name}`);
+    if (next) details.push(`${next.type === 'Pickup' ? t.loading : t.stop}: ${duty.name(data.next_stop_index!)}`);
   } else {
     // On the way, but no arrival time just now (old location, or no route yet).
     label = next ? t.headingTo : null;
-    big = next ? next.name : t.onTheWay;
+    big = next ? duty.name(data.next_stop_index!) : t.onTheWay;
     bigIsTime = false;
   }
 
@@ -455,7 +511,12 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
         >
           {big}
         </p>
-        {details.length > 0 && <p className="mt-2 text-sm leading-snug text-slate-500">{details.join(' · ')}</p>}
+        {details.length > 0 && <p className="mt-2 text-sm leading-snug text-slate-600">{details.join(' · ')}</p>}
+        {dutyBar && (
+          <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-emerald-100" dir="ltr">
+            <div className={cn('h-full rounded-full', dutyBar.over ? 'bg-amber-500' : 'bg-emerald-500')} style={{ width: `${Math.max(3, dutyBar.pct)}%` }} />
+          </div>
+        )}
         <LocationLine data={data} text={text} />
       </div>
     </header>
@@ -477,17 +538,22 @@ function LocationLine({ data, text }: { data: PublicTracking; text: TrackingText
 /** Route, truck and dates in one line — "Khamis Mushayt ⇄ Muhayil · 10 TON · Scheduled Thu 2 Oct, 23:40". */
 function TripSummary({ data, text }: { data: PublicTracking; text: TrackingText }) {
   const { t, clock } = text;
+  const duty = dutyView(data, text);
+  // A duty: "12 h duty · Riyadh" and its counts. Its booked time isn't a promise once it has
+  // started ("Scheduled 22:00 · Started 19:50" read as a mistake), so only the start shows then.
+  const title = duty.hours ? t.dutyTitle(duty.hours, duty.city) : data.trip.route_label;
   const facts = [
+    duty.hours && data.stops.length > 0 && t.stopCounts(duty.loads, duty.offloads),
     data.vehicle.type,
-    data.trip.planned_start && `${t.scheduledFor} ${clock(data.trip.planned_start)}`,
+    data.trip.planned_start && !(duty.hours && data.trip.started_at) && `${t.scheduledFor} ${clock(data.trip.planned_start)}`,
     data.trip.started_at && `${t.startedAt} ${clock(data.trip.started_at)}`,
   ].filter(Boolean);
-  if (!data.trip.route_label && facts.length === 0 && !data.customer) return null;
+  if (!title && facts.length === 0 && !data.customer) return null;
   return (
     <div className="mt-3 flex items-center gap-3">
       {data.customer && <Photo url={data.customer.logo_url} name={data.customer.name} kind="logo" size={44} />}
       <div className="min-w-0">
-        {data.trip.route_label && <p className="text-base font-semibold text-slate-900">{data.trip.route_label}</p>}
+        {title && <p className="text-base font-semibold text-slate-900">{title}</p>}
         {facts.length > 0 && <p className="text-xs text-slate-500">{facts.join(' · ')}</p>}
       </div>
     </div>
@@ -514,6 +580,12 @@ function Progress({ data, text }: { data: PublicTracking; text: TrackingText }) 
 function Timeline({ data, text, onPhoto }: { data: PublicTracking; text: TrackingText; onPhoto: (url: string) => void }) {
   if (data.stops.length === 0) return null;
   const done = data.stops.filter((s) => s.state === 'done').length;
+  const duty = dutyView(data, text);
+  const pod = podStopIndex(data);
+  // Stops under a heading per day ("Mon 30 Nov", "Tue 1 Dec"), so each line is just its times.
+  const whenOf = (s: PublicTrackingStop) => s.actual_arrival ?? s.due_at ?? null;
+  const days = new Set(data.stops.map(whenOf).filter((w): w is string => !!w).map(text.dayKey));
+  const grouped = days.size > 0;
   return (
     <section className="mt-5 border-t border-slate-100 pt-4">
       <div className="mb-2 flex items-baseline justify-between">
@@ -524,25 +596,36 @@ function Timeline({ data, text, onPhoto }: { data: PublicTracking; text: Trackin
         {data.stops.map((s, i) => {
           const last = i === data.stops.length - 1;
           const kind = s.type === 'Pickup' ? text.t.loading : s.type === 'Dropoff' ? text.t.delivery : text.t.stop;
-          const line = stopLine(s, i, data, text);
+          const line = stopLine(s, i, data, text, grouped);
+          const when = whenOf(s);
+          const prevWhen = data.stops.slice(0, i).reverse().map(whenOf).find(Boolean) ?? null;
+          const heading = grouped && when && (!prevWhen || text.dayKey(prevWhen) !== text.dayKey(when)) ? text.day(when) : null;
+          // The proof-of-delivery stop's photos are already big at the top.
+          const photos = i === pod ? [] : s.photos.filter((ph) => !ph.delay);
           return (
-            <li key={i} className="flex gap-2.5">
+            <Fragment key={i}>
+            {heading && (
+              <li className={cn('mb-1.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-slate-500', i > 0 && 'mt-1')}>
+                <span>{heading}</span><span className="h-px flex-1 bg-slate-100" />
+              </li>
+            )}
+            <li className="flex gap-2.5">
               <div className="flex flex-col items-center pt-2.5">
                 <StopDot stop={s} />
                 {!last && <span className={cn('mt-1 -mb-1.5 w-0.5 flex-1 rounded-full', s.state === 'done' ? 'bg-emerald-400' : 'bg-slate-200')} />}
               </div>
               <div className={cn('min-w-0 flex-1 rounded-xl px-2.5 py-2', s.state === 'next' && 'bg-blue-50/80 ring-1 ring-blue-100', !last && 'mb-1.5')}>
                 <div className="flex items-center gap-2">
-                  <p className={cn('min-w-0 truncate text-sm font-semibold', s.state === 'upcoming' ? 'text-slate-500' : 'text-slate-900')}>{s.name}</p>
+                  <p className={cn('min-w-0 truncate text-sm font-semibold', s.state === 'upcoming' ? 'text-slate-500' : 'text-slate-900')}>{duty.name(i)}</p>
                   <span className={cn(
                     'shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-semibold',
                     s.type === 'Pickup' ? 'bg-amber-50 text-amber-700' : s.type === 'Dropoff' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600',
                   )}>{kind}</span>
                 </div>
-                {line && <p className="mt-0.5 text-xs text-slate-500">{line}</p>}
-                {s.photos.some((ph) => !ph.delay) && (
+                {line && <p className="mt-0.5 text-xs text-slate-600" dir={text.rtl ? undefined : 'ltr'}>{line}</p>}
+                {photos.length > 0 && (
                   <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
-                    {s.photos.filter((ph) => !ph.delay).map((ph) => (
+                    {photos.map((ph) => (
                       <button
                         key={ph.url}
                         type="button"
@@ -557,6 +640,7 @@ function Timeline({ data, text, onPhoto }: { data: PublicTracking; text: Trackin
                 )}
               </div>
             </li>
+            </Fragment>
           );
         })}
       </ol>
@@ -588,7 +672,10 @@ function ProofOfDelivery({ data, text, onOpen }: { data: PublicTracking; text: T
     .filter((s) => s.type === 'Dropoff' && s.state === 'done')
     .map((s) => ({ stop: s, media: s.photos.filter((p) => !p.delay).sort((a, b) => (a.kind === 'pod' ? -1 : 0) - (b.kind === 'pod' ? -1 : 0)) }))
     .filter((d) => d.media.length > 0)
-    .reverse();
+    .reverse()
+    // Only the final delivery: a duty has many offloads, and every one of them showed here and
+    // again in the stop list (owner, 1 Dec). The others' photos stay on their stops below.
+    .slice(0, 1);
   if (deliveries.length === 0) return null;
   return (
     <section className="mt-5 border-t border-slate-100 pt-4">
@@ -597,7 +684,7 @@ function ProofOfDelivery({ data, text, onOpen }: { data: PublicTracking; text: T
         {deliveries.map(({ stop, media }, i) => (
           <div key={i}>
             <p className="mb-1.5 text-xs text-slate-500">
-              {text.t.deliveredAtStop(stop.name, stop.actual_arrival ? text.clock(stop.actual_arrival) : text.t.delivered)}
+              {text.t.deliveredAtStop(dutyView(data, text).name(data.stops.indexOf(stop)), stop.actual_arrival ? text.clock(stop.actual_arrival) : text.t.delivered)}
             </p>
             <div className="grid grid-cols-3 gap-1.5">
               {media.map((m, k) => (
@@ -643,23 +730,44 @@ function DelayUpdates({ data, text }: { data: PublicTracking; text: TrackingText
   );
 }
 
+/**
+ * Loading (↑, amber) and offloading (↓, green) tell apart at a glance; filled once done, with a
+ * small tick. The next stop is the blue dot; later ones are outlines.
+ */
 function StopDot({ stop }: { stop: PublicTrackingStop }) {
+  const Icon = stop.type === 'Pickup' ? ArrowUp : stop.type === 'Dropoff' ? ArrowDown : null;
   if (stop.state === 'done') {
-    return <span className="flex size-5 items-center justify-center rounded-full bg-emerald-500 text-white"><Check className="size-3" strokeWidth={3.5} /></span>;
+    return (
+      <span className={cn('relative flex size-6 items-center justify-center rounded-full text-white', stop.type === 'Pickup' ? 'bg-amber-500' : 'bg-emerald-500')}>
+        {Icon ? <Icon className="size-3.5" strokeWidth={3} /> : <Check className="size-3.5" strokeWidth={3.5} />}
+        {Icon && (
+          <span className="absolute -right-1 -bottom-1 flex size-3 items-center justify-center rounded-full bg-white ring-1 ring-emerald-500">
+            <Check className="size-2 text-emerald-600" strokeWidth={4} />
+          </span>
+        )}
+      </span>
+    );
   }
   if (stop.state === 'next') {
-    return <span className="flex size-5 items-center justify-center rounded-full border-[3px] border-blue-100" style={{ backgroundColor: TRACK_BLUE }} />;
+    return <span className="flex size-6 items-center justify-center rounded-full border-[3px] border-blue-100 text-white" style={{ backgroundColor: TRACK_BLUE }}>{Icon && <Icon className="size-3" strokeWidth={3} />}</span>;
   }
-  return <span className="size-5 rounded-full border-2 border-slate-300 bg-white" />;
+  return <span className="flex size-6 items-center justify-center rounded-full border-2 border-slate-300 bg-white text-slate-400">{Icon && <Icon className="size-3" strokeWidth={2.5} />}</span>;
 }
 
 /** The times under a stop — its kind (Loading / Delivery) is the badge beside the name. */
-function stopLine(s: PublicTrackingStop, i: number, data: PublicTracking, text: TrackingText): string {
-  const { t, clock, duration } = text;
+function stopLine(s: PublicTrackingStop, i: number, data: PublicTracking, text: TrackingText, grouped = false): string {
+  const { t, duration } = text;
+  // Under a day heading the day is already said: just the time.
+  const clock = grouped ? text.time : text.clock;
   const due = s.due_at ? `${t.due} ${clock(s.due_at)}` : null;
   if (s.state === 'done') {
-    const parts = [s.actual_arrival ? `${t.arrived} ${clock(s.actual_arrival)}` : null];
-    if (s.actual_departure) parts.push(`${t.left} ${clock(s.actual_departure)}`);
+    const arr = s.actual_arrival;
+    const dep = s.actual_departure;
+    const stayed = arr && dep ? (Date.parse(dep) - Date.parse(arr)) / 1000 : 0;
+    // "19:51 → 21:50 · 2 h at stop": the wait is what customers ask about.
+    const parts = [arr && dep && stayed >= 60
+      ? `${clock(arr)} → ${clock(dep)} · ${t.atStop(duration(stayed))}`
+      : arr ? `${t.arrived} ${clock(arr)}` : null];
     if (s.late_min != null) parts.push(s.late_min > 0 ? t.arrivedLate(duration(s.late_min * 60)) : t.onTime);
     return parts.filter(Boolean).join(' · ');
   }
