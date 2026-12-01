@@ -46,6 +46,7 @@ import {
   updateType,
 } from '../controllers/jobServiceController';
 import { dayParams, getTimesheets, saveTimesheetDay, signBody, signTimesheetDay, timesheetDayBody, unsignBody, unsignTimesheetDay } from '../controllers/jobOrderTimesheetController';
+import { billJobOrderPartners, billPartnersBody } from '../controllers/jobOrderPartnerBillController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 import { validate } from '../middlewares/validate';
@@ -84,6 +85,7 @@ router.post('/:id/lines/:lineId/work', validate({ params: lineParams, body: addW
 router.patch('/:id/work/:workId', validate({ params: workParams, body: workUpdateBody }), updateJobOrderWork);
 router.get('/:id/work/:workId/crew-options', validate({ params: workParams }), getCrewOptions);
 router.put('/:id/work/:workId/crew', validate({ params: workParams, body: crewBody }), setWorkCrew);
+router.post('/:id/bill-partners', validate({ body: billPartnersBody }), billJobOrderPartners);
 router.get('/:id/work/:workId/timesheets', validate({ params: workParams }), getTimesheets);
 router.put('/:id/work/:workId/timesheets/:day', validate({ params: dayParams, body: timesheetDayBody }), saveTimesheetDay);
 router.post('/:id/work/:workId/timesheets/:day/sign', validate({ params: dayParams, body: signBody }), signTimesheetDay);

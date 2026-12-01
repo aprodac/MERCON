@@ -109,6 +109,17 @@ export interface JobOrderWork {
   crew_clashes?: number;
   /** Signed daily timesheets: when `units` is set it is the whole entry's billed units. */
   timesheet?: WorkTimesheetState;
+  /** The partner's supplier bill this work is on (partner lines). */
+  partner_bill?: { id: string; ref_id: string | null; status: string } | null;
+}
+
+/** What we owe partners for their equipment / manpower on the order (Multi-service phase 4). */
+export interface JobOrderPartnerBilling {
+  to_bill_count: number;
+  /** Before VAT. */
+  to_bill_amount: number;
+  no_cost_count: number;
+  bills: { id: string; ref_id: string | null; status: string; provider: string | null }[];
 }
 
 /** Who drives trip n of a transport line (own fleet); nulls = left for dispatch. */
@@ -185,6 +196,8 @@ export interface JobOrder {
   lines: JobOrderLine[];
   progress: JobOrderProgress;
   attention: { needs_driver: number; missing: number; overdue: boolean; crew_clashes?: number; unsigned_days?: number };
+  /** Order page only; null in lists. */
+  partner_billing?: JobOrderPartnerBilling | null;
   needs_attention: boolean;
   timeline?: JobOrderTimelineEvent[];
   planned: JobOrderMoney;
@@ -337,6 +350,15 @@ export const jobOrderService = {
   async setCrew(id: string, workId: string, payload: CrewPayload) {
     const res = await api.put<ApiResponse<JobOrder>>(`/job-orders/${encodeURIComponent(id)}/work/${workId}/crew`, payload);
     return res.data.data;
+  },
+  /** Draft a supplier bill per partner for their finished equipment / manpower not billed yet. */
+  async billPartners(id: string, payload: { provider_id?: string | null; tax_rate?: number } = {}) {
+    const res = await api.post<ApiResponse<JobOrder> & {
+      bills: { id: string; ref_id: string | null; provider: string; added: number; amount: number; total_amount: number; updated: boolean }[];
+      no_cost: string[];
+      needs_account: boolean;
+    }>(`/job-orders/${encodeURIComponent(id)}/bill-partners`, payload);
+    return res.data;
   },
   /** Every timesheet day of a work entry, its crew and the signed summary. */
   async timesheets(id: string, workId: string) {

@@ -94,7 +94,8 @@
     "test:tax-invoice-pdf": "node -r ts-node/register --test src/services/taxInvoicePdf.test.ts src/utils/invoiceLineText.test.ts",
     "test:workers": "node -r ts-node/register --test src/tests/workers.test.ts",
     "test:crew": "node -r ts-node/register --test src/tests/crew.test.ts",
-    "test:timesheet": "node -r ts-node/register --test src/tests/timesheet.test.ts"
+    "test:timesheet": "node -r ts-node/register --test src/tests/timesheet.test.ts",
+    "test:partner-bills": "node -r ts-node/register --test src/tests/partnerBills.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

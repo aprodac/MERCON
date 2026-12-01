@@ -21,6 +21,7 @@ import { deploymentTimezone } from '../services/sameDayTrips';
 import { workDays } from '../services/jobOrders/crew';
 import { hoursFromTimes, instantOf, minutesOf, signedSummary, ymdOf, type SheetRate } from '../services/jobOrders/timesheet';
 import { OrderError, fail, findOrderId, loadOrder, userId } from './jobOrderController';
+import { partnerBillsOf } from '../services/jobOrders/partnerBills';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const time = z.string().trim().regex(/^([01]?\d|2[0-3]):[0-5]\d$/, 'Use a time like 07:00').optional().nullable();
@@ -67,13 +68,15 @@ async function sheetWork(orderId: string, workId: string) {
 }
 type SheetWork = Awaited<ReturnType<typeof sheetWork>>;
 
-/** Changes are refused on cancelled orders / work and once the work is on an invoice. */
-function assertEditable(work: SheetWork) {
+/** Changes are refused on cancelled orders / work and once the work is on an invoice or a partner's bill. */
+async function assertEditable(work: SheetWork) {
   if (work.line.order.status === 'Cancelled') throw new OrderError(409, 'NOT_CONFIRMED', 'This order is cancelled.');
   if (work.line.order.status === 'Draft') throw new OrderError(409, 'NOT_CONFIRMED', 'Confirm the order first.');
   if (work.status === 'Cancelled') throw new OrderError(409, 'BAD_STATE', 'This work is cancelled; reopen it first.');
   const billed = work.invoiceLines[0]?.invoice;
   if (billed) throw new OrderError(409, 'ALREADY_BILLED', `This work is on invoice ${billed.ref_id ?? ''} (${billed.status}). ${billed.status === 'Draft' ? 'Take it off the draft' : 'Void or credit the invoice'} before changing its timesheets.`);
+  const bill = (await partnerBillsOf([work.id])).get(work.id);
+  if (bill) throw new OrderError(409, 'ALREADY_BILLED', `The partner's bill ${bill.ref_id ?? ''} (${bill.status}) has this work. ${bill.status === 'Draft' ? 'Take it off the draft bill' : 'Void the bill'} before changing its timesheets.`);
 }
 
 const dayDate = (day: string) => new Date(`${day}T00:00:00Z`);
@@ -107,13 +110,14 @@ export const getTimesheets = async (req: Request, res: Response) => {
       signedSet,
     );
     const billed = work.invoiceLines[0]?.invoice ?? null;
+    const partnerBill = (await partnerBillsOf([work.id])).get(work.id) ?? null;
     res.json({
       success: true,
       data: {
         work: { id: work.id, work_no: work.work_no, status: work.status, headcount: work.headcount, resource_label: work.resource_label, what: work.line.resource_type || work.line.service, service: work.line.service, rate_unit: work.line.rate_unit, order_ref: work.line.order.ref_id },
         crew: work.members.map((m) => ({ id: m.worker.id, name: m.worker.name, trade: m.worker.trade, role: m.role, is_lead: m.is_lead, provider: m.worker.provider?.name ?? null })),
         today,
-        locked: billed ? `On invoice ${billed.ref_id ?? ''} (${billed.status})` : work.status === 'Cancelled' ? 'This work is cancelled' : work.line.order.status !== 'Confirmed' ? 'This order isn\'t confirmed' : null,
+        locked: billed ? `On invoice ${billed.ref_id ?? ''} (${billed.status})` : partnerBill ? `On the partner's bill ${partnerBill.ref_id ?? ''} (${partnerBill.status})` : work.status === 'Cancelled' ? 'This work is cancelled' : work.line.order.status !== 'Confirmed' ? 'This order isn\'t confirmed' : null,
         summary,
         days: days.map((d) => {
           const dayRows = rows.filter((r) => ymdOf(r.day) === d);
@@ -145,7 +149,7 @@ export const saveTimesheetDay = async (req: Request, res: Response) => {
     const day = String(req.params.day);
     const body = req.body as z.infer<typeof timesheetDayBody>;
     const work = await sheetWork(id, String(req.params.workId));
-    assertEditable(work);
+    await assertEditable(work);
     const tz = await deploymentTimezone();
     if (day > todayIn(tz)) throw new OrderError(400, 'VALIDATION_ERROR', 'That day hasn\'t come yet.');
     const signed = await prisma.jobOrderTimesheetSignoff.findUnique({ where: { workId_day: { workId: work.id, day: dayDate(day) } } });
@@ -183,7 +187,8 @@ export const saveTimesheetDay = async (req: Request, res: Response) => {
       ...(data.length ? [prisma.jobOrderTimesheet.createMany({ data })] : []),
       prisma.jobOrderWork.update({
         where: { id: work.id },
-        data: { updated_by: userId(req), ...(startWork ? { status: 'InProgress', actual_start: instantOf(day, starts[0] ?? null, tz) } : {}) },
+        // No clock times typed: the planned start's time of day.
+        data: { updated_by: userId(req), ...(startWork ? { status: 'InProgress', actual_start: instantOf(day, starts[0] ?? (work.planned_start ? work.planned_start.toLocaleTimeString('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : null), tz) } : {}) },
       }),
     ]);
     await logAuditEvent({
@@ -203,7 +208,7 @@ export const signTimesheetDay = async (req: Request, res: Response) => {
     const day = String(req.params.day);
     const body = req.body as z.infer<typeof signBody>;
     const work = await sheetWork(id, String(req.params.workId));
-    assertEditable(work);
+    await assertEditable(work);
     const rows = await prisma.jobOrderTimesheet.findMany({ where: { workId: work.id, day: dayDate(day) }, select: { hours: true } });
     if (!rows.length) throw new OrderError(400, 'NOTHING_TO_SIGN', 'Fill in the day\'s hours before the client signs.');
     try {
@@ -231,7 +236,7 @@ export const unsignTimesheetDay = async (req: Request, res: Response) => {
     const day = String(req.params.day);
     const body = req.body as z.infer<typeof unsignBody>;
     const work = await sheetWork(id, String(req.params.workId));
-    assertEditable(work);
+    await assertEditable(work);
     const sign = await prisma.jobOrderTimesheetSignoff.findUnique({ where: { workId_day: { workId: work.id, day: dayDate(day) } } });
     if (!sign) throw new OrderError(404, 'NOT_FOUND', 'This day isn\'t signed.');
     await prisma.jobOrderTimesheetSignoff.delete({ where: { id: sign.id } });

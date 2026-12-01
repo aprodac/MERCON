@@ -27,6 +27,7 @@ import AssignPanel from './AssignPanel';
 import CrewSheet from './CrewSheet';
 import TimesheetSheet from './TimesheetSheet';
 import BillingPanel, { InvoiceBadge } from './BillingPanel';
+import PartnerBillsPanel, { PartnerBillBadge } from './PartnerBillsPanel';
 import { useModuleEnabled } from '@/components/auth/RequireModule';
 import type { VehicleLite } from './DriverPicks';
 import { AttentionChips, MarginText, OrderStatusPill, ProgressBar, ServiceBadge, TripStatusPill, WorkStatusPill, apiError, clashText, sar } from './orderUi';
@@ -221,7 +222,7 @@ function WorkTable({ order, line, tz, onChange }: { order: JobOrder; line: JobOr
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{sar(w.price)}</td>
                 <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">{sar(w.cost)}</td>
-                <td className="px-3 py-2"><span className="inline-flex flex-wrap items-center gap-1"><WorkStatusPill status={w.status} late={w.late} />{w.invoice && <InvoiceBadge invoice={w.invoice} />}</span></td>
+                <td className="px-3 py-2"><span className="inline-flex flex-wrap items-center gap-1"><WorkStatusPill status={w.status} late={w.late} />{w.invoice && <InvoiceBadge invoice={w.invoice} />}{w.partner_bill && <PartnerBillBadge bill={w.partner_bill} />}</span></td>
                 <td className="px-3 py-2">
                   {confirmed && (
                     <div className="flex items-center justify-end gap-1 whitespace-nowrap">
@@ -393,6 +394,8 @@ export default function OrderDetailsPage() {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<'services' | 'billing' | 'timeline'>('services');
   const invoicesOn = useModuleEnabled('invoices');
+  // Partners' bills (equipment / manpower they supplied) live in Finance → Bills.
+  const financeOn = useModuleEnabled('finance');
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
 
@@ -561,18 +564,21 @@ export default function OrderDetailsPage() {
         </div>
 
         <div className="flex gap-5 border-b border-slate-200 dark:border-slate-800 text-sm" role="tablist">
-          {(invoicesOn ? (['services', 'billing', 'timeline'] as const) : (['services', 'timeline'] as const)).map((t) => (
+          {(invoicesOn || financeOn ? (['services', 'billing', 'timeline'] as const) : (['services', 'timeline'] as const)).map((t) => (
             <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
               className={cn('pb-2 font-semibold border-b-2 -mb-px', tab === t ? 'border-brand text-brand' : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200')}>
               {t === 'services' ? `Services (${order.lines.length})`
-                : t === 'billing' ? <>Billing ({order.billing.invoices.length}){order.billing.to_bill_count > 0 && <span className="ml-1.5 rounded-full bg-brand px-1.5 text-[10px] text-white tabular-nums">{order.billing.to_bill_count}</span>}</>
+                : t === 'billing' ? <>Billing ({order.billing.invoices.length}){invoicesOn && order.billing.to_bill_count > 0 && <span className="ml-1.5 rounded-full bg-brand px-1.5 text-[10px] text-white tabular-nums">{order.billing.to_bill_count}</span>}{financeOn && !!order.partner_billing?.to_bill_count && <span title="Partner work to bill" className="ml-1 rounded-full bg-violet-600 px-1.5 text-[10px] text-white tabular-nums">{order.partner_billing.to_bill_count}</span>}</>
                   : `Timeline (${order.timeline?.length ?? 0})`}
             </button>
           ))}
         </div>
 
-        {tab === 'billing' && invoicesOn ? (
-          <BillingPanel order={order} tz={tz} onChange={(o) => refresh(o)} />
+        {tab === 'billing' && (invoicesOn || financeOn) ? (
+          <div className="flex flex-col gap-6">
+            {invoicesOn && <BillingPanel order={order} tz={tz} onChange={(o) => refresh(o)} />}
+            {financeOn && <PartnerBillsPanel order={order} onChange={(o) => refresh(o)} />}
+          </div>
         ) : tab === 'services' ? (
           <div className="flex flex-col gap-4">
             {order.lines.map((l) => {

@@ -13,13 +13,13 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardCheck, Crown, FileText, PenLine, Play, ReceiptText, RefreshCw, RotateCcw, Square, Truck, UserPlus, Users, X } from 'lucide-react-native';
+import { AlertTriangle, CheckCircle2, ChevronRight, ClipboardCheck, Crown, FileText, Handshake, PenLine, Play, ReceiptText, RefreshCw, RotateCcw, Square, Truck, UserPlus, Users, X } from 'lucide-react-native';
 import { formatDay, formatDayTime } from '@mercon/mobile-shared/lib/dates';
 import { tap } from '../trips/create/components/ui';
 import { C, FormHeader } from '../costs/formUi';
 import { BigButton, Card, Heading, InfoRow, MONO, Tag, money, shadow } from '../finance/financeUi';
 import {
-  canAssignTrip, invoicesEnabled, lineWhat, ordersApi, STATUS_TEXT, STATUS_TONE, unitsText, WORK_TEXT, WORK_TONE,
+  canAssignTrip, financeEnabled, invoicesEnabled, lineWhat, ordersApi, STATUS_TEXT, STATUS_TONE, unitsText, WORK_TEXT, WORK_TONE,
   type AssignSkip, type Order, type OrderLine, type OrderTrip, type OrderWork,
 } from './ordersApi';
 import { ServiceLabel } from './orderBits';
@@ -45,6 +45,8 @@ export default function OrderDetailsScreen() {
   const [clash, setClash] = useState<{ pick: { driver_id?: string; vehicle_id?: string }; skipped: AssignSkip[]; target: AssignTarget } | null>(null);
   const q = useQuery({ queryKey: ['job-orders', 'one', id], queryFn: () => ordersApi.get(String(id)), enabled: !!id });
   const invoicesOn = useQuery({ queryKey: ['settings', 'invoices-on'], queryFn: invoicesEnabled, staleTime: 5 * 60_000 });
+  const financeOn = useQuery({ queryKey: ['settings', 'finance-on'], queryFn: financeEnabled, staleTime: 5 * 60_000 });
+  const [partnerVat, setPartnerVat] = useState<15 | 0>(15);
   const [vat, setVat] = useState<15 | 0>(15);
   const o = q.data;
 
@@ -77,6 +79,26 @@ export default function OrderDetailsScreen() {
     try {
       store(await ordersApi.work(o.id, w.id, { action }));
       setNote({ text: ACTION_DONE[action] });
+    } catch (e) {
+      setNote({ text: (e as Error).message, error: true });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /** Draft what we owe partners for their finished equipment / crews (one bill per partner). */
+  const billPartners = async () => {
+    if (!o) return;
+    setBusy('partners');
+    setNote(null);
+    try {
+      const r = await ordersApi.billPartners(o.id, partnerVat);
+      store(r.order);
+      queryClient.invalidateQueries({ queryKey: ['bills'] });
+      const parts = r.bills.map((b) => (b.updated ? `${b.added} added to ${b.ref_id} (${b.provider})` : `${b.ref_id} drafted for ${b.provider} · ${money(b.total_amount)}`));
+      if (r.noCost.length) parts.push(`${r.noCost.join(', ')}: no partner cost`);
+      if (r.needsAccount) parts.push('set the default expense account before approving');
+      setNote({ text: parts.join(' · ') });
     } catch (e) {
       setNote({ text: (e as Error).message, error: true });
     } finally {
@@ -252,6 +274,45 @@ export default function OrderDetailsScreen() {
           </>
         ) : null}
 
+        {financeOn.data && !draft && o.partner_billing && (o.partner_billing.to_bill_count > 0 || o.partner_billing.bills.length > 0) ? (
+          <>
+            <Heading title="Partners' bills" />
+            <Card>
+              <View style={s.figures}>
+                <Figure label="Owed, not billed" value={money(o.partner_billing.to_bill_amount)} tone={o.partner_billing.to_bill_count ? '#6D28D9' : undefined} />
+              </View>
+              <Text style={s.muted}>
+                {o.partner_billing.to_bill_count
+                  ? `${o.partner_billing.to_bill_count} finished, at the partner cost · before VAT`
+                  : 'Everything finished is on a partner\'s bill'}
+                {o.partner_billing.no_cost_count ? ` · ${o.partner_billing.no_cost_count} with no cost` : ''}
+              </Text>
+              {o.partner_billing.to_bill_count > 0 ? (
+                <>
+                  <View style={[s.actions, { marginTop: 10 }]}>
+                    <SmallButton label="VAT 15%" icon={ReceiptText} kind={partnerVat === 15 ? 'main' : 'ghost'} onPress={() => setPartnerVat(15)} />
+                    <SmallButton label="VAT 0%" icon={ReceiptText} kind={partnerVat === 0 ? 'main' : 'ghost'} onPress={() => setPartnerVat(0)} />
+                  </View>
+                  <View style={{ flexDirection: 'row', marginTop: 10 }}>
+                    <BigButton icon={Handshake} busy={busy === 'partners'} label="Bill the partners" onPress={billPartners} />
+                  </View>
+                </>
+              ) : null}
+              {o.partner_billing.bills.map((b) => (
+                <TouchableOpacity key={b.id} style={s.row} onPress={() => { tap(); router.push({ pathname: '/bill-details', params: { id: b.id } } as any); }} accessibilityRole="button" accessibilityLabel={`Bill ${b.ref_id ?? ''}`}>
+                  <Handshake size={16} color="#6D28D9" />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={s.rowRef}>{b.ref_id ?? 'Bill'}</Text>
+                    <Text style={s.rowSub} numberOfLines={1}>{b.provider ?? 'Partner'}</Text>
+                  </View>
+                  <Tag text={b.status === 'PartiallyPaid' ? 'Part paid' : b.status} tone={b.status === 'Paid' ? 'good' : b.status === 'Draft' ? 'muted' : b.status === 'PartiallyPaid' ? 'warn' : 'info'} />
+                  <ChevronRight size={15} color={C.faint} />
+                </TouchableOpacity>
+              ))}
+            </Card>
+          </>
+        ) : null}
+
         <Heading title="Order" />
         <Card>
           <InfoRow label="Customer" value={o.customer.name} />
@@ -399,6 +460,7 @@ function LineCard({ l, draft, running, busy, onTrip, onWork, onCrew, onHours, on
                       {w.status === 'InProgress' ? <SmallButton label="Finish" icon={Square} kind="main" onPress={() => onWork(w, 'finish')} /> : null}
                       {w.status === 'Planned' ? <SmallButton label="Finish" icon={Square} onPress={() => onWork(w, 'finish')} /> : null}
                       {w.invoice ? <Text style={s.rowSub}>{`On ${w.invoice.ref_id ?? 'an invoice'} · ${w.invoice.status === 'PartiallyPaid' ? 'part paid' : w.invoice.status.toLowerCase()}`}</Text> : null}
+                      {w.partner_bill ? <Text style={[s.rowSub, { color: '#6D28D9' }]}>{`Partner bill ${w.partner_bill.ref_id ?? ''} · ${w.partner_bill.status === 'PartiallyPaid' ? 'part paid' : w.partner_bill.status.toLowerCase()}`}</Text> : null}
                       {w.status !== 'Cancelled' && l.rate_unit !== 'Job' ? <SmallButton label="Hours" icon={ClipboardCheck} kind={w.status === 'InProgress' ? 'main' : 'ghost'} onPress={() => onHours(w)} /> : null}
                       {w.status !== 'Cancelled' ? <SmallButton label={crew ? 'Crew' : 'Operator'} icon={Users} onPress={() => onCrew(w)} /> : null}
                       {w.status === 'Planned' || w.status === 'InProgress' ? <SmallButton label="Cancel" icon={X} kind="bad" onPress={() => onWork(w, 'cancel')} /> : null}

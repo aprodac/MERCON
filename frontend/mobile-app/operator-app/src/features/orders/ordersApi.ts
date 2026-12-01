@@ -60,6 +60,17 @@ export interface OrderWork {
   crew_clashes?: number;
   /** Signed daily timesheets: when `units` is set it is the whole entry's billed units. */
   timesheet?: WorkTimesheetState;
+  /** The partner's supplier bill this work is on (partner lines). */
+  partner_bill?: { id: string; ref_id: string | null; status: string } | null;
+}
+
+/** What we owe partners for their equipment / manpower on the order (order page only). */
+export interface OrderPartnerBilling {
+  to_bill_count: number;
+  /** Before VAT. */
+  to_bill_amount: number;
+  no_cost_count: number;
+  bills: { id: string; ref_id: string | null; status: string; provider: string | null }[];
 }
 
 export interface OrderInvoiceRef { id: string; ref_id: string | null; status: string; total_amount: number; balance_due: number; invoice_date: string }
@@ -121,6 +132,7 @@ export interface Order {
   lines: OrderLine[];
   progress: OrderProgress;
   attention: { needs_driver: number; missing: number; overdue: boolean; crew_clashes?: number; unsigned_days?: number };
+  partner_billing?: OrderPartnerBilling | null;
   needs_attention: boolean;
   money: OrderMoney;
   planned: OrderMoney;
@@ -333,6 +345,13 @@ export const ordersApi = {
       return problem(e);
     }
   },
+  /** Draft a supplier bill per partner for their finished equipment / manpower not billed yet. */
+  async billPartners(orderId: string, taxRate: number): Promise<{ order: Order; bills: { id: string; ref_id: string | null; provider: string; added: number; total_amount: number; updated: boolean }[]; noCost: string[]; needsAccount: boolean }> {
+    try {
+      const { data } = await api.post(`/job-orders/${encodeURIComponent(orderId)}/bill-partners`, { tax_rate: taxRate });
+      return { order: data.data, bills: data.bills ?? [], noCost: data.no_cost ?? [], needsAccount: !!data.needs_account };
+    } catch (e) { return problem(e); }
+  },
   /** A work entry's daily timesheets, its crew and the signed summary. */
   async timesheets(orderId: string, workId: string): Promise<TimesheetView> {
     try { return (await api.get(`/job-orders/${encodeURIComponent(orderId)}/work/${workId}/timesheets`)).data.data; } catch (e) { return problem(e); }
@@ -361,6 +380,17 @@ export async function invoicesEnabled(): Promise<boolean> {
     const { data } = await api.get('/settings');
     const mods: unknown = data?.data?.enabledModules;
     return !Array.isArray(mods) || mods.includes('invoices');
+  } catch {
+    return false;
+  }
+}
+
+/** Whether Finance (supplier bills) is switched on — partners' bills on the order hide otherwise. */
+export async function financeEnabled(): Promise<boolean> {
+  try {
+    const { data } = await api.get('/settings');
+    const mods: unknown = data?.data?.enabledModules;
+    return !Array.isArray(mods) || mods.includes('finance');
   } catch {
     return false;
   }

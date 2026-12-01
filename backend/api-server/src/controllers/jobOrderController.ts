@@ -24,6 +24,7 @@ import { checkSpecs, specsText, type FieldDef, type SpecValue } from '../service
 import { bookingsOf, clashesFor, workDays, workerBrief, workerBriefSelect, type Booking } from '../services/jobOrders/crew';
 import { deploymentTimezone } from '../services/sameDayTrips';
 import { peopleText, signedSummary, ymdOf, type SheetRate } from '../services/jobOrders/timesheet';
+import { partnerBillsOf, type PartnerBillRef } from '../services/jobOrders/partnerBills';
 import {
   UNSTARTED_TRIP_STATUSES,
   WORK_AS_TRIP,
@@ -560,7 +561,7 @@ function tripInvoice(t: LoadedTrip): InvoiceBrief | null {
 const tripBillable = (t: LoadedTrip) => t.status === 'Completed' && !tripInvoice(t);
 
 /** Who else each crew member is booked with, for the order page (left out of the list). */
-type CrewInfo = { tz: string; bookings: Map<string, Booking[]> };
+type CrewInfo = { tz: string; bookings: Map<string, Booking[]>; partnerBills?: Map<string, PartnerBillRef> };
 
 function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boolean, names: PeopleNames | null = null, crew: CrewInfo | null = null) {
   let actual = emptyMoney();
@@ -670,6 +671,8 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
           invoice: w.invoiceLines[0]?.invoice ? briefOut(w.invoiceLines[0].invoice) : null,
           billable: w.status === 'Done' && !w.invoiceLines.length,
           ...presentCrew(w, crew),
+          /** The partner's bill this work is on (partner lines), if any. */
+          partner_bill: crew?.partnerBills?.get(w.id) ?? null,
         })),
       } : {}),
     };
@@ -709,6 +712,30 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
     }
   }
   const invoices = [...seen.values()].sort((a, b) => a.invoice_date.getTime() - b.invoice_date.getTime()).map(briefOut);
+  // What we owe partners for their finished equipment / manpower, not on a bill yet (order page only).
+  const partnerBills = crew?.partnerBills ?? null;
+  let partnerToBill = 0; let partnerAmount = 0; let partnerNoCost = 0;
+  const partnerBillList = new Map<string, PartnerBillRef & { provider: string | null }>();
+  if (partnerBills) {
+    for (const l of o.lines) {
+      if (l.service === 'Transport' || l.fulfilment !== 'ThirdParty' || !l.providerId) continue;
+      const plan = planOf(l);
+      for (const w of l.works) {
+        const pb = partnerBills.get(w.id);
+        if (pb) { partnerBillList.set(pb.id, { ...pb, provider: l.provider?.name ?? null }); continue; }
+        if (w.status !== 'Done') continue;
+        const cost = workMoney(plan, { status: w.status, headcount: w.headcount, actual_units: num(w.actual_units), sheet: sheetOf(l, w).summary }).subcontract;
+        if (cost > 0) { partnerToBill++; partnerAmount += cost; } else partnerNoCost++;
+      }
+    }
+  }
+  const partner_billing = partnerBills ? {
+    to_bill_count: partnerToBill,
+    /** Before VAT. */
+    to_bill_amount: Math.round(partnerAmount * 100) / 100,
+    no_cost_count: partnerNoCost,
+    bills: [...partnerBillList.values()],
+  } : null;
   const billing = {
     to_bill_count: toBillCount,
     to_bill_amount: Math.round(toBillAmount * 100) / 100,
@@ -746,6 +773,7 @@ function presentOrder(o: LoadedOrder, expenses: Map<string, number>, full: boole
     updatedAt: o.updatedAt,
     services: [...new Set(o.lines.map((l) => l.service))],
     billing,
+    partner_billing,
     lines,
     progress,
     attention,
@@ -768,7 +796,8 @@ export async function loadOrder(id: string, full = true) {
     namesFor(o.lines),
     bookingsOf(workerIds, tz),
   ]);
-  return presentOrder(o, expenses, full, names, { tz, bookings });
+  const partnerBills = await partnerBillsOf(o.lines.filter((l) => l.fulfilment === 'ThirdParty').flatMap((l) => l.works.map((w) => w.id)));
+  return presentOrder(o, expenses, full, names, { tz, bookings, partnerBills });
 }
 
 type LoadedWork = LoadedLine['works'][number];
@@ -1289,6 +1318,10 @@ export const updateJobOrderWork = async (req: Request, res: Response) => {
     const billedOn = work.invoiceLines[0]?.invoice;
     const changesBilling = body.action === 'reopen' || body.action === 'cancel' || body.actual_units !== undefined
       || body.actual_start !== undefined || body.actual_end !== undefined || body.headcount !== undefined;
+    const partnerBill = changesBilling ? (await partnerBillsOf([work.id])).get(work.id) : undefined;
+    if (partnerBill) {
+      throw new OrderError(409, 'ALREADY_BILLED', `The partner's bill ${partnerBill.ref_id ?? ''} (${partnerBill.status}) has this work. ${partnerBill.status === 'Draft' ? 'Take it off the draft bill' : 'Void the bill'} before changing its time or hours.`);
+    }
     if (billedOn && changesBilling) {
       throw new OrderError(409, 'ALREADY_BILLED', `This work is on invoice ${billedOn.ref_id ?? ''} (${billedOn.status}). ${billedOn.status === 'Draft' ? 'Take it off the draft' : 'Void or credit the invoice'} before changing its time or hours.`);
     }

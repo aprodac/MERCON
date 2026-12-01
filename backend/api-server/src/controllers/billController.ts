@@ -257,9 +257,15 @@ export const getBillById = async (req: Request<{ id: string }>, res: Response) =
       });
     }
 
+    // Lines drafted from job order work (partner equipment / manpower) link back to their order.
+    const workIds = bill.lines.filter((l) => l.source_type === 'JobOrderWork' && l.source_id).map((l) => l.source_id!);
+    const works = workIds.length ? await prisma.jobOrderWork.findMany({ where: { id: { in: workIds } }, select: { id: true, line: { select: { order: { select: { id: true, ref_id: true } } } } } }) : [];
+    const orderOf = new Map(works.map((w) => [w.id, w.line.order]));
+    const lines = bill.lines.map((l) => ({ ...l, job_order: l.source_type === 'JobOrderWork' && l.source_id ? orderOf.get(l.source_id) ?? null : null }));
+
     return res.status(200).json({
       success: true,
-      data: bill,
+      data: { ...bill, lines },
     });
   } catch (error: any) {
     logger.error('Error fetching bill:', error);
