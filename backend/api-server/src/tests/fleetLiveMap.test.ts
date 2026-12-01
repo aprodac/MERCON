@@ -235,7 +235,7 @@ test('a 10 / 12 h duty shows its real stops, not the Riyadh → Riyadh placehold
   assert.equal(duty.next_stop_index, null);
 
   // Same rule when only the quotation line says it is a duty.
-  assert.deepEqual(tripOf({ quotation_line_type: '10 Hours' }).stops.map((s) => s.id), ['l1', 'l2', 'o1']);
+  assert.deepEqual(tripOf({ quotation: { line_type: '10 Hours' } }).stops.map((s) => s.id), ['l1', 'l2', 'o1']);
 
   // A duty with no screenshot checked yet: the plan is all there is.
   const fresh = tripOf({ rate_category: '12_HRS', stops: [stops[2], stops[4]] });
