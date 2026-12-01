@@ -451,7 +451,7 @@ export interface LiveTripMedia {
 /** A document or licence that has expired or expires soon (backend services/operatorInbox.ts). */
 export interface ExpiryItem {
   key: string;
-  entity_type: 'Vehicle' | 'Driver' | 'Customer' | 'Company' | 'Other';
+  entity_type: 'Vehicle' | 'Driver' | 'Customer' | 'Company' | 'Other' | 'Worker';
   entity_id: string;
   entity_name: string;
   label: string;

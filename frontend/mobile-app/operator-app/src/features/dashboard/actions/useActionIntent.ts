@@ -84,6 +84,9 @@ export function useActionIntent() {
         case 'vehicle':
           router.push({ pathname: '/vehicle-details', params: { id: intent.id } });
           return;
+        case 'worker':
+          router.push({ pathname: '/worker-edit', params: { id: intent.id } } as any);
+          return;
         case 'documents':
           router.push({ pathname: '/documents', params: { kind: intent.kind, owner: intent.owner } } as any);
           return;

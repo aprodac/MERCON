@@ -7,9 +7,9 @@ import {
   Plus, RotateCw, ShieldCheck, CheckCircle2, Truck, Calendar,
   ChevronLeft, ChevronRight, TrendingUp, Sparkles, CreditCard, ArrowRight, Package, Layers, Phone, Mail,
   Trash2, UploadCloud, User, Download, ChevronDown, Car, UserCheck, Copy, PhoneCall,
-  MoreVertical, Award, FolderOpen, Banknote, Gauge, Compass, Radio, Search, Tag, DollarSign, Star, Send
-} from 'lucide-react';
+  MoreVertical, Award, FolderOpen, Banknote, Gauge, Compass, Radio, Search, Tag, DollarSign, Star, Send, HardHat } from 'lucide-react';
 
+import { useModuleEnabled } from '@/components/auth/RequireModule';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import StatusBadge from '@/components/ui/StatusBadge';
 import PhoneDisplay from '@/components/ui/PhoneDisplay';
@@ -222,6 +222,7 @@ const LINE_TYPES = ['Single Trip', 'Round Trip', '10 Hours Duty', '12 Hours Duty
 export default function ThirdPartyDetailsPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const jobOrdersOn = useModuleEnabled('job-orders');
   const queryClient = useQueryClient();
   const tz = useDeploymentTimezone();
 
@@ -843,6 +844,13 @@ export default function ThirdPartyDetailsPage() {
                   </DropdownMenuContent>
                 </DropdownMenu>
 
+                {/* Third-party manpower: the people this partner supplies for job orders (Workers page, filtered). */}
+                {jobOrdersOn && (
+                  <Button variant="outline" onClick={() => navigate(`/workers?partner=${provider.id}`)}
+                    className="font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 shadow-2xs">
+                    <HardHat className="w-3.5 h-3.5" /> Workers
+                  </Button>
+                )}
                 <Button
                   onClick={() => setIsEditOpen(true)}
                   className="bg-[#FA634E] hover:bg-[#e0523d] text-white font-bold px-3 py-1.5 rounded-xl text-xs flex items-center gap-1.5 shadow-2xs transition-colors"

@@ -25,7 +25,7 @@ import { BRAND } from '@mercon/mobile-shared/lib/brand';
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const TAB_ROUTES = [
-  '/', '/trips', '/orders', '/ledger', '/drivers', '/vehicles', '/invoices',
+  '/', '/trips', '/orders', '/workers', '/ledger', '/drivers', '/vehicles', '/invoices',
   '/more', '/profile', '/customers',
   '/quotations', '/third-party', '/maintenance',
   '/expenses', '/documents', '/notifications', '/user-management', '/push-log', '/links',

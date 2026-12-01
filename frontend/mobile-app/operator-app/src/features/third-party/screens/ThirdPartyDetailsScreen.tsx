@@ -10,7 +10,9 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl, Linking } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, ArrowUpRight, CalendarDays, FileText, IdCard, Mail, MapPin, MessageCircle, Phone, SquarePen, Tag, UserRound, Wallet, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeft, ArrowUpRight, CalendarDays, FileText, HardHat, IdCard, Mail, MapPin, MessageCircle, Phone, SquarePen, Tag, UserRound, Wallet, type LucideIcon } from 'lucide-react-native';
+import { useQuery as useModulesQuery } from '@tanstack/react-query';
+import { MODULE_STATE_KEY, allows, fetchModuleState } from '@mercon/mobile-shared/lib/modules';
 import { EmptyHint, PageTitle, TabIcon, Tile } from '@/components/pageCues';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
@@ -60,12 +62,20 @@ export default function ThirdPartyDetailsScreen() {
   const p = provider;
   const back = () => (router.canGoBack() ? router.back() : router.replace('/third-party'));
 
+  const modules = useModulesQuery({ queryKey: MODULE_STATE_KEY, queryFn: fetchModuleState, staleTime: 5 * 60_000 });
+  const jobOrdersOn = allows(modules.data, { module: 'job-orders' });
   const bar = (
     <View style={[s.bar, { paddingTop: insets.top + 4 }]}>
       <TouchableOpacity style={s.barBtn} onPress={back} accessibilityLabel="Back">
         <ArrowLeft size={20} color={INK} strokeWidth={2.4} />
       </TouchableOpacity>
       <PageTitle title="Carrier" />
+      {/* Third-party manpower: the people this partner supplies for job orders. */}
+      {p && jobOrdersOn ? (
+        <TouchableOpacity style={s.barBtn} onPress={() => router.push({ pathname: '/workers', params: { partner: p.id } } as any)} accessibilityLabel="This partner's workers">
+          <HardHat size={18} color={INK} strokeWidth={2.2} />
+        </TouchableOpacity>
+      ) : null}
       {p ? (
         <TouchableOpacity style={s.barBtn} onPress={() => router.push({ pathname: '/third-party-edit', params: { id: p.id } })} accessibilityLabel="Edit carrier">
           <SquarePen size={18} color={INK} strokeWidth={2.2} />

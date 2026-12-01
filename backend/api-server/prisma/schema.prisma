@@ -614,6 +614,44 @@ model TripFinancials {
 // -----------------------------------------
 // 2B. THIRD-PARTY LOGISTICS (Subcontractors & Rental Fleet)
 // -----------------------------------------
+/// Manpower for job orders: people who work on site but are not drivers (labourers, riggers,
+/// operators, supervisors). Our own staff, or a partner's people (providerId set = third-party
+/// manpower). Records only — a worker never signs in, so the three roles (Admin, Operator, Driver)
+/// stay as they are. Module `job-orders`, Admin + Operator. Soft-deleted to the recycle bin.
+model Worker {
+  id     String  @id @default(uuid()) @db.Uuid
+  /// "WKR-0001"; "WKR-DEL-…" while in the recycle bin.
+  ref_id String? @unique
+  name   String
+  /// What they do: Labourer, Rigger, Crane operator, Supervisor… (free text, suggestions from use).
+  trade       String?
+  phone       String?
+  nationality String?
+  /// Iqama (residence permit) or national ID, and when the Iqama expires (Needs you warns 30 days ahead).
+  iqama_number String?
+  iqama_expiry DateTime? @db.Timestamptz
+  /// What the worker costs us (own staff) — per hour and / or per day. Partner workers are paid
+  /// through the partner's cost on the order line instead.
+  cost_per_hour Decimal? @db.Decimal(10, 2)
+  cost_per_day  Decimal? @db.Decimal(10, 2)
+  /// Set = supplied by this partner (third-party manpower); empty = our own.
+  providerId String?             @db.Uuid
+  provider   ThirdPartyProvider? @relation(fields: [providerId], references: [id])
+  notes      String?             @db.Text
+  isActive   Boolean             @default(true)
+
+  created_by String?   @db.Uuid
+  updated_by String?   @db.Uuid
+  deleted_by String?   @db.Uuid
+  createdAt  DateTime  @default(now()) @db.Timestamptz
+  updatedAt  DateTime  @default(now()) @updatedAt @db.Timestamptz
+  deletedAt  DateTime? @db.Timestamptz
+
+  @@index([providerId])
+  @@index([deletedAt])
+  @@index([iqama_expiry])
+}
+
 model ThirdPartyProvider {
   id             String  @id @default(uuid()) @db.Uuid
   name           String  @unique
@@ -629,6 +667,8 @@ model ThirdPartyProvider {
   jobOrderLines     JobOrderLine[]
   providerRateCards ProviderRateCard[]
   bills             Bill[]
+  /// People this partner supplies for job orders (third-party manpower).
+  workers           Worker[]
 
   created_by String?   @db.Uuid
   updated_by String?   @db.Uuid

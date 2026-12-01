@@ -1291,4 +1291,5 @@ export * from './updateHeadline';
 export * from './dutyStopNames';
 export * from './modules';
 export * from './experience';
+export * from './workers';
 export * from './plans';

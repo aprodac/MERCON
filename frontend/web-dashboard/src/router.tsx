@@ -55,6 +55,7 @@ const OrderListPage           = lazyWithRetry(() => import('@/pages/orders/Order
 const CreateOrderPage         = lazyWithRetry(() => import('@/pages/orders/CreateOrderPage'));
 const OrderDetailsPage        = lazyWithRetry(() => import('@/pages/orders/OrderDetailsPage'));
 const ServiceCataloguePage    = lazyWithRetry(() => import('@/pages/orders/ServiceCataloguePage'));
+const WorkersPage             = lazyWithRetry(() => import('@/pages/workers/WorkersPage'));
 const ThirdPartyListPage      = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyListPage'));
 const ThirdPartyDetailsPage   = lazyWithRetry(() => import('@/pages/third-party/ThirdPartyDetailsPage'));
 
@@ -366,6 +367,8 @@ export default function AppRouter() {
             <Route path="/drivers/:id/edit"         element={<RequireModule moduleKey="drivers"><EditDriverPage /></RequireModule>} />
             <Route path="/drivers/:id/documents"    element={<RequireModule moduleKey="drivers"><DriverDocumentsPage /></RequireModule>} />
             <Route path="/driver-availability"      element={<RequireModule moduleKey="driver-leave"><DriverAvailabilityPage /></RequireModule>} />
+            {/* Workers register: job orders manpower, own and partners' (Admin + Operator, like every route here). */}
+            <Route path="/workers"                  element={<RequireModule moduleKey="job-orders"><WorkersPage /></RequireModule>} />
 
             {/* Vehicles */}
             <Route path="/vehicles"                 element={<RequireModule moduleKey="vehicles"><VehicleListPage /></RequireModule>} />

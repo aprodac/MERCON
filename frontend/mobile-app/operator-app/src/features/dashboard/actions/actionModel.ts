@@ -41,6 +41,8 @@ export type ActionIntent =
   | { type: 'dismissScreens'; tripId: string; ref: string | null }
   | { type: 'driver'; id: string }
   | { type: 'vehicle'; id: string }
+  /** A worker's record (job orders manpower), e.g. to update an Iqama date. */
+  | { type: 'worker'; id: string }
   | { type: 'documents'; kind: 'Driver' | 'Vehicle'; owner: string }
   | { type: 'invoices' }
   | { type: 'customer'; id: string };
@@ -437,9 +439,14 @@ export function buildActions(src: ActionSources): ActionItem[] {
       truck: e.entity_type === 'Vehicle' ? truckOf(src.units, e.entity_id, e.entity_name) : null,
       primary: e.contact
         ? { label: 'Remind', intent: { type: 'whatsapp', phone: e.contact.phone, text: remind } }
-        : e.entity_type === 'Vehicle' ? { label: 'Open', intent: { type: 'vehicle', id: e.entity_id } } : { label: 'Open', intent: { type: 'driver', id: e.entity_id } },
+        : e.entity_type === 'Vehicle' ? { label: 'Open', intent: { type: 'vehicle', id: e.entity_id } }
+        : e.entity_type === 'Worker' ? { label: 'Update', intent: { type: 'worker', id: e.entity_id } }
+        : { label: 'Open', intent: { type: 'driver', id: e.entity_id } },
       // Got the renewed copy already? Straight to its folder to upload it (TestFlight: "add option to Add new").
-      secondary: { label: 'Add new', intent: { type: 'documents', kind: e.entity_type === 'Vehicle' ? 'Vehicle' : 'Driver', owner: e.entity_id } },
+      // A worker's Iqama is a date on the worker, so it opens the worker instead.
+      secondary: e.entity_type === 'Worker'
+        ? (e.contact ? { label: 'Update', intent: { type: 'worker', id: e.entity_id } } : undefined)
+        : { label: 'Add new', intent: { type: 'documents', kind: e.entity_type === 'Vehicle' ? 'Vehicle' : 'Driver', owner: e.entity_id } },
     });
   }
 

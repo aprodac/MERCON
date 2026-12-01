@@ -31,7 +31,7 @@ const tripLines = (t: NonNullable<TrashItem['trip']>) => [
 
 const TYPE_LABEL: Record<string, string> = {
   Trip: 'Trips', Driver: 'Drivers', Vehicle: 'Trucks', Customer: 'Customers',
-  Quotation: 'Quotations', Location: 'Places', MaintenanceRecord: 'Maintenance', Expense: 'Expenses',
+  Quotation: 'Quotations', Location: 'Places', MaintenanceRecord: 'Maintenance', Expense: 'Expenses', Worker: 'Workers',
 };
 const one = (type: string) => (TYPE_LABEL[type] ?? type).replace(/s$/, '').toLowerCase();
 

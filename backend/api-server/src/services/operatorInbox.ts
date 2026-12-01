@@ -338,9 +338,9 @@ async function loadUpdatesWhere(
 export const EXPIRY_WINDOW_DAYS = 30;
 
 export interface ExpiryItem {
-  /** `doc:<id>` or `licence:<driver id>`. */
+  /** `doc:<id>`, `licence:<driver id>` or `iqama:<worker id>`. */
   key: string;
-  entity_type: 'Vehicle' | 'Driver' | 'Customer' | 'Company' | 'Other';
+  entity_type: 'Vehicle' | 'Driver' | 'Customer' | 'Company' | 'Other' | 'Worker';
   entity_id: string;
   entity_name: string;
   label: string;
@@ -480,6 +480,31 @@ export async function loadDocumentExpiries(db: PrismaClient, now = new Date()): 
       contact: d.phone_primary ? { name: nameOf(d), phone: d.phone_primary } : null,
       on_trip_ref: tripByDriver.get(d.id) ?? null,
     });
+  }
+
+  // Workers' Iqamas (job orders manpower), while Job orders is on: the worker is the one to remind.
+  const settings = await db.settings.findUnique({ where: { id: 'singleton' }, select: { enabledModules: true } });
+  if (settings?.enabledModules?.includes('job-orders')) {
+    const workers = await db.worker.findMany({
+      where: { deletedAt: null, isActive: true, iqama_expiry: { not: null, lte: horizon } },
+      select: { id: true, name: true, phone: true, iqama_expiry: true, provider: { select: { name: true } } },
+    });
+    for (const w of workers) {
+      items.push({
+        key: `iqama:${w.id}`,
+        entity_type: 'Worker',
+        entity_id: w.id,
+        entity_name: w.provider ? `${w.name} (${w.provider.name})` : w.name,
+        label: 'Iqama',
+        expiry_date: w.iqama_expiry!.toISOString(),
+        days: daysUntil(w.iqama_expiry!, now),
+        document_id: null,
+        document_type_id: null,
+        doc_type: null,
+        contact: w.phone ? { name: w.name, phone: w.phone } : null,
+        on_trip_ref: null,
+      });
+    }
   }
 
   return items.sort((a, b) => a.days - b.days);

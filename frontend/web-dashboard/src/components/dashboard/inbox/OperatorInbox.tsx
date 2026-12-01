@@ -3,8 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BellOff, Building2, CheckCheck, Clock, FileWarning, Hand, MapPin, PackageCheck, PackageOpen, Phone, Play, RefreshCw, SignalLow,
-  Smartphone, Split, Truck, UserRound, UserX, Video,
-} from 'lucide-react';
+  Smartphone, Split, Truck, UserRound, UserX, Video, HardHat } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
 import UploadDocumentModal from '@/components/ui/UploadDocumentModal';
@@ -237,11 +236,12 @@ const BUCKETS: { id: ExpiryBucket; label: string; tone: string }[] = [
 ];
 
 const ENTITY_ICON: Record<ExpiryItem['entity_type'], typeof Truck> = {
-  Vehicle: Truck, Driver: UserRound, Customer: Building2, Company: Building2, Other: FileWarning,
+  Vehicle: Truck, Driver: UserRound, Customer: Building2, Company: Building2, Other: FileWarning, Worker: HardHat,
 };
 
 function DocumentsList({ items, loading }: { items: ExpiryItem[]; loading: boolean }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const [renewing, setRenewing] = useState<ExpiryItem | null>(null);
 
   if (loading) return <ListNote>Checking documents…</ListNote>;
@@ -281,9 +281,16 @@ function DocumentsList({ items, loading }: { items: ExpiryItem[]; loading: boole
                         </a>
                       </Button>
                     )}
-                    <Button variant="outline" size="sm" className="h-8 rounded-lg px-2.5" onClick={() => setRenewing(e)}>
-                      Renew
-                    </Button>
+                    {/* A worker's Iqama is a date on the worker, not a document: open the worker to update it. */}
+                    {e.entity_type === 'Worker' ? (
+                      <Button variant="outline" size="sm" className="h-8 rounded-lg px-2.5" onClick={() => navigate(`/workers?edit=${e.entity_id}`)}>
+                        Update
+                      </Button>
+                    ) : (
+                      <Button variant="outline" size="sm" className="h-8 rounded-lg px-2.5" onClick={() => setRenewing(e)}>
+                        Renew
+                      </Button>
+                    )}
                   </li>
                 );
               })}

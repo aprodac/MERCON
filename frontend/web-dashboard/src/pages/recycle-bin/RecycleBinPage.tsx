@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Trash2, RotateCcw, RefreshCw, Download, Truck, Users, Car, Wrench, Building2, ReceiptText, CreditCard } from 'lucide-react';
+import { Trash2, RotateCcw, RefreshCw, Download, Truck, Users, Car, Wrench, Building2, ReceiptText, CreditCard, HardHat } from 'lucide-react';
 
 import { SettingsPage } from '@/components/settings/SettingsKit';
 import Btn from '@/components/ui/Btn';
@@ -130,6 +130,7 @@ export default function RecycleBinPage() {
     Customer: { label: 'Customer', icon: Building2 },
     Invoice: { label: 'Invoice', icon: ReceiptText },
     RateCard: { label: 'Rate card', icon: CreditCard },
+    Worker: { label: 'Worker', icon: HardHat },
   };
 
   // Table Columns

@@ -1,6 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
 import {
-  Home, Truck, CalendarRange, Calculator, Building2, Car, Users, Wrench, Handshake,
+  Home, Truck, CalendarRange, Calculator, Building2, Car, Users, Wrench, Handshake, HardHat,
   ReceiptText, Clock, CreditCard, Wallet, Landmark, Scale, HandCoins, BookOpen, BookOpenText,
   FolderTree, CalendarCheck, BarChart3, FileBarChart, Coins, TrendingUp,
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
@@ -173,6 +173,7 @@ export const NAV_PAGES: NavPage[] = [
     match: (p) => (p === '/vehicles' || p.startsWith('/vehicles/')) && !isVehicleFinancials(p),
   },
   { id: 'drivers', label: 'Drivers', path: '/drivers', icon: Users, section: 'fleet', moduleKey: 'drivers' },
+  { id: 'workers', label: 'Workers', path: '/workers', icon: HardHat, section: 'fleet', moduleKey: 'job-orders', keywords: ['manpower', 'labour', 'labourers', 'crew', 'riggers', 'operators', 'iqama', 'third-party manpower', 'partner workers'] },
   { id: 'driver-availability', label: 'Driver availability', path: '/driver-availability', icon: CalendarOff, section: 'fleet', moduleKey: 'driver-leave', keywords: ['leave', 'vacation', 'holiday', 'sick', 'off days', 'calendar', 'schedule', 'who is free'] },
   { id: 'maintenance', label: 'Maintenance', path: '/maintenance', icon: Wrench, section: 'fleet', moduleKey: 'maintenance', keywords: ['service', 'workshop'] },
   { id: 'third-party', label: 'Third-party fleet', path: '/third-party', icon: Handshake, section: 'fleet', moduleKey: 'third-party', keywords: ['3pl', 'providers', 'subcontract'] },
@@ -232,6 +233,7 @@ export const NAV_ACTIONS: NavAction[] = [
   { id: 'new-customer', label: 'New customer', path: '/customers/new', icon: Building2, section: 'operations', moduleKey: 'customers' },
   { id: 'new-vehicle', label: 'New vehicle', path: '/vehicles/new', icon: Car, section: 'fleet', moduleKey: 'vehicles' },
   { id: 'new-driver', label: 'New driver', path: '/drivers/new', icon: Users, section: 'fleet', moduleKey: 'drivers' },
+  { id: 'new-worker', label: 'New worker', path: '/workers?new=1', icon: HardHat, section: 'fleet', moduleKey: 'job-orders' },
   { id: 'new-maintenance', label: 'Schedule maintenance', path: '/maintenance/new', icon: Wrench, section: 'fleet', moduleKey: 'maintenance' },
   { id: 'new-invoice', label: 'New invoice', path: '/finance/invoices/new', icon: ReceiptText, section: 'finance', moduleKey: 'finance' },
   { id: 'new-bill', label: 'New bill', path: '/finance/bills/new', icon: CreditCard, section: 'finance', moduleKey: 'finance' },
