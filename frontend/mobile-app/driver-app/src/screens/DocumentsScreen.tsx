@@ -14,6 +14,7 @@ import { useDocuments, docNameKey, docIcon, docStatus, type DriverDocument, type
 
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 
 const BADGE_COLORS: Record<DocKind, { color: string; bg: string }> = {
@@ -102,7 +103,7 @@ const DocumentsScreen = () => {
         data={documents}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
-        refreshControl={<RefreshControl refreshing={loading && documents.length > 0} onRefresh={refetch} />}
+        refreshControl={<RefreshControl refreshing={loading && documents.length > 0} onRefresh={withRefreshHaptic(refetch)} />}
         renderItem={({ item }) => <DocumentCard doc={item} />}
         ListEmptyComponent={
           loading ? (

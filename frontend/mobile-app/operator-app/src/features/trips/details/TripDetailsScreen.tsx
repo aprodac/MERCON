@@ -50,6 +50,7 @@ import { ACTION, INK, MUTED, PAGE, WA, WA_INK, WA_LIGHT, tap } from './component
 import { askDeleteTrip, canDeleteTrip } from '../edit/movePlan';
 import { shareTextToWhatsApp } from '../../dashboard/components/ActiveTripsSection';
 import { groupsOf, nextTripAfter } from '../../dashboard/timeChecks/timeChecksModel';
+import { haptics, withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 /** Under the More sheet's tracking row: has the customer looked at it? */
 function trackingSub(opens: number, last: string | null): string {
@@ -325,7 +326,7 @@ export default function TripDetailsScreen() {
         await next.run(trip.id);
         reload();
       } catch (e) {
-        Alert.alert('Could not update the trip', getApiErrorMessage(e));
+        haptics.error(); Alert.alert('Could not update the trip', getApiErrorMessage(e));
       } finally {
         setBusy(false);
       }
@@ -345,7 +346,7 @@ export default function TripDetailsScreen() {
   });
 
   const cancelTrip = () => {
-    Alert.alert('Cancel this trip?', 'The driver and truck are freed. This cannot be undone.', [
+    haptics.warning(); Alert.alert('Cancel this trip?', 'The driver and truck are freed. This cannot be undone.', [
       { text: 'Keep trip', style: 'cancel' },
       {
         text: 'Cancel trip',
@@ -356,7 +357,7 @@ export default function TripDetailsScreen() {
             await operatorService.updateTripStatus(trip.id, 'Cancelled');
             reload();
           } catch (e) {
-            Alert.alert('Could not cancel', getApiErrorMessage(e));
+            haptics.error(); Alert.alert('Could not cancel', getApiErrorMessage(e));
           } finally {
             setBusy(false);
           }
@@ -417,7 +418,7 @@ export default function TripDetailsScreen() {
       await operatorService.uploadTripDocument(trip.id, { uri: media.uri, name: media.fileName ?? undefined, mimeType: media.mimeType }, kind);
       reload();
     } catch (e) {
-      Alert.alert('Upload failed', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Upload failed', getApiErrorMessage(e));
     } finally {
       setUploading(false);
       uploadBusy.current = false;
@@ -439,7 +440,7 @@ export default function TripDetailsScreen() {
       await operatorService.uploadTripDocument(trip!.id, { uri: media.uri, name: media.fileName ?? undefined, mimeType: media.mimeType }, drop ? 'POD' : 'Waybill', { stopId: st.id, operation });
       reload();
     } catch (e) {
-      Alert.alert('Upload failed', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Upload failed', getApiErrorMessage(e));
     } finally {
       setUploading(false);
     }
@@ -456,7 +457,7 @@ export default function TripDetailsScreen() {
             Alert.alert('Take-back undone', `Now at: ${r.to.label}.`);
             reload();
           } catch (e) {
-            Alert.alert('Could not undo', getApiErrorMessage(e));
+            haptics.error(); Alert.alert('Could not undo', getApiErrorMessage(e));
           }
         },
       },
@@ -473,7 +474,7 @@ export default function TripDetailsScreen() {
             Alert.alert('Photos restored', `${n} photo${n === 1 ? '' : 's'} back on the trip.`);
             reload();
           } catch (e) {
-            Alert.alert('Could not restore', getApiErrorMessage(e));
+            haptics.error(); Alert.alert('Could not restore', getApiErrorMessage(e));
           }
         },
       },
@@ -486,7 +487,7 @@ export default function TripDetailsScreen() {
 
   // TestFlight 24 Oct: a photo the driver sent by mistake (a trial) can be deleted — after asking.
   const deletePhoto = (docId: string) => {
-    Alert.alert('Delete this photo?', 'It is taken off the trip and goes to Recently deleted, where it can be restored. Stop times already saved stay as they are.', [
+    haptics.warning(); Alert.alert('Delete this photo?', 'It is taken off the trip and goes to Recently deleted, where it can be restored. Stop times already saved stay as they are.', [
       { text: 'Keep', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive', onPress: async () => {
@@ -495,7 +496,7 @@ export default function TripDetailsScreen() {
             setViewer(null);
             reload();
           } catch (e) {
-            Alert.alert('Could not delete', getApiErrorMessage(e));
+            haptics.error(); Alert.alert('Could not delete', getApiErrorMessage(e));
           }
         },
       },
@@ -513,7 +514,7 @@ export default function TripDetailsScreen() {
       Alert.alert('Photo moved', `It is now on ${st ? stopName(st, stops.indexOf(st)) : 'that stop'}. If the driver's steps went too far, take them back with "Driver's steps", then check the times.`);
       reload();
     } catch (e) {
-      Alert.alert('Could not move', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not move', getApiErrorMessage(e));
     }
   };
   const askMove = (docId: string, fromStopId: string | null) => { setViewer(null); setTimeout(() => setMoving({ docId, fromStopId }), 300); };
@@ -735,7 +736,7 @@ export default function TripDetailsScreen() {
         onScroll={(e) => { const v = e.nativeEvent.contentOffset.y > MAP_H - insets.top - 70; if (v !== pastMap) setPastMap(v); }}
         scrollEventThrottle={16}
         contentContainerStyle={{ paddingBottom: (next ? (notYet ? 150 : 110) : 32) + insets.bottom }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} progressViewOffset={insets.top} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={withRefreshHaptic(refresh)} tintColor={Colors.primary} progressViewOffset={insets.top} />}
       >
         {/* 0 · map + header */}
         <View>

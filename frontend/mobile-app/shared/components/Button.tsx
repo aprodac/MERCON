@@ -4,6 +4,7 @@ import {
   StyleSheet, ViewStyle, TextStyle, StyleProp,
 } from 'react-native';
 import { Colors, Spacing, Radius, Typography, Shadows } from '../theme/tokens';
+import { haptics, type HapticCue } from '../lib/haptics';
 
 type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'ghost' | 'danger' | 'success';
 type ButtonSize    = 'sm' | 'md' | 'lg';
@@ -21,19 +22,27 @@ interface ButtonProps {
   iconRight?: React.ReactNode;
   fullWidth?: boolean;
   style?: StyleProp<ViewStyle>;
+  /** Haptic cue on press. Default: `heavy` for danger, `press` for large primary/success, else `tap`. `false` = none. */
+  haptic?: HapticCue | false;
 }
 
 export function Button({
   label, title, onPress, variant = 'primary', size = 'md',
-  disabled, loading, iconLeft, iconRight, fullWidth, style,
+  disabled, loading, iconLeft, iconRight, fullWidth, style, haptic,
 }: ButtonProps) {
   const s = styles[variant];
   const sz = sizeStyles[size];
   const text = label ?? title ?? '';
+  const cue: HapticCue | false = haptic ?? (
+    variant === 'danger' ? 'heavy'
+      : size === 'lg' && (variant === 'primary' || variant === 'success') ? 'press'
+      : 'tap'
+  );
+  const handlePress = onPress && (() => { if (cue) haptics[cue](); onPress(); });
 
   return (
     <TouchableOpacity
-      onPress={onPress}
+      onPress={handlePress}
       disabled={disabled || loading}
       activeOpacity={0.82}
       style={[

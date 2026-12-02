@@ -10,6 +10,7 @@ import type { Trip } from '../types';
 import { deriveVehicleCardStatus } from '../services/dashboardService';
 import { buildStatusMessages } from '../../share/statusShare';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 interface ActiveTripsSectionProps {
   onViewAll?: () => void;
@@ -57,7 +58,7 @@ export async function shareTextToWhatsApp(text: string, title = 'Vehicle Status 
       title,
     });
   } catch {
-    Alert.alert('Unable to Share', 'Could not open WhatsApp or share menu.');
+    haptics.error(); Alert.alert('Unable to Share', 'Could not open WhatsApp or share menu.');
   }
 }
 
@@ -72,7 +73,7 @@ export async function shareTripToWhatsApp(trip: Trip) {
 export async function shareMultipleCombinedToWhatsApp(trips: Trip[]) {
   if (trips.length === 0) return;
   const msgs = await buildStatusMessages(trips.map((t) => t.id));
-  if (!msgs.length) { Alert.alert('Unable to Share', 'Could not load these trips.'); return; }
+  if (!msgs.length) { haptics.error(); Alert.alert('Unable to Share', 'Could not load these trips.'); return; }
   await shareTextToWhatsApp(msgs.map((m) => m.text).join('\n\n───────────────────\n\n'), `${trips.length} Vehicle Status Updates`);
 }
 

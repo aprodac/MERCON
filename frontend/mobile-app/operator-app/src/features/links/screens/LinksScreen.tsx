@@ -19,6 +19,7 @@ import { Chip } from '@/features/trips/details/components/parts';
 import { TONE } from '@/features/trips/details/tripDetailsModel';
 import { linksApi, type LinkKind, type LinkListStatus, type LinkRow } from '../linksApi';
 import { STATUS_CHIP, lifeLine, linkSubtitle, linkTitle, opensLine } from '../linkModel';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const STATUSES: { value: LinkListStatus; label: string }[] = [
   { value: 'live', label: 'Live' },
@@ -111,7 +112,7 @@ export default function LinksScreen() {
         keyExtractor={(l) => `${l.kind}:${l.id}`}
         ListHeaderComponent={header}
         contentContainerStyle={{ paddingBottom: 120 }}
-        refreshControl={<RefreshControl refreshing={list.isRefetching && !list.isFetchingNextPage} onRefresh={() => list.refetch()} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={list.isRefetching && !list.isFetchingNextPage} onRefresh={withRefreshHaptic(() => list.refetch())} tintColor={Colors.primary} />}
         renderItem={({ item, index }) => (
           <View style={s.pad}>
             <LinkRowView link={item} now={now} first={index === 0} last={index === rows.length - 1} onPress={() => open(item)} />

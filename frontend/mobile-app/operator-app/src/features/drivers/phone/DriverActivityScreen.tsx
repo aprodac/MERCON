@@ -28,6 +28,7 @@ import {
   type ActivityRow, type DriverDevice, type NotificationTrail, type PushStatus,
 } from './driverPhone';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Tab = 'trip' | 'phone' | 'notifications' | 'activity';
 
@@ -125,7 +126,7 @@ export default function DriverActivityScreen() {
       </View>
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, gap: 10, paddingBottom: 28 + insets.bottom }}
-        refreshControl={<RefreshControl refreshing={phone.isRefetching || trail.isRefetching} onRefresh={refresh} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={phone.isRefetching || trail.isRefetching} onRefresh={withRefreshHaptic(refresh)} tintColor={Colors.primary} />}
       >
         {/* Who, how ready their phone is and why, and a test push */}
         <Card>

@@ -29,6 +29,7 @@ import { useDriver, useDriverActions, useDriverTrips } from '../hooks';
 import { useDriverPayouts } from '../hooks/useDriverPayouts';
 import { driverDisplayInitials, driverDisplayName, formatDate, formatDaysLeft } from '../services/driverDetailsService';
 import type { DriverDocumentStatus, DriverStatus } from '../types';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 
 type Tab = 'overview' | 'pay' | 'documents' | 'trips';
@@ -338,7 +339,7 @@ export default function DriverDetailsScreen() {
       <ScrollView
         contentContainerStyle={{ paddingBottom: 28 + insets.bottom }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { refresh(); pay.refetch(); }} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={withRefreshHaptic(() => { refresh(); pay.refetch(); })} tintColor={Colors.primary} />}
       >
         {body()}
       </ScrollView>

@@ -23,6 +23,7 @@ import { C } from '../costs/formUi';
 import { Hero, HeroStat, MONO, Tag, money, shadow, u } from '../finance/financeUi';
 import { lineWhat, ordersApi, STATUS_TEXT, STATUS_TONE, type Order } from './ordersApi';
 import { ServiceDot } from './orderBits';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Tab = 'open' | 'attention' | 'Draft' | 'done' | 'all';
 const TABS: { key: Tab; label: string; dot?: string }[] = [
@@ -60,7 +61,7 @@ export default function OrdersScreen() {
       <ScrollView
         contentContainerStyle={[s.body, { paddingBottom: 120 + insets.bottom }]}
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} />}
       >
         <Hero>
           <Text style={u.heroLabel}>Open orders</Text>

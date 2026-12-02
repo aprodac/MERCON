@@ -23,6 +23,7 @@ import { shareReportGet } from './reportFiles';
 import { ReportPreview } from './ReportPreview';
 import { PERIODS, dayText, mins, periodRange, rangeText, type PeriodId } from './reportModel';
 import { DataBar, Dropdown, Face, Ring, FilterGrid, MONO, OnTimeBar, R, Sheet, SheetTabs, T, Who, XlsxMark, type Col, type FaceKind } from './reportUi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Tab = 'trips' | TransitGroupBy;
 
@@ -169,7 +170,7 @@ export default function DelayReportScreen() {
   return (
     <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Delay report" onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 150 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}>
+      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 150 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} />}>
         {/* Period in one tap, the rest behind one Filter button; what's applied stays visible as chips
             (UI/UX plan: the six dropdowns and the letterhead took half the screen before any number). */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.periods}>

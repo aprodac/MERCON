@@ -25,6 +25,7 @@ import { WeekTrend as Trend } from './WeekTrend';
 import { ReportPreview } from './ReportPreview';
 import { useSheetChoices } from './tripSheets';
 import { formatsApi } from './formats/formatsApi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const MONO = { fontVariant: ['tabular-nums'] as ('tabular-nums')[] };
 const short = (m: number | null | undefined) => (m == null ? '—' : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`);
@@ -111,7 +112,7 @@ export default function ReportsScreen() {
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       <AppTopBar title="Reports" />
-      <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={qy.isRefetching} onRefresh={() => { qy.refetch(); qw.refetch(); pq.refetch(); }} />}>
+      <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={qy.isRefetching} onRefresh={withRefreshHaptic(() => { qy.refetch(); qw.refetch(); pq.refetch(); })} />}>
         <View style={s.hero}>
           <TouchableOpacity activeOpacity={0.85} onPress={() => { tap(); router.push({ pathname: '/report-delays', params: { period: 'yesterday' } }); }} accessibilityRole="button" accessibilityLabel="Open yesterday's delay report">
             <View style={s.heroHead}>

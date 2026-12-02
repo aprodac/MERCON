@@ -23,6 +23,7 @@ import { tap, type PickerOption } from '../trips/create/components/ui';
 import { C, FormHeader, NumField, PickField, SaveBar, Section, TextField, f, sar } from '../costs/formUi';
 import { Card, DateField, Hero, HeroStat, MONO, money, shadow, todayYmd, u, ymdText } from '../finance/financeUi';
 import { payablesApi, type BankAccount, type BankTxn } from './payablesApi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 /* ───────── A small balance line (13 weekly points) ───────── */
 
@@ -62,7 +63,7 @@ export function BankListScreen() {
   return (
     <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Bank & cash" actions={rows.length >= 2 ? [{ icon: ArrowLeftRight, label: 'Move money', onPress: () => router.push('/bank-transfer') }] : []} />
-      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 170 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}>
+      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 170 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} />}>
         <Hero>
           <Text style={u.heroLabel}>Money on the books</Text>
           <Text style={[u.heroAmount, MONO]}>{q.data ? money(total) : '…'}</Text>
@@ -143,7 +144,7 @@ export function BankAccountScreen() {
   return (
     <SafeAreaView style={[s.page, { backgroundColor: '#fff' }]} edges={['top']}>
       <FormHeader title={a?.name ?? 'Account'} sub={a ? (a.is_cash ? 'Cash' : [a.bank_name, a.iban].filter(Boolean).join(' · ') || 'Bank account') : null} onBack={() => router.back()} />
-      <ScrollView style={{ backgroundColor: C.page }} contentContainerStyle={[s.body, { paddingTop: 12, paddingBottom: 60 }]} refreshControl={<RefreshControl refreshing={tx.isRefetching} onRefresh={() => { acc.refetch(); tx.refetch(); }} />}>
+      <ScrollView style={{ backgroundColor: C.page }} contentContainerStyle={[s.body, { paddingTop: 12, paddingBottom: 60 }]} refreshControl={<RefreshControl refreshing={tx.isRefetching} onRefresh={withRefreshHaptic(() => { acc.refetch(); tx.refetch(); })} />}>
         {a ? (
           <Card style={{ gap: 8 }}>
             <Text style={s.sub}>Balance on the books</Text>

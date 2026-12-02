@@ -27,6 +27,7 @@ import { useDriverFilters, useDriverSearch, useDrivers } from '../hooks';
 import type { DriverListItem } from '../types';
 import { fleetPhoneKey, fleetPhoneStatus } from '../phone/driverPhone';
 import { PHONE_GROUP_LABEL, PhoneSummary, phoneGroupOf, type PhoneGroup } from '../phone/PhoneSummary';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 export default function DriversScreen() {
   const router = useRouter();
@@ -83,7 +84,7 @@ export default function DriversScreen() {
           contentContainerStyle={listPage.list}
           keyboardShouldPersistTaps="handled"
           ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
-          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={withRefreshHaptic(refresh)} tintColor={Colors.primary} />}
           ListHeaderComponent={
             <View style={listPage.header}>
               <DriverStatsSection status={status} onSelect={setStatus} />

@@ -25,6 +25,7 @@ import { CompanyAvatar, niceName, tap } from '../../trips/create/components/ui';
 import { KINDS, kindOf, layoutHealth } from './fieldCatalog';
 import { formatsApi, type SavedFormat } from './formatsApi';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type KindFilter = 'all' | ReportSource;
 
@@ -106,7 +107,7 @@ export default function FormatsScreen() {
           keyExtractor={(t) => t.id}
           contentContainerStyle={s.list}
           stickySectionHeadersEnabled={false}
-          refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} tintColor={Colors.primary} />}
+          refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} tintColor={Colors.primary} />}
           ListHeaderComponent={header}
           renderSectionHeader={({ section }) => (
             <View style={s.secHead}>

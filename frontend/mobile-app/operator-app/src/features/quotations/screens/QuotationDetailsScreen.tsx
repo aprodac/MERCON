@@ -30,6 +30,7 @@ import { useQuotations } from '../hooks';
 import { shareQuotationPdf } from '../services/quotationPdf';
 import { agoText, formatCurrency, formatValidityRange, marginOf, outboundStops } from '../services/quotationsService';
 import type { QuotationListItem, QuotationValidityStatus } from '../types';
+import { haptics, withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const pathKey = (x: QuotationListItem) => outboundStops(x).map((st) => st.shortName.trim().toLowerCase()).join('>');
 const num = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v));
@@ -84,7 +85,7 @@ export default function QuotationDetailsScreen() {
   const queryClient = useQueryClient();
   const [deleting, setDeleting] = useState(false);
   const askDelete = (qid: string) => {
-    Alert.alert('Delete this quotation?', 'This cannot be undone.', [
+    haptics.warning(); Alert.alert('Delete this quotation?', 'This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -97,7 +98,7 @@ export default function QuotationDetailsScreen() {
             router.back();
           } catch (e) {
             const used = (e as { response?: { status?: number } })?.response?.status === 409;
-            Alert.alert('Not deleted', used ? 'Trips use this quotation. Set it inactive instead, or delete it on the web.' : getApiErrorMessage(e));
+            haptics.error(); Alert.alert('Not deleted', used ? 'Trips use this quotation. Set it inactive instead, or delete it on the web.' : getApiErrorMessage(e));
           } finally {
             setDeleting(false);
           }
@@ -111,7 +112,7 @@ export default function QuotationDetailsScreen() {
     try {
       await shareQuotationPdf({ id: x.id }, `quotation-${formatQuotationRef(x.quotationNumber) ?? x.customerName}`);
     } catch (e) {
-      Alert.alert('Could not send the PDF', e instanceof Error ? e.message : 'Try again.');
+      haptics.error(); Alert.alert('Could not send the PDF', e instanceof Error ? e.message : 'Try again.');
     } finally {
       setPdfBusy(false);
     }
@@ -408,7 +409,7 @@ export default function QuotationDetailsScreen() {
       <ScrollView
         contentContainerStyle={{ paddingBottom: 28 + insets.bottom }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={reload} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={withRefreshHaptic(reload)} tintColor={Colors.primary} />}
       >
         {body()}
       </ScrollView>

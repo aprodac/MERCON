@@ -22,6 +22,7 @@ import { reportsApi } from './reportsApi';
 import { PERIODS, periodRange, rangeText, type PeriodId } from './reportModel';
 import { DataBar, Dropdown, Face, FilterGrid, MONO, R, ReportHeader, Ring, Sheet, SheetTabs, T, Who, XlsxMark, type Col } from './reportUi';
 import { profitApi, type CustomerProfit, type RouteProfit, type TruckProfit } from './profitApi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Kind = 'customers' | 'trucks' | 'routes';
 const TITLES: Record<Kind, string> = { customers: 'Profit by customer', trucks: 'Profit by truck', routes: 'Route profit and on-time' };
@@ -150,7 +151,7 @@ export default function ProfitReportScreen() {
   return (
     <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Profit" onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 110 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}>
+      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 110 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} />}>
         <ReportHeader kicker="Profit" title={TITLES[kind]} period={rangeText(start, end)} note="Finished trips: what they billed minus driver pay, hired trucks, fuel and other costs." />
         <FilterGrid>
           <Dropdown label="Period" value={period} onChange={(v) => setPeriod(v as PeriodId)} options={PERIOD_OPTS.map(([x, l]) => ({ value: x, label: l }))} />

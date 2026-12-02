@@ -17,6 +17,7 @@ import { ACTION, INK, MUTED } from './parts';
 import { TimeWheel } from './TimeWheel';
 import { ZoomableImage } from '../../../../components/ZoomableImage';
 import { Check, ChevronLeft, ChevronRight, Maximize2, Minimize2, ScanText } from 'lucide-react-native';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 /** Drop-offs show planned and arrived only — when the truck left doesn't matter there. */
 export const isDropoff = (st: { stop_type?: string | null }) => /drop|deliver/i.test(st.stop_type ?? '');
@@ -261,7 +262,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
   /** Closing with times changed and not saved asks first, so a stray tap doesn't lose the work. */
   const close = () => {
     if (!edited.length || saving) { onClose(); return; }
-    Alert.alert('Discard your changes?', `${edited.length} stop${edited.length === 1 ? '' : 's'} changed and not saved.`, [
+    haptics.warning(); Alert.alert('Discard your changes?', `${edited.length} stop${edited.length === 1 ? '' : 's'} changed and not saved.`, [
       { text: 'Keep editing', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: onClose },
     ]);
@@ -292,7 +293,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
       onDone();
       onClose();
     } catch (e) {
-      Alert.alert('Could not save the times', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not save the times', getApiErrorMessage(e));
     } finally {
       setSaving(false);
     }

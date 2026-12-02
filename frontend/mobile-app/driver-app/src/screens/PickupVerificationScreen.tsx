@@ -30,6 +30,7 @@ import { triggerGPayHapticsAndSound } from '../services/sound';
 import { parseStopWorkflowState, getIntermediateStops, getOutboundIntermediateStops, getReturnIntermediateStops } from '../utils/routeParser';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 
 // Blue Camera Icon with Plus Badge for Loading Photo Upload Slots
@@ -347,7 +348,7 @@ const PickupVerificationScreen = () => {
       setTrip(updated);
       triggerGPayHapticsAndSound();
     } catch (err) {
-      Alert.alert('Error', getApiErrorMessage(err));
+      haptics.error(); Alert.alert('Error', getApiErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -391,7 +392,7 @@ const PickupVerificationScreen = () => {
       // Don't advance the trip with evidence missing — the photos would be
       // lost for good once this screen is left.
       if (failedUploads > 0) {
-        Alert.alert(
+        haptics.error(); Alert.alert(
           t('err_upload_failed_title', 'Upload failed'),
           t('err_upload_failed_retry', '{count} photo(s) could not be uploaded. Check your connection and tap the button again.').replace('{count}', String(failedUploads)),
         );

@@ -23,6 +23,7 @@ import { niceName } from '../trips/create/components/ui';
 import { TransitSheet } from '../trips/create/components/TransitSheet';
 import { RouteSketch } from './RouteSketch';
 import { TONE, hm, overText, overviewRoutes, quotationRouteMatches, routeKm, routeTone, type OverviewRoute } from './transitModel';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Filter = 'all' | 'set' | 'unset' | 'late';
 const FILTERS: [Filter, string][] = [['all', 'All'], ['set', 'Given TT set'], ['unset', 'Not set'], ['late', 'Running late']];
@@ -81,7 +82,7 @@ export default function TransitOverviewScreen() {
       <ScrollView
         contentContainerStyle={s.body}
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} />}
       >
         <View style={s.kpis}>
           <Kpi value={q.data ? String(kpi.routes) : '—'} label="Routes" />

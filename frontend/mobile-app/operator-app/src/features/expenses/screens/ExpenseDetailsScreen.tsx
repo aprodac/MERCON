@@ -21,6 +21,7 @@ import { C, ConfirmSheet, FormHeader, PickField, f, iconOptions, sar } from '../
 import { financeApi } from '../../finance/financeApi';
 import { BigButton, Card, DateField, Heading, IconTile, InfoRow, MONO, PAYMENT_METHOD_ICON, Tag, categoryMeta, riyadhYmd, todayYmd, ymdText } from '../../finance/financeUi';
 import { driverName } from './ExpensesScreen';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const MIRROR = 'EXP-MNT-';
 
@@ -73,7 +74,7 @@ export default function ExpenseDetailsScreen() {
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       <FormHeader title={e.ref_id ?? 'Expense'} sub={e.category} onBack={() => router.back()} />
-      <ScrollView style={s.page} contentContainerStyle={[s.body, { paddingBottom: 40 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}>
+      <ScrollView style={s.page} contentContainerStyle={[s.body, { paddingBottom: 40 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} />}>
         <Card style={{ alignItems: 'center', gap: 8, paddingVertical: 20 }}>
           <IconTile icon={k.icon} tone={k.tone} size={52} />
           <Text style={s.title} numberOfLines={2}>{e.payee || e.description || e.category}</Text>

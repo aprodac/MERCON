@@ -20,6 +20,7 @@ import { tap } from '../trips/create/components/ui';
 import { Face } from '../reports/reportUi';
 import { C, ConfirmSheet } from '../costs/formUi';
 import { Hero, HeroStat, MONO, Tag, shadow, u } from '../finance/financeUi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Tab = 'Requested' | 'Upcoming' | 'All';
 const TABS: { key: Tab; label: string; dot?: string }[] = [
@@ -57,7 +58,7 @@ export default function LeaveScreen() {
     <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Driver leave" />
       <ScrollView contentContainerStyle={[s.body, { paddingBottom: 120 + insets.bottom }]} keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}>
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} />}>
         <Hero>
           <Text style={u.heroLabel}>Waiting for you</Text>
           <Text style={[u.heroAmount, MONO]}>{counts ? String(counts.requested) : '…'}</Text>

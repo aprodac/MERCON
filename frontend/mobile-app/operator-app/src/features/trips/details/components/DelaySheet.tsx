@@ -11,6 +11,7 @@ import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { operatorService, type DelayReasonCode } from '../../../../lib/operator';
 import { INK, MUTED, tap } from './parts';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 const REASONS: { code: DelayReasonCode; label: string }[] = [
   { code: 'Traffic', label: 'Traffic' },
@@ -51,7 +52,7 @@ export function DelaySheet({ tripId, stop, onClose, onSaved, onAddVideo, saveLab
       onSaved();
       onClose();
     } catch (e) {
-      Alert.alert('Could not save', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not save', getApiErrorMessage(e));
     } finally {
       setSaving(false);
     }

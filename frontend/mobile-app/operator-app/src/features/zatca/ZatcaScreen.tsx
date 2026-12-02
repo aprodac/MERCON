@@ -21,6 +21,7 @@ import { C, FormHeader, Label, NO_OUTLINE, Section, f } from '../costs/formUi';
 import { BigButton, Card, Heading, InfoRow, MONO, Tag, ymdText, riyadhYmd } from '../finance/financeUi';
 import { zatcaApi, ZatcaProblem, type ZatcaEnvironment, type ZatcaInvoiceTypes, type ZatcaProfileForm, type ZatcaStatus } from './zatcaApi';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type StepId = 'details' | 'connect' | 'checks' | 'live';
 const STEPS: { id: StepId; title: string; hint: string; icon: LucideIcon }[] = [
@@ -134,7 +135,7 @@ export default function ZatcaScreen() {
     <SafeAreaView style={st.safe} edges={['top']}>
       <FormHeader title="ZATCA" sub="Fatoora e-invoicing (Phase 2)" onBack={() => router.back()} />
       <KeyboardAvoidingView style={st.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={[st.body, { paddingBottom: 60 + insets.bottom }]} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}>
+        <ScrollView contentContainerStyle={[st.body, { paddingBottom: 60 + insets.bottom }]} keyboardShouldPersistTaps="handled" refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} />}>
           {body}
         </ScrollView>
       </KeyboardAvoidingView>

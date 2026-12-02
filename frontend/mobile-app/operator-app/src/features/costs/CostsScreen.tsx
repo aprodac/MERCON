@@ -18,6 +18,7 @@ import { Face } from '../reports/reportUi';
 import { costsApi } from './costsApi';
 import { MODULE_STATE_KEY, allows, fetchModuleState } from '@mercon/mobile-shared/lib/modules';
 import { C, Pill, TONES, type Tone, f, sar } from './formUi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const MIRROR = 'EXP-MNT-';
 const MONO = { fontVariant: ['tabular-nums'] as ('tabular-nums')[] };
@@ -83,7 +84,7 @@ export default function CostsScreen() {
   return (
     <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Costs" />
-      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 40 + insets.bottom }]} refreshControl={<RefreshControl refreshing={costs.isRefetching} onRefresh={() => { costs.refetch(); mnt.refetch(); }} />}>
+      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 40 + insets.bottom }]} refreshControl={<RefreshControl refreshing={costs.isRefetching} onRefresh={withRefreshHaptic(() => { costs.refetch(); mnt.refetch(); })} />}>
         <View style={s.hero}>
           <View style={s.periods}>
             {PERIODS.map(([k, l]) => (

@@ -24,6 +24,7 @@ import { sortedStops, stopName } from '../tripDetailsModel';
 import { leftOnClock, longStayMin, stayText } from './leftTime';
 import { Card, INK, MUTED, SectionHead, tap } from './parts';
 import { TimeWheel } from './TimeWheel';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 export type LogEntry = TripLogEntry<OperatorTripDocument>;
 
@@ -76,14 +77,14 @@ export function DriverLog({ trip, f, onOpen, onPick, onCheckTimes, onDone }: {
         : { action: 'new', name: sg.name, stop_type: sg.stop_type, ...times });
       onDone();
     } catch (err) {
-      Alert.alert('Could not save', getApiErrorMessage(err));
+      haptics.error(); Alert.alert('Could not save', getApiErrorMessage(err));
     } finally {
       setConfirming(null);
     }
   };
   const undoStop = (e: LogEntry, stopIdx: number) => {
     const name = stopName(stops[stopIdx], stopIdx);
-    Alert.alert('Take it off the stop?', `This send comes off Stop ${stopIdx + 1} · ${name}. A stop made for it is removed; a stop it was added to gets its earlier times back.`, [
+    haptics.warning(); Alert.alert('Take it off the stop?', `This send comes off Stop ${stopIdx + 1} · ${name}. A stop made for it is removed; a stop it was added to gets its earlier times back.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Take off',
@@ -94,7 +95,7 @@ export function DriverLog({ trip, f, onOpen, onPick, onCheckTimes, onDone }: {
             await operatorService.logEntryOffStop(trip.id, e.id);
             onDone();
           } catch (err) {
-            Alert.alert('Could not undo', getApiErrorMessage(err));
+            haptics.error(); Alert.alert('Could not undo', getApiErrorMessage(err));
           } finally {
             setUndoing(null);
           }
@@ -308,7 +309,7 @@ export function LogStopSheet({ trip, entry, f, tz, onClose, onDone }: {
       onDone();
       onClose();
     } catch (e) {
-      Alert.alert('Could not save', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not save', getApiErrorMessage(e));
     } finally {
       setSaving(false);
     }

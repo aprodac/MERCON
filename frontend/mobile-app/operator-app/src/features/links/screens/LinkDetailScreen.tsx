@@ -34,6 +34,7 @@ import {
   EXPIRY_PRESETS, STATUS_CHIP, VIEW_ROWS, ago, defaultExpiryText, expiryFromDays, hiddenCount, isPhone, lifeLine, linkSubtitle, linkTitle,
   placeOf, when, type ViewKey,
 } from '../linkModel';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const OPENS_FIRST = 25;
 
@@ -159,7 +160,7 @@ export default function LinkDetailScreen() {
       <AppTopBar title="Customer link" onBack={back} />
       <ScrollView
         contentContainerStyle={{ paddingTop: 12, paddingBottom: 120, gap: 22 }}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} tintColor={Colors.primary} />}
         keyboardShouldPersistTaps="handled"
       >
         {/* ── What it is ─────────────────────────────────────────────── */}

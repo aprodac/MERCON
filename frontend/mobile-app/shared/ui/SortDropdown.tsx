@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Modal, Pressable, Text, TouchableOpacity, View } from 'react-native';
 import { Check, ChevronDown, ListFilter } from 'lucide-react-native';
 import { Colors } from '../theme/tokens';
+import { haptics } from '../lib/haptics';
 
 export interface SortOption<T extends string> {
   value: T;
@@ -26,7 +27,7 @@ export function SortDropdown<T extends string>({ value, options, onChange, class
   return (
     <View className={className}>
       <TouchableOpacity
-        onPress={() => setOpen(true)}
+        onPress={() => { haptics.tap(); setOpen(true); }}
         activeOpacity={0.75}
         accessibilityRole="button"
         accessibilityLabel={`Sort by ${selected?.label ?? ''}`}
@@ -43,7 +44,7 @@ export function SortDropdown<T extends string>({ value, options, onChange, class
             {options.map((opt) => (
               <TouchableOpacity
                 key={opt.value}
-                onPress={() => { onChange(opt.value); setOpen(false); }}
+                onPress={() => { haptics.select(); onChange(opt.value); setOpen(false); }}
                 className="flex-row items-center justify-between rounded-xl px-3 py-2.5"
               >
                 <Text className="text-sm text-gray-700">{opt.label}</Text>

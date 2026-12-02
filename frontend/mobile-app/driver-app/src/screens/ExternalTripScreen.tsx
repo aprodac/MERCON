@@ -37,6 +37,7 @@ import { useTripById } from '../hooks/use-trip-by-id';
 import { DelayButton } from '../components/DelayButton';
 import { DelayReportModal } from '../components/DelayReportModal';
 import { showToast } from '../components/AppToast';
+import { haptics, withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Doc = NonNullable<MobileTrip['documents']>[number];
 type NewStop = { name?: string; stop_type: 'Pickup' | 'Dropoff'; lat?: number; lng?: number };
@@ -187,6 +188,7 @@ function useExternalTrip() {
   /** "Arrived" at a stop: the server stamps the time once; the answer is the trip with it. */
   const arrive = async (stopId: string) => {
     if (!trip || arriving) return;
+    haptics.press();
     setArriving(stopId);
     try {
       const loc = await getDeviceLocationTag().catch(() => null);
@@ -210,7 +212,7 @@ function useExternalTrip() {
   /** Take back a duty screenshot sent by mistake (the server allows it for a short while). */
   const remove = (entry: string) => {
     if (!trip || removing) return;
-    Alert.alert(t('duty_remove_title', 'Remove this screenshot?'), t('duty_remove_body', 'Only if it was sent by mistake.'), [
+    haptics.warning(); Alert.alert(t('duty_remove_title', 'Remove this screenshot?'), t('duty_remove_body', 'Only if it was sent by mistake.'), [
       { text: t('action_cancel', 'Cancel'), style: 'cancel' },
       {
         text: t('duty_remove', 'Remove'),
@@ -342,7 +344,7 @@ export default function ExternalTripScreen() {
       <ScrollView
         style={s.body}
         contentContainerStyle={{ padding: 16, paddingBottom: 150, gap: 12 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await m.refetch(); setRefreshing(false); }} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={withRefreshHaptic(async () => { setRefreshing(true); await m.refetch(); setRefreshing(false); })} />}
       >
         {m.failed ? (
           <TouchableOpacity style={s.failed} onPress={() => void m.deliver(m.failed!, '')} activeOpacity={0.85}>

@@ -18,6 +18,7 @@ import { ArrowLeft, Lock, Eye, EyeOff } from 'lucide-react-native';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 export default function ChangePasswordScreen() {
   const router = useRouter();
@@ -46,7 +47,7 @@ export default function ChangePasswordScreen() {
         [{ text: t('action_ok', 'OK') }],
       );
     } catch (e) {
-      Alert.alert(
+      haptics.error(); Alert.alert(
         t('title_reset_request_failed', 'Not sent'),
         `${t('err_reset_request_failed', "Couldn't send the request. Check your connection and try again.")}\n\n${getApiErrorMessage(e)}`,
         [{ text: t('action_ok', 'OK') }],
@@ -79,6 +80,7 @@ export default function ChangePasswordScreen() {
         current_password: currentPassword,
         new_password: newPassword,
       });
+      haptics.success();
       setSuccess(true);
       setCurrentPassword('');
       setNewPassword('');
@@ -87,6 +89,7 @@ export default function ChangePasswordScreen() {
         router.back();
       }, 2000);
     } catch (e: any) {
+      haptics.error();
       setError(
         e?.response?.data?.error?.code === 'INVALID_CURRENT_PASSWORD'
           ? t('error_current_password_incorrect', 'Current password is incorrect')

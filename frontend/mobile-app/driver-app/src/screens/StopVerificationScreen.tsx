@@ -24,6 +24,7 @@ import { safeSecureStore as SecureStore } from '@mercon/mobile-shared/lib/secure
 import { openInGoogleMaps } from '../services/maps';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 // Side Map Tile Box Component (matching Pickup and Delivery screens)
 const SideMapTileBox = () => (
@@ -270,6 +271,7 @@ export default function StopVerificationScreen() {
         // Update the app's copy of the trip too — screens read it, and a stale
         // copy still says "at stop", which sent the driver back to this stop.
         const updated = await tripService.updateStatus(trip.id, 'InTransit', nextState, undefined, dbStopId);
+        haptics.success();
         setTrip(updated);
         uploadedCountRef.current = 0;
         router.replace({ pathname: '/trip/stop', params: { stopIndex: String(nextIdx), legIndex: isReturnLeg ? '1' : '0' } } as any);
@@ -277,12 +279,13 @@ export default function StopVerificationScreen() {
         // Proceed to Delivery / Return Delivery
         const nextState = isReturnLeg ? 'IN_TRANSIT_RETURN' : 'IN_TRANSIT';
         const updated = await tripService.updateStatus(trip.id, 'InTransit', nextState, undefined, dbStopId);
+        haptics.success();
         setTrip(updated);
         uploadedCountRef.current = 0;
         router.replace('/trip/navigate' as any);
       }
     } catch (e) {
-      Alert.alert(t('err_could_not_complete_stop', 'Could not complete stop'), getApiErrorMessage(e));
+      haptics.error(); Alert.alert(t('err_could_not_complete_stop', 'Could not complete stop'), getApiErrorMessage(e));
     } finally {
       setSubmitting(false);
     }

@@ -16,6 +16,7 @@ import { tap } from '../../trips/create/components/ui';
 import { addDays, todayIn } from '../../reports/reportModel';
 import { MONO, shadow } from '../financeUi';
 import type { LineItem } from './finReportsApi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 /* ───────── Numbers ───────── */
 
@@ -89,7 +90,7 @@ export function ReportShell({ title, subtitle, query, children, top, hub }: {
       <AppTopBar title={title} subtitle={subtitle} onBack={hub ? undefined : () => (router.canGoBack() ? router.back() : router.replace('/finance-reports'))} />
       <ScrollView
         contentContainerStyle={s.body}
-        refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
+        refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={withRefreshHaptic(() => query.refetch())} />}
       >
         {top}
         {query.isLoading ? (

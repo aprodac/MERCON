@@ -20,6 +20,7 @@ import { sortedStops, stopName, type Formatters } from '../tripDetailsModel';
 import { Card, INK, MUTED, WA_LIGHT, WA_INK, tap } from './parts';
 import { TimeWheel } from './TimeWheel';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 const CLOSED = ['Completed', 'Invoiced', 'Cancelled'];
 const DAY = 24 * 3600_000;
@@ -71,7 +72,7 @@ export function PartnerCard({ trip, f, tz, onSaved }: { trip: OperatorTripDetail
       const to = waNumber(phone);
       await Linking.openURL(to ? `https://wa.me/${to}?text=${text}` : `https://wa.me/?text=${text}`);
     } catch (e) {
-      Alert.alert('Could not send the link', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not send the link', getApiErrorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -165,7 +166,7 @@ function AddUpdateSheet({ trip, f, tz, onClose, onSaved }: { trip: OperatorTripD
       const m = await chooseMedia();
       if (m) setMedia(m);
     } catch (e) {
-      Alert.alert('Could not open the photo', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not open the photo', getApiErrorMessage(e));
     }
   };
 

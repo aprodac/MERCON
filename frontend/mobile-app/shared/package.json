@@ -8,6 +8,7 @@
     "@tanstack/react-query": "*",
     "axios": "*",
     "expo-constants": "*",
+    "expo-haptics": "*",
     "expo-image-manipulator": "*",
     "expo-image-picker": "*",
     "expo-location": "*",

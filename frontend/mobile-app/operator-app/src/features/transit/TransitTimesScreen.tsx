@@ -18,6 +18,7 @@ import { Card, INK, MUTED, PAGE, tap } from '../trips/details/components/parts';
 import { niceName } from '../trips/create/components/ui';
 import { PERIOD_OPTIONS, TONE, hm, onTimeTone, overText, routeMatches, sizeLabel, skippedText } from './transitModel';
 import { QuotationTransits } from './QuotationTransits';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 /** Above this many routes a search box shows. */
 const SEARCH_FROM = 6;
@@ -52,7 +53,7 @@ export default function TransitTimesScreen() {
       <ScrollView
         contentContainerStyle={s.body}
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isPlaceholderData} onRefresh={refresh} />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isPlaceholderData} onRefresh={withRefreshHaptic(refresh)} />}
       >
         <View style={s.seg}>
           {([['routes', 'Routes'], ['quotations', 'Quotations']] as const).map(([k, label]) => (

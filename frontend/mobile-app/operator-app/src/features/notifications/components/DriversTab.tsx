@@ -24,6 +24,7 @@ import { EmptyState, SectionLabel, SkeletonCard, INK, LINE, MUTED, p, tap } from
 import { Faces, KindPill, People, RouteLine, TripTags, type PillTone } from './RowCard';
 import { useCards } from '../hooks/useCards';
 import type { TripCard } from '../api/notificationsApi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 /** The kind of photo set at a glance: delay red, delivery green, loading blue. */
 function stageLook(u: DriverUpdate): { icon: LucideIcon; tone: PillTone } {
@@ -77,7 +78,7 @@ export function DriversTab({ updates, loading, now, refreshing, onRefresh, onSen
   return (
     <ScrollView
       contentContainerStyle={{ paddingTop: 12, paddingBottom: 120, paddingHorizontal: 16, gap: 20 }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={withRefreshHaptic(onRefresh)} tintColor={Colors.primary} />}
     >
       {loading && updates.length === 0 ? (
         <SkeletonCard rows={3} />

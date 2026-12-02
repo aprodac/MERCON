@@ -24,6 +24,7 @@ import {
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { UploadProgressBar, type UploadItem } from './UploadProgressBar';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 interface Props {
   visible: boolean;
@@ -101,6 +102,7 @@ export function PhotoCaptureModal({ visible, photos, uploads, total = 3, accent,
 
   const shoot = async () => {
     if (!cameraRef.current || !ready || busy) return;
+    haptics.press();
     setBusy(true);
     try {
       const location = getDeviceLocationTag();

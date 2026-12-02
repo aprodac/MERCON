@@ -41,6 +41,7 @@ import { YesterdayLine } from '../home/YesterdayLine';
 import { StartingSoon } from '../home/StartingSoon';
 import { needTiles } from '../home/needsTiles';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 /** "Updated just now" / "Updated 3 min ago" / "Updated 2 h ago". */
 function updatedLabel(at: number, now: number): string {
@@ -74,7 +75,7 @@ export default function DashboardHomeScreen() {
       <AppTopBar urgent={inbox.counts.now} actions={[{ icon: Search, label: 'Search trips', onPress: () => router.push('/trips') }]} />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 120, gap: 24 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={withRefreshHaptic(refresh)} tintColor={Colors.primary} />}
       >
         {/* No greeting / date / "Live · updated" line (owner, 22 Nov: it took a lot of space). Only when the
             live data is old does a slim note say so. */}

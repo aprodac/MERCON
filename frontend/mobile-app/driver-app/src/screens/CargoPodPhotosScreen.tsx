@@ -13,6 +13,7 @@ import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { GoogleMapsGeotagPreview } from '../components/GoogleMapsGeotagPreview';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 
 function formatDate(iso?: string | null): string {
@@ -149,7 +150,7 @@ export function CargoPodPhotosScreen() {
         data={filteredPhotos}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
-        refreshControl={<RefreshControl refreshing={loading && photos.length > 0} onRefresh={refetch} />}
+        refreshControl={<RefreshControl refreshing={loading && photos.length > 0} onRefresh={withRefreshHaptic(refetch)} />}
         renderItem={({ item }) => <PhotoCard photo={item} />}
         ListEmptyComponent={
           loading ? (

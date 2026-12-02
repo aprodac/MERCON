@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Text, StyleSheet, View } from 'react-native';
 import { CheckCircle2, Info, AlertCircle } from 'lucide-react-native';
 import { Colors, Spacing, Radius, Typography, Shadows } from '../theme/tokens';
+import { haptics } from '../lib/haptics';
 
 export interface ToastProps {
   visible: boolean;
@@ -23,6 +24,9 @@ export const Toast: React.FC<ToastProps> = ({
 
   useEffect(() => {
     if (visible) {
+      if (type === 'error') haptics.error();
+      else if (type === 'success') haptics.success();
+      else haptics.tap();
       Animated.parallel([
         Animated.timing(translateY, {
           toValue: 10,
@@ -55,7 +59,7 @@ export const Toast: React.FC<ToastProps> = ({
 
       return () => clearTimeout(timer);
     }
-  }, [visible, message, duration, opacity, translateY, onDismiss]);
+  }, [visible, message, type, duration, opacity, translateY, onDismiss]);
 
   if (!visible) return null;
 

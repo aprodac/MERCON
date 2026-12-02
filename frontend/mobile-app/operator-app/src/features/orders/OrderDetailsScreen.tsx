@@ -23,6 +23,7 @@ import {
 } from './ordersApi';
 import { ServiceLabel } from './orderBits';
 import { OrderAssignSheet, type AssignTarget } from './OrderAssignSheet';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const TRIP_TONE: Record<string, 'good' | 'warn' | 'bad' | 'muted' | 'info'> = {
   Draft: 'muted', Scheduled: 'muted', Loading: 'info', InTransit: 'info', Delayed: 'warn', Completed: 'good', Invoiced: 'good', Cancelled: 'bad',
@@ -148,7 +149,7 @@ export default function OrderDetailsScreen() {
       <ScrollView
         style={s.page}
         contentContainerStyle={[s.body, { paddingBottom: 60 + insets.bottom }]}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} />}
       >
         <Card>
           <View style={s.figures}>

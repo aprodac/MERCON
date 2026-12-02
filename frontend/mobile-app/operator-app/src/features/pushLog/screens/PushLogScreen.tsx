@@ -21,6 +21,7 @@ import { BG, Chips, EmptyState, INK, MUTED, SectionLabel, SkeletonCard, p, tap }
 import { cleanTitle, shortTime, targetFor } from '@/features/notifications/notificationModel';
 import { pushLogApi, type PushLogFilter, type PushLogItem, type PushLogPerson } from '../pushLogApi';
 import { LOG_TONE, formatDelay, outcomeLabel, phoneName, type LogTone } from '../pushLogModel';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const FILTERS: { value: PushLogFilter; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -61,7 +62,7 @@ export default function PushLogScreen() {
       <AppTopBar title="Push log" />
       <ScrollView
         contentContainerStyle={{ paddingTop: 12, paddingBottom: 120, gap: 20 }}
-        refreshControl={<RefreshControl refreshing={log.isRefetching} onRefresh={() => log.refetch()} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={log.isRefetching} onRefresh={withRefreshHaptic(() => log.refetch())} tintColor={Colors.primary} />}
       >
         <View style={s.pad}>
           <SectionLabel title="Last 24 hours" />

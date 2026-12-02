@@ -16,6 +16,7 @@ import { FilterChips } from '@/components/FilterChips';
 import { ListSearch, listPage } from '@/components/ListSearch';
 import { CompanyAvatar, niceName } from '@/features/trips/create/components/ui';
 import { compactSar } from '../format';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Filter = 'all' | 'active' | 'inactive';
 
@@ -71,7 +72,7 @@ export default function ThirdPartyScreen() {
           contentContainerStyle={listPage.list}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={loading && providers.length > 0} onRefresh={refetch} tintColor={Colors.primary} />}
+          refreshControl={<RefreshControl refreshing={loading && providers.length > 0} onRefresh={withRefreshHaptic(refetch)} tintColor={Colors.primary} />}
           ListHeaderComponent={
             <View style={listPage.header}>
               <FilterChips<Filter>

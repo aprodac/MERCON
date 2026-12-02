@@ -12,6 +12,7 @@ import { isLateToStart } from '@mercon/shared-types';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { operatorService, type OperatorTrip, type OperatorTripDetail, type UpdateTripRouteInput } from '../../../lib/operator';
 import { sortedStops } from '../details/tripDetailsModel';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 const MADE_TOGETHER_MS = 2 * 60_000;
 
@@ -133,7 +134,7 @@ export async function askDeleteTrip(
       if (r.kept.length) Alert.alert(`Deleted ${r.deleted} of ${ids.length}`, `Kept because they are invoiced or paid: ${r.kept.join(', ')}`);
       hooks.deleted();
     } catch (e) {
-      Alert.alert('Could not delete', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not delete', getApiErrorMessage(e));
     } finally {
       hooks.busy?.(false);
     }

@@ -19,6 +19,7 @@ import { takePhoto, pickFromGallery, type CapturedPhoto } from '@mercon/mobile-s
 
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 /** `p`, or null if it has not settled within `ms`. */
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
@@ -63,7 +64,7 @@ const EmergencyScreen = () => {
       return;
     }
     Linking.openURL(`tel:${contact.phone.replace(/\s+/g, '')}`).catch(() => {
-      Alert.alert(t('title_emergency_call_failed', 'Could not place call'), t('msg_call_operator_manual', 'Please dial the operator manually.'));
+      haptics.error(); Alert.alert(t('title_emergency_call_failed', 'Could not place call'), t('msg_call_operator_manual', 'Please dial the operator manually.'));
     });
   };
 
@@ -78,7 +79,7 @@ const EmergencyScreen = () => {
         return next;
       });
     } catch (e) {
-      Alert.alert(t('title_emergency_call_failed', 'Could not add photo'), getApiErrorMessage(e));
+      haptics.error(); Alert.alert(t('title_emergency_call_failed', 'Could not add photo'), getApiErrorMessage(e));
     }
   };
 
@@ -122,6 +123,7 @@ const EmergencyScreen = () => {
       });
       // Stay on the screen: the confirmation replaces the pop-up, and the
       // driver can still call the operator.
+      haptics.success();
       setSentAt(new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hour12: false }));
       showToast(
         notified > 0
@@ -129,7 +131,7 @@ const EmergencyScreen = () => {
           : t('msg_emergency_recorded', 'Your report was recorded.'),
       );
     } catch (e) {
-      Alert.alert(t('title_emergency_call_failed', 'Could not send'), getApiErrorMessage(e));
+      haptics.error(); Alert.alert(t('title_emergency_call_failed', 'Could not send'), getApiErrorMessage(e));
     } finally {
       setSending(false);
     }
@@ -159,7 +161,7 @@ const EmergencyScreen = () => {
         ) : null}
 
         {/* 1. Call */}
-        <TouchableOpacity style={styles.callBtn} activeOpacity={0.85} onPress={callOperator}>
+        <TouchableOpacity style={styles.callBtn} activeOpacity={0.85} onPress={() => { haptics.heavy(); callOperator(); }}>
           <Phone size={24} color={Colors.white} strokeWidth={2.4} />
           <View style={styles.callTextCol}>
             <Text style={styles.callText}>{t('action_call_operator', 'Call operator')}</Text>
@@ -183,7 +185,7 @@ const EmergencyScreen = () => {
                 key={type.id}
                 style={[styles.typeRow, on && styles.typeRowOn]}
                 activeOpacity={0.8}
-                onPress={() => setIncidentType(type.id)}
+                onPress={() => { haptics.select(); setIncidentType(type.id); }}
               >
                 <type.Icon size={22} color={on ? Colors.error : Colors.gray600} strokeWidth={2} />
                 <Text style={[styles.typeLabel, on && styles.typeLabelOn]}>{t(type.labelKey, type.defaultLabel)}</Text>

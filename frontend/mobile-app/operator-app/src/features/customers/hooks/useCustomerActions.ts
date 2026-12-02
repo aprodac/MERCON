@@ -4,6 +4,7 @@ import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-
 import { customersApi, type RawCustomerListResponse } from '../api/customersApi';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { CustomerListItem } from '../types';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 type CustomersInfiniteData = InfiniteData<RawCustomerListResponse, number>;
 
@@ -62,7 +63,7 @@ export function useCustomerActions(): UseCustomerActionsResult {
       for (const [key, data] of context?.snapshots ?? []) {
         queryClient.setQueryData(key, data);
       }
-      Alert.alert('Update failed', getApiErrorMessage(err));
+      haptics.error(); Alert.alert('Update failed', getApiErrorMessage(err));
     },
 
     onSettled: invalidate,
@@ -93,7 +94,7 @@ export function useCustomerActions(): UseCustomerActionsResult {
       for (const [key, data] of context?.snapshots ?? []) {
         queryClient.setQueryData(key, data);
       }
-      Alert.alert('Delete failed', getApiErrorMessage(err));
+      haptics.error(); Alert.alert('Delete failed', getApiErrorMessage(err));
     },
 
     onSettled: invalidate,

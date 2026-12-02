@@ -15,6 +15,7 @@ import { ActionRow, GroupRow, KindSheet, groupByKind } from '../../dashboard/act
 import { Chips, EmptyState, SectionLabel, SkeletonCard, p, tap, INK } from './parts';
 import { useCards } from '../hooks/useCards';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 export type GroupFilter = 'all' | ActionGroup;
 
@@ -66,7 +67,7 @@ export function TodoTab({ items, hidden = 0, onMarkRead, onShowRead, initialFilt
     <>
       <ScrollView
         contentContainerStyle={{ paddingTop: 12, paddingBottom: 120, gap: 20 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={withRefreshHaptic(onRefresh)} tintColor={Colors.primary} />}
       >
         {items.length > 0 ? <Chips options={chips} value={active} onChange={setFilter} /> : null}
         {(onMarkRead && shown.some((i) => i.kind !== 'emergency')) || (hidden > 0 && onShowRead) ? (

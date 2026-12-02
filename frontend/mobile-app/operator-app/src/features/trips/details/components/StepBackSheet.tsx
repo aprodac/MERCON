@@ -16,6 +16,7 @@ import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { operatorService } from '../../../../lib/operator';
 import type { Formatters } from '../tripDetailsModel';
 import { INK, MUTED } from './parts';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 type PhotoChoice = 'move' | 'remove' | 'keep';
 
@@ -67,7 +68,7 @@ export function StepBackSheet({ visible, tripId, f, onClose, onDone }: {
               onDone();
               onClose();
             } catch (e) {
-              Alert.alert('Could not move the trip on', getApiErrorMessage(e));
+              haptics.error(); Alert.alert('Could not move the trip on', getApiErrorMessage(e));
             } finally {
               setSaving(false);
             }
@@ -97,7 +98,7 @@ export function StepBackSheet({ visible, tripId, f, onClose, onDone }: {
               onDone();
               onClose();
             } catch (e) {
-              Alert.alert('Could not take the trip back', getApiErrorMessage(e));
+              haptics.error(); Alert.alert('Could not take the trip back', getApiErrorMessage(e));
             } finally {
               setSaving(false);
             }

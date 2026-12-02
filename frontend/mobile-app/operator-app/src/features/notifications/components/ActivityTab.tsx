@@ -21,6 +21,7 @@ import { Chips, EmptyState, SectionLabel, SkeletonCard, INK, LINE, MUTED, tap } 
 import { Faces, KindPill, People, RouteLine, TripTags, type PillTone } from './RowCard';
 import { useCards, type CardLookup } from '../hooks/useCards';
 import type { DriverCard, TripCard } from '../api/notificationsApi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 export function ActivityTab({ items, loading, error, now, refreshing, onRefresh, onOpen, onMarkRead, canMarkAll, onMarkAllRead }: {
   items: AppNotification[];
@@ -65,7 +66,7 @@ export function ActivityTab({ items, loading, error, now, refreshing, onRefresh,
       keyExtractor={(n) => n.id}
       stickySectionHeadersEnabled={false}
       contentContainerStyle={{ paddingTop: 12, paddingBottom: 120 }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={withRefreshHaptic(onRefresh)} tintColor={Colors.primary} />}
       ListHeaderComponent={
         items.length > 0 ? (
           <View style={{ gap: 12, marginBottom: 8 }}>

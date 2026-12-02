@@ -23,6 +23,7 @@ import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 /** Great-circle distance between two lat/lng points, in meters. */
 function distanceMeters(lat1: number, lng1: number, lat2: number, lng2: number) {
@@ -176,7 +177,7 @@ const LiveNavigationScreen = () => {
     } catch (e) {
       hasArrivedRef.current = false;
       setArriving(false);
-      Alert.alert('Could not update', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not update', getApiErrorMessage(e));
     }
   };
 
@@ -426,7 +427,7 @@ const LiveNavigationScreen = () => {
           style={[styles.mapControlBtn, styles.sosBtn]}
           activeOpacity={0.85}
           accessibilityLabel="Emergency SOS"
-          onPress={() => router.push('/trip/emergency')}
+          onPress={() => { haptics.heavy(); router.push('/trip/emergency'); }}
         >
           <Text style={styles.sosText}>SOS</Text>
         </TouchableOpacity>
@@ -434,7 +435,7 @@ const LiveNavigationScreen = () => {
           style={styles.mapControlBtn}
           activeOpacity={0.85}
           accessibilityLabel={tilt ? 'Switch to 2D map' : 'Switch to 3D map'}
-          onPress={() => { setTilt((v) => !v); setFollow(true); }}
+          onPress={() => { haptics.select(); setTilt((v) => !v); setFollow(true); }}
         >
           <Text style={styles.mapControlText}>{tilt ? '2D' : '3D'}</Text>
         </TouchableOpacity>
@@ -442,7 +443,7 @@ const LiveNavigationScreen = () => {
           style={styles.mapControlBtn}
           activeOpacity={0.85}
           accessibilityLabel={follow ? 'Show whole route' : 'Follow my truck'}
-          onPress={() => setFollow((v) => !v)}
+          onPress={() => { haptics.select(); setFollow((v) => !v); }}
         >
           {follow ? (
             <Maximize size={19} color="#3E3C3D" strokeWidth={2.2} />
@@ -454,7 +455,7 @@ const LiveNavigationScreen = () => {
           style={styles.mapControlBtn}
           activeOpacity={0.85}
           accessibilityLabel={night ? 'Switch to day map' : 'Switch to night map'}
-          onPress={() => setNight((v) => !v)}
+          onPress={() => { haptics.select(); setNight((v) => !v); }}
         >
           {night ? <Sun size={19} color="#3E3C3D" strokeWidth={2.2} /> : <Moon size={19} color="#3E3C3D" strokeWidth={2.2} />}
         </TouchableOpacity>
@@ -504,7 +505,7 @@ const LiveNavigationScreen = () => {
               arriving && { opacity: 0.6 }
             ]}
             activeOpacity={0.88}
-            onPress={() => goToStop()}
+            onPress={() => { haptics.press(); goToStop(); }}
             disabled={arriving}
           >
             <Text style={styles.primaryArrivedBtnText}>

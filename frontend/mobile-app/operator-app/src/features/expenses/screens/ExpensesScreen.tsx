@@ -21,6 +21,7 @@ import { financeApi, type Expense } from '../../finance/financeApi';
 import {
   Hero, HeroSegments, HeroStat, IconTile, MONO, Segments, Tag, addDaysYmd, categoryMeta, money, riyadhYmd, shadow, todayYmd, u,
 } from '../../finance/financeUi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Period = 'week' | 'month' | 'last_month' | 'year';
 const PERIODS: [Period, string][] = [['week', '7 days'], ['month', 'This month'], ['last_month', 'Last month'], ['year', 'This year']];
@@ -92,7 +93,7 @@ export default function ExpensesScreen() {
       <ScrollView
         contentContainerStyle={[s.body, { paddingBottom: 170 + insets.bottom }]}
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={refresh} />}
+        refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={withRefreshHaptic(refresh)} />}
       >
         <Hero>
           <HeroSegments value={period} onChange={setPeriod} options={PERIODS} />

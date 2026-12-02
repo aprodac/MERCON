@@ -22,6 +22,7 @@ import { Face } from '../../reports/reportUi';
 import { C } from '../../costs/formUi';
 import { financeApi, isOverdue, type InvoiceRow } from '../../finance/financeApi';
 import { Hero, HeroStat, MONO, Tag, daysBetween, invoiceTag, money, shadow, todayYmd, u, ymdText } from '../../finance/financeUi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Tab = 'all' | 'unpaid' | 'overdue' | 'Draft' | 'Paid' | 'Void';
 const TABS: { key: Tab; label: string; dot?: string }[] = [
@@ -64,7 +65,7 @@ export default function InvoiceListScreen() {
       <ScrollView
         contentContainerStyle={[s.body, { paddingBottom: 170 + insets.bottom }]}
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={refresh} />}
+        refreshControl={<RefreshControl refreshing={list.isRefetching} onRefresh={withRefreshHaptic(refresh)} />}
       >
         <Hero>
           <Text style={u.heroLabel}>Customers owe</Text>

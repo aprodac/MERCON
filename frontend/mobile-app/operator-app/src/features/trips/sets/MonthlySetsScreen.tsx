@@ -29,6 +29,7 @@ import {
   buildSetView, closesLabel, dayTitle, defaultSetDay, monthsForDay, pickCustomer, type SetMode, type SetRow, type SetStatusKind,
 } from './monthlySetsModel';
 import { dayInZone } from '@mercon/shared-types';
+import { haptics, withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const INK = '#3E3C3D';
 const MUTED = '#5F5F6E';
@@ -195,7 +196,7 @@ export default function MonthlySetsScreen() {
     if (!view || !view.tripIds.length || sending) return;
     setSending(true);
     try { await shareMultipleCombinedToWhatsApp(view.tripIds.map((id) => ({ id }) as any)); }
-    catch { Alert.alert('Unable to Share', 'Could not open WhatsApp.'); }
+    catch { haptics.error(); Alert.alert('Unable to Share', 'Could not open WhatsApp.'); }
     finally { setSending(false); }
   };
 
@@ -236,7 +237,7 @@ export default function MonthlySetsScreen() {
       {q.isLoading ? <ActivityIndicator style={{ marginTop: 40 }} color={Colors.primary} /> : q.isError ? (
         <ErrorState message="Couldn't load the monthly trips." onRetry={() => q.refetch()} />
       ) : (
-        <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 110 }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}>
+        <ScrollView contentContainerStyle={{ padding: 14, paddingBottom: 110 }} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} />}>
           {view && view.counts.total > 0 ? (
             <View style={s.summary}>
               <View style={s.summaryBox}>

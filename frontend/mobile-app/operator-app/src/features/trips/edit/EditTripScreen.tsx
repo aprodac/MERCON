@@ -32,6 +32,7 @@ import { askPriceForAll, deltaText, moveTrips, tripsMadeWith, tripsMadeWithForPr
 import { ExtraStopSheet, type ExtraStopSheetValue } from './ExtraStopSheet';
 import { MovePlanSheet } from './MovePlanSheet';
 import { isMonthly, sortedStops, stopName } from '../details/tripDetailsModel';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 interface StopDraft {
   key: string;
@@ -387,7 +388,7 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
       setExtra(null);
       onDone();
     } catch (err) {
-      Alert.alert('Stop saved, charge not saved', getApiErrorMessage(err));
+      haptics.error(); Alert.alert('Stop saved, charge not saved', getApiErrorMessage(err));
     } finally {
       setExtraSaving(false);
     }

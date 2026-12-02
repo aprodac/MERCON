@@ -34,6 +34,7 @@ import { DriverAvatar } from '../../drivers/components/DriverAvatar';
 import { useActionIntent } from '../actions/useActionIntent';
 import { groupsOf, isFresh, waitOf, type Group } from './timeChecksModel';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 /** A card from what the to-check list already knows, until the full one (faces) arrives. */
 const cardFrom = (g: Group): TripCard => ({
@@ -141,7 +142,7 @@ export default function TimeChecksScreen() {
       <AppTopBar title="Check timestamp" onBack={back} />
       <ScrollView
         contentContainerStyle={s.body}
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => { void q.refetch(); })} tintColor={Colors.primary} />}
       >
         {q.isLoading ? (
           <SkeletonCard rows={4} />

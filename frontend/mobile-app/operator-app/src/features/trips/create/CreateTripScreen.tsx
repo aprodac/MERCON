@@ -21,6 +21,7 @@ import { PayoutMissingSheet } from './components/PayoutMissingSheet';
 import { getQuotationRoute, operatorService, type OperatorQuotation, type OperatorTrip } from '../../../lib/operator';
 import { SkeletonRows, fmtSar } from './components/ui';
 import { WA } from '../details/components/parts';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 const STEPS: Record<CreateTripStep, { title: string; short: string; next: string }> = {
   1: { title: 'Job details', short: 'Job', next: 'Continue' },
@@ -161,6 +162,7 @@ export default function CreateTripScreen() {
     }
     setReviewOpen(false);
     if (!res.partial && res.tripIds?.length) {
+      haptics.success();
       setCreated({ tripIds: res.tripIds, message: res.message });
       return;
     }

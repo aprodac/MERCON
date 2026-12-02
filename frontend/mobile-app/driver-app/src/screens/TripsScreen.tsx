@@ -21,6 +21,7 @@ import { useLanguage, formatCurrency, getLocalizedStatus, LanguageMode } from '@
 import { fileOrigin } from '@mercon/mobile-shared/lib/api';
 import { companyDayKey, formatDayTime, inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 
 const TABS = ['Scheduled', 'Completed'] as const;
@@ -385,7 +386,7 @@ const TripsScreen = ({ navigation }: any) => {
         contentContainerStyle={styles.listContainer}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl refreshing={loading && cards.length > 0} onRefresh={onRefresh} tintColor="#FA634E" />
+          <RefreshControl refreshing={loading && cards.length > 0} onRefresh={withRefreshHaptic(onRefresh)} tintColor="#FA634E" />
         }
         renderItem={({ item }) => (
           <TripCard item={item} onPress={() => handleCardPress(item.tripId)} t={t} language={language} />

@@ -27,6 +27,7 @@ import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { ZoomableImage } from '@/components/ZoomableImage';
 import { cacheDocument, docKind, openWithOtherApp, type CachedFile } from './documentFiles';
 import { shareDocumentFiles } from './shareDocuments';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 export interface ViewerDocument {
   /** Unique per file — names the cached download. */
@@ -125,7 +126,7 @@ export function DocumentViewer({ docs, startIndex = 0, onClose, extraAction }: P
     try {
       await shareDocumentFiles([{ id: current.id, url: current.url }], current.title);
     } catch (e: any) {
-      Alert.alert('Couldn’t send the document', e?.message ?? 'Try again.');
+      haptics.error(); Alert.alert('Couldn’t send the document', e?.message ?? 'Try again.');
     } finally {
       setBusy(null);
     }
@@ -138,7 +139,7 @@ export function DocumentViewer({ docs, startIndex = 0, onClose, extraAction }: P
       const file = await cacheDocument(current.id, current.url, current.mime);
       await openWithOtherApp(file, current.title);
     } catch (e: any) {
-      Alert.alert('Couldn’t open the document', e?.message ?? 'Try again.');
+      haptics.error(); Alert.alert('Couldn’t open the document', e?.message ?? 'Try again.');
     } finally {
       setBusy(null);
     }

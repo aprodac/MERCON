@@ -13,6 +13,7 @@ import { ChevronRight, FileSpreadsheet, FileText, UserX, type LucideIcon } from 
 import * as Haptics from 'expo-haptics';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { shareQuotationExcel, shareQuotationPdf } from '../services/quotationPdf';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
@@ -42,7 +43,7 @@ export function QuotationsMoreSheet({ visible, onClose, company, allCompanies, a
       await job();
       onClose();
     } catch (e) {
-      Alert.alert('Could not make the file', e instanceof Error ? e.message : 'Try again.');
+      haptics.error(); Alert.alert('Could not make the file', e instanceof Error ? e.message : 'Try again.');
     } finally {
       setBusy(null);
     }

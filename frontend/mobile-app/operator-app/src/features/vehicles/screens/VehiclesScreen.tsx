@@ -22,6 +22,7 @@ import {
 } from '../components';
 import { useVehicleFilters, useVehicleSearch, useVehicles } from '../hooks';
 import type { VehicleListItem } from '../types';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 export default function VehiclesScreen() {
   const router = useRouter();
@@ -72,7 +73,7 @@ export default function VehiclesScreen() {
           contentContainerStyle={listPage.list}
           keyboardShouldPersistTaps="handled"
           ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
-          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={withRefreshHaptic(refresh)} tintColor={Colors.primary} />}
           ListHeaderComponent={
             <View style={listPage.header}>
               <VehicleStatusTabs value={status} onChange={setStatus} />

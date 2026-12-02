@@ -18,6 +18,7 @@ import { haversineKm, metersText, type PhotoPin, type Stop } from '../tripDetail
 import { MAP_STYLE_URL } from './TripMap';
 import { ACTION, INK, MUTED } from './parts';
 import { ML } from '../../../../lib/maplibre';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 /** Riyadh — where the map opens when the stop has no pin at all. */
 const DEFAULT_CENTER: [number, number] = [46.6753, 24.7136];
@@ -166,7 +167,7 @@ export function PinPickerSheet({
       const r = await operatorService.resolveLocationText(text);
       goTo(r.lat, r.lng, r.address, true);
     } catch (e) {
-      Alert.alert('Could not read that location', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not read that location', getApiErrorMessage(e));
     } finally {
       setBusy(null);
     }
@@ -200,7 +201,7 @@ export function PinPickerSheet({
     try {
       await onSave({ lat: center[1], lng: center[0], address, exact });
     } catch (e) {
-      Alert.alert('Could not save the pin', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not save the pin', getApiErrorMessage(e));
     } finally {
       setBusy(null);
     }

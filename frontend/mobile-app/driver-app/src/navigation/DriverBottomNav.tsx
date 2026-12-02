@@ -9,6 +9,7 @@ import { usePathname, useRouter } from 'expo-router';
 import { House, Truck, User, type LucideIcon } from 'lucide-react-native';
 import { Spacing } from '@mercon/mobile-shared/theme/tokens';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 export type DriverTab = 'Home' | 'Trips' | 'Profile';
 
@@ -42,7 +43,7 @@ export function DriverBottomNav(_props: DriverBottomNavProps = {}) {
           return (
             <TouchableOpacity
               key={label}
-              onPress={() => { if (!active) router.navigate(route as any); }}
+              onPress={() => { if (!active) { haptics.select(); router.navigate(route as any); } }}
               activeOpacity={0.7}
               style={styles.tab}
             >

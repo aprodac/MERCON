@@ -20,6 +20,7 @@ import { Hero, HeroStat, MONO, Segments, Tag, DateField, money, shadow, todayYmd
 import { C, ConfirmSheet, Label, NumField, PickField, SaveBar, f } from '../costs/formUi';
 import { payablesApi } from '../payables/payablesApi';
 import { driverPayApi, settleTotals, suggestPayAccount, suggestRecovery, type OwedRow, type Settlement } from './driverPayApi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Tab = 'owed' | 'paid';
 const amt = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -63,7 +64,7 @@ export default function DriverPayScreen() {
   return (
     <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Driver pay" />
-      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 120 + insets.bottom }]} refreshControl={<RefreshControl refreshing={owed.isRefetching || paid.isRefetching} onRefresh={refresh} tintColor={C.brand} />}>
+      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 120 + insets.bottom }]} refreshControl={<RefreshControl refreshing={owed.isRefetching || paid.isRefetching} onRefresh={withRefreshHaptic(refresh)} tintColor={C.brand} />}>
         <Hero>
           <Text style={u.heroLabel}>Owed to drivers</Text>
           <Text style={[u.heroAmount, MONO]}>{owed.isLoading ? '…' : money(total)}</Text>

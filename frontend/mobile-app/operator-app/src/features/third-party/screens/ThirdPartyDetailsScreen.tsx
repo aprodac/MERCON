@@ -20,6 +20,7 @@ import { fmtSar, initialsOf, niceName } from '@/features/trips/create/components
 import { routeOf } from '@/features/trips/list/tripListModel';
 import { statusChip } from '@/features/trips/details/tripDetailsModel';
 import { Card, Chip, INK, MUTED, PAGE, tap } from '@/features/trips/details/components/parts';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Tab = 'trips' | 'rates' | 'details';
 
@@ -189,7 +190,7 @@ export default function ThirdPartyDetailsScreen() {
       <ScrollView
         contentContainerStyle={{ paddingBottom: 28 + insets.bottom }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => load(true)} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={withRefreshHaptic(() => load(true))} tintColor={Colors.primary} />}
       >
         {/* Header card: who they are, then one row per way to reach them */}
         <View style={s.pad16}>

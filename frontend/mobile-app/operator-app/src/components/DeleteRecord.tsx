@@ -13,6 +13,7 @@ import { Trash2 } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 export interface DeleteRecordProps {
   /** Button text, e.g. "Delete driver". */
@@ -63,7 +64,7 @@ export function DeleteRecord({ label, name, consequence, needsPassword, run, bac
       setAsking(true);
       return;
     }
-    Alert.alert(`Delete ${name}?`, consequence, [
+    haptics.warning(); Alert.alert(`Delete ${name}?`, consequence, [
       { text: 'Keep', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => go() },
     ]);
@@ -131,7 +132,7 @@ const s = StyleSheet.create({
 export function DeleteLink({ what, consequence, run, onDeleted }: { what: string; consequence: string; run: () => Promise<unknown>; onDeleted: () => void }) {
   const [busy, setBusy] = useState(false);
   const ask = () =>
-    Alert.alert(`Delete ${what}?`, consequence, [
+    haptics.warning(); Alert.alert(`Delete ${what}?`, consequence, [
       { text: 'Keep', style: 'cancel' },
       {
         text: 'Delete',
@@ -142,7 +143,7 @@ export function DeleteLink({ what, consequence, run, onDeleted }: { what: string
             await run();
             onDeleted();
           } catch (e) {
-            Alert.alert('Could not delete', getApiErrorMessage(e));
+            haptics.error(); Alert.alert('Could not delete', getApiErrorMessage(e));
           } finally {
             setBusy(false);
           }

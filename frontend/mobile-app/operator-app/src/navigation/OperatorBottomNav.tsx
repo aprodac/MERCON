@@ -11,6 +11,7 @@ import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native
 import { usePathname, useRouter } from 'expo-router';
 import { BookOpen, House, Truck, User, Plus, type LucideIcon } from 'lucide-react-native';
 import { Colors, Spacing, Radius, Shadows } from '@mercon/mobile-shared/theme/tokens';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 export type OperatorTab = 'Home' | 'Trips' | 'Ledger' | 'Profile';
 
@@ -51,6 +52,7 @@ export function OperatorBottomNav({ activeTab: explicitActive, onTabPress, onFab
       : route === '/' ? pathname === '/' : pathname.startsWith(route);
 
     const handlePress = () => {
+      if (!active) haptics.select();
       if (onTabPress) {
         onTabPress(label);
       } else if (!active) {

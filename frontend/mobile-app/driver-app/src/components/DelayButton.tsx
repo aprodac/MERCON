@@ -2,6 +2,7 @@ import React from 'react';
 import { TouchableOpacity, Text, View, StyleSheet, ViewStyle } from 'react-native';
 import { Clock } from 'lucide-react-native';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 export interface DelayButtonProps {
   onPress: () => void;
@@ -15,7 +16,7 @@ export const DelayButton: React.FC<DelayButtonProps> = ({ onPress, style }) => {
     <TouchableOpacity
       style={[styles.container, style]}
       activeOpacity={0.8}
-      onPress={onPress}
+      onPress={() => { haptics.tap(); onPress(); }}
     >
       {/* Prominent Round Circle on Left */}
       <View style={styles.iconCircle}>

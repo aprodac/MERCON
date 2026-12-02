@@ -16,6 +16,7 @@ import { formatDayTime } from '@mercon/mobile-shared/lib/dates';
 import { AppTopBar } from '@/components/AppTopBar';
 import { niceName } from '@/features/trips/create/components/ui';
 import { BG, Chips, EmptyState, INK, MUTED, SkeletonCard, p, tap } from '@/features/notifications/components/parts';
+import { haptics, withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 interface TrashItem {
   id: string; type: string; name: string; deletedAt: string;
@@ -81,7 +82,7 @@ export default function RecycleBinScreen() {
   const restore = (it: TrashItem) => { tap(); run(it, 'restore'); };
   const remove = (it: TrashItem) => {
     tap();
-    Alert.alert('Delete for good?', `"${it.name}" (${one(it.type)}) is deleted permanently, with its files. This can't be undone.`, [
+    haptics.warning(); Alert.alert('Delete for good?', `"${it.name}" (${one(it.type)}) is deleted permanently, with its files. This can't be undone.`, [
       { text: 'Keep it', style: 'cancel' },
       { text: 'Delete for good', style: 'destructive', onPress: () => run(it, 'remove') },
     ]);
@@ -92,7 +93,7 @@ export default function RecycleBinScreen() {
       <AppTopBar title="Recycle bin" />
       <ScrollView
         contentContainerStyle={{ paddingTop: 12, paddingBottom: 120, gap: 14 }}
-        refreshControl={<RefreshControl refreshing={bin.isRefetching} onRefresh={() => bin.refetch()} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={bin.isRefetching} onRefresh={withRefreshHaptic(() => bin.refetch())} tintColor={Colors.primary} />}
       >
         {items.length ? <Chips options={chips} value={active} onChange={setType} /> : null}
         <View style={s.pad}>

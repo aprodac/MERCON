@@ -25,6 +25,7 @@ import {
   ActionSheet, BigButton, Card, DateField, Heading, InfoRow, MONO, PAYMENT_METHOD_ICON, Tag, invoiceTag, money, riyadhYmd, todayYmd, ymdText, type SheetAction,
 } from '../../finance/financeUi';
 import { dueText } from './InvoiceListScreen';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const ACTION_TEXT: Record<string, string> = {
   INVOICE_DRAFT_CREATED: 'Draft created',
@@ -139,7 +140,7 @@ export default function InvoiceDetailsScreen() {
         onBack={() => router.back()}
         right={<TouchableOpacity onPress={() => { tap(); setMore(true); }} hitSlop={10} accessibilityRole="button" accessibilityLabel="More actions"><MoreHorizontal size={22} color={C.ink} /></TouchableOpacity>}
       />
-      <ScrollView style={s.page} contentContainerStyle={[s.body, { paddingBottom: 40 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { q.refetch(); activity.refetch(); }} />}>
+      <ScrollView style={s.page} contentContainerStyle={[s.body, { paddingBottom: 40 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => { q.refetch(); activity.refetch(); })} />}>
         <Card style={{ gap: 12 }}>
           <TouchableOpacity style={s.who} onPress={() => router.push({ pathname: '/customer-details', params: { id: i.customerId } })} accessibilityRole="button">
             <Face kind="customer" name={i.customer?.name ?? ''} image={i.customer?.logo_url ?? null} size={40} />

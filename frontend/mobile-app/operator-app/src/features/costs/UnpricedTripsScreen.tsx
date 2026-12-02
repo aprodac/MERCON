@@ -13,6 +13,7 @@ import { niceName } from '../trips/create/components/ui';
 import { PERIODS, periodRange, rangeText, type PeriodId } from '../reports/reportModel';
 import { Dropdown, FilterGrid, R, ReportHeader, Sheet, T, Who, type Col } from '../reports/reportUi';
 import { costsApi, type UnpricedTrip } from './costsApi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const PERIOD_OPTS = PERIODS.filter(([k]) => k !== 'today' && k !== 'yesterday');
 
@@ -35,7 +36,7 @@ export default function UnpricedTripsScreen() {
   return (
     <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Trips with no price" onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}>
+      <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} />}>
         <ReportHeader kicker="To fix" title="Trips with no price" period={rangeText(start, end)} note="Finished trips with no price count as zero revenue in every profit report. Tap one to open it and set the price." />
         <FilterGrid>
           <Dropdown wide label="Period" value={period} onChange={(v) => setPeriod(v as PeriodId)} options={PERIOD_OPTS.map(([k, l]) => ({ value: k, label: l }))} />

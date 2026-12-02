@@ -36,6 +36,7 @@ import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { ATTENTION_LABEL, filterCount, matchesFilters, matchesStatus, needsAttention, routeText, sortQuotations } from '../services/quotationsService';
 import { shareQuotationPdf } from '../services/quotationPdf';
 import { EMPTY_QUOTATION_FILTERS, type QuotationFilters, type QuotationListItem, type QuotationSortOption, type QuotationStatusFilter } from '../types';
+import { haptics, withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
@@ -100,7 +101,7 @@ export default function QuotationsScreen() {
   const deletePicked = () => {
     const ids = [...(picked ?? [])];
     if (!ids.length) return;
-    Alert.alert(`Delete ${ids.length} quotation${ids.length === 1 ? '' : 's'}?`, 'This cannot be undone.', [
+    haptics.warning(); Alert.alert(`Delete ${ids.length} quotation${ids.length === 1 ? '' : 's'}?`, 'This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -113,7 +114,7 @@ export default function QuotationsScreen() {
             refresh();
           } catch (e) {
             const used = (e as { response?: { status?: number } })?.response?.status === 409;
-            Alert.alert('Not deleted', used ? 'Some of these are used by trips. Set them inactive instead, or delete them on the web.' : getApiErrorMessage(e));
+            haptics.error(); Alert.alert('Not deleted', used ? 'Some of these are used by trips. Set them inactive instead, or delete them on the web.' : getApiErrorMessage(e));
           } finally {
             setDeleting(false);
           }
@@ -151,7 +152,7 @@ export default function QuotationsScreen() {
     try {
       await shareQuotationPdf({ customerId: cid, ids }, `rates-${name}`);
     } catch (e) {
-      Alert.alert('Could not send the PDF', e instanceof Error ? e.message : 'Try again.');
+      haptics.error(); Alert.alert('Could not send the PDF', e instanceof Error ? e.message : 'Try again.');
     } finally {
       setPdfBusy(false);
     }
@@ -325,7 +326,7 @@ export default function QuotationsScreen() {
       onRemovePayouts={() => setPayoutSheet(true)}
     />
   );
-  const refreshControl = <RefreshControl refreshing={isRefreshing} onRefresh={refresh} tintColor={Colors.primary} />;
+  const refreshControl = <RefreshControl refreshing={isRefreshing} onRefresh={withRefreshHaptic(refresh)} tintColor={Colors.primary} />;
 
   if (error && quotations.length === 0) {
     return (

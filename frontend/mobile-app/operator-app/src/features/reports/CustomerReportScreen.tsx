@@ -29,6 +29,7 @@ import { ReportPreview } from './ReportPreview';
 import { PERIODS, dayText, mins, periodRange, rangeText, type PeriodId } from './reportModel';
 import { Dropdown, Face, FilterGrid, MONO, OnTimeBar, R, Ring } from './reportUi';
 import { useSheetChoices } from './tripSheets';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const REASON: Record<string, string> = {
   Traffic: 'Traffic', VehicleBreakdown: 'Breakdown', CustomerNotReady: 'Customer not ready', SlowLoadingUnloading: 'Slow loading',
@@ -65,7 +66,7 @@ export default function CustomerReportScreen() {
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       <AppTopBar title="Customer report" onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 110 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { all.refetch(); q.refetch(); }} />}>
+      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 110 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => { all.refetch(); q.refetch(); })} />}>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={s.periods}>
           {PERIODS.map(([k, l]) => (
             <TouchableOpacity key={k} onPress={() => { tap(); setPeriod(k); }} style={[s.period, period === k && s.periodOn]} accessibilityRole="radio" accessibilityState={{ selected: period === k }}>

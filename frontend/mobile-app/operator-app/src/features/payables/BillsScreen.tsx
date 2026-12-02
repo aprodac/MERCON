@@ -23,6 +23,7 @@ import { C } from '../costs/formUi';
 import { Hero, HeroStat, MONO, Tag, money, shadow, u, ymdText } from '../finance/financeUi';
 import { payablesApi, type Bill } from './payablesApi';
 import { DUE_GROUPS, billTag, dueGroup, dueIn, dueLine, isOpen, isOverdue } from './billModel';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Tab = 'open' | 'late' | 'Draft' | 'Paid' | 'all';
 const TABS: { key: Tab; label: string; dot?: string }[] = [
@@ -69,7 +70,7 @@ export default function BillsScreen() {
       <ScrollView
         contentContainerStyle={[s.body, { paddingBottom: 170 + insets.bottom }]}
         keyboardShouldPersistTaps="handled"
-        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}
+        refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} />}
       >
         <Hero>
           <Text style={u.heroLabel}>We owe suppliers</Text>

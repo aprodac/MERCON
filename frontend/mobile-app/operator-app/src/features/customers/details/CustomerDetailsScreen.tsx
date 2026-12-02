@@ -26,6 +26,7 @@ import { fmtDay, fmtSar, niceName } from '../../trips/create/components/ui';
 import { daysOverdue, useCustomerDetail } from './useCustomerDetail';
 import { customerDetailApi, type CustomerTrip } from './customerDetailApi';
 import { PlacesTab } from './PlacesTab';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 type Tab = 'trips' | 'sharing' | 'invoices' | 'quotes' | 'places';
 
@@ -83,7 +84,7 @@ export default function CustomerDetailsScreen() {
   const deletePickedQ = () => {
     const ids = [...(pickedQ ?? [])];
     if (!ids.length) return;
-    Alert.alert(`Delete ${ids.length} quotation${ids.length === 1 ? '' : 's'}?`, 'This cannot be undone.', [
+    haptics.warning(); Alert.alert(`Delete ${ids.length} quotation${ids.length === 1 ? '' : 's'}?`, 'This cannot be undone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -96,7 +97,7 @@ export default function CustomerDetailsScreen() {
             await c.refresh();
           } catch (e) {
             const used = (e as { response?: { status?: number } })?.response?.status === 409;
-            Alert.alert('Not deleted', used ? 'Some of these are used by trips. Set them inactive instead, or delete them on the web.' : getApiErrorMessage(e));
+            haptics.error(); Alert.alert('Not deleted', used ? 'Some of these are used by trips. Set them inactive instead, or delete them on the web.' : getApiErrorMessage(e));
           } finally {
             setDeletingQ(false);
           }
@@ -408,7 +409,7 @@ export default function CustomerDetailsScreen() {
       <ScrollView
         contentContainerStyle={{ paddingBottom: 28 + insets.bottom }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { haptics.refresh(); void refresh(); }} tintColor={Colors.primary} />}
       >
         {/* Header card: who they are, then one row per way to reach them */}
         <View style={s.pad16}>

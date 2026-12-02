@@ -23,6 +23,7 @@ import { AppTopBar } from '@/components/AppTopBar';
 import { FilterChips } from '@/components/FilterChips';
 import { ListSearch, listPage } from '@/components/ListSearch';
 import { CompanyAvatar, niceName, shortName } from '@/features/trips/create/components/ui';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Tab = 'drivers' | 'nologin' | 'users';
 
@@ -141,7 +142,7 @@ export default function UserManagementScreen() {
     showsVerticalScrollIndicator: false,
     ItemSeparatorComponent: () => <View style={{ height: 8 }} />,
     keyboardShouldPersistTaps: 'handled' as const,
-    refreshControl: <RefreshControl refreshing={active.isRefetching} onRefresh={() => active.refetch()} tintColor={Colors.primary} />,
+    refreshControl: <RefreshControl refreshing={active.isRefetching} onRefresh={withRefreshHaptic(() => active.refetch())} tintColor={Colors.primary} />,
   };
 
   return (

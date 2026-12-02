@@ -18,6 +18,7 @@ import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { INK, MUTED, tap } from '../trips/details/components/parts';
 import { TONE } from '../trips/details/tripDetailsModel';
 import { buildDocumentPack, sharePdf, type PackCover, type PackFile } from './documentPack';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 export type PackOwnerKind = 'Driver' | 'Vehicle';
 
@@ -144,7 +145,7 @@ export function DocumentPackSheet({
       await sharePdf(res.uri, `Send ${ownerName} documents`);
       if (res.skipped.length) Alert.alert('Some files were left out', `These couldn't be read and are not in the PDF:\n${res.skipped.join('\n')}`);
     } catch (e) {
-      Alert.alert('Could not make the PDF', getApiErrorMessage(e) || (e as Error)?.message || 'Try again.');
+      haptics.error(); Alert.alert('Could not make the PDF', getApiErrorMessage(e) || (e as Error)?.message || 'Try again.');
     } finally {
       setBusy(null);
     }

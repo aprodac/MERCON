@@ -16,6 +16,7 @@ import {
   ChoiceCards, DangerButton, Field, FormHeader, PasswordField, SaveBar, Section, SwitchRow, formStyles,
 } from '../components/FormKit';
 import { USER_MANAGEMENT_KEYS } from './UserManagementScreen';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 const ROLE_OPTIONS = [
   { value: 'Operator' as const, title: 'Operator', description: 'Runs trips, drivers, fleet and customers day to day.', Icon: Headset },
@@ -110,7 +111,7 @@ function UserForm({ user, isSelf, onDone }: { user?: PlatformUser; isSelf: boole
 
   const confirmDelete = () => {
     if (!user) return;
-    Alert.alert(
+    haptics.warning(); Alert.alert(
       `Delete ${user.name}?`,
       'They will no longer be able to sign in. To block access for now, turn off "Active" instead.',
       [
@@ -124,7 +125,7 @@ function UserForm({ user, isSelf, onDone }: { user?: PlatformUser; isSelf: boole
               await queryClient.invalidateQueries({ queryKey: USER_MANAGEMENT_KEYS.users });
               onDone();
             } catch (err) {
-              Alert.alert('Could not delete user', getApiErrorMessage(err));
+              haptics.error(); Alert.alert('Could not delete user', getApiErrorMessage(err));
             }
           },
         },

@@ -20,6 +20,7 @@ import {
   type Leave, type LeaveType,
 } from '@mercon/mobile-shared/lib/leave';
 import { showToast } from '../components/AppToast';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const STATUS_COLOR: Record<Leave['status'], { fg: string; bg: string }> = {
   Requested: { fg: '#B45309', bg: '#FEF3C7' },
@@ -80,7 +81,7 @@ export default function LeaveScreen() {
       {off ? (
         <View style={styles.center}><CalendarOff size={36} color={Colors.gray400} /><Text style={styles.emptyText}>{t('leave_none', 'No leave booked')}</Text></View>
       ) : (
-        <ScrollView contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={loading && items.length > 0} onRefresh={load} />}>
+        <ScrollView contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={loading && items.length > 0} onRefresh={withRefreshHaptic(load)} />}>
           {/* Summary */}
           <View style={styles.hero}>
             <View style={styles.heroIcon}><CalendarDays size={22} color={Colors.white} /></View>

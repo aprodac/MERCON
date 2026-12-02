@@ -14,6 +14,7 @@ import { TriangleAlert, BellOff } from 'lucide-react-native';
 import { Colors, Spacing, Radius, Typography, Shadows } from '../theme/tokens';
 import { notificationIcon, timeAgo, type AppNotification } from '../lib/notifications';
 import { useLanguage, type LanguageMode } from '../lib/language-context';
+import { haptics, withRefreshHaptic } from '../lib/haptics';
 
 export interface NotificationsScreenProps {
   items: AppNotification[];
@@ -66,7 +67,7 @@ const NotificationsScreen = ({ items, loading, error, onRefresh, onPressItem, on
           )}
         </View>
         {unreadCount > 0 && (
-          <TouchableOpacity style={styles.markAllBtn} activeOpacity={0.8} onPress={onMarkAllRead}>
+          <TouchableOpacity style={styles.markAllBtn} activeOpacity={0.8} onPress={() => { haptics.success(); onMarkAllRead(); }}>
             <Text style={styles.markAllText}>{t('action_mark_all_read', 'Mark all read')}</Text>
           </TouchableOpacity>
         )}
@@ -77,10 +78,10 @@ const NotificationsScreen = ({ items, loading, error, onRefresh, onPressItem, on
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.list}
         refreshControl={
-          <RefreshControl refreshing={loading && items.length > 0} onRefresh={onRefresh} />
+          <RefreshControl refreshing={loading && items.length > 0} onRefresh={withRefreshHaptic(onRefresh)} />
         }
         renderItem={({ item }) => (
-          <NotificationCard item={item} onPress={() => onPressItem(item)} language={language} />
+          <NotificationCard item={item} onPress={() => { haptics.tap(); onPressItem(item); }} language={language} />
         )}
         ListEmptyComponent={
           loading ? (

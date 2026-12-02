@@ -37,6 +37,7 @@ import { useRouter } from 'expo-router';
 import { flipInRTL } from '../lib/rtl';
 import { BRAND } from '../lib/brand';
 import { useCompany } from '../lib/company-context';
+import { haptics } from '../lib/haptics';
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const logo = BRAND.logo;
@@ -160,19 +161,23 @@ const LoginScreen = ({ variant }: LoginScreenProps) => {
     }
     setFieldErrors(errors);
     if (errors.identifier || errors.secret) {
+      haptics.error();
       if (!errors.identifier) secretRef.current?.focus();
       return;
     }
 
     Keyboard.dismiss();
+    haptics.press();
     setLoading(true);
     try {
       await signIn(authIdentifier(), secret);
+      haptics.success();
       safeSecureStore
         .setItemAsync(lastIdentifierKey(variant), JSON.stringify({ value: identifier.trim(), country: selectedCountry.code }))
         .catch(() => {});
       router.replace('/');
     } catch (err) {
+      haptics.error();
       if (axios.isAxiosError(err) && !err.response) {
         setFormError({
           text: t('err_offline_login', "Can't reach Mercon. Check your internet connection and try again."),
@@ -213,9 +218,11 @@ const LoginScreen = ({ variant }: LoginScreenProps) => {
       // Notifies all operators/admins that this user needs a reset.
       await api.post('/auth/request-reset', { identifier: authIdentifier() });
       setShowHelp(false);
+      haptics.success();
       setNotice(t('msg_operator_notified', 'Your operator has been notified. They will help you log in.'));
     } catch (err) {
       setShowHelp(false);
+      haptics.error();
       setFormError({ text: getApiErrorMessage(err), offline: axios.isAxiosError(err) && !err.response });
     }
   };

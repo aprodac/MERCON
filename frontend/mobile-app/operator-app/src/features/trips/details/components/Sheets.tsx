@@ -10,6 +10,7 @@ import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { operatorService, type OperatorTripCharge, type OperatorTripDetail, type TripDocKind, type TripHalt } from '../../../../lib/operator';
 import { TONE, activitySteps, canCancel, canEditTrip, sar, type Formatters, type QuickKind } from '../tripDetailsModel';
 import { ACTION, Divider, INK, MUTED, SheetRow } from './parts';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 // ── More ──────────────────────────────────────────────────────────────────────
 
@@ -168,7 +169,7 @@ export function ChargesSheet({ visible, trip, onClose, onSaved }: { visible: boo
       onSaved();
       onClose();
     } catch (e) {
-      Alert.alert('Could not save charges', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not save charges', getApiErrorMessage(e));
     } finally {
       setSaving(false);
     }

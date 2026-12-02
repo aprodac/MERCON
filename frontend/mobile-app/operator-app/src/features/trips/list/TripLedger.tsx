@@ -18,6 +18,7 @@ import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { OperatorTrip } from '../../../lib/operator';
 import { PHASE_STYLE, driverNameOf, phaseOf, plannedTransitMin, plateOf, routeOf, shortDuration, statusText, type TimeFmt } from './tripListModel';
 import { COMPLETED_DELETE_WARNING, canDeleteTrip, deleteTrips } from '../edit/movePlan';
+import { haptics, withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const INK = '#3E3C3D';
 const MUTED = '#6E6E80';
@@ -230,7 +231,7 @@ export function TripLedger({ f, todayKey, scope, customer, onPickCustomer, onCle
     const ids = [...picked];
     const refs = rows.filter((r) => picked.has(r.key)).map((r) => r.ref);
     const done = rows.filter((r) => picked.has(r.key) && r.trip?.status === 'Completed').length;
-    Alert.alert(
+    haptics.warning(); Alert.alert(
       `Delete ${ids.length} trip${ids.length === 1 ? '' : 's'}?`,
       `${refs.slice(0, 8).join(', ')}${refs.length > 8 ? ` +${refs.length - 8} more` : ''}\n\nThey disappear from the trip lists, the driver app and the customer link. Admins can restore them from the Recycle bin.${done ? `\n\n${done} ${done === 1 ? 'is' : 'are'} delivered: ${COMPLETED_DELETE_WARNING.replace('This trip was delivered: ', '')}` : ''}`,
       [
@@ -244,7 +245,7 @@ export function TripLedger({ f, todayKey, scope, customer, onPickCustomer, onCle
               setPicked(null);
               await queryClient.invalidateQueries({ queryKey: ['trips'] });
             } catch (e) {
-              Alert.alert('Could not delete', getApiErrorMessage(e));
+              haptics.error(); Alert.alert('Could not delete', getApiErrorMessage(e));
             } finally {
               setDeleting(false);
             }
@@ -268,7 +269,7 @@ export function TripLedger({ f, todayKey, scope, customer, onPickCustomer, onCle
         shown.map((r) => [r.ref, r.day ? f.day(r.day) : '', r.day ? f.time(r.day) : '', r.customer, r.route, r.driver, r.plate, r.status, r.amount != null ? Math.round(r.amount) : '']),
       );
     } catch (e) {
-      Alert.alert('Could not export', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not export', getApiErrorMessage(e));
     } finally {
       setExporting(false);
     }
@@ -415,7 +416,7 @@ export function TripLedger({ f, todayKey, scope, customer, onPickCustomer, onCle
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       ListHeaderComponent={header}
-      refreshControl={<RefreshControl refreshing={trips.isRefetching} onRefresh={() => { void trips.refetch(); void deleted.refetch(); }} tintColor={Colors.primary} />}
+      refreshControl={<RefreshControl refreshing={trips.isRefetching} onRefresh={withRefreshHaptic(() => { void trips.refetch(); void deleted.refetch(); })} tintColor={Colors.primary} />}
       renderItem={({ item: r, index }) => (
         <TouchableOpacity
           style={[s.row, index % 2 === 1 && s.rowAlt, index === 0 && s.rowFirst, index === shown.length - 1 && s.rowLast]}

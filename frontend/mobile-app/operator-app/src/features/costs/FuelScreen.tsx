@@ -20,6 +20,7 @@ import { Face } from '../reports/reportUi';
 import { Hero, HeroSegments, HeroStat, IconTile, MONO, Segments, Tag, addDaysYmd, money, riyadhYmd, shadow, todayYmd, u } from '../finance/financeUi';
 import { costsApi, type FuelEntry, type TruckFuel } from './costsApi';
 import { C, NO_OUTLINE, Pill, f } from './formUi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Tab = 'trucks' | 'fills';
 const PERIODS: [PeriodId, string][] = [['week', '7 days'], ['month', 'This month'], ['last_month', 'Last month']];
@@ -85,7 +86,7 @@ export default function FuelScreen() {
   return (
     <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Fuel log" actions={[{ icon: Plus, label: 'Add fuel fill', onPress: addFill }]} />
-      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 60 + insets.bottom }]} refreshControl={<RefreshControl refreshing={ov.isRefetching} onRefresh={refresh} tintColor={C.brand} />}>
+      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 60 + insets.bottom }]} refreshControl={<RefreshControl refreshing={ov.isRefetching} onRefresh={withRefreshHaptic(refresh)} tintColor={C.brand} />}>
         <Hero>
           <HeroSegments value={period} onChange={setPeriod} options={PERIODS} />
           <Text style={u.heroLabel}>{picked ? `Fuel · ${picked.vehicle.plate}` : 'Spent on fuel'}</Text>

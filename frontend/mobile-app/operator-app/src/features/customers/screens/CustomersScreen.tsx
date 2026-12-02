@@ -21,6 +21,7 @@ import { CustomerRow } from '../components/CustomerRow';
 import { isDemoCustomer } from '../services/customersService';
 import { useCustomerActions, useCustomerFilters, useCustomerPermissions, useCustomers, useCustomerSearch } from '../hooks';
 import type { CustomerListItem, CustomerStatusFilter } from '../types';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const TILES: { id: CustomerStatusFilter; label: string; dot?: string }[] = [
   { id: 'all', label: 'All' },
@@ -87,7 +88,7 @@ export default function CustomersScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
-          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={() => { refresh(); refreshCounts(); }} tintColor={Colors.primary} />}
+          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={withRefreshHaptic(() => { refresh(); refreshCounts(); })} tintColor={Colors.primary} />}
           onEndReachedThreshold={0.4}
           onEndReached={() => { if (hasNextPage && !isFetchingNextPage) fetchNextPage(); }}
           ListHeaderComponent={

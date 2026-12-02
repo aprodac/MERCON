@@ -20,6 +20,7 @@ import { customerRoute, updateHeadline } from '@mercon/shared-types';
 import { niceName } from '../../create/components/ui';
 import { shareMediaFiles } from '../shareMedia';
 import { batchMessage, batchSingle, loadBatch, type Batch } from '../assignmentBatch';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 export type ShareTarget = { type: 'update'; update: DriverUpdate } | { type: 'quick'; kind: QuickKind };
 
@@ -300,7 +301,7 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
         }], text);
         if (!r.dismissed) onClose();
       } catch (e) {
-        Alert.alert('Could not send', getApiErrorMessage(e));
+        haptics.error(); Alert.alert('Could not send', getApiErrorMessage(e));
       } finally {
         setSending(false);
       }
@@ -367,7 +368,7 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
         Alert.alert('Caption copied', 'If WhatsApp didn’t keep the text, paste it into the chat.');
       }
     } catch (e) {
-      Alert.alert('Could not send', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not send', getApiErrorMessage(e));
     } finally {
       setSending(false);
     }

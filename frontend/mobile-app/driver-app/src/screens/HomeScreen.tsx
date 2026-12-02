@@ -32,6 +32,7 @@ import { companyDayKey, inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 import { useNotifications } from '../hooks/use-notifications';
 import { localizeNotification } from '../utils/notificationText';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
+import { haptics, withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 
 const WORKFLOW_URDU_LABEL: Record<string, string> = {
@@ -314,11 +315,12 @@ const HomeScreen = () => {
     setAdvancing(true);
     try {
       setTrip(await tripService.startTripLog(t.id, { confirmEarly }));
+      haptics.success();
       router.push({ pathname: '/trip/external-app', params: { tripId: t.id } } as any);
     } catch (err) {
       // The server's clock says it's still early (the phone's may be off): ask, as above.
       const code = (err as { response?: { data?: { error?: { code?: string } } } })?.response?.data?.error?.code;
-      if (code === 'TRIP_EARLY' && !confirmEarly) setEarlyStart(t);
+      if (code === 'TRIP_EARLY' && !confirmEarly) { haptics.warning(); setEarlyStart(t); }
       else showToast(getApiErrorMessage(err), 'error');
     } finally {
       setAdvancing(false);
@@ -425,6 +427,7 @@ const HomeScreen = () => {
           setAdvancing(true);
           try {
             const updated = await tripService.updateStatus(t.id, 'Scheduled', 'GOING_TO_PICKUP');
+            haptics.success();
             setTrip(updated);
             router.push('/trip/navigate');
           } catch (err) {
@@ -502,9 +505,9 @@ const HomeScreen = () => {
         refreshControl={
           <RefreshControl
             refreshing={loading}
-            onRefresh={async () => {
+            onRefresh={withRefreshHaptic(async () => {
               await Promise.all([refetch(), refetchScheduled()]);
-            }}
+            })}
             tintColor="#FFFFFF"
             progressBackgroundColor="#FA634E"
             colors={['#FFFFFF']}
@@ -899,6 +902,7 @@ const HomeScreen = () => {
                       style={[styles.primaryCtaBtn, advancing && { opacity: 0.7 }]}
                       activeOpacity={0.88}
                       onPress={() => {
+                        haptics.press();
                         setTrip(displayTrip);
                         info.onPress();
                       }}
@@ -930,7 +934,7 @@ const HomeScreen = () => {
                     <TouchableOpacity
                       style={styles.secondaryDelayBtn}
                       activeOpacity={0.85}
-                      onPress={() => setDelayModalVisible(true)}
+                      onPress={() => { haptics.tap(); setDelayModalVisible(true); }}
                     >
                       <Clock size={16} color="#FA634E" strokeWidth={2.2} />
                       <BilingualText
@@ -1040,7 +1044,7 @@ const HomeScreen = () => {
             <TouchableOpacity style={styles.earlyLater} onPress={() => setEarlyStart(null)} activeOpacity={0.85}>
               <Text style={styles.earlyLaterText}>{L('Not yet', 'ابھی نہیں')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.earlyGo} onPress={() => earlyStart && void startLog(earlyStart, true)} activeOpacity={0.85}>
+            <TouchableOpacity style={styles.earlyGo} onPress={() => { haptics.press(); if (earlyStart) void startLog(earlyStart, true); }} activeOpacity={0.85}>
               <Text style={styles.earlyGoText}>{L('Start now anyway', 'پھر بھی ابھی شروع کریں')}</Text>
             </TouchableOpacity>
           </View>

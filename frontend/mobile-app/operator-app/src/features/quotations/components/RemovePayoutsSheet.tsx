@@ -13,6 +13,7 @@ import * as Haptics from 'expo-haptics';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { quotationsApi } from '../api/quotationsApi';
 import type { QuotationListItem } from '../types';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
@@ -73,7 +74,7 @@ export function RemovePayoutsSheet({ visible, onClose, quotations, customerId, o
       }
       const who = all ? 'every customer' : plural(picked.length, 'customer');
       const kept = preview.trips_kept > 0 ? `\n\n${plural(preview.trips_kept, 'past trip')} paid from these quotations keep their driver pay.` : '';
-      Alert.alert(
+      haptics.warning(); Alert.alert(
         'Remove driver payouts?',
         `The driver payout comes off ${plural(preview.quotations, 'quotation')} of ${who}. New trips on these lanes will start with no driver pay.${kept}`,
         [
@@ -90,7 +91,7 @@ export function RemovePayoutsSheet({ visible, onClose, quotations, customerId, o
                 onDone();
                 Alert.alert('Driver payouts removed', `${plural(done.quotations, 'quotation')} changed.`);
               } catch (e: any) {
-                Alert.alert("Couldn't remove driver payouts", e?.response?.data?.error?.message || e?.message || 'Try again.');
+                haptics.error(); Alert.alert("Couldn't remove driver payouts", e?.response?.data?.error?.message || e?.message || 'Try again.');
               } finally {
                 setBusy(false);
               }
@@ -100,7 +101,7 @@ export function RemovePayoutsSheet({ visible, onClose, quotations, customerId, o
       );
     } catch (e: any) {
       setBusy(false);
-      Alert.alert("Couldn't check the quotations", e?.response?.data?.error?.message || e?.message || 'Try again.');
+      haptics.error(); Alert.alert("Couldn't check the quotations", e?.response?.data?.error?.message || e?.message || 'Try again.');
     }
   };
 

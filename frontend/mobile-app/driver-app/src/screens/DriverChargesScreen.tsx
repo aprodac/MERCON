@@ -19,6 +19,7 @@ import { fileOrigin } from '@mercon/mobile-shared/lib/api';
 import { formatDay, formatDayTime, formatTime } from '@mercon/mobile-shared/lib/dates';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 
 const formatDateTime = (iso?: string | null): string => formatDayTime(iso);
@@ -230,7 +231,7 @@ const DriverChargesScreen = ({ navigation }: any) => {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={onRefresh} tintColor="#FA634E" />}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={withRefreshHaptic(onRefresh)} tintColor="#FA634E" />}
       >
         {/* 2. Total Charges Summary Card (Coral Red #FA634E card with filled gray watermark Wallet icon & white sub-container) */}
         <View style={styles.summaryCardOrange}>

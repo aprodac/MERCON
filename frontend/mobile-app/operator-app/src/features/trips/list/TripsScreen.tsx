@@ -42,6 +42,7 @@ import {
 
 import { RepeatTripsSheet } from './RepeatTripsSheet';
 import { CompanyFilterSheet } from './CompanyFilterSheet';
+import { haptics, withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const INK = '#3E3C3D';
 const MUTED = '#5F5F6E';
@@ -259,7 +260,7 @@ export default function TripsScreen() {
     const ts = pickedTrips;
     if (!ts.length) return;
     const done = ts.filter((t) => t.status === 'Completed').length;
-    Alert.alert(
+    haptics.warning(); Alert.alert(
       `Delete ${plural(ts.length, 'trip')}?`,
       `${refsOf(ts)}\n\nThey disappear from the trip lists, the driver app and the customer link. Admins can restore them from the Recycle bin.${done ? `\n\n${done} ${done === 1 ? 'is' : 'are'} delivered: ${COMPLETED_DELETE_WARNING.replace('This trip was delivered: ', '')}` : ''}`,
       [
@@ -272,7 +273,7 @@ export default function TripsScreen() {
               if (r.kept.length) Alert.alert(`Deleted ${r.deleted} of ${ts.length}`, `Kept because they are invoiced or paid: ${r.kept.join(', ')}`);
               await afterBulk();
             } catch (e) {
-              Alert.alert('Could not delete', getApiErrorMessage(e));
+              haptics.error(); Alert.alert('Could not delete', getApiErrorMessage(e));
             } finally {
               setBulkBusy(false);
             }
@@ -337,7 +338,7 @@ export default function TripsScreen() {
     { id: 'history', label: 'History', icon: History },
   ];
 
-  const refreshControl = <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />;
+  const refreshControl = <RefreshControl refreshing={refreshing} onRefresh={withRefreshHaptic(refresh)} tintColor={Colors.primary} />;
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: PAGE }} edges={['top']}>

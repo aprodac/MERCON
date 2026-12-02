@@ -16,6 +16,7 @@ import { queryClient } from '@mercon/mobile-shared/lib/query-client';
 import { Colors, Radius, Spacing, Typography, Shadows } from '@mercon/mobile-shared/theme/tokens';
 import { showToast } from './AppToast';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 interface PendingTrip {
   id: string;
@@ -79,6 +80,7 @@ export function AcknowledgeTripsPrompt() {
     setSaving(true);
     try {
       await api.post(`/mobile/trips/${trip.id}/acknowledge`, await lastKnownPosition());
+      haptics.success();
       queryClient.setQueryData<PendingTrip[]>(PENDING_ACKS_KEY, (prev) => (prev ?? []).filter((p) => p.id !== trip.id));
       if (thenOpen) router.push({ pathname: '/trip/details', params: { tripId: trip.id } } as any);
     } catch (err) {

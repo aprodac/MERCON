@@ -31,6 +31,7 @@ import { docKind } from '../../../documents/documentFiles';
 import { shareDocumentFiles } from '../../../documents/shareDocuments';
 import { initialsOf } from '../../create/components/ui';
 import { Card, INK, MUTED } from './parts';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 type Status = 'VALID' | 'EXPIRING_SOON' | 'EXPIRED' | 'MISSING';
 
@@ -191,7 +192,7 @@ export function CrewDocuments({ driver, truck, trip }: Props) {
       if (res.onlyFirst) Alert.alert('Sent the first document', 'This build can send one file at a time. Use "One PDF" to send them all together.');
       if (!res.dismissed) setChosen(null);
     } catch (e: any) {
-      Alert.alert('Couldn’t send the documents', e?.message ?? 'Try again.');
+      haptics.error(); Alert.alert('Couldn’t send the documents', e?.message ?? 'Try again.');
     } finally {
       setSending(false);
     }

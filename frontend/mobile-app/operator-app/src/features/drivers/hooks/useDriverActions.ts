@@ -5,6 +5,7 @@ import { driverDetailsApi, type RawDriverDetail } from '../api/driverDetailsApi'
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { driverDetailKey } from './useDriver';
 import type { DriverStatus } from '../types';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 export interface UseDriverActionsResult {
   /** Opens the dialer. No-ops with an alert when the driver has no phone number on record. */
@@ -26,7 +27,7 @@ async function openUrl(url: string, unavailableMessage: string): Promise<void> {
     }
     await Linking.openURL(url);
   } catch (err) {
-    Alert.alert('Could not open', getApiErrorMessage(err));
+    haptics.error(); Alert.alert('Could not open', getApiErrorMessage(err));
   }
 }
 
@@ -77,7 +78,7 @@ export function useDriverActions(driverId: string | undefined, phone: string | n
       if (driverId && context?.previous) {
         queryClient.setQueryData(driverDetailKey(driverId), context.previous);
       }
-      Alert.alert('Update failed', getApiErrorMessage(err));
+      haptics.error(); Alert.alert('Update failed', getApiErrorMessage(err));
     },
 
     // Re-sync with the server either way: the list and the detail both show status.

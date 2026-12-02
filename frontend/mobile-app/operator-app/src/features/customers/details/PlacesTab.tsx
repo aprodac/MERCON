@@ -15,6 +15,7 @@ import { operatorService, type OperatorLocation } from '../../../lib/operator';
 import { PinPickerSheet, type PickedPin } from '../../trips/details/components/PinSheet';
 import { Card, INK, MUTED, tap } from '../../trips/details/components/parts';
 import { niceName } from '../../trips/create/components/ui';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 type PinState = 'exact' | 'approx' | 'none';
 const pinState = (p: OperatorLocation): PinState =>
@@ -55,7 +56,7 @@ export function PlacesTab({ customerId, places, loading, onChanged }: {
       setPinFor(null);
       await onChanged();
     } catch (e) {
-      Alert.alert('Could not save', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not save', getApiErrorMessage(e));
     }
   };
 
@@ -74,11 +75,12 @@ export function PlacesTab({ customerId, places, loading, onChanged }: {
       setNaming(null);
       await onChanged();
     } catch (e) {
-      Alert.alert('Could not rename', getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Could not rename', getApiErrorMessage(e));
     }
   };
 
-  const remove = (p: OperatorLocation) =>
+  const remove = (p: OperatorLocation) => {
+    haptics.warning();
     Alert.alert(`Remove ${niceName(p.name)}?`, 'It goes off this list and out of Create trip. Trips that already used it keep their stop.', [
       { text: 'Cancel', style: 'cancel' },
       {
@@ -87,11 +89,12 @@ export function PlacesTab({ customerId, places, loading, onChanged }: {
             await operatorService.removeLocation(p.id);
             await onChanged();
           } catch (e) {
-            Alert.alert('Could not remove', getApiErrorMessage(e));
+            haptics.error(); Alert.alert('Could not remove', getApiErrorMessage(e));
           }
         },
       },
     ]);
+  };
 
   const open = (p: OperatorLocation) => {
     tap();

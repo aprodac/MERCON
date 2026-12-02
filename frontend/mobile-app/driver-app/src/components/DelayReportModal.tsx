@@ -10,6 +10,7 @@ import { tripService } from '@mercon/mobile-shared/lib/trips';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { GoogleMapsGeotagPreview } from './GoogleMapsGeotagPreview';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 const REASON_PRESETS = [
   { id: 'traffic', labelKey: 'delay_heavy_traffic', defaultLabel: 'Heavy Traffic / Jam', icon: '🚦' },
@@ -48,7 +49,7 @@ export function DelayReportModal({ visible, tripId, onClose, onSuccess }: DelayR
         setStep('details');
       }
     } catch (e) {
-      Alert.alert(t('err_camera_title', 'Video Capture Error'), getApiErrorMessage(e));
+      haptics.error(); Alert.alert(t('err_camera_title', 'Video Capture Error'), getApiErrorMessage(e));
     }
   };
 
@@ -95,11 +96,12 @@ export function DelayReportModal({ visible, tripId, onClose, onSuccess }: DelayR
       // Reason goes in the reason slot — the third argument is the workflow state.
       await tripService.updateStatus(tripId, 'Delayed', undefined, finalReason);
 
+      haptics.success();
       Alert.alert(t('status_delayed', 'Delay Reported'), t('msg_delay_submitted', 'Your delay report has been submitted to dispatch.'));
       handleClose();
       onSuccess();
     } catch (e) {
-      Alert.alert(t('err_something_went_wrong', 'Could Not Report Delay'), getApiErrorMessage(e));
+      haptics.error(); Alert.alert(t('err_something_went_wrong', 'Could Not Report Delay'), getApiErrorMessage(e));
     } finally {
       setLoading(false);
     }
@@ -182,7 +184,7 @@ export function DelayReportModal({ visible, tripId, onClose, onSuccess }: DelayR
                         key={preset.id}
                         style={[styles.presetChip, selected && styles.presetChipSelected]}
                         activeOpacity={0.8}
-                        onPress={() => setSelectedReason(selected ? null : preset.id)}
+                        onPress={() => { haptics.select(); setSelectedReason(selected ? null : preset.id); }}
                       >
                         <Text style={styles.presetIcon}>{preset.icon}</Text>
                         <Text style={[styles.presetLabel, selected && styles.presetLabelSelected]}>

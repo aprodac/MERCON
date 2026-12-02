@@ -21,6 +21,7 @@ import { AppTopBar } from '@/components/AppTopBar';
 import { niceName, tap } from '../../trips/create/components/ui';
 import { Hero, HeroStat, MONO, Segments, Tag, daysBetween, money, shadow, todayYmd, u, ymdText } from '../../finance/financeUi';
 import { C, ConfirmSheet, TONES } from '../../costs/formUi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Tab = 'workshop' | 'due' | 'history';
 type Tone = keyof typeof TONES;
@@ -112,7 +113,7 @@ export default function MaintenanceScreen() {
   return (
     <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Maintenance" actions={[{ icon: Plus, label: 'Add a service', onPress: () => router.push('/maintenance-add') }]} />
-      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 120 + insets.bottom }]} refreshControl={<RefreshControl refreshing={ov.isRefetching} onRefresh={refresh} tintColor={C.brand} />}>
+      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 120 + insets.bottom }]} refreshControl={<RefreshControl refreshing={ov.isRefetching} onRefresh={withRefreshHaptic(refresh)} tintColor={C.brand} />}>
         <Hero>
           <Text style={u.heroLabel}>In the workshop</Text>
           <View style={s.heroRow}>

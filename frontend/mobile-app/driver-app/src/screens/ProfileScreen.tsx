@@ -10,6 +10,7 @@ import {
   FileText, Truck, Settings, IdCard, Globe, ShieldCheck,
   ChevronRight, ChevronLeft, ChevronDown, Camera, CheckCircle2, Award, Check, Wallet, X, Lock, ExternalLink,
 User, HeartPulse, HelpCircle, LogOut, Bell, Siren, CalendarDays, ChevronRight as ChevronRightIcon } from 'lucide-react-native';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 import { myLeaveApi } from '@mercon/mobile-shared/lib/leave';
 import { allows, fetchModuleState } from '@mercon/mobile-shared/lib/modules';
 import { Avatar } from '@mercon/mobile-shared/components/Avatar';
@@ -163,7 +164,7 @@ export default function ProfileScreen() {
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   const confirmSignOut = () => {
-    Alert.alert(
+    haptics.warning(); Alert.alert(
       t('title_sign_out_confirm', 'Sign out?'),
       t('msg_sign_out_confirm', 'You will need your password or Iqama number to sign in again.'),
       [

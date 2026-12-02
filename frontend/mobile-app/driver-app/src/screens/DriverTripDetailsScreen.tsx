@@ -20,6 +20,7 @@ import { parseTripRouteNodes } from '../utils/routeParser';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 
 function formatDateTime(iso?: string | null): string {
@@ -137,7 +138,7 @@ export default function DriverTripDetailsScreen() {
         <ScrollView
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#FA634E" />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={withRefreshHaptic(onRefresh)} tintColor="#FA634E" />}
         >
           {/* Card 1: Overview & Hero Surface */}
           <View style={styles.heroCard}>

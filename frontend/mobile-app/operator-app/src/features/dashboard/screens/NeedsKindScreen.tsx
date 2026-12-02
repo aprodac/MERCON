@@ -20,6 +20,7 @@ import type { ActionKind, Urgency } from '../actions/actionModel';
 import { TILE_LABEL } from '../home/needsTiles';
 import TimeChecksScreen from '../timeChecks/TimeChecksScreen';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const SECTIONS: { urgency: Urgency; title: string }[] = [
   { urgency: 'now', title: 'Urgent' },
@@ -61,7 +62,7 @@ function KindList({ kind: param }: { kind?: string }) {
       <AppTopBar title={kind ? TILE_LABEL[kind] : 'Needs you'} onBack={back} />
       <ScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 48, gap: 20 }}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={withRefreshHaptic(refresh)} tintColor={Colors.primary} />}
       >
         {inbox.loading && items.length === 0 ? (
           <SkeletonCard rows={4} />

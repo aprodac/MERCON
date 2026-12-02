@@ -30,6 +30,7 @@ import { vehicleDetailApi, type VehicleDocSlot, type VehicleMonth, type VehicleT
 import { WorkshopSheet } from './WorkshopSheet';
 import { costsApi } from '../../costs/costsApi';
 import { periodRange } from '../../reports/reportModel';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 type Tab = 'overview' | 'trips' | 'documents' | 'service';
 
@@ -247,7 +248,7 @@ export default function VehicleDetailsScreen() {
       <ScrollView
         contentContainerStyle={{ paddingBottom: 28 + insets.bottom }}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { haptics.refresh(); void refresh(); }} tintColor={Colors.primary} />}
       >
         {/* 0 · where it is — the map leads when the truck has a position */}
         {hasPos ? (

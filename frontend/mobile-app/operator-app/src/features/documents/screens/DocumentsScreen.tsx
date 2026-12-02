@@ -50,6 +50,7 @@ import { CompanyAvatar, shortName } from '@/features/trips/create/components/ui'
 import { WhatsAppIcon } from '@/features/dashboard/components/VehicleCard';
 import { shareDocumentFiles } from '../shareDocuments';
 import { DocumentViewer, type ViewerDocument } from '../DocumentViewer';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
@@ -345,7 +346,7 @@ export default function DocumentsScreen() {
         <ScrollView
           contentContainerStyle={listPage.list}
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { haptics.refresh(); void refresh(); }} tintColor={Colors.primary} />}
         >
           <View style={{ gap: 12 }}>
             {kind === 'Company' ? segment : null}
@@ -368,7 +369,7 @@ export default function DocumentsScreen() {
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
           ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} />}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { haptics.refresh(); void refresh(); }} tintColor={Colors.primary} />}
           ListHeaderComponent={
             <View style={listPage.header}>
               {segment}
@@ -525,7 +526,7 @@ function OpenFolder({ group: g, onBack, onOwner, onSlot, onView }: { group: Grou
       if (res.onlyFirst) Alert.alert('Sent the first document', 'This build can send one file at a time. Send the others one by one.');
       if (!res.dismissed) setChosen(null);
     } catch (e: any) {
-      Alert.alert('Couldn’t send the documents', e?.message ?? getApiErrorMessage(e));
+      haptics.error(); Alert.alert('Couldn’t send the documents', e?.message ?? getApiErrorMessage(e));
     } finally {
       setSending(false);
     }
@@ -689,7 +690,7 @@ function SlotActions({ owner, slot, onClose, onChanged, onView }: { owner: Owner
   });
 
   const confirmDelete = () => {
-    Alert.alert(`Delete ${slot.type.name}?`, `It is removed from ${owner.name} and kept in Recently deleted on the web for 30 days.`, [
+    haptics.warning(); Alert.alert(`Delete ${slot.type.name}?`, `It is removed from ${owner.name} and kept in Recently deleted on the web for 30 days.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => remove.mutate() },
     ]);

@@ -20,6 +20,7 @@ import { Card, INK, MUTED, PAGE, tap } from '../trips/details/components/parts';
 import { niceName } from '../trips/create/components/ui';
 import { TransitSheet } from '../trips/create/components/TransitSheet';
 import { PERIOD_OPTIONS, TONE, anySizeKey, hm, overText, sizeLabel, toneFor } from './transitModel';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 const PART_LABEL = { loading: 'Loading at pickup', road: 'Pickup → drop-off', offload: 'Waiting / offloading' } as const;
 
@@ -82,7 +83,7 @@ export default function TransitRouteScreen() {
         <PageTitle title="Route" />
         <View style={{ width: 40 }} />
       </View>
-      <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isPlaceholderData} onRefresh={() => q.refetch()} />}>
+      <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={q.isRefetching && !q.isPlaceholderData} onRefresh={withRefreshHaptic(() => q.refetch())} />}>
         <View style={s.period}>
           {PERIOD_OPTIONS.map((p) => (
             <TouchableOpacity key={p} style={[s.periodItem, period === p && s.periodOn]} onPress={() => { tap(); setPeriod(p); }} accessibilityRole="button" accessibilityState={{ selected: period === p }}>

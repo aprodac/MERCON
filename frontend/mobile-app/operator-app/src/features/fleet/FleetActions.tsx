@@ -24,6 +24,7 @@ import { operatorService, type LiveUnit } from '../../lib/operator';
 import { nextActionFor } from '../trips/details/tripDetailsModel';
 import { niceName } from '../trips/create/components/ui';
 import { formatDuration, formatKm, rankTrucksForTrip, type TruckCandidate } from './fleetModel';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
@@ -145,7 +146,7 @@ export function FindTruckSheet({ tripId, units, onClose, onAssigned }: {
               onAssigned(`${plate}${withDriver ? ` + ${niceName(withDriver.name)}` : ''} assigned to ${ref}`);
               onClose();
             } catch (e) {
-              Alert.alert(`Couldn't assign ${plate}`, getApiErrorMessage(e));
+              haptics.error(); Alert.alert(`Couldn't assign ${plate}`, getApiErrorMessage(e));
             } finally {
               setSending(null);
             }

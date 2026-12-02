@@ -8,6 +8,7 @@ import { notificationService, isNotificationsAvailable } from '@/services/notifi
 import { DelayReportModal } from './DelayReportModal';
 import { stopTripTrackingFor } from '@/services/tripLocationTask';
 import { queryClient } from '@mercon/mobile-shared/lib/query-client';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 let Notifications: typeof import('expo-notifications') | null = null;
 try {
@@ -76,7 +77,7 @@ export function DriverNotificationManager() {
       setDelayModalVisible(true);
     } catch (err) {
       console.warn('[NotificationManager] Failed to resolve active trip:', err);
-      Alert.alert('Error', 'Could not load the active trip details. Please check your connection.');
+      haptics.error(); Alert.alert('Error', 'Could not load the active trip details. Please check your connection.');
     }
   };
 
@@ -138,6 +139,7 @@ export function DriverNotificationManager() {
         const eventName = `driver:notification:${driverId}`;
         socket.off(eventName); // avoid duplicate listeners
         socket.on(eventName, (payload: any) => {
+          haptics.notify();
           const notifId = payload?.id;
           const tripId = payload?.entity_id || payload?.metadata?.tripId;
           const eventType = (payload?.type || '').toString();

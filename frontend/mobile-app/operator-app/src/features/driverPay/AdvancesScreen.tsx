@@ -19,6 +19,7 @@ import { initialsOf, niceName, tap } from '../trips/create/components/ui';
 import { Hero, HeroStat, MONO, Segments, Tag, money, shadow, u, ymdText } from '../finance/financeUi';
 import { C, ConfirmSheet, Pill, TONES, f } from '../costs/formUi';
 import { driverPayApi, type Advance, type PartyType } from './driverPayApi';
+import { withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 type Show = 'open' | 'all';
 export const PARTY: Record<PartyType, { label: string; plural: string; icon: LucideIcon; tone: keyof typeof TONES }> = {
@@ -51,7 +52,7 @@ export default function AdvancesScreen() {
   return (
     <SafeAreaView style={s.page} edges={['top']}>
       <AppTopBar title="Advances" actions={[{ icon: Plus, label: 'New advance', onPress: () => router.push('/advance-new') }]} />
-      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 120 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} tintColor={C.brand} />}>
+      <ScrollView contentContainerStyle={[s.body, { paddingBottom: 120 + insets.bottom }]} refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={withRefreshHaptic(() => q.refetch())} tintColor={C.brand} />}>
         <Hero>
           <Text style={u.heroLabel}>Given out, not yet back</Text>
           <Text style={[u.heroAmount, MONO]}>{q.isLoading ? '…' : money(out)}</Text>

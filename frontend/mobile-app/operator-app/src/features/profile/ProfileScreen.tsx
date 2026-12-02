@@ -30,6 +30,7 @@ import { useNotifications } from '@/features/notifications/hooks/useNotification
 import type { Tone } from '@/features/trips/details/tripDetailsModel';
 import { ACTION, Card, Chip, INK, MUTED, PAGE, tap } from '../trips/details/components/parts';
 import { initialsOf, niceName } from '../trips/create/components/ui';
+import { haptics, withRefreshHaptic } from '@mercon/mobile-shared/lib/haptics';
 
 interface Me {
   id: string;
@@ -84,7 +85,7 @@ export default function ProfileScreen() {
   const userRole = me.data?.role ?? role ?? 'Operator';
 
   const confirmSignOut = () => {
-    Alert.alert('Sign out?', 'You will need to log in again.', [
+    haptics.warning(); Alert.alert('Sign out?', 'You will need to log in again.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign out', style: 'destructive', onPress: () => signOut() },
     ]);
@@ -152,7 +153,7 @@ export default function ProfileScreen() {
       <ScrollView
         contentContainerStyle={s.scroll}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={me.isRefetching} onRefresh={() => { me.refetch(); company.refetch(); driverAccounts.refetch(); platformUsers.refetch(); locationAccess.refetch(); }} tintColor={Colors.primary} />}
+        refreshControl={<RefreshControl refreshing={me.isRefetching} onRefresh={withRefreshHaptic(() => { me.refetch(); company.refetch(); driverAccounts.refetch(); platformUsers.refetch(); locationAccess.refetch(); })} tintColor={Colors.primary} />}
       >
         {/* Who you are and how to reach you */}
         <Card style={s.head}>

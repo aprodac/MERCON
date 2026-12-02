@@ -35,6 +35,7 @@ import { dutyOf, sendStatus, sortedStops, stopName, updateForLogEntry, type Form
 import { driverLogOf, logSuggestions, type LogEntry } from './DriverLog';
 import { Card, INK, MUTED, WA, WA_INK, WA_LIGHT, tap } from './parts';
 import { TimeWheel } from './TimeWheel';
+import { haptics } from '@mercon/mobile-shared/lib/haptics';
 
 const GREEN = '#15803D';
 const TODO = '#B54708';
@@ -564,7 +565,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
       onDone();
       finish(`Marked as a repeat of #${repeats.n}`);
     } catch (err) {
-      Alert.alert('Could not save', getApiErrorMessage(err));
+      haptics.error(); Alert.alert('Could not save', getApiErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -584,7 +585,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
       onDone();
       finish(`${capital(noun)} removed`, { removed: true });
     } catch (err) {
-      Alert.alert('Could not remove', getApiErrorMessage(err));
+      haptics.error(); Alert.alert('Could not remove', getApiErrorMessage(err));
     } finally {
       setSaving(false);
       setRemoving(false);
@@ -639,7 +640,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
       finish(`${kindWord(kind)} ${clock(arrive)}${loading && depart ? `–${clock(depart)}` : ''}`, { advance });
       return true;
     } catch (err) {
-      Alert.alert('Could not save', getApiErrorMessage(err));
+      haptics.error(); Alert.alert('Could not save', getApiErrorMessage(err));
       return false;
     } finally {
       setSaving(false);
