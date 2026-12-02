@@ -140,3 +140,10 @@ refunds** (`/finance/credit-notes`); customer statement shows credit notes and r
   the settlement. Advance void now says how to get unstuck. Advance page: "Refund to customer" /
   "Money back" button, ⋯ → Reverse on each use, status bar shows the right step, use links open the
   invoice / bill page.
+
+## Audit fixes (2 Dec)
+
+- Chart of accounts live balance now counts voided entries with their reversals (it showed a voided
+  invoice's receivable as minus its total).
+- Invoice issue runs the books' checks (`checkInvoiceIssuable`) before the invoice goes to ZATCA.
+- Open: trip extra charges are not billed on invoices (owner decision); 2027 periods are created by hand.

@@ -56,11 +56,12 @@ export const getAccounts = async (req: Request, res: Response) => {
       orderBy: { account_code: 'asc' },
     });
 
-    // Calculate live balances from posted journal lines
+    // Live balances from posted journal lines. A voided entry still counts: its reversing entry
+    // (also Posted) cancels it, so leaving the original out would show only the reversal.
     const balances = await prisma.journalLine.groupBy({
       by: ['accountId'],
       where: {
-        journalEntry: { status: 'Posted' },
+        journalEntry: { status: { in: ['Posted', 'Voided'] } },
       },
       _sum: {
         debit: true,
