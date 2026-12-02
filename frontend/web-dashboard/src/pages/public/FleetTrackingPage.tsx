@@ -155,12 +155,13 @@ export default function FleetTrackingPage() {
               <button
                 type="button"
                 onClick={() => setTab('late')}
-                className="mt-4 flex w-full items-center gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-start text-sm text-rose-900 hover:bg-rose-100/70"
+                // Calm blue, "updated arrival times" — not a red alarm (owner, 1 Dec).
+                className="mt-4 flex w-full items-center gap-2.5 rounded-2xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-start text-sm text-blue-900 hover:bg-blue-100/70"
               >
-                <AlertTriangle className="size-4 shrink-0 text-rose-600" />
+                <Clock className="size-4 shrink-0 text-blue-600" />
                 <span className="min-w-0 flex-1 font-semibold">{text.t.runningLate(lateGroups.length)}</span>
-                <span className="shrink-0 text-xs font-semibold text-rose-700">{text.t.seeLate}</span>
-                <ChevronRight className={cn('size-4 shrink-0 text-rose-500', text.rtl && 'rotate-180')} />
+                <span className="shrink-0 text-xs font-semibold text-blue-700">{text.t.seeLate}</span>
+                <ChevronRight className={cn('size-4 shrink-0 text-blue-500', text.rtl && 'rotate-180')} />
               </button>
             )}
 
@@ -259,10 +260,11 @@ function TruckCard({ group, text, fleetToken }: { group: TruckGroup; text: Track
           <span>{t.stopsDone(x.stops_done, x.stops_total)}</span>
           {x.driver_first_name && <span>· {t.driver} {x.driver_first_name}</span>}
           {x.position?.fresh && <span>· {t.updatedAtShort(clock(x.position.recorded_at))}</span>}
+          {/* Running behind reads as a new time, never "late" in red (owner, 1 Dec). */}
           {x.punctuality && (x.punctuality.late_min > 0
-            ? <span className="inline-flex items-center gap-1 font-medium text-rose-700"><Clock className="size-3" /> {t.expectedLate(duration(x.punctuality.late_min * 60))}</span>
+            ? <span className="inline-flex items-center gap-1 font-medium text-blue-700"><Clock className="size-3" /> {t.updatedTimes}</span>
             : <span className="font-medium text-emerald-700">· {t.onTime}</span>)}
-          {x.delay && <span className="inline-flex items-center gap-1 font-medium text-amber-700"><AlertTriangle className="size-3" /> {text.delayReason(x.delay.reason)}</span>}
+          {x.delay && <span className="inline-flex items-center gap-1 font-medium text-slate-600">· {text.delayReason(x.delay.reason)}</span>}
         </div>
         {x.phase === 'active' && x.progress_pct != null && !quiet(x) && (
           <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100">

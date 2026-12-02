@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLiveUnits, type LiveVehicleRow, type LiveTripRow, type LiveDriverRow } from '../services/fleetLiveMap';
+import { buildLiveUnits, tripOut, type LiveVehicleRow, type LiveTripRow, type LiveDriverRow } from '../services/fleetLiveMap';
 
 const NOW = Date.parse('2026-09-26T10:00:00Z');
 const ago = (s: number) => new Date(NOW - s * 1000);
@@ -213,4 +213,37 @@ test('fleet live map: a late trip the driver never started is not on the road', 
   assert.equal(running.trip?.started, true);
   const [planned] = buildLiveUnits({ vehicles: [vehicle('v1')], trips: [trip('t1', { vehicleId: 'v1', status: 'Scheduled', stops: notReached })], tripLocations: [] }, NOW);
   assert.equal(planned.trip?.started, false);
+});
+
+test('a 10 / 12 h duty shows its real stops, not the Riyadh → Riyadh placeholders', () => {
+  const stop = (id: string, seq: number, type: string, name: string, arrival: Date | null, planned: Date | null = null) => ({
+    id, stop_sequence: seq, stop_type: type, location_name: name, location_address: null, location_lat: 24.7, location_lng: 46.7,
+    planned_arrival: planned, actual_arrival: arrival, actual_departure: null,
+  });
+  // The iMile duty of 30 Nov: two loads, the booked start at 22:00 (never reached), an offload, the booked end.
+  const stops = [
+    stop('l1', 1, 'Pickup', 'Riyadh load 1', ago(9000)),
+    stop('l2', 2, 'Pickup', 'Riyadh load 2', ago(8000)),
+    stop('start', 3, 'Pickup', 'Riyadh', null, ago(7000)),
+    stop('o1', 4, 'Dropoff', 'Riyadh offload 1', ago(6000)),
+    stop('end', 5, 'Dropoff', 'Riyadh', null),
+  ];
+  const tripOf = (over: Partial<LiveTripRow>) => tripOut(trip('t1', { stops, ...over }))!;
+
+  const duty = tripOf({ rate_category: '12_HRS' });
+  assert.deepEqual(duty.stops.map((s) => s.id), ['l1', 'l2', 'o1']);
+  assert.equal(duty.next_stop_index, null);
+
+  // Same rule when only the quotation line says it is a duty.
+  assert.deepEqual(tripOf({ quotation: { line_type: '10 Hours' } }).stops.map((s) => s.id), ['l1', 'l2', 'o1']);
+
+  // A duty with no screenshot checked yet: the plan is all there is.
+  const fresh = tripOf({ rate_category: '12_HRS', stops: [stops[2], stops[4]] });
+  assert.deepEqual(fresh.stops.map((s) => s.id), ['start', 'end']);
+  assert.equal(fresh.next_stop_index, 0);
+
+  // Any other trip keeps every planned stop.
+  const normal = tripOf({ rate_category: 'One Way' });
+  assert.deepEqual(normal.stops.map((s) => s.id), ['l1', 'l2', 'start', 'o1', 'end']);
+  assert.equal(normal.next_stop_index, 2);
 });

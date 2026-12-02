@@ -77,7 +77,7 @@ export function useChargeReviewQueue(enabled = true) {
   // Put-off trips are left out on the server, so the page and the count are both the trips still to
   // answer (TestFlight 15 Nov: the button said 53 and opened on "That's everything").
   const snoozedIds = useMemo(() => Object.entries(snoozed).filter(([, until]) => until > Date.now()).map(([id]) => id).sort(), [snoozed]);
-  const { data, isLoading, isError, refetch } = useQuery({
+  const { data, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: [...QUEUE_KEY, snoozedIds.join(',')],
     queryFn: async (): Promise<Queue> => {
       const { data: res } = await api.get('/trips/unsettled', snoozedIds.length ? { params: { exclude: snoozedIds.join(',') } } : undefined);
@@ -91,6 +91,12 @@ export function useChargeReviewQueue(enabled = true) {
   const now = Date.now();
   const trips = useMemo(() => (data?.trips ?? []).filter((t) => !(snoozed[t.id] > now)), [data, snoozed]); // eslint-disable-line react-hooks/exhaustive-deps
   const hidden = Math.max(0, (data?.count ?? 0) - (data?.trips.length ?? 0));
+  // The page is used up (answered or put off) but the server has more: fetch them now, not at the
+  // next 60 s refresh — the button said 15 and opened on "That's everything" (TestFlight 30 Nov).
+  const pageUsedUp = !!data && trips.length === 0 && hidden > 0;
+  useEffect(() => {
+    if (pageUsedUp && !isFetching) refetch();
+  }, [pageUsedUp, isFetching, refetch]);
 
   const drop = useCallback((tripId: string) => {
     qc.setQueriesData<Queue>({ queryKey: QUEUE_KEY }, (old) => (old ? { ...old, trips: old.trips.filter((t) => t.id !== tripId), count: Math.max(0, old.count - 1) } : old));
@@ -114,7 +120,8 @@ export function useChargeReviewQueue(enabled = true) {
     trips,
     habits: data?.habits ?? {},
     total: trips.length + hidden,
-    isLoading,
+    // Still loading while the next page of waiting trips comes in.
+    isLoading: isLoading || pageUsedUp,
     isError,
     refetch,
     submit: (tripId: string, charges: NewSubCharge[]) => mutation.mutateAsync({ tripId, charges }),

@@ -2,7 +2,7 @@ import { logAuditEvent } from '../services/auditService';
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
-import { DISPATCH_RULES, TRIP_LOG_OPERATION, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
+import { DISPATCH_RULES, TRIP_LOG_OPERATION, dutyStopsShown, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
@@ -399,6 +399,23 @@ export const getTrips = async (req: Request, res: Response) => {
       whereClause.AND = [
         ...(Array.isArray(whereClause.AND) ? whereClause.AND : whereClause.AND ? [whereClause.AND] : []),
         statusWhere,
+      ];
+    }
+
+    // `unbilled=true`: only trips not on an invoice yet — the rule of /invoices/unbilled-trips —
+    // plus, with `invoice_id`, the ones already on that draft. The operator app's New invoice
+    // asked for the newest 200 completed trips and filtered on the phone, so a customer with
+    // more (or whose newest 200 were billed) lost trips silently (simulation test, 30 Nov).
+    if (req.query.unbilled === 'true') {
+      const draftId = typeof req.query.invoice_id === 'string' && isUuid(req.query.invoice_id) ? req.query.invoice_id : null;
+      whereClause.AND = [
+        ...(Array.isArray(whereClause.AND) ? whereClause.AND : whereClause.AND ? [whereClause.AND] : []),
+        {
+          OR: [
+            { invoiceId: null, invoiceLines: { none: { invoice: { status: { not: 'Void' } } } } },
+            ...(draftId ? [{ invoiceId: draftId }] : []),
+          ],
+        },
       ];
     }
 
@@ -1729,11 +1746,35 @@ export const dispatchTrip = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'driver_id or vehicle_id required' } });
     }
 
-    if (driver_id) {
-      const when = await prisma.trip.findFirst({ where: { id: tripId, deletedAt: null }, select: { driverId: true, planned_start: true, planned_end: true } });
-      if (when && when.driverId !== driver_id) {
-        const leave = await findLeaveClash({ driverIds: [driver_id], start: when.planned_start, end: when.planned_end });
-        if (leave) return res.status(409).json({ success: false, error: { code: 'DRIVER_ON_LEAVE', message: leave.message, details: leave } });
+    const current = await prisma.trip.findFirst({
+      where: { id: tripId, deletedAt: null },
+      select: { status: true, is_third_party: true, planned_start: true, planned_end: true, driverId: true, vehicleId: true },
+    });
+
+    if (driver_id && current && current.driverId !== driver_id) {
+      const leave = await findLeaveClash({ driverIds: [driver_id], start: current.planned_start, end: current.planned_end });
+      if (leave) return res.status(409).json({ success: false, error: { code: 'DRIVER_ON_LEAVE', message: leave.message, details: leave } });
+    }
+
+    // No double booking — the same rule as createTrip: a driver or truck being
+    // put on this trip must not already be on another open trip in its window.
+    // Only the newly assigned ones are checked, so an existing clash never
+    // blocks changing the other one.
+    if (current && !current.is_third_party && !CLASH_IGNORED_STATUSES.includes(current.status)) {
+      const newDriver = typeof driver_id === 'string' && isUuid(driver_id) && driver_id !== current.driverId ? driver_id : null;
+      const newVehicle = typeof vehicle_id === 'string' && isUuid(vehicle_id) && vehicle_id !== current.vehicleId ? vehicle_id : null;
+      if (newDriver || newVehicle) {
+        const clash = await findScheduleClash({
+          tripId,
+          start: current.planned_start,
+          end: current.planned_end,
+          driverIds: newDriver ? [newDriver] : [],
+          vehicleId: newVehicle,
+          bufferHours: 0,
+        });
+        if (clash) {
+          return res.status(409).json({ success: false, error: { code: 'SCHEDULE_CLASH', message: clash.message, details: clash } });
+        }
       }
     }
 
@@ -3533,7 +3574,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
           where: { deletedAt: null },
           orderBy: { stop_sequence: 'asc' },
           select: {
-            stop_sequence: true, stop_type: true, location_name: true, actual_arrival: true, leg_index: true,
+            stop_sequence: true, stop_type: true, location_name: true, actual_arrival: true, actual_departure: true, leg_index: true,
             location: { select: { id: true, name: true, code: true } },
           },
         },
@@ -3583,7 +3624,12 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
               avatar_url: trip.driver.avatar_url ?? null,
             }
           : null,
-        stops: { done: trip.stops.filter((s) => s.actual_arrival).length, total: trip.stops.length },
+        // A duty counts its real loads / offloads, not the Riyadh → Riyadh it was booked with
+        // ("0/2 stops" on every duty card, owner 1 Dec) — shared-types dutyStopsShown.
+        stops: (() => {
+          const shown = dutyStopsShown(trip.stops, [trip.rate_category, trip.quotation?.line_type]);
+          return { done: shown.filter((s) => s.actual_arrival).length, total: shown.length };
+        })(),
         to_check: toCheckByTrip.get(trip.id) ?? 0,
         vehicle: trip.vehicle,
         vehicle_type: trip.vehicle_type ?? trip.quotation?.source_vehicle_label ?? trip.quotation?.vehicle_class ?? null,

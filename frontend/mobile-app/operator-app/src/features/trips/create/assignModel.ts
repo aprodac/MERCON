@@ -133,6 +133,13 @@ export function truckChoices(
   let list = rule ? vehicles.filter((v) => v.id === opts.selectedId || allowed.has(normalizeTruckClass(truckClassOfVehicle(v)))) : vehicles;
   const fallback = Boolean(rule) && list.length === 0;
   if (fallback) list = vehicles;
+  // Every allowed truck busy (booked, on a trip, in the workshop): offer the rest under
+  // "Other classes" rather than leave only "Assign later" (simulation test, 30 Nov).
+  const pickable = (v: OperatorVehicleOption) =>
+    (v.status || 'Available').toString().toLowerCase() === 'available' && !opts.clashes?.has(v.id);
+  if (rule && !fallback && !list.some((v) => v.id !== opts.selectedId && pickable(v))) {
+    list = [...list, ...vehicles.filter((v) => !list.includes(v))];
+  }
 
   const out = list.map((v): TruckChoice => {
     const cls = truckClassOfVehicle(v);
@@ -158,6 +165,7 @@ export function truckChoices(
     if (!free && !onTrip) chips.push({ label: status === 'Maintenance' ? 'In the workshop' : status === 'Inactive' ? 'Out of service' : status, tone: 'neutral' });
     if (isUsual) chips.push({ label: `Usual truck${opts.driverName ? ` for ${opts.driverName}` : ''}`, tone: 'success' });
     else if (group === 'Allowed alternatives') chips.push({ label: 'Allowed alternative', tone: 'neutral' });
+    else if (group === 'Other classes' && opts.tripClass) chips.push({ label: `Not a ${opts.tripClass} truck`, tone: 'neutral' });
     return { vehicle: v, cls, group, blocked: (!free && !onTrip && !isSelected) || (!!clash && !isSelected), chips };
   });
   return out.sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group) || (a.vehicle.plate_number || '').localeCompare(b.vehicle.plate_number || ''));

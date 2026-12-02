@@ -18,9 +18,10 @@
  * Glass light or dark with the map, like the web's GLASS.
  */
 import React, { useState } from 'react';
-import { Image, Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ImageStyle, type StyleProp } from 'react-native';
+import { Linking, Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, type ImageStyle, type StyleProp } from 'react-native';
+import { Image } from 'expo-image';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
-import { Check, ChevronDown, ChevronRight, ChevronUp, MessageCircle, Navigation, Phone, Play, Smartphone, TriangleAlert, Truck } from 'lucide-react-native';
+import { Check, ChevronDown, Clock, ChevronRight, ChevronUp, MessageCircle, Navigation, Phone, Play, Smartphone, TriangleAlert, Truck } from 'lucide-react-native';
 import type { LiveGpsFix, LiveTripMedia, LiveUnit, TripHalt, TripMediaItem } from '../../lib/operator';
 import type { ViewerItem } from '../trips/details/components/MediaViewer';
 import { initialsOf, niceName } from '../trips/create/components/ui';
@@ -66,6 +67,43 @@ export function NextStopCard({ unit, eta, final, f, theme }: {
           {final && !unit.trip.stops[(unit.trip.next_stop_index ?? 0) + 2] ? <Text style={n.thenTime}>~{f.time(final.at.toISOString())}</Text> : null}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * A 10 / 12 h duty has no "next stop" — it loads and offloads around one city — so the next-stop
+ * card had nothing to say and the top of the Live view was empty (owner, 1 Dec: "we don't know
+ * what it's doing"). This says it instead: hours used of the duty, when it ends, and the latest
+ * stop ("At Load 3 · 25 min", or "4 stops · last Offload 2 at 00:57").
+ */
+export function DutyCard({ unit, f, theme, now }: { unit: LiveUnit; f: Time; theme: MapTheme; now: number }) {
+  const t = unit.trip;
+  if (!t?.duty_hours) return null;
+  const reached = t.stops.filter((x) => x.actual_arrival);
+  const start = t.actual_start ?? reached[0]?.actual_arrival ?? null;
+  const usedMin = start ? Math.max(0, Math.round((now - Date.parse(start)) / 60_000)) : null;
+  const last = reached[reached.length - 1] ?? null;
+  const atStop = last && !last.actual_departure;
+  const since = (iso: string) => formatDuration(Math.max(0, Math.round((now - Date.parse(iso)) / 1000)));
+  const pct = usedMin != null ? Math.min(100, (usedMin / (t.duty_hours * 60)) * 100) : 0;
+  return (
+    <View style={[n.card, { backgroundColor: theme === 'dark' ? 'rgba(15,61,52,0.94)' : 'rgba(62,60,61,0.94)' }]}>
+      <View style={n.top}>
+        <Clock size={24} color="#7DD3FC" strokeWidth={2} />
+        <View style={{ flex: 1 }}>
+          <Text style={n.km}>{usedMin != null ? formatDuration(usedMin * 60) : 'Not started'}</Text>
+          <Text style={n.kmLabel}>{`of ${t.duty_hours} h duty${t.duty_ends_at ? ` · ends ${f.time(t.duty_ends_at)}` : ''}`}</Text>
+        </View>
+      </View>
+      <View style={d.bar}><View style={[d.fill, { width: `${Math.max(3, pct)}%` }]} /></View>
+      <Text style={n.stop} numberOfLines={1}>
+        {last
+          ? atStop
+            ? `At ${liveStopLabel(last)} · ${since(last.actual_arrival!)}`
+            : `${reached.length} ${reached.length === 1 ? 'stop' : 'stops'} · last ${liveStopLabel(last)} at ${f.time(last.actual_arrival)}`
+          : 'No stops checked yet'}
+      </Text>
     </View>
   );
 }
@@ -427,6 +465,11 @@ function FeedTile({ icon: Icon, label, fix, missing, now, g }: { icon: typeof Tr
     </View>
   );
 }
+
+const d = StyleSheet.create({
+  bar: { height: 5, marginHorizontal: 16, marginTop: 10, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.15)', overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 3, backgroundColor: '#7DD3FC' },
+});
 
 const n = StyleSheet.create({
   card: { borderRadius: 18, overflow: 'hidden', shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 15, shadowOffset: { width: 0, height: 8 }, elevation: 8 },

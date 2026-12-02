@@ -16,8 +16,9 @@ export const line = (coords: [number, number][]) => ({
 });
 
 /** Blue arrow while live (pointing where the truck is heading), grey once the truck has stopped reporting. */
-export function TruckPuck({ heading, live, label }: { heading: number | null; live: boolean; label?: string | null }) {
-  const color = live ? TRACK_BLUE : '#94a3b8';
+export function TruckPuck({ heading, live, label, calm }: { heading: number | null; live: boolean; label?: string | null; calm?: boolean }) {
+  // `calm`: the location isn't live, but the truck stays in our colour (no pulse) — a quiet map, not a fault.
+  const color = live || calm ? TRACK_BLUE : '#94a3b8';
   return (
     <div className="relative flex flex-col items-center">
       <div className="relative flex size-11 items-center justify-center">

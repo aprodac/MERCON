@@ -6,9 +6,15 @@
  * A picture that fails to load says so, with the reason the phone gave (e.g. "HTTP 404")
  * and the file name, plus Try again — instead of an empty grey box (Android 30 Nov:
  * "images do not load", and nothing on screen said why).
+ *
+ * Pictures are drawn with expo-image, which decodes them at the size they are shown.
+ * React Native's own Image kept every downloaded photo at full camera resolution on
+ * Android, and once ~192 MB of them were held the next one failed with "Pool hard cap
+ * violation" (Android 30 Nov). iOS keeps full resolution here so 5× zoom stays sharp.
  */
 import React, { useState } from 'react';
-import { Image, ScrollView, Text, TouchableOpacity, View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, ScrollView, Text, TouchableOpacity, View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { Image } from 'expo-image';
 import { ImageOff, RotateCw } from 'lucide-react-native';
 
 /** The phone's image error in a few words: the HTTP code when there is one, else its first line. */
@@ -60,10 +66,11 @@ export function ZoomableImage({ uri, style }: { uri: string | null | undefined; 
           <Image
             source={{ uri }}
             style={{ width: size.w, height: size.h }}
-            resizeMode="contain"
+            contentFit="contain"
+            allowDownscaling={Platform.OS !== 'ios'}
             onError={(e) => {
-              const reason = imageErrorReason(e.nativeEvent?.error);
-              console.warn('[image] could not load', uri, e.nativeEvent?.error);
+              const reason = imageErrorReason(e.error);
+              console.warn('[image] could not load', uri, e.error);
               setFailed({ uri, reason });
             }}
           />
@@ -86,9 +93,9 @@ export function MediaThumb({ uri, style }: { uri: string | null | undefined; sty
         <Image
           source={{ uri: uri! }}
           style={StyleSheet.absoluteFill}
-          resizeMode="cover"
+          contentFit="cover"
           onError={(e) => {
-            console.warn('[image] could not load', uri, e.nativeEvent?.error);
+            console.warn('[image] could not load', uri, e.error);
             setFailedUri(uri!);
           }}
         />

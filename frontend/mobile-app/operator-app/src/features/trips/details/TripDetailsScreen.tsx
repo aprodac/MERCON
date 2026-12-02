@@ -25,9 +25,10 @@ import { PartnerCard } from './components/PartnerCard';
 import {
   invalidateOperatorTrips, needsSending, operatorService, type DriverUpdate, type OperatorDriver, type OperatorTripDocument, type OperatorVehicle, type TripDocKind,
 } from '../../../lib/operator';
-import { PickerSheet, niceName } from '../create/components/ui';
+import { PickerSheet, niceName, type PickerOption } from '../create/components/ui';
+import { fmtClash } from '../create/assignModel';
 import { useTripDetails } from './useTripDetails';
-import { ago, digits, distanceFromStop, hoursText, makeFormatters, mapsLink, metersText, minutesText, nextActionFor, photoPinsForStop, sendStatus, sortedStops, stopName, updateForLogEntry, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
+import { ago, digits, distanceFromStop, makeFormatters, mapsLink, metersText, minutesText, nextActionFor, photoPinsForStop, sendStatus, shownStops, sortedStops, stopName, updateForLogEntry, mapStatusOf, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
 import { needsPin } from './components/StopsTab';
 import { TripMap } from './components/TripMap';
 import { TripHeader } from './components/TripHeader';
@@ -145,6 +146,33 @@ export default function TripDetailsScreen() {
   const [sheet, setSheet] = useState<'more' | 'upload' | 'activity' | 'charges' | 'stepback' | null>(null);
   const [fullMap, setFullMap] = useState(false);
   const [picker, setPicker] = useState<{ kind: 'driver' | 'truck'; drivers?: OperatorDriver[]; vehicles?: OperatorVehicle[] } | null>(null);
+  // Trucks / drivers already on another open trip over this trip's hours: shown "Booked on …"
+  // and not pickable in the picker (the server refuses a double booking, as on Create).
+  const [booked, setBooked] = useState<Map<string, { ref: string | null; start: string }>>(new Map());
+  const loadBookings = useCallback(async () => {
+    if (!trip?.planned_start || trip.is_third_party) { setBooked(new Map()); return; }
+    const HOUR = 3_600_000;
+    const start = Date.parse(trip.planned_start);
+    const end = trip.planned_end ? Date.parse(trip.planned_end) : start + 4 * HOUR;
+    try {
+      const trips = await operatorService.openTripsBetween(new Date(start - 3 * 24 * HOUR).toISOString(), new Date(end).toISOString());
+      const m = new Map<string, { ref: string | null; start: string }>();
+      for (const t of trips) {
+        if (t.id === trip.id || !t.planned_start || t.is_third_party) continue;
+        const ts = Date.parse(t.planned_start);
+        const te = t.planned_end ? Date.parse(t.planned_end) : ts + 4 * HOUR;
+        if (!(ts < end && te > start)) continue;
+        const hit = { ref: t.ref_id ?? null, start: t.planned_start };
+        const ids = [t.vehicle?.id && `v:${t.vehicle.id}`, t.driver?.id && `d:${t.driver.id}`, (t as any).co_driver_id && `d:${(t as any).co_driver_id}`];
+        for (const k of ids) if (k && !m.has(k)) m.set(k, hit);
+      }
+      setBooked(m);
+    } catch {
+      setBooked(new Map());
+    }
+  }, [trip]);
+  const loadBookingsRef = useRef(loadBookings);
+  useEffect(() => { loadBookingsRef.current = loadBookings; });
   const [uploading, setUploading] = useState(false);
   // Past the map, a solid top bar takes over so content doesn't slide under the clock and the Back button.
   const [pastMap, setPastMap] = useState(false);
@@ -193,16 +221,33 @@ export default function TripDetailsScreen() {
   /** Customer-app trips: where the stop list sits inside the tab (it is inside the one Stops card). */
   const stopsBaseY = useRef(0);
   const [focusStop, setFocusStop] = useState<string | null>(params.stop ?? null);
-  const scrolledToStop = useRef(false);
-  const onStopLayout = useCallback((stopId: string, y: number) => {
-    if (stopId !== params.stop || scrolledToStop.current) return;
-    scrolledToStop.current = true;
+  // The stop to scroll to once it is laid out: the one in the link, or a pin tapped on the map.
+  const pendingStop = useRef<string | null>(params.stop ?? null);
+  const stopY = useRef<Record<string, number>>({});
+  const scrollToStop = useCallback((y: number) => {
     // After this frame, so the tab body's own position is known too.
     setTimeout(() => {
       scrollRef.current?.scrollTo({ y: Math.max(0, tabBodyY.current + stopsBaseY.current + y - insets.top - 80), animated: true });
     }, 150);
-    setTimeout(() => setFocusStop(null), 4000);
-  }, [params.stop, insets.top]);
+  }, [insets.top]);
+  const onStopLayout = useCallback((stopId: string, y: number) => {
+    stopY.current[stopId] = y;
+    if (stopId !== pendingStop.current) return;
+    pendingStop.current = null;
+    scrollToStop(y);
+    setTimeout(() => setFocusStop((f) => (f === stopId ? null : f)), 4000);
+  }, [scrollToStop]);
+  /** A pin tapped on the map: that stop, open and highlighted, in the Stops tab. */
+  const openStopFromMap = useCallback((stopId: string) => {
+    setFullMap(false);
+    setTab('stops');
+    setFocusStop(stopId);
+    const y = stopY.current[stopId];
+    if (y != null) {
+      scrollToStop(y);
+      setTimeout(() => setFocusStop((f) => (f === stopId ? null : f)), 4000);
+    } else pendingStop.current = stopId; // laid out once the tab opens
+  }, [scrollToStop]);
   // `photo=<document id>`: open the viewer on the photo set holding it once the trip's
   // updates arrive. Photos older than the updates window stay on the stop instead.
   const [photoLinkDone, setPhotoLinkDone] = useState(false);
@@ -215,6 +260,7 @@ export default function TripDetailsScreen() {
       .then((list) => {
         if (!live) return;
         setPicker(assignKind === 'driver' ? { kind: 'driver', drivers: list as OperatorDriver[] } : { kind: 'truck', vehicles: list as OperatorVehicle[] });
+        void loadBookingsRef.current();
       })
       .catch(() => {});
     return () => { live = false; };
@@ -252,12 +298,15 @@ export default function TripDetailsScreen() {
   }
 
   const stops = sortedStops(trip);
+  // A duty's map leaves out its booked Riyadh → Riyadh pins once real stops exist (shownStops).
+  const mapStops = shownStops(trip);
   const next = nextActionFor(trip.status);
   // Not started yet and planned for a later day: the status buttons wait for that day
   // (a trip booked for the 28th must not be marked loaded today by mistake).
   const startDay = trip.planned_start ? f.dayKey(trip.planned_start) : null;
   const notYet = !!next && (trip.status === 'Scheduled' || trip.status === 'Loading') && !!startDay && startDay > f.dayKey(new Date().toISOString());
   const position = overview?.unit?.position ? { lat: overview.unit.position.lat, lng: overview.unit.position.lng } : null;
+  const mapStatus = mapStatusOf(trip, overview?.unit?.position ?? null, phase, remaining, f);
   const gps = overview?.unit?.position;
   const liveView = phase === 'active' && !!gps;
   // The driver has progress the office can take back (not before Start, not once invoiced / cancelled).
@@ -320,6 +369,7 @@ export default function TripDetailsScreen() {
     try {
       if (kind === 'driver') setPicker({ kind, drivers: await operatorService.availableDrivers() });
       else setPicker({ kind, vehicles: await operatorService.availableVehicles() });
+      void loadBookings();
     } catch (e) {
       Alert.alert(kind === 'driver' ? 'Could not load drivers' : 'Could not load trucks', getApiErrorMessage(e));
     }
@@ -690,16 +740,14 @@ export default function TripDetailsScreen() {
         {/* 0 · map + header */}
         <View>
           <View style={s.mapClip}>
-            <TripMap stops={stops} overview={overview} phase={phase} height={MAP_H} padding={{ top: insets.top + 24, bottom: 60 }} />
+            <TripMap stops={mapStops} overview={overview} phase={phase} duty={!!dutyOf(trip)} onStopPress={openStopFromMap} height={MAP_H} padding={{ top: insets.top + 24, bottom: 60 }} />
           </View>
           <View style={s.mapBottom}>
-            {gps && phase === 'active' ? (
-              <View style={s.gpsChip}>
-                <View style={[s.gpsDot, { backgroundColor: gps.fresh ? '#1F9D55' : '#D97706' }]} />
-                <Text style={s.gpsText}>
-                  {gps.fresh ? 'Live' : `Seen ${ago(gps.recorded_at)}`}
-                  {remaining ? ` · ${remaining.approx ? '~' : ''}${Math.round(remaining.km)} km · ${hoursText(remaining.sec).toLowerCase()}` : ''}
-                </Text>
+            {mapStatus ? (
+              // What the trip is doing right now, in one line (tripDetailsModel.mapStatusOf).
+              <View style={[s.gpsChip, { flexShrink: 1, marginRight: 8 }]}>
+                <View style={[s.gpsDot, { backgroundColor: mapStatus.tone === 'live' ? '#1F9D55' : mapStatus.tone === 'stale' ? '#D97706' : mapStatus.tone === 'planned' ? '#7651D6' : '#A1A1AA' }]} />
+                <Text style={[s.gpsText, { flexShrink: 1 }]} numberOfLines={1}>{mapStatus.text}</Text>
               </View>
             ) : <View />}
             {liveView ? (
@@ -770,7 +818,7 @@ export default function TripDetailsScreen() {
                 onSetPin={(st) => openPin(st)}
                 onEditStops={() => router.push({ pathname: '/trip-edit', params: { id: trip.id } })}
                 focusStopId={focusStop}
-                onStopLayout={params.stop ? onStopLayout : undefined}
+                onStopLayout={onStopLayout}
                 onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
                 onRestorePhotos={restorePhotos}
                 onUndoStepBack={undoStepBack}
@@ -813,7 +861,7 @@ export default function TripDetailsScreen() {
               onSetPin={(st) => openPin(st)}
                 onEditStops={() => router.push({ pathname: '/trip-edit', params: { id: trip.id } })}
               focusStopId={focusStop}
-              onStopLayout={params.stop ? onStopLayout : undefined}
+              onStopLayout={onStopLayout}
               onStepBack={canStepBack ? () => setSheet('stepback') : undefined}
               onRestorePhotos={restorePhotos}
               onUndoStepBack={undoStepBack}
@@ -943,8 +991,12 @@ export default function TripDetailsScreen() {
         title={picker?.kind === 'driver' ? (trip.driver ? 'Change driver' : 'Assign driver') : (trip.vehicle ? 'Change truck' : 'Assign truck')}
         options={
           picker?.kind === 'driver'
-            ? (picker.drivers ?? []).map((d) => ({ value: d.id, label: niceName(`${d.first_name} ${d.last_name}`), sub: [d.ref_id, d.phone_primary].filter(Boolean).join(' · ') }))
-            : (picker?.vehicles ?? []).map((v) => ({ value: v.id, label: v.plate_number, sub: [v.capacity_kg ? `${Math.round(v.capacity_kg / 1000)} ton` : null, v.asset_type].filter(Boolean).join(' · ') }))
+            ? (picker.drivers ?? []).map((d) => withBooking(booked.get(`d:${d.id}`), d.id === trip.driver?.id, tz,
+                { value: d.id, label: niceName(`${d.first_name} ${d.last_name}`), sub: [d.ref_id, d.phone_primary].filter(Boolean).join(' · ') }))
+            : (picker?.vehicles ?? []).map((v) => withBooking(booked.get(`v:${v.id}`), v.id === trip.vehicle?.id, tz,
+                { value: v.id, label: v.plate_number, sub: [v.capacity_kg ? `${Math.round(v.capacity_kg / 1000)} ton` : null, v.asset_type].filter(Boolean).join(' · ') }))
+                // Free trucks first; booked ones stay listed (greyed) so the operator sees why.
+                .sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled))
         }
         value={picker?.kind === 'driver' ? trip.driver?.id : trip.vehicle?.id}
         onSelect={pickValue}
@@ -969,7 +1021,7 @@ export default function TripDetailsScreen() {
       {/* Full-screen map */}
       <Modal visible={fullMap} animationType="slide" onRequestClose={() => setFullMap(false)} statusBarTranslucent>
         <View style={{ flex: 1, backgroundColor: PAGE }}>
-          <TripMap stops={stops} overview={overview} phase={phase} interactive padding={{ top: insets.top + 70, bottom: 60 }} />
+          <TripMap stops={mapStops} overview={overview} phase={phase} duty={!!dutyOf(trip)} onStopPress={openStopFromMap} interactive padding={{ top: insets.top + 70, bottom: 60 }} />
           <TouchableOpacity style={[s.back, { top: insets.top + 8 }]} onPress={() => setFullMap(false)} accessibilityLabel="Close map">
             <X size={20} color={INK} strokeWidth={2.4} />
           </TouchableOpacity>
@@ -1025,3 +1077,12 @@ const s = StyleSheet.create({
   waitRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
   waitText: { flex: 1, fontSize: 13, fontWeight: '600', color: MUTED },
 });
+
+/** A picker row for a driver / truck booked on another open trip over this trip's hours: greyed with "Booked on …". */
+function withBooking(
+  hit: { ref: string | null; start: string } | undefined, current: boolean, tz: string,
+  option: { value: string; label: string; sub?: string },
+): PickerOption {
+  if (!hit || current) return option;
+  return { ...option, disabled: true, chips: [{ label: `Booked on ${hit.ref ?? 'another trip'} · ${fmtClash(hit.start, tz)}`, tone: 'warning' }] };
+}

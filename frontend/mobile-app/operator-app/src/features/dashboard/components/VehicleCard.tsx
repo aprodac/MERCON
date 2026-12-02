@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Text, TouchableOpacity, View, Linking, Image, type ImageSourcePropType } from 'react-native';
+import { Text, TouchableOpacity, View, Linking, type ImageSourcePropType } from 'react-native';
+import { Image } from 'expo-image';
 import Svg, { Path } from 'react-native-svg';
 import { MapPin, ArrowRight, Clock, Truck } from 'lucide-react-native';
 import { DriverAvatar } from './DriverAvatar';
