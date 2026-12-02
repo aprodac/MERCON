@@ -17,17 +17,13 @@ async function getSettingsSingleton(tx: Prisma.TransactionClient) {
 }
 
 /**
- * Issues a Draft invoice:
- * - Validates status == Draft
- * - Verifies default Receivable & Revenue accounts in Settings
- * - Double-Invoicing Guard: Verifies linked trips have invoiceId == null and status == Completed
- * - Creates and posts AR/Revenue JournalEntry (Dr Receivable, Cr Revenue)
- * - Updates invoice status to Issued, sets balance_due = total_amount
- * - Marks linked trips as status: Invoiced
+ * Everything that must hold for a Draft invoice to be issued, checked without writing anything:
+ * status, lines, ledger accounts, trips not already invoiced, and an open period covering the
+ * invoice date. Run before the invoice is sent to ZATCA too, so ZATCA never clears an invoice
+ * that the books would then refuse (it would be cleared but stuck as a draft here).
  */
-export async function issueInvoice(invoiceId: string, userId: string) {
-  return await prisma.$transaction(async (tx) => {
-    const invoice = await tx.invoice.findUnique({
+export async function checkInvoiceIssuable(client: Prisma.TransactionClient, invoiceId: string) {
+    const invoice = await client.invoice.findUnique({
       where: { id: invoiceId },
       include: {
         customer: true,
@@ -55,7 +51,7 @@ export async function issueInvoice(invoiceId: string, userId: string) {
     }
 
     // Settings default accounts validation
-    const settings = await getSettingsSingleton(tx);
+    const settings = await getSettingsSingleton(client);
     if (!settings || !settings.defaultReceivableAccountId || !settings.defaultRevenueAccountId) {
       throw new AccountingError(
         'The receivable or revenue account for invoices is not set. An Admin can choose them in Invoices → Ledger setup.',
@@ -75,7 +71,7 @@ export async function issueInvoice(invoiceId: string, userId: string) {
 
     const linkedTripIds = Array.from(tripIdsSet);
     if (linkedTripIds.length > 0) {
-      const linkedTrips = await tx.trip.findMany({
+      const linkedTrips = await client.trip.findMany({
         where: { id: { in: linkedTripIds } },
       });
 
@@ -99,12 +95,9 @@ export async function issueInvoice(invoiceId: string, userId: string) {
 
     // Totals from the lines (each line carries its own VAT rate and amount)
     const totals = invoiceTotals(invoice.lines);
-    const subtotal = new Prisma.Decimal(totals.subtotal);
-    const taxAmount = new Prisma.Decimal(totals.tax_amount);
-    const totalAmount = new Prisma.Decimal(totals.total);
 
     // VAT is a liability owed to the tax authority, not revenue: it needs its own account
-    if (taxAmount.gt(0) && !settings.defaultVatOutputAccountId) {
+    if (totals.tax_amount > 0 && !settings.defaultVatOutputAccountId) {
       throw new AccountingError(
         'The VAT output account is not set. An Admin can choose it in Invoices → Ledger setup.',
         'SETTINGS_NOT_CONFIGURED',
@@ -112,9 +105,9 @@ export async function issueInvoice(invoiceId: string, userId: string) {
       );
     }
 
-    // Find Open Accounting Period for invoice_date
+    // The ledger entry is dated on the invoice date, so an open period has to cover that date
     const invoiceDate = new Date(invoice.invoice_date);
-    let period = await tx.accountingPeriod.findFirst({
+    const period = await client.accountingPeriod.findFirst({
       where: {
         status: 'Open',
         start_date: { lte: invoiceDate },
@@ -123,19 +116,38 @@ export async function issueInvoice(invoiceId: string, userId: string) {
     });
 
     if (!period) {
-      period = await tx.accountingPeriod.findFirst({
-        where: { status: 'Open' },
-        orderBy: { start_date: 'desc' },
-      });
-    }
-
-    if (!period) {
       throw new AccountingError(
-        'No open accounting period found for invoice date',
+        `No open accounting period covers the invoice date (${invoiceDate.toISOString().split('T')[0]}). An Admin can add or reopen one in Finance → Accounting periods.`,
         'NO_OPEN_PERIOD',
         400,
       );
     }
+
+    return {
+      invoice,
+      settings,
+      receivableAccountId: settings.defaultReceivableAccountId,
+      revenueAccountId: settings.defaultRevenueAccountId,
+      linkedTripIds,
+      totals,
+      invoiceDate,
+      period,
+    };
+}
+
+/**
+ * Issues a Draft invoice:
+ * - Runs checkInvoiceIssuable (status, lines, accounts, trips not invoiced elsewhere, open period)
+ * - Creates and posts AR/Revenue JournalEntry (Dr Receivable, Cr Revenue, Cr VAT output)
+ * - Updates invoice status to Issued, sets balance_due = total_amount
+ * - Marks linked trips as status: Invoiced
+ */
+export async function issueInvoice(invoiceId: string, userId: string) {
+  return await prisma.$transaction(async (tx) => {
+    const { invoice, settings, receivableAccountId, revenueAccountId, linkedTripIds, totals, invoiceDate, period } = await checkInvoiceIssuable(tx, invoiceId);
+    const subtotal = new Prisma.Decimal(totals.subtotal);
+    const taxAmount = new Prisma.Decimal(totals.tax_amount);
+    const totalAmount = new Prisma.Decimal(totals.total);
 
     // Create Draft JournalEntry for AR / Revenue
     const jeRefId = await nextJournalEntryRefId(tx);
@@ -155,14 +167,14 @@ export async function issueInvoice(invoiceId: string, userId: string) {
           // Dr receivable (total) · Cr revenue (net of VAT) · Cr VAT output (VAT)
           create: [
             {
-              accountId: settings.defaultReceivableAccountId,
+              accountId: receivableAccountId,
               debit: totalAmount,
               credit: 0,
               currency: invoice.currency || 'SAR',
               description: `AR Invoice ${invoice.ref_id || invoice.id}`,
             },
             {
-              accountId: settings.defaultRevenueAccountId,
+              accountId: revenueAccountId,
               debit: 0,
               credit: subtotal,
               currency: invoice.currency || 'SAR',

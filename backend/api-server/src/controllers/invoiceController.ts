@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
-import { issueInvoice, recordInvoicePayment, voidInvoice } from '../utils/invoiceEngine';
+import { checkInvoiceIssuable, issueInvoice, recordInvoicePayment, voidInvoice } from '../utils/invoiceEngine';
 import { reverseInvoicePayment } from '../utils/paymentReversal';
 import { applyCreditNote, issueCreditNote, refundCreditNote, removeCreditApplication, voidCreditNote, voidRefund } from '../utils/creditNoteEngine';
 import { AccountingError } from '../utils/accountingEngine';
@@ -765,6 +765,10 @@ export const issueInvoiceHandler = async (req: Request, res: Response) => {
   try {
     const id = req.params.id as string;
     const userId = (req as any).user?.id;
+
+    // Our own checks first (accounts, period, trips not invoiced elsewhere): ZATCA must never clear
+    // an invoice the books would then refuse, or it is cleared at ZATCA but stuck as a draft here.
+    await checkInvoiceIssuable(prisma, id);
 
     // E-invoicing live: ZATCA clears / takes the report first; a rejection leaves it a draft.
     let zatca: Awaited<ReturnType<typeof submitInvoiceToZatca>> = null;
