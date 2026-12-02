@@ -82,8 +82,8 @@ export interface CreateInvoiceDTO {
   tax_rate?: number;
   currency?: string;
   tripIds?: string[];
-  /** Per-trip VAT / discount overrides, keyed by trip id. */
-  tripOptions?: Record<string, { tax_rate?: number; discount_pct?: number }>;
+  /** Per-trip VAT / discount overrides and extra charges left off (charge ids), keyed by trip id. */
+  tripOptions?: Record<string, { tax_rate?: number; discount_pct?: number; exclude_charges?: string[] }>;
   lines?: InvoiceLineDTO[];
   /** Shown on the printed invoice. */
   notes?: string | null;

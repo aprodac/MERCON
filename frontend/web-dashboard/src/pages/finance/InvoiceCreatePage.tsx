@@ -31,16 +31,18 @@ import { addDays, toDateOnly } from '@/lib/finance/ageing';
 import { termsToDays } from '@/lib/finance/invoices';
 import { formatMoney } from '@/lib/finance/format';
 import {
+  billedChargeIds,
   buildInvoicePayload,
   daysBetween,
   draftIssues,
   draftTotals,
   linesFromInvoice,
   newManualLine,
+  withChargeLines,
   type DraftHeader,
   type DraftLine,
 } from '@/lib/finance/invoiceDraft';
-import { tripAmount, tripLineDescription } from '@/lib/finance/tripBilling';
+import { tripAmount, tripBillable, tripCharges, tripLineDescription } from '@/lib/finance/tripBilling';
 import type { Account, Invoice } from '@mercon/shared-types';
 
 /** Days per payment-terms option; "custom" means a date picked by hand. */
@@ -101,6 +103,8 @@ export default function InvoiceCreatePage() {
 
   // Load the draft being edited once
   const loadedDraft = useRef<string | null>(null);
+  // Its trips and the extra charges it bills: those charges come back ticked, the others left off
+  const draftCharges = useRef<{ trips: Set<string>; billed: Set<string> } | null>(null);
   useEffect(() => {
     if (!editInvoice || editInvoice.status !== 'Draft' || loadedDraft.current === editInvoice.id) return;
     loadedDraft.current = editInvoice.id;
@@ -111,6 +115,10 @@ export default function InvoiceCreatePage() {
     setTaxRate(Number(editInvoice.tax_rate) || 0);
     setNotes(editInvoice.notes ?? '');
     setTerms(editInvoice.terms ?? '');
+    draftCharges.current = {
+      trips: new Set((editInvoice.lines ?? []).map((l) => l.tripId).filter((id): id is string => Boolean(id))),
+      billed: billedChargeIds(editInvoice),
+    };
     setLines(linesFromInvoice(editInvoice));
     setDirty(false);
   }, [editInvoice]);
@@ -157,7 +165,19 @@ export default function InvoiceCreatePage() {
 
   const onInvoice = useMemo(() => new Set(lines.filter((l) => l.tripId).map((l) => l.tripId as string)), [lines]);
   const remainingTrips = customerTrips.filter((t) => tripAmount(t) > 0 && !onInvoice.has(t.id));
-  const remaining = { count: remainingTrips.length, amount: remainingTrips.reduce((s, t) => s + tripAmount(t), 0) };
+  const remaining = { count: remainingTrips.length, amount: remainingTrips.reduce((s, t) => s + tripBillable(t), 0) };
+
+  // Every trip on the invoice brings its extra charges as lines of their own: ticked (billed)
+  // unless this is a saved draft that left them off. Untick to leave a charge off the invoice.
+  useEffect(() => {
+    setLines((prev) =>
+      withChargeLines(
+        prev,
+        (tripId) => (tripsById.has(tripId) ? tripCharges(tripsById.get(tripId)) : undefined),
+        (tripId, chargeId) => (draftCharges.current?.trips.has(tripId) ? draftCharges.current.billed.has(chargeId) : true),
+      ),
+    );
+  }, [lines, tripsById]);
 
   // ── Header behaviour ────────────────────────────────────────────────────
   // A new invoice takes the customer's own payment terms when they match an option
@@ -176,7 +196,7 @@ export default function InvoiceCreatePage() {
     if (id === customerId) return;
     const tripLines = lines.filter((l) => l.kind === 'trip').length;
     if (tripLines > 0) toast.info(`${tripLines} trip ${tripLines === 1 ? 'line was' : 'lines were'} removed: they belong to the previous customer.`);
-    setLines((prev) => prev.filter((l) => l.kind !== 'trip'));
+    setLines((prev) => prev.filter((l) => l.kind === 'manual'));
     setCustomerId(id);
     touch();
   };
@@ -205,7 +225,11 @@ export default function InvoiceCreatePage() {
     touch();
   };
   const removeLine = (key: string) => {
-    setLines((prev) => prev.filter((l) => l.key !== key));
+    setLines((prev) => {
+      const gone = prev.find((l) => l.key === key);
+      // A trip's extra charges go with it
+      return prev.filter((l) => l.key !== key && !(gone?.kind === 'trip' && l.kind === 'charge' && l.tripId === gone.tripId));
+    });
     touch();
   };
   const addLine = (description = '') => {

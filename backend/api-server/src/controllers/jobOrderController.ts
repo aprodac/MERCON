@@ -1387,7 +1387,8 @@ export const invoiceJobOrder = async (req: Request, res: Response) => {
     const totals = invoiceTotals(all);
     const by = userId(req);
     const lineData = all.map((x) => ({
-      tripId: x.tripId, jobOrderWorkId: x.jobOrderWorkId, description: x.description, quantity: x.quantity, rate: x.rate,
+      tripId: x.tripId, jobOrderWorkId: x.jobOrderWorkId, tripChargeId: 'tripChargeId' in x ? x.tripChargeId ?? null : null,
+      description: x.description, quantity: x.quantity, rate: x.rate,
       discount_pct: x.discount_pct, amount: x.amount, tax_rate: x.tax_rate, tax_amount: x.tax_amount,
     }));
 

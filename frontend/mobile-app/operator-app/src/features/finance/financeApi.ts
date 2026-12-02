@@ -130,6 +130,8 @@ export interface InvoiceRow {
 export interface InvoiceLine {
   id: string;
   tripId: string | null;
+  /** The trip's extra charge this line bills (waiting, labour, extra stop…); null on the trip's own line. */
+  tripChargeId?: string | null;
   description: string;
   quantity: number;
   rate: number;
@@ -190,7 +192,11 @@ export interface BillableTrip {
   plate: string | null;
   /** "Ahmed Khan" — the trip's driver, when the list sends it. */
   driver: string | null;
+  /** Extra charges on the trip (waiting, labour, extra stops…): billed with it unless left off. */
+  charges: TripChargeRow[];
 }
+
+export interface TripChargeRow { id: string; charge_type: string; unit: string | null; quantity: number; rate: number; amount: number }
 
 export interface NewLine { tripId?: string | null; /** Job-order work this line bills (kept through edits). */ jobOrderWorkId?: string | null; description: string; quantity: number; rate: number; discount_pct?: number; tax_rate?: number }
 export interface InvoiceInput {
@@ -200,6 +206,8 @@ export interface InvoiceInput {
   tax_rate: number;
   currency?: string;
   tripIds: string[];
+  /** Extra charges left off this invoice, by trip (every charge of a ticked trip is billed otherwise). */
+  tripOptions?: Record<string, { exclude_charges?: string[] }>;
   lines: NewLine[];
   notes?: string | null;
   terms?: string | null;
@@ -380,5 +388,8 @@ function toTrip(t: any): BillableTrip {
     invoiceId: t.invoiceId ?? null,
     plate: t.vehicle?.plate_number ?? null,
     driver: t.driver ? [t.driver.first_name, t.driver.last_name].filter(Boolean).join(' ') || null : null,
+    charges: (Array.isArray(t.charges) ? t.charges : [])
+      .map((c: any) => ({ id: c.id, charge_type: c.charge_type || 'Extra charge', unit: c.unit ?? null, quantity: n(c.quantity), rate: n(c.rate), amount: n(c.amount) }))
+      .filter((c: TripChargeRow) => c.amount > 0),
   };
 }
