@@ -23,7 +23,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, CalendarClock, ChevronRight, FileText, ListChecks, ListPlus, Percent, Plus, Receipt, Route as RouteIcon, SquareUserRound, StickyNote, Trash2, X,
+  AlertTriangle, CalendarClock, Check, ChevronRight, FileText, ListChecks, ListPlus, Percent, Plus, Receipt, Route as RouteIcon, SquareUserRound, StickyNote, Trash2, X,
 } from 'lucide-react-native';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
 import { operatorService } from '../../../lib/operator';
@@ -103,6 +103,11 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
     ...((l as { jobOrderWorkId?: string | null }).jobOrderWorkId ? { jobOrderWorkId: (l as { jobOrderWorkId?: string | null }).jobOrderWorkId! } : {}),
     discount: l.discount_pct ? String(l.discount_pct) : '', vat: l.tax_rate === 0 && d.tax_rate > 0 ? '0' : 'inv',
   })) : []));
+  // Extra charges of the ticked trips are billed unless left off here. A saved draft starts with
+  // the ones it billed ticked; a charge tapped on/off is remembered by its id.
+  const draftTrips = useMemo(() => new Set(d?.lines.map((l) => l.tripId).filter((x): x is string => !!x) ?? []), [d]);
+  const draftBilled = useMemo(() => new Set(d?.lines.map((l) => l.tripChargeId).filter((x): x is string => !!x) ?? []), [d]);
+  const [chargeOn, setChargeOn] = useState<Map<string, boolean>>(() => new Map());
   const [notes, setNotes] = useState(d?.notes ?? '');
   const [termsText, setTermsText] = useState(d?.terms ?? '');
   const [po, setPo] = useState(d?.po_number ?? '');
@@ -158,10 +163,21 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
     return { ...l, q, r, disc, gross, net, lineRate, tax: r2((net * lineRate) / 100) };
   });
   const tripsSum = r2(tripLines.reduce((a, t) => a + t.billing_amount, 0));
-  const grossSum = r2(tripsSum + manual.reduce((a, l) => a + l.gross, 0));
+  const extras = tripLines.flatMap((t) => t.charges.map((c) => ({
+    ...c, tripId: t.id, tripRef: t.ref_id ?? 'Trip',
+    on: chargeOn.get(c.id) ?? (editId && draftTrips.has(t.id) ? draftBilled.has(c.id) : true),
+  })));
+  const billedExtras = extras.filter((c) => c.on);
+  const extrasSum = r2(billedExtras.reduce((a, c) => a + c.amount, 0));
+  const grossSum = r2(tripsSum + extrasSum + manual.reduce((a, l) => a + l.gross, 0));
   const discount = r2(manual.reduce((a, l) => a + (l.gross - l.net), 0));
   const subtotal = r2(grossSum - discount);
-  const tax = r2(tripLines.reduce((a, t) => a + r2((t.billing_amount * rate) / 100), 0) + manual.reduce((a, l) => a + l.tax, 0));
+  // Each trip and each billed extra charge is its own line on the invoice, VAT rounded per line
+  const tax = r2(
+    tripLines.reduce((a, t) => a + r2((t.billing_amount * rate) / 100), 0)
+    + billedExtras.reduce((a, c) => a + r2((c.amount * rate) / 100), 0)
+    + manual.reduce((a, l) => a + l.tax, 0),
+  );
   const total = r2(subtotal + tax);
 
   const badLine = manual.find((l) => (l.description.trim() || l.r) && (!l.description.trim() || !(l.q > 0)));
@@ -179,6 +195,10 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
   const unpick = (id: string) => { tap(); setPicked((p) => { const n = new Set(p); n.delete(id); return n; }); };
   const pickMany = (list: BillableTrip[]) => { tap(); setPicked((p) => new Set([...p, ...list.map((t) => t.id)])); };
   const setLine = (key: string, patch: Partial<ManualLine>) => setLines((ls) => ls.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+  const toggleCharge = (id: string, on: boolean) => { tap(); setChargeOn((m) => new Map(m).set(id, !on)); };
+  // The server bills every charge of a ticked trip unless it is listed as left off
+  const tripOptions: Record<string, { exclude_charges: string[] }> = {};
+  extras.filter((c) => !c.on).forEach((c) => { (tripOptions[c.tripId] ??= { exclude_charges: [] }).exclude_charges.push(c.id); });
 
   const save = async (issue: boolean) => {
     if (problems.length || busy || (issue && ledgerGap)) return;
@@ -189,6 +209,7 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
       tax_rate: rate,
       currency: 'SAR',
       tripIds: tripLines.map((t) => t.id),
+      ...(Object.keys(tripOptions).length ? { tripOptions } : {}),
       lines: usedLines.map<NewLine>((l) => ({
         ...(l.jobOrderWorkId ? { jobOrderWorkId: l.jobOrderWorkId } : {}),
         description: l.description.trim(), quantity: l.q, rate: l.r,
@@ -316,7 +337,35 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
                       <Text style={[s.tripTotalValue, MONO]}>{`SAR ${sar(tripsSum)}`}</Text>
                     </View>
                   </View>
-                ) : (
+                ) : null}
+
+                {pickedCount && extras.length ? (
+                  <View style={s.trips}>
+                    <View style={s.extraHead}>
+                      <Text style={s.extraTitle}>{`Extra charges · ${billedExtras.length} of ${extras.length} billed`}</Text>
+                      <Text style={s.extraHint}>Tap to leave one off</Text>
+                    </View>
+                    {extras.map((c) => (
+                      <TouchableOpacity
+                        key={c.id}
+                        style={[s.trip, s.tripLine]}
+                        onPress={() => toggleCharge(c.id, c.on)}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: c.on }}
+                        accessibilityLabel={`Bill ${c.charge_type} for ${c.tripRef}`}
+                      >
+                        <View style={[s.check, c.on && s.checkOn]}>{c.on ? <Check size={13} color="#fff" strokeWidth={3} /> : null}</View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text style={[s.tripRef, !c.on && s.extraOff]} numberOfLines={1}>{c.charge_type}</Text>
+                          <Text style={s.tripSub} numberOfLines={1}>{[c.tripRef, c.unit, c.on ? null : 'not billed'].filter(Boolean).join(' · ')}</Text>
+                        </View>
+                        <Text style={[s.tripAmount, MONO, !c.on && s.extraOff]}>{sar(c.amount, 0)}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                ) : null}
+
+                {pickedCount ? null : (
                   <View style={s.readyCard}>
                     <Text style={s.readyBig}>{`${ready.length} trip${ready.length === 1 ? '' : 's'} ready to bill`}</Text>
                     <Text style={[s.readySum, MONO]}>{`SAR ${sar(ready.reduce((a, t) => a + t.billing_amount, 0), 0)}`}</Text>
@@ -410,7 +459,8 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
           <Section icon={Receipt} tone="violet" title="Invoice summary">
             <View style={s.sum}>
               <SumRow label={`Trips (${pickedCount})`} value={tripsSum} />
-              <SumRow label={`Other charges (${usedLines.length})`} value={r2(grossSum - tripsSum)} />
+              {extras.length ? <SumRow label={`Extra charges (${billedExtras.length})`} value={extrasSum} /> : null}
+              <SumRow label={`Other charges (${usedLines.length})`} value={r2(grossSum - tripsSum - extrasSum)} />
               {discount > 0 ? <SumRow label="Discounts" value={-discount} /> : null}
               <SumRow label="Subtotal" value={subtotal} strong />
               <SumRow label={`VAT${rate ? ` ${rate}%` : ''}`} value={tax} />
@@ -528,6 +578,12 @@ const s = StyleSheet.create({
   tripTotalValue: { fontSize: 16, fontWeight: '900', color: C.ink },
   tripRef: { fontSize: 14.5, fontWeight: '800', color: C.ink },
   tripSub: { fontSize: 12, fontWeight: '600', color: C.sub, marginTop: 1 },
+  extraHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 9 },
+  extraTitle: { fontSize: 13, fontWeight: '800', color: C.ink },
+  extraHint: { fontSize: 11.5, fontWeight: '600', color: C.faint },
+  extraOff: { color: C.faint, textDecorationLine: 'line-through' },
+  check: { width: 22, height: 22, borderRadius: 7, borderWidth: 2, borderColor: C.line, alignItems: 'center', justifyContent: 'center' },
+  checkOn: { backgroundColor: C.brand, borderColor: C.brand },
   tripAmount: { fontSize: 14.5, fontWeight: '800', color: C.ink },
   quick: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 11, height: 32, borderRadius: 16, backgroundColor: C.brandSoft },
   quickText: { fontSize: 12.5, fontWeight: '700', color: C.brandDark },

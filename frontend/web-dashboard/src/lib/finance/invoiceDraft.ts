@@ -7,10 +7,15 @@ import type { Invoice } from '@mercon/shared-types';
 import type { CreateInvoiceDTO } from '@/services/financeService';
 
 export interface DraftLine {
-  /** Stable React key; the trip id for trip lines. */
+  /** Stable React key; the trip id for trip lines, `charge-<id>` for extra-charge lines. */
   key: string;
-  kind: 'trip' | 'manual';
+  /** `charge`: one of a trip's extra charges (waiting, labour, extra stop…), shown under the trip. */
+  kind: 'trip' | 'manual' | 'charge';
   tripId?: string;
+  /** Charge lines: the TripCharge billed. */
+  chargeId?: string;
+  /** Charge lines: false when the charge is left off this invoice. */
+  included?: boolean;
   /** A job order's equipment / manpower work this line bills; kept so it isn't billed twice. */
   jobOrderWorkId?: string;
   description: string;
@@ -59,17 +64,28 @@ export interface DraftTotals {
   manualCount: number;
 }
 
-export function draftTotals(lines: DraftLine[], defaultTaxRate: number): DraftTotals {
+/**
+ * The lines that get billed, as the server builds them: charges left off are dropped, and a
+ * charge takes its trip's VAT rate (no discount: that is on the freight).
+ */
+export function billedLines(lines: DraftLine[]): DraftLine[] {
+  const tripVat = new Map(lines.filter((l) => l.kind === 'trip' && l.tripId).map((l) => [l.tripId as string, l.tax_rate]));
+  return lines
+    .filter((l) => l.kind !== 'charge' || (l.included !== false && Boolean(l.tripId) && tripVat.has(l.tripId as string)))
+    .map((l) => (l.kind === 'charge' ? { ...l, discount_pct: 0, tax_rate: tripVat.get(l.tripId as string) ?? null } : l));
+}
+
+export function draftTotals(allLines: DraftLine[], defaultTaxRate: number): DraftTotals {
   const byRate = new Map<number, { rate: number; taxable: number; tax: number }>();
   const t: DraftTotals = { gross: 0, discount: 0, subtotal: 0, tax: 0, total: 0, vat: [], tripCount: 0, manualCount: 0 };
-  lines.forEach((l) => {
+  billedLines(allLines).forEach((l) => {
     const f = lineFigures(l, defaultTaxRate);
     t.gross += f.gross;
     t.discount += f.discount;
     t.subtotal += f.amount;
     t.tax += f.tax_amount;
     if (l.kind === 'trip') t.tripCount += 1;
-    else t.manualCount += 1;
+    else if (l.kind === 'manual') t.manualCount += 1;
     const row = byRate.get(f.tax_rate) ?? { rate: f.tax_rate, taxable: 0, tax: 0 };
     row.taxable = round2(row.taxable + f.amount);
     row.tax = round2(row.tax + f.tax_amount);
@@ -100,9 +116,14 @@ export function buildInvoicePayload(header: DraftHeader, lines: DraftLine[]): Cr
   const trips = lines.filter((l) => l.kind === 'trip' && l.tripId);
   const tripOptions: NonNullable<CreateInvoiceDTO['tripOptions']> = {};
   trips.forEach((l) => {
-    const o: { tax_rate?: number; discount_pct?: number } = {};
+    const o: { tax_rate?: number; discount_pct?: number; exclude_charges?: string[] } = {};
     if (l.tax_rate !== null) o.tax_rate = clampPct(l.tax_rate);
     if (l.discount_pct > 0) o.discount_pct = clampPct(l.discount_pct);
+    // The server bills every extra charge of the trip unless it is listed here
+    const leftOff = lines
+      .filter((c) => c.kind === 'charge' && c.tripId === l.tripId && c.included === false && c.chargeId)
+      .map((c) => c.chargeId as string);
+    if (leftOff.length > 0) o.exclude_charges = leftOff;
     if (Object.keys(o).length > 0) tripOptions[l.tripId as string] = o;
   });
   return {
@@ -151,10 +172,22 @@ export function draftIssues(header: DraftHeader, lines: DraftLine[]): DraftIssue
   return out;
 }
 
-/** Lines of a saved draft, for editing it. */
+/**
+ * Lines of a saved draft, for editing it. Extra-charge lines are left out here: they are rebuilt
+ * from the trips' charges (`withChargeLines`), ticked when the draft billed them.
+ */
 export function linesFromInvoice(inv: Invoice): DraftLine[] {
   const invoiceRate = Number(inv.tax_rate) || 0;
-  return (inv.lines ?? []).map((l, i) => {
+  const seenTrips = new Set<string>();
+  const own = (inv.lines ?? []).filter((l) => {
+    if (l.tripChargeId) return false;
+    if (!l.tripId) return true;
+    // A trip has one line of its own; another line on it was a charge whose record is gone
+    if (seenTrips.has(l.tripId)) return false;
+    seenTrips.add(l.tripId);
+    return true;
+  });
+  return own.map((l, i) => {
     const lineRate = l.tax_rate !== undefined && l.tax_rate !== null ? Number(l.tax_rate) : null;
     return {
       key: l.tripId ?? `saved-${l.id ?? i}`,
@@ -169,6 +202,65 @@ export function linesFromInvoice(inv: Invoice): DraftLine[] {
       tax_rate: lineRate === null || Math.abs(lineRate - invoiceRate) < 0.005 ? null : lineRate,
     };
   });
+}
+
+/** Charge ids a saved draft bills, so editing it shows them ticked and the others left off. */
+export const billedChargeIds = (inv: Invoice): Set<string> =>
+  new Set((inv.lines ?? []).map((l) => l.tripChargeId).filter((id): id is string => Boolean(id)));
+
+export interface ChargeSource {
+  id: string;
+  charge_type: string;
+  unit?: string | null;
+  quantity: number;
+  rate: number;
+  amount: number;
+}
+
+/** Same rule as the server: quantity × rate when that still gives the (possibly overridden) amount. */
+export function chargeQuantityRate(c: Pick<ChargeSource, 'quantity' | 'rate' | 'amount'>): { quantity: number; rate: number } {
+  if (c.quantity > 0 && Math.abs(round2(c.quantity * c.rate) - c.amount) < 0.005) return { quantity: c.quantity, rate: c.rate };
+  return { quantity: 1, rate: c.amount };
+}
+
+/**
+ * Adds a line for every extra charge of the trips on the invoice that has none yet, right after
+ * its trip's line and that trip's other charges. `included` says whether a new one starts ticked.
+ * Returns the same array when nothing was missing, so it can run in an effect.
+ */
+export function withChargeLines(
+  lines: DraftLine[],
+  chargesOf: (tripId: string) => ChargeSource[] | undefined,
+  included: (tripId: string, chargeId: string) => boolean,
+): DraftLine[] {
+  const have = new Set(lines.filter((l) => l.kind === 'charge').map((l) => l.chargeId));
+  let changed = false;
+  const out: DraftLine[] = [];
+  lines.forEach((l, i) => {
+    out.push(l);
+    if (l.kind !== 'trip' && l.kind !== 'charge') return;
+    const next = lines[i + 1];
+    if (next && next.kind === 'charge' && next.tripId === l.tripId) return;
+    const tripId = l.tripId as string;
+    (chargesOf(tripId) ?? [])
+      .filter((c) => !have.has(c.id))
+      .forEach((c) => {
+        changed = true;
+        have.add(c.id);
+        out.push({
+          key: `charge-${c.id}`,
+          kind: 'charge',
+          tripId,
+          chargeId: c.id,
+          included: included(tripId, c.id),
+          description: `${c.charge_type || 'Extra charge'}${c.unit ? ` (${c.unit})` : ''}`,
+          ...chargeQuantityRate(c),
+          discount_pct: 0,
+          tax_rate: null,
+        });
+      });
+  });
+  return changed ? out : lines;
 }
 
 let seq = 0;

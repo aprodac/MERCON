@@ -146,4 +146,6 @@ refunds** (`/finance/credit-notes`); customer statement shows credit notes and r
 - Chart of accounts live balance now counts voided entries with their reversals (it showed a voided
   invoice's receivable as minus its total).
 - Invoice issue runs the books' checks (`checkInvoiceIssuable`) before the invoice goes to ZATCA.
-- Open: trip extra charges are not billed on invoices (owner decision); 2027 periods are created by hand.
+- Trip extra charges (waiting, labour, extra stops…) are billed as lines under each trip, ticked by
+  default and can be left off per charge (web + operator app; `InvoiceLine.tripChargeId`).
+- Open: 2027 accounting periods are created by hand.

@@ -828,6 +828,8 @@ export interface InvoiceLine {
   invoice?: Invoice;
   tripId?: string | null;
   trip?: any;
+  /** The trip's extra charge this line bills (waiting, labour, extra stop…); null on the trip's own line. */
+  tripChargeId?: string | null;
   description: string;
   quantity: number;
   rate: number | string;

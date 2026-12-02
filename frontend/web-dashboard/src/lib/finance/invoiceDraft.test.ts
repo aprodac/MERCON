@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Invoice } from '@mercon/shared-types';
-import { buildInvoicePayload, daysBetween, draftIssues, draftTotals, lineFigures, linesFromInvoice, newManualLine, type DraftHeader, type DraftLine } from './invoiceDraft';
+import { billedChargeIds, buildInvoicePayload, chargeQuantityRate, daysBetween, draftIssues, draftTotals, lineFigures, linesFromInvoice, newManualLine, withChargeLines, type DraftHeader, type DraftLine } from './invoiceDraft';
 
 const trip = (id: string, rate: number, extra: Partial<DraftLine> = {}): DraftLine => ({ key: id, kind: 'trip', tripId: id, description: `Trip ${id}`, quantity: 1, rate, discount_pct: 0, tax_rate: null, ...extra });
 const manual = (description: string, quantity: number, rate: number, extra: Partial<DraftLine> = {}): DraftLine => ({ ...newManualLine(description, rate), quantity, ...extra });
@@ -71,4 +71,57 @@ describe('linesFromInvoice', () => {
 it('daysBetween counts calendar days', () => {
   expect(daysBetween('2026-09-29', '2026-10-29')).toBe(30);
   expect(daysBetween('', '2026-10-29')).toBeNull();
+});
+
+describe('trip extra charges', () => {
+  const charges: Record<string, { id: string; charge_type: string; unit: string | null; quantity: number; rate: number; amount: number }[]> = {
+    a: [
+      { id: 'c1', charge_type: 'Waiting / Labor', unit: 'per hour', quantity: 3, rate: 50, amount: 150 },
+      { id: 'c2', charge_type: 'Additional Stop', unit: null, quantity: 2, rate: 100, amount: 180 },
+    ],
+  };
+  const chargesOf = (id: string) => charges[id];
+
+  it('adds each charge under its trip, ticked, and only once', () => {
+    const lines = withChargeLines([trip('a', 1000), manual('Detention', 1, 200)], chargesOf, () => true);
+    expect(lines.map((l) => l.key)).toEqual(['a', 'charge-c1', 'charge-c2', lines[3].key]);
+    expect(lines[1]).toMatchObject({ kind: 'charge', tripId: 'a', chargeId: 'c1', included: true, description: 'Waiting / Labor (per hour)', quantity: 3, rate: 50 });
+    // An overridden amount (2 × 100 ≠ 180) is billed as one unit at the amount
+    expect(lines[2]).toMatchObject({ quantity: 1, rate: 180 });
+    expect(withChargeLines(lines, chargesOf, () => true)).toBe(lines);
+  });
+
+  it('bills ticked charges at the trip VAT rate, and tells the server which are left off', () => {
+    const lines = withChargeLines([trip('a', 1000, { tax_rate: 0 })], chargesOf, (_t, c) => c !== 'c2');
+    const t = draftTotals(lines, 15);
+    expect(t).toMatchObject({ subtotal: 1150, tax: 0, total: 1150, tripCount: 1, manualCount: 0 });
+    const p = buildInvoicePayload(header, lines);
+    expect(p.tripIds).toEqual(['a']);
+    expect(p.tripOptions).toEqual({ a: { tax_rate: 0, exclude_charges: ['c2'] } });
+    expect(p.lines).toEqual([]);
+  });
+
+  it('a charge with no trip line on the invoice is not billed', () => {
+    const orphan: DraftLine = { key: 'charge-c1', kind: 'charge', tripId: 'a', chargeId: 'c1', included: true, description: 'x', quantity: 1, rate: 150, discount_pct: 0, tax_rate: null };
+    expect(draftTotals([orphan], 15).total).toBe(0);
+  });
+
+  it('a saved draft keeps its trip line and remembers which charges it billed', () => {
+    const inv = {
+      tax_rate: 15,
+      lines: [
+        { id: 'l1', tripId: 'a', tripChargeId: null, description: 'Trip a', quantity: 1, rate: 1000, amount: 1000, tax_rate: 15 },
+        { id: 'l2', tripId: 'a', tripChargeId: 'c1', description: 'Waiting', quantity: 3, rate: 50, amount: 150, tax_rate: 15 },
+      ],
+    } as unknown as Invoice;
+    const lines = linesFromInvoice(inv);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ kind: 'trip', tripId: 'a' });
+    expect([...billedChargeIds(inv)]).toEqual(['c1']);
+  });
+
+  it('chargeQuantityRate keeps quantity × rate only when it gives the amount', () => {
+    expect(chargeQuantityRate({ quantity: 3, rate: 50, amount: 150 })).toEqual({ quantity: 3, rate: 50 });
+    expect(chargeQuantityRate({ quantity: 0, rate: 50, amount: 75 })).toEqual({ quantity: 1, rate: 75 });
+  });
 });
