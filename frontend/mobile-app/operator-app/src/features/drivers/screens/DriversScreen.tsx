@@ -2,8 +2,9 @@
  * Operator Drivers screen. Composes the drivers feature's hooks + components
  * only — no direct API calls and no business logic live here.
  *
- * Select several: "Select" beside the count, or long-press a driver. Tick drivers
- * (or "All" — every driver the search and filters leave on screen); the bar above
+ * Select several: "Select" beside the search, or long-press a driver. Selecting
+ * loads every driver at once (no pages), so "All" ticks every driver the search and
+ * status filter match across the whole fleet; the bar above
  * the tab bar sets their status (Available / Offline / Inactive) or deletes them.
  * Drivers on a trip keep their status and are never deleted (the API skips them).
  *
@@ -46,6 +47,8 @@ export default function DriversScreen() {
   const { status, setStatus } = useDriverFilters();
   // A tapped number on the phone summary ("Not installed") lists just those drivers.
   const [phoneGroup, setPhoneGroup] = useState<PhoneGroup | null>(null);
+  // While selecting, the list holds every driver (not one page) so "All" means the whole fleet.
+  const [wide, setWide] = useState(false);
 
   // Reset to page 1 whenever search query or status filter changes
   useEffect(() => {
@@ -64,7 +67,7 @@ export default function DriversScreen() {
     isFetching,
     hasNextPage,
     hasPrevPage,
-  } = useDrivers({ search: debouncedQuery, status, sort: 'name', page, all: phoneGroup != null });
+  } = useDrivers({ search: debouncedQuery, status, sort: 'name', page, all: phoneGroup != null || wide });
 
   // Every driver's phone (the driver app): ready / check / not ready, refreshed every minute.
   const phones = useQuery({ queryKey: fleetPhoneKey, queryFn: fleetPhoneStatus, refetchInterval: 60_000, staleTime: 30_000 });
@@ -83,7 +86,12 @@ export default function DriversScreen() {
   /* ── Select several ── */
   const queryClient = useQueryClient();
   const visibleIds = useMemo(() => listed.map((d) => d.id), [listed]);
-  const sel = useSelection(visibleIds);
+  const selection = useSelection(visibleIds);
+  const sel = {
+    ...selection,
+    start: (firstId?: string) => { setWide(true); selection.start(firstId); },
+    stop: () => { setWide(false); selection.stop(); },
+  };
   const [busy, setBusy] = useState(false);
   const pickedDrivers = useMemo(() => { const on = new Set(sel.ids); return listed.filter((d) => on.has(d.id)); }, [sel.ids, listed]);
   const plural = (n: number) => `${n} ${n === 1 ? 'driver' : 'drivers'}`;
@@ -228,7 +236,7 @@ export default function DriversScreen() {
               />
             )
           }
-          ListFooterComponent={phoneGroup ? null : (
+          ListFooterComponent={phoneGroup || wide ? null : (
             <DriverPagination
               currentCount={drivers.length}
               totalCount={total}

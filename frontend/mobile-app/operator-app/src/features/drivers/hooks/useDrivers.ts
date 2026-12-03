@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { driversApi } from '../api/driversApi';
 import { sortDrivers, toDriverListItem, tripCountMap } from '../services/driversService';
 import type { DriverSortOption, DriverStatus } from '../types';
@@ -27,6 +27,8 @@ export function useDrivers({ search = '', status = null, sort = 'name', page = 1
   const query = useQuery({
     queryKey: ['drivers', 'list', search, status, all ? 'all' : page],
     queryFn: () => driversApi.getDrivers({ page: all ? 1 : page, per_page: all ? 500 : PAGE_SIZE, search, status }),
+    // Switching to every driver (select mode) keeps the rows on screen while the rest load.
+    placeholderData: keepPreviousData,
   });
 
   const rawDrivers = query.data?.data ?? [];
