@@ -75,5 +75,14 @@ export const tripDoneAt = (t: any): string | null => t.actual_end || t.planned_e
 
 export const tripAmount = (t: any): number => Number(t.billing_amount) || 0;
 
+/** A trip's extra charges that can be billed (waiting, labour, extra stops…), oldest first. */
+export const tripCharges = (t: any): { id: string; charge_type: string; unit?: string | null; quantity: number; rate: number; amount: number }[] =>
+  ((t?.charges ?? []) as any[])
+    .filter((c) => Number(c.amount) > 0)
+    .map((c) => ({ id: c.id, charge_type: c.charge_type, unit: c.unit ?? null, quantity: Number(c.quantity), rate: Number(c.rate), amount: Number(c.amount) }));
+
+/** The trip's price plus its extra charges: what invoicing it bills when every charge is kept. */
+export const tripBillable = (t: any): number => tripAmount(t) + tripCharges(t).reduce((s, c) => s + c.amount, 0);
+
 /** The line description the server writes for a trip line. */
 export const tripLineDescription = (t: any) => `Freight Service: Trip ${t.ref_id || String(t.id).slice(0, 8)} (${t.vehicle_type || 'Standard'})`;

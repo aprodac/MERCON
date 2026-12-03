@@ -48,6 +48,8 @@
     "test:audit-metadata": "node -r ts-node/register --test src/tests/auditMetadata.test.ts",
     "test:advance-settle-db": "node -r ts-node/register --test src/tests/advanceSettle.test.ts",
     "test:supplier-credit-db": "node -r ts-node/register --test src/tests/supplierCredit.test.ts",
+    "test:invoice-charges-db": "node -r ts-node/register --test src/tests/invoiceCharges.test.ts",
+    "test:invoice-issue-db": "node -r ts-node/register --test src/tests/invoiceIssue.test.ts",
     "test:payment-reversal-db": "node -r ts-node/register --test src/tests/paymentReversal.test.ts",
     "test:vat-return": "node -r ts-node/register --test src/tests/vatReturn.test.ts",
     "test:purchase-vat": "node -r ts-node/register --test src/tests/purchaseVat.test.ts",

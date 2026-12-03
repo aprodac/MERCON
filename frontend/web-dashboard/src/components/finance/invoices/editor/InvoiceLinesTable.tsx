@@ -2,12 +2,13 @@
 import { ChevronDown, Plus, Trash2, Truck } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Chip } from '@/components/ui/chip';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { formatMoney } from '@/lib/finance/format';
-import { lineFigures, type DraftLine } from '@/lib/finance/invoiceDraft';
+import { billedLines, lineFigures, type DraftLine } from '@/lib/finance/invoiceDraft';
 import { tripDestination, tripOrigin, tripRef } from '@/lib/finance/tripBilling';
 import { cn } from '@/lib/utils';
 
@@ -198,12 +199,45 @@ export function InvoiceLinesTable({
           </thead>
           <tbody>
             {lines.map((l, i) => {
+              if (l.kind === 'charge') {
+                // A trip's extra charge, under its trip: ticked = billed on this invoice
+                const billed = l.included !== false;
+                const asBilled = billedLines(lines).find((b) => b.key === l.key) ?? { ...l, tax_rate: null };
+                const cf = lineFigures(asBilled, defaultTaxRate);
+                const tripName = l.tripId ? tripRef(tripsById.get(l.tripId) ?? { id: l.tripId, ref_id: null }) : 'the trip';
+                return (
+                  <tr key={l.key} className={cn('[&>td]:border-b [&>td]:border-border/60 hover:bg-muted/30', !billed && 'text-muted-foreground')}>
+                    <td className={td} />
+                    <td className={td}>
+                      <label className="flex min-w-0 cursor-pointer items-center gap-2 px-2 py-0.5 pl-5">
+                        <Checkbox
+                          checked={billed}
+                          onCheckedChange={(v) => onChange(l.key, { included: v === true })}
+                          aria-label={`Bill ${l.description} for ${tripName}`}
+                        />
+                        <span className={cn('truncate', billed ? 'text-foreground' : 'line-through')}>{l.description}</span>
+                        <Chip tone={billed ? 'warning' : 'neutral'} size="sm">{billed ? 'Extra charge' : 'Not billed'}</Chip>
+                      </label>
+                    </td>
+                    <td className={cn(td, 'px-4 text-right tabular-nums')}>{l.quantity}</td>
+                    <td className={cn(td, 'fin-num px-4 text-right')} title="Set on the trip">{formatMoney(l.rate)}</td>
+                    <td className={cn(td, 'px-4 text-right')}>—</td>
+                    <td className={cn(td, 'px-4 text-right text-[11px] text-muted-foreground')} title="Extra charges take their trip's VAT rate">
+                      {billed ? `${cf.tax_rate}% · as trip` : '—'}
+                    </td>
+                    <td className={cn(td, 'pr-3 text-right')}>
+                      <span className={cn('fin-num', billed ? 'font-medium text-foreground' : 'line-through')}>{formatMoney(cf.amount)}</span>
+                    </td>
+                    <td className={td} />
+                  </tr>
+                );
+              }
               const f = lineFigures(l, defaultTaxRate);
               const trip = l.tripId ? tripsById.get(l.tripId) : undefined;
               const name = l.kind === 'trip' ? tripRef(trip ?? { id: l.tripId, ref_id: null }) : l.description;
               return (
                 <tr key={l.key} className="group [&>td]:border-b [&>td]:border-border/60 hover:bg-muted/30">
-                  <td className={cn(td, 'pl-4 text-muted-foreground tabular-nums')}>{i + 1}</td>
+                  <td className={cn(td, 'pl-4 text-muted-foreground tabular-nums')}>{lines.slice(0, i + 1).filter((x) => x.kind !== 'charge').length}</td>
                   <td className={td}>
                     {l.kind === 'trip' ? (
                       <div className="min-w-0 px-2 py-0.5">

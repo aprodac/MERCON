@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
-import { issueInvoice, recordInvoicePayment, voidInvoice } from '../utils/invoiceEngine';
+import { checkInvoiceIssuable, issueInvoice, recordInvoicePayment, voidInvoice } from '../utils/invoiceEngine';
 import { reverseInvoicePayment } from '../utils/paymentReversal';
 import { applyCreditNote, issueCreditNote, refundCreditNote, removeCreditApplication, voidCreditNote, voidRefund } from '../utils/creditNoteEngine';
 import { AccountingError } from '../utils/accountingEngine';
@@ -46,10 +46,31 @@ export const nextInvoiceRefId = async () => {
 };
 
 /** A stored invoice line: description, trip or job-order work, plus the computed amounts. */
-type StoredLine = LineAmounts & { tripId: string | null; jobOrderWorkId?: string | null; description: string };
+type StoredLine = LineAmounts & { tripId: string | null; jobOrderWorkId?: string | null; tripChargeId?: string | null; description: string };
 
-/** Per-trip overrides sent with `tripIds` (e.g. 0% VAT on an international trip, a discount). */
-type TripOptions = Record<string, { tax_rate?: number; discount_pct?: number }>;
+/**
+ * Per-trip overrides sent with `tripIds`: VAT (e.g. 0% on an international trip), a discount, and
+ * extra charges to leave off this invoice (every charge is billed unless its id is listed).
+ */
+type TripOptions = Record<string, { tax_rate?: number; discount_pct?: number; exclude_charges?: string[] }>;
+
+/** One extra charge's line text: "Waiting / Labor (per hour) — TRP-0012". */
+export function chargeLineDescription(c: { charge_type: string; unit?: string | null }, tripRef: string): string {
+  const unit = c.unit?.trim();
+  return `${c.charge_type.trim() || 'Extra charge'}${unit ? ` (${unit})` : ''} — ${tripRef}`;
+}
+
+/**
+ * Quantity and rate for a charge line. The stored amount can be overridden at settlement, so
+ * quantity × rate is only used when it still gives that amount; otherwise one unit at the amount.
+ */
+export function chargeLineQuantityRate(c: { quantity: number; rate: number | string | { toString(): string }; amount: number | string | { toString(): string } }) {
+  const quantity = Number(c.quantity);
+  const rate = Number(c.rate);
+  const amount = Number(c.amount);
+  if (quantity > 0 && Math.abs(Math.round(quantity * rate * 100) / 100 - amount) < 0.005) return { quantity, rate };
+  return { quantity: 1, rate: amount };
+}
 
 /**
  * Invoice lines for the selected trips: the rate is always the trip's billing amount (never taken
@@ -65,6 +86,8 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
       stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { stop_type: true, location_name: true, location: { select: { code: true, name: true } } } },
       // Job orders: the answers to the catalogue type's questions go on the line too
       jobOrderLine: { select: { specs: true } },
+      // Extra charges (waiting, labour, extra stops…) are billed as lines of their own
+      charges: { orderBy: { createdAt: 'asc' } },
     },
   });
 
@@ -82,6 +105,19 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
       ),
       ...lineAmounts({ quantity: 1, rate: Number(trip.billing_amount) || 0, discount_pct: o.discount_pct, tax_rate: o.tax_rate ?? defaultTaxRate }),
     });
+
+    // Each extra charge on its own line under the trip, at the trip's VAT rate (no discount: the
+    // discount is on the freight). A charge listed in exclude_charges stays off this invoice.
+    const excluded = new Set(o.exclude_charges ?? []);
+    for (const c of trip.charges) {
+      if (excluded.has(c.id) || !(Number(c.amount) > 0)) continue;
+      lines.push({
+        tripId: trip.id,
+        tripChargeId: c.id,
+        description: chargeLineDescription(c, trip.ref_id || `Trip ${trip.id.slice(0, 8)}`),
+        ...lineAmounts({ ...chargeLineQuantityRate(c), tax_rate: o.tax_rate ?? defaultTaxRate }),
+      });
+    }
   }
 
   return lines;
@@ -101,6 +137,7 @@ function manualLines(lines: z.infer<typeof invoiceLineSchema>[] | undefined, def
 const lineCreate = (l: StoredLine) => ({
   tripId: l.tripId,
   jobOrderWorkId: l.jobOrderWorkId ?? null,
+  tripChargeId: l.tripChargeId ?? null,
   description: l.description,
   quantity: l.quantity,
   rate: l.rate,
@@ -126,7 +163,9 @@ const invoiceLineSchema = z.object({
   tax_rate: pct.optional(),
 });
 
-const tripOptionsSchema = z.record(z.string().uuid(), z.object({ tax_rate: pct.optional(), discount_pct: pct.optional() })).optional();
+const tripOptionsSchema = z
+  .record(z.string().uuid(), z.object({ tax_rate: pct.optional(), discount_pct: pct.optional(), exclude_charges: z.array(z.string().uuid()).max(200).optional() }))
+  .optional();
 const textField = z.string().max(4000).nullable().optional();
 
 const createInvoiceSchema = z.object({
@@ -265,7 +304,14 @@ export const getUnbilledTrips = async (_req: Request, res: Response) => {
         deletedAt: null,
         invoiceLines: { none: { invoice: { status: { not: 'Void' } } } },
       },
-      select: { id: true, ref_id: true, billing_amount: true, customerId: true, customer: { select: { id: true, name: true, payment_terms: true } } },
+      select: {
+        id: true,
+        ref_id: true,
+        billing_amount: true,
+        customerId: true,
+        customer: { select: { id: true, name: true, payment_terms: true } },
+        charges: { select: { amount: true } },
+      },
       orderBy: { actual_end: 'asc' },
     });
 
@@ -282,7 +328,8 @@ export const getUnbilledTrips = async (_req: Request, res: Response) => {
       const amount = Number(t.billing_amount ?? 0);
       if (amount > 0) {
         row.trip_ids.push(t.id);
-        row.amount += amount;
+        // The trip's price plus its extra charges: both go on the invoice
+        row.amount += amount + t.charges.reduce((sum, c) => sum + Math.max(0, Number(c.amount) || 0), 0);
       } else {
         // Can't be invoiced until someone sets a billing amount
         row.missing_amount += 1;
@@ -661,6 +708,7 @@ export const updateDraftInvoice = async (req: Request, res: Response) => {
           ? existing.lines.map((l) => ({
               tripId: l.tripId,
               jobOrderWorkId: l.jobOrderWorkId,
+              tripChargeId: l.tripChargeId,
               description: l.description,
               ...lineAmounts({ quantity: l.quantity, rate: Number(l.rate), discount_pct: Number(l.discount_pct), tax_rate: taxRate }),
             }))
@@ -765,6 +813,10 @@ export const issueInvoiceHandler = async (req: Request, res: Response) => {
   try {
     const id = req.params.id as string;
     const userId = (req as any).user?.id;
+
+    // Our own checks first (accounts, period, trips not invoiced elsewhere): ZATCA must never clear
+    // an invoice the books would then refuse, or it is cleared at ZATCA but stuck as a draft here.
+    await checkInvoiceIssuable(prisma, id);
 
     // E-invoicing live: ZATCA clears / takes the report first; a rejection leaves it a draft.
     let zatca: Awaited<ReturnType<typeof submitInvoiceToZatca>> = null;

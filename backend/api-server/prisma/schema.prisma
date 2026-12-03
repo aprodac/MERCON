@@ -1515,6 +1515,9 @@ model TripCharge {
   createdAt  DateTime @default(now()) @db.Timestamptz
   updatedAt  DateTime @default(now()) @updatedAt @db.Timestamptz
 
+  /// Invoice lines that bill this charge
+  invoiceLines InvoiceLine[]
+
   @@index([tripId])
   @@index([surchargeRuleId])
 }
@@ -1759,6 +1762,11 @@ model InvoiceLine {
   jobOrderWorkId String?       @db.Uuid
   jobOrderWork   JobOrderWork? @relation(fields: [jobOrderWorkId], references: [id], onDelete: SetNull)
 
+  /// The trip's extra charge (waiting, labour, extra stop…) this line bills; null on the trip's own
+  /// line and on manual lines. tripId is set too, so the line still belongs to its trip.
+  tripChargeId String?     @db.Uuid
+  tripCharge   TripCharge? @relation(fields: [tripChargeId], references: [id], onDelete: SetNull)
+
   description String
   quantity    Float    @default(1)
   rate        Decimal  @db.Decimal(12, 2)
@@ -1774,6 +1782,7 @@ model InvoiceLine {
   @@index([invoiceId])
   @@index([tripId])
   @@index([jobOrderWorkId])
+  @@index([tripChargeId])
 }
 
 /// Takes part (or all) of an issued invoice back: a price correction, a cancelled trip, a
