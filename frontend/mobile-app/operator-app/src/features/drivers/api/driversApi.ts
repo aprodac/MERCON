@@ -37,6 +37,17 @@ export interface DriverTripCount {
 }
 
 export const driversApi = {
+  /** POST /drivers/bulk-delete — soft delete; drivers on a trip are skipped. Returns the API's message ("… 2 skipped …"). */
+  async bulkDelete(ids: string[]): Promise<string> {
+    const { data } = await api.post('/drivers/bulk-delete', { ids });
+    return data?.data?.message ?? '';
+  },
+
+  /** POST /drivers/bulk-update-status — one status for every id. */
+  async bulkStatus(ids: string[], status: DriverStatus): Promise<void> {
+    await api.post('/drivers/bulk-update-status', { ids, status });
+  },
+
   async getDrivers(params: { page?: number; per_page?: number; search?: string; status?: DriverStatus | null }): Promise<RawDriverListResponse> {
     const response = await api.get('/drivers', {
       params: {
