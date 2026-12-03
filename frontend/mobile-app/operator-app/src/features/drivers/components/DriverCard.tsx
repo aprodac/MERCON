@@ -10,6 +10,8 @@ import React from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { FileWarning, Navigation, Phone, Smartphone, Truck } from 'lucide-react-native';
 import { Tag, tone as uiTone, type Tone } from '@/ui';
+import { SelectBox } from '@/components/Selection';
+import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { DriverAvatar } from './DriverAvatar';
 import { EXPIRY_SOON_DAYS } from '../services/driverDetailsService';
 import { driverFullName, driverInitials } from '../services/driversService';
@@ -46,6 +48,9 @@ interface DriverCardProps {
   className?: string;
   /** The driver app's phone, from GET /drivers/phone-status (undefined while loading). */
   phone?: FleetPhoneRow | null;
+  /** Selecting several: true / false shows the tick box (and hides call / trip); undefined = not selecting. */
+  selected?: boolean;
+  onLongPress?: (driver: DriverListItem) => void;
 }
 
 /** The driver app on their phone as one short tag (the Drivers summary on top says the totals). */
@@ -58,7 +63,8 @@ function phoneTag(p: FleetPhoneRow): { text: string; tone: Tone } | null {
 
 const STATUS_TONE: Record<DriverStatus, Tone> = { Available: 'green', OnTrip: 'blue', OffDuty: 'gray', Inactive: 'gray' };
 
-export function DriverCard({ driver, onCall, onTrack, onView, phone }: DriverCardProps) {
+export function DriverCard({ driver, onCall, onTrack, onView, phone, selected, onLongPress }: DriverCardProps) {
+  const selecting = selected !== undefined;
   // Names arrive in ALL CAPS; normal case is shorter and easier to read.
   const name = niceName(driverFullName(driver));
   const onTrip = driver.status === 'OnTrip' && !!driver.activeTrip;
@@ -78,9 +84,11 @@ export function DriverCard({ driver, onCall, onTrack, onView, phone }: DriverCar
   return (
     // The row opens the driver; the round button beside it calls or opens the trip — beside, not
     // inside (a button in a button can fire the wrong one).
-    <View style={s.card}>
-      <TouchableOpacity activeOpacity={onView ? 0.8 : 1} onPress={onView ? () => onView(driver) : undefined} style={s.main}
-        accessibilityRole="button" accessibilityLabel={[`Open ${name}`, st.label, plate, app?.text, docs?.text].filter(Boolean).join(', ')}>
+    <View style={[s.card, selected && s.cardPicked]}>
+      <TouchableOpacity activeOpacity={onView ? 0.8 : 1} onPress={onView ? () => onView(driver) : undefined} onLongPress={onLongPress ? () => onLongPress(driver) : undefined} delayLongPress={350} style={s.main}
+        accessibilityRole={selecting ? 'checkbox' : 'button'} accessibilityState={selecting ? { checked: selected } : undefined}
+        accessibilityLabel={[`${selecting ? 'Select' : 'Open'} ${name}`, st.label, plate, app?.text, docs?.text].filter(Boolean).join(', ')}>
+        {selecting ? <SelectBox on={!!selected} /> : null}
         {/* Photo with the status dot on its corner: the face first, the state at a glance. */}
         <View>
           <DriverAvatar initials={driverInitials(driver)} avatarUrl={driver.avatarUrl} size={46} />
@@ -97,7 +105,7 @@ export function DriverCard({ driver, onCall, onTrack, onView, phone }: DriverCar
           </View>
         </View>
       </TouchableOpacity>
-      {onTrip ? (
+      {selecting ? null : onTrip ? (
         <TouchableOpacity style={s.quick} onPress={onTrack ? () => onTrack(driver) : undefined} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Open trip for ${name}`}>
           <Navigation size={18} color={uiTone.blue.fg} strokeWidth={2.2} />
         </TouchableOpacity>
@@ -112,6 +120,7 @@ export function DriverCard({ driver, onCall, onTrack, onView, phone }: DriverCar
 
 const s = StyleSheet.create({
   card: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E9E9EC', paddingVertical: 11, paddingLeft: 12, paddingRight: 12 },
+  cardPicked: { borderColor: Colors.primary, borderWidth: 1.5, backgroundColor: Colors.primaryLight },
   main: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 },
   statusDot: { position: 'absolute', right: -1, bottom: -1, width: 14, height: 14, borderRadius: 7, borderWidth: 2.5, borderColor: '#FFFFFF' },
   text: { flex: 1, minWidth: 0, gap: 6 },

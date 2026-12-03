@@ -13,7 +13,8 @@
  */
 import React from 'react';
 import { Text, TouchableOpacity, View, StyleSheet } from 'react-native';
-import { Check, ChevronRight, CircleAlert, MapPin } from 'lucide-react-native';
+import { ChevronRight, CircleAlert, MapPin } from 'lucide-react-native';
+import { SelectBox } from '@/components/Selection';
 import { niceName } from '@/features/trips/create/components/ui';
 import { agoText, formatCurrency, marginOf, outboundStops } from '../services/quotationsService';
 import type { QuotationListItem } from '../types';
@@ -63,7 +64,7 @@ export function RoutePath({ q, dim, size = 16 }: { q: QuotationListItem; dim?: b
 
 export function QuotationRow({ quotation: q, onPress, onLongPress, hideCustomer, hideTruck, selected }: {
   quotation: QuotationListItem; onPress: () => void; onLongPress?: () => void; hideCustomer?: boolean; hideTruck?: boolean;
-  /** Selecting for bulk delete: true / false shows the tick box; undefined = not selecting. */
+  /** Selecting several: true / false shows the tick box; undefined = not selecting. */
   selected?: boolean;
 }) {
   const off = q.validityStatus !== 'Active';
@@ -82,7 +83,7 @@ export function QuotationRow({ quotation: q, onPress, onLongPress, hideCustomer,
       accessibilityLabel={`${selected === undefined ? 'Open' : 'Select'} quotation ${q.firstStop} to ${q.lastStop}`}>
       <View style={s.top}>
         {selected !== undefined ? (
-          <View style={[s.tick, selected && s.tickOn]}>{selected ? <Check size={13} color="#fff" strokeWidth={3.2} /> : null}</View>
+          <View style={s.tick}><SelectBox on={selected} /></View>
         ) : null}
         <View style={s.text}>
           <RoutePath q={q} dim={off} />
@@ -121,9 +122,8 @@ export function QuotationRow({ quotation: q, onPress, onLongPress, hideCustomer,
 }
 
 const s = StyleSheet.create({
-  rowPicked: { borderColor: '#3E3C3D', borderWidth: 1.5 },
-  tick: { width: 22, height: 22, borderRadius: 11, borderWidth: 1.5, borderColor: '#C4C4CC', alignItems: 'center', justifyContent: 'center', marginRight: 10, marginTop: 2 },
-  tickOn: { backgroundColor: '#3E3C3D', borderColor: '#3E3C3D' },
+  rowPicked: { borderColor: Colors.primary, borderWidth: 1.5, backgroundColor: Colors.primaryLight },
+  tick: { marginRight: 2 },
   row: { gap: 10, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E9E9EC', paddingTop: 13, paddingBottom: 10, paddingHorizontal: 14 },
   rowOff: { backgroundColor: '#FBFBFC' },
   top: { flexDirection: 'row', alignItems: 'center', gap: 10 },

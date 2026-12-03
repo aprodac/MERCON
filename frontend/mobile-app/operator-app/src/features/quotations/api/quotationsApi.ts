@@ -98,6 +98,18 @@ export const quotationsApi = {
     await api.post('/quotations/bulk-delete', { ids });
   },
 
+  /**
+   * PUT /quotations/:id { is_active } for each one — the API has no bulk status route, and a
+   * PUT with only `is_active` changes nothing else. Returns the ids that failed.
+   */
+  async setActive(ids: string[], active: boolean): Promise<string[]> {
+    const failed: string[] = [];
+    for (const id of ids) {
+      try { await api.put(`/quotations/${id}`, { is_active: active }); } catch { failed.push(id); }
+    }
+    return failed;
+  },
+
   /** DELETE /quotations/:id — never forced either: one a trip uses is refused (409). */
   async remove(id: string): Promise<void> {
     await api.delete(`/quotations/${id}`);

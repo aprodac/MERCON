@@ -13,18 +13,26 @@
  * A company's shown rates go out as a PDF rate sheet. + adds one; the scale
  * icon opens the rate finder; ⋯ opens More — PDF / Excel export of one company
  * or every company, and Remove driver payouts under Manage.
+ *
+ * Select several (TestFlight: bulk select, filter and delete): "Select" beside the
+ * count, or long-press a quotation. Tick rows one by one, a whole "From <city>"
+ * group by its header box, or every quotation the search and filters leave with
+ * "All". The bar above the tab bar then sets them active / not active, sends them
+ * as one PDF, or deletes them — ones a trip uses are never deleted from the phone;
+ * the bar offers to set those not active instead.
  */
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, RefreshControl, SectionList, Text, TouchableOpacity, View, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, ChevronRight, CircleAlert, Clock, FileText, LayoutList, Moon, Pin, Rows3, SlidersHorizontal, Tag, Trash2, X } from 'lucide-react-native';
+import { ArrowLeft, ChevronRight, CircleAlert, Clock, FileText, LayoutList, Moon, Pin, Power, Rows3, SlidersHorizontal, Tag, Trash2, X } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { formatQuotationRef, lineTypeLabel } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { EmptyState, ErrorState, SkeletonBlock } from '@mercon/mobile-shared/ui';
 import { FilterChips } from '@/components/FilterChips';
 import { ListSearch, listPage } from '@/components/ListSearch';
+import { SELECTING_LIST_PADDING, SelectBox, SelectionBar, SelectToggle, useSelection } from '@/components/Selection';
 import { niceName } from '@/features/trips/create/components/ui';
 import {
   CompanyLogo, OPERATION_TONE, QuotationFilterSheet, QuotationRow, QuotationsHeader, QuotationsMoreSheet, RemovePayoutsSheet, RoutePriceCard, SORT_OPTIONS,
@@ -89,38 +97,6 @@ type CompanyListItem = { kind: 'company'; company: CompanySummary } | { kind: 'h
 export default function QuotationsScreen() {
   const router = useRouter();
   const { quotations, loading, error, refresh, isRefreshing } = useQuotations();
-  // Select several to delete (TestFlight 1 Nov 07:29: "bulk select delete option needed").
-  const [picked, setPicked] = useState<Set<string> | null>(null);
-  const [deleting, setDeleting] = useState(false);
-  const togglePick = (id: string) => setPicked((cur) => {
-    const next = new Set(cur ?? []);
-    if (next.has(id)) next.delete(id); else next.add(id);
-    return next;
-  });
-  const deletePicked = () => {
-    const ids = [...(picked ?? [])];
-    if (!ids.length) return;
-    Alert.alert(`Delete ${ids.length} quotation${ids.length === 1 ? '' : 's'}?`, 'This cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Delete',
-        style: 'destructive',
-        onPress: async () => {
-          setDeleting(true);
-          try {
-            await quotationsApi.bulkDelete(ids);
-            setPicked(null);
-            refresh();
-          } catch (e) {
-            const used = (e as { response?: { status?: number } })?.response?.status === 409;
-            Alert.alert('Not deleted', used ? 'Some of these are used by trips. Set them inactive instead, or delete them on the web.' : getApiErrorMessage(e));
-          } finally {
-            setDeleting(false);
-          }
-        },
-      },
-    ]);
-  };
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<QuotationStatusFilter>('all');
   const [filters, setFilters] = useState<QuotationFilters>(EMPTY_QUOTATION_FILTERS);
@@ -140,6 +116,7 @@ export default function QuotationsScreen() {
   const pick = (id: string | null) => {
     Haptics.selectionAsync().catch(() => {});
     if (id) markOpened(id);
+    sel.stop();
     setCustomerId(id);
     setQuery('');
   };
@@ -168,6 +145,75 @@ export default function QuotationsScreen() {
   );
   const filtered = useMemo(() => searched.filter((q) => matchesStatus(q, status) && matchesFilters(q, filters)), [searched, status, filters]);
   const sorted = useMemo(() => sortQuotations(filtered, sort), [filtered, sort]);
+
+  /* ── Select several (one company's list) ── */
+  const visibleIds = useMemo(() => (customerId ? sorted.map((q) => q.id) : []), [customerId, sorted]);
+  const sel = useSelection(visibleIds);
+  const [busy, setBusy] = useState(false);
+  const pickedQs = useMemo(() => { const on = new Set(sel.ids); return sorted.filter((q) => on.has(q.id)); }, [sel.ids, sorted]);
+  const startSelecting = (firstId?: string) => { setView('list'); sel.start(firstId); };
+  const plural = (n: number) => `${n} ${n === 1 ? 'quotation' : 'quotations'}`;
+  const finish = () => { sel.stop(); refresh(); };
+
+  const setActivePicked = async (active: boolean, list = pickedQs) => {
+    const ids = list.filter((q) => q.isActive !== active).map((q) => q.id);
+    if (!ids.length) { finish(); return; }
+    setBusy(true);
+    try {
+      const failed = await quotationsApi.setActive(ids, active);
+      if (failed.length) Alert.alert(`Changed ${ids.length - failed.length} of ${ids.length}`, 'Some could not be changed. Pull down to refresh and try again.');
+      finish();
+    } finally {
+      setBusy(false);
+    }
+  };
+  const statusPicked = () => {
+    const on = pickedQs.filter((q) => q.isActive).length;
+    const off = pickedQs.length - on;
+    Alert.alert(`Status of ${plural(pickedQs.length)}`, `${on} active · ${off} not active now`, [
+      { text: `Set active${off ? ` (${off})` : ''}`, onPress: () => setActivePicked(true) },
+      { text: `Set not active${on ? ` (${on})` : ''}`, onPress: () => setActivePicked(false) },
+      { text: 'Back', style: 'cancel' },
+    ]);
+  };
+  const pdfPicked = () => {
+    if (!customerId) return;
+    sendPdf(customerId, companyAll?.name ?? 'customer', pickedQs.map((q) => q.id));
+  };
+  const deletePicked = () => {
+    // A quotation a trip used is refused by the API (409) — split them out first and say so.
+    const used = pickedQs.filter((q) => q.tripCount > 0);
+    const free = pickedQs.filter((q) => q.tripCount === 0);
+    const remove = async () => {
+      setBusy(true);
+      try {
+        if (free.length) await quotationsApi.bulkDelete(free.map((q) => q.id));
+        finish();
+      } catch (e) {
+        const inUse = (e as { response?: { status?: number } })?.response?.status === 409;
+        Alert.alert('Not deleted', inUse ? 'Some of these are used by trips. Set them not active instead, or delete them on the web.' : getApiErrorMessage(e));
+      } finally {
+        setBusy(false);
+      }
+    };
+    if (!used.length) {
+      Alert.alert(`Delete ${plural(free.length)}?`, 'This cannot be undone.', [
+        { text: 'Keep', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: remove },
+      ]);
+      return;
+    }
+    const usedActive = used.filter((q) => q.isActive);
+    const buttons: { text: string; style?: 'cancel' | 'destructive'; onPress?: () => void }[] = [];
+    if (free.length) buttons.push({ text: `Delete the other ${free.length}`, style: 'destructive', onPress: remove });
+    if (usedActive.length) buttons.push({ text: `Set ${usedActive.length} not active`, onPress: () => setActivePicked(false, usedActive) });
+    buttons.push({ text: 'Back', style: 'cancel' });
+    Alert.alert(
+      `${used.length} of ${pickedQs.length} used by trips`,
+      `${used.length === 1 ? 'It keeps' : 'They keep'} the price on past trips, so ${used.length === 1 ? 'it is' : 'they are'} not deleted from the phone. Set ${used.length === 1 ? 'it' : 'them'} not active to stop offering ${used.length === 1 ? 'it' : 'them'}.`,
+      buttons,
+    );
+  };
 
   // Status pills count within the search and the sheet's filters.
   const counts = useMemo(() => {
@@ -360,7 +406,7 @@ export default function QuotationsScreen() {
         </View>
         {searchRow}
         {activeChips}
-        {sorted.length > 0 ? (
+        {sorted.length > 0 && !sel.selecting ? (
           <TouchableOpacity style={s.pdfBtn} activeOpacity={0.8} disabled={pdfBusy} onPress={() => sendPdf(customerId, c?.name ?? 'customer', sorted.map((q) => q.id))} accessibilityRole="button">
             {pdfBusy ? <ActivityIndicator size="small" color={INK} /> : <FileText size={16} color={INK} strokeWidth={2.3} />}
             <Text style={s.pdfText}>Send {sorted.length === scope.length ? 'all' : 'these'} {sorted.length} {sorted.length === 1 ? 'rate' : 'rates'} as PDF</Text>
@@ -370,14 +416,11 @@ export default function QuotationsScreen() {
           <Text style={listPage.count}>
             {view === 'route' ? `${routeGroups.length} ${routeGroups.length === 1 ? 'route' : 'routes'}  ·  ` : ''}{sorted.length} {sorted.length === 1 ? 'quotation' : 'quotations'}
           </Text>
-          {view === 'list' && sorted.length ? (
-            <TouchableOpacity onPress={() => setPicked((p) => (p ? null : new Set()))} hitSlop={8} style={{ marginRight: 10 }} accessibilityRole="button">
-              <Text style={s.selectText}>{picked ? 'Cancel' : 'Select'}</Text>
-            </TouchableOpacity>
-          ) : null}
+          <View style={{ flex: 1 }} />
+          {sorted.length ? <SelectToggle selecting={sel.selecting} onPress={() => (sel.selecting ? sel.stop() : startSelecting())} /> : null}
           <View style={s.toggle}>
             {([['list', LayoutList, 'List'], ['route', Rows3, 'By route']] as const).map(([key, Icon, label]) => (
-              <TouchableOpacity key={key} style={[s.toggleBtn, view === key && s.toggleOn]} onPress={() => { Haptics.selectionAsync().catch(() => {}); setView(key); }} accessibilityRole="button" accessibilityState={{ selected: view === key }}>
+              <TouchableOpacity key={key} style={[s.toggleBtn, view === key && s.toggleOn]} onPress={() => { Haptics.selectionAsync().catch(() => {}); if (key === 'route') sel.stop(); setView(key); }} accessibilityRole="button" accessibilityState={{ selected: view === key }}>
                 <Icon size={14} color={view === key ? INK : MUTED} strokeWidth={2.3} />
                 <Text style={[s.toggleText, view === key && { color: INK }]}>{label}</Text>
               </TouchableOpacity>
@@ -409,40 +452,51 @@ export default function QuotationsScreen() {
           <SectionList
             key="list"
             sections={sections}
+            extraData={sel.ids}
             keyExtractor={(item) => item.id}
-            contentContainerStyle={listPage.list}
+            contentContainerStyle={[listPage.list, sel.selecting && { paddingBottom: SELECTING_LIST_PADDING }]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             stickySectionHeadersEnabled
             ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
             refreshControl={refreshControl}
             ListHeaderComponent={header}
-            renderSectionHeader={({ section }) => (section.title ? (
-              <View style={s.section}>
-                <Text style={s.sectionTitle}>From {section.title}</Text>
-                <Text style={s.sectionCount}>{section.data.length}</Text>
-              </View>
-            ) : null)}
+            renderSectionHeader={({ section }) => {
+              if (!section.title) return null;
+              const ids = section.data.map((q) => q.id);
+              const n = ids.filter((id) => sel.has(id)).length;
+              const inner = (
+                <>
+                  {sel.selecting ? <SelectBox on={n === ids.length} partial={n > 0 && n < ids.length} size={20} /> : null}
+                  <Text style={s.sectionTitle}>From {section.title}</Text>
+                  <Text style={s.sectionCount}>{sel.selecting && n ? `${n}/${ids.length}` : section.data.length}</Text>
+                </>
+              );
+              return sel.selecting ? (
+                <TouchableOpacity style={s.section} activeOpacity={0.7} onPress={() => sel.toggleMany(ids)} accessibilityRole="checkbox" accessibilityState={{ checked: n === ids.length ? true : n ? 'mixed' : false }} accessibilityLabel={`Select all from ${section.title}`}>
+                  {inner}
+                </TouchableOpacity>
+              ) : <View style={s.section}>{inner}</View>;
+            }}
             renderItem={({ item }) => (
-              <QuotationRow quotation={item} hideCustomer selected={picked ? picked.has(item.id) : undefined}
-                onPress={() => (picked ? togglePick(item.id) : open(item.id))}
-                onLongPress={() => { Haptics.selectionAsync().catch(() => {}); togglePick(item.id); }} />
+              <QuotationRow quotation={item} hideCustomer selected={sel.selecting ? sel.has(item.id) : undefined}
+                onPress={() => (sel.selecting ? sel.toggle(item.id) : open(item.id))}
+                onLongPress={() => (sel.selecting ? sel.toggle(item.id) : startSelecting(item.id))} />
             )}
             ListEmptyComponent={empty}
           />
         )}
-        {picked && view === 'list' ? (
-          <View style={s.pickBar}>
-            <TouchableOpacity onPress={() => setPicked(picked.size === sorted.length ? new Set() : new Set(sorted.map((q) => q.id)))} hitSlop={8} accessibilityRole="button">
-              <Text style={s.selectText}>{picked.size === sorted.length ? 'None' : 'All'}</Text>
-            </TouchableOpacity>
-            <Text style={s.pickCount}>{picked.size} selected</Text>
-            <TouchableOpacity style={[s.pickDelete, (!picked.size || deleting) && { opacity: 0.4 }]} disabled={!picked.size || deleting} onPress={deletePicked} accessibilityRole="button">
-              {deleting ? <ActivityIndicator size="small" color="#fff" /> : <Trash2 size={16} color="#fff" />}
-              <Text style={s.pickDeleteText}>Delete</Text>
-            </TouchableOpacity>
-          </View>
-        ) : null}
+        <SelectionBar
+          selection={sel}
+          total={sorted.length}
+          noun={['quotation', 'quotations']}
+          busy={busy || pdfBusy}
+          actions={[
+            { key: 'status', label: 'Status', Icon: Power, onPress: statusPicked },
+            { key: 'pdf', label: 'PDF', Icon: FileText, onPress: pdfPicked },
+            { key: 'delete', label: 'Delete', Icon: Trash2, onPress: deletePicked, danger: true },
+          ]}
+        />
         {sheetEl}
         {payoutSheetEl}
         {moreSheetEl}
@@ -562,11 +616,6 @@ function Flag({ Icon, color, text }: { Icon: typeof Clock; color: string; text: 
 }
 
 const s = StyleSheet.create({
-  selectText: { fontSize: 13.5, fontWeight: '800', color: '#2563EB' },
-  pickBar: { position: 'absolute', left: 16, right: 16, bottom: 24, flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: '#fff', borderRadius: 16, paddingHorizontal: 16, paddingVertical: 10, borderWidth: 1, borderColor: '#E4E4E7', shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6 },
-  pickCount: { flex: 1, fontSize: 14, fontWeight: '700', color: INK },
-  pickDelete: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#B42318', borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 },
-  pickDeleteText: { color: '#fff', fontSize: 14, fontWeight: '800' },
   company: { gap: 10, backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E9E9EC', paddingVertical: 12, paddingHorizontal: 14 },
   companyTop: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   companyTags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
