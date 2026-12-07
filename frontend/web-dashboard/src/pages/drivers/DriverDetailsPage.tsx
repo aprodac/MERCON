@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
+import { DriverMonthKanakku } from '@/components/drivers/DriverMonthKanakku';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -834,6 +835,11 @@ export default function DriverDetailsPage() {
             />
           </div>
 
+        </div>
+
+        {/* The driver's month: trips, bata, advances and what is left to settle */}
+        <div className="mt-4">
+          <DriverMonthKanakku driverId={driver.id} />
         </div>
 
         <DriverPhoneSheet driverId={driver.id} driverName={driverName} open={phoneSheetOpen} onOpenChange={setPhoneSheetOpen} />

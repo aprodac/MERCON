@@ -42,6 +42,7 @@ import { DriverPhoneLine, TripDriverTrailList, currentAcknowledgement } from '@/
 import { driverPhoneKey } from '@/components/drivers/phone/DriverPhoneSheet';
 import { driverPhoneService } from '@/services/driverPhoneService';
 import { useModuleEnabled } from '@/components/auth/RequireModule';
+import { TripKanakkuCard } from '@/components/trips/details/TripKanakkuCard';
 import { Banner, FinancialSummary, PaperworkSection, PreTripChecks, TimeOnRoad, TripSummary, TruckDriverOverlay } from '@/components/trips/details/TripDetailsBits';
 import { statusChip, tripPhaseOf } from '@/components/trips/details/tripStatus';
 import { fleetLiveService } from '@/services/fleetLiveService';
@@ -116,6 +117,7 @@ export default function TripDetailsPage() {
   const navigate = useNavigate();
   // Trip costs are Expenses records; with that module off its pages bounce to the landing page.
   const expensesEnabled = useModuleEnabled('expenses');
+  const financeEnabled = useModuleEnabled('finance');
   const queryClient = useQueryClient();
   const tz = useDeploymentTimezone();
 
@@ -858,6 +860,11 @@ export default function TripDetailsPage() {
             </div>
           </div>
         </div>
+
+        {/* The driver's trip kanakku: advance, bata, road costs, balance */}
+        {!is3PL && expensesEnabled && (trip.driver?.id || tripDriverId) && (
+          <TripKanakkuCard tripId={trip.id} driverPhone={(trip as any).driver?.phone_primary ?? null} financeEnabled={financeEnabled} />
+        )}
       </div>
 
       {/* ── Slide-Over Sheet Drawer: Full Activity Log ── */}

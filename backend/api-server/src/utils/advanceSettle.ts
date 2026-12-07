@@ -25,7 +25,7 @@ export function advanceStatusFor(amount: number, applied: number): 'Open' | 'Par
   return applied >= amount - 0.005 ? 'FullyApplied' : 'PartiallyApplied';
 }
 
-async function moveAdvance(tx: Prisma.TransactionClient, advanceId: string, delta: number) {
+export async function moveAdvance(tx: Prisma.TransactionClient, advanceId: string, delta: number) {
   const a = await tx.advance.findUnique({ where: { id: advanceId } });
   if (!a) throw new AccountingError('Advance not found', 'NOT_FOUND', 404);
   const applied = r2(Number(a.applied_amount) + delta);

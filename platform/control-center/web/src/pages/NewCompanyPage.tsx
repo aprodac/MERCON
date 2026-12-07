@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Boxes, Check, CheckCircle2, Copy, PlugZap, RefreshCw, Server, TriangleAlert } from 'lucide-react';
-import { BUSINESS_PACKS, MODULES, PLANS, TRIAL_DAYS, TRIAL_PLAN, packSelection, planDef } from '@mercon/shared-types';
+import { BUSINESS_PACKS, COMPANY_REGIONS, MODULES, PLANS, TRIAL_DAYS, TRIAL_PLAN, packSelection, planDef, type CompanyRegionKey } from '@mercon/shared-types';
 import { ApiError, api, type Company, type CompanyStatus } from '../api';
 import { randomPassword, type Made } from '../accounts';
 import { slugUser } from '../invite';
@@ -31,6 +31,7 @@ export default function NewCompanyPage() {
   const [codeTouched, setCodeTouched] = useState(false);
   const [notes, setNotes] = useState('');
   const [pack, setPack] = useState<string>('contract');
+  const [region, setRegion] = useState<CompanyRegionKey>('SA');
   const [brand, setBrand] = useState<BrandDraft>({ appName: '', legalName: '', color: '#FD4D03', logo: null });
   const [web, setWeb] = useState('');
   const [apiBase, setApiBase] = useState('');
@@ -45,7 +46,10 @@ export default function NewCompanyPage() {
   if (!can.connect(me)) return <Page title="New company"><p className="text-sm text-muted">Only an Owner or Engineer can add companies.</p></Page>;
 
   const effectiveApi = apiTouched ? apiBase : web ? `${web.replace(/\/+$/, '')}/api` : '';
-  const sel = packSelection(BUSINESS_PACKS.find((p) => p.key === pack)!);
+  const packSel = packSelection(BUSINESS_PACKS.find((p) => p.key === pack)!);
+  // ZATCA is Saudi e-invoicing: off for companies outside Saudi Arabia
+  const sel = region === 'SA' ? packSel : { ...packSel, enabledModules: packSel.enabledModules.filter((m) => m !== 'zatca') };
+  const regionDef = COMPANY_REGIONS.find((r) => r.key === region)!;
   const valid = [
     name.trim().length >= 2 && /^[a-z0-9][a-z0-9-]{0,62}$/.test(key) && (!appCode || /^[A-Z0-9]{3,12}$/.test(appCode)),
     !!pack,
@@ -73,7 +77,7 @@ export default function NewCompanyPage() {
         await api('/clients/' + c.id + '/config', {
           method: 'PUT',
           body: {
-            enabledModules: sel.enabledModules, disabledFeatures: sel.disabledFeatures, pack,
+            enabledModules: sel.enabledModules, disabledFeatures: sel.disabledFeatures, pack, region,
             appName: brand.appName.trim(), ...(brand.legalName.trim() ? { companyLegalName: brand.legalName.trim() } : {}),
             primaryColor: brand.color.toUpperCase(), logoUrl: brand.logo,
           },
@@ -121,6 +125,11 @@ export default function NewCompanyPage() {
             </Field>
             <Field label="Company code (Linaul apps)" hint="Drivers and operators type it in the Linaul app to reach this company (e.g. MMT). Leave empty if they use their own-brand apps.">
               <input id="company-app-code" className={cn(inputCls, 'font-mono uppercase')} value={appCode} maxLength={12} onChange={(e) => { setCodeTouched(true); setAppCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '')); }} />
+            </Field>
+            <Field label="Country" hint="Sets the company's timezone, phone country code and accounting currency.">
+              <div role="radiogroup" aria-label="Country" className="inline-flex flex-wrap gap-1 self-start rounded-lg bg-sunk p-1">
+                {COMPANY_REGIONS.map((r) => <button key={r.key} type="button" role="radio" aria-checked={region === r.key} onClick={() => setRegion(r.key)} className={cn('rounded-md px-3 py-1.5 text-[13px] font-semibold', region === r.key ? 'bg-surface shadow-sm' : 'text-muted')}>{r.label}</button>)}
+              </div>
             </Field>
             <Field label="Status">
               <div role="radiogroup" aria-label="Status" className="inline-flex flex-wrap gap-1 self-start rounded-lg bg-sunk p-1">
@@ -230,6 +239,7 @@ export default function NewCompanyPage() {
               <dt className="text-muted">Company</dt><dd className="font-semibold">{name} <span className="font-mono text-[12px] text-muted">({key})</span></dd>
               <dt className="text-muted">App code</dt><dd className="font-mono">{appCode || '— (not in the Linaul apps)'}</dd>
               <dt className="text-muted">Plan</dt><dd>{planDef(plan)?.label}{status === 'Trial' ? ` · ${TRIAL_DAYS}-day trial` : ''} · {planDef(plan)?.limits.drivers ?? 'no limit on'} drivers, {planDef(plan)?.limits.users ?? 'no limit on'} office users</dd>
+              <dt className="text-muted">Country</dt><dd>{regionDef.label} · {regionDef.baseCurrency} · {regionDef.defaultCountryDialCode} · {regionDef.timezone}</dd>
               <dt className="text-muted">Status</dt><dd>{status} · {ring === 'pilot' ? 'pilot ring' : 'everyone ring'}</dd>
               <dt className="text-muted">Kind of business</dt><dd>{BUSINESS_PACKS.find((p) => p.key === pack)?.label} · {sel.enabledModules.length} modules</dd>
               <dt className="text-muted">Name in the apps</dt><dd>{brand.appName}</dd>

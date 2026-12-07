@@ -46,6 +46,8 @@ import { Combobox } from '@/components/ui/combobox';
 import StatusBadge from '@/components/ui/StatusBadge';
 import DriverImageUploader from '@/components/ui/DriverImageUploader';
 import { cn } from '@/lib/utils';
+import { driverIdFormats, isValidDriverLicence, isValidDriverPhone } from '@mercon/shared-types';
+import { useDeploymentCountry } from '@/hooks/useBranding';
 
 export interface DriverDocumentFile {
   id: string;
@@ -102,6 +104,7 @@ export default function EditDriverPage() {
     status: 'Available' as DriverStatus,
     assigned_vehicle_id: '',
     avatar_url: null as string | null,
+    bata_per_day: '',
   });
   // Driver app password — optional; blank keeps the current one.
   const [appPassword, setAppPassword] = useState('');
@@ -122,6 +125,7 @@ export default function EditDriverPage() {
         status: driver.status || 'Available',
         assigned_vehicle_id: driver.assignedVehicleId || '',
         avatar_url: driver.avatar_url || null,
+        bata_per_day: driver.bata_per_day != null ? String(Number(driver.bata_per_day)) : '',
       });
     }
   }, [driver]);
@@ -159,6 +163,7 @@ export default function EditDriverPage() {
         status: driver.status || 'Available',
         assigned_vehicle_id: driver.assignedVehicleId || '',
         avatar_url: driver.avatar_url || null,
+        bata_per_day: driver.bata_per_day != null ? String(Number(driver.bata_per_day)) : '',
       });
       setFiles([]);
       setAppPassword('');
@@ -206,14 +211,10 @@ export default function EditDriverPage() {
     },
   });
 
-  const validateSaudiPhone = (phone: string) => {
-    const clean = phone.replace(/[\s-]/g, '');
-    return /^(\+966|00966|0)?5\d{8}$/.test(clean);
-  };
-
-  const validateSaudiLicense = (license: string) => {
-    return /^[12]\d{9}$/.test(license.trim());
-  };
+  // Saudi or Indian formats; the labels follow the company's country
+  const formats = driverIdFormats(useDeploymentCountry());
+  const validateSaudiPhone = isValidDriverPhone;
+  const validateSaudiLicense = isValidDriverLicence;
 
   const isExpiryValid = formData.license_expiry ? new Date(formData.license_expiry) > new Date() : false;
   const isExpired = formData.license_expiry !== '' && !isExpiryValid;
@@ -242,10 +243,11 @@ export default function EditDriverPage() {
     if (!formData.first_name.trim()) return setError('First name is required.');
     if (!formData.last_name.trim()) return setError('Last name is required.');
     if (!formData.phone_primary.trim()) return setError('Primary phone number is required.');
-    if (!isPhoneValid) return setError('Invalid Saudi phone number. Must start with 5 and be exactly 9 digits.');
+    if (!isPhoneValid) return setError(`Invalid phone number. ${formats.phoneHint}`);
     if (!formData.license_number.trim()) return setError('License number is required.');
     if (!isLicenseValid)
-      return setError('Invalid Saudi ID/Iqama/License. Must be exactly 10 digits starting with 1 or 2.');
+      return setError(`Invalid licence number. ${formats.licenceHint}`);
+    if (formData.bata_per_day !== '' && !(Number(formData.bata_per_day) >= 0)) return setError('Bata per day must be an amount.');
     if (!formData.license_expiry || Number.isNaN(new Date(formData.license_expiry).getTime())) {
       setError('License Expiry is required and must be a valid date.');
       return;
@@ -262,9 +264,10 @@ export default function EditDriverPage() {
     }
     if (!id) return;
 
-    const { license_expiry, assigned_vehicle_id, ...profile } = formData;
+    const { license_expiry, assigned_vehicle_id, bata_per_day, ...profile } = formData;
     updateMutation.mutate({
       ...profile,
+      bata_per_day: bata_per_day === '' ? null : Number(bata_per_day),
       ...(expiryChanged ? { license_expiry } : {}),
       ...(truckChanged ? { truck: assigned_vehicle_id || null } : {}),
     });
@@ -391,12 +394,12 @@ export default function EditDriverPage() {
                         id="phone_primary"
                         value={formData.phone_primary}
                         onChange={(val) => handleChange('phone_primary', val)}
-                        placeholder="50 000 0000"
+                        placeholder={formats.phonePlaceholder}
                         className="h-8 text-xs"
                       />
                       {formData.phone_primary.trim() !== '' && !isPhoneValid && (
                         <p className="text-[10px] text-rose-500 font-semibold mt-0.5">
-                          Must start with 5 and be exactly 9 digits.
+                          {formats.phoneHint}
                         </p>
                       )}
                     </div>
@@ -443,19 +446,19 @@ export default function EditDriverPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div className="space-y-1">
                       <Label htmlFor="license_number" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1">
-                        <Fingerprint className="w-3 h-3 text-slate-400" /> Saudi Iqama / License ID <span className="text-rose-500">*</span>
+                        <Fingerprint className="w-3 h-3 text-slate-400" /> {formats.licenceLabel} <span className="text-rose-500">*</span>
                       </Label>
                       <Input
                         id="license_number"
                         type="text"
-                        placeholder="e.g. 1012345678"
+                        placeholder={`e.g. ${formats.licencePlaceholder}`}
                         value={formData.license_number}
                         onChange={(e) => handleChange('license_number', e.target.value)}
                         className="h-8 text-xs font-mono font-bold"
                       />
                       {formData.license_number.trim() !== '' && !isLicenseValid && (
                         <p className="text-[10px] text-rose-500 font-semibold mt-0.5">
-                          Must be exactly 10 digits starting with 1 or 2.
+                          {formats.licenceHint}
                         </p>
                       )}
                     </div>
@@ -478,6 +481,23 @@ export default function EditDriverPage() {
                           {expiryChanged ? 'License is expired — choose a future date.' : 'License is expired — other changes can still be saved.'}
                         </p>
                       )}
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label htmlFor="bata_per_day" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                        Bata per day
+                      </Label>
+                      <Input
+                        id="bata_per_day"
+                        type="number"
+                        min={0}
+                        inputMode="decimal"
+                        placeholder="Company default"
+                        value={formData.bata_per_day}
+                        onChange={(e) => handleChange('bata_per_day', e.target.value)}
+                        className="h-8 text-xs font-medium"
+                      />
+                      <p className="text-[10px] text-slate-400">Daily allowance on the road. Empty uses the company rate.</p>
                     </div>
                   </div>
                 </div>
@@ -711,7 +731,7 @@ export default function EditDriverPage() {
                     </span>
                     <span className="text-[11px] font-mono font-bold text-slate-800 dark:text-slate-200 truncate">
                       {formData.phone_primary
-                        ? `+966 ${formData.phone_primary.replace(/^(\+966|00966|0)/, '').replace(/[\s-]/g, '')}`
+                        ? formData.phone_primary
                         : <span className="text-slate-400 italic font-normal">Not set</span>}
                     </span>
                   </div>

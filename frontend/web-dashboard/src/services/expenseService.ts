@@ -14,6 +14,9 @@ export interface Expense {
   tripId?: string | null;
   /** Bank or cash GL account a paid expense came out of. */
   paymentAccountId?: string | null;
+  /** The driver paid it on the road; with advanceId, out of that cash advance. */
+  paid_by_driver?: boolean;
+  advanceId?: string | null;
   /** It has a posted ledger entry (list, create and update responses). */
   ledger_posted?: boolean;
   /** Returned by create / update: what happened in the ledger. */
@@ -73,6 +76,10 @@ export interface CreateExpensePayload {
   description?: string;
   bill_issued_date?: string | null;
   bill_paid_date?: string | null;
+  /** The driver paid it on the road (driver's trip kanakku). */
+  paid_by_driver?: boolean;
+  /** Paid out of this cash advance given to the driver; makes it Paid, from the advance. */
+  advance_id?: string | null;
 }
 
 export interface UpdateExpensePayload extends Partial<CreateExpensePayload> {}
@@ -140,6 +147,8 @@ export interface ExpenseLedgerSetup {
   category_accounts: Record<string, string>;
   payable_account_id: string | null;
   vat_input_account_id?: string | null;
+  /** Driver / employee advances (Asset). */
+  employee_advance_account_id?: string | null;
   unposted_count: number;
 }
 
@@ -212,7 +221,7 @@ export const expenseService = {
     return res.data.data;
   },
 
-  async updateLedgerSetup(body: { default_expense_account_id: string | null; category_accounts: Record<string, string>; payable_account_id?: string | null; vat_input_account_id?: string | null }): Promise<void> {
+  async updateLedgerSetup(body: { default_expense_account_id: string | null; category_accounts: Record<string, string>; payable_account_id?: string | null; vat_input_account_id?: string | null; employee_advance_account_id?: string | null }): Promise<void> {
     await api.put('/expenses/ledger/setup', body);
   },
 

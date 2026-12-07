@@ -18,12 +18,13 @@ export const CATEGORY_TONE: Record<string, ChipTone> = {
   'Vehicle Maintenance': 'orange',
   Tyres: 'brand',
   'Government Fees': 'negative',
+  Bata: 'violet',
   Other: 'neutral',
 };
 export const categoryTone = (category: string | null | undefined): ChipTone => CATEGORY_TONE[category ?? ''] ?? 'neutral';
 
 /** Categories that are pay for people: offer the driver link first. */
-export const DRIVER_CATEGORIES = ['Salary', 'Salary Advance'];
+export const DRIVER_CATEGORIES = ['Salary', 'Salary Advance', 'Bata'];
 
 export type LinkKind = 'trip' | 'vehicle' | 'driver' | 'overhead';
 export const LINK_KINDS: LinkKind[] = ['trip', 'vehicle', 'driver', 'overhead'];

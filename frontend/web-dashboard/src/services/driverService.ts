@@ -20,6 +20,8 @@ export interface Driver {
   createdAt: string;
   assignedVehicleId: string | null;
   assignedVehicle?: Vehicle | null;
+  /** Bata per trip day; null = the company default (Settings). */
+  bata_per_day?: number | string | null;
   trips?: any[];
   documents?: Document[];
   /** Lifetime driver payout across every trip (not just the in-progress ones `trips` carries). */
@@ -57,6 +59,8 @@ export interface CreateDriverPayload {
   license_expiry: string;
   assigned_vehicle_id?: string | null;
   avatar_url?: string | null;
+  /** Bata per trip day; null = the company default. */
+  bata_per_day?: number | null;
 }
 
 export interface DriverUsage {
@@ -220,3 +224,23 @@ export const driverService = {
     return res.data.data;
   },
 };
+
+export interface DriverMonthKanakku {
+  driver: { id: string; name: string | null; ref_id: string | null; bata_per_day: number | null };
+  month: string;
+  currency: string;
+  rows: {
+    trip_id: string; ref_id: string | null; status: string; start: string | null; days: number;
+    advance_given: number; bata: number; other_spend: number; with_driver: number; own_money: number; balance: number;
+  }[];
+  totals: {
+    trips: number; days: number; advance_given: number; bata_on_trips: number; bata_off_trip: number; bata: number;
+    other_spend: number; with_driver: number; own_money: number; balance: number;
+  };
+}
+
+/** A driver's month: trips, bata, advances and balances. `month` is YYYY-MM. */
+export async function getDriverMonthKanakku(driverId: string, month: string): Promise<DriverMonthKanakku> {
+  const res = await api.get<ApiResponse<DriverMonthKanakku>>(`/drivers/${driverId}/kanakku`, { params: { month } });
+  return res.data.data;
+}

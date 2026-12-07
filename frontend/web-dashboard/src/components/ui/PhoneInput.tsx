@@ -3,6 +3,7 @@ import { COUNTRY_CODES, DEFAULT_COUNTRY, type CountryCode } from '@mercon/shared
 import { ChevronDown, Search } from 'lucide-react';
 import { Input } from './input';
 import CountryFlag from './CountryFlag';
+import { useDeploymentCountry } from '@/hooks/useBranding';
 
 export interface PhoneInputProps {
   value?: string;
@@ -17,10 +18,10 @@ export interface PhoneInputProps {
 }
 
 /** Helper to parse a raw string into matched CountryCode and raw national digits */
-export function parsePhoneNumber(raw: string = ''): { country: CountryCode; nationalNumber: string } {
+export function parsePhoneNumber(raw: string = '', fallback: CountryCode = DEFAULT_COUNTRY): { country: CountryCode; nationalNumber: string } {
   const trimmed = raw.trim();
   if (!trimmed) {
-    return { country: DEFAULT_COUNTRY, nationalNumber: '' };
+    return { country: fallback, nationalNumber: '' };
   }
 
   // Check if string matches any known dial code prefix
@@ -45,7 +46,10 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
   required = false,
   autoFocus = false,
 }) => {
-  const [selectedCountry, setSelectedCountry] = useState<CountryCode>(DEFAULT_COUNTRY);
+  // An empty number starts on the company's own country (India for an Indian client)
+  const deploymentCountry = useDeploymentCountry();
+  const homeCountry = COUNTRY_CODES.find((c) => c.code === deploymentCountry) ?? DEFAULT_COUNTRY;
+  const [selectedCountry, setSelectedCountry] = useState<CountryCode>(homeCountry);
   const [nationalNumber, setNationalNumber] = useState<string>('');
   const [isOpen, setIsOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -53,10 +57,10 @@ export const PhoneInput: React.FC<PhoneInputProps> = ({
 
   // Sync internal state whenever external `value` changes
   useEffect(() => {
-    const parsed = parsePhoneNumber(value);
+    const parsed = parsePhoneNumber(value, homeCountry);
     setSelectedCountry(parsed.country);
     setNationalNumber(parsed.nationalNumber);
-  }, [value]);
+  }, [value, homeCountry]);
 
   // Close dropdown on outside click
   useEffect(() => {

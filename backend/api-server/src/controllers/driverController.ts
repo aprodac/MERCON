@@ -378,7 +378,7 @@ export const getDriverById = async (req: Request, res: Response) => {
 
 export const createDriver = async (req: Request, res: Response) => {
   try {
-    const { first_name, last_name, phone_primary, license_number, license_expiry, assigned_vehicle_id, avatar_url } = req.body; // validated by createDriverBody
+    const { first_name, last_name, phone_primary, license_number, license_expiry, assigned_vehicle_id, avatar_url, bata_per_day } = req.body; // validated by createDriverBody
 
     // Linaul plan limit on active drivers.
     const noRoom = await noRoomMessage('drivers');
@@ -403,6 +403,7 @@ export const createDriver = async (req: Request, res: Response) => {
         license_number: String(license_number).trim(),
         license_expiry: new Date(license_expiry),
         avatar_url: avatar_url || null,
+        bata_per_day: bata_per_day ?? null,
         created_by: (req as any).user?.id
       }
     });

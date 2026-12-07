@@ -21,6 +21,8 @@ import { getProgressSteps, restoreStepBackPhotosHandler, undoStepBackHandler, st
 import { getDriverRecommendations, getVehicleRecommendations } from '../controllers/fleetDispatchController';
 import { getTimesToCheck } from '../controllers/documentController';
 
+import { getTripKanakkuHandler, offsetTripKanakkuHandler } from '../controllers/driverKanakkuController';
+
 const router = Router();
 
 router.use(authenticateJWT);
@@ -51,6 +53,9 @@ router.get('/', validate({ query: listQuery }), getTrips);
 router.get('/export', exportTrips);
 router.post('/', validate({ body: createTripBody }), createTrip);
 router.get('/:id', getTripById);
+// The driver's trip kanakku: advance given, bata, what the driver spent, balance
+router.get('/:id/kanakku', validate({ params: idParam }), getTripKanakkuHandler);
+router.post('/:id/kanakku/offset', validate({ params: idParam }), offsetTripKanakkuHandler);
 // What the driver was sent for this trip, whether it reached the phone, and what they did.
 router.get('/:id/driver-trail', getTripDriverTrail);
 router.patch('/:id/status', updateTripStatus);

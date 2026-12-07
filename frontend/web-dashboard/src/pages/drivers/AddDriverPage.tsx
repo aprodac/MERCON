@@ -36,6 +36,8 @@ import DriverImageUploader from '@/components/ui/DriverImageUploader';
 import { driverPhotoUrl } from '@/lib/documents';
 import { useFormKeyboardShortcuts } from '@/hooks/useFormKeyboardShortcuts';
 import { KbdBadge } from '@/components/ui/KbdBadge';
+import { driverIdFormats, isValidDriverLicence, isValidDriverPhone } from '@mercon/shared-types';
+import { useDeploymentCountry } from '@/hooks/useBranding';
 
 const EMPTY_FORM = {
   first_name: '',
@@ -45,6 +47,7 @@ const EMPTY_FORM = {
   license_expiry: '',
   assigned_vehicle_id: '',
   avatar_url: null as string | null,
+  bata_per_day: '',
 };
 
 export interface DriverDocumentFile {
@@ -124,14 +127,10 @@ export default function AddDriverPage() {
     },
   });
 
-  const validateSaudiPhone = (phone: string) => {
-    const clean = phone.replace(/[\s-]/g, '');
-    return /^(\+966|00966|0)?5\d{8}$/.test(clean);
-  };
-
-  const validateSaudiLicense = (license: string) => {
-    return /^[12]\d{9}$/.test(license.trim());
-  };
+  // Saudi or Indian formats; the labels follow the company's country
+  const formats = driverIdFormats(useDeploymentCountry());
+  const validateSaudiPhone = isValidDriverPhone;
+  const validateSaudiLicense = isValidDriverLicence;
 
   const isExpiryValid = formData.license_expiry ? new Date(formData.license_expiry) > new Date() : false;
   const isExpired = formData.license_expiry !== '' && !isExpiryValid;
@@ -153,9 +152,10 @@ export default function AddDriverPage() {
     if (!formData.first_name.trim()) return setError('First name is required');
     if (!formData.last_name.trim()) return setError('Last name is required');
     if (!formData.phone_primary.trim()) return setError('Primary phone number is required');
-    if (!isPhoneValid) return setError('Invalid Saudi phone number. Must start with 5 and be exactly 9 digits.');
+    if (!isPhoneValid) return setError(`Invalid phone number. ${formats.phoneHint}`);
     if (!formData.license_number.trim()) return setError('License number is required');
-    if (!isLicenseValid) return setError('Invalid Saudi ID/Iqama/License. Must be exactly 10 digits starting with 1 or 2.');
+    if (!isLicenseValid) return setError(`Invalid licence number. ${formats.licenceHint}`);
+    if (formData.bata_per_day !== '' && !(Number(formData.bata_per_day) >= 0)) return setError('Bata per day must be an amount');
     if (!formData.license_expiry) return setError('License expiry date is required');
     if (!isExpiryValid) {
       return setError('License is already expired. Only drivers with a valid, future-dated license can be added.');
@@ -169,6 +169,7 @@ export default function AddDriverPage() {
       license_expiry: formData.license_expiry,
       assigned_vehicle_id: formData.assigned_vehicle_id || undefined,
       avatar_url: formData.avatar_url || undefined,
+      ...(formData.bata_per_day !== '' ? { bata_per_day: Number(formData.bata_per_day) } : {}),
     });
   };
 
@@ -176,8 +177,8 @@ export default function AddDriverPage() {
   const completionFields = [
     { label: 'First Name', filled: formData.first_name.trim() !== '' },
     { label: 'Last Name', filled: formData.last_name.trim() !== '' },
-    { label: 'Saudi Phone Number', filled: formData.phone_primary.trim() !== '' && isPhoneValid },
-    { label: 'Saudi License Number', filled: formData.license_number.trim() !== '' && isLicenseValid },
+    { label: formats.phoneLabel, filled: formData.phone_primary.trim() !== '' && isPhoneValid },
+    { label: formats.licenceLabel, filled: formData.license_number.trim() !== '' && isLicenseValid },
     { label: 'License Expiry', filled: formData.license_expiry !== '' && isExpiryValid },
   ];
   const filledCount = completionFields.filter(f => f.filled).length;
@@ -301,11 +302,11 @@ export default function AddDriverPage() {
                           id="phone_primary"
                           value={formData.phone_primary}
                           onChange={(val) => handleChange('phone_primary', val)}
-                          placeholder="50 000 0000"
+                          placeholder={formats.phonePlaceholder}
                         />
                         {formData.phone_primary.trim() !== '' && !isPhoneValid && (
                           <p className="text-[10px] text-rose-500 font-semibold mt-0.5">
-                            Must start with 5 and be exactly 9 digits.
+                            {formats.phoneHint}
                           </p>
                         )}
                       </div>
@@ -345,19 +346,19 @@ export default function AddDriverPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div className="space-y-1">
                       <Label htmlFor="license_number" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                        Saudi License ID <span className="text-rose-500">*</span>
+                        {formats.licenceLabel} <span className="text-rose-500">*</span>
                       </Label>
                       <Input
                         id="license_number"
                         type="text"
-                        placeholder="e.g. 10XXXXXXXX"
+                        placeholder={`e.g. ${formats.licencePlaceholder}`}
                         value={formData.license_number}
                         onChange={(e) => handleChange('license_number', e.target.value)}
                         className="h-8 text-xs font-mono font-medium"
                       />
                       {formData.license_number.trim() !== '' && !isLicenseValid && (
                         <p className="text-[10px] text-rose-500 font-semibold mt-0.5">
-                          Must be exactly 10 digits starting with 1 or 2.
+                          {formats.licenceHint}
                         </p>
                       )}
                     </div>
@@ -374,6 +375,23 @@ export default function AddDriverPage() {
                         error={isExpired}
                         minDate={new Date()}
                       />
+                    </div>
+
+                    <div className="space-y-1">
+                      <Label htmlFor="bata_per_day" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                        Bata per day
+                      </Label>
+                      <Input
+                        id="bata_per_day"
+                        type="number"
+                        min={0}
+                        inputMode="decimal"
+                        placeholder="Company default"
+                        value={formData.bata_per_day}
+                        onChange={(e) => handleChange('bata_per_day', e.target.value)}
+                        className="h-8 text-xs font-medium"
+                      />
+                      <p className="text-[10px] text-slate-400">Daily allowance on the road. Empty uses the company rate.</p>
                     </div>
                   </div>
                 </div>

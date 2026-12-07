@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { normalizeSaudiPlate } from '@mercon/shared-types';
+import { isValidDriverLicence, isValidDriverPhone, normalizeSaudiPlate } from '@mercon/shared-types';
 
 /** Heaviest payload a truck in this fleet can carry (40 ft trailer ≈ 30 t) — anything above is a typo. */
 const MAX_PAYLOAD_KG = 60000;
@@ -143,22 +143,19 @@ const saudiTrailerPlateSchema = z.preprocess((val) => {
   message: 'Invalid Saudi trailer plate (e.g., DRA-6484 or 1234 ABC)',
 }).optional().nullable());
 
+// Saudi or Indian mobile (isValidDriverPhone in @mercon/shared-types)
 const saudiPhoneSchema = z.preprocess(
   (val) => (val === null || val === undefined ? val : String(val)),
-  z.string().refine((val) => {
-    const clean = val.replace(/[\s-]/g, '');
-    return /^(\+966|00966|0)?5\d{8}$/.test(clean);
-  }, {
-    message: 'Invalid Saudi phone number. Must be exactly 9 digits starting with 5 (e.g., +966 500000000)',
+  z.string().refine((val) => isValidDriverPhone(val), {
+    message: 'Invalid phone number. Saudi: 9 digits starting with 5 (+966 500000000). India: 10 digits starting with 6–9 (+91 98765 43210).',
   })
 );
 
+// Saudi ID/Iqama/licence or Indian driving licence (isValidDriverLicence in @mercon/shared-types)
 const saudiLicenseSchema = z.preprocess(
   (val) => (val === null || val === undefined ? val : String(val)),
-  z.string().refine((val) => {
-    return /^[12]\d{9}$/.test(val.trim());
-  }, {
-    message: 'Invalid Saudi ID/Iqama/License number. Must be exactly 10 digits starting with 1 or 2',
+  z.string().refine((val) => isValidDriverLicence(val), {
+    message: 'Invalid licence number. Saudi: 10 digits starting with 1 or 2. India: driving licence number such as TN01 20110012345.',
   })
 );
 
@@ -552,6 +549,13 @@ export const createDriverBody = z.object({
   }),
   assigned_vehicle_id: z.string().uuid().nullable().optional(),
   avatar_url: z.string().nullable().optional(),
+  bata_per_day: z.union([z.number(), z.string(), z.null()]).optional().transform((v, ctx) => {
+    if (v === undefined) return undefined;
+    if (v === null || v === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 1_000_000) { ctx.addIssue({ code: 'custom', message: 'Bata per day must be a positive amount' }); return z.NEVER; }
+    return Math.round(n * 100) / 100;
+  }),
 });
 
 // Partial update: every field optional, unknown keys stripped, and
@@ -571,6 +575,13 @@ export const updateDriverBody = z.object({
   status: z.enum(['Available', 'OnTrip', 'OffDuty', 'Inactive']).optional(),
   assigned_vehicle_id: z.string().uuid().nullable().optional(),
   avatar_url: z.string().nullable().optional(),
+  bata_per_day: z.union([z.number(), z.string(), z.null()]).optional().transform((v, ctx) => {
+    if (v === undefined) return undefined;
+    if (v === null || v === '') return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0 || n > 1_000_000) { ctx.addIssue({ code: 'custom', message: 'Bata per day must be a positive amount' }); return z.NEVER; }
+    return Math.round(n * 100) / 100;
+  }),
 });
 
 /* ─── Customers ──────────────────────────────────────────────────────────── */
@@ -586,7 +597,7 @@ export const createCustomerBody = z.object({
   whatsapp_number: z.string().trim().optional(),
   whatsapp_group_link: z.string().trim().optional(),
   whatsapp_group_name: z.string().trim().optional(),
-  vat_number: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().regex(/^\d{15}$/, 'VAT number is 15 digits').nullable().optional()),
+  vat_number: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().toUpperCase().regex(/^(\d{15}|\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])$/, 'VAT number is 15 digits (Saudi), or a 15-character GSTIN (India)').nullable().optional()),
   billing_address: z.string().trim().max(1000).nullable().optional(),
   attention: z.string().trim().max(200).nullable().optional(),
   cr_number: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().regex(/^\d{10}$/, 'CR number is 10 digits').nullable().optional()),
@@ -616,7 +627,7 @@ export const updateCustomerBody = z.object({
   whatsapp_number: z.string().trim().optional(),
   whatsapp_group_link: z.string().trim().optional(),
   whatsapp_group_name: z.string().trim().optional(),
-  vat_number: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().regex(/^\d{15}$/, 'VAT number is 15 digits').nullable().optional()),
+  vat_number: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().toUpperCase().regex(/^(\d{15}|\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])$/, 'VAT number is 15 digits (Saudi), or a 15-character GSTIN (India)').nullable().optional()),
   billing_address: z.string().trim().max(1000).nullable().optional(),
   attention: z.string().trim().max(200).nullable().optional(),
   cr_number: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? null : v), z.string().trim().regex(/^\d{10}$/, 'CR number is 10 digits').nullable().optional()),

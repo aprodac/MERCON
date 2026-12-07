@@ -102,7 +102,7 @@ export const platformStatus = async (_req: Request, res: Response) => {
   }
 };
 
-const CONFIG_KEYS = ['enabledModules', 'hiddenModules', 'disabledFeatures', 'defaultRedirectModule', 'appName', 'companyLegalName', 'primaryColor', 'logoUrl', 'themeColors', 'maintenanceMode', 'maintenanceBanner'] as const;
+const CONFIG_KEYS = ['enabledModules', 'hiddenModules', 'disabledFeatures', 'defaultRedirectModule', 'appName', 'companyLegalName', 'primaryColor', 'logoUrl', 'themeColors', 'maintenanceMode', 'maintenanceBanner', 'timezone', 'defaultCountryCode', 'defaultCountryDialCode', 'baseCurrency'] as const;
 const actorBody = z.object({ by: z.string().trim().min(2).max(80) });
 
 /**

@@ -6,6 +6,8 @@ import { logger } from '../utils/logger';
 import { expenseLinkProblem, FIXED_COST_EXPENSE_CATEGORIES } from '@mercon/shared-types';
 import { buildExpenseWhere, expenseOrderBy, filterDate, previousRange, summarizeExpenses } from '../utils/expenseSummary';
 import { expenseLedgerStatus, inLedgerExpenseIds, syncExpenseLedger } from '../utils/expenseLedger';
+import { moveAdvanceSpend, resolveDriverPay } from '../utils/driverAdvanceSpend';
+import { AccountingError } from '../utils/accountingEngine';
 
 
 /** What an expense shows of its trip. */
@@ -278,7 +280,15 @@ const expenseSchema = z.object({
   odometer_km: z.union([z.string(), z.number()]).transform((v) => (v === '' ? null : parseFloat(v as string))).optional().nullable(),
   station: z.string().max(120).optional().nullable(),
   receipt_url: z.string().max(500).optional().nullable(),
+  /** The driver paid it on the road (driver's trip kanakku). */
+  paid_by_driver: z.boolean().optional(),
+  /** Paid out of this cash advance given to the driver (makes it Paid, from the advance). */
+  advance_id: z.string().uuid().optional().nullable(),
 });
+
+/** An advance problem (not enough left, …) as a 400 the form can show. */
+const advanceErrorResponse = (res: Response, err: unknown) =>
+  err instanceof AccountingError ? res.status(err.statusCode).json({ success: false, error: { code: err.code, message: err.message } }) : null;
 
 export const createExpense = async (req: Request, res: Response) => {
   try {
@@ -297,7 +307,7 @@ export const createExpense = async (req: Request, res: Response) => {
     const {
       category, status, driver_id, vehicle_id, trip_id, payee, amount, currency, expense_date,
       payment_method, description, bill_issued_date, bill_paid_date, payment_account_id, vat_amount,
-      fuel_litres, fuel_price_per_litre, odometer_km, station, receipt_url,
+      fuel_litres, fuel_price_per_litre, odometer_km, station, receipt_url, paid_by_driver, advance_id,
     } = parseResult.data;
 
     const paymentProblem = await checkPaymentAccount(payment_account_id);
@@ -327,25 +337,34 @@ export const createExpense = async (req: Request, res: Response) => {
     if (!links.ok) {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: links.message } });
     }
+    const driverPay = await resolveDriverPay({ paid_by_driver, advance_id }, links.driverId);
+    if (!driverPay.ok) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: driverPay.message } });
+    const finalStatus = driverPay.forceStatus ?? (status || 'Paid');
+    const baseCurrency = (await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { baseCurrency: true } }))?.baseCurrency || 'SAR';
 
     // ref_id is unique; two operators saving at the same instant can pick the same
     // number, so retry on collision rather than failing the save.
     let record;
     for (let attempt = 0; ; attempt++) {
       try {
-        record = await prisma.expense.create({
+        const refId = await nextExpenseRefId();
+        record = await prisma.$transaction(async (tx) => {
+          const created = await tx.expense.create({
           data: {
-            ref_id: await nextExpenseRefId(),
+            ref_id: refId,
             category,
-            status: status || 'Paid',
+            status: finalStatus,
             driverId: links.driverId,
             vehicleId: links.vehicleId,
             tripId: links.tripId,
-            paymentAccountId: payment_account_id || null,
+            // Paid out of a driver advance: the advance is where it came from, not a bank account
+            paymentAccountId: driverPay.advanceId ? null : payment_account_id || null,
+            paid_by_driver: driverPay.paid_by_driver,
+            advanceId: driverPay.advanceId,
             payee: payee || null,
             amount,
             vat_amount: vat,
-            currency: currency || 'SAR',
+            currency: currency || baseCurrency,
             expense_date: expenseDate,
             payment_method: payment_method || null,
             description: description || null,
@@ -364,6 +383,9 @@ export const createExpense = async (req: Request, res: Response) => {
             vehicle: { select: { id: true, plate_number: true, ref_id: true, deletedAt: true } },
             trip: { select: TRIP_SELECT },
           },
+          });
+          await moveAdvanceSpend(tx, null, { advanceId: created.advanceId, amount: created.amount, status: created.status });
+          return created;
         });
         break;
       } catch (err: any) {
@@ -379,6 +401,7 @@ export const createExpense = async (req: Request, res: Response) => {
     const ledger = await syncExpenseLedger(record!.id, (req as any).user?.id);
     res.status(201).json({ success: true, data: { ...record, ledger_posted: ledger.entries.length > 0 }, ledger });
   } catch (error) {
+    if (advanceErrorResponse(res, error)) return;
     logger.error({ err: error }, 'Failed to create expense');
     res.status(500).json({
       success: false,
@@ -441,6 +464,24 @@ export const updateExpense = async (req: Request, res: Response) => {
     data.vehicleId = links.vehicleId;
     data.driverId = links.driverId;
 
+    // Who paid: re-check the advance against the driver as it will be after the update
+    const advanceSent = 'advance_id' in data;
+    const driverPay = await resolveDriverPay(
+      {
+        paid_by_driver: 'paid_by_driver' in data ? data.paid_by_driver : existing.paid_by_driver,
+        advance_id: advanceSent ? data.advance_id : existing.advanceId,
+      },
+      links.driverId,
+    );
+    if (!driverPay.ok) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: driverPay.message } });
+    delete data.advance_id;
+    data.advanceId = driverPay.advanceId;
+    data.paid_by_driver = driverPay.paid_by_driver;
+    if (driverPay.forceStatus) {
+      data.status = driverPay.forceStatus;
+      data.paymentAccountId = null;
+    }
+
     if ('amount' in data && (!Number.isFinite(data.amount) || data.amount <= 0)) {
       return res.status(400).json({
         success: false,
@@ -465,22 +506,31 @@ export const updateExpense = async (req: Request, res: Response) => {
     if ('bill_issued_date' in data) data.bill_issued_date = toDate(data.bill_issued_date);
     if ('bill_paid_date' in data) data.bill_paid_date = toDate(data.bill_paid_date);
 
-    const updated = await prisma.expense.update({
-      where: { id: existing.id },
-      data: {
-        ...data,
-        updated_by: (req as any).user?.id,
-      },
-      include: {
-        driver: { select: { id: true, first_name: true, last_name: true, ref_id: true, deletedAt: true } },
-        vehicle: { select: { id: true, plate_number: true, ref_id: true, deletedAt: true } },
-        trip: { select: TRIP_SELECT },
-      },
+    const updated = await prisma.$transaction(async (tx) => {
+      const u = await tx.expense.update({
+        where: { id: existing.id },
+        data: {
+          ...data,
+          updated_by: (req as any).user?.id,
+        },
+        include: {
+          driver: { select: { id: true, first_name: true, last_name: true, ref_id: true, deletedAt: true } },
+          vehicle: { select: { id: true, plate_number: true, ref_id: true, deletedAt: true } },
+          trip: { select: TRIP_SELECT },
+        },
+      });
+      await moveAdvanceSpend(
+        tx,
+        { advanceId: existing.advanceId, amount: existing.amount, status: existing.status },
+        u.deletedAt ? null : { advanceId: u.advanceId, amount: u.amount, status: u.status },
+      );
+      return u;
     });
 
     const ledger = await syncExpenseLedger(updated.id, (req as any).user?.id);
     res.json({ success: true, data: { ...updated, ledger_posted: ledger.entries.length > 0 }, ledger });
   } catch (error) {
+    if (advanceErrorResponse(res, error)) return;
     logger.error({ err: error }, 'Failed to update expense');
     res.status(500).json({
       success: false,
@@ -499,14 +549,17 @@ export const deleteExpense = async (req: Request, res: Response) => {
       });
     }
 
-    await prisma.expense.delete({
-      where: { id: existing.id }
+    await prisma.$transaction(async (tx) => {
+      // Gives back to the driver advance anything it had drawn
+      await moveAdvanceSpend(tx, existing.deletedAt ? null : { advanceId: existing.advanceId, amount: existing.amount, status: existing.status }, null);
+      await tx.expense.delete({ where: { id: existing.id } });
     });
     // Reverses anything it had posted (dated today, so closed periods keep their figures)
     await syncExpenseLedger(existing.id, (req as any).user?.id);
 
     res.json({ success: true, message: 'Expense permanently deleted successfully' });
   } catch (error) {
+    if (advanceErrorResponse(res, error)) return;
     logger.error({ err: error }, 'Failed to delete expense');
     res.status(500).json({
       success: false,
@@ -604,6 +657,7 @@ export const getExpenseLedgerSetup = async (_req: Request, res: Response) => {
         category_accounts: (s?.expenseAccountMap as Record<string, string> | null) ?? {},
         payable_account_id: s?.defaultPayableAccountId ?? null,
         vat_input_account_id: s?.defaultVatInputAccountId ?? null,
+        employee_advance_account_id: s?.defaultEmployeeAdvanceAccountId ?? null,
         unposted_count: ids.length - posted.size,
       },
     });
@@ -619,6 +673,8 @@ const setupSchema = z.object({
   payable_account_id: z.string().uuid().nullable().optional(),
   /** VAT input (reclaimable VAT on purchases); an Asset or Liability account. */
   vat_input_account_id: z.string().uuid().nullable().optional(),
+  /** Driver / employee advances (Asset): cash advances to drivers, and expenses paid out of them. */
+  employee_advance_account_id: z.string().uuid().nullable().optional(),
 });
 
 /** PUT /expenses/ledger/setup (Admin): which accounts expenses post to. */
@@ -626,7 +682,7 @@ export const updateExpenseLedgerSetup = async (req: Request, res: Response) => {
   try {
     const parsed = setupSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message } });
-    const { default_expense_account_id, category_accounts, payable_account_id, vat_input_account_id } = parsed.data;
+    const { default_expense_account_id, category_accounts, payable_account_id, vat_input_account_id, employee_advance_account_id } = parsed.data;
     const expenseIds = [...new Set([default_expense_account_id, ...Object.values(category_accounts)].filter((x): x is string => Boolean(x)))];
     const accounts = await prisma.account.findMany({ where: { id: { in: expenseIds } } });
     const bad = expenseIds.find((id) => {
@@ -644,9 +700,16 @@ export const updateExpenseLedgerSetup = async (req: Request, res: Response) => {
         return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Accounts payable must be an active, postable Liability account.' } });
       }
     }
+    if (employee_advance_account_id) {
+      const ea = await prisma.account.findUnique({ where: { id: employee_advance_account_id } });
+      if (!ea || ea.account_type !== 'Asset' || !ea.is_postable || !ea.isActive || ea.deletedAt) {
+        return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Driver / employee advances must be an active, postable Asset account.' } });
+      }
+    }
     await prisma.settings.update({
       where: { id: 'singleton' },
       data: {
+        ...(employee_advance_account_id !== undefined ? { defaultEmployeeAdvanceAccountId: employee_advance_account_id } : {}),
         defaultExpenseAccountId: default_expense_account_id,
         expenseAccountMap: category_accounts,
         ...(payable_account_id !== undefined ? { defaultPayableAccountId: payable_account_id } : {}),

@@ -15,6 +15,8 @@ export interface RecordAdvancePayload {
   accountId: string; // Bank or Cash GL Account ID
   memo?: string | null;
   currency?: string;
+  /** Employee advance given to a driver for this trip (the trip's driver or co-driver). */
+  trip_id?: string | null;
 }
 
 /**
@@ -70,6 +72,20 @@ export async function recordAdvance(payload: RecordAdvancePayload, userId?: stri
       }
     } else {
       throw new AccountingError('Invalid advance direction', 'INVALID_DIRECTION', 400);
+    }
+
+    // 1b. A trip advance must go to that trip's driver or co-driver
+    let tripId: string | null = null;
+    if (payload.trip_id) {
+      if (payload.party_type !== 'Employee' || payload.direction !== 'Paid') {
+        throw new AccountingError('Only an advance paid to a driver can be for a trip', 'INVALID_PARTY_TYPE', 400);
+      }
+      const trip = await tx.trip.findFirst({ where: { id: payload.trip_id, deletedAt: null }, select: { id: true, driverId: true, co_driver_id: true } });
+      if (!trip) throw new AccountingError('Trip not found', 'NOT_FOUND', 404);
+      if (!payload.party_id || (payload.party_id !== trip.driverId && payload.party_id !== trip.co_driver_id)) {
+        throw new AccountingError("The advance must go to the trip's driver", 'INVALID_PARTY', 400);
+      }
+      tripId = trip.id;
     }
 
     // 2. Verify Bank/Cash Account
@@ -178,8 +194,9 @@ export async function recordAdvance(payload: RecordAdvancePayload, userId?: stri
         remaining_amount: advanceAmount,
         advance_date: advanceDate,
         status: 'Open',
-        currency: payload.currency || 'SAR',
+        currency: payload.currency || settings.baseCurrency || 'SAR',
         memo: payload.memo || null,
+        tripId,
         accountId: payload.accountId,
         journalEntryId: postedEntry.id,
         created_by: toUuidOrNull(userId),

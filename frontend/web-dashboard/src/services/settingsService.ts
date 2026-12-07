@@ -151,6 +151,11 @@ export const settingsService = {
   },
 
   /** Ops WhatsApp number for the customer tracking page's "Ask us" button (Admin). Empty switches the button off. */
+  async updateBata(defaultBataPerDay: number | null): Promise<{ defaultBataPerDay: number | null }> {
+    const res = await api.put<ApiResponse<{ defaultBataPerDay: number | null }>>('/settings/bata', { defaultBataPerDay });
+    return res.data.data;
+  },
+
   async updateSupportWhatsapp(supportWhatsapp: string | null): Promise<Settings> {
     const res = await api.put<ApiResponse<Settings>>('/settings/support-whatsapp', { supportWhatsapp });
     return res.data.data;

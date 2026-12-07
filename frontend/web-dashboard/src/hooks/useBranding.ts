@@ -41,3 +41,9 @@ export function useApplyBranding() {
     if (data.appName) document.title = data.appName;
   }, [data]);
 }
+
+/** This deployment's country (Settings.defaultCountryCode), e.g. 'SA' or 'IN'. */
+export function useDeploymentCountry(): string {
+  const { data } = useBranding();
+  return (data?.defaultCountryCode || 'SA').toUpperCase();
+}

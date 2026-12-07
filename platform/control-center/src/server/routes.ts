@@ -8,7 +8,7 @@ import { Router, type Response } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import type { Client, ClientSnapshot } from '@prisma/client';
-import { FEATURE_KEYS, MODULE_KEYS, PLAN_KEYS } from '@mercon/shared-types';
+import { COMPANY_REGION_KEYS, FEATURE_KEYS, MODULE_KEYS, PLAN_KEYS, regionSettings } from '@mercon/shared-types';
 import { prisma } from './db';
 import { env } from './env';
 import { decrypt, encrypt } from './crypto';
@@ -269,6 +269,8 @@ const configBody = z.object({
   maintenanceMode: z.boolean().optional(),
   maintenanceBanner: z.string().trim().max(300).nullable().optional(),
   pack: z.string().trim().max(40).optional(),
+  /** Where the company operates: sets its timezone, phone country and currency (COMPANY_REGIONS). */
+  region: z.enum(COMPANY_REGION_KEYS).optional(),
 });
 
 router.put('/clients/:id/config', requireStaff('Owner', 'Support'), async (req: StaffRequest, res) => {
@@ -277,7 +279,8 @@ router.put('/clients/:id/config', requireStaff('Owner', 'Support'), async (req: 
   const c = await prisma.client.findUnique({ where: { id: req.params.id } });
   if (!c) return fail(res, 404, 'NOT_FOUND', 'Client not found');
   try {
-    await platformCall(c.api_base, decrypt(c.platform_key_enc), 'PUT', '/platform/config', { ...b, by: req.staff!.name });
+    const { region, ...rest } = b;
+    await platformCall(c.api_base, decrypt(c.platform_key_enc), 'PUT', '/platform/config', { ...rest, ...(region ? regionSettings(region) : {}), by: req.staff!.name });
   } catch (e) { return platformFail(res, e); }
   await record(req.staff!.id, 'changed client settings', c.id, { changed: Object.keys(b) });
   await checkClient(c);
