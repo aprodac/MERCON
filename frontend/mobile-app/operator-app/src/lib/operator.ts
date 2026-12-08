@@ -1772,6 +1772,12 @@ export const operatorService = {
     return Number(data?.data?.dismissed ?? 0);
   },
 
+  /** Admin only: several trips' screenshots marked checked at once (Check timestamp's bulk "Mark checked"). */
+  async dismissScreenshotsBulk(tripIds: string[]): Promise<number> {
+    const { data } = await api.post('/trips/screenshots/dismiss', { trip_ids: tripIds });
+    return Number(data?.data?.dismissed ?? 0);
+  },
+
   /**
    * Every driver send still to check — customer-app screenshots and our own customers' trip-log
    * photos (Lazin #9848: every company) — one row per send with its trip. Feeds Check stop times.

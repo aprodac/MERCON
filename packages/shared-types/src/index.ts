@@ -146,6 +146,7 @@ export const EXPENSE_CATEGORIES = [
   'Vehicle Maintenance',
   'Tyres',
   'Government Fees',
+  'Bata',
   'Other',
 ] as const;
 export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
@@ -188,6 +189,8 @@ export const EXPENSE_CATEGORY_RULES: Record<string, ExpenseCategoryRule> = {
   'Government Fees': { allowed: ['vehicle', 'driver', 'company'] },
   Salary: { allowed: ['driver', 'company'] },
   'Salary Advance': { allowed: ['driver', 'company'] },
+  // The driver's daily allowance on the road: a cost of a trip, or of the driver
+  Bata: { allowed: ['trip', 'driver'] },
   Rent: { allowed: ['company'] },
   Utilities: { allowed: ['company'] },
   'Office Supplies': { allowed: ['company'] },
@@ -231,6 +234,65 @@ export function expenseLinkProblem(e: ExpenseLinkInput): string | null {
     return rule.allowed.includes('trip') ? `Choose the trip or truck this ${name} cost is for; it counts in that truck's P&L.` : `Choose the truck this ${name} cost is for; it counts in that truck's P&L.`;
   }
   return null;
+}
+
+/** The category bata (driver's daily allowance) is recorded under. */
+export const BATA_CATEGORY = 'Bata';
+
+/**
+ * Days a trip counts for bata: whole days, rounded up, between its start and end (actual times
+ * first, else planned; a running trip counts to `now`). At least 1 day.
+ */
+export function tripBataDays(
+  t: { actual_start?: string | Date | null; actual_end?: string | Date | null; planned_start?: string | Date | null; planned_end?: string | Date | null },
+  now: Date = new Date(),
+): number {
+  const ms = (v: string | Date | null | undefined) => (v ? new Date(v).getTime() : NaN);
+  const start = Number.isFinite(ms(t.actual_start)) ? ms(t.actual_start) : ms(t.planned_start);
+  let end = Number.isFinite(ms(t.actual_end)) ? ms(t.actual_end) : NaN;
+  if (!Number.isFinite(end)) end = Number.isFinite(ms(t.actual_start)) ? Math.max(now.getTime(), ms(t.planned_end) || 0) : ms(t.planned_end);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 1;
+  return Math.max(1, Math.ceil((end - start) / 86_400_000 - 1e-9));
+}
+
+/**
+ * Driver phone and licence formats the platform accepts: Saudi (mobile 5XXXXXXXX, ID/Iqama/licence
+ * of 10 digits starting 1 or 2) and Indian (mobile of 10 digits starting 6–9, driving licence like
+ * TN01 20110012345). Which one a form asks for first comes from Settings.defaultCountryCode.
+ */
+export function isValidDriverPhone(raw: string | null | undefined): boolean {
+  const clean = String(raw ?? '').replace(/[\s-]/g, '');
+  return /^(\+966|00966|0)?5\d{8}$/.test(clean) || /^(\+91|0091|91|0)?[6-9]\d{9}$/.test(clean);
+}
+
+export function isValidDriverLicence(raw: string | null | undefined): boolean {
+  const v = String(raw ?? '').trim();
+  if (/^[12]\d{9}$/.test(v)) return true;
+  // Indian DL: state code (2 letters), RTO code, year and number; separators vary by state and age
+  const compact = v.replace(/[\s\-\/]/g, '').toUpperCase();
+  return /^[A-Z]{2}\d{1,2}[A-Z0-9]{6,16}$/.test(compact);
+}
+
+/** What a driver form says about phone and licence, by deployment country. */
+export function driverIdFormats(countryCode: string | null | undefined) {
+  if ((countryCode || '').toUpperCase() === 'IN') {
+    return {
+      phoneLabel: 'Mobile number',
+      phonePlaceholder: '98765 43210',
+      phoneHint: '10-digit Indian mobile (starts with 6–9), with or without +91.',
+      licenceLabel: 'Driving licence number',
+      licencePlaceholder: 'TN01 20110012345',
+      licenceHint: 'As printed on the driving licence, e.g. TN01 20110012345.',
+    };
+  }
+  return {
+    phoneLabel: 'Saudi phone number',
+    phonePlaceholder: '5XXXXXXXX',
+    phoneHint: 'Starts with 5, 9 digits (+966 optional).',
+    licenceLabel: 'Saudi Iqama / License ID',
+    licencePlaceholder: '1XXXXXXXXX',
+    licenceHint: 'Exactly 10 digits starting with 1 or 2.',
+  };
 }
 
 /** Suggested Expense.payment_method values (free-text column, same reasoning as above). */
@@ -540,6 +602,10 @@ export interface Settings {
   driverAppMinVersion?: string | null;
   /** Ops WhatsApp number (digits) for the customer tracking page's "Ask us" button. */
   supportWhatsapp?: string | null;
+  /** Bata (driver's daily allowance) per trip day for drivers without their own rate. */
+  defaultBataPerDay?: number | string | null;
+  /** Base currency for accounting (e.g. "SAR", "INR"). */
+  baseCurrency?: string;
   /** Settings → Assistant (raw JSON; read it through normalizeAssistantConfig). */
   assistantConfig?: unknown;
   /** Default country code (e.g. "SA") for phone number fields across the deployment. */

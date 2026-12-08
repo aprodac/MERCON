@@ -240,6 +240,25 @@ export const updateSupportWhatsapp = async (req: Request, res: Response) => {
   }
 };
 
+/* ─── Bata: the company's default rate per trip day — any Admin ─────────────── */
+export const updateBataSettings = async (req: Request, res: Response) => {
+  try {
+    const raw = req.body?.defaultBataPerDay;
+    const rate = raw === null || raw === '' || raw === undefined ? null : Number(raw);
+    if (rate !== null && (!Number.isFinite(rate) || rate < 0 || rate > 1_000_000)) {
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Bata per day must be a positive amount, or empty for none.' } });
+    }
+    await getOrCreateSettings();
+    const settings = await prisma.settings.update({
+      where: { id: SINGLETON_ID },
+      data: { defaultBataPerDay: rate === null ? null : Math.round(rate * 100) / 100, updated_by: (req as any).user?.id },
+    });
+    return res.json({ success: true, data: { defaultBataPerDay: settings.defaultBataPerDay === null ? null : Number(settings.defaultBataPerDay) } });
+  } catch (error) {
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to save the bata rate' } });
+  }
+};
+
 type ModuleState = 'on' | 'coming soon' | 'hidden';
 const stateOf = (s: { enabledModules: string[]; hiddenModules: string[] }, key: string): ModuleState =>
   s.enabledModules.includes(key) ? 'on' : s.hiddenModules.includes(key) ? 'hidden' : 'coming soon';
@@ -308,6 +327,7 @@ export const updateSettings = async (req: Request, res: Response) => {
       timezone,
       defaultCountryCode,
       defaultCountryDialCode,
+      baseCurrency,
       enabledModules,
       hiddenModules,
       disabledFeatures,
@@ -335,6 +355,11 @@ export const updateSettings = async (req: Request, res: Response) => {
     }
     if (defaultCountryCode !== undefined) data.defaultCountryCode = String(defaultCountryCode).trim();
     if (defaultCountryDialCode !== undefined) data.defaultCountryDialCode = String(defaultCountryDialCode).trim();
+    if (baseCurrency !== undefined) {
+      const code = String(baseCurrency).trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(code)) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Base currency must be a 3-letter code, e.g. INR or SAR' } });
+      data.baseCurrency = code;
+    }
     if (defaultRedirectModule !== undefined) data.defaultRedirectModule = String(defaultRedirectModule).trim();
     if (enabledModules !== undefined) {
       if (!Array.isArray(enabledModules) || !enabledModules.every((m) => typeof m === 'string')) {

@@ -39,6 +39,7 @@
     "test:trip-board": "node -r ts-node/register --test src/services/tripBoard.test.ts",
     "test:invoice-query": "node -r ts-node/register --test src/tests/invoiceQuery.test.ts",
     "test:expense-summary": "node -r ts-node/register --test src/tests/expenseSummary.test.ts",
+    "test:driver-kanakku": "node -r ts-node/register --test src/tests/driverKanakku.test.ts",
     "test:expense-ledger": "node -r ts-node/register --test src/tests/expenseLedger.test.ts",
     "test:contra": "node -r ts-node/register --test src/tests/contraEntries.test.ts",
     "test:trip-profitability": "node -r ts-node/register --test src/services/tripProfitability/engine.test.ts",

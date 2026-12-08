@@ -144,6 +144,22 @@ export default function SettingsPage() {
     onError: (err) => toast.error(errorMessage(err, 'Failed to save the WhatsApp number')),
   });
 
+  /* ── Bata ─────────────────────────────────────────────────── */
+  const [bata, setBata] = useState('');
+  useEffect(() => {
+    if (settings) setBata(settings.defaultBataPerDay != null ? String(Number(settings.defaultBataPerDay)) : '');
+  }, [settings]);
+  const bataValid = bata.trim() === '' || Number(bata) >= 0;
+  const savedBata = settings?.defaultBataPerDay != null ? String(Number(settings.defaultBataPerDay)) : '';
+  const updateBata = useMutation({
+    mutationFn: () => settingsService.updateBata(bata.trim() === '' ? null : Number(bata)),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+      toast.success(bata.trim() ? 'Bata rate saved. Trips suggest bata from it.' : 'Company bata rate cleared.');
+    },
+    onError: (err) => toast.error(errorMessage(err, 'Failed to save the bata rate')),
+  });
+
   /* ── Driver app ──────────────────────────────────────────── */
   const [minVersion, setMinVersion] = useState('');
   useEffect(() => {
@@ -288,6 +304,32 @@ export default function SettingsPage() {
             placeholder="Off"
             inputMode="tel"
             onChange={(e) => setSupportWa(e.target.value)}
+            className={fieldClass}
+          />
+        </SettingsRow>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Driver bata"
+        description={canEditTimezone
+          ? "The daily allowance a driver gets on the road. A trip's bata is suggested as days on the road × this rate; a driver can have their own rate on their profile."
+          : 'The daily allowance per trip day. Only admins can change it.'}
+        action={
+          canEditTimezone ? (
+            <Btn label="Save" size="sm" disabled={!settings || !bataValid || bata.trim() === savedBata} isLoading={updateBata.isPending} onClick={() => updateBata.mutate()} />
+          ) : undefined
+        }
+      >
+        <SettingsRow label={`Bata per day${settings?.baseCurrency ? ` (${settings.baseCurrency})` : ''}`} description={bataValid ? 'Leave empty for no company rate' : 'Enter an amount'} htmlFor="bata-rate">
+          <Input
+            id="bata-rate"
+            type="number"
+            min={0}
+            value={bata}
+            readOnly={!canEditTimezone}
+            placeholder="Not set"
+            inputMode="decimal"
+            onChange={(e) => setBata(e.target.value)}
             className={fieldClass}
           />
         </SettingsRow>

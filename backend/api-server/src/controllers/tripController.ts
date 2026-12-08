@@ -2261,6 +2261,29 @@ export const dismissTripScreenshots = async (req: Request, res: Response) => {
   }
 };
 
+/**
+ * Admin only: mark the screenshots/photos of several trips checked at once — the bulk
+ * "Mark checked" on Check timestamp (owner, TestFlight 6 Dec). Same effect as
+ * dismissTripScreenshots per trip: they leave the to-check list with no time saved.
+ */
+export const dismissScreenshotsBulk = async (req: Request, res: Response) => {
+  try {
+    const tripIds = Array.from(new Set((req.body?.trip_ids ?? []) as string[]));
+    const verifiedBy = isUuid((req as any).user?.id) ? (req as any).user.id : null;
+    const r = await prisma.document.updateMany({
+      where: { ...PENDING_SEND_WHERE, entity_id: { in: tripIds } },
+      data: { status: DocStatus.Verified, verified_by: verifiedBy },
+    });
+    for (const tripId of tripIds) {
+      void logAuditEvent({ req, action: 'TRIP_SCREENSHOTS_DISMISSED', entityType: 'Trip', entityId: tripId, metadata: { bulk: true, trips: tripIds.length, total: r.count } });
+    }
+    res.json({ success: true, data: { dismissed: r.count, trips: tripIds.length } });
+  } catch (error) {
+    logger.error({ err: error }, 'Failed to bulk-dismiss trip screenshots');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to mark the screenshots checked' } });
+  }
+};
+
 /** "05:00 on 8 Nov" in the deployment zone, for the Check-times error. */
 function stampForError(d: Date, tz: string): string {
   try {

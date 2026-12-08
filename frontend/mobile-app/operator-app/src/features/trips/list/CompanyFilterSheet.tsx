@@ -13,8 +13,10 @@ import { useCustomers } from '../../customers/hooks';
 
 type Company = { id: string; name: string };
 
-export function CompanyFilterSheet({ visible, selected = [], onApply, onClose }: {
+export function CompanyFilterSheet({ visible, selected = [], onApply, onClose, title = 'Trips of companies' }: {
   visible: boolean;
+  /** The sheet's heading (Customer links: "Links of customers"). */
+  title?: string;
   /** The companies the list shows now (ticked when the sheet opens). */
   selected?: Company[];
   /** The ticked companies; an empty list means every company. */
@@ -33,7 +35,7 @@ export function CompanyFilterSheet({ visible, selected = [], onApply, onClose }:
   const { customers, loading, fetchNextPage, hasNextPage, isFetchingNextPage } = useCustomers({ search, status: 'active' });
 
   return (
-    <AppModal visible={visible} onClose={onClose} type="bottom-sheet" title="Trips of companies" maxHeight="85%">
+    <AppModal visible={visible} onClose={onClose} type="bottom-sheet" title={title} maxHeight="85%">
       <View style={s.searchBar}>
         <Search size={16} color={Colors.gray500} />
         <TextInput

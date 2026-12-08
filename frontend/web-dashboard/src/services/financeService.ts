@@ -517,6 +517,8 @@ export interface CreateAdvanceDTO {
   accountId: string;
   memo?: string | null;
   currency?: string;
+  /** Employee advance given to a driver for this trip (the driver's trip kanakku). */
+  trip_id?: string | null;
 }
 
 export interface ApplyAdvanceDTO {

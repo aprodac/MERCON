@@ -24,7 +24,8 @@ export const listLinksQuery = z.object({
   kind: z.enum(['trip', 'customer', 'all']).optional(),
   status: z.enum(['live', 'ended', 'all']).optional(),
   q: z.string().max(100).optional(),
-  customer_id: z.string().uuid().optional(),
+  // One customer, or several comma-separated (Customer links' customer filter, TestFlight 6 Dec).
+  customer_id: z.string().regex(/^[0-9a-f-]{36}(,[0-9a-f-]{36}){0,49}$/i, 'customer_id must be one or more ids, comma-separated').optional(),
   trip_id: z.string().uuid().optional(),
   before: z.string().datetime().optional(),
   limit: z.coerce.number().int().min(1).max(100).optional(),

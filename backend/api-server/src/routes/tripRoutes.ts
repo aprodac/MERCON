@@ -3,7 +3,7 @@ import {
   getTrips, getTripById, createTrip, updateTripStatus, updateTripEndTime,
   dispatchTrip, replaceDriver, pickupArrive, pickupVerify, deliveryVerify,
   bulkDeleteTrips, bulkUpdateTripStatus, bulkAssignTrips, getUnsettledCompletedTrips, updateTripFinancials, reviewTripCharges,
-  logStopDelay, confirmEvidenceTime, confirmTripTimes, dismissTripScreenshots, bulkImportTrips, updateTripStop, pinStop, updateTripStopsRoute, addExtraStopCharge, getMonthlyTripBoard, shareTripMediaToWhatsApp, sameDayCheck
+  logStopDelay, confirmEvidenceTime, confirmTripTimes, dismissTripScreenshots, dismissScreenshotsBulk, bulkImportTrips, updateTripStop, pinStop, updateTripStopsRoute, addExtraStopCharge, getMonthlyTripBoard, shareTripMediaToWhatsApp, sameDayCheck
 } from '../controllers/tripController';
 import { exportTrips } from '../controllers/tripExportController';
 import { getTripTrackingLink, getTripTrackingLinks, trackingLinkBody, trackingLinksBody } from '../controllers/trackingController';
@@ -14,12 +14,14 @@ import { addPartnerStep, createPartnerLink, getPartnerLink, getPartnerWatch, par
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireFeatureEnabled, requireModuleEnabled } from '../middlewares/rbac';
 import { validate } from '../middlewares/validate';
-import { createTripBody, listQuery, logStopDelayBody, confirmEvidenceTimeBody, confirmTripTimesBody, bulkImportTripsBody, updateTripStopBody, updateTripStopsRouteBody, extraStopChargeBody, pinBody, reviewTripChargesBody, tripStepBackBody } from '../schemas';
+import { createTripBody, listQuery, logStopDelayBody, confirmEvidenceTimeBody, confirmTripTimesBody, bulkImportTripsBody, updateTripStopBody, updateTripStopsRouteBody, extraStopChargeBody, pinBody, reviewTripChargesBody, tripStepBackBody, dismissScreenshotsBulkBody } from '../schemas';
 import { repeatTrips, repeatTripsBody } from '../controllers/tripRepeatController';
 import { getProgressSteps, restoreStepBackPhotosHandler, undoStepBackHandler, stepBack, stepForward } from '../controllers/tripStepBackController';
 
 import { getDriverRecommendations, getVehicleRecommendations } from '../controllers/fleetDispatchController';
 import { getTimesToCheck } from '../controllers/documentController';
+
+import { getTripKanakkuHandler, offsetTripKanakkuHandler } from '../controllers/driverKanakkuController';
 
 const router = Router();
 
@@ -44,6 +46,8 @@ router.post('/tracking-links', requireFeatureEnabled('trips:tracking-links'), va
 router.post('/same-day-check', sameDayCheck);
 router.post('/repeat', validate({ body: repeatTripsBody }), repeatTrips);
 router.post('/bulk-import', validate({ body: bulkImportTripsBody }), bulkImportTrips);
+// Admin only: Check timestamp's bulk "Mark checked" — several trips' screenshots at once (TestFlight 6 Dec).
+router.post('/screenshots/dismiss', authorizeRoles('Admin'), validate({ body: dismissScreenshotsBulkBody }), dismissScreenshotsBulk);
 
 
 router.get('/', validate({ query: listQuery }), getTrips);
@@ -51,6 +55,9 @@ router.get('/', validate({ query: listQuery }), getTrips);
 router.get('/export', exportTrips);
 router.post('/', validate({ body: createTripBody }), createTrip);
 router.get('/:id', getTripById);
+// The driver's trip kanakku: advance given, bata, what the driver spent, balance
+router.get('/:id/kanakku', validate({ params: idParam }), getTripKanakkuHandler);
+router.post('/:id/kanakku/offset', validate({ params: idParam }), offsetTripKanakkuHandler);
 // What the driver was sent for this trip, whether it reached the phone, and what they did.
 router.get('/:id/driver-trail', getTripDriverTrail);
 router.patch('/:id/status', updateTripStatus);

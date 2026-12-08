@@ -12,6 +12,8 @@
  * history stays). It never throws for accounting set-up gaps; it returns why nothing posted, and the
  * expense itself is saved regardless.
  *
+ *   Paid by the driver out of a cash advance (advanceId): Dr <expense account>  Cr Employee advances
+ *
  * Not posted: expenses on a supplier bill (the bill posts them), and everything until a default
  * expense account is set (Expenses → Ledger setup).
  */
@@ -59,6 +61,13 @@ export interface LedgerSetup {
   payableAccountId: string | null;
   /** Where reclaimable VAT goes; needed only when an expense has VAT. */
   vatInputAccountId?: string | null;
+  /** Employee advances asset: what an expense paid out of a driver's advance is credited to. */
+  employeeAdvanceAccountId?: string | null;
+}
+
+/** The account an expense was paid from: its bank/cash account, or employee advances when the driver paid it out of an advance. */
+function paidFromAccount(e: { advanceId: string | null; paymentAccountId: string | null }, setup: LedgerSetup): string | null {
+  return e.advanceId ? setup.employeeAdvanceAccountId ?? null : e.paymentAccountId;
 }
 
 /** An incurred-to-payable entry already in the ledger, which a later payment clears. */
@@ -181,6 +190,7 @@ async function loadSetup(tx: Tx | typeof prisma, category: string): Promise<Ledg
     expenseAccountId: expenseAccountFor(category, s?.expenseAccountMap, s?.defaultExpenseAccountId ?? null),
     payableAccountId: s?.defaultPayableAccountId ?? null,
     vatInputAccountId: s?.defaultVatInputAccountId ?? null,
+    employeeAdvanceAccountId: s?.defaultEmployeeAdvanceAccountId ?? null,
   };
 }
 
@@ -215,7 +225,7 @@ export async function syncExpenseLedger(expenseId: string, userId?: string | nul
           expense_date: e.expense_date,
           bill_paid_date: e.bill_paid_date,
           payee: e.payee,
-          paymentAccountId: e.paymentAccountId,
+          paymentAccountId: paidFromAccount(e, setup),
         },
         setup,
         incurredNow ? { day: dayOf(incurredNow.entry_date), lines: incurredNow.lines.map((l) => ({ accountId: l.accountId, debit: Number(l.debit), credit: Number(l.credit) })) } : null,
@@ -273,7 +283,7 @@ export async function expenseLedgerStatus(expenseId: string): Promise<LedgerSync
   if (!setup.enabled) return { entries: toResultEntries(existing), problem: 'Expenses are not posting to the ledger yet. Set the accounts in Expenses → Ledger setup.', viaBill: null, planned: [] };
   const incurredNow = existing.find((j) => j.source_type === EXPENSE_SOURCE);
   const plan = planExpenseEntries(
-    { ref_id: e.ref_id, category: e.category, status: e.status, amount: Number(e.amount), vat_amount: Number(e.vat_amount), expense_date: e.expense_date, bill_paid_date: e.bill_paid_date, payee: e.payee, paymentAccountId: e.paymentAccountId },
+    { ref_id: e.ref_id, category: e.category, status: e.status, amount: Number(e.amount), vat_amount: Number(e.vat_amount), expense_date: e.expense_date, bill_paid_date: e.bill_paid_date, payee: e.payee, paymentAccountId: paidFromAccount(e, setup) },
     setup,
     incurredNow ? { day: dayOf(incurredNow.entry_date), lines: incurredNow.lines.map((l) => ({ accountId: l.accountId, debit: Number(l.debit), credit: Number(l.credit) })) } : null,
   );

@@ -10,6 +10,8 @@ import { validate } from '../middlewares/validate';
 import { storeInlineImages } from '../middlewares/inlineImages';
 import { createDriverBody, updateDriverBody, listQuery, bulkImportDriversBody, setDriverPasswordBody, truckAssignmentBody, idParam, driverSalaryBody, updateDriverSalaryBody, nestedIdParams } from '../schemas';
 
+import { getDriverMonthKanakkuHandler } from '../controllers/driverKanakkuController';
+
 const router = Router();
 
 // Protect all driver routes
@@ -33,6 +35,8 @@ router.get('/phone-status', getDriversPhoneStatus);
 router.get('/', validate({ query: listQuery }), getDrivers);
 router.post('/', validate({ body: createDriverBody }), storeInlineImages('avatar_url'), createDriver);
 router.get('/:id', getDriverById);
+// A driver's month: trips, bata, advances and balances (?month=YYYY-MM)
+router.get('/:id/kanakku', validate({ params: idParam }), getDriverMonthKanakkuHandler);
 router.get('/:id/usage', getDriverUsage);
 router.get('/:id/phone', validate({ params: idParam }), getDriverPhone);
 router.post('/:id/test-push', validate({ params: idParam }), sendTestPush);

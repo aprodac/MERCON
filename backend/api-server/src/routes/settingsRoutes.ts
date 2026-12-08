@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getModuleHistory, getPublicSettings, getSettings, updateSettings, updateTimezone, updateInvoiceLetterhead, updateSupportWhatsapp, getSystemHealth, getAuditLogs, updateAssistantConfig } from '../controllers/settingsController';
+import { getModuleHistory, getPublicSettings, getSettings, updateSettings, updateTimezone, updateInvoiceLetterhead, updateSupportWhatsapp, updateBataSettings, getSystemHealth, getAuditLogs, updateAssistantConfig } from '../controllers/settingsController';
 import { validate } from '../middlewares/validate';
 import { assistantConfigBody } from '../schemas';
 import { authenticateJWT } from '../middlewares/auth';
@@ -43,6 +43,7 @@ router.put('/timezone', authorizeRoles('Admin'), updateTimezone);
 // The printed tax invoice's letterhead, stamp and contact lines
 router.put('/invoice-letterhead', authorizeRoles('Admin'), updateInvoiceLetterhead);
 router.put('/support-whatsapp', authorizeRoles('Admin'), updateSupportWhatsapp);
+router.put('/bata', authorizeRoles('Admin'), updateBataSettings);
 router.put('/assistant', authorizeRoles('Admin'), validate({ body: assistantConfigBody }), updateAssistantConfig);
 router.put('/driver-app-version', authorizeRoles('Admin'), updateDriverAppMinVersion);
 

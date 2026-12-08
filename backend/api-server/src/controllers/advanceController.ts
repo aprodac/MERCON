@@ -7,7 +7,7 @@ import { logAuditEvent } from '../services/auditService';
 
 export const createAdvance = async (req: Request, res: Response) => {
   try {
-    const { party_type, party_id, direction, amount, advance_date, accountId, memo, currency } = req.body;
+    const { party_type, party_id, direction, amount, advance_date, accountId, memo, currency, trip_id } = req.body;
     const userId = (req as any).user?.id;
 
     if (!party_type || !direction || !amount || !advance_date || !accountId) {
@@ -27,6 +27,7 @@ export const createAdvance = async (req: Request, res: Response) => {
         accountId,
         memo,
         currency,
+        trip_id: trip_id || null,
       },
       userId,
     );

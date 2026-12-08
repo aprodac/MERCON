@@ -41,6 +41,7 @@ export function ExpenseLedgerSetupSheet({ open, onOpenChange, extraCategories }:
   const [map, setMap] = useState<Record<string, string>>({});
   const [ap, setAp] = useState<string>('');
   const [vatIn, setVatIn] = useState<string>('');
+  const [empAdv, setEmpAdv] = useState<string>('');
   const [fallback, setFallback] = useState<string>('');
   const [saving, setSaving] = useState(false);
   const [posting, setPosting] = useState(false);
@@ -52,6 +53,7 @@ export function ExpenseLedgerSetupSheet({ open, onOpenChange, extraCategories }:
     setMap(setup.data.category_accounts ?? {});
     setAp(setup.data.payable_account_id ?? '');
     setVatIn(setup.data.vat_input_account_id ?? '');
+    setEmpAdv(setup.data.employee_advance_account_id ?? '');
   }, [open, setup.data]);
   useEffect(() => {
     if (open) setResult(null);
@@ -64,7 +66,7 @@ export function ExpenseLedgerSetupSheet({ open, onOpenChange, extraCategories }:
     setSaving(true);
     try {
       const clean = Object.fromEntries(Object.entries(map).filter(([, v]) => v));
-      await expenseService.updateLedgerSetup({ default_expense_account_id: def || null, category_accounts: clean, payable_account_id: ap || null, vat_input_account_id: vatIn || null });
+      await expenseService.updateLedgerSetup({ default_expense_account_id: def || null, category_accounts: clean, payable_account_id: ap || null, vat_input_account_id: vatIn || null, employee_advance_account_id: empAdv || null });
       queryClient.invalidateQueries({ queryKey: ['expenses'] });
       queryClient.invalidateQueries({ queryKey: ['settings'] });
       toast.success(def ? 'Expense accounts saved. New and edited expenses now post to the ledger.' : 'Saved. Expenses will post once a default account is set.');
@@ -147,6 +149,20 @@ export function ExpenseLedgerSetupSheet({ open, onOpenChange, extraCategories }:
                 <SelectItem value={NONE} className="text-xs text-muted-foreground">Not set (expenses with VAT won't post)</SelectItem>
                 {vatInputAccounts.map((a) => (
                   <SelectItem key={a.id} value={a.id} className="text-xs">{accountLabel(a)} <span className="text-muted-foreground">· {a.account_type.toLowerCase()}</span></SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label className={label}>Driver advances (cash given to drivers, and what they spend from it)</Label>
+            <Select value={empAdv || NONE} onValueChange={(v) => v && setEmpAdv(v === NONE ? '' : v)}>
+              <SelectTrigger className="h-9 text-xs" aria-label="Driver advances account">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE} className="text-xs text-muted-foreground">Not set (driver advances can't be recorded)</SelectItem>
+                {all.filter((a) => a.account_type === 'Asset').map((a) => (
+                  <SelectItem key={a.id} value={a.id} className="text-xs">{accountLabel(a)}</SelectItem>
                 ))}
               </SelectContent>
             </Select>

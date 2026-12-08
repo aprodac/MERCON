@@ -225,6 +225,7 @@ export interface ListQuery {
   kind?: LinkKind | 'all';
   status?: LinkListStatus;
   q?: string;
+  /** One customer id, or several comma-separated (the Customer links filter). */
   customer_id?: string;
   trip_id?: string;
   /** created_at of the last row already shown — the next page starts after it. */
@@ -238,13 +239,15 @@ export async function listTrackingLinks(db: PrismaClient, query: ListQuery, base
   const before = query.before ? new Date(query.before) : null;
   const q = query.q?.trim();
   const kind = query.trip_id ? 'trip' : query.kind ?? 'all';
+  const customerIds = (query.customer_id ?? '').split(',').map((id) => id.trim()).filter(Boolean);
+  const customerIn = customerIds.length ? { in: customerIds } : null;
 
   const tripWhere: Prisma.TripUpdateShareWhereInput = {
     AND: [
       { update_key: TRACKING_UPDATE_KEY },
       status === 'live' ? liveTripWhere(now) : status === 'ended' ? { NOT: liveTripWhere(now) } : {},
       before ? { createdAt: { lt: before } } : {},
-      query.customer_id ? { trip: { customerId: query.customer_id } } : {},
+      customerIn ? { trip: { customerId: customerIn } } : {},
       query.trip_id ? { tripId: query.trip_id } : {},
       q ? {
         OR: [
@@ -260,7 +263,7 @@ export async function listTrackingLinks(db: PrismaClient, query: ListQuery, base
     AND: [
       status === 'live' ? liveCustomerWhere(now) : status === 'ended' ? { NOT: liveCustomerWhere(now) } : {},
       before ? { createdAt: { lt: before } } : {},
-      query.customer_id ? { customerId: query.customer_id } : {},
+      customerIn ? { customerId: customerIn } : {},
       q ? {
         OR: [
           { label: { contains: q, mode: 'insensitive' } },

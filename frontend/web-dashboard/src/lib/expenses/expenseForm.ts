@@ -26,6 +26,10 @@ export interface ExpenseForm {
   bill_issued_date: string;
   bill_paid_date: string;
   description: string;
+  /** Who paid: the office (bank/cash), the driver out of a cash advance, or the driver's own money. */
+  paid_by: 'office' | 'advance' | 'own';
+  /** With paid_by 'advance': the driver's advance it came out of. */
+  advance_id: string;
 }
 
 /** What the form knows about the chosen trip. */
@@ -54,6 +58,8 @@ export const emptyExpenseForm = (): ExpenseForm => ({
   bill_issued_date: '',
   bill_paid_date: '',
   description: '',
+  paid_by: 'office',
+  advance_id: '',
 });
 
 /** The form for an existing expense; a duplicate is dated today, paid, with no bill dates. */
@@ -76,6 +82,8 @@ export function expenseFormFrom(e: Expense, duplicate: boolean): ExpenseForm {
     bill_issued_date: duplicate ? '' : dateOnly(e.bill_issued_date),
     bill_paid_date: duplicate ? '' : dateOnly(e.bill_paid_date),
     description: e.description ?? '',
+    paid_by: duplicate ? 'office' : e.advanceId ? 'advance' : e.paid_by_driver ? 'own' : 'office',
+    advance_id: duplicate ? '' : e.advanceId ?? '',
   };
 }
 
@@ -115,6 +123,8 @@ export function expenseFormProblems(f: ExpenseForm, trip?: FormTrip | null): str
     if (link) out.push(link);
   }
   if (f.bill_paid_date && f.bill_issued_date && f.bill_paid_date < f.bill_issued_date) out.push('The bill was paid before it was issued.');
+  if (f.paid_by !== 'office' && !(f.trip_id ? trip?.driverId : f.driver_id)) out.push('Choose the trip or driver: only a driver can pay on the road.');
+  if (f.paid_by === 'advance' && !f.advance_id) out.push('Choose the advance the driver paid it from.');
   return out;
 }
 

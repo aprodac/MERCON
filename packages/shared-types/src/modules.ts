@@ -208,6 +208,23 @@ export interface BusinessPack {
 
 const CORE_KEYS = MODULES.filter((m) => m.tier === 'core').map((m) => m.key);
 
+/**
+ * Where a company operates: sets its timezone, phone country, and accounting currency in one go
+ * (Control Center → New company). Saudi Arabia is the default for existing companies.
+ */
+export const COMPANY_REGIONS = [
+  { key: 'SA', label: 'Saudi Arabia', defaultCountryCode: 'SA', defaultCountryDialCode: '+966', baseCurrency: 'SAR', timezone: 'Asia/Riyadh' },
+  { key: 'IN', label: 'India', defaultCountryCode: 'IN', defaultCountryDialCode: '+91', baseCurrency: 'INR', timezone: 'Asia/Kolkata' },
+] as const;
+export type CompanyRegionKey = (typeof COMPANY_REGIONS)[number]['key'];
+export const COMPANY_REGION_KEYS = COMPANY_REGIONS.map((r) => r.key) as [CompanyRegionKey, ...CompanyRegionKey[]];
+
+/** The settings a region sets on a company's system. */
+export function regionSettings(key: CompanyRegionKey) {
+  const r = COMPANY_REGIONS.find((x) => x.key === key) ?? COMPANY_REGIONS[0];
+  return { defaultCountryCode: r.defaultCountryCode, defaultCountryDialCode: r.defaultCountryDialCode, baseCurrency: r.baseCurrency, timezone: r.timezone };
+}
+
 export const BUSINESS_PACKS: BusinessPack[] = [
   {
     key: 'contract', label: 'Contract / last-mile', example: 'Carriers for iMile, JDL and e-commerce, like Mercon',

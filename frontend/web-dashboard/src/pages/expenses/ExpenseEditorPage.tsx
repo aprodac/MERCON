@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type FormEvent, type ReactNode } from 'react';
+import { settingsService } from '@/services/settingsService';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -47,6 +48,7 @@ const CATEGORY_ICON: Record<string, ComponentType<{ className?: string }>> = {
   'Vehicle Maintenance': Wrench,
   Tyres: Disc,
   'Government Fees': Landmark,
+  Bata: HandCoins,
   Other: CircleEllipsis,
 };
 const FOR_LABEL: Record<ExpenseFor, string> = { trip: 'A trip', vehicle: 'A truck', driver: 'A driver', company: 'Company overhead' };
@@ -63,6 +65,8 @@ export default function ExpenseEditorPage() {
   const copyId = params.get('from');
   // From a trip's page: /expenses/new?trip=<id>
   const tripParam = params.get('trip');
+  // From the trip's driver kanakku: /expenses/new?trip=<id>&paid_by=driver
+  const paidByDriverParam = params.get('paid_by') === 'driver';
   const editing = Boolean(editId);
   const sourceId = editId ?? copyId;
   const back = params.get('back') || (editing ? `/expenses/${editId}` : '/expenses');
@@ -92,8 +96,8 @@ export default function ExpenseEditorPage() {
   // The chosen trip (its truck and driver are the expense's); loaded for a saved expense or ?trip=
   const [trip, setTrip] = useState<PickedTrip | null>(null);
   useEffect(() => {
-    if (!editing && !copyId && tripParam) setForm((f) => ({ ...f, trip_id: tripParam }));
-  }, [editing, copyId, tripParam]);
+    if (!editing && !copyId && tripParam) setForm((f) => ({ ...f, trip_id: tripParam, ...(paidByDriverParam ? { paid_by: 'advance' as const } : {}) }));
+  }, [editing, copyId, tripParam, paidByDriverParam]);
   const tripLookup = useQuery({
     queryKey: ['trips', 'detail', form.trip_id],
     queryFn: () => tripService.getById(form.trip_id),
@@ -113,6 +117,8 @@ export default function ExpenseEditorPage() {
     () => payFromOptions((bankRes?.data ?? []) as any[]),
     [bankRes],
   );
+  const { data: appSettings } = useQuery({ queryKey: ['settings'], queryFn: settingsService.get, staleTime: 60_000 });
+  const currency = appSettings?.baseCurrency || 'SAR';
   const ledgerSetup = useQuery({ queryKey: ['expenses', 'ledger-setup'], queryFn: expenseService.getLedgerSetup, staleTime: 60_000 });
   const vehicles = (vehiclesRes?.data ?? []) as { id: string; plate_number: string; asset_type?: string }[];
   const drivers = (driversRes?.data ?? []) as Driver[];
@@ -124,7 +130,26 @@ export default function ExpenseEditorPage() {
     setDirty(true);
   };
 
-  const paid = form.status === 'Paid';
+  // Who paid: a driver can pay on the road, out of a cash advance or their own money
+  const expenseDriverId = form.trip_id ? chosenTrip?.driverId ?? null : form.driver_id || null;
+  const { data: driverAdvRes } = useQuery({
+    queryKey: ['advances', 'driver', expenseDriverId],
+    queryFn: () => financeService.getAdvances({ party_type: 'Employee', party_id: expenseDriverId as string, direction: 'Paid' } as any),
+    enabled: Boolean(expenseDriverId),
+  });
+  const driverAdvances = useMemo(
+    () => (driverAdvRes?.data ?? []).filter((a: any) => a.status !== 'Void' && (Number(a.remaining_amount) > 0 || a.id === form.advance_id)),
+    [driverAdvRes, form.advance_id],
+  );
+  // Pick the trip's own advance (else the oldest open one); with none, the driver's own money
+  useEffect(() => {
+    if (form.paid_by !== 'advance' || form.advance_id || !driverAdvRes) return;
+    const tripAdv = driverAdvances.find((a: any) => a.tripId && a.tripId === form.trip_id) ?? driverAdvances[0];
+    setForm((f) => (tripAdv ? { ...f, advance_id: tripAdv.id } : { ...f, paid_by: 'own' }));
+  }, [form.paid_by, form.advance_id, form.trip_id, driverAdvRes, driverAdvances]);
+  const byDriver = form.paid_by !== 'office';
+
+  const paid = form.paid_by === 'advance' || (form.paid_by === 'office' && form.status === 'Paid');
   // Suggest where a paid expense came out of; the choice is remembered per payment method
   useEffect(() => {
     if (!paid || form.payment_account_id || payFrom.length === 0) return;
@@ -181,15 +206,17 @@ export default function ExpenseEditorPage() {
       setError('');
       const payload: CreateExpensePayload = {
         category: form.category.trim(),
-        status: form.status,
+        // Driver's own money is owed back to them; from an advance it is paid already
+        status: form.paid_by === 'own' ? 'Pending' : form.paid_by === 'advance' ? 'Paid' : form.status,
         amount,
         vat_amount: vat,
-        currency: 'SAR',
         expense_date: form.expense_date || todayIso(),
         payee: form.payee.trim() || undefined,
         payment_method: form.payment_method || undefined,
         trip_id: form.trip_id || null,
-        payment_account_id: paid ? form.payment_account_id || null : null,
+        payment_account_id: paid && !byDriver ? form.payment_account_id || null : null,
+        paid_by_driver: byDriver,
+        advance_id: form.paid_by === 'advance' ? form.advance_id || null : null,
         vehicle_id: form.trip_id ? null : form.vehicle_id || null,
         driver_id: form.trip_id ? null : form.driver_id || null,
         description: form.description.trim() || undefined,
@@ -216,7 +243,7 @@ export default function ExpenseEditorPage() {
         setSaving(false);
       }
     },
-    [saving, problems, form, amount, paid, editing, editId, queryClient, navigate, back],
+    [saving, problems, form, amount, vat, paid, byDriver, editing, editId, queryClient, navigate, back],
   );
 
   // Ctrl/⌘+S saves
@@ -419,7 +446,7 @@ export default function ExpenseEditorPage() {
                 <Step n={2} title="How much and when">
                   <div className="grid gap-3 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1.5fr)]">
                     <div className="space-y-1">
-                      <Label htmlFor="exp-amount" className={label}>Amount (SAR)</Label>
+                      <Label htmlFor="exp-amount" className={label}>Amount ({currency})</Label>
                       <Input
                         id="exp-amount"
                         type="number"
@@ -544,6 +571,45 @@ export default function ExpenseEditorPage() {
 
                 <Step n={4} title="Payment">
                   <div className="space-y-2.5">
+                    {expenseDriverId && (
+                      <div className="space-y-1">
+                        <Label className={label}>Who paid</Label>
+                        <SegmentedControl
+                          aria-label="Who paid"
+                          value={form.paid_by}
+                          onChange={(v) => setForm((f) => ({ ...f, paid_by: v as ExpenseForm['paid_by'], advance_id: v === 'advance' ? f.advance_id : '' }))}
+                          options={[
+                            { value: 'office', label: 'Office' },
+                            { value: 'advance', label: "Driver, from advance" },
+                            { value: 'own', label: "Driver's own money" },
+                          ]}
+                        />
+                      </div>
+                    )}
+                    {form.paid_by === 'advance' ? (
+                      <div className="max-w-sm space-y-1">
+                        <Label className={label}>Advance</Label>
+                        {driverAdvances.length === 0 ? (
+                          <p className="text-xs text-muted-foreground">This driver has no open advance. Give one from the trip's Driver kanakku, or choose "Driver's own money".</p>
+                        ) : (
+                          <Select value={form.advance_id || NONE} onValueChange={(v) => v && set('advance_id', v === NONE ? '' : v)}>
+                            <SelectTrigger className="h-9 text-sm" aria-label="Advance"><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value={NONE} className="text-xs text-muted-foreground">Choose…</SelectItem>
+                              {driverAdvances.map((a: any) => (
+                                <SelectItem key={a.id} value={a.id} className="text-xs">
+                                  {a.ref_id} · {formatDate(a.advance_date)} · {formatMoney(Number(a.remaining_amount))} left
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        )}
+                        <p className="text-[11px] text-muted-foreground">Counts as spent from the advance; the rest stays with the driver.</p>
+                      </div>
+                    ) : form.paid_by === 'own' ? (
+                      <p className="text-xs text-muted-foreground">Owed back to the driver. It shows in the trip's Driver kanakku, where it can be paid out of the advance.</p>
+                    ) : (
+                    <>
                     <SegmentedControl
                       aria-label="Payment status"
                       value={paid ? 'Paid' : 'Pending'}
@@ -592,6 +658,8 @@ export default function ExpenseEditorPage() {
                           {methodSelect}
                         </div>
                       </div>
+                    )}
+                    </>
                     )}
                     {(showBillDateField || showNoteField) && (
                       <div className="grid gap-3 sm:grid-cols-3">
@@ -652,7 +720,7 @@ export default function ExpenseEditorPage() {
                   </Chip>
                 </div>
                 <p className="fin-num text-xl font-semibold leading-tight text-foreground">
-                  <span className="mr-1 text-xs font-medium text-muted-foreground">SAR</span>
+                  <span className="mr-1 text-xs font-medium text-muted-foreground">{currency}</span>
                   {formatMoney(amount > 0 ? amount : 0)}
                 </p>
                 {vat > 0 && amount > vat && (
@@ -672,7 +740,7 @@ export default function ExpenseEditorPage() {
                   </p>
                   {!ledgerSetup.data.enabled ? (
                     <p className="text-muted-foreground">Posting is off</p>
-                  ) : paid && !form.payment_account_id ? (
+                  ) : paid && !byDriver && !form.payment_account_id ? (
                     <p className={TONE_CLASSES.warning.fg}>Choose Paid from to post it</p>
                   ) : vat > 0 && !ledgerSetup.data.vat_input_account_id ? (
                     <p className={TONE_CLASSES.warning.fg}>Set the VAT input account in Expenses → Ledger setup to post VAT</p>
@@ -680,7 +748,7 @@ export default function ExpenseEditorPage() {
                     <>
                       <p className="fin-num flex justify-between gap-2 text-foreground"><span className="truncate font-sans">Dr {form.category || 'expense'}</span>{amount > 0 && <span>{formatMoney(netCost)}</span>}</p>
                       {vat > 0 && <p className="fin-num flex justify-between gap-2 text-foreground"><span className="font-sans">Dr VAT input</span><span>{formatMoney(vat)}</span></p>}
-                      <p className="text-foreground">Cr {paid ? payFromName ?? 'the chosen account' : 'payables, until paid'}</p>
+                      <p className="text-foreground">Cr {form.paid_by === 'advance' ? 'driver advances' : paid ? payFromName ?? 'the chosen account' : 'payables, until paid'}</p>
                     </>
                   )}
                 </div>
