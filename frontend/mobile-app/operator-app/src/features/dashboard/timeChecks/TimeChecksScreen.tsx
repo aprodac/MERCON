@@ -12,14 +12,17 @@
  *
  * Trips are split by how fresh their screenshots are: the last 3 days first (what the customer is
  * waiting on), older ones folded away below so a month-old trip never comes first.
+ *
+ * Admin only: "Select" turns the cards into a pick list — tap trips (or Select all) and mark
+ * them all checked in one go (owner, TestFlight 6 Dec: "bulk mark as checked, only for admin").
  */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { MediaThumb } from '../../../components/ZoomableImage';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
-import { Camera, ChevronDown, ChevronRight, ChevronUp, CircleCheckBig, Clock3, ImageUp, Smartphone } from 'lucide-react-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Camera, Check, ChevronDown, ChevronRight, ChevronUp, CircleCheckBig, Clock3, ImageUp, Smartphone } from 'lucide-react-native';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
@@ -66,6 +69,55 @@ export default function TimeChecksScreen() {
   const total = groups.reduce((n, g) => n + g.count, 0);
   const freshTotal = fresh.reduce((n, g) => n + g.count, 0);
 
+  // Admin bulk "Mark checked": pick trips, then clear them all at once.
+  const isAdmin = role === 'Admin';
+  const insets = useSafeAreaInsets();
+  const queryClient = useQueryClient();
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [busy, setBusy] = useState(false);
+  // Trips that left the list (checked elsewhere) drop out of the pick.
+  const live = useMemo(() => new Set(groups.map((g) => g.tripId)), [groups]);
+  const pickedIds = useMemo(() => [...picked].filter((id) => live.has(id)), [picked, live]);
+  const pickedCount = groups.filter((g) => picked.has(g.tripId)).reduce((n, g) => n + g.count, 0);
+  const allPicked = groups.length > 0 && pickedIds.length === groups.length;
+  const toggle = (tripId: string) => {
+    tap();
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(tripId)) next.delete(tripId); else next.add(tripId);
+      return next;
+    });
+  };
+  const stopSelecting = () => { setSelecting(false); setPicked(new Set()); };
+  const markPicked = () => {
+    if (!pickedIds.length || busy) return;
+    tap();
+    const trips = pickedIds.length;
+    Alert.alert(
+      `Mark ${trips} trip${trips === 1 ? '' : 's'} checked?`,
+      `${pickedCount} screenshot${pickedCount === 1 ? '' : 's'} leave Check timestamp without any time saved. Use it only for screenshots that don't need a check.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Mark checked',
+          style: 'destructive',
+          onPress: () => {
+            setBusy(true);
+            operatorService.dismissScreenshotsBulk(pickedIds)
+              .then((n) => {
+                setToast({ message: `${n} screenshot${n === 1 ? '' : 's'} on ${trips} trip${trips === 1 ? '' : 's'} marked checked`, type: 'success' });
+                stopSelecting();
+                void queryClient.invalidateQueries({ queryKey: ['dashboard', 'actions', 'reviews'] });
+              })
+              .catch(() => setToast({ message: "Couldn't mark them checked", type: 'error' }))
+              .finally(() => setBusy(false));
+          },
+        },
+      ],
+    );
+  };
+
   /** Open the trip on its first screenshot still to check (the trip page's own check). */
   const check = (tripId: string) => {
     tap();
@@ -90,6 +142,27 @@ export default function TimeChecksScreen() {
     const c = PILL[wait.tone];
     const Kind = g.screenshots ? Smartphone : Camera;
     const noun = g.screenshots ? 'screenshot' : 'photo';
+    const on = picked.has(g.tripId);
+    if (selecting) {
+      return (
+        <TouchableOpacity key={g.tripId} activeOpacity={0.85} onPress={() => toggle(g.tripId)} style={[s.card, s.cardTop, on && s.cardOn]}
+          accessibilityRole="checkbox" accessibilityState={{ checked: on }}
+          accessibilityLabel={`${g.trip.ref_id ?? 'Trip'}, ${g.count} ${noun}${g.count === 1 ? '' : 's'} to check`}>
+          <View style={[s.box, on && s.boxOn]}>{on ? <Check size={15} color="#fff" strokeWidth={3} /> : null}</View>
+          <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
+            <View style={s.titleRow}>
+              <Text style={s.title} numberOfLines={1}>{niceName(card.customer?.name) || g.trip.ref_id || 'Trip'}</Text>
+              <View style={[s.pill, { backgroundColor: c.bg }]}>
+                <Clock3 size={12} color={c.fg} strokeWidth={2.6} />
+                <Text style={[s.pillText, { color: c.fg }]}>{wait.text}</Text>
+              </View>
+            </View>
+            <DriverLine card={card} />
+            <Text style={s.pickMeta} numberOfLines={1}>{`${g.trip.ref_id ?? 'Trip'} · ${g.count} ${noun}${g.count === 1 ? '' : 's'}`}</Text>
+          </View>
+        </TouchableOpacity>
+      );
+    }
     return (
       <View key={g.tripId} style={s.card}>
         <TouchableOpacity activeOpacity={0.85} onPress={() => check(g.tripId)} style={s.cardTop}
@@ -126,7 +199,7 @@ export default function TimeChecksScreen() {
             <Text style={s.checkText}>{`Check · ${g.count}`}</Text>
             <ChevronRight size={16} color="#fff" />
           </TouchableOpacity>
-          {role === 'Admin' ? (
+          {isAdmin ? (
             <TouchableOpacity onPress={() => { tap(); onIntent({ type: 'dismissScreens', tripId: g.tripId, ref: g.trip.ref_id }); }} hitSlop={8} accessibilityRole="button">
               <Text style={s.dismiss}>Mark checked</Text>
             </TouchableOpacity>
@@ -140,7 +213,7 @@ export default function TimeChecksScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: BG }} edges={['top']}>
       <AppTopBar title="Check timestamp" onBack={back} />
       <ScrollView
-        contentContainerStyle={s.body}
+        contentContainerStyle={[s.body, selecting && { paddingBottom: 120 }]}
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} tintColor={Colors.primary} />}
       >
         {q.isLoading ? (
@@ -168,6 +241,30 @@ export default function TimeChecksScreen() {
               ) : null}
             </View>
 
+            {isAdmin ? (
+              <View style={s.selectRow}>
+                {selecting ? (
+                  <>
+                    <TouchableOpacity onPress={() => { tap(); setPicked(allPicked ? new Set() : new Set(groups.map((g) => g.tripId))); }} hitSlop={8} accessibilityRole="button">
+                      <Text style={s.selectLink}>{allPicked ? 'Clear all' : `Select all ${groups.length}`}</Text>
+                    </TouchableOpacity>
+                    <View style={{ flex: 1 }} />
+                    <TouchableOpacity onPress={() => { tap(); stopSelecting(); }} hitSlop={8} accessibilityRole="button">
+                      <Text style={s.selectCancel}>Cancel</Text>
+                    </TouchableOpacity>
+                  </>
+                ) : (
+                  <>
+                    <View style={{ flex: 1 }} />
+                    <TouchableOpacity onPress={() => { tap(); setSelecting(true); setShowOlder(true); }} hitSlop={8} accessibilityRole="button"
+                      accessibilityLabel="Select trips to mark checked">
+                      <Text style={s.selectLink}>Select to mark checked</Text>
+                    </TouchableOpacity>
+                  </>
+                )}
+              </View>
+            ) : null}
+
             {fresh.length ? <Text style={s.section}>{`Last 3 days · ${fresh.length} trip${fresh.length === 1 ? '' : 's'}`}</Text> : null}
             {fresh.map(renderCard)}
 
@@ -184,6 +281,18 @@ export default function TimeChecksScreen() {
           </>
         )}
       </ScrollView>
+
+      {selecting ? (
+        <View style={[s.bulkBar, { bottom: insets.bottom + 12 }]}>
+          <Text style={s.bulkText} numberOfLines={1}>
+            {pickedIds.length ? `${pickedIds.length} trip${pickedIds.length === 1 ? '' : 's'} · ${pickedCount} to check` : 'Tap trips to pick them'}
+          </Text>
+          <TouchableOpacity style={[s.bulkBtn, (!pickedIds.length || busy) && { opacity: 0.45 }]} disabled={!pickedIds.length || busy} onPress={markPicked} accessibilityRole="button">
+            <CircleCheckBig size={16} color="#fff" />
+            <Text style={s.bulkBtnText}>{busy ? 'Marking…' : 'Mark checked'}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       <Toast visible={!!toast} message={toast?.message ?? ''} type={toast?.type ?? 'success'} onDismiss={() => setToast(null)} />
     </SafeAreaView>
@@ -230,5 +339,16 @@ const s = StyleSheet.create({
   olderTitle: { fontSize: 14.5, fontWeight: '800', color: INK },
   olderSub: { fontSize: 12.5, fontWeight: '600', color: MUTED, marginTop: 1 },
   driverLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  cardOn: { borderColor: Colors.primary, backgroundColor: '#FFF6F4' },
+  box: { width: 24, height: 24, borderRadius: 7, borderWidth: 2, borderColor: '#C9C9D1', alignItems: 'center', justifyContent: 'center', marginTop: 2 },
+  boxOn: { backgroundColor: Colors.primary, borderColor: Colors.primary },
+  pickMeta: { fontSize: 12.5, fontWeight: '700', color: MUTED },
+  selectRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4 },
+  selectLink: { fontSize: 14, fontWeight: '800', color: Colors.primary },
+  selectCancel: { fontSize: 14, fontWeight: '700', color: MUTED },
+  bulkBar: { position: 'absolute', left: 14, right: 14, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: INK, borderRadius: 18, paddingVertical: 10, paddingLeft: 16, paddingRight: 10 },
+  bulkText: { flex: 1, color: '#fff', fontSize: 14, fontWeight: '700' },
+  bulkBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: Colors.primary, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14 },
+  bulkBtnText: { color: '#fff', fontSize: 14.5, fontWeight: '800' },
   driverName: { flexShrink: 1, fontSize: 13, fontWeight: '600', color: MUTED },
 });

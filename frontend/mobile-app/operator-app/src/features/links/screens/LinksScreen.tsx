@@ -1,7 +1,8 @@
 /**
  * Customer links — every tracking link customers got on WhatsApp: one per trip,
  * and one per customer for their all-trucks page. Live / Ended / All, by type,
- * and a search (trip number, customer, plate, note). Each row says how often it
+ * a customer filter (one or more customers — TestFlight 6 Dec), and a search (trip number,
+ * customer, plate, note). Each row says how often it
  * was opened and when it stops working; tapping opens the link's page, where it
  * can be changed, turned off or replaced.
  */
@@ -10,13 +11,14 @@ import { View, Text, TextInput, TouchableOpacity, RefreshControl, StyleSheet, Fl
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Link2, Route, Search, Users, X } from 'lucide-react-native';
+import { Building2, ChevronDown, Link2, Route, Search, Users, X } from 'lucide-react-native';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppTopBar } from '@/components/AppTopBar';
 import { BG, Chips, EmptyState, INK, LINE, MUTED, SkeletonCard, p, tap } from '@/features/notifications/components/parts';
 import { Chip } from '@/features/trips/details/components/parts';
 import { TONE } from '@/features/trips/details/tripDetailsModel';
+import { CompanyFilterSheet } from '@/features/trips/list/CompanyFilterSheet';
 import { linksApi, type LinkKind, type LinkListStatus, type LinkRow } from '../linksApi';
 import { STATUS_CHIP, lifeLine, linkSubtitle, linkTitle, opensLine } from '../linkModel';
 
@@ -35,7 +37,12 @@ export default function LinksScreen() {
   const router = useRouter();
   // From a customer's page: only that customer's links.
   const params = useLocalSearchParams<{ customer?: string; name?: string }>();
-  const [customer, setCustomer] = useState(params.customer ? { id: String(params.customer), name: String(params.name ?? 'this customer') } : null);
+  const [customers, setCustomers] = useState<{ id: string; name: string }[]>(
+    params.customer ? [{ id: String(params.customer), name: String(params.name ?? 'this customer') }] : [],
+  );
+  const [pickingCustomer, setPickingCustomer] = useState(false);
+  const customerKey = customers.map((c) => c.id).join(',');
+  const customerText = customers.length === 0 ? 'All customers' : customers.length === 1 ? customers[0].name : `${customers[0].name} + ${customers.length - 1} more`;
   const [status, setStatus] = useState<LinkListStatus>('live');
   const [kind, setKind] = useState<LinkKind | 'all'>('all');
   const [search, setSearch] = useState('');
@@ -47,8 +54,8 @@ export default function LinksScreen() {
   }, [search]);
 
   const list = useInfiniteQuery({
-    queryKey: ['tracking-links', status, kind, q, customer?.id ?? null],
-    queryFn: ({ pageParam }) => linksApi.list({ status, kind, q, customer_id: customer?.id, before: pageParam }),
+    queryKey: ['tracking-links', status, kind, q, customerKey || null],
+    queryFn: ({ pageParam }) => linksApi.list({ status, kind, q, customer_id: customerKey || undefined, before: pageParam }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => (last.has_more ? last.links[last.links.length - 1]?.created_at : undefined),
   });
@@ -92,14 +99,23 @@ export default function LinksScreen() {
       </View>
       <Chips options={STATUSES} value={status} onChange={setStatus} />
       <Chips options={KINDS} value={kind} onChange={setKind} />
-      {customer ? (
-        <View style={s.pad}>
-          <TouchableOpacity style={s.only} onPress={() => { tap(); setCustomer(null); }} accessibilityRole="button" accessibilityLabel="Show every customer">
-            <Text style={s.onlyText} numberOfLines={1}>Only {customer.name}</Text>
-            <X size={14} color={Colors.white} />
+      <View style={[s.pad, s.customerRow]}>
+        <TouchableOpacity
+          style={[s.customerBtn, customers.length > 0 && s.only]}
+          onPress={() => { tap(); setPickingCustomer(true); }}
+          accessibilityRole="button"
+          accessibilityLabel={customers.length ? `Customer filter: ${customerText}. Change` : 'Filter by customer'}
+        >
+          <Building2 size={14} color={customers.length ? Colors.white : INK} />
+          <Text style={customers.length ? s.onlyText : s.customerText} numberOfLines={1}>{customers.length ? `Only ${customerText}` : customerText}</Text>
+          <ChevronDown size={14} color={customers.length ? Colors.white : MUTED} />
+        </TouchableOpacity>
+        {customers.length ? (
+          <TouchableOpacity onPress={() => { tap(); setCustomers([]); }} hitSlop={10} style={s.clearBtn} accessibilityRole="button" accessibilityLabel="Show every customer">
+            <X size={16} color={MUTED} />
           </TouchableOpacity>
-        </View>
-      ) : null}
+        ) : null}
+      </View>
     </View>
   );
 
@@ -129,8 +145,8 @@ export default function LinksScreen() {
           ) : (
             <EmptyState
               icon={Link2}
-              title={q ? 'Nothing matches' : status === 'live' ? 'No live links' : 'No links'}
-              text={q ? 'Try a trip number, a customer name or a plate.' : 'A link is made the first time a trip or a customer page is shared on WhatsApp.'}
+              title={q || customers.length ? 'Nothing matches' : status === 'live' ? 'No live links' : 'No links'}
+              text={q ? 'Try a trip number, a customer name or a plate.' : customers.length ? `No ${status === 'live' ? 'live ' : ''}links for ${customerText}.` : 'A link is made the first time a trip or a customer page is shared on WhatsApp.'}
             />
           )
         }
@@ -143,6 +159,13 @@ export default function LinksScreen() {
             </View>
           ) : null
         }
+      />
+      <CompanyFilterSheet
+        visible={pickingCustomer}
+        title="Links of customers"
+        onClose={() => setPickingCustomer(false)}
+        selected={customers}
+        onApply={(cs) => { setPickingCustomer(false); setCustomers(cs); }}
       />
     </SafeAreaView>
   );
@@ -211,7 +234,11 @@ const s = StyleSheet.create({
   metaStrong: { color: INK, fontWeight: '600' },
   metaLife: { fontSize: 12, color: MUTED },
   errorText: { fontSize: 14, color: '#D92D20' },
-  only: { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: 6, backgroundColor: INK, borderRadius: 16, paddingHorizontal: 12, height: 32, maxWidth: '100%' },
+  customerRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  customerBtn: { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: 6, backgroundColor: Colors.white, borderWidth: 1, borderColor: LINE, borderRadius: 16, paddingHorizontal: 12, height: 32, flexShrink: 1 },
+  customerText: { color: INK, fontSize: 13, fontWeight: '600', flexShrink: 1 },
+  clearBtn: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: Colors.white, borderWidth: 1, borderColor: LINE },
+  only: { flexDirection: 'row', alignSelf: 'flex-start', alignItems: 'center', gap: 6, backgroundColor: INK, borderColor: INK, borderRadius: 16, paddingHorizontal: 12, height: 32, maxWidth: '100%' },
   onlyText: { color: Colors.white, fontSize: 13, fontWeight: '600', flexShrink: 1 },
   more: { height: 44, borderRadius: 12, borderWidth: 1, borderColor: LINE, backgroundColor: Colors.white, alignItems: 'center', justifyContent: 'center' },
   moreText: { fontSize: 14, fontWeight: '600', color: INK },

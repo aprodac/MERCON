@@ -485,6 +485,11 @@ export const confirmEvidenceTimeBody = z.object({
   actual_departure: z.string().min(1).optional(),
 });
 
+/** Admin only: several trips' screenshots marked checked at once (TestFlight 6 Dec). */
+export const dismissScreenshotsBulkBody = z.object({
+  trip_ids: z.array(z.string().uuid()).min(1).max(500),
+});
+
 /** The whole trip's real stop times, copied by an operator off the customer
  *  app's screenshots in one go. A stop left out, or a time omitted, keeps
  *  what is recorded. */
