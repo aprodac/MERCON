@@ -32,7 +32,7 @@ function groupByDriver(trips: NotRecordedTrip[]): Group[] {
  * a driver who doesn't open the app for 3 trips and opens it on the 4th). The driver app shows
  * today's trip instead of these, so the office settles them: tick the ones that happened and mark
  * them completed (recorded at their planned times, then invoicing and driver pay as usual), or
- * open one to cancel or reassign it.
+ * open one to cancel or reassign it. While any wait, NotRecordedGate keeps every other page shut.
  */
 export default function NotRecordedTripsPage() {
   const tz = useDeploymentTimezone();
@@ -81,6 +81,7 @@ export default function NotRecordedTripsPage() {
             <CheckCircle2 className="h-10 w-10 text-emerald-500" />
             <p className="text-base font-bold text-slate-800 dark:text-slate-100">All clear</p>
             <p className="text-sm text-slate-500">Every trip from past days was recorded. New ones show up the day after.</p>
+            <Link to="/" className="mt-2 rounded-xl bg-[#3E3C3D] px-4 py-2 text-sm font-bold text-white hover:bg-black">Go to the dashboard</Link>
           </div>
         ) : (
           <>
@@ -90,6 +91,7 @@ export default function NotRecordedTripsPage() {
                 <p className="text-2xl font-extrabold tabular-nums">{trips.length} <span className="text-base font-bold text-white/75">{trips.length === 1 ? 'trip' : 'trips'} not recorded</span></p>
                 <p className="text-sm font-semibold text-white/65">{groups.length} driver{groups.length === 1 ? '' : 's'} · {span([...trips].sort((a, b) => at(a) - at(b)))}</p>
                 <p className="pt-1 text-sm text-white/80">The driver never started these in the app. Drivers no longer see them — their app shows today’s trip. Mark the ones that happened as completed; open a trip to cancel or reassign it.</p>
+                <p className="mt-2 rounded-lg bg-[#FA634E]/20 px-3 py-2 text-sm font-bold text-[#FFD3CF]">Settle these first — the rest of the dashboard opens once every trip here is completed or cancelled.</p>
               </div>
             </div>
 

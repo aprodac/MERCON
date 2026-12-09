@@ -110,7 +110,12 @@ export function TodoTab({ items, hidden = 0, onMarkRead, onShowRead, initialFilt
                       r.type === 'item' ? (
                         <ActionRow key={r.item.key} item={r.item} first={i === 0} now={now} cards={cards} onIntent={onIntent} onOpenTrip={onOpenTrip} onMarkRead={onMarkRead ? (it) => onMarkRead([it]) : undefined} />
                       ) : (
-                        <GroupRow key={r.kind} kind={r.kind} items={r.items} first={i === 0} now={now} cards={cards} onPress={() => { tap(); setSheet({ kind: r.kind, urgency: sec.urgency }); }} />
+                        <GroupRow key={r.kind} kind={r.kind} items={r.items} first={i === 0} now={now} cards={cards} onPress={() => {
+                          tap();
+                          // Not recorded has its own screen, already grouped by driver: no sheet in between.
+                          if (r.kind === 'not-recorded') onIntent({ type: 'notRecorded' });
+                          else setSheet({ kind: r.kind, urgency: sec.urgency });
+                        }} />
                       ),
                     )}
                   </View>

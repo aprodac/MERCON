@@ -8,14 +8,18 @@
  * everyone). "Mark completed" records them at their planned times through the usual completion,
  * so invoicing and driver pay go on as for any trip. A trip that didn't happen: open it to cancel
  * or reassign it.
+ *
+ * It is also a lock (owner, 9 Dec): while any trip waits here, useNotRecordedGate keeps the
+ * operator on this screen (a trip's own page aside), with no way back — only Sign out.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Linking, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronRight, CircleCheckBig, ClipboardX, Phone } from 'lucide-react-native';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
+import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppTopBar } from '@/components/AppTopBar';
@@ -25,6 +29,7 @@ import { initialsOf, niceName } from '../../trips/create/components/ui';
 import { DriverAvatar } from '../../drivers/components/DriverAvatar';
 import { useActionIntent } from '../actions/useActionIntent';
 import { daySpan } from '../actions/actionModel';
+import { NOT_RECORDED_KEY } from './useNotRecordedGate';
 
 type DriverGroup = { key: string; driver: NotRecordedTrip['driver']; trips: NotRecordedTrip[] };
 
@@ -53,9 +58,10 @@ export default function NotRecordedScreen() {
   const queryClient = useQueryClient();
   const { openTrip, toast, setToast } = useActionIntent();
 
-  // Same cache as To do's row, so both agree.
+  const { signOut } = useAuth();
+  // Same cache as To do's row and the gate, so all agree.
   const query = useQuery({
-    queryKey: ['dashboard', 'actions', 'not-recorded'],
+    queryKey: NOT_RECORDED_KEY,
     queryFn: () => operatorService.notRecordedTrips(),
   });
   const trips = useMemo(() => query.data ?? [], [query.data]);
@@ -128,10 +134,20 @@ export default function NotRecordedScreen() {
   };
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/'));
+  // Locked while trips wait: no way back. Once the last one is settled, on to Home.
+  const locked = trips.length > 0;
+  const hadTrips = useRef(false);
+  useEffect(() => {
+    if (locked) hadTrips.current = true;
+    else if (hadTrips.current && query.isSuccess) {
+      hadTrips.current = false;
+      router.replace('/');
+    }
+  }, [locked, query.isSuccess, router]);
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: BG }} edges={['top']}>
-      <AppTopBar title="Not recorded" onBack={back} />
+      <AppTopBar title="Not recorded" onBack={locked ? undefined : back} hideBell={locked} />
       <ScrollView
         contentContainerStyle={[s.body, { paddingBottom: 120 + insets.bottom }]}
         refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} tintColor={Colors.primary} />}
@@ -155,6 +171,9 @@ export default function NotRecordedScreen() {
               <Text style={s.heroNote}>
                 The driver never started these in the app. Drivers no longer see them — their app shows today{'\u2019'}s trip. Mark the ones that happened as completed; open a trip to cancel or reassign it.
               </Text>
+              <View style={s.lock}>
+                <Text style={s.lockText}>Settle these first — the rest of the app opens once every trip here is completed or cancelled.</Text>
+              </View>
             </View>
 
             {groups.map((g) => {
@@ -200,6 +219,9 @@ export default function NotRecordedScreen() {
                 </View>
               );
             })}
+            <TouchableOpacity onPress={() => { void signOut(); }} style={s.signOut} accessibilityRole="button">
+              <Text style={s.signOutText}>Sign out</Text>
+            </TouchableOpacity>
           </>
         )}
       </ScrollView>
@@ -246,6 +268,10 @@ const s = StyleSheet.create({
   meta: { fontSize: 12.5, fontWeight: '600', color: MUTED },
   open: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   openText: { fontSize: 13.5, fontWeight: '700', color: MUTED },
+  lock: { backgroundColor: 'rgba(250,99,78,0.18)', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 9 },
+  lockText: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: '#FFD3CF' },
+  signOut: { alignSelf: 'center', paddingVertical: 8, paddingHorizontal: 16 },
+  signOutText: { fontSize: 14, fontWeight: '700', color: MUTED },
   bar: { position: 'absolute', left: 14, right: 14, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: INK, borderRadius: 18, paddingVertical: 10, paddingLeft: 16, paddingRight: 10 },
   barText: { flex: 1, color: '#fff', fontSize: 14, fontWeight: '700' },
   barBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: Colors.primary, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14 },
