@@ -4,6 +4,7 @@ import path from 'path';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { TripStatus, DocType } from '@prisma/client';
+import { isNotRecorded } from '../services/notRecordedTrips';
 import { isValidTransition, markOnTrip, completeTripAndInvoice, stampStopTransition, stampWorkflowTransition, resolveIncomingWorkflowState, stampIntermediateStopVisit, resolveAuthoritativeActiveStop, type DelayDetection } from '../services/tripLifecycle';
 import { buildTripRouteTimeline, getLegEndpoints } from '../services/tripRouteTimeline';
 import { notifyOperatorsOfDelay } from './notificationController';
@@ -171,10 +172,14 @@ export const getCurrentTrip = async (req: Request, res: Response) => {
         },
         select: { id: true, status: true, actual_start: true, driver_workflow_state: true, planned_start: true, createdAt: true },
         orderBy: [{ planned_start: 'asc' }, { createdAt: 'asc' }],
-        take: 20,
+        // Room for old trips the office hasn't settled yet, which are filtered out below.
+        take: 200,
       });
-      const waiting = upcoming.filter((t) => t.status !== TripStatus.Delayed || isWaitingToStart(t));
-      const first = orderDriverQueue(waiting, await deploymentTimezone())[0];
+      const tz = await deploymentTimezone();
+      // A trip from a past day the driver never started is the office's to settle
+      // (Not recorded, services/notRecordedTrips) — not today's trip for the driver.
+      const waiting = upcoming.filter((t) => (t.status !== TripStatus.Delayed || isWaitingToStart(t)) && !isNotRecorded(t, tz));
+      const first = orderDriverQueue(waiting, tz)[0];
       trip = first ? await prisma.trip.findUnique({ where: { id: first.id }, include }) : null;
     }
 
@@ -256,8 +261,13 @@ export const getScheduledTrips = async (req: Request, res: Response) => {
       },
       include: tripInclude,
       orderBy: [{ planned_start: 'asc' }, { createdAt: 'asc' }],
-      take: 20,
-    }).then((rows) => rows.filter((t) => t.status !== TripStatus.Delayed || isWaitingToStart(t)));
+      // Room for old trips the office hasn't settled yet, which are filtered out below.
+      take: 100,
+    }).then(async (rows) => {
+      const tz = await deploymentTimezone();
+      // Past-day trips never started are left to the office (Not recorded).
+      return rows.filter((t) => (t.status !== TripStatus.Delayed || isWaitingToStart(t)) && !isNotRecorded(t, tz)).slice(0, 20);
+    });
 
     // Two trips on one day: the one created first comes first, and the later
     // one says which trip it waits for.

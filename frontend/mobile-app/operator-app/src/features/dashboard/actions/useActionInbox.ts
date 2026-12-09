@@ -70,6 +70,11 @@ export function useActionInbox() {
     queryFn: safe(() => operatorService.invoices(), []),
     staleTime: 5 * 60_000,
   });
+  const notRecorded = useQuery({
+    queryKey: ['dashboard', 'actions', 'not-recorded'],
+    queryFn: safe(() => operatorService.notRecordedTrips(), []),
+    refetchInterval: SLOW_REFRESH_MS,
+  });
   const notifications = useNotifications();
 
   const tzQuery = useQuery({ queryKey: ['dashboard', 'tz'], queryFn: () => operatorService.deploymentTimezone(), staleTime: Infinity });
@@ -90,10 +95,11 @@ export function useActionInbox() {
         expiries: expiries.data ?? [],
         reviews: reviews.data ?? [],
         invoices: invoices.data ?? [],
+        notRecorded: notRecorded.data ?? [],
         notifications: notifications.data ?? [],
         isAdmin,
       }),
-    [isAdmin, units, unassigned.data, updates.data, partners.data, expiries.data, reviews.data, invoices.data, notifications.data],
+    [isAdmin, units, unassigned.data, updates.data, partners.data, expiries.data, reviews.data, invoices.data, notRecorded.data, notifications.data],
   );
 
 

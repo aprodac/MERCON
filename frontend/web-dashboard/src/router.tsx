@@ -40,6 +40,7 @@ const TripListPage            = lazyWithRetry(() => import('@/pages/trips/TripLi
 const LiveMapPage             = lazyWithRetry(() => import('@/pages/live-map/LiveMapPage'));
 const MonthlyTripsPage        = lazyWithRetry(() => import('@/pages/trips/MonthlyTripsPage'));
 const CheckTimestampPage      = lazyWithRetry(() => import('@/pages/trips/CheckTimestampPage'));
+const NotRecordedTripsPage    = lazyWithRetry(() => import('@/pages/trips/NotRecordedTripsPage'));
 const TripDetailsPage         = lazyWithRetry(() => import('@/pages/trips/TripDetailsPage'));
 const CreateTripPage          = lazyWithRetry(() => import('@/pages/trips/CreateTripPage'));
 const EditTripPage            = lazyWithRetry(() => import('@/pages/trips/EditTripPage'));
@@ -345,6 +346,7 @@ export default function AppRouter() {
             {/* Literal path before /trips/:id, which would otherwise match it. */}
             <Route path="/trips/monthly"            element={<RequireModule moduleKey="trips"><MonthlyTripsPage /></RequireModule>} />
             <Route path="/trips/check-timestamp"    element={<RequireModule moduleKey="trips"><CheckTimestampPage /></RequireModule>} />
+            <Route path="/trips/not-recorded"       element={<RequireModule moduleKey="trips"><NotRecordedTripsPage /></RequireModule>} />
             {/* Job orders */}
             <Route path="/orders"                   element={<RequireModule moduleKey="job-orders"><OrderListPage /></RequireModule>} />
             <Route path="/orders/new"               element={<RequireModule moduleKey="job-orders"><CreateOrderPage /></RequireModule>} />

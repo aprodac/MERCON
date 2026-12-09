@@ -8,7 +8,7 @@
 import type { AppNotification } from '@mercon/mobile-shared/lib/notifications';
 import { updateHeadline } from '@mercon/shared-types';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
-import { needsSending, type DriverUpdate, type ExpiryItem, type LiveUnit, type OperatorInvoice, type OperatorTripDocument, type TimeToCheck } from '../../../lib/operator';
+import { needsSending, type DriverUpdate, type ExpiryItem, type LiveUnit, type NotRecordedTrip, type OperatorInvoice, type OperatorTripDocument, type TimeToCheck } from '../../../lib/operator';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
 
 export type Urgency = 'now' | 'today' | 'watch';
@@ -18,6 +18,7 @@ export type ActionKind =
   | 'emergency'
   | 'delayed'
   | 'late-start'
+  | 'not-recorded'
   | 'unassigned'
   | 'gps-quiet'
   | 'partner-quiet'
@@ -43,6 +44,8 @@ export type ActionIntent =
   | { type: 'vehicle'; id: string }
   | { type: 'documents'; kind: 'Driver' | 'Vehicle'; owner: string }
   | { type: 'invoices' }
+  /** The Not recorded screen (trips a driver never recorded in the app), on one driver's trips. */
+  | { type: 'notRecorded'; driverId?: string | null }
   | { type: 'customer'; id: string };
 
 export interface ActionButton {
@@ -122,6 +125,8 @@ export interface ActionSources {
   /** The signed-in user is an Admin: offers "Mark checked" on screenshots stuck to check. */
   isAdmin?: boolean;
   invoices: OperatorInvoice[];
+  /** Trips from past days the driver never started in the app (GET /trips/not-recorded). */
+  notRecorded?: NotRecordedTrip[];
   notifications: AppNotification[];
   now?: number;
 }
@@ -140,7 +145,7 @@ const EXPIRY_DAYS = 7;
 export const URGENCY_RANK: Record<Urgency, number> = { now: 0, today: 1, watch: 2 };
 /** Within one urgency level: the most serious kind first. */
 export const KIND_RANK: Record<ActionKind, number> = {
-  emergency: 0, delayed: 1, 'late-start': 2, 'gps-quiet': 3, 'partner-quiet': 3, unassigned: 4, photos: 5, 'time-check': 6, expiry: 7, 'gps-mismatch': 8, 'overdue-invoice': 9,
+  emergency: 0, delayed: 1, 'late-start': 2, 'not-recorded': 3, 'gps-quiet': 3, 'partner-quiet': 3, unassigned: 4, photos: 5, 'time-check': 6, expiry: 7, 'gps-mismatch': 8, 'overdue-invoice': 9,
 };
 
 /** 05XXXXXXXX → 9665XXXXXXXX, the form wa.me needs; other numbers as typed. */
@@ -221,6 +226,8 @@ export function buildActions(src: ActionSources): ActionItem[] {
   const now = src.now ?? Date.now();
   const out: ActionItem[] = [];
   const unitByTrip = new Map(src.units.filter((u) => u.trip).map((u) => [u.trip!.id, u]));
+  // Listed under Not recorded (one row per driver) — not again as "hasn't started".
+  const notRecordedIds = new Set((src.notRecorded ?? []).map((t) => t.id));
 
   // 1 · Emergencies raised by a driver, until someone marks them handled.
   for (const n of src.notifications) {
@@ -269,7 +276,7 @@ export function buildActions(src: ActionSources): ActionItem[] {
     }
 
     // 3 · Should have started but hasn't.
-    if ((t.phase === 'upcoming' || t.started === false) && t.planned_start && minutesSince(t.planned_start, now) > LATE_START_GRACE_MIN) {
+    if (!notRecordedIds.has(t.id) && (t.phase === 'upcoming' || t.started === false) && t.planned_start && minutesSince(t.planned_start, now) > LATE_START_GRACE_MIN) {
       out.push({
         key: `late-${t.id}`,
         kind: 'late-start',
@@ -336,6 +343,31 @@ export function buildActions(src: ActionSources): ActionItem[] {
       tripId: t.id,
       primary: { label: 'WhatsApp', intent: { type: 'whatsapp', phone: saWhatsApp(t.driver_phone), text: ask } },
       secondary: { label: 'Add update', intent: { type: 'trip', tripId: t.id, tab: 'stops' } },
+    });
+  }
+
+  // 3b · Trips from past days the driver never recorded in the app (usually done on the road without
+  // it). The driver app no longer offers them; the office completes them, or cancels / reassigns.
+  const byDriver = new Map<string, NotRecordedTrip[]>();
+  for (const t of src.notRecorded ?? []) {
+    const k = t.driver?.id ?? 'none';
+    byDriver.set(k, [...(byDriver.get(k) ?? []), t]);
+  }
+  for (const [driverId, trips] of byDriver) {
+    const driver = trips[0].driver;
+    const n = trips.length;
+    out.push({
+      key: `not-recorded-${driverId}`,
+      kind: 'not-recorded',
+      urgency: 'today',
+      group: 'trips',
+      title: `${driver?.name ?? 'Driver'}: ${n} trip${n === 1 ? '' : 's'} not recorded`,
+      detail: [daySpan(trips.map((t) => t.planned_start)), trips.map((t) => t.ref_id).filter(Boolean).slice(0, 3).join(', ') + (n > 3 ? '…' : '')].filter(Boolean).join(' · '),
+      at: trips[0].planned_start,
+      tripId: n === 1 ? trips[0].id : null,
+      driverId: driver?.id ?? null,
+      qty: n,
+      primary: { label: 'Review', intent: { type: 'notRecorded', driverId: driver?.id ?? null } },
     });
   }
 
@@ -473,6 +505,18 @@ export function buildActions(src: ActionSources): ActionItem[] {
   });
 }
 
+/** "5 Dec" or "5–7 Dec" / "29 Nov – 2 Dec": the days a set of trips were planned for (company time zone). */
+export function daySpan(starts: (string | null)[]): string {
+  const days = starts.filter((d): d is string => !!d).map((d) => new Date(d).getTime()).sort((a, b) => a - b);
+  if (!days.length) return '';
+  const fmt = (ms: number, o: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleDateString('en-GB', inCompanyZone(o));
+  const first = days[0], last = days[days.length - 1];
+  const a = fmt(first, { day: 'numeric', month: 'short' }), b = fmt(last, { day: 'numeric', month: 'short' });
+  if (a === b) return a;
+  const sameMonth = fmt(first, { month: 'short' }) === fmt(last, { month: 'short' });
+  return sameMonth ? `${fmt(first, { day: 'numeric' })}–${b}` : `${a} – ${b}`;
+}
+
 /** A truck's picture and current driver from the live units, for a document row's face. */
 function truckOf(units: LiveUnit[], vehicleId: string, plate: string): NonNullable<ActionItem['truck']> {
   const u = units.find((x) => x.vehicle?.id === vehicleId);
@@ -491,6 +535,8 @@ export function whenLabel(item: ActionItem, now = Date.now()): { text: string; h
   const d = durationText(Math.abs(diffMin)).replace(' days', 'd').replace(' h', 'h').replace(' min', 'm');
   switch (item.kind) {
     case 'delayed':
+    case 'not-recorded':
+      return { text: `${d} ago`, hot: false };
     case 'late-start':
       return diffMin > 0 ? { text: `${d} late`, hot: true } : { text: `due in ${d}`, hot: false };
     case 'unassigned':

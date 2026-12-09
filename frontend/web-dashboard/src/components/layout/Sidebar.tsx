@@ -24,6 +24,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { timeCheckService } from '@/services/timeCheckService';
+import { notRecordedService } from '@/services/notRecordedService';
 
 interface SidebarProps {
   active?: string;
@@ -148,7 +149,16 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
     refetchInterval: 60_000,
     staleTime: 30_000,
   });
-  const badgeOf = (id: string) => (id === 'check-timestamp' ? timesToCheck?.length ?? 0 : 0);
+  // Trips from past days the driver never recorded — the count on "Not recorded" (same query as the page).
+  const notRecordedVisible = pages.some((x) => x.page.id === 'not-recorded' && x.state === 'visible');
+  const { data: notRecorded } = useQuery({
+    queryKey: ['trips', 'not-recorded'],
+    queryFn: notRecordedService.list,
+    enabled: notRecordedVisible,
+    refetchInterval: 120_000,
+    staleTime: 60_000,
+  });
+  const badgeOf = (id: string) => (id === 'check-timestamp' ? timesToCheck?.length ?? 0 : id === 'not-recorded' ? notRecorded?.length ?? 0 : 0);
 
   const activePage = findActiveEntry(NAV_PAGES, location.pathname);
   const inSettings = !activePage && isSettingsArea(location.pathname);

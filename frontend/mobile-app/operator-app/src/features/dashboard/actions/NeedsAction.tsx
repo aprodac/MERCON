@@ -12,7 +12,7 @@ import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import ReanimatedSwipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import {
-  AlarmClock, Check, ChevronRight, Truck, Clock3, FileClock, Images, Phone, Play, Receipt, MapPinOff, Siren, Split, UserX,
+  AlarmClock, Check, ChevronRight, ClipboardX, Truck, Clock3, FileClock, Images, Phone, Play, Receipt, MapPinOff, Siren, Split, UserX,
   type LucideIcon,
 } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
@@ -40,6 +40,7 @@ export const KIND: Record<ActionKind, { icon: LucideIcon; fg: string }> = {
   emergency: { icon: Siren, fg: SEV.red },
   delayed: { icon: Clock3, fg: SEV.red },
   'late-start': { icon: AlarmClock, fg: SEV.red },
+  'not-recorded': { icon: ClipboardX, fg: SEV.amber },
   unassigned: { icon: UserX, fg: SEV.red },
   'gps-quiet': { icon: MapPinOff, fg: SEV.amber },
   'partner-quiet': { icon: MapPinOff, fg: SEV.red },
@@ -55,6 +56,7 @@ export const GROUP_NOUN: Record<ActionKind, [string, string]> = {
   emergency: ['emergency', 'emergencies'],
   delayed: ['trip delayed', 'trips delayed'],
   'late-start': ['trip not started', 'trips not started'],
+  'not-recorded': ['driver with trips not recorded', 'drivers with trips not recorded'],
   unassigned: ['trip without driver or truck', 'trips without driver or truck'],
   'gps-quiet': ['truck with no GPS', 'trucks with no GPS'],
   'partner-quiet': ['3PL trip with no update', '3PL trips with no update'],

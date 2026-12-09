@@ -20,6 +20,7 @@ import { getProgressSteps, restoreStepBackPhotosHandler, undoStepBackHandler, st
 
 import { getDriverRecommendations, getVehicleRecommendations } from '../controllers/fleetDispatchController';
 import { getTimesToCheck } from '../controllers/documentController';
+import { completeNotRecordedBody, completeNotRecordedTrips, getNotRecordedTrips } from '../controllers/notRecordedTripsController';
 
 import { getTripKanakkuHandler, offsetTripKanakkuHandler } from '../controllers/driverKanakkuController';
 
@@ -34,6 +35,9 @@ router.get('/unsettled', getUnsettledCompletedTrips);
 router.get('/times-to-check', getTimesToCheck);
 // Third-party trips on the road and when the partner was last heard from (operator to-do).
 router.get('/partner-watch', getPartnerWatch);
+// Trips from past days the driver never recorded in the app: the office completes them here.
+router.get('/not-recorded', getNotRecordedTrips);
+router.post('/not-recorded/complete', validate({ body: completeNotRecordedBody }), completeNotRecordedTrips);
 // Literal paths first — `/:id` would otherwise capture "monthly" as a trip id.
 // A whole month grouped company → day, for the monthly-commitment board.
 router.get('/monthly', getMonthlyTripBoard);

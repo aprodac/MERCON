@@ -1787,6 +1787,18 @@ export const operatorService = {
     return (data?.data ?? []) as TimeToCheck[];
   },
 
+  /** Trips from past days the driver never recorded in the app (Not recorded), oldest first. */
+  async notRecordedTrips(): Promise<NotRecordedTrip[]> {
+    const { data } = await api.get('/trips/not-recorded');
+    return (data?.data ?? []) as NotRecordedTrip[];
+  },
+
+  /** Mark not-recorded trips completed at their planned times. Returns the ids completed. */
+  async completeNotRecorded(tripIds: string[]): Promise<{ completed: string[]; skipped: number }> {
+    const { data } = await api.post('/trips/not-recorded/complete', { trip_ids: tripIds });
+    return { completed: data?.data?.completed ?? [], skipped: Number(data?.data?.skipped ?? 0) };
+  },
+
   async tripDocumentsToReview(): Promise<(OperatorTripDocument & { entity_id?: string })[]> {
     const { data } = await api.get('/documents', { params: { entity_type: 'Trip', status: 'PendingReview', per_page: 100 } });
     return (data.data ?? []) as (OperatorTripDocument & { entity_id?: string })[];
@@ -2001,6 +2013,20 @@ export interface OperatorInvoice {
   customerId?: string | null;
   customer?: { name: string } | null;
   trip?: { ref_id: string | null } | null;
+}
+
+/** A trip from a past day its driver never started in the app (GET /trips/not-recorded). */
+export interface NotRecordedTrip {
+  id: string;
+  ref_id: string | null;
+  status: string;
+  planned_start: string | null;
+  planned_end: string | null;
+  driver: { id: string; name: string; phone: string | null; avatar_url: string | null } | null;
+  plate: string | null;
+  customer: string | null;
+  from: string | null;
+  to: string | null;
 }
 
 export interface TimeToCheck {
