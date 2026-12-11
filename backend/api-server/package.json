@@ -10,6 +10,7 @@
     "build": "prisma generate && tsc",
     "seed": "ts-node prisma/seed.ts",
     "seed:demo": "ts-node scripts/seed-demo-local.ts",
+    "seed:demo:tn": "ts-node scripts/seed-demo-tamilnadu.ts",
     "demo:purge": "ts-node scripts/demo-purge.ts",
     "images:convert-inline": "ts-node scripts/convert-inline-images.ts",
     "backfill:trip-charges": "ts-node scripts/backfill-trip-charges.ts",
