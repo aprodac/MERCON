@@ -37,6 +37,14 @@ const PLACES = {
   hosur: { name: 'SIPCOT Hosur', address: 'SIPCOT Phase I, Hosur, Tamil Nadu 635126', lat: 12.7409, lng: 77.8253 },
   hyderabad: { name: 'Medchal warehouse, Hyderabad', address: 'Medchal, Hyderabad, Telangana 501401', lat: 17.6297, lng: 78.4814 },
   sriperumbudur: { name: 'Sriperumbudur SIPCOT', address: 'SIPCOT Sriperumbudur, Tamil Nadu 602105', lat: 12.9675, lng: 79.9419 },
+  namakkalEgg: { name: 'Namakkal Poultry Exports, Namakkal', address: 'Mohanur Rd, Namakkal, Tamil Nadu 637002', lat: 11.2005, lng: 78.1897 },
+  karur: { name: 'Karur Home Textiles, Karur', address: 'Thanthonimalai, Karur, Tamil Nadu 639005', lat: 10.9504, lng: 78.0805 },
+  madurai: { name: 'Madurai Granite Works, Kappalur', address: 'SIDCO Kappalur, Madurai, Tamil Nadu 625008', lat: 9.8711, lng: 78.0389 },
+  trichy: { name: 'Thuvakudi industrial estate, Trichy', address: 'Thuvakudi, Tiruchirappalli, Tamil Nadu 620015', lat: 10.7553, lng: 78.8163 },
+  hosurAuto: { name: 'Hosur Auto Components, Hosur', address: 'SIPCOT Phase II, Hosur, Tamil Nadu 635109', lat: 12.7614, lng: 77.8017 },
+  pollachi: { name: 'Pollachi coconut market', address: 'Palakkad Rd, Pollachi, Tamil Nadu 642001', lat: 10.6589, lng: 77.0086 },
+  vizag: { name: 'Visakhapatnam Port', address: 'Port Area, Visakhapatnam, Andhra Pradesh 530035', lat: 17.6927, lng: 83.2879 },
+  mangaluru: { name: 'Baikampady industrial area, Mangaluru', address: 'Baikampady, Mangaluru, Karnataka 575011', lat: 12.9496, lng: 74.8256 },
 } as const;
 type Place = (typeof PLACES)[keyof typeof PLACES];
 
@@ -57,25 +65,213 @@ async function account(code: string, name: string, type: AccountType) {
   return prisma.account.create({ data: { account_code: code, name, account_type: type, created_by: by } });
 }
 
+const TRAILS_ALL: Record<string, [number, string, number, number, number][]> = {};
 let expSeq = 0;
 let advSeq = 0;
 
-interface Spend { category: string; amount: number; day: number; time: string; from: 'advance' | 'own' | 'office'; note?: string; litres?: number; station?: string }
+interface Spend { category: string; amount: number; day: number; time: string; from: 'advance' | 'own' | 'office'; note?: string; litres?: number; station?: string; settled?: boolean }
 interface TripSpec {
   ref: string; customer: string; driver: string; truck: string; status: TripStatus;
   from: Place; to: Place; start: [number, string]; end: [number, string];
   actualStart?: [number, string]; actualEnd?: [number, string];
   pickup?: { arrive: [number, string]; leave: [number, string] };
   drop?: { planned: [number, string]; arrive?: [number, string]; leave?: [number, string] };
-  freight: number; advance?: { amount: number; day: number; time: string; returned?: boolean; memo?: string };
+  km?: number; freight: number; advance?: { amount: number; day: number; time: string; returned?: boolean; memo?: string };
   spends: Spend[];
 }
+
+const FLEET_TRUCKS = [
+  { plate: 'TN 28 CD 2240', type: AssetType.Box, kg: 16000 },
+  { plate: 'TN 28 DE 6015', type: AssetType.Flatbed, kg: 21000 },
+  { plate: 'TN 34 AK 8820', type: AssetType.Box, kg: 19000 },
+  { plate: 'TN 34 BM 1177', type: AssetType.Flatbed, kg: 25000 },
+  { plate: 'TN 47 AN 5302', type: AssetType.Box, kg: 16000 },
+  { plate: 'TN 52 CF 9041', type: AssetType.Flatbed, kg: 21000 },
+];
+const FLEET_DRIVERS = [
+  { key: 'velu', first: 'Velu', last: 'Subramani', phone: '+919000030005', lic: 'TN28 20140067890', bata: 500, truck: 'TN 28 CD 2240' },
+  { key: 'raja', first: 'Raja', last: 'Pandiyan', phone: '+919000030006', lic: 'TN28 20160034512', bata: 450, truck: 'TN 28 DE 6015' },
+  { key: 'mani', first: 'Manikandan', last: 'Periyasamy', phone: '+919000030007', lic: 'TN34 20130078123', bata: null, truck: 'TN 34 AK 8820' },
+  { key: 'ganesh', first: 'Ganesan', last: 'Muthu', phone: '+919000030008', lic: 'TN34 20180011223', bata: 550, truck: 'TN 34 BM 1177' },
+  { key: 'arul', first: 'Arul', last: 'Doss', phone: '+919000030009', lic: 'TN47 20110056789', bata: 450, truck: 'TN 47 AN 5302' },
+  { key: 'siva', first: 'Sivakumar', last: 'Rangasamy', phone: '+919000030010', lic: 'TN52 20190043210', bata: 500, truck: 'TN 52 CF 9041' },
+];
+// Who drives when: the first four drivers' recent trips are hand-written, so their history stops before that.
+const FLEET: FleetDriver[] = [
+  { key: 'murugan', truck: 'TN 28 AX 4521', bata: 500, from: -92, to: -17 },
+  { key: 'karthik', truck: 'TN 30 AZ 3390', bata: 450, from: -90, to: -14 },
+  { key: 'senthil', truck: 'TN 28 BK 7812', bata: null, from: -91, to: -15 },
+  { key: 'palani', truck: 'TN 39 CB 1056', bata: 450, from: -93, to: -22 },
+  { key: 'velu', truck: 'TN 28 CD 2240', bata: 500, from: -90, to: 0, tail: 'transit' },
+  { key: 'raja', truck: 'TN 28 DE 6015', bata: 450, from: -88, to: 0, tail: 'scheduled' },
+  { key: 'mani', truck: 'TN 34 AK 8820', bata: null, from: -91, to: 0, tail: 'transit' },
+  { key: 'ganesh', truck: 'TN 34 BM 1177', bata: 550, from: -89, to: 0, tail: 'scheduled' },
+  { key: 'arul', truck: 'TN 47 AN 5302', bata: 450, from: -60, to: -1 },
+  { key: 'siva', truck: 'TN 52 CF 9041', bata: 500, from: -75, to: 0, tail: 'transit' },
+];
+
+// ── Generated history: about three months of finished trips, so lists, reports and the
+// driver's monthly bata look like a working fleet. Deterministic (seeded), so every reset
+// gives the same figures. The hand-written trips above stay the ones to show in detail.
+interface FleetDriver { key: string; truck: string; bata: number | null; from: number; to: number; tail?: 'transit' | 'scheduled' }
+interface Route { customer: string; from: Place; to: Place; km: number }
+
+const ROUTES: Route[] = [
+  { customer: 'kongu', from: PLACES.tiruppur, to: PLACES.chennaiPort, km: 460 },
+  { customer: 'kongu', from: PLACES.tiruppur, to: PLACES.tuticorin, km: 330 },
+  { customer: 'kongu', from: PLACES.tiruppur, to: PLACES.bengaluru, km: 300 },
+  { customer: 'salemAgro', from: PLACES.salem, to: PLACES.bengaluru, km: 200 },
+  { customer: 'salemAgro', from: PLACES.salem, to: PLACES.chennaiPort, km: 340 },
+  { customer: 'salemAgro', from: PLACES.salem, to: PLACES.kochi, km: 330 },
+  { customer: 'kovai', from: PLACES.coimbatore, to: PLACES.sriperumbudur, km: 500 },
+  { customer: 'kovai', from: PLACES.coimbatore, to: PLACES.madurai, km: 215 },
+  { customer: 'kovai', from: PLACES.coimbatore, to: PLACES.trichy, km: 220 },
+  { customer: 'namakkalEgg', from: PLACES.namakkalEgg, to: PLACES.kochi, km: 300 },
+  { customer: 'namakkalEgg', from: PLACES.namakkalEgg, to: PLACES.hyderabad, km: 780 },
+  { customer: 'namakkalEgg', from: PLACES.namakkalEgg, to: PLACES.chennaiPort, km: 360 },
+  { customer: 'karurTex', from: PLACES.karur, to: PLACES.chennaiPort, km: 400 },
+  { customer: 'karurTex', from: PLACES.karur, to: PLACES.tuticorin, km: 300 },
+  { customer: 'karurTex', from: PLACES.karur, to: PLACES.mangaluru, km: 520 },
+  { customer: 'maduraiGranite', from: PLACES.madurai, to: PLACES.tuticorin, km: 150 },
+  { customer: 'maduraiGranite', from: PLACES.madurai, to: PLACES.chennaiPort, km: 460 },
+  { customer: 'maduraiGranite', from: PLACES.madurai, to: PLACES.vizag, km: 1250 },
+  { customer: 'hosurAuto', from: PLACES.hosurAuto, to: PLACES.sriperumbudur, km: 210 },
+  { customer: 'hosurAuto', from: PLACES.hosurAuto, to: PLACES.coimbatore, km: 290 },
+  { customer: 'erodeTurmeric', from: PLACES.erode, to: PLACES.hyderabad, km: 760 },
+  { customer: 'erodeTurmeric', from: PLACES.erode, to: PLACES.bengaluru, km: 250 },
+  { customer: 'erodeTurmeric', from: PLACES.pollachi, to: PLACES.kochi, km: 150 },
+];
+const STATIONS = ['IOCL, Salem bypass', 'HPCL, Perundurai', 'BPCL, Krishnagiri', 'IOCL, Dindigul', 'HPCL, Vellore bypass', 'Reliance, Ulundurpet', 'IOCL, Madurai ring road', 'BPCL, Walayar', 'HPCL, Kurnool', 'IOCL, Tindivanam'];
+const OWN_SPENDS: [string, string, number, number][] = [
+  ['Other', 'Unloading mamool', 300, 800], ['Other', 'Checkpost / police', 200, 500], ['Vehicle Maintenance', 'Tyre puncture', 400, 900],
+  ['Other', 'Loading hamali', 400, 1000], ['Vehicle Maintenance', 'Air filter / small repair', 300, 1200], ['Toll & Parking', 'Parking at the godown', 100, 300],
+];
+
+function rng(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+// Minutes from TODAY 00:00 IST → the [day, 'HH:MM'] pair `at` takes.
+const dt = (min: number): [number, string] => {
+  const m = Math.round(min);
+  const day = Math.floor(m / 1440);
+  const r = m - day * 1440;
+  return [day, `${String(Math.floor(r / 60)).padStart(2, '0')}:${String(r % 60).padStart(2, '0')}`];
+};
+const bataDays = (startMin: number, endMin: number) => Math.max(1, Math.ceil((endMin - startMin) / 1440 - 1e-9));
+const round = (x: number, step: number) => Math.round(x / step) * step;
+
+function generateTrips(fleet: FleetDriver[], companyBata: number, nextRef: () => string): { trips: TripSpec[]; trails: Record<string, [number, string, number, number, number][]> } {
+  const r = rng(20261211);
+  const pick = <T,>(xs: readonly T[]) => xs[Math.floor(r() * xs.length)];
+  const between = (lo: number, hi: number) => lo + r() * (hi - lo);
+  const out: TripSpec[] = [];
+  // Minutes since TODAY 00:00 IST right now (a past or future TODAY is treated as its midday)
+  const realNow = (Date.now() - at(0, '00:00').getTime()) / 60_000;
+  const nowMin = realNow >= 0 && realNow < 1440 ? realNow : 720;
+  const trails: Record<string, [number, string, number, number, number][]> = {};
+
+  for (const d of fleet) {
+    const rate = d.bata ?? companyBata;
+    let t = d.from * 1440 + between(300, 1200);
+    // A driver who is on the road (or booked) now finishes their last trip at least half a day ago
+    const limit = d.tail ? Math.min(d.to * 1440, nowMin - 720) : d.to * 1440;
+    while (true) {
+      let route = pick(ROUTES);
+      const driveMin = (route.km / between(38, 46)) * 60;
+      const loadMin = between(40, 150);
+      const waitMin = r() < 0.2 ? between(360, 900) : between(60, 240);
+      const start = t + loadMin;
+      const dropArrive = start + driveMin;
+      const dropLeave = dropArrive + waitMin;
+      const tail = d.tail && dropLeave > limit;
+      if (!tail && dropLeave > limit) break;
+
+      const freight = round(route.km * between(72, 92), 500);
+      if (tail && d.tail === 'transit' && route.km < 450) route = pick(ROUTES.filter((x) => x.km >= 450));
+      const ref = nextRef();
+      if (tail && d.tail === 'scheduled') {
+        const s0 = Math.max(t, 1440 + between(300, 1100));
+        out.push({ ref, customer: route.customer, driver: d.key, truck: d.truck, status: TripStatus.Scheduled, from: route.from, to: route.to,
+          start: dt(s0), end: dt(s0 + loadMin + driveMin), drop: { planned: dt(s0 + loadMin + driveMin) }, km: route.km, freight, spends: [] });
+        break;
+      }
+      if (!tail && r() < 0.04) {
+        // A cancelled booking: no money moved
+        out.push({ ref, customer: route.customer, driver: d.key, truck: d.truck, status: TripStatus.Cancelled, from: route.from, to: route.to,
+          start: dt(start), end: dt(dropArrive), drop: { planned: dt(dropArrive) }, km: route.km, freight, spends: [] });
+        t = start + between(600, 1800);
+        continue;
+      }
+
+      // Diesel at ~3.8 km/l, one fill per ~400 km; toll by distance; bata for the trip's days
+      const litres = route.km / between(3.6, 4.0);
+      const fills = Math.max(1, Math.round(route.km / 400));
+      const spends: Spend[] = [];
+      for (let i = 0; i < fills; i++) {
+        const l = Math.round(litres / fills);
+        const m = start + ((i + 0.3) / fills) * driveMin;
+        spends.push({ category: 'Fuel', amount: Math.round(l * 94.5 * 100) / 100, ...dtSpend(m), from: 'advance', litres: l, station: pick(STATIONS) });
+      }
+      spends.push({ category: 'Toll & Parking', amount: round(route.km * between(4.2, 6.0), 10), ...dtSpend(start + driveMin * 0.6), from: 'advance', note: 'FASTag' });
+
+      if (tail) {
+        // On the road now: started a few hours ago, no bata yet
+        const s0 = nowMin - between(180, 420);
+        const driveMin = (route.km / 42) * 60;
+        const dropArrive = s0 + driveMin;
+        const moved = spends.filter((x) => x.category === 'Fuel').slice(0, 1).map((x) => ({ ...x, ...dtSpend(s0 + 45) }));
+        const advance = round(sum(spends.map((x) => x.amount)) * between(1.05, 1.2), 1000);
+        out.push({ ref, customer: route.customer, driver: d.key, truck: d.truck, status: TripStatus.InTransit, from: route.from, to: route.to,
+          start: dt(s0 - 30), end: dt(dropArrive), actualStart: dt(s0),
+          pickup: { arrive: dt(s0 - loadMin), leave: dt(s0) }, drop: { planned: dt(dropArrive) }, km: route.km, freight: round(route.km * between(72, 92), 500),
+          advance: { amount: advance, day: dt(s0 - loadMin - 30)[0], time: dt(s0 - loadMin - 30)[1] }, spends: moved });
+        const done = Math.min(0.9, (nowMin - 10 - s0) / driveMin);
+        const pts: [number, string, number, number, number][] = [];
+        for (let i = 0; i <= 4; i++) {
+          const f = (done * i) / 4;
+          const [day, hhmm] = dt(s0 + f * driveMin);
+          pts.push([day, hhmm, route.from.lat + (route.to.lat - route.from.lat) * f, route.from.lng + (route.to.lng - route.from.lng) * f, i === 0 ? 0 : Math.round(between(38, 58))]);
+        }
+        trails[ref] = pts;
+        break;
+      }
+
+      const days = bataDays(start, dropLeave);
+      spends.push({ category: 'Bata', amount: days * rate, ...dtSpend(dropLeave + 60), from: 'advance', note: `${days} day${days > 1 ? 's' : ''} × ${rate}${d.bata == null ? ' (company rate)' : ''}` });
+      const recent = dropLeave > -12 * 1440;
+      if (r() < 0.3) {
+        const [cat, note, lo, hi] = pick(OWN_SPENDS);
+        spends.push({ category: cat, amount: round(between(lo, hi), 50), ...dtSpend(start + driveMin * 0.5), from: 'own', note, settled: !recent });
+      }
+      const fromAdvance = sum(spends.filter((x) => x.from === 'advance').map((x) => x.amount));
+      const advance = round(fromAdvance * between(1.0, 1.15) + 500, 1000);
+      out.push({ ref, customer: route.customer, driver: d.key, truck: d.truck, status: TripStatus.Completed, from: route.from, to: route.to,
+        start: dt(start - 30), end: dt(dropArrive), actualStart: dt(start), actualEnd: dt(dropLeave),
+        pickup: { arrive: dt(start - loadMin), leave: dt(start) }, drop: { planned: dt(dropArrive + between(-45, 150)), arrive: dt(dropArrive), leave: dt(dropLeave) },
+        km: route.km, freight,
+        advance: { amount: advance, day: dt(start - loadMin - 30)[0], time: dt(start - loadMin - 30)[1], returned: !recent || r() < 0.4 },
+        spends });
+      t = dropLeave + between(600, 2400);
+    }
+  }
+  return { trips: out, trails };
+}
+const dtSpend = (min: number) => { const [day, time] = dt(min); return { day, time }; };
+const sum = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) * 100) / 100;
 
 export async function loadTamilNaduDemo(opts: { today?: string; log?: (line: string) => void } = {}): Promise<DemoLoadResult> {
   TODAY = opts.today ?? todayInIndia();
   const log = opts.log ?? (() => undefined);
   expSeq = 0;
   advSeq = 0;
+  for (const k of Object.keys(TRAILS_ALL)) delete TRAILS_ALL[k];
 
   // ── Accounts: just what the kanakku needs (the cash an advance is paid from) ──
   const cash = await account('1010', 'Cash in hand', AccountType.Asset);
@@ -109,6 +305,11 @@ export async function loadTamilNaduDemo(opts: { today?: string; log?: (line: str
     { key: 'kongu', name: 'Kongu Knit Exports (Demo)', phone: '+91 90000 20001', person: 'Mr. Saravanan', city: 'Tiruppur', terms: '30 days' },
     { key: 'salemAgro', name: 'Salem Agro Foods (Demo)', phone: '+91 90000 20002', person: 'Mrs. Lakshmi', city: 'Salem', terms: '15 days' },
     { key: 'kovai', name: 'Kovai Cement Agencies (Demo)', phone: '+91 90000 20003', person: 'Mr. Rajendran', city: 'Coimbatore', terms: 'On delivery' },
+    { key: 'namakkalEgg', name: 'Namakkal Poultry Exports (Demo)', phone: '+91 90000 20004', person: 'Mr. Natarajan', city: 'Namakkal', terms: '7 days' },
+    { key: 'karurTex', name: 'Karur Home Textiles (Demo)', phone: '+91 90000 20005', person: 'Mr. Prakash', city: 'Karur', terms: '30 days' },
+    { key: 'maduraiGranite', name: 'Madurai Granite Works (Demo)', phone: '+91 90000 20006', person: 'Mr. Pandian', city: 'Madurai', terms: '45 days' },
+    { key: 'hosurAuto', name: 'Hosur Auto Components (Demo)', phone: '+91 90000 20007', person: 'Ms. Divya', city: 'Hosur', terms: '30 days' },
+    { key: 'erodeTurmeric', name: 'Erode Turmeric Traders (Demo)', phone: '+91 90000 20008', person: 'Mr. Shanmugam', city: 'Erode', terms: '15 days' },
   ]) {
     const row = await prisma.customer.create({
       data: { name: c.name, contact_phone: c.phone, primary_contact_person: c.person, primary_contact_phone: c.phone, city: c.city, payment_terms: c.terms, created_by: by },
@@ -123,6 +324,7 @@ export async function loadTamilNaduDemo(opts: { today?: string; log?: (line: str
     { plate: 'TN 28 BK 7812', type: AssetType.Flatbed, kg: 21000 },
     { plate: 'TN 30 AZ 3390', type: AssetType.Box, kg: 16000 },
     { plate: 'TN 39 CB 1056', type: AssetType.Flatbed, kg: 25000 },
+    ...FLEET_TRUCKS,
   ]) {
     const row = await prisma.vehicle.create({ data: { plate_number: t.plate, asset_type: t.type, capacity_kg: t.kg, created_by: by } });
     trucks[t.plate] = row.id;
@@ -136,6 +338,7 @@ export async function loadTamilNaduDemo(opts: { today?: string; log?: (line: str
     { key: 'karthik', first: 'Karthik', last: 'Ramasamy', phone: '+919000030002', lic: 'TN30 20170045678', bata: 450, truck: 'TN 30 AZ 3390' },
     { key: 'senthil', first: 'Senthil', last: 'Kumar', phone: '+919000030003', lic: 'TN28 20120098765', bata: null, truck: 'TN 28 BK 7812' },
     { key: 'palani', first: 'Palani', last: 'Arumugam', phone: '+919000030004', lic: 'TN39 20100023456', bata: 450, truck: 'TN 39 CB 1056' },
+    ...FLEET_DRIVERS,
   ]) {
     drv += 1;
     const row = await prisma.driver.create({
@@ -256,11 +459,36 @@ export async function loadTamilNaduDemo(opts: { today?: string; log?: (line: str
         { category: 'Fuel', amount: 12285, day: -14, time: '20:00', from: 'advance', litres: 130, station: 'IOCL, Salem' },
         { category: 'Fuel', amount: 8505, day: -13, time: '11:00', from: 'advance', litres: 90, station: 'HPCL, Kurnool' },
         { category: 'Toll & Parking', amount: 4600, day: -12, time: '08:00', from: 'advance' },
-        { category: 'Bata', amount: 1800, day: -11, time: '10:00', from: 'advance', note: '4 days × 450' },
+        { category: 'Bata', amount: 1350, day: -11, time: '10:00', from: 'advance', note: '3 days × 450' },
         { category: 'Other', amount: 1200, day: -13, time: '02:00', from: 'own', note: 'RTO checkpost, AP border' },
       ],
     },
   ];
+
+  // TRP-T1009 is shown "on the road right now": move it so it left the yard about 3½ hours before the load (its last GPS point is then just now).
+  {
+    const realNow = (Date.now() - at(0, '00:00').getTime()) / 60_000;
+    const nowMin = realNow >= 0 && realNow < 1440 ? realNow : 720;
+    const t1009 = trips.find((t) => t.ref === 'TRP-T1009')!;
+    const toMin = ([d, hm]: [number, string]) => d * 1440 + Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
+    const by = Math.round(nowMin - 215 - toMin(t1009.actualStart!));
+    const mv = (x: [number, string]): [number, string] => dt(toMin(x) + by);
+    t1009.start = mv(t1009.start); t1009.end = mv(t1009.end); t1009.actualStart = mv(t1009.actualStart!);
+    t1009.pickup = { arrive: mv(t1009.pickup!.arrive), leave: mv(t1009.pickup!.leave) };
+    t1009.drop = { planned: mv(t1009.drop!.planned) };
+    t1009.advance = { ...t1009.advance!, ...(([day, time]) => ({ day, time }))(mv([t1009.advance!.day, t1009.advance!.time])) };
+    t1009.spends = t1009.spends.map((x) => ({ ...x, ...(([day, time]) => ({ day, time }))(mv([x.day, x.time])) }));
+    TRAILS_ALL['TRP-T1009'] = TRAILS['TRP-T1009'].map(([d, hm, lat, lng, k]) => { const [d2, hm2] = mv([d, hm]); return [d2, hm2, lat, lng, k]; });
+  }
+  let refNo = 0;
+  const generated = generateTrips(FLEET, 400, () => `TRP-T${String(++refNo).padStart(4, '0')}`);
+  // Oldest first, so ref numbers and expense numbers run with the calendar
+  generated.trips.sort((a, b) => at(...a.start).getTime() - at(...b.start).getTime());
+  generated.trips.forEach((t, i) => { const fresh = `TRP-T${String(i + 1).padStart(4, '0')}`; if (generated.trails[t.ref]) { generated.trails[fresh] = generated.trails[t.ref]; delete generated.trails[t.ref]; } t.ref = fresh; });
+  // Hand-written trips keep their numbers (T0990–T1009); generated ones run from T0001
+  if (generated.trips.length >= 990) throw new Error('Too many generated trips for the T0001–T0989 range');
+  Object.assign(TRAILS_ALL, { 'TRP-T1007': TRAILS['TRP-T1007'] }, generated.trails);
+  trips.push(...generated.trips);
 
   for (const t of trips) {
     const trip = await prisma.trip.create({
@@ -268,7 +496,7 @@ export async function loadTamilNaduDemo(opts: { today?: string; log?: (line: str
         ref_id: t.ref, customerId: customers[t.customer], driverId: drivers[t.driver], vehicleId: trucks[t.truck], status: t.status,
         planned_start: at(...t.start), planned_end: at(...t.end),
         actual_start: t.actualStart ? at(...t.actualStart) : null, actual_end: t.actualEnd ? at(...t.actualEnd) : null,
-        billing_amount: new Prisma.Decimal(t.freight), driver_payout: new Prisma.Decimal(0),
+        planned_distance: t.km ?? null, billing_amount: new Prisma.Decimal(t.freight), driver_payout: new Prisma.Decimal(0),
         created_by: by,
       },
     });
@@ -312,13 +540,13 @@ export async function loadTamilNaduDemo(opts: { today?: string; log?: (line: str
         data: {
           ref_id: `EXP-T${String(expSeq).padStart(3, '0')}`, category: s.category, amount: new Prisma.Decimal(s.amount), currency: 'INR',
           expense_date: at(s.day, s.time), description: s.note ?? null,
-          status: s.from === 'own' ? 'Pending' : 'Paid',
+          status: s.from === 'own' && !s.settled ? 'Pending' : 'Paid',
           paid_by_driver: s.from !== 'office', advanceId: fromAdv ? advanceId : null,
           paymentAccountId: s.from === 'office' ? cash.id : null,
           tripId: trip.id, driverId: drivers[t.driver], vehicleId: trucks[t.truck],
           fuel_litres: s.litres != null ? new Prisma.Decimal(s.litres) : null,
           fuel_price_per_litre: s.litres != null ? new Prisma.Decimal(94.5) : null,
-          station: s.station ?? null, bill_paid_date: s.from === 'own' ? null : at(s.day, s.time),
+          station: s.station ?? null, bill_paid_date: s.from === 'own' && !s.settled ? null : at(s.day, s.time),
           created_by: by,
         },
       });
@@ -337,14 +565,15 @@ export async function loadTamilNaduDemo(opts: { today?: string; log?: (line: str
       });
     }
     // A GPS trail for trips on the road, so the map shows where the truck is
-    const trail = TRAILS[t.ref];
+    const trail = TRAILS_ALL[t.ref];
     if (trail) {
       await prisma.tripLocation.createMany({
         data: trail.map(([day, time, lat, lng, kph]) => ({ tripId: trip.id, lat, lng, speed_kph: kph, recordedAt: at(day, time), source: 'driver' })),
       });
     }
-    log(`${t.ref}  ${t.from.name} → ${t.to.name}  (${t.status})`);
+    if (!t.ref.startsWith('TRP-T0') || Number(t.ref.slice(5)) >= 990) log(`${t.ref}  ${t.from.name} → ${t.to.name}  (${t.status})`);
   }
 
+  log(`… and ${generated.trips.length} more trips of history`);
   return { customers: Object.keys(customers).length, trucks: Object.keys(trucks).length, drivers: Object.keys(drivers).length, trips: trips.length, today: TODAY };
 }

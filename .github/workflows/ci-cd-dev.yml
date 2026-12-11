@@ -396,13 +396,21 @@ jobs:
           # never runs twice. Only this Linaul job does this — never Mercon's dev or production.
           # Every row is tagged; `npm run demo:purge` in the Linaul API container removes it.
           TRIPS=$($PSQL 'SELECT count(*) FROM "Trip"')
+          # Rows anyone typed in themselves (not the demo pack's marker): never reset over those.
+          OWN=$($PSQL "SELECT (SELECT count(*) FROM \"Trip\" WHERE created_by IS DISTINCT FROM 'deadbeef-0000-4000-8000-000000000001') + (SELECT count(*) FROM \"Customer\" WHERE created_by IS DISTINCT FROM 'deadbeef-0000-4000-8000-000000000001')")
+          ACTION=""
           if [ "$TRIPS" = "0" ]; then
-            echo "Linaul demo has no trips: loading the Tamil Nadu demo data."
-            # The compiled pack in dist (ts-node runs out of memory in this small container).
-            $P run --rm --no-deps -e DEMO_DATA=on mercon-api node -e "require('./dist/services/demo/demoData').runDemoData('load','tamil-nadu').then((r)=>{console.log('Loaded',JSON.stringify(r.loaded));process.exit(0)},(e)=>{console.error(e);process.exit(1)})" \
-              || echo "::warning::Tamil Nadu demo data did not load (the demo itself is up). Load it from the Control Center: company → Demo data."
+            ACTION=load; echo "Linaul demo has no trips: loading the Tamil Nadu demo data."
+          elif [ "$OWN" = "0" ] && [ "$TRIPS" -lt 100 ]; then
+            # Only the first, 8-trip pack is there: replace it with the full one (3 months of history).
+            ACTION=reset; echo "Linaul demo has only the old $TRIPS-trip demo pack: resetting to the full Tamil Nadu pack."
           else
-            echo "Linaul demo already has $TRIPS trips: demo data not loaded."
+            echo "Linaul demo already has $TRIPS trips: demo data left as it is."
+          fi
+          if [ -n "$ACTION" ]; then
+            # The compiled pack in dist (ts-node runs out of memory in this small container).
+            $P run --rm --no-deps -e DEMO_DATA=on mercon-api node -e "require('./dist/services/demo/demoData').runDemoData('$ACTION','tamil-nadu').then((r)=>{console.log('Done',JSON.stringify(r.loaded));process.exit(0)},(e)=>{console.error(e);process.exit(1)})" \
+              || echo "::warning::Tamil Nadu demo data did not load (the demo itself is up). Load it from the Control Center: company → Demo data."
           fi
 
       - name: Certificate and nginx for demo.linaul.com
