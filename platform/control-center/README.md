@@ -20,6 +20,17 @@ Everyone can add accounts to a company from its page (**Add account** / Accounts
 limits, trial, read-only and pause on its Plan tab (rules: `packages/shared-types/src/plans.ts`). The Linaul apps look up a company by its
 **company code** at the public `GET /api/directory/:code` (name, API address, logo and colour only).
 
+**Change an account** (Accounts tab → **Manage**, Owner / Support / Engineer): set a new password for an Admin, Operator
+or driver (shown once, never kept here), or switch an Admin / Operator off and on. Linaul's own accounts are never listed,
+and a company's last active Admin can't be switched off (`PUT /platform/accounts/:kind/:id`).
+
+**Demo data** (Demo data tab, companies marked **Demo**, Owner / Support): **Load** a demo pack into an empty company,
+**Reset** (remove the company's trips, customers, drivers, trucks, quotations and finance, then load the pack fresh) or
+**Clear**. Office accounts, settings and the plan stay. Typing the company's short name confirms. The company's server
+does it only when it runs with `DEMO_DATA=on` — set on the Linaul demo stack only (`ci-cd-dev.yml`) — so a live company
+can't be wiped from here (`GET/POST /platform/demo-data`, `backend/api-server/src/services/demo/`). Packs: Tamil Nadu
+transporter. A new demo company: put up a stack with `DEMO_DATA=on`, add it here with status Demo, then Load.
+
 These are platform staff roles. Inside every company the roles stay Admin, Operator, Driver.
 
 Everyone signs in with email + password (no two-step code, owner 30 Nov). The password is given by an

@@ -293,6 +293,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CLIENT_NAME: linaul
           POSTGRES_DB: linaul_db
+          # Demo server: the Control Center may load / reset / clear its demo data (never set elsewhere).
+          DEMO_DATA: "on"
           # First login: LINAUL_SEED_ADMIN_PASSWORD if set, else dev's admin
           # password. The seed never changes a password after the first deploy.
           SEED_ADMIN_PASSWORD: ${{ secrets.LINAUL_SEED_ADMIN_PASSWORD || secrets.DEV_SEED_ADMIN_PASSWORD }}

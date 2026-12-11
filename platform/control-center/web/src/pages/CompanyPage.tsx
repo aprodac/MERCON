@@ -8,12 +8,13 @@ import {
 import { api, logoSrc, type Activity, type Company, type CompanyStatus, type SupportSession } from '../api';
 import { AccountsTab, AddAccountDialog, type Made } from '../accounts';
 import { PlanTab } from './PlanTab';
+import { DemoTab } from './DemoTab';
 import { Page, can, useMe } from '../App';
 import { BrandForm, BrandPreview, type BrandDraft } from '../brand';
 import { ActivityList } from './ActivityPage';
 import { Button, Card, CompanyLogo, Dialog, Field, Pill, STATUS_TONE, Tabs, ago, cn, health, inputCls, useToast, when } from '../ui';
 
-type Tab = 'overview' | 'accounts' | 'plan' | 'modules' | 'branding' | 'support' | 'settings' | 'activity';
+type Tab = 'overview' | 'accounts' | 'demo' | 'plan' | 'modules' | 'branding' | 'support' | 'settings' | 'activity';
 
 export default function CompanyPage() {
   const { id } = useParams();
@@ -61,11 +62,12 @@ export default function CompanyPage() {
           <span><b>Can’t reach this company’s system.</b> {c.last_check.error} Its modules, brand and support can’t be changed until it answers.</span></div>
       )}
       <Tabs<Tab> value={tab} onChange={setTab} items={[
-        { key: 'overview', label: 'Overview' }, { key: 'accounts', label: 'Accounts' }, { key: 'plan', label: 'Plan' }, { key: 'modules', label: 'Modules' }, { key: 'branding', label: 'Branding' },
+        { key: 'overview', label: 'Overview' }, { key: 'accounts', label: 'Accounts' }, ...(c.status === 'Demo' ? [{ key: 'demo' as Tab, label: 'Demo data' }] : []), { key: 'plan', label: 'Plan' }, { key: 'modules', label: 'Modules' }, { key: 'branding', label: 'Branding' },
         { key: 'support', label: 'Support', badge: st?.active_support_sessions || undefined }, { key: 'settings', label: 'Settings' }, { key: 'activity', label: 'Activity' },
       ]} />
       {tab === 'overview' && <Overview c={c} />}
       {tab === 'accounts' && <AccountsTab c={c} canAdd={can.invite(me) && c.status !== 'Suspended'} onAdd={() => setAddOpen(true)} />}
+      {tab === 'demo' && <DemoTab c={c} canRun={can.support(me)} />}
       {tab === 'plan' && <PlanTab c={c} />}
       {tab === 'modules' && <ModulesTab c={c} />}
       {tab === 'branding' && <BrandingTab c={c} />}

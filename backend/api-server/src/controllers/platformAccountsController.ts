@@ -141,3 +141,62 @@ export const createPlatformAccount = async (req: Request, res: Response) => {
     fail(res, 500, 'SERVER_ERROR', 'Could not make the account');
   }
 };
+
+/*
+ * PUT /platform/accounts/:kind/:id — change an existing account from the Control Center:
+ *   office (Admin / Operator, :id = User id): { password?, active?, by }
+ *   driver (:id = Driver id):                  { password?, by }   (sets their driver-app password)
+ * Linaul's own accounts (superadmins, the support login) are never touched, and the company's
+ * last active Admin can't be switched off. The password is never logged.
+ */
+export const accountUpdateBody = z.object({
+  password: optional(z.string().min(4, 'Password: at least 4 characters').max(200)),
+  active: z.boolean().optional(),
+  by,
+});
+
+export const updatePlatformAccount = async (req: Request, res: Response) => {
+  const kind = String(req.params.kind);
+  const id = String(req.params.id);
+  if (kind !== 'office' && kind !== 'driver') return fail(res, 404, 'NOT_FOUND', 'Unknown kind of account');
+  const parsed = accountUpdateBody.safeParse(req.body ?? {});
+  if (!parsed.success) return fail(res, 400, 'VALIDATION_ERROR', parsed.error.issues[0]?.message ?? 'Check the form');
+  const b = parsed.data;
+  const password = b.password ? String(b.password) : null;
+  if (!password && b.active === undefined) return fail(res, 400, 'VALIDATION_ERROR', 'Nothing to change.');
+  const madeBy = `Linaul Control Center (${b.by})`;
+  try {
+    if (kind === 'office') {
+      if (password && password.length < 8) return fail(res, 400, 'VALIDATION_ERROR', 'Password: at least 8 characters');
+      const user = await prisma.user.findFirst({ where: { id, deletedAt: null } });
+      if (!user || user.isSuperAdmin || user.username === LINAUL_SUPPORT_USERNAME || (user.role !== Role.Admin && user.role !== Role.Operator)) {
+        return fail(res, 404, 'NOT_FOUND', 'Account not found');
+      }
+      if (b.active === false && user.role === Role.Admin && user.isActive) {
+        const admins = await prisma.user.count({ where: { role: Role.Admin, isActive: true, deletedAt: null, isSuperAdmin: false, username: { not: LINAUL_SUPPORT_USERNAME } } });
+        if (admins <= 1) return fail(res, 409, 'LAST_ADMIN', 'This is the company’s only active Admin: add another Admin before switching this one off.');
+      }
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { ...(password ? { password_hash: await bcrypt.hash(password, 10) } : {}), ...(b.active !== undefined ? { isActive: b.active } : {}) },
+      });
+      if (password) await logAuditEvent({ req, action: 'USER_PASSWORD_RESET', entityType: 'User', entityId: user.id, metadata: { username: user.username, changed_by: madeBy } });
+      if (b.active !== undefined && b.active !== user.isActive) {
+        await logAuditEvent({ req, action: b.active ? 'USER_ACTIVATED' : 'USER_DEACTIVATED', entityType: 'User', entityId: user.id, metadata: { username: user.username, changed_by: madeBy } });
+      }
+      return res.json({ success: true, data: { kind: 'office', id: user.id, name: user.name, username: user.username, role: user.role, active: b.active ?? user.isActive, password_changed: !!password } });
+    }
+
+    if (b.active !== undefined) return fail(res, 400, 'VALIDATION_ERROR', 'Drivers are switched on and off in the company’s Drivers page.');
+    if (!password) return fail(res, 400, 'VALIDATION_ERROR', 'Enter a new password.');
+    const driver = await prisma.driver.findFirst({ where: { id, deletedAt: null } });
+    if (!driver) return fail(res, 404, 'NOT_FOUND', 'Driver not found');
+    await setDriverLoginPassword(driver, password);
+    await logAuditEvent({ req, action: 'DRIVER_PASSWORD_RESET', entityType: 'Driver', entityId: driver.id, metadata: { ref_id: driver.ref_id, changed_by: madeBy } });
+    return res.json({ success: true, data: { kind: 'driver', id: driver.id, ref_id: driver.ref_id, name: `${driver.first_name} ${driver.last_name}`.trim(), phone: driver.phone_primary, password_changed: true } });
+  } catch (error: any) {
+    if (error instanceof DriverLoginConflict) return fail(res, 409, 'PHONE_IN_USE', error.message);
+    logger.error({ err: error }, '[platform] update account failed');
+    fail(res, 500, 'SERVER_ERROR', 'Could not change the account');
+  }
+};
