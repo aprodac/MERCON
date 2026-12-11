@@ -391,15 +391,16 @@ jobs:
           fi
           echo; echo "✓ Linaul API healthy on 127.0.0.1:3052"
 
-          # Tamil Nadu sales demo data (scripts/seed-demo-tamilnadu.ts): loaded once, only
+          # Tamil Nadu sales demo data (src/services/demo): loaded once, only
           # while the Linaul database has no trips, so it never lands on top of real use and
           # never runs twice. Only this Linaul job does this — never Mercon's dev or production.
           # Every row is tagged; `npm run demo:purge` in the Linaul API container removes it.
           TRIPS=$($PSQL 'SELECT count(*) FROM "Trip"')
           if [ "$TRIPS" = "0" ]; then
             echo "Linaul demo has no trips: loading the Tamil Nadu demo data."
-            $P run --rm --no-deps -e DEMO_ALLOW_REMOTE=yes-i-understand mercon-api npx ts-node scripts/seed-demo-tamilnadu.ts \
-              || echo "::warning::Tamil Nadu demo data did not load (the demo itself is up)."
+            # The compiled pack in dist (ts-node runs out of memory in this small container).
+            $P run --rm --no-deps -e DEMO_DATA=on mercon-api node -e "require('./dist/services/demo/demoData').runDemoData('load','tamil-nadu').then((r)=>{console.log('Loaded',JSON.stringify(r.loaded));process.exit(0)},(e)=>{console.error(e);process.exit(1)})" \
+              || echo "::warning::Tamil Nadu demo data did not load (the demo itself is up). Load it from the Control Center: company → Demo data."
           else
             echo "Linaul demo already has $TRIPS trips: demo data not loaded."
           fi
