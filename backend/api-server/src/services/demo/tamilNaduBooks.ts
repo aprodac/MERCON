@@ -2,9 +2,11 @@
  * The Tamil Nadu demo's books: what turns the trips and expenses into a Profit & Loss, Balance
  * Sheet, Trial Balance, Cash Flow and receivables a transporter recognises.
  *
- * Runs after the pack has made its trips, advances and expenses. Everything goes through the
- * same engines the app uses (issueInvoice, recordInvoicePayment, syncExpenseLedger,
- * postJournalEntryTx), so the reports read the demo exactly as they would read real work.
+ * Runs after the pack has made its trips, advances and expenses. Entries are posted the way the
+ * app's engines post them (expenses are planned by the expense ledger's own planExpenseEntries;
+ * invoices and payments carry the same lines issueInvoice and recordInvoicePayment write), but
+ * written in a few bulk inserts, so a reset stays well inside a web request's time limit.
+ * Every entry is checked to balance before anything is written.
  *
  *   Opening      owner's capital and truck loans fund the bank account and the trucks
  *   Periods      one open accounting period a month
@@ -21,10 +23,8 @@
 import { AccountType, CashFlowCategory, Prisma } from '@prisma/client';
 import { prisma } from '../../db';
 import { DEMO_MARKER } from './marker';
-import { issueInvoice, recordInvoicePayment } from '../../utils/invoiceEngine';
-import { syncExpenseLedger } from '../../utils/expenseLedger';
-import { postJournalEntryTx } from '../../utils/accountingEngine';
-import { nextJournalEntryRefId, generateRefId } from '../../utils/refId';
+import { randomUUID } from 'crypto';
+import { planExpenseEntries, expenseAccountFor } from '../../utils/expenseLedger';
 
 const by = DEMO_MARKER;
 const GST_RATE = 12;
@@ -59,20 +59,15 @@ async function ensurePeriods(first: Date, last: Date) {
   }
 }
 
-/** Posts a balanced journal entry through the engine. */
-async function journal(date: Date, memo: string, lines: { accountId: string; debit?: number; credit?: number; description?: string }[], source = 'Manual', sourceId: string | null = null) {
-  await prisma.$transaction(async (tx) => {
-    const period = await tx.accountingPeriod.findFirst({ where: { status: 'Open', start_date: { lte: date }, end_date: { gte: date } } });
-    if (!period) throw new Error(`No open period for ${date.toISOString()}`);
-    const draft = await tx.journalEntry.create({
-      data: {
-        ref_id: await nextJournalEntryRefId(tx), entry_date: date, memo, status: 'Draft', periodId: period.id,
-        source_type: source, source_id: sourceId, created_by: by,
-        lines: { create: lines.map((l) => ({ accountId: l.accountId, debit: r2(l.debit ?? 0), credit: r2(l.credit ?? 0), currency: 'INR', description: l.description ?? memo })) },
-      },
-    });
-    await postJournalEntryTx(tx, draft.id, by);
-  });
+type Line = { accountId: string; debit?: number; credit?: number; description?: string };
+interface Entry { id: string; date: Date; memo: string; source: string; sourceId: string | null; lines: Line[] }
+let entries: Entry[] = [];
+
+/** Queues a journal entry; it is checked and written with the rest at the end. */
+function journal(date: Date, memo: string, lines: Line[], source = 'Manual', sourceId: string | null = null): string {
+  const id = randomUUID();
+  entries.push({ id, date, memo, source, sourceId, lines });
+  return id;
 }
 
 const TERMS_DAYS: Record<string, number> = { '7 days': 7, '15 days': 15, '30 days': 30, '45 days': 45, 'On delivery': 3 };
@@ -81,6 +76,7 @@ export interface DemoBooksResult { invoices: number; paid: number; outstanding: 
 
 export async function postTamilNaduBooks(today: Date, log: (s: string) => void = () => {}): Promise<DemoBooksResult> {
   seed = 7_301_202;
+  entries = [];
 
   // ── Chart of accounts ──
   const cash = await account('1010', 'Cash in hand', AccountType.Asset);
@@ -140,7 +136,7 @@ export async function postTamilNaduBooks(today: Date, log: (s: string) => void =
   let journals = 0;
 
   // ── Opening: capital and loans buy the trucks and fund the bank ──
-  await journal(openDay, 'Opening balances – Sri Velan Roadways', [
+  journal(openDay, 'Opening balances – Sri Velan Roadways', [
     { accountId: trucks.id, debit: 2_45_00_000, description: '10 trucks at cost (Ashok Leyland, Tata, BharatBenz)' },
     { accountId: accDep.id, credit: 62_00_000, description: 'Depreciation to date' },
     { accountId: bank.id, debit: 60_00_000, description: 'Bank balance' },
@@ -164,7 +160,7 @@ export async function postTamilNaduBooks(today: Date, log: (s: string) => void =
   }
   for (const [wk, amt] of [...weeks.entries()].sort((a, b) => a[0] - b[0])) {
     const d = new Date(Math.max(wk * 7 * DAY, openDay.getTime() + DAY));
-    await journal(d, 'Cash withdrawn for driver advances', [
+    journal(d, 'Cash withdrawn for driver advances', [
       { accountId: cash.id, debit: roundTo(amt * 0.97, 5000) },
       { accountId: bank.id, credit: roundTo(amt * 0.97, 5000) },
     ], 'Transfer');
@@ -172,7 +168,7 @@ export async function postTamilNaduBooks(today: Date, log: (s: string) => void =
   }
   for (const a of advances) {
     const amount = Number(a.amount);
-    await journal(a.advance_date, `${a.ref_id} cash to driver – ${a.trip?.ref_id ?? 'trip'}`, [
+    journal(a.advance_date, `${a.ref_id} cash to driver – ${a.trip?.ref_id ?? 'trip'}`, [
       { accountId: empAdv.id, debit: amount },
       { accountId: cash.id, credit: amount },
     ], 'Advance', a.id);
@@ -181,7 +177,7 @@ export async function postTamilNaduBooks(today: Date, log: (s: string) => void =
     const unspent = r2(amount - Number(a.applied_amount));
     const end = a.trip?.actual_end;
     if (Number(a.remaining_amount) === 0 && unspent > 0 && end && end < today) {
-      await journal(new Date(end.getTime() + 2 * 3_600_000), `${a.ref_id} balance returned by driver`, [
+      journal(new Date(end.getTime() + 2 * 3_600_000), `${a.ref_id} balance returned by driver`, [
         { accountId: cash.id, debit: unspent },
         { accountId: empAdv.id, credit: unspent },
       ], 'Advance', a.id);
@@ -196,17 +192,15 @@ export async function postTamilNaduBooks(today: Date, log: (s: string) => void =
   const fleet = await prisma.vehicle.findMany({ where: { created_by: by }, select: { id: true, plate_number: true } });
   const driverCount = await prisma.driver.count({ where: { created_by: by } });
   let ovSeq = 0;
+  const overheads: Prisma.ExpenseCreateManyInput[] = [];
   const overhead = async (day: Date, category: string, amount: number, payee: string, description: string, vehicleId: string | null = null) => {
     if (day >= today || day < t0) return;
     ovSeq += 1;
-    const e = await prisma.expense.create({
-      data: {
-        ref_id: `EXP-O${String(ovSeq).padStart(3, '0')}`, category, amount: new Prisma.Decimal(r2(amount)), currency: 'INR',
-        expense_date: day, description, payee, status: 'Paid', paid_by_driver: false,
-        paymentAccountId: bank.id, bill_paid_date: day, vehicleId, created_by: by,
-      },
+    overheads.push({
+      id: randomUUID(), ref_id: `EXP-O${String(ovSeq).padStart(3, '0')}`, category, amount: new Prisma.Decimal(r2(amount)), currency: 'INR',
+      expense_date: day, description, payee, status: 'Paid', paid_by_driver: false,
+      paymentAccountId: bank.id, bill_paid_date: day, vehicleId, created_by: by,
     });
-    await syncExpenseLedger(e.id, by);
   };
   const months: { y: number; m: number }[] = [];
   for (let d = new Date(Date.UTC(t0.getUTCFullYear(), t0.getUTCMonth(), 1)); d <= today; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1))) months.push({ y: d.getUTCFullYear(), m: d.getUTCMonth() });
@@ -229,7 +223,7 @@ export async function postTamilNaduBooks(today: Date, log: (s: string) => void =
     await overhead(istDay(y, m, 10), 'Loan Interest', 1_04_000, 'Shriram Finance', `Interest part of truck EMIs – ${label}`);
     const emiDay = istDay(y, m, 10);
     if (emiDay < today) {
-      await journal(emiDay, `Truck loan EMIs – principal, ${label}`, [
+      journal(emiDay, `Truck loan EMIs – principal, ${label}`, [
         { accountId: loans.id, debit: 4_36_000 },
         { accountId: bank.id, credit: 4_36_000 },
       ]);
@@ -238,7 +232,7 @@ export async function postTamilNaduBooks(today: Date, log: (s: string) => void =
     // Depreciation at month end
     const monthEnd = istDay(y, m + 1, 0);
     if (monthEnd < today) {
-      await journal(monthEnd, `Depreciation on trucks – ${label}`, [
+      journal(monthEnd, `Depreciation on trucks – ${label}`, [
         { accountId: depreciation.id, debit: roundTo(2_45_000 * f, 100) },
         { accountId: accDep.id, credit: roundTo(2_45_000 * f, 100) },
       ]);
@@ -247,13 +241,30 @@ export async function postTamilNaduBooks(today: Date, log: (s: string) => void =
   }
 
   // ── Trip expenses (diesel, toll, bata, own spends) into the ledger ──
-  const tripExpenses = await prisma.expense.findMany({ where: { created_by: by, tripId: { not: null } }, select: { id: true } });
-  for (const e of tripExpenses) await syncExpenseLedger(e.id, by);
+  await prisma.expense.createMany({ data: overheads });
+  const settings = await prisma.settings.findUniqueOrThrow({ where: { id: 'singleton' } });
+  const allExpenses = await prisma.expense.findMany({ where: { created_by: by, deletedAt: null } });
+  for (const e of allExpenses) {
+    const plan = planExpenseEntries(
+      {
+        ref_id: e.ref_id, category: e.category, status: e.status, amount: Number(e.amount), vat_amount: Number(e.vat_amount),
+        expense_date: e.expense_date, bill_paid_date: e.bill_paid_date, payee: e.payee,
+        paymentAccountId: e.advanceId ? empAdv.id : e.paymentAccountId,
+      },
+      {
+        expenseAccountId: expenseAccountFor(e.category, settings.expenseAccountMap, settings.defaultExpenseAccountId),
+        payableAccountId: ap.id, vatInputAccountId: null, employeeAdvanceAccountId: empAdv.id,
+      },
+      null,
+    );
+    if (plan.problem) throw new Error(`${e.ref_id}: ${plan.problem}`);
+    for (const p of plan.entries) journal(new Date(`${p.day}T12:00:00.000Z`), p.memo, p.lines, p.source, e.id);
+  }
 
   // ── Invoices: monthly per customer for finished trips ──
   const trips = await prisma.trip.findMany({
     where: { created_by: by, status: 'Completed', actual_end: { lt: new Date(today.getTime() - 2 * DAY) } },
-    include: { customer: { select: { id: true, name: true, payment_terms: true } }, stops: { select: { stop_type: true, stop_sequence: true, location: { select: { name: true } } }, orderBy: { stop_sequence: 'asc' } } },
+    include: { customer: { select: { id: true, name: true, payment_terms: true } }, stops: { select: { stop_type: true, stop_sequence: true, location_name: true }, orderBy: { stop_sequence: 'asc' } } },
     orderBy: { actual_end: 'asc' },
   });
   // Billed per trip (per LR), the day after delivery
@@ -261,6 +272,10 @@ export async function postTamilNaduBooks(today: Date, log: (s: string) => void =
   let invoices = 0;
   let paid = 0;
   let outstanding = 0;
+  const invoiceRows: Prisma.InvoiceCreateManyInput[] = [];
+  const lineRows: Prisma.InvoiceLineCreateManyInput[] = [];
+  const paymentRows: Prisma.InvoicePaymentCreateManyInput[] = [];
+  const tripInvoice: [string, string][] = [];
   const gstPerMonth = new Map<string, number>();
   for (const group of groups) {
     const last = group[group.length - 1].actual_end as Date;
@@ -269,36 +284,48 @@ export async function postTamilNaduBooks(today: Date, log: (s: string) => void =
     if (invDate >= today) continue;
     const terms = TERMS_DAYS[cust.payment_terms ?? ''] ?? 30;
     const lines = group.map((t) => {
-      const from = t.stops.find((s) => s.stop_type === 'Pickup')?.location?.name ?? '';
-      const to = [...t.stops].reverse().find((s) => s.stop_type === 'Dropoff')?.location?.name ?? '';
+      const from = t.stops.find((s) => s.stop_type === 'Pickup')?.location_name ?? '';
+      const to = [...t.stops].reverse().find((s) => s.stop_type === 'Dropoff')?.location_name ?? '';
       const amount = Number(t.billing_amount);
       return {
-        tripId: t.id, description: `${t.ref_id} · ${from.split(',')[0]} → ${to.split(',')[0]}`, quantity: 1,
+        tripId: t.id, description: `${t.ref_id} · Freight ${town(from)} → ${town(to)}`, quantity: 1,
         rate: new Prisma.Decimal(amount), amount: new Prisma.Decimal(amount),
         tax_rate: new Prisma.Decimal(GST_RATE), tax_amount: new Prisma.Decimal(r2((amount * GST_RATE) / 100)),
       };
     });
     const subtotal = r2(lines.reduce((s, l) => s + Number(l.amount), 0));
     const tax = r2(lines.reduce((s, l) => s + Number(l.tax_amount), 0));
-    const ref = await generateRefId('INV', () => prisma.invoice.findMany({ select: { ref_id: true } }), { padLength: 4 });
-    const inv = await prisma.invoice.create({
-      data: {
-        ref_id: ref, customerId: cust.id, invoice_date: invDate, due_date: new Date(invDate.getTime() + terms * DAY), status: 'Draft',
-        subtotal, tax_rate: GST_RATE, tax_amount: tax, total_amount: r2(subtotal + tax), balance_due: r2(subtotal + tax), currency: 'INR',
-        notes: 'GST 12% under forward charge (GTA). SAC 996511 – road transport of goods.', terms: cust.payment_terms ?? null,
-        created_by: by, lines: { create: lines },
-      },
-    });
-    await issueInvoice(inv.id, by);
     invoices++;
+    const ref = `INV-${String(invoices).padStart(4, '0')}`;
+    const total = r2(subtotal + tax);
+    const invId = randomUUID();
+    const jeId = journal(invDate, `Invoice ${ref} - ${cust.name}`, [
+      { accountId: ar.id, debit: total, description: `AR Invoice ${ref}` },
+      { accountId: revenue.id, credit: subtotal, description: `Revenue Invoice ${ref}` },
+      ...(tax > 0 ? [{ accountId: gstOut.id, credit: tax, description: `Output VAT Invoice ${ref}` }] : []),
+    ], 'Invoice', invId);
     const mk = `${invDate.getUTCFullYear()}-${invDate.getUTCMonth()}`;
     gstPerMonth.set(mk, (gstPerMonth.get(mk) ?? 0) + tax);
 
     // Paid after its terms, a few days late; Madurai Granite pays slowly
     const slow = cust.name.startsWith('Madurai Granite');
     const payDay = new Date(invDate.getTime() + (terms + Math.floor(between(slow ? 25 : -3, slow ? 60 : 12))) * DAY);
-    if (payDay < today) {
-      await recordInvoicePayment(inv.id, by, { amount: r2(subtotal + tax), payment_date: payDay, accountId: bank.id, payment_method: 'Bank transfer', reference: `NEFT ${Math.floor(between(100000, 999999))}` });
+    const isPaid = payDay < today;
+    invoiceRows.push({
+      id: invId, ref_id: ref, customerId: cust.id, invoice_date: invDate, due_date: new Date(invDate.getTime() + terms * DAY),
+      status: isPaid ? 'Paid' : 'Issued', subtotal, tax_rate: GST_RATE, tax_amount: tax, total_amount: total,
+      paid_amount: isPaid ? total : 0, balance_due: isPaid ? 0 : total, currency: 'INR',
+      notes: 'GST 12% under forward charge (GTA). SAC 996511 – road transport of goods.', terms: cust.payment_terms ?? null,
+      journalEntryId: jeId, created_by: by,
+    });
+    lineRows.push(...lines.map((l) => ({ ...l, id: randomUUID(), invoiceId: invId })));
+    for (const l of lines) tripInvoice.push([l.tripId, invId]);
+    if (isPaid) {
+      const payJe = journal(payDay, `Payment for Invoice ${ref}`, [
+        { accountId: bank.id, debit: total, description: `Payment received for Invoice ${ref}` },
+        { accountId: ar.id, credit: total, description: `AR Credit for Invoice ${ref}` },
+      ], 'InvoicePayment', invId);
+      paymentRows.push({ id: randomUUID(), invoiceId: invId, amount: total, payment_date: payDay, payment_method: 'Bank transfer', reference: `NEFT ${Math.floor(between(100000, 999999))}`, accountId: bank.id, journalEntryId: payJe, created_by: by });
       paid++;
     } else {
       outstanding++;
@@ -310,15 +337,51 @@ export async function postTamilNaduBooks(today: Date, log: (s: string) => void =
     const [y, m] = mk.split('-').map(Number);
     const d = istDay(y, m + 1, 20);
     if (d >= today || tax <= 0) continue;
-    await journal(d, `GST paid for ${new Date(Date.UTC(y, m, 15)).toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })} (GSTR-3B)`, [
+    journal(d, `GST paid for ${new Date(Date.UTC(y, m, 15)).toLocaleString('en-GB', { month: 'short', year: 'numeric', timeZone: 'UTC' })} (GSTR-3B)`, [
       { accountId: gstOut.id, debit: r2(tax) },
       { accountId: bank.id, credit: r2(tax) },
     ]);
     journals++;
   }
 
+  // ── Write it all: every entry balanced, in an open period ──
+  const periods = await prisma.accountingPeriod.findMany({ where: { status: 'Open' } });
+  entries.sort((a, b) => a.date.getTime() - b.date.getTime());
+  const base = await prisma.journalEntry.count();
+  const now = new Date();
+  const jeRows: Prisma.JournalEntryCreateManyInput[] = [];
+  const jlRows: Prisma.JournalLineCreateManyInput[] = [];
+  entries.forEach((e, i) => {
+    const dr = r2(e.lines.reduce((t, l) => t + (l.debit ?? 0), 0));
+    const cr = r2(e.lines.reduce((t, l) => t + (l.credit ?? 0), 0));
+    if (Math.abs(dr - cr) > 0.005 || dr <= 0) throw new Error(`Unbalanced demo entry: ${e.memo} (${dr} / ${cr})`);
+    const period = periods.find((p) => p.start_date <= e.date && p.end_date >= e.date);
+    if (!period) throw new Error(`No open period for ${e.date.toISOString()}`);
+    jeRows.push({
+      id: e.id, ref_id: `JE-${String(base + i + 1).padStart(4, '0')}`, entry_date: e.date, memo: e.memo, status: 'Posted', periodId: period.id,
+      source_type: e.source, source_id: e.sourceId, created_by: by, posted_by: by, posted_at: now,
+    });
+    for (const l of e.lines) jlRows.push({ journalEntryId: e.id, accountId: l.accountId, debit: r2(l.debit ?? 0), credit: r2(l.credit ?? 0), currency: 'INR', description: l.description ?? e.memo });
+  });
+  await prisma.$transaction(async (tx) => {
+    await tx.journalEntry.createMany({ data: jeRows });
+    for (let i = 0; i < jlRows.length; i += 5000) await tx.journalLine.createMany({ data: jlRows.slice(i, i + 5000) });
+    await tx.invoice.createMany({ data: invoiceRows });
+    await tx.invoiceLine.createMany({ data: lineRows });
+    await tx.invoicePayment.createMany({ data: paymentRows });
+    if (tripInvoice.length) {
+      await tx.$executeRawUnsafe(
+        `UPDATE "Trip" t SET status = 'Invoiced', "invoiceId" = v.inv FROM unnest($1::uuid[], $2::uuid[]) AS v(trip, inv) WHERE t.id = v.trip`,
+        tripInvoice.map((x) => x[0]), tripInvoice.map((x) => x[1]),
+      );
+    }
+  }, { timeout: 120_000 });
+  journals = entries.length;
+
   log(`Books: ${invoices} invoices (${paid} paid, ${outstanding} outstanding), ${journals} other journal entries`);
   return { invoices, paid, outstanding, journals };
 }
+
+const town = (name: string) => (name.split(',').pop() ?? '').trim();
 
 function pick<T>(xs: T[]): T { return xs[Math.floor(rnd() * xs.length)]; }
