@@ -12,8 +12,9 @@
 import { TripStatus, StopType, AssetType, AccountType, Prisma } from '@prisma/client';
 import { prisma } from '../../db';
 import { DEMO_MARKER } from './marker';
+import { postTamilNaduBooks } from './tamilNaduBooks';
 
-export interface DemoLoadResult { customers: number; trucks: number; drivers: number; trips: number; today: string }
+export interface DemoLoadResult { customers: number; trucks: number; drivers: number; trips: number; today: string; invoices?: number }
 
 const by = DEMO_MARKER;
 const todayInIndia = () => new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
@@ -193,7 +194,7 @@ function generateTrips(fleet: FleetDriver[], companyBata: number, nextRef: () =>
       const tail = d.tail && dropLeave > limit;
       if (!tail && dropLeave > limit) break;
 
-      const freight = round(route.km * between(72, 92), 500);
+      const freight = round(route.km * between(50, 62), 500);
       if (tail && d.tail === 'transit' && route.km < 450) route = pick(ROUTES.filter((x) => x.km >= 450));
       const ref = nextRef();
       if (tail && d.tail === 'scheduled') {
@@ -230,7 +231,7 @@ function generateTrips(fleet: FleetDriver[], companyBata: number, nextRef: () =>
         const advance = round(sum(spends.map((x) => x.amount)) * between(1.05, 1.2), 1000);
         out.push({ ref, customer: route.customer, driver: d.key, truck: d.truck, status: TripStatus.InTransit, from: route.from, to: route.to,
           start: dt(s0 - 30), end: dt(dropArrive), actualStart: dt(s0),
-          pickup: { arrive: dt(s0 - loadMin), leave: dt(s0) }, drop: { planned: dt(dropArrive) }, km: route.km, freight: round(route.km * between(72, 92), 500),
+          pickup: { arrive: dt(s0 - loadMin), leave: dt(s0) }, drop: { planned: dt(dropArrive) }, km: route.km, freight: round(route.km * between(50, 62), 500),
           advance: { amount: advance, day: dt(s0 - loadMin - 30)[0], time: dt(s0 - loadMin - 30)[1] }, spends: moved });
         const done = Math.min(0.9, (nowMin - 10 - s0) / driveMin);
         const pts: [number, string, number, number, number][] = [];
@@ -575,5 +576,7 @@ export async function loadTamilNaduDemo(opts: { today?: string; log?: (line: str
   }
 
   log(`… and ${generated.trips.length} more trips of history`);
-  return { customers: Object.keys(customers).length, trucks: Object.keys(trucks).length, drivers: Object.keys(drivers).length, trips: trips.length, today: TODAY };
+  // Invoices, payments and the ledger, so Profit & Loss and the other reports have numbers
+  const books = await postTamilNaduBooks(new Date(), log);
+  return { customers: Object.keys(customers).length, trucks: Object.keys(trucks).length, drivers: Object.keys(drivers).length, trips: trips.length, today: TODAY, invoices: books.invoices };
 }

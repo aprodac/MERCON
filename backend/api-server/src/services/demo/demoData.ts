@@ -11,7 +11,7 @@
  * (ci-cd-dev.yml, linaul-demo job). A live company's server answers 403 whatever the Control
  * Center asks, so a mis-click there can never wipe real data.
  */
-import { Role } from '@prisma/client';
+import { Prisma, Role } from '@prisma/client';
 import { prisma } from '../../db';
 import { DEMO_MARKER } from './marker';
 import { loadTamilNaduDemo, type DemoLoadResult } from './tamilNaduPack';
@@ -19,7 +19,7 @@ import { loadTamilNaduDemo, type DemoLoadResult } from './tamilNaduPack';
 export const DEMO_PACKS = {
   'tamil-nadu': {
     label: 'Tamil Nadu transporter',
-    description: 'Namakkal fleet in ₹: 3 customers, 4 trucks (TN plates), 4 drivers with bata rates, 8 trips with advance, diesel, toll, bata and the driver’s kanakku. Switches the company to India (INR, IST, +91).',
+    description: 'Namakkal fleet in ₹: 8 customers, 10 trucks (TN plates), 10 drivers with bata rates, about 490 trips over three months with advance, diesel, toll, bata and the driver’s kanakku, invoices with GST and full books (Profit & Loss, Balance Sheet). Switches the company to India (INR, IST, +91).',
     load: loadTamilNaduDemo,
   },
 } as const;
@@ -72,11 +72,18 @@ export async function clearBusinessData(): Promise<{ trips: number }> {
   const tables = await present(BUSINESS_TABLES);
   await prisma.$transaction(async (tx) => {
     // Settings point at the demo pack's accounts; let go of them before those accounts go.
-    await tx.settings.updateMany({ data: { defaultEmployeeAdvanceAccountId: null } });
+    await tx.settings.updateMany({
+      data: {
+        defaultEmployeeAdvanceAccountId: null, defaultReceivableAccountId: null, defaultRevenueAccountId: null,
+        defaultVatOutputAccountId: null, defaultPayableAccountId: null, defaultRetainedEarningsAccountId: null,
+        defaultExpenseAccountId: null, expenseAccountMap: Prisma.DbNull,
+      },
+    });
     if (tables.length) await tx.$executeRawUnsafe(`TRUNCATE ${tables.join(', ')} CASCADE`);
     await tx.notification.deleteMany({});
     // Driver logins (their Driver rows are gone); office users and Linaul's accounts stay.
     await tx.user.deleteMany({ where: { role: Role.Driver, isSuperAdmin: false } });
+    await tx.bankAccount.deleteMany({ where: { account: { created_by: DEMO_MARKER } } });
     await tx.account.deleteMany({ where: { created_by: DEMO_MARKER } });
   });
   return { trips };
