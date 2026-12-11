@@ -43,6 +43,7 @@ import { AdvanceApplySheet } from '@/components/finance/advances/AdvanceApplyShe
 import { formatDate } from '@/lib/finance/format';
 import { financeService } from '@/services/financeService';
 import type { Advance, AdvanceStatus, AdvancePartyType, AdvanceDirection } from '@mercon/shared-types';
+import { cur } from '@/lib/currency';
 
 const PARTY_TINTS: Record<AdvancePartyType, { bg: string; text: string; avatarBg: string; dot: string }> = {
   Customer: { bg: 'bg-sky-500/10 text-sky-700 dark:text-sky-300 ring-1 ring-inset ring-sky-600/20 dark:bg-sky-950/40', text: 'text-sky-700 dark:text-sky-300', avatarBg: 'bg-sky-500/10 text-sky-700 dark:text-sky-300 ring-1 ring-inset ring-sky-600/20 dark:bg-sky-900 text-sky-700 dark:text-sky-200', dot: 'bg-sky-500' },
@@ -275,7 +276,7 @@ export default function AdvancesPage() {
     },
     {
       header: 'Amount',
-      accessor: (row) => <MoneyText value={row.amount} currency={row.currency || 'SAR'} className="font-bold text-foreground" />,
+      accessor: (row) => <MoneyText value={row.amount} currency={cur(row.currency)} className="font-bold text-foreground" />,
     },
     {
       header: 'Applied / Remaining',

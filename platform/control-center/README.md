@@ -31,6 +31,8 @@ does it only when it runs with `DEMO_DATA=on` — set on the Linaul demo stack o
 can't be wiped from here (`GET/POST /platform/demo-data`, `backend/api-server/src/services/demo/`). Packs: Tamil Nadu
 transporter. A new demo company: put up a stack with `DEMO_DATA=on`, add it here with status Demo, then Load.
 
+**Region.** Company → Settings → Region (Owner, Support): the country sets the company's time zone, phone code and currency (India → INR, shown as ₹ across the dashboard; Saudi Arabia → SAR), plus the company bata per day and diesel price per litre. Saved on their system through `PUT /platform/config` (`region`, `defaultBataPerDay`, `fuelPricePerLitre`); the dashboard picks up a new currency the next time it opens.
+
 These are platform staff roles. Inside every company the roles stay Admin, Operator, Driver.
 
 Everyone signs in with email + password (no two-step code, owner 30 Nov). The password is given by an

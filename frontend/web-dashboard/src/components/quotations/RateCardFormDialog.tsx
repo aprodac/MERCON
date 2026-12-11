@@ -19,6 +19,7 @@ import { TaxonomySelect } from '@/components/common/TaxonomySelect';
 import { quotationService, Quotation } from '@/services/quotationService';
 import { customerService } from '@/services/customerService';
 import { Badge } from '@/components/ui/badge';
+import { appCurrency, cur } from '@/lib/currency';
 
 interface QuotationFormDialogProps {
   isOpen: boolean;
@@ -58,7 +59,7 @@ export default function QuotationFormDialog({
   const [originName, setOriginName] = useState('');
   const [destinationName, setDestinationName] = useState('');
   const [price, setPrice] = useState('');
-  const [currency, setCurrency] = useState('SAR');
+  const [currency, setCurrency] = useState(appCurrency());
   const [name, setName] = useState('');
   
   // Commercial Tier & Basis fields
@@ -99,7 +100,7 @@ export default function QuotationFormDialog({
       setDestinationName(lastStop?.source_label || lastStop?.location?.name || quotation.destination_name || quotation.route_destination || '');
       setPrice(String(quotation.rate ?? quotation.base_price ?? ''));
       setDriverPayout(quotation.driver_payout != null ? String(quotation.driver_payout) : '');
-      setCurrency(quotation.currency || 'SAR');
+      setCurrency(quotation.currency || appCurrency());
       setName(quotation.name || '');
       setVehicleClass(quotation.vehicle_class || '');
       setSourceVehicleLabel(quotation.source_vehicle_label || quotation.vehicle_type || '');
@@ -118,7 +119,7 @@ export default function QuotationFormDialog({
       setDestinationName('');
       setPrice(defaultPrice || '');
       setDriverPayout('');
-      setCurrency('SAR');
+      setCurrency(appCurrency());
       setName('');
       setVehicleClass('');
       setSourceVehicleLabel('');
@@ -390,6 +391,7 @@ export default function QuotationFormDialog({
                   </SelectTrigger>
                   <SelectContent className="z-[9999]">
                     <SelectItem value="SAR">SAR (Saudi Riyal)</SelectItem>
+                    <SelectItem value="INR">INR (Indian Rupee)</SelectItem>
                     <SelectItem value="AED">AED (UAE Dirham)</SelectItem>
                     <SelectItem value="USD">USD (US Dollar)</SelectItem>
                   </SelectContent>
@@ -399,8 +401,8 @@ export default function QuotationFormDialog({
 
             {(pricingBasis === 'PER_MONTH' || billingType?.toLowerCase().includes('monthly')) && parseFloat(price || '0') > 0 && (
               <div className="p-2.5 rounded-lg bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 flex items-center justify-between text-xs font-bold text-purple-900 dark:text-purple-200">
-                <span>Monthly Rate: <strong className="font-mono">SAR {parseFloat(price).toLocaleString()}/mo</strong></span>
-                <span>Daily Rate Breakdown (1/30): <strong className="font-mono">SAR {(parseFloat(price) / 30).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day</strong></span>
+                <span>Monthly Rate: <strong className="font-mono">{cur()} {parseFloat(price).toLocaleString()}/mo</strong></span>
+                <span>Daily Rate Breakdown (1/30): <strong className="font-mono">{cur()} {(parseFloat(price) / 30).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day</strong></span>
               </div>
             )}
 
@@ -410,11 +412,11 @@ export default function QuotationFormDialog({
                 <div className="font-bold text-emerald-900 dark:text-emerald-300 flex items-center gap-1">
                   <span>Daily operational equivalent:</span>
                   <span className="font-mono text-emerald-700 dark:text-emerald-400 font-extrabold">
-                    {currency} {(Number(price) / 30).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                    {cur(currency)} {(Number(price) / 30).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
                   </span>
                 </div>
                 <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                  Based on monthly rate ÷ 30. The contractual monthly rate remains {currency} {Number(price).toLocaleString()}.
+                  Based on monthly rate ÷ 30. The contractual monthly rate remains {cur(currency)} {Number(price).toLocaleString()}.
                 </div>
               </div>
             )}

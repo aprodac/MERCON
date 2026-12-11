@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { surchargeRuleService, SurchargeRule } from '@/services/rateCardService';
 import SurchargeRuleFormDialog from '@/components/quotations/SurchargeRuleFormDialog';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import { cur } from '@/lib/currency';
 
 interface CustomerSurchargesSectionProps {
   customerId: string;
@@ -113,7 +114,7 @@ export function CustomerSurchargesSection({
                   <th className="py-3 px-4">Fee / Charge Type</th>
                   <th className="py-3 px-4">Applies To Scope</th>
                   <th className="py-3 px-4">Billing Unit</th>
-                  <th className="py-3 px-4">Rate (SAR)</th>
+                  <th className="py-3 px-4">Rate ({cur()})</th>
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
@@ -154,7 +155,7 @@ export function CustomerSurchargesSection({
                       {/* Rate */}
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <span className="font-mono font-black text-xs text-[#3E3C3D] dark:text-slate-100">
-                          SAR {Number(rule.rate || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                          {cur()} {Number(rule.rate || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                         </span>
                       </td>
 

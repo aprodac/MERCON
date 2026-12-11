@@ -32,6 +32,7 @@ import {
 } from '@/lib/finance/bsStructure';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { addDays } from '@/lib/finance/ageing';
+import { cur } from '@/lib/currency';
 
 /** The account panel shows the last 90 days up to the as-of date. */
 const LEDGER_WINDOW_DAYS = 90;
@@ -194,8 +195,8 @@ export default function BalanceSheetPage() {
     { id: 'group', label: 'Group', accessor: (r) => r.group },
     { id: 'code', label: 'Account code', accessor: (r) => r.code },
     { id: 'name', label: 'Account', accessor: (r) => r.name },
-    { id: 'amount', label: `${asOfLabel} (SAR)`, accessor: (r) => r.amount },
-    ...(comparing ? [{ id: 'compare', label: `${compareLabel} (SAR)`, accessor: (r: ExportRow) => r.compare ?? 0 }] : []),
+    { id: 'amount', label: `${asOfLabel} (${cur()})`, accessor: (r) => r.amount },
+    ...(comparing ? [{ id: 'compare', label: `${compareLabel} (${cur()})`, accessor: (r: ExportRow) => r.compare ?? 0 }] : []),
   ];
 
   return (
@@ -231,7 +232,7 @@ export default function BalanceSheetPage() {
         <div className="hidden text-center print:block">
           <p className="text-xs text-muted-foreground">{company?.companyLegalName || company?.appName}</p>
           <h1 className="text-xl font-semibold">Balance sheet</h1>
-          <p className="text-xs text-muted-foreground">As of {asOfLabel} · amounts in SAR{compareLabel ? ` · compared with ${compareLabel}` : ''}</p>
+          <p className="text-xs text-muted-foreground">As of {asOfLabel} · amounts in {cur()}{compareLabel ? ` · compared with ${compareLabel}` : ''}</p>
         </div>
 
         <ReportViewState

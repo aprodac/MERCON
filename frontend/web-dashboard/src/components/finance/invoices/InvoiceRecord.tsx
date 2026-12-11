@@ -18,6 +18,7 @@ import { CreditNoteList, RowMenu } from '@/components/finance/credits/CreditNote
 import { ReversePaymentDialog, type PaymentToReverse } from '@/components/finance/payments/ReversePaymentDialog';
 import { useCreditWorkflow } from '@/components/finance/credits/useCreditWorkflow';
 import type { InvoiceCommand } from './useInvoiceWorkflow';
+import { cur } from '@/lib/currency';
 
 const n = (v: number | string | null | undefined) => Number(v ?? 0);
 
@@ -63,7 +64,7 @@ function ActivityList({ id }: { id: string }) {
               <p className="font-medium text-foreground">
                 {meta.label}
                 {a.details.channel && <span className="font-normal text-muted-foreground"> {CHANNEL[a.details.channel] ?? a.details.channel}</span>}
-                {(a.action === 'INVOICE_PAYMENT_RECORDED' || a.action === 'INVOICE_PAYMENT_REVERSED') && a.details.amount !== undefined && <span className="fin-num font-normal"> · SAR {formatMoney(a.details.amount)}</span>}
+                {(a.action === 'INVOICE_PAYMENT_RECORDED' || a.action === 'INVOICE_PAYMENT_REVERSED') && a.details.amount !== undefined && <span className="fin-num font-normal"> · {cur()} {formatMoney(a.details.amount)}</span>}
               </p>
               {a.action === 'INVOICE_PAYMENT_REVERSED' && a.details.reason && <p className="text-[11px] text-foreground">“{a.details.reason}”{a.details.reversal_entry ? ` · ${a.details.reversal_entry}` : ''}</p>}
               <p className="text-[11px] text-muted-foreground">
@@ -95,7 +96,7 @@ function CreditNotes({ invoice, canTakeCredit }: { invoice: Invoice; canTakeCred
       {canTakeCredit && available > 0.005 && (
         <div className={cn('flex items-center justify-between gap-3 rounded-lg border px-3 py-2 text-xs', TONE_CLASSES.info.bg, TONE_CLASSES.info.border)}>
           <span className={TONE_CLASSES.info.fg}>
-            {invoice.customer?.name ?? 'This customer'} has <span className="fin-num font-semibold">SAR {formatMoney(available)}</span> of unused credit.
+            {invoice.customer?.name ?? 'This customer'} has <span className="fin-num font-semibold">{cur()} {formatMoney(available)}</span> of unused credit.
           </span>
           <button type="button" onClick={() => flow.useOnInvoice(invoice)} className={cn('shrink-0 rounded-md px-2 py-1 text-[11px] font-medium hover:underline', TONE_CLASSES.info.fg)}>
             Use on this invoice
@@ -170,7 +171,7 @@ export function InvoiceRecord({
           <div>
             <Link to={`/customers/${inv.customerId}`} className="text-sm font-medium text-foreground hover:underline">{inv.customer?.name}</Link>
             <p className="fin-num text-xl font-semibold leading-tight">
-              <span className="mr-1 text-xs font-medium text-muted-foreground">SAR</span>
+              <span className="mr-1 text-xs font-medium text-muted-foreground">{cur()}</span>
               {formatMoney(state === 'paid' || state === 'draft' || state === 'void' ? inv.total_amount : inv.balance_due)}
               {(state === 'part_paid' || (overdue && paid > 0)) && <span className="ml-1.5 text-xs font-normal text-muted-foreground">left of {formatMoney(inv.total_amount)}</span>}
             </p>

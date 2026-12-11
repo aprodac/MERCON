@@ -6,6 +6,7 @@ import { TripChargeInput } from '@/services/tripService';
 import ChargeTypeCombobox from '@/components/quotations/ChargeTypeCombobox';
 import { useGridKeyboardNavigation } from '@/hooks/useGridKeyboardNavigation';
 import { KbdBadge } from '@/components/ui/KbdBadge';
+import { cur } from '@/lib/currency';
 
 interface TripChargeLineEditorProps {
   customerId?: string;
@@ -25,7 +26,7 @@ const emptyLine = (): TripChargeInput => ({
 });
 
 const formatSar = (n: number) =>
-  `SAR ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  `${cur()} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export function TripChargeLineEditor({ customerId, rateCardId, value, onChange }: TripChargeLineEditorProps) {
   const { data: rules = [] } = useQuery({
@@ -142,7 +143,7 @@ export function TripChargeLineEditor({ customerId, rateCardId, value, onChange }
               </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                  Rate (SAR)
+                  Rate ({cur()})
                 </label>
                 <input
                   type="number"
@@ -155,7 +156,7 @@ export function TripChargeLineEditor({ customerId, rateCardId, value, onChange }
               </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
-                  Amount (SAR)
+                  Amount ({cur()})
                 </label>
                 <input
                   type="number"

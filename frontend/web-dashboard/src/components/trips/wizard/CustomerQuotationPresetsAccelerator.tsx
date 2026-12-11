@@ -1,5 +1,6 @@
 import React from 'react';
 import { Zap, ArrowRight, DollarSign } from 'lucide-react';
+import { cur } from '@/lib/currency';
 
 interface QuotationPreset {
   id: string;
@@ -57,7 +58,7 @@ export const CustomerQuotationPresetsAccelerator: React.FC<CustomerQuotationPres
                   </span>
                 )}
                 <span className="text-emerald-700 dark:text-emerald-400 font-extrabold flex items-center">
-                  SAR {preset.rate?.toLocaleString()}
+                  {cur()} {preset.rate?.toLocaleString()}
                 </span>
               </div>
             </button>

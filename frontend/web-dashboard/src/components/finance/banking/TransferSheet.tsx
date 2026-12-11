@@ -18,6 +18,7 @@ import {
 import { financeService } from '@/services/financeService';
 import { todayIso } from '@/lib/expenses/expenseMeta';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 interface TransferSheetProps {
   open: boolean;
@@ -309,7 +310,7 @@ export const TransferSheet: React.FC<TransferSheetProps> = ({ open, onOpenChange
 
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)]">
             <div className="space-y-1">
-              <Label htmlFor="contra-amount" className={label}>Amount (SAR)</Label>
+              <Label htmlFor="contra-amount" className={label}>Amount ({cur()})</Label>
               <Input
                 id="contra-amount"
                 autoFocus

@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { tripService, type MonthlyBoardCompany } from '@/services/tripService';
 import { exportExcelTable, exportPDFTable, downloadCSVTable } from '@/utils/exportUtils';
+import { appCurrency } from '@/lib/currency';
 
 /** The Prisma TripStatus enum — the only values the bulk endpoint accepts. */
 const STATUS_OPTIONS = [
@@ -337,7 +338,7 @@ export default function MonthlyTripsPage() {
             origin: trip.origin ?? '',
             destination: (trip.destination ?? '').replace(/🔁\s*/g, '').trim(),
             billing_amount: trip.billing_amount ?? '',
-            currency: trip.currency ?? 'SAR',
+            currency: trip.currency ?? appCurrency(),
           })),
         ),
       ),

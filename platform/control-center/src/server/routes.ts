@@ -271,6 +271,10 @@ const configBody = z.object({
   pack: z.string().trim().max(40).optional(),
   /** Where the company operates: sets its timezone, phone country and currency (COMPANY_REGIONS). */
   region: z.enum(COMPANY_REGION_KEYS).optional(),
+  /** Overrides on top of the region (null clears): the currency code, and the company's bata and diesel price. */
+  baseCurrency: z.string().trim().regex(/^[A-Z]{3}$/, 'Currency: a 3-letter code like INR').optional(),
+  defaultBataPerDay: z.number().min(0).max(100_000).nullable().optional(),
+  fuelPricePerLitre: z.number().min(0).max(10_000).nullable().optional(),
 });
 
 router.put('/clients/:id/config', requireStaff('Owner', 'Support'), async (req: StaffRequest, res) => {
@@ -280,7 +284,7 @@ router.put('/clients/:id/config', requireStaff('Owner', 'Support'), async (req: 
   if (!c) return fail(res, 404, 'NOT_FOUND', 'Client not found');
   try {
     const { region, ...rest } = b;
-    await platformCall(c.api_base, decrypt(c.platform_key_enc), 'PUT', '/platform/config', { ...rest, ...(region ? regionSettings(region) : {}), by: req.staff!.name });
+    await platformCall(c.api_base, decrypt(c.platform_key_enc), 'PUT', '/platform/config', { ...(region ? regionSettings(region) : {}), ...rest, by: req.staff!.name });
   } catch (e) { return platformFail(res, e); }
   await record(req.staff!.id, 'changed client settings', c.id, { changed: Object.keys(b) });
   await checkClient(c);

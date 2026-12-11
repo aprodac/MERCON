@@ -12,6 +12,7 @@ import { creditDisplayStatus } from '@/lib/finance/credits';
 import { financeService, type SupplierCredit } from '@/services/financeService';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 type Tab = 'all' | 'open' | 'settled' | 'void';
 const TABS: { key: Tab; label: string; test: (c: SupplierCredit) => boolean }[] = [
@@ -76,7 +77,7 @@ export default function SupplierCreditsPage() {
                 </div>
               </>
             }
-            footer={<><span className="text-muted-foreground">Showing {shown.length} of {credits.length}</span><span className="text-muted-foreground">Credit left in view <span className="fin-num font-semibold text-foreground">SAR {formatMoney(shown.filter((c) => c.status === 'Issued').reduce((t, c) => t + c.remaining_amount, 0))}</span></span></>}
+            footer={<><span className="text-muted-foreground">Showing {shown.length} of {credits.length}</span><span className="text-muted-foreground">Credit left in view <span className="fin-num font-semibold text-foreground">{cur()} {formatMoney(shown.filter((c) => c.status === 'Issued').reduce((t, c) => t + c.remaining_amount, 0))}</span></span></>}
           >
             {isLoading ? (
               <div className="space-y-2 p-3">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-14 w-full" />)}</div>

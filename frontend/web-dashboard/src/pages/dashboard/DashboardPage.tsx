@@ -71,6 +71,7 @@ import { exportToCSV } from '@/utils/exportUtils';
 import { cn } from '@/lib/utils';
 import FleetCommandMap from '@/components/maps/live/FleetCommandMap';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
+import { cur } from '@/lib/currency';
 
 const DATE_FILTER_OPTIONS = [
   { label: 'All Dates', value: 'all' },
@@ -128,7 +129,7 @@ const DASHBOARD_EXPORT_COLUMNS: ExportColumn<any>[] = [
   { id: 'status', label: 'Status', accessor: (t) => t.status || t.rawStatus },
   { id: 'departure', label: 'Departure', accessor: (t) => t.startTime || (t.planned_start ? formatInDeploymentTz(t.planned_start, 'Asia/Riyadh', 'yyyy-MM-dd') : '—') },
   { id: 'eta', label: 'ETA', accessor: (t) => t.eta || '—' },
-  { id: 'price', label: 'Rate (SAR)', accessor: (t) => (t.price || t.billing_amount ? `SAR ${Number(t.price || t.billing_amount).toLocaleString('en-US')}` : '—') },
+  { id: 'price', label: `Rate (${cur()})`, accessor: (t) => (t.price || t.billing_amount ? `${cur()} ${Number(t.price || t.billing_amount).toLocaleString('en-US')}` : '—') },
 ];
 
 // ─── Fallback Coordinates for Saudi Hubs ────────────────────────────────────
@@ -810,7 +811,7 @@ export default function DashboardPage() {
           <div className="flex items-center justify-end font-mono text-xs">
             <span className="font-extrabold text-slate-900 dark:text-slate-200">
               {price !== undefined && price !== null && Number(price) > 0
-                ? `SAR ${Number(price).toLocaleString('en-US')}`
+                ? `${cur()} ${Number(price).toLocaleString('en-US')}`
                 : '—'}
             </span>
           </div>

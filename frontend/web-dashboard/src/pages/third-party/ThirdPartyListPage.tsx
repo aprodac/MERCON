@@ -108,6 +108,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
+import { cur } from '@/lib/currency';
 
 type ThirdPartySortOption = 'latest' | 'oldest' | 'name_asc' | 'name_desc' | 'trips_desc' | 'cost_desc' | 'status';
 
@@ -250,7 +251,7 @@ export default function ThirdPartyListPage() {
       'Tax / CR ID',
       'Total Trips',
       'Active Trips',
-      'Total Outlay (SAR)',
+      `Total Outlay (${cur()})`,
       'Status',
     ];
 
@@ -406,7 +407,7 @@ export default function ThirdPartyListPage() {
       accessor: (row: ThirdPartyProvider) => (
         <div className="flex flex-col">
           <span className="font-bold text-xs text-slate-900 dark:text-slate-100 font-mono">
-            SAR {(row.total_cost || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+            {cur()} {(row.total_cost || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
           </span>
           <span className="text-[10px] text-slate-400">Total paid capacity</span>
         </div>
@@ -679,19 +680,19 @@ export default function ThirdPartyListPage() {
                 <div className="flex items-center justify-between gap-2 border-b border-emerald-100 dark:border-emerald-900/40 pb-1">
                   <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Revenue:</span>
                   <span className="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-slate-100 font-mono">
-                    SAR {totalRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {cur()} {totalRevenue.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 border-b border-emerald-100 dark:border-emerald-900/40 pb-1">
                   <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Rental:</span>
                   <span className="text-xs sm:text-sm font-extrabold text-slate-700 dark:text-slate-300 font-mono">
-                    SAR {totalRentalOutlay.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {cur()} {totalRentalOutlay.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-2 pt-0.5">
                   <span className="text-[11px] font-black text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">Total Net Profit:</span>
                   <span className="text-sm sm:text-base font-black text-emerald-600 dark:text-emerald-400 font-mono">
-                    SAR {totalNetProfit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {cur()} {totalNetProfit.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
               </div>
@@ -824,7 +825,7 @@ export default function ThirdPartyListPage() {
 
                   <div className="text-right">
                     <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Outlay</span>
-                    <span className="font-bold text-brand font-mono">SAR {(p.total_cost || 0).toLocaleString()}</span>
+                    <span className="font-bold text-brand font-mono">{cur()} {(p.total_cost || 0).toLocaleString()}</span>
                   </div>
                 </div>
               </div>

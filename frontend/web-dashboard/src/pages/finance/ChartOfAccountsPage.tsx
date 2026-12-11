@@ -23,6 +23,7 @@ import { formatMoney } from '@/lib/finance';
 
 import { financeService, CreateAccountDTO } from '@/services/financeService';
 import type { Account, AccountType } from '@mercon/shared-types';
+import { appCurrency } from '@/lib/currency';
 
 const ACCOUNT_TYPES: AccountType[] = ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense'];
 
@@ -178,7 +179,7 @@ export default function ChartOfAccountsPage() {
     return (
       <div className="flex items-center gap-1.5 font-mono text-xs">
         <span className="font-bold text-foreground fin-num">
-          {formatMoney(Math.abs(bal), { currency: 'SAR' })}
+          {formatMoney(Math.abs(bal), { currency: appCurrency() })}
         </span>
         <span
           className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold ${

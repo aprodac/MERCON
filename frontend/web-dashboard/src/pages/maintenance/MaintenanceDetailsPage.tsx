@@ -47,6 +47,7 @@ import { cn } from '@/lib/utils';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
 
 import AddMaintenanceCostModal from '@/components/maintenance/AddMaintenanceCostModal';
+import { cur } from '@/lib/currency';
 
 const STATUS_META: Record<string, { label: string; className: string }> = {
   Scheduled: { label: 'Scheduled', className: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20' },
@@ -75,7 +76,7 @@ const formatDate = (value: string | null | undefined, tz: string) => {
 };
 
 const formatSAR = (value?: number | null) =>
-  `SAR ${(value ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  `${cur()} ${(value ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Small labelled row used across the detail cards. */
 function Field({ label, value, mono = false }: { label: string; value: React.ReactNode; mono?: boolean }) {

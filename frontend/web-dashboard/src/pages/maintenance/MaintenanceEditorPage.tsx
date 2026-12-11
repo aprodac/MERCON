@@ -26,6 +26,7 @@ import { formatDate, formatMoney } from '@/lib/finance/format';
 import { DUE_LABEL, DUE_TONE, TYPE_TONE, dueWording } from '@/lib/maintenance/hub';
 import { VAT_RATE, draftFrom, draftTotals, lineAmount, newLine, orderProblems, type LineDraft, type OrderDraft } from '@/lib/maintenance/orderForm';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const TYPES: MaintenanceType[] = ['Routine', 'Repair', 'Inspection', 'Renewal', 'Emergency'];
 const SYSTEMS: { value: string; label: string }[] = [
@@ -418,7 +419,7 @@ export default function MaintenanceEditorPage() {
                   </Chip>
                 </div>
                 <p className="fin-num text-xl font-semibold leading-tight">
-                  <span className="mr-1 text-xs font-medium text-muted-foreground">SAR</span>
+                  <span className="mr-1 text-xs font-medium text-muted-foreground">{cur()}</span>
                   {formatMoney(t.total)}
                 </p>
                 <p className="fin-num text-muted-foreground">

@@ -20,6 +20,7 @@ import { formatMoney } from '@/lib/finance/format';
 import { SendInvoiceSheet, type InvoiceContact } from './SendInvoiceSheet';
 import { IssueInvoiceDialog } from './InvoiceLedgerSetup';
 import { CreditNoteSheet } from './CreditNoteSheet';
+import { cur } from '@/lib/currency';
 
 export type InvoiceCommand = 'issue' | 'record_payment' | 'remind' | 'send' | 'print' | 'edit' | 'duplicate' | 'void' | 'delete' | 'credit_note';
 
@@ -36,12 +37,12 @@ export function contactOf(inv: Pick<Invoice, 'customer'>): InvoiceContact & { id
 const CONFIRM_COPY: Record<Confirm['kind'], { title: string; body: (ref: string, amount: string) => string; action: string; danger?: boolean }> = {
   issue: {
     title: 'Issue this invoice?',
-    body: (ref, amount) => `${ref} for SAR ${amount} will be posted to the ledger (receivable and revenue) and can no longer be edited. Its trips are marked invoiced.`,
+    body: (ref, amount) => `${ref} for ${cur()} ${amount} will be posted to the ledger (receivable and revenue) and can no longer be edited. Its trips are marked invoiced.`,
     action: 'Issue invoice',
   },
   void: {
     title: 'Void this invoice?',
-    body: (ref, amount) => `${ref} for SAR ${amount} will be cancelled: a reversing journal entry is posted and its trips go back to "ready to bill". This can't be undone.`,
+    body: (ref, amount) => `${ref} for ${cur()} ${amount} will be cancelled: a reversing journal entry is posted and its trips go back to "ready to bill". This can't be undone.`,
     action: 'Void invoice',
     danger: true,
   },

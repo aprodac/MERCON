@@ -7,6 +7,7 @@ import { useDeploymentTimezone } from '@/lib/datetime';
 import { cn } from '@/lib/utils';
 import { fmtDate } from '@/components/details/DetailKit';
 import { Badge, Count, EmptyRow, Section, SkeletonRows, StatCell, ui, type UiTone } from '@/components/customers/customerUi';
+import { appCurrency, cur } from '@/lib/currency';
 
 const STATUS: Record<CustomerStatementInvoice['status'], { tone: UiTone; label: string }> = {
   Draft: { tone: 'slate', label: 'Draft' },
@@ -49,10 +50,10 @@ export default function CustomerFinancialsTab({
   };
 
   const cells = [
-    <StatCell key="inv" label="Invoiced" icon={FileText} unit="SAR" value={money(invoiced)} sub="all time" />,
-    <StatCell key="paid" label="Paid" icon={CheckCircle2} unit="SAR" value={money(paid)} sub={`${paidPct}% collected`} subTone={paidPct === 100 && invoiced > 0 ? 'emerald' : undefined} />,
-    <StatCell key="owed" label="Outstanding" icon={Wallet} unit="SAR" value={money(statement?.total_outstanding ?? 0)} sub="to collect" />,
-    <StatCell key="late" label="Overdue" icon={TriangleAlert} unit="SAR" value={money(overdueAmount)} sub={overdueAmount > 0 ? 'past due date' : 'nothing past due'} subTone={overdueAmount > 0 ? 'rose' : undefined} />,
+    <StatCell key="inv" label="Invoiced" icon={FileText} unit={cur()} value={money(invoiced)} sub="all time" />,
+    <StatCell key="paid" label="Paid" icon={CheckCircle2} unit={cur()} value={money(paid)} sub={`${paidPct}% collected`} subTone={paidPct === 100 && invoiced > 0 ? 'emerald' : undefined} />,
+    <StatCell key="owed" label="Outstanding" icon={Wallet} unit={cur()} value={money(statement?.total_outstanding ?? 0)} sub="to collect" />,
+    <StatCell key="late" label="Overdue" icon={TriangleAlert} unit={cur()} value={money(overdueAmount)} sub={overdueAmount > 0 ? 'past due date' : 'nothing past due'} subTone={overdueAmount > 0 ? 'rose' : undefined} />,
   ];
 
   return (
@@ -94,8 +95,8 @@ export default function CustomerFinancialsTab({
                 <th className={ui.thc}>Date</th>
                 <th className={ui.thc}>Due</th>
                 <th className={ui.thc}>Status</th>
-                <th className={cn(ui.thc, 'text-right')}>Total (SAR)</th>
-                <th className={cn(ui.thc, 'pr-4 text-right')}>Balance (SAR)</th>
+                <th className={cn(ui.thc, 'text-right')}>Total ({cur()})</th>
+                <th className={cn(ui.thc, 'pr-4 text-right')}>Balance ({cur()})</th>
               </tr>
             </thead>
             <tbody className={ui.tbody}>

@@ -45,6 +45,7 @@ import { RowMenu } from '@/components/finance/credits/CreditNoteList';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { financeService } from '@/services/financeService';
 import type { Advance, JournalEntry } from '@mercon/shared-types';
+import { cur } from '@/lib/currency';
 
 export default function AdvanceDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -298,7 +299,7 @@ export default function AdvanceDetailPage() {
                 <BalanceHeroCard
                   label="Remaining Balance"
                   amount={remaining}
-                  currency={advance.currency || 'SAR'}
+                  currency={cur(advance.currency)}
                   appliedPct={appliedPct}
                   appliedAmount={applied}
                   totalAmount={total}

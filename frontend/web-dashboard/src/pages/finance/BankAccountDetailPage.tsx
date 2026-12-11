@@ -73,6 +73,7 @@ import {
 import { formatDate, formatMoney, formatIban, renderSourceBadge } from '@/lib/finance';
 import { financeService } from '@/services/financeService';
 import type { BankAccount, BankTransactionRow, BankReconciliation } from '@mercon/shared-types';
+import { appCurrency, cur } from '@/lib/currency';
 
 export default function BankAccountDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -375,7 +376,7 @@ export default function BankAccountDetailPage() {
                     </Chip>
                   )}
                   <Badge variant="outline" className="bg-card/10 text-white border-white/20 text-[10px] font-mono">
-                    {account.currency || 'SAR'}
+                    {cur(account.currency)}
                   </Badge>
                 </div>
 
@@ -414,7 +415,7 @@ export default function BankAccountDetailPage() {
             <div className="md:text-right space-y-1 bg-card/5 md:bg-transparent p-4 md:p-0 rounded-xl border border-white/10 md:border-none">
               <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground block">Book Balance as of Today</span>
               <div className="text-3xl font-extrabold fin-num text-white tracking-tight">
-                {formatMoney(bookBal, { currency: account.currency || 'SAR' })}
+                {formatMoney(bookBal, { currency: account.currency || appCurrency() })}
               </div>
               {openingBal !== 0 && (
                 <span className="text-[11px] text-amber-300 font-medium block">
@@ -735,7 +736,7 @@ export default function BankAccountDetailPage() {
 
               <div className="space-y-1">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Base Currency</span>
-                <p className="font-bold text-foreground">{account.currency || 'SAR'}</p>
+                <p className="font-bold text-foreground">{cur(account.currency)}</p>
               </div>
 
               <div className="space-y-1">

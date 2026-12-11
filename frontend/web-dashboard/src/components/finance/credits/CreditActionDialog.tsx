@@ -17,6 +17,7 @@ import { JournalLinesTable } from '@/components/finance/kit/JournalLinesTable';
 import { financeService, type CreditNote, type CreditNoteApplication, type CustomerRefund } from '@/services/financeService';
 import { formatMoney } from '@/lib/finance/format';
 import { apiError, useCreditRefresh } from './useCreditRefresh';
+import { cur } from '@/lib/currency';
 
 /** What the user asked to undo; null = closed. */
 export type CreditAction =
@@ -105,7 +106,7 @@ export function CreditActionDialog({ action, onClose, onSwitch }: { action: Cred
     cta = 'Void refund';
     body = (
       <p>
-        Use this only if the money did not actually go out (a bounced transfer, a cheque not cashed). SAR {formatMoney(r.amount)} goes back into{' '}
+        Use this only if the money did not actually go out (a bounced transfer, a cheque not cashed). {cur()} {formatMoney(r.amount)} goes back into{' '}
         {r.account_name ?? 'the bank account'} and becomes unused credit on {r.credit_note_ref ?? 'the credit note'} again.
       </p>
     );
@@ -114,7 +115,7 @@ export function CreditActionDialog({ action, onClose, onSwitch }: { action: Cred
     cta = 'Take it back';
     body = (
       <p>
-        {action.use.invoice_ref ?? 'The invoice'} will owe SAR {formatMoney(action.use.amount)} more, and {action.note.ref_id} gets that much unused credit back. Nothing posts to the
+        {action.use.invoice_ref ?? 'The invoice'} will owe {cur()} {formatMoney(action.use.amount)} more, and {action.note.ref_id} gets that much unused credit back. Nothing posts to the
         ledger — the credit note already reduced the receivable.
       </p>
     );

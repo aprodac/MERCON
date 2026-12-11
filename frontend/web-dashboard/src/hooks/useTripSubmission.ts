@@ -19,6 +19,7 @@ import {
   isRoundTripCategory,
   slotScheduleFor,
 } from '@mercon/shared-types';
+import { cur } from '@/lib/currency';
 
 type PastChoice = 'Completed' | 'Incomplete';
 
@@ -208,7 +209,7 @@ export function useTripSubmission(
           errors['thirdPartyCost'] = true;
           if (!firstErrId) {
             firstErrId = 'field-3pl-cost';
-            firstErrMsg = '3PL Cost (SAR) is required.';
+            firstErrMsg = `3PL Cost (${cur()}) is required.`;
           }
         }
       } else if (!(resolveSlotDriverPayout(slot) > 0)) {

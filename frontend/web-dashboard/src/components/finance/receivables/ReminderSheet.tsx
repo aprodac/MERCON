@@ -16,6 +16,7 @@ import { dueOn, sumBalance, type AgeingDocument } from '@/lib/finance/ageing';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { REMINDER_TONES, buildReminder, reminderSubject, suggestTone, type ReminderTone } from '@/lib/finance/reminders';
 import { mailtoLink, whatsAppLink } from '@/lib/share';
+import { cur } from '@/lib/currency';
 
 export interface ReminderCustomer {
   id: string;
@@ -118,7 +119,7 @@ export function ReminderSheet({
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium">Invoices to include</span>
               <span className="text-muted-foreground">
-                {chosen.length} of {sorted.length} · <span className="fin-num font-medium text-foreground">SAR {formatMoney(sumBalance(chosen))}</span>
+                {chosen.length} of {sorted.length} · <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(sumBalance(chosen))}</span>
               </span>
             </div>
             <div className="divide-y rounded-lg border">

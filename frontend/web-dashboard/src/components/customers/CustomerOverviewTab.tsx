@@ -18,6 +18,7 @@ import {
   Badge, Count, EmptyRow, PhoneLine, Section, TripStatusBadge, ui, type CustomerTabId,
 } from '@/components/customers/customerUi';
 import { copyText, opensLabel } from '@/components/customers/trackingLinks';
+import { cur } from '@/lib/currency';
 
 const money = (v: unknown) => {
   const n = Number(v);
@@ -232,7 +233,7 @@ export default function CustomerOverviewTab({
                     <th className={ui.thc}>Route</th>
                     <th className={cn(ui.thc, 'hidden md:table-cell')}>Driver</th>
                     <th className={cn(ui.thc, 'hidden sm:table-cell')}>Status</th>
-                    <th className={cn(ui.thc, 'pr-4 text-right')}>Value (SAR)</th>
+                    <th className={cn(ui.thc, 'pr-4 text-right')}>Value ({cur()})</th>
                   </tr>
                 </thead>
                 <tbody className={ui.tbody}>
@@ -365,7 +366,7 @@ export default function CustomerOverviewTab({
                       </span>
                       <span className="shrink-0 text-right text-[13px] font-medium text-slate-900 tabular-nums dark:text-white">
                         {money(q.rate) ?? '—'}
-                        <span className="block text-[11px] font-normal text-slate-400">SAR / {monthly ? 'month' : 'trip'}</span>
+                        <span className="block text-[11px] font-normal text-slate-400">{cur()} / {monthly ? 'month' : 'trip'}</span>
                       </span>
                     </button>
                   </li>

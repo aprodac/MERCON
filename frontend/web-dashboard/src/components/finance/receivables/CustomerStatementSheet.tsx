@@ -15,6 +15,7 @@ import { toDateOnly } from '@/lib/finance/ageing';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { printElement } from '@/lib/share';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 type Period = 'month' | 'last_month' | 'quarter' | 'year' | 'custom';
 
@@ -56,17 +57,17 @@ const exportColumns: ExportColumn<CustomerStatementLine>[] = [
   { id: 'description', label: 'Description', accessor: (l) => l.description },
   {
     id: 'debit',
-    label: 'Debit (SAR)',
+    label: `Debit (${cur()})`,
     accessor: (l) => (l.debit ? formatMoney(l.debit) : ''),
   },
   {
     id: 'credit',
-    label: 'Credit (SAR)',
+    label: `Credit (${cur()})`,
     accessor: (l) => (l.credit ? formatMoney(l.credit) : ''),
   },
   {
     id: 'balance',
-    label: 'Balance (SAR)',
+    label: `Balance (${cur()})`,
     accessor: (l) => formatMoney(l.running_balance),
   },
 ];
@@ -210,7 +211,7 @@ export function CustomerStatementSheet({
                   </div>
                   <div className="rounded-lg border px-4 py-2 text-right">
                     <p className="text-[11px] text-muted-foreground">Balance due</p>
-                    <p className="fin-num text-lg font-semibold">SAR {formatMoney(statement.closing_balance)}</p>
+                    <p className="fin-num text-lg font-semibold">{cur()} {formatMoney(statement.closing_balance)}</p>
                   </div>
                 </div>
 
@@ -281,13 +282,13 @@ export function CustomerStatementSheet({
 
                 {statement.unapplied_advances > 0 && (
                   <p className="text-[11px] text-muted-foreground">
-                    You also have <span className="fin-num font-medium text-foreground">SAR {formatMoney(statement.unapplied_advances)}</span> in
+                    You also have <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(statement.unapplied_advances)}</span> in
                     advance payments with us, not yet applied to invoices.
                   </p>
                 )}
                 {(statement.unapplied_credits ?? 0) > 0 && (
                   <p className="text-[11px] text-muted-foreground">
-                    You also have <span className="fin-num font-medium text-foreground">SAR {formatMoney(statement.unapplied_credits ?? 0)}</span> of
+                    You also have <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(statement.unapplied_credits ?? 0)}</span> of
                     credit from credit notes, not yet used on an invoice or refunded.
                   </p>
                 )}

@@ -22,6 +22,7 @@ import { formatDate } from '@/lib/finance/format';
 import { matchesSearch } from '@/lib/search';
 import { hasIssues, monthShort, pctLabel, previousPeriod, sar0, signed0, truckIssues } from '@/lib/vehiclePnl';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 type Tab = 'all' | 'profitable' | 'loss' | 'idle' | 'gaps';
 type SortKey = 'plate_number' | 'revenue' | 'total_costs' | 'net_profit' | 'margin_percent' | 'trips_count';
@@ -148,7 +149,7 @@ export default function VehicleFinancialsPage() {
     { id: 'type', label: 'Type', accessor: (r) => r.asset_type },
     { id: 'driver', label: 'Driver', accessor: (r) => r.driver?.name ?? '' },
     { id: 'trips', label: 'Trips', accessor: (r) => r.trips_count },
-    { id: 'revenue', label: 'Revenue (SAR)', accessor: (r) => r.revenue },
+    { id: 'revenue', label: `Revenue (${cur()})`, accessor: (r) => r.revenue },
     { id: 'driver_pay', label: 'Trip pay', accessor: (r) => r.driver_pay },
     { id: 'fuel', label: 'Fuel', accessor: (r) => r.fuel },
     { id: 'maintenance', label: 'Maintenance and tyres', accessor: (r) => r.maintenance },

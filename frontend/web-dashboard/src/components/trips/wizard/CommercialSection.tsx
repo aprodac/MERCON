@@ -12,6 +12,7 @@ import CustomerCardCarousel from './CustomerCardCarousel';
 import QuotationCardCarousel from './QuotationCardCarousel';
 import { getCardId } from './QuotationRateCard';
 import { quotationRouteLegs, quotationStopKinds } from '@mercon/shared-types';
+import { cur } from '@/lib/currency';
 
 const CITY_ALIASES: Record<string, string[]> = {
   riyadh: ['ruh', 'ryd', 'riyad', 'الرياض', 'رياض'],
@@ -489,7 +490,7 @@ export const CommercialSection: React.FC<CommercialSectionProps> = ({
             </div>
             <span className="text-slate-300 dark:text-slate-700">•</span>
             <div className="flex items-center gap-2 font-bold text-slate-600 dark:text-slate-300">
-              <span>Customer Rate: <strong className="text-slate-900 dark:text-slate-100 font-mono font-black">SAR {Number(primarySlot.billingAmount || 0).toLocaleString()}</strong></span>
+              <span>Customer Rate: <strong className="text-slate-900 dark:text-slate-100 font-mono font-black">{cur()} {Number(primarySlot.billingAmount || 0).toLocaleString()}</strong></span>
               <span>•</span>
               <span>Class: <strong className="text-slate-800 dark:text-slate-200">{contractVehicleType}</strong></span>
               <span>•</span>

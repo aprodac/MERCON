@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import StatusBadge from '@/components/ui/StatusBadge';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 export interface TripOperationItem {
   id: string;
@@ -452,7 +453,7 @@ export default function DriverTripOperations({ driverId, driverName, trips = [] 
                         <TableCell className="py-2.5">
                           <span className="font-mono text-xs font-semibold text-slate-500 dark:text-slate-400">
                             {trip.trip_charges
-                              ? `SAR ${Number(trip.trip_charges).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                              ? `${cur()} ${Number(trip.trip_charges).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                               : '—'}
                           </span>
                         </TableCell>

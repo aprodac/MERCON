@@ -33,6 +33,7 @@ import {
   MaintenanceRecord,
   MaintenanceStatus,
 } from '@/services/maintenanceService';
+import { cur } from '@/lib/currency';
 
 interface AddMaintenanceCostModalProps {
   open: boolean;
@@ -147,11 +148,11 @@ export default function AddMaintenanceCostModal({
           {/* Amount input */}
           <div className="space-y-1.5">
             <Label className="text-xs font-extrabold text-slate-700 dark:text-slate-300">
-              Cost Amount (SAR) *
+              Cost Amount ({cur()}) *
             </Label>
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-mono font-extrabold text-slate-400">
-                SAR
+                {cur()}
               </span>
               <Input
                 type="number"

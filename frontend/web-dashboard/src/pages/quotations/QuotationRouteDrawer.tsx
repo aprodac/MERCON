@@ -26,6 +26,7 @@ import {
 import { cn } from '@/lib/utils';
 import { tripService } from '@/services/tripService';
 import type { Quotation } from '@mercon/shared-types';
+import { cur } from '@/lib/currency';
 
 interface QuotationRouteDrawerProps {
   quotation: Quotation | null;
@@ -175,7 +176,7 @@ export function QuotationRouteDrawer({
   // Driver Payout calculation
   const driverPayoutText =
     (quotation as any).driver_payout != null && !isNaN(Number((quotation as any).driver_payout))
-      ? `SAR ${Number((quotation as any).driver_payout).toLocaleString(undefined, { minimumFractionDigits: 2 })}`
+      ? `${cur()} ${Number((quotation as any).driver_payout).toLocaleString(undefined, { minimumFractionDigits: 2 })}`
       : '—';
 
   // Surcharge rules extraction
@@ -194,7 +195,7 @@ export function QuotationRouteDrawer({
 
   const getTripSnapshotAmount = (t: any): string => {
     const amt = t.billing_amount ?? t.trip_charges ?? t.base_price ?? t.rate ?? quotation.rate ?? 0;
-    return `SAR ${Number(amt).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return `${cur()} ${Number(amt).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   };
 
   const formatTripDate = (dateStr?: string | Date | null): string => {
@@ -418,13 +419,13 @@ export function QuotationRouteDrawer({
                       {isMonthlyRateBasis ? 'Monthly Contract Rate' : 'Customer Billing Rate'}
                     </div>
                     <div className="font-mono font-black text-[#3E3C3D] dark:text-slate-100 text-sm">
-                      SAR {rawRateVal.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
+                      {cur()} {rawRateVal.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 2 })}
                       <span className="text-[10px] font-bold font-sans text-slate-400 ml-0.5">
                         {isMonthlyRateBasis ? '/mo' : '/trip'}
                       </span>
                       {isMonthlyRateBasis && rawRateVal > 0 && (
                         <span className="text-[10px] font-bold text-purple-600 dark:text-purple-400 block font-sans mt-0.5">
-                          ≈ SAR {dailyBreakdownVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                          ≈ {cur()} {dailyBreakdownVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
                         </span>
                       )}
                     </div>
@@ -478,9 +479,9 @@ export function QuotationRouteDrawer({
                   const feeType = rule.fee_name || rule.fee_type || rule.name || 'Additional Fee';
                   const amount =
                     rule.amount != null
-                      ? `SAR ${Number(rule.amount).toLocaleString()}`
+                      ? `${cur()} ${Number(rule.amount).toLocaleString()}`
                       : rule.rate != null
-                      ? `SAR ${Number(rule.rate).toLocaleString()}`
+                      ? `${cur()} ${Number(rule.rate).toLocaleString()}`
                       : '—';
                   const unit = rule.unit ? `/ ${rule.unit}` : '';
 

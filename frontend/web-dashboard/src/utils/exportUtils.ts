@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatInDeploymentTz } from '@/lib/datetime';
+import { cur } from '@/lib/currency';
 
 /** Default deployment timezone used by the exporters below when the caller
  *  doesn't have (or doesn't bother passing) the configured value from
@@ -47,12 +48,12 @@ function formatHeaderLabel(key: string): string {
     plate_number: 'Plate Number',
     capacity_kg: 'Capacity (KG)',
     asset_type: 'Vehicle Type',
-    total_amount: 'Total Amount (SAR)',
-    subtotal: 'Subtotal (SAR)',
-    billing_amount: 'Billing Rate (SAR)',
-    total_charges: 'Extra Charges (SAR)',
-    trip_charges: 'Driver Charge (SAR)',
-    balance_amount: 'Balance (SAR)',
+    total_amount: `Total Amount (${cur()})`,
+    subtotal: `Subtotal (${cur()})`,
+    billing_amount: `Billing Rate (${cur()})`,
+    total_charges: `Extra Charges (${cur()})`,
+    trip_charges: `Driver Charge (${cur()})`,
+    balance_amount: `Balance (${cur()})`,
     carrier_name: 'Carrier / Provider',
     createdAt: 'Created Date',
     updatedAt: 'Updated Date',
@@ -64,7 +65,7 @@ function formatHeaderLabel(key: string): string {
     issue_date: 'Issue Date',
     expiry_date: 'Expiry Date',
     status: 'Status',
-    cost: 'Maintenance Cost (SAR)',
+    cost: `Maintenance Cost (${cur()})`,
     service_date: 'Service Date',
     odometer_reading: 'Odometer Reading (KM)',
     workshop_name: 'Workshop Name',
@@ -314,7 +315,7 @@ export async function exportExcelTable(
 
       switch (kind) {
         case 'currency':
-          cell.numFmt = '#,##0.00 "SAR"';
+          cell.numFmt = `#,##0.00 "${cur()}"`;
           cell.alignment = { horizontal: isJdMonthly ? 'center' : 'right', vertical: 'middle' };
           break;
         case 'number':
@@ -482,7 +483,7 @@ export function exportPDFTable(
       if (kind === 'currency' || kind === 'number') {
         data.cell.styles.halign = 'right';
         if (typeof raw === 'number' && kind === 'currency') {
-          data.cell.text = [`SAR ${raw.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`];
+          data.cell.text = [`${cur()} ${raw.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`];
         }
       } else if (kind === 'date' || kind === 'center') {
         data.cell.styles.halign = 'center';

@@ -24,6 +24,7 @@ import { resolveCompareColumns, resolvePeriodPreset, type CompareOption, type Pe
 import { PNL_SECTION_META, pnlTwoColumnParts } from '@/lib/finance/pnlView';
 import { shareOf } from '@/lib/finance/statementModel';
 import { formatDate, formatMoney } from '@/lib/finance/format';
+import { cur } from '@/lib/currency';
 
 type View = 'two_column' | 'monthly';
 type PnlCompare = Extract<CompareOption, 'none' | 'previous_period' | 'same_period_last_year'>;
@@ -179,9 +180,9 @@ export default function ProfitAndLossPage() {
     { id: 'group', label: 'Group', accessor: (r) => r.group },
     { id: 'code', label: 'Account code', accessor: (r) => r.code },
     { id: 'name', label: 'Account', accessor: (r) => r.name },
-    { id: 'amount', label: 'Amount (SAR)', accessor: (r) => r.amount },
+    { id: 'amount', label: `Amount (${cur()})`, accessor: (r) => r.amount },
     { id: 'share', label: '% of revenue', accessor: (r) => (r.share === null ? '' : r.share.toFixed(1)) },
-    ...(compareKey ? [{ id: 'compare', label: `${compareLabel} (SAR)`, accessor: (r: ExportRow) => r.compare ?? 0 }] : []),
+    ...(compareKey ? [{ id: 'compare', label: `${compareLabel} (${cur()})`, accessor: (r: ExportRow) => r.compare ?? 0 }] : []),
   ];
 
   return (
@@ -224,7 +225,7 @@ export default function ProfitAndLossPage() {
           <p className="text-xs text-muted-foreground">{company?.companyLegalName || company?.appName}</p>
           <h1 className="text-xl font-semibold">Profit and loss</h1>
           <p className="text-xs text-muted-foreground">
-            {formatDate(dateFrom)} – {formatDate(dateTo)} · amounts in SAR{compareLabel ? ` · compared with ${compareLabel}` : ''}
+            {formatDate(dateFrom)} – {formatDate(dateTo)} · amounts in {cur()}{compareLabel ? ` · compared with ${compareLabel}` : ''}
           </p>
         </div>
 

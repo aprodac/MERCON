@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils';
 import { TONE_CLASSES, bucketTone } from './tones';
 import type { AgeingInsight } from './insights';
 import { FigurePopover, type SummaryFigure } from '@/components/finance/kit/FigurePopover';
+import { cur } from '@/lib/currency';
 
 const COUNT_FIELD: Record<string, keyof AgeingBucketCounts> = {
   current: 'current',
@@ -99,7 +100,7 @@ export function AgeingSummary({
           {totalLabel} · {counts.total} {documentNoun} · {formatDate(asOf)}
         </p>
         <p className="fin-num text-xl font-semibold leading-tight text-foreground">
-          <span className="mr-1 text-xs font-medium text-muted-foreground">SAR</span>
+          <span className="mr-1 text-xs font-medium text-muted-foreground">{cur()}</span>
           {formatMoney(total)}
         </p>
         {change !== null && (
@@ -118,7 +119,7 @@ export function AgeingSummary({
               <button
                 key={b.key}
                 type="button"
-                aria-label={`${b.label}: SAR ${formatMoney(amount)}`}
+                aria-label={`${b.label}: ${cur()} ${formatMoney(amount)}`}
                 onClick={() => pick(b.key)}
                 style={{ width: `${(amount / total) * 100}%` }}
                 className={cn('h-full transition-opacity', TONE_CLASSES[bucketTone(b.key)].dot, active !== 'all' && active !== b.key && 'opacity-30')}

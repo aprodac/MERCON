@@ -2,6 +2,7 @@ import React from 'react';
 import { Truck, MapPin } from 'lucide-react';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import { formatInDeploymentTz } from '@/lib/datetime';
+import { cur } from '@/lib/currency';
 
 interface TripReceiptCardProps {
   trip: any;
@@ -222,19 +223,19 @@ export default function TripReceiptCard({
             <div className="flex justify-between">
               <span className="text-[#6B7280]">Base Rate (Contract)</span>
               <span className="font-mono font-medium text-[#1F2937]">
-                SAR {baseRate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {cur()} {baseRate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
             <div className="flex justify-between">
               <span className="text-[#6B7280]">Trip Charge (Driver)</span>
               <span className="font-mono font-medium text-[#1F2937]">
-                SAR {driverCharge.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {cur()} {driverCharge.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
             <div className="flex justify-between">
               <span className="text-[#6B7280]">Additional Charges</span>
               <span className="font-mono font-medium text-[#1F2937]">
-                SAR {chargesTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {cur()} {chargesTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
 
@@ -244,14 +245,14 @@ export default function TripReceiptCard({
                 TOTAL AMOUNT
               </span>
               <span className="font-mono font-black text-[15px] text-[#059669]">
-                SAR {totalAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {cur()} {totalAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
 
             <div className="flex justify-between pt-0.5 text-[10.5px]">
               <span className="text-[#6B7280]">Driver Payout</span>
               <span className="font-mono font-semibold text-[#4B5563]">
-                SAR {driverCharge.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {cur()} {driverCharge.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
           </div>

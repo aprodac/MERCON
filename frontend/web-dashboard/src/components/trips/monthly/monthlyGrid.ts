@@ -1,5 +1,6 @@
 import type { MonthlyBoardCompany, MonthlyBoardTrip } from '@/services/tripService';
 import { formatLocationClean, formatMoney, isUnassigned } from './monthlyBoardUtils';
+import { appCurrency } from '@/lib/currency';
 
 /**
  * One contracted line of work for a company: same shape, truck class, route
@@ -98,7 +99,7 @@ export function buildGroups(company: MonthlyBoardCompany): TemplateGroup[] {
           origin: formatLocationClean(trip.origin),
           destination: formatLocationClean(trip.destination),
           rate: trip.billing_amount,
-          currency: trip.currency || 'SAR',
+          currency: trip.currency || appCurrency(),
           rateStr: trip.billing_amount != null ? formatMoney(trip.billing_amount, trip.currency) : '—',
           trips: [],
         };

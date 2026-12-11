@@ -55,6 +55,7 @@ import {
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { SortableList, DragGrip, arrayMove } from '@/components/ui/SortableList';
+import { appCurrency, cur } from '@/lib/currency';
 
 export interface QuotationLineItem {
   id: string;
@@ -80,10 +81,10 @@ export interface QuotationSurchargeRule {
 }
 
 const COMMON_SURCHARGE_PRESETS = [
-  { name: 'Within City Same Day Delivery', amount: '75', unit: 'Per Delivery', label: '+ Same Day (75 SAR)' },
-  { name: 'Labor Charges', amount: '125', unit: 'Per Person', label: '+ Labor (125 SAR)' },
-  { name: 'Jack Trolley', amount: '100', unit: 'Per Trip', label: '+ Jack Trolley (100 SAR)' },
-  { name: 'Waiting Hour Charge', amount: '50', unit: 'Per Hour', label: '+ Waiting Hour (50 SAR)' },
+  { name: 'Within City Same Day Delivery', amount: '75', unit: 'Per Delivery', label: `+ Same Day (75 ${cur()})` },
+  { name: 'Labor Charges', amount: '125', unit: 'Per Person', label: `+ Labor (125 ${cur()})` },
+  { name: 'Jack Trolley', amount: '100', unit: 'Per Trip', label: `+ Jack Trolley (100 ${cur()})` },
+  { name: 'Waiting Hour Charge', amount: '50', unit: 'Per Hour', label: `+ Waiting Hour (50 ${cur()})` },
 ];
 
 const VEHICLE_CLASSES = ['3-4 TON', '5 TON', '10 TON', '20 TON', '40 FEET'];
@@ -97,7 +98,7 @@ const createEmptyLine = (overrides?: Partial<QuotationLineItem>): QuotationLineI
   pricingBasis: 'PER_TRIP',
   rate: '',
   driverPayout: '',
-  currency: 'SAR',
+  currency: appCurrency(),
   sourceVehicleLabel: '',
   viaStops: [],
   ...overrides,
@@ -283,7 +284,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
         pricingBasis: (existingQuotation.pricing_basis as any) || 'NULL',
         rate: String(existingQuotation.rate || ''),
         driverPayout: existingQuotation.driver_payout != null ? String(existingQuotation.driver_payout) : '',
-        currency: existingQuotation.currency || 'SAR',
+        currency: existingQuotation.currency || appCurrency(),
         sourceVehicleLabel: existingQuotation.source_vehicle_label || '',
         viaStops: restStops,
       },
@@ -606,7 +607,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
             charge_type: rule.name.trim(),
             rate: parseFloat(rule.amount) || 0,
             unit: rule.unit || 'Per Delivery',
-            currency: 'SAR',
+            currency: appCurrency(),
             is_active: true,
           });
         });
@@ -1057,7 +1058,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                         <span className="flex items-center gap-1">
                           <Banknote className="h-3.5 w-3.5 text-[#FA634E]" /> Agreed Rate *
                         </span>
-                        <span className="text-[10px] font-bold text-slate-400">SAR</span>
+                        <span className="text-[10px] font-bold text-slate-400">{cur()}</span>
                       </Label>
                       <div className="relative flex items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#2D2B2C] focus-within:ring-2 focus-within:ring-[#FA634E] overflow-hidden h-8.5 shadow-2xs">
                         <Input
@@ -1089,7 +1090,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                     <div className="space-y-1 xl:col-span-2">
                       <Label className="text-[11px] font-bold text-slate-800 dark:text-slate-200 flex items-center justify-between">
                         <span>Driver Payout</span>
-                        <span className="text-[10px] font-bold text-slate-400">SAR</span>
+                        <span className="text-[10px] font-bold text-slate-400">{cur()}</span>
                       </Label>
                       <Input
                         type="number"
@@ -1240,7 +1241,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
 
                       <div className="sm:col-span-3 space-y-1">
                         <Label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                          Amount (SAR)
+                          Amount ({cur()})
                         </Label>
                         <div className="relative">
                           <Input
@@ -1252,7 +1253,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                             className="h-8.5 text-xs bg-white dark:bg-[#2D2B2C] font-black rounded-xl border-slate-200 dark:border-slate-800 pr-12 focus-visible:ring-1 focus-visible:ring-[#FA634E]"
                           />
                           <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400 pointer-events-none">
-                            SAR
+                            {cur()}
                           </span>
                         </div>
                       </div>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 export interface PaySplitValue {
   driverPayoutOverride?: number;
@@ -42,7 +43,7 @@ export function CoDriverPaySplit({
     <label className="flex flex-col gap-0.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 focus-within:ring-2 focus-within:ring-[#FA634E]/30">
       <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">{label}</span>
       <span className="flex items-baseline gap-1">
-        <span className="text-[11px] text-slate-400">SAR</span>
+        <span className="text-[11px] text-slate-400">{cur()}</span>
         <input
           type="number"
           min="0"
@@ -64,9 +65,9 @@ export function CoDriverPaySplit({
       </div>
       <div className="flex items-center justify-between gap-2 text-[11px]">
         <span className="text-slate-500 dark:text-slate-400">
-          Per trip · lane payout SAR {total.toLocaleString()}
+          Per trip · lane payout {cur()} {total.toLocaleString()}
           {total > 0 && Math.abs(sum - total) > 0.001 && (
-            <span className="ml-1 font-semibold text-amber-700 dark:text-amber-300">(split adds up to SAR {sum.toLocaleString()})</span>
+            <span className="ml-1 font-semibold text-amber-700 dark:text-amber-300">(split adds up to {cur()} {sum.toLocaleString()})</span>
           )}
         </span>
         {isAuto ? (

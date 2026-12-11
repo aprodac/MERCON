@@ -19,6 +19,7 @@ import { financeService } from '@/services/financeService';
 import { todayIso } from '@/lib/expenses/expenseMeta';
 import { formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const refreshKeys = ['advance', 'advances', 'invoices', 'bills', 'finance-reports', 'journalEntries', 'bank-accounts'];
 
@@ -33,7 +34,7 @@ export function ReverseAdvanceUseDialog({ use, onClose }: { use: { id: string; l
     setBusy(true);
     try {
       await api.post(`/advances/applications/${use.id}/reverse`, { reason: reason.trim() });
-      toast.success(`Reversed: SAR ${formatMoney(use.amount)} is back on the advance`);
+      toast.success(`Reversed: ${cur()} ${formatMoney(use.amount)} is back on the advance`);
       refreshKeys.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onClose();
     } catch (err) {
@@ -48,7 +49,7 @@ export function ReverseAdvanceUseDialog({ use, onClose }: { use: { id: string; l
         <AlertDialogHeader>
           <AlertDialogTitle className="text-base">Reverse “{use?.label}”?</AlertDialogTitle>
           <AlertDialogDescription asChild>
-            <div className="text-xs text-muted-foreground">Its entry is reversed and SAR {formatMoney(use?.amount ?? 0)} is available on the advance again. If it was used on an invoice or bill, that document owes it again.</div>
+            <div className="text-xs text-muted-foreground">Its entry is reversed and {cur()} {formatMoney(use?.amount ?? 0)} is available on the advance again. If it was used on an invoice or bill, that document owes it again.</div>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="space-y-1">
@@ -104,7 +105,7 @@ export function ReturnAdvanceSheet({ advance, onClose }: { advance: Advance | nu
     setSaving(true);
     try {
       await api.post(`/advances/${advance.id}/return`, { amount: value, return_date: date, account_id: accountId, payment_method: method, reference: reference.trim() || null });
-      toast.success(out ? `SAR ${formatMoney(value)} refunded to ${party}` : `SAR ${formatMoney(value)} received back from ${party}`);
+      toast.success(out ? `${cur()} ${formatMoney(value)} refunded to ${party}` : `${cur()} ${formatMoney(value)} received back from ${party}`);
       refreshKeys.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onClose();
     } catch (err) {
@@ -120,13 +121,13 @@ export function ReturnAdvanceSheet({ advance, onClose }: { advance: Advance | nu
         <SheetHeader className="border-b p-5 pr-14">
           <SheetTitle className="text-base">{out ? `Refund ${advance?.ref_id ?? 'advance'} to ${party}` : `Money back on ${advance?.ref_id ?? 'advance'}`}</SheetTitle>
           <SheetDescription className="text-xs">
-            <span className="fin-num font-medium text-foreground">SAR {formatMoney(left)}</span> of this advance is unused. {out ? 'Record what you paid back.' : `Record what ${party} paid back.`}
+            <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(left)}</span> of this advance is unused. {out ? 'Record what you paid back.' : `Record what ${party} paid back.`}
           </SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-xs">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label htmlFor="ra-amount" className="text-[11px] text-muted-foreground">Amount (SAR)</Label>
+              <Label htmlFor="ra-amount" className="text-[11px] text-muted-foreground">Amount ({cur()})</Label>
               <Input id="ra-amount" type="number" inputMode="decimal" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className="fin-num h-9 text-right text-sm" />
             </div>
             <div className="space-y-1">

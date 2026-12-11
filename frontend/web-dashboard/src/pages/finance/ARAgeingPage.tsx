@@ -22,17 +22,18 @@ import { financeService, type AgeingRow } from '@/services/financeService';
 import { settingsService } from '@/services/settingsService';
 import type { AgeingDocument } from '@/lib/finance/ageing';
 import { formatDate, formatMoney } from '@/lib/finance/format';
+import { cur } from '@/lib/currency';
 
 type View = 'customer' | 'invoice' | 'forecast';
 
 const exportColumns: ExportColumn<AgeingRow>[] = [
   { id: 'party_name', label: 'Customer', accessor: (r) => r.party_name },
-  { id: 'current', label: 'Current (SAR)', accessor: (r) => formatMoney(r.current) },
-  { id: 'days_1_30', label: '1–30 days (SAR)', accessor: (r) => formatMoney(r.days_1_30) },
-  { id: 'days_31_60', label: '31–60 days (SAR)', accessor: (r) => formatMoney(r.days_31_60) },
-  { id: 'days_61_90', label: '61–90 days (SAR)', accessor: (r) => formatMoney(r.days_61_90) },
-  { id: 'days_90_plus', label: '90+ days (SAR)', accessor: (r) => formatMoney(r.days_90_plus) },
-  { id: 'total', label: 'Total (SAR)', accessor: (r) => formatMoney(r.total) },
+  { id: 'current', label: `Current (${cur()})`, accessor: (r) => formatMoney(r.current) },
+  { id: 'days_1_30', label: `1–30 days (${cur()})`, accessor: (r) => formatMoney(r.days_1_30) },
+  { id: 'days_31_60', label: `31–60 days (${cur()})`, accessor: (r) => formatMoney(r.days_31_60) },
+  { id: 'days_61_90', label: `61–90 days (${cur()})`, accessor: (r) => formatMoney(r.days_61_90) },
+  { id: 'days_90_plus', label: `90+ days (${cur()})`, accessor: (r) => formatMoney(r.days_90_plus) },
+  { id: 'total', label: `Total (${cur()})`, accessor: (r) => formatMoney(r.total) },
 ];
 
 export default function ARAgeingPage() {

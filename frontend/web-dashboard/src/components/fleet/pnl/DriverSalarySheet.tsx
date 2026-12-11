@@ -14,6 +14,7 @@ import { extractApiErrorMessage } from '@/lib/api';
 import { formatDate } from '@/lib/finance/format';
 import { sar0 } from '@/lib/vehiclePnl';
 import { useCostInvalidation } from './useCostInvalidation';
+import { cur } from '@/lib/currency';
 
 interface Draft {
   base: string;
@@ -116,9 +117,9 @@ export function DriverSalarySheet({ driver, today, onClose }: { driver: CostSetu
                 <section className="space-y-3 rounded-lg border bg-muted/20 p-3">
                   <h3 className="text-sm font-semibold">{mode === 'new' ? (driver.current ? 'New salary (raise or change)' : 'Salary') : 'Edit salary'}</h3>
                   <div className="grid grid-cols-2 gap-3">
-                    {field('base', 'Base salary (SAR / month)')}
-                    {field('allowances', 'Allowances (SAR / month)', 'Housing, food, transport')}
-                    {field('employer', 'Employer costs (SAR / month)', 'GOSI, iqama, medical — leave empty if not tracked')}
+                    {field('base', `Base salary (${cur()} / month)`)}
+                    {field('allowances', `Allowances (${cur()} / month)`, 'Housing, food, transport')}
+                    {field('employer', `Employer costs (${cur()} / month)`, 'GOSI, iqama, medical — leave empty if not tracked')}
                     <div className="space-y-1">
                       <Label className="text-xs">Total per month</Label>
                       <p className="fin-num flex h-8 items-center text-sm font-semibold">{sar0(total)}</p>

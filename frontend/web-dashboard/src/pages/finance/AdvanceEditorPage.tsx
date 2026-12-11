@@ -25,6 +25,7 @@ import { thirdPartyService } from '@/services/thirdPartyService';
 import { driverService } from '@/services/driverService';
 import { settingsService } from '@/services/settingsService';
 import type { AdvancePartyType, AdvanceDirection, BankAccount, Account, AccountingPeriod } from '@mercon/shared-types';
+import { appCurrency, cur } from '@/lib/currency';
 
 export default function AdvanceEditorPage() {
   const navigate = useNavigate();
@@ -186,7 +187,7 @@ export default function AdvanceEditorPage() {
         advance_date: advanceDate,
         accountId,
         memo,
-        currency: 'SAR',
+        currency: appCurrency(),
       },
       {
         context: { shouldApply },
@@ -436,11 +437,11 @@ export default function AdvanceEditorPage() {
               {/* Amount Input */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-foreground">
-                  Advance Amount (SAR)
+                  Advance Amount ({cur()})
                 </Label>
                 <div className="relative">
                   <span className="absolute left-3.5 top-1/2 -translate-y-1/2 fin-num font-semibold text-sm text-muted-foreground">
-                    SAR
+                    {cur()}
                   </span>
                   <Input
                     type="number"

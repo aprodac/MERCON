@@ -13,6 +13,7 @@ import { financeService, type InvoiceShareChannel } from '@/services/financeServ
 import { invoiceNotice } from '@/lib/finance/invoices';
 import { formatMoney } from '@/lib/finance/format';
 import { mailtoLink, whatsAppLink } from '@/lib/share';
+import { cur } from '@/lib/currency';
 
 export interface InvoiceContact {
   name: string;
@@ -65,7 +66,7 @@ export function SendInvoiceSheet({
           <SheetTitle className="text-base">Send {ref}</SheetTitle>
           <SheetDescription className="text-xs">
             {contact?.name}
-            {contact?.phone && ` · ${contact.phone}`} · SAR {formatMoney(invoice?.total_amount)}
+            {contact?.phone && ` · ${contact.phone}`} · {cur()} {formatMoney(invoice?.total_amount)}
           </SheetDescription>
         </SheetHeader>
 

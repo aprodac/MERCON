@@ -14,6 +14,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
+import { cur } from '@/lib/currency';
 
 interface TripEconomicsSectionProps {
   contractSlots: any[];
@@ -221,14 +222,14 @@ export const TripEconomicsSection: React.FC<TripEconomicsSectionProps> = ({
               Customer Billing
             </span>
             <span className="text-xs font-black font-mono text-[#3E3C3D] dark:text-white">
-              SAR {billingAmountNum.toLocaleString()}
+              {cur()} {billingAmountNum.toLocaleString()}
             </span>
           </div>
 
           {stopFeesTotal > 0 && (
             <div className="flex items-center justify-between py-1 px-2.5 rounded-lg bg-slate-50/60 dark:bg-slate-800/40">
               <span className="text-[10px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Stop fees</span>
-              <span className="text-xs font-black font-mono text-[#3E3C3D] dark:text-white">SAR {stopFeesTotal.toLocaleString()}</span>
+              <span className="text-xs font-black font-mono text-[#3E3C3D] dark:text-white">{cur()} {stopFeesTotal.toLocaleString()}</span>
             </div>
           )}
 
@@ -256,11 +257,11 @@ export const TripEconomicsSection: React.FC<TripEconomicsSectionProps> = ({
 
             {is3PL ? (
               <span className="text-xs font-black font-mono text-[#3E3C3D] dark:text-white">
-                SAR {driverPayoutNum.toLocaleString()}
+                {cur()} {driverPayoutNum.toLocaleString()}
               </span>
             ) : (
               <div className="flex items-center gap-1">
-                <span className="text-xs font-bold text-slate-400">SAR</span>
+                <span className="text-xs font-bold text-slate-400">{cur()}</span>
                 <input
                   type="number"
                   min="0"
@@ -293,7 +294,7 @@ export const TripEconomicsSection: React.FC<TripEconomicsSectionProps> = ({
               Additional Charges
             </span>
             <span className="text-xs font-black font-mono text-[#3E3C3D] dark:text-white">
-              SAR {totalAdditionalCharges.toFixed(2)}
+              {cur()} {totalAdditionalCharges.toFixed(2)}
             </span>
           </div>
 
@@ -307,7 +308,7 @@ export const TripEconomicsSection: React.FC<TripEconomicsSectionProps> = ({
                 "text-xs font-black",
                 balanceMarginNum >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
               )}>
-                SAR {balanceMarginNum.toLocaleString()}
+                {cur()} {balanceMarginNum.toLocaleString()}
               </span>
               <span className={cn(
                 "text-[10px] font-extrabold px-1.5 py-0.2 rounded-full border",
@@ -372,7 +373,7 @@ export const TripEconomicsSection: React.FC<TripEconomicsSectionProps> = ({
                       </span>
                       <div className="flex items-center gap-3 shrink-0">
                         <span className="font-mono text-xs font-bold text-slate-600 dark:text-slate-300">
-                          SAR {rule.rate}{rule.unit ? `/${rule.unit.toLowerCase().replace('per ', '')}` : ''}
+                          {cur()} {rule.rate}{rule.unit ? `/${rule.unit.toLowerCase().replace('per ', '')}` : ''}
                         </span>
                         <span
                           className={cn(
@@ -421,7 +422,7 @@ export const TripEconomicsSection: React.FC<TripEconomicsSectionProps> = ({
                 <div className="grid grid-cols-[1fr_70px_95px_105px_32px] gap-2 px-1 text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">
                   <span>Charge Description</span>
                   <span className="text-center">Qty</span>
-                  <span className="text-right">Rate (SAR)</span>
+                  <span className="text-right">Rate ({cur()})</span>
                   <span className="text-right">Amount</span>
                   <span></span>
                 </div>
@@ -454,14 +455,14 @@ export const TripEconomicsSection: React.FC<TripEconomicsSectionProps> = ({
                         type="number"
                         min="0"
                         step="0.01"
-                        title="Rate (SAR)"
+                        title={`Rate (${cur()})`}
                         value={line.rate || 0}
                         onChange={(e) => handleUpdateSubCharge(index, { rate: parseFloat(e.target.value) || 0 })}
                         className="h-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 text-xs font-mono font-bold text-right outline-none focus:border-[#FA634E] text-[#3E3C3D] dark:text-white"
                       />
 
                       <div className="h-8 px-2.5 flex items-center justify-end bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg font-mono font-extrabold text-xs text-[#3E3C3D] dark:text-white truncate">
-                        SAR {(line.amount || 0).toFixed(2)}
+                        {cur()} {(line.amount || 0).toFixed(2)}
                       </div>
 
                       <button
@@ -486,7 +487,7 @@ export const TripEconomicsSection: React.FC<TripEconomicsSectionProps> = ({
           {/* FOOTER */}
           <DialogFooter className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800 sm:justify-between">
             <div className="font-mono text-sm font-extrabold text-[#3E3C3D] dark:text-white">
-              Total: SAR {totalAdditionalCharges.toFixed(2)}
+              Total: {cur()} {totalAdditionalCharges.toFixed(2)}
             </div>
             <Button
               type="button"

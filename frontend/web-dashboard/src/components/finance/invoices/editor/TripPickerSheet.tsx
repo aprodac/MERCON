@@ -14,6 +14,7 @@ import { TONE_CLASSES } from '@/components/finance/kit/tones';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { tripAmount, tripDestination, tripDoneAt, tripDriver, tripLineType, tripOperationType, tripOrigin, tripRef } from '@/lib/finance/tripBilling';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 type Sort = 'newest' | 'oldest' | 'amount';
 const ALL = '__all';
@@ -257,7 +258,7 @@ export function TripPickerSheet({
         <SheetFooter className="flex-row items-center justify-between gap-3 border-t p-4 sm:justify-between">
           <p className="text-xs text-muted-foreground">
             <span className="font-medium text-foreground">{picked.size}</span> selected ·{' '}
-            <span className="fin-num font-medium text-foreground">SAR {formatMoney(pickedAmount)}</span>
+            <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(pickedAmount)}</span>
           </p>
           <div className="flex gap-2">
             <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => onOpenChange(false)}>

@@ -27,6 +27,7 @@ import { dutyStatusOf } from '@/components/drivers/driverDutyStatus';
 import { cn } from '@/lib/utils';
 import { PHONE_LEVEL_LABEL, timeAgo, type DriverPhoneStatusRow } from '@/services/driverPhoneService';
 import { PhoneDot } from '@/components/drivers/phone/PhoneStatus';
+import { cur } from '@/lib/currency';
 
 /** GPS status cell shared by the "GPS" column — mirrors the Kanban card's location states. */
 function GpsStatusCell({ driver }: { driver: Driver }) {
@@ -249,7 +250,7 @@ export function useDriverTableColumns({
             title="Lifetime driver payout across every trip on record — not what customers were billed"
           >
             {row.total_trip_charges
-              ? `SAR ${Number(row.total_trip_charges).toLocaleString('en-US', {
+              ? `${cur()} ${Number(row.total_trip_charges).toLocaleString('en-US', {
                   minimumFractionDigits: 2,
                   maximumFractionDigits: 2,
                 })}`

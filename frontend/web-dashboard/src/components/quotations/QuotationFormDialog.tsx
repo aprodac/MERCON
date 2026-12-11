@@ -19,6 +19,7 @@ import { TaxonomySelect } from '@/components/common/TaxonomySelect';
 import { quotationService, Quotation } from '@/services/quotationService';
 import { customerService } from '@/services/customerService';
 import { Badge } from '@/components/ui/badge';
+import { appCurrency, cur } from '@/lib/currency';
 
 interface QuotationFormDialogProps {
   isOpen: boolean;
@@ -65,7 +66,7 @@ export default function QuotationFormDialog({
   const [destinationId, setDestinationId] = useState('');
   const [price, setPrice] = useState('');
   const [driverPayout, setDriverPayout] = useState('');
-  const [currency, setCurrency] = useState('SAR');
+  const [currency, setCurrency] = useState(appCurrency());
   const [name, setName] = useState('');
   const [agreementRef, setAgreementRef] = useState('');
 
@@ -102,7 +103,7 @@ export default function QuotationFormDialog({
       setDestinationId(quotation.destinationLocationId || '');
       setPrice(String(quotation.rate ?? quotation.base_price ?? ''));
       setDriverPayout(quotation.driver_payout != null ? String(quotation.driver_payout) : '');
-      setCurrency(quotation.currency || 'SAR');
+      setCurrency(quotation.currency || appCurrency());
       setName(quotation.name || '');
       setAgreementRef(quotation.agreement_ref || '');
       setVehicleClass(quotation.vehicle_class || '');
@@ -118,7 +119,7 @@ export default function QuotationFormDialog({
       setDestinationId(defaultDestinationLocationId || '');
       setPrice(defaultPrice || '');
       setDriverPayout('');
-      setCurrency('SAR');
+      setCurrency(appCurrency());
       setName('');
       setAgreementRef(defaultAgreementRef || '');
       setVehicleClass(defaultVehicleClass || '');
@@ -367,6 +368,7 @@ export default function QuotationFormDialog({
                   </SelectTrigger>
                   <SelectContent className="z-[9999]">
                     <SelectItem value="SAR">SAR (Saudi Riyal)</SelectItem>
+                    <SelectItem value="INR">INR (Indian Rupee)</SelectItem>
                     <SelectItem value="AED">AED (UAE Dirham)</SelectItem>
                     <SelectItem value="USD">USD (US Dollar)</SelectItem>
                   </SelectContent>
@@ -376,8 +378,8 @@ export default function QuotationFormDialog({
 
             {(pricingBasis === 'PER_MONTH' || billingType?.toLowerCase().includes('monthly')) && parseFloat(price || '0') > 0 && (
               <div className="p-2.5 rounded-lg bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 flex items-center justify-between text-xs font-bold text-purple-900 dark:text-purple-200">
-                <span>Monthly Rate: <strong className="font-mono">SAR {parseFloat(price).toLocaleString()}/mo</strong></span>
-                <span>Daily Rate Breakdown (1/30): <strong className="font-mono">SAR {(parseFloat(price) / 30).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day</strong></span>
+                <span>Monthly Rate: <strong className="font-mono">{cur()} {parseFloat(price).toLocaleString()}/mo</strong></span>
+                <span>Daily Rate Breakdown (1/30): <strong className="font-mono">{cur()} {(parseFloat(price) / 30).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day</strong></span>
               </div>
             )}
 

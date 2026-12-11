@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { Badge, EmptyRow, SearchField, Segmented, SkeletonRows, Toolbar, ui } from '@/components/customers/customerUi';
+import { cur } from '@/lib/currency';
 
 interface CustomerQuotationsTabProps {
   customerId: string;
@@ -135,7 +136,7 @@ export default function CustomerQuotationsTab({ customerId, onOpenAddQuotation, 
                 <th className={cn(ui.thc, 'pl-4')}>Route</th>
                 <th className={ui.thc}>Vehicle</th>
                 <th className={ui.thc}>Terms</th>
-                <th className={cn(ui.thc, 'text-right')}>Rate (SAR)</th>
+                <th className={cn(ui.thc, 'text-right')}>Rate ({cur()})</th>
                 <th className={ui.thc}>Status</th>
                 <th className={cn(ui.thc, 'w-20 pr-4')}><span className="sr-only">Actions</span></th>
               </tr>

@@ -28,6 +28,7 @@ import {
 import { formatMoney, formatIban, validateSaudiIban } from '@/lib/finance';
 import { financeService } from '@/services/financeService';
 import type { BankAccount, Account } from '@mercon/shared-types';
+import { appCurrency } from '@/lib/currency';
 
 const BANK_SUGGESTIONS = [
   'Al Rajhi Bank',
@@ -52,7 +53,7 @@ export default function BankAccountEditorPage() {
   const [accountNumber, setAccountNumber] = useState<string>('');
   const [iban, setIban] = useState<string>('');
   const [swiftCode, setSwiftCode] = useState<string>('');
-  const [currency, setCurrency] = useState<string>('SAR');
+  const [currency, setCurrency] = useState<string>(appCurrency());
   const [accountId, setAccountId] = useState<string>('');
   const [openingBalance, setOpeningBalance] = useState<string>('0');
   const [openingDate, setOpeningDate] = useState<string>(new Date().toISOString().split('T')[0]);
@@ -100,7 +101,7 @@ export default function BankAccountEditorPage() {
       setAccountNumber(existingAccount.account_number || '');
       setIban(existingAccount.iban ? formatIban(existingAccount.iban) : '');
       setSwiftCode(existingAccount.swift_code || '');
-      setCurrency(existingAccount.currency || 'SAR');
+      setCurrency(existingAccount.currency || appCurrency());
       setAccountId(existingAccount.accountId);
       setOpeningBalance(String(existingAccount.opening_balance || 0));
       if (existingAccount.opening_date) {
@@ -185,7 +186,7 @@ export default function BankAccountEditorPage() {
       is_cash: isCash,
       opening_balance: parseFloat(openingBalance) || 0,
       opening_date: openingDate || null,
-      currency: currency || 'SAR',
+      currency: currency || appCurrency(),
     };
 
     if (isEditing) {
@@ -366,6 +367,7 @@ export default function BankAccountEditorPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="SAR">SAR — Saudi Riyal</SelectItem>
+                    <SelectItem value="INR">INR — Indian Rupee</SelectItem>
                     <SelectItem value="USD">USD — US Dollar</SelectItem>
                     <SelectItem value="EUR">EUR — Euro</SelectItem>
                     <SelectItem value="AED">AED — UAE Dirham</SelectItem>

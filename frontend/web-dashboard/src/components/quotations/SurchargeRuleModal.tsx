@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { TaxonomySelect } from '@/components/common/TaxonomySelect';
 import { surchargeRuleService, SurchargeRule, CreateSurchargeRulePayload } from '@/services/quotationService';
+import { appCurrency } from '@/lib/currency';
 
 interface SurchargeRuleModalProps {
   isOpen: boolean;
@@ -59,7 +60,7 @@ export default function SurchargeRuleModal({
   const [chargeType, setChargeType] = useState<string>('Additional Stop');
   const [unit, setUnit] = useState<string>('Per Stop');
   const [rate, setRate] = useState<string>('50.00');
-  const [currency, setCurrency] = useState<string>('SAR');
+  const [currency, setCurrency] = useState<string>(appCurrency());
   const [vehicleType, setVehicleType] = useState<string>('ALL');
   const [isActive, setIsActive] = useState<boolean>(true);
   const [formError, setFormError] = useState<string | null>(null);
@@ -69,14 +70,14 @@ export default function SurchargeRuleModal({
       setChargeType(editingRule.charge_type || 'Additional Stop');
       setUnit(editingRule.unit || 'Per Stop');
       setRate(String(editingRule.rate ?? '50.00'));
-      setCurrency(editingRule.currency || 'SAR');
+      setCurrency(editingRule.currency || appCurrency());
       setVehicleType(editingRule.vehicle_type || 'ALL');
       setIsActive(editingRule.is_active ?? true);
     } else {
       setChargeType('Additional Stop');
       setUnit('Per Stop');
       setRate('50.00');
-      setCurrency('SAR');
+      setCurrency(appCurrency());
       setVehicleType('ALL');
       setIsActive(true);
     }
@@ -209,6 +210,7 @@ export default function SurchargeRuleModal({
                 </SelectTrigger>
                 <SelectContent className="z-[9999]">
                   <SelectItem value="SAR" className="text-xs font-bold">SAR</SelectItem>
+                  <SelectItem value="INR" className="text-xs font-bold">INR</SelectItem>
                   <SelectItem value="AED" className="text-xs font-bold">AED</SelectItem>
                   <SelectItem value="USD" className="text-xs font-bold">USD</SelectItem>
                 </SelectContent>

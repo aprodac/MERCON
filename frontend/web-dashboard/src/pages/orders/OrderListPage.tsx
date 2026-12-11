@@ -22,6 +22,7 @@ import {
   type JobOrderStatus,
 } from '@/services/jobOrderService';
 import { AttentionChips, MarginText, OrderStatusPill, ProgressBar, ServiceBadge, ServiceIcons, SERVICE_META, sar } from './orderUi';
+import { cur } from '@/lib/currency';
 
 type Tab = NonNullable<JobOrderListParams['status']> | 'all';
 const TABS: { value: Tab; label: string }[] = [
@@ -105,7 +106,7 @@ export default function OrderListPage() {
       ]));
       if (!rows.length) { toast.info('Nothing to export with these filters.'); return; }
       downloadCSVTable(
-        ['Order', 'Order date', 'Customer', 'Their reference', 'Division', 'Requested by', 'Status', 'Line', 'Service', 'What', 'Where', 'Supplied by', 'Done', 'Price (SAR)', 'Cost (SAR)', 'Margin (SAR)'],
+        ['Order', 'Order date', 'Customer', 'Their reference', 'Division', 'Requested by', 'Status', 'Line', 'Service', 'What', 'Where', 'Supplied by', 'Done', `Price (${cur()})`, `Cost (${cur()})`, `Margin (${cur()})`],
         rows,
         `orders_${formatInDeploymentTz(new Date(), tz, 'yyyy-MM-dd')}.csv`,
       );

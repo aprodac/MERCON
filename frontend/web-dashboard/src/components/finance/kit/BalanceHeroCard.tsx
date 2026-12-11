@@ -1,6 +1,7 @@
 import React from 'react';
 import { MoneyText } from './MoneyText';
 import { Progress } from '@/components/ui/progress';
+import { appCurrency } from '@/lib/currency';
 
 export interface BalanceHeroCardProps {
   label: string;
@@ -16,7 +17,7 @@ export interface BalanceHeroCardProps {
 export const BalanceHeroCard: React.FC<BalanceHeroCardProps> = ({
   label,
   amount,
-  currency = 'SAR',
+  currency = appCurrency(),
   appliedPct = 0,
   appliedAmount,
   totalAmount,

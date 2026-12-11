@@ -1,6 +1,7 @@
 import React from 'react';
 import { amountInWords, formatDate, formatMoney } from '@/lib/finance/format';
 import type { Advance, Settings } from '@mercon/shared-types';
+import { appCurrency } from '@/lib/currency';
 
 interface AdvancePrintVoucherProps {
   advance: Advance;
@@ -18,7 +19,7 @@ export const AdvancePrintVoucher: React.FC<AdvancePrintVoucherProps> = ({
   const partyLabel = advance.party_type === 'Customer' ? 'Received From' : 'Paid To';
   const partyName = advance.party?.name || (advance.party_id ? `ID: ${advance.party_id}` : 'General / Not Specified');
   const bankName = advance.account ? `${advance.account.name} (${advance.account.account_code})` : '—';
-  const amountWords = amountInWords(advance.amount, advance.currency || 'SAR');
+  const amountWords = amountInWords(advance.amount, advance.currency || appCurrency());
 
   const handlePrint = () => {
     window.print();
@@ -86,7 +87,7 @@ export const AdvancePrintVoucher: React.FC<AdvancePrintVoucherProps> = ({
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground print:text-foreground">Amount</span>
               <span className="font-mono text-2xl font-black text-foreground print:text-black">
-                {formatMoney(advance.amount, { currency: advance.currency || 'SAR' })}
+                {formatMoney(advance.amount, { currency: advance.currency || appCurrency() })}
               </span>
             </div>
             <div className="pt-2 border-t border-border dark:border-border print:border-border text-xs font-semibold italic text-foreground print:text-black">

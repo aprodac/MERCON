@@ -23,6 +23,7 @@ import VisualRouteProgress from '@/components/trips/VisualRouteProgress';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { formatInDeploymentTz } from '@/lib/datetime';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 // ── Class tokens ────────────────────────────────────────────────────────────
 
@@ -67,7 +68,7 @@ export function toNum(value: unknown): number {
 export function fmtSar(value: unknown, { allowZero = false }: { allowZero?: boolean } = {}): string {
   const n = toNum(value);
   if (!n && !allowZero) return EMPTY;
-  return `SAR ${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+  return `${cur()} ${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 }
 
 /** Capacity in tons, the unit the header uses: 5000 → "5 Ton". */

@@ -3,6 +3,7 @@ import { MoneyText } from './MoneyText';
 import { formatMoney } from '@/lib/finance';
 import { cn } from '@/lib/utils';
 import { Chip } from '@/components/ui/chip';
+import { appCurrency } from '@/lib/currency';
 
 export interface JournalLineItem {
   id?: string;
@@ -29,7 +30,7 @@ export function JournalLinesTable({
   lines: rawLines,
   title,
   variant = 'posted',
-  currency = 'SAR',
+  currency = appCurrency(),
   className,
 }: JournalLinesTableProps) {
   const lines = rawLines || [];

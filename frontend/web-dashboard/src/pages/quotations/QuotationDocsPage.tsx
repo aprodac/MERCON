@@ -30,6 +30,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 function getLineTypeLabel(lineType?: string | null): string {
   const lt = (lineType || '').toUpperCase();
@@ -219,14 +220,14 @@ export default function QuotationDocsPage() {
                       {isMonthlyRate ? 'Monthly Contract Rate' : 'Customer Billing Rate'}
                     </span>
                     <span className="font-black text-slate-900 dark:text-slate-100 block font-mono">
-                      {quotation.currency || 'SAR'} {currentRate.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {cur(quotation.currency)} {currentRate.toLocaleString(undefined, { minimumFractionDigits: 2 })}
                       <span className="text-[10px] font-bold text-slate-400 font-sans ml-0.5">
                         {isMonthlyRate ? '/mo' : '/trip'}
                       </span>
                     </span>
                     {isMonthlyRate && currentRate > 0 && (
                       <span className="text-[10px] font-bold text-purple-600 dark:text-purple-400 block font-sans">
-                        ≈ SAR {dailyBreakdown?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                        ≈ {cur()} {dailyBreakdown?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
                       </span>
                     )}
                   </>
@@ -352,7 +353,7 @@ export default function QuotationDocsPage() {
                   <div className="flex items-center justify-between py-1.5">
                     <span className="font-medium text-slate-500">Active Commercial Rate</span>
                     <span className="font-extrabold text-amber-700 dark:text-amber-400">
-                      {quotation.currency || 'SAR'} {currentRate.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {cur(quotation.currency)} {currentRate.toLocaleString(undefined, { minimumFractionDigits: 2 })}
                     </span>
                   </div>
                 </div>

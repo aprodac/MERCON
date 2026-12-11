@@ -6,6 +6,7 @@ import { TONE_CLASSES } from '@/components/finance/kit/tones';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import type { DraftIssue, DraftTotals } from '@/lib/finance/invoiceDraft';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 export interface CustomerPosition {
   name: string;
@@ -92,7 +93,7 @@ export function InvoiceEditorRail({
         <div>
           <p className="text-[11px] font-medium text-muted-foreground">Invoice total</p>
           <p className="fin-num text-2xl font-semibold leading-tight text-foreground">
-            <span className="mr-1 text-sm font-medium text-muted-foreground">SAR</span>
+            <span className="mr-1 text-sm font-medium text-muted-foreground">{cur()}</span>
             {formatMoney(totals.total)}
           </p>
           <p className={cn('mt-1.5 inline-flex items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[11px]', dueDate ? cn(TONE_CLASSES.neutral.bg, TONE_CLASSES.neutral.fg, TONE_CLASSES.neutral.border) : cn(TONE_CLASSES.warning.bg, TONE_CLASSES.warning.fg, TONE_CLASSES.warning.border))}>
@@ -163,7 +164,7 @@ export function InvoiceEditorRail({
           {customer.advances > 0.005 && <p className="text-[11px] text-muted-foreground">The advance can be applied to this invoice after it is issued.</p>}
           {!customer.loading && customer.unpaid > 0.005 && (
             <p className="text-[11px] text-muted-foreground">
-              After this invoice: <span className="fin-num font-medium text-foreground">SAR {formatMoney(customer.unpaid + totals.total)}</span> outstanding.
+              After this invoice: <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(customer.unpaid + totals.total)}</span> outstanding.
             </p>
           )}
         </Section>

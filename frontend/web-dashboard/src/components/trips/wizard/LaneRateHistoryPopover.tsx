@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { quotationService } from '@/services/quotationService';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 interface LaneRateHistoryPopoverProps {
   origin: string;
@@ -143,20 +144,20 @@ export const LaneRateHistoryPopover: React.FC<LaneRateHistoryPopoverProps> = ({
                   <div className="grid grid-cols-2 gap-2 bg-white dark:bg-slate-900 p-2 rounded-lg border border-slate-100 dark:border-slate-800 font-mono text-[11px]">
                     <div>
                       <span className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider block">Customer Billing</span>
-                      <span className="font-black text-emerald-600 dark:text-emerald-400">SAR {bRate.toLocaleString()}</span>
+                      <span className="font-black text-emerald-600 dark:text-emerald-400">{cur()} {bRate.toLocaleString()}</span>
                     </div>
 
                     <div>
                       <span className="text-[9px] font-extrabold text-slate-400 uppercase tracking-wider block">Driver Payout</span>
                       <span className="font-black text-slate-700 dark:text-slate-300">
-                        {dPayout != null ? `SAR ${dPayout.toLocaleString()}` : '—'}
+                        {dPayout != null ? `${cur()} ${dPayout.toLocaleString()}` : '—'}
                       </span>
                     </div>
                   </div>
 
                   {margin != null && (
                     <div className="flex items-center justify-between text-[10px] text-slate-500 font-semibold px-0.5">
-                      <span>Margin: SAR {margin.toLocaleString()} ({marginPct}%)</span>
+                      <span>Margin: {cur()} {margin.toLocaleString()} ({marginPct}%)</span>
                       <Badge variant="outline" className="text-[9px] py-0 px-1 font-bold">
                         {item.vehicle_class || '10 TON'}
                       </Badge>

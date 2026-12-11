@@ -15,6 +15,7 @@ import { todayIso } from '@/lib/expenses/expenseMeta';
 import { CREDIT_REASONS, creditFigures, creditProblems, creditableLeft, splitCredit, wholeBalanceLine, type CreditLineDraft } from '@/lib/finance/creditNote';
 import { formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const label = 'text-[11px] font-medium text-muted-foreground';
 let seq = 0;
@@ -81,8 +82,8 @@ export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | 
       });
       toast.success(
         Number(note.remaining_amount) > 0
-          ? `${note.ref_id} issued: SAR ${formatMoney(note.remaining_amount)} is now customer credit — refund it or use it on another invoice`
-          : `${note.ref_id} issued: SAR ${formatMoney(note.total_amount)} off ${ref}`,
+          ? `${note.ref_id} issued: ${cur()} ${formatMoney(note.remaining_amount)} is now customer credit — refund it or use it on another invoice`
+          : `${note.ref_id} issued: ${cur()} ${formatMoney(note.total_amount)} off ${ref}`,
         { action: { label: 'Open', onClick: () => navigate(`/finance/credit-notes/${note.id}`) } },
       );
       ['invoices', 'finance-reports', 'credit-notes', 'journalEntries'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
@@ -102,8 +103,8 @@ export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | 
         <SheetHeader className="border-b p-5 pr-14">
           <SheetTitle className="text-base">Credit note / sales return on {ref}</SheetTitle>
           <SheetDescription className="text-xs">
-            {inv?.customer?.name ? `${inv.customer.name} · ` : ''}still owes <span className="fin-num font-medium text-foreground">SAR {formatMoney(balance)}</span>
-            {' · '}up to <span className="fin-num font-medium text-foreground">SAR {formatMoney(creditable)}</span> can be credited. A credit note reverses the revenue and VAT; anything
+            {inv?.customer?.name ? `${inv.customer.name} · ` : ''}still owes <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(balance)}</span>
+            {' · '}up to <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(creditable)}</span> can be credited. A credit note reverses the revenue and VAT; anything
             beyond what is still owed becomes customer credit you can refund or use on another invoice.
           </SheetDescription>
         </SheetHeader>
@@ -195,7 +196,7 @@ export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | 
             <div className="space-y-1 rounded-lg border bg-muted/30 p-3">
               <div className="flex justify-between"><span className="text-muted-foreground">Before VAT</span><span className="fin-num">{formatMoney(figures.subtotal)}</span></div>
               <div className="flex justify-between"><span className="text-muted-foreground">VAT</span><span className="fin-num">{formatMoney(figures.tax)}</span></div>
-              <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>Credit</span><span className="fin-num">SAR {formatMoney(figures.total)}</span></div>
+              <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>Credit</span><span className="fin-num">{cur()} {formatMoney(figures.total)}</span></div>
               {balance > 0.005 && (
                 <>
                   <div className="flex justify-between text-muted-foreground">

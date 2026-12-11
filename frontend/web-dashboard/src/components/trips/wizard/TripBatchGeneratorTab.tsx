@@ -3,6 +3,7 @@ import { Plus, Copy, Trash2, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import RateCategorySelect from '@/components/quotations/RateCategorySelect';
+import { cur } from '@/lib/currency';
 
 export interface GridRow {
   id: string;
@@ -175,7 +176,7 @@ export const TripBatchGeneratorTab: React.FC<TripBatchGeneratorTabProps> = ({
                     type="number"
                     value={row.amount}
                     onChange={(e) => updateGridRow(row.id, { amount: e.target.value })}
-                    placeholder="SAR"
+                    placeholder={cur()}
                     className="w-20 h-7.5 px-2 rounded-lg border border-black/10 text-xs font-medium bg-white focus:outline-none focus:border-brand"
                   />
                 </td>

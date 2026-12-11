@@ -15,6 +15,7 @@ import { financeService, type UnbilledCustomer, type UnbilledTrips } from '@/ser
 import { dueDateFor } from '@/lib/finance/invoices';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const DEFAULT_VAT = 15;
 
@@ -188,7 +189,7 @@ export function ReadyToBillSheet({
                     <Loader2 className="mr-1 size-4 animate-spin" /> {running + 1} of {chosen.length}
                   </>
                 ) : (
-                  `Create ${chosen.length} draft${chosen.length === 1 ? '' : 's'} · ${trips} trips · SAR ${formatMoney(amount)}`
+                  `Create ${chosen.length} draft${chosen.length === 1 ? '' : 's'} · ${trips} trips · ${cur()} ${formatMoney(amount)}`
                 )}
               </Button>
             </>

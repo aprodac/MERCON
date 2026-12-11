@@ -3,6 +3,7 @@ import { ChevronRight, ArrowRight } from 'lucide-react';
 import { StatusPill, MoneyText, ActivityTimeline } from '@/components/finance/kit';
 import { formatDate } from '@/lib/finance';
 import type { PeriodRow } from './types';
+import { appCurrency } from '@/lib/currency';
 
 interface PeriodDetailsCardProps {
   selectedPeriod: PeriodRow;
@@ -101,17 +102,17 @@ export function PeriodDetailsCard({
           <div className="space-y-1.5 text-xs">
             <div className="flex justify-between items-center text-muted-foreground dark:text-muted-foreground">
               <span>Revenue</span>
-              <MoneyText value={periodFinSummary.revenue} currency="SAR" className="font-semibold text-foreground" />
+              <MoneyText value={periodFinSummary.revenue} currency={appCurrency()} className="font-semibold text-foreground" />
             </div>
             <div className="flex justify-between items-center text-muted-foreground dark:text-muted-foreground">
               <span>Expenses</span>
-              <MoneyText value={periodFinSummary.expenses} currency="SAR" className="font-semibold text-foreground" />
+              <MoneyText value={periodFinSummary.expenses} currency={appCurrency()} className="font-semibold text-foreground" />
             </div>
             <div className="flex justify-between items-center pt-1.5 border-t border-border dark:border-border font-bold">
               <span className="text-foreground dark:text-white">Net result</span>
               <MoneyText
                 value={periodFinSummary.netResult}
-                currency="SAR"
+                currency={appCurrency()}
                 tone={periodFinSummary.netResult >= 0 ? 'positive' : 'negative'}
                 className="text-xs"
               />

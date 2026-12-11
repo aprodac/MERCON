@@ -4,6 +4,7 @@ import { Plus, CheckCircle2, X, ArrowLeft, Receipt } from 'lucide-react';
 import { Trip, TripChargeInput, tripService } from '@/services/tripService';
 import Btn from '@/components/ui/Btn';
 import TripChargeLineEditor from '@/components/trips/TripChargeLineEditor';
+import { cur } from '@/lib/currency';
 
 interface PostTripSettlementModalProps {
   isOpen: boolean;
@@ -153,7 +154,7 @@ export default function PostTripSettlementModal({
                   <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                   <div>
                     <span className="block text-xs font-bold text-slate-900 dark:text-slate-100">No Extra Charges</span>
-                    <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Complete trip fully (SAR 0 extra)</span>
+                    <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">Complete trip fully ({cur()} 0 extra)</span>
                   </div>
                 </button>
 

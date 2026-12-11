@@ -27,6 +27,7 @@ import { financeService, type BillActivity } from '@/services/financeService';
 import { todayIso } from '@/lib/expenses/expenseMeta';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const n = (v: unknown) => Number(v ?? 0);
 const th = 'px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
@@ -75,7 +76,7 @@ function PayBillSheet({ bill, onClose }: { bill: Bill | null; onClose: () => voi
     setSaving(true);
     try {
       await financeService.recordBillPayment(bill.id, { amount: value, payment_date: date, accountId, payment_method: method, reference: reference.trim() || null });
-      toast.success(`SAR ${formatMoney(value)} paid on ${bill.ref_id}`);
+      toast.success(`${cur()} ${formatMoney(value)} paid on ${bill.ref_id}`);
       ['bills', 'finance-reports', 'journalEntries', 'bank-accounts'].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       onClose();
     } catch (err) {
@@ -89,12 +90,12 @@ function PayBillSheet({ bill, onClose }: { bill: Bill | null; onClose: () => voi
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-[540px]">
         <SheetHeader className="border-b p-5 pr-14">
           <SheetTitle className="text-base">Pay {bill?.ref_id}</SheetTitle>
-          <SheetDescription className="text-xs">{bill?.provider?.name ?? bill?.payee_name ?? 'Supplier'} · owes <span className="fin-num font-medium text-foreground">SAR {formatMoney(balance)}</span></SheetDescription>
+          <SheetDescription className="text-xs">{bill?.provider?.name ?? bill?.payee_name ?? 'Supplier'} · owes <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(balance)}</span></SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-xs">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label htmlFor="pb-amount" className="text-[11px] text-muted-foreground">Amount (SAR)</Label>
+              <Label htmlFor="pb-amount" className="text-[11px] text-muted-foreground">Amount ({cur()})</Label>
               <Input id="pb-amount" type="number" inputMode="decimal" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className="fin-num h-9 text-right text-sm" />
               {Number(amount) !== balance && <button type="button" onClick={() => setAmount(String(balance))} className="text-[11px] text-muted-foreground hover:text-foreground">Pay in full · {formatMoney(balance)}</button>}
             </div>
@@ -335,7 +336,7 @@ export default function BillDetailPage() {
 
         {open && creditAvailable > 0.005 && (
           <div className={cn('flex items-center justify-between gap-3 rounded-xl border px-4 py-2.5 text-xs', TONE_CLASSES.info.bg, TONE_CLASSES.info.border)}>
-            <span className={TONE_CLASSES.info.fg}>{supplier} has given you <span className="fin-num font-semibold">SAR {formatMoney(creditAvailable)}</span> of credit you haven't used.</span>
+            <span className={TONE_CLASSES.info.fg}>{supplier} has given you <span className="fin-num font-semibold">{cur()} {formatMoney(creditAvailable)}</span> of credit you haven't used.</span>
             <button type="button" className={cn('font-medium hover:underline', TONE_CLASSES.info.fg)} onClick={() => { const c = usedHereAll.find((x) => x.status === 'Issued' && x.remaining_amount > 0.005); if (c) scFlow.useOnBills(c); }}>
               Use it
             </button>
@@ -345,7 +346,7 @@ export default function BillDetailPage() {
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_360px]">
           <div className="min-w-0 space-y-3">
             <section className="overflow-hidden rounded-xl border bg-card shadow-xs">
-              <div className="flex items-center justify-between border-b px-4 py-2.5"><h3 className="text-[15px] font-semibold">Lines</h3><span className="text-xs text-muted-foreground">SAR</span></div>
+              <div className="flex items-center justify-between border-b px-4 py-2.5"><h3 className="text-[15px] font-semibold">Lines</h3><span className="text-xs text-muted-foreground">{cur()}</span></div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[520px] text-left text-xs">
                   <thead className="border-b bg-muted/40"><tr><th className={th}>Item</th><th className={th}>Account</th><th className={cn(th, 'text-right')}>Amount</th></tr></thead>
@@ -444,7 +445,7 @@ export default function BillDetailPage() {
                 <ol className="space-y-2.5 text-xs">
                   {activity.map((a: BillActivity) => (
                     <li key={a.id}>
-                      <p className="font-medium text-foreground">{ACTIVITY_LABEL[a.action] ?? a.action.replace(/_/g, ' ').toLowerCase()}{a.details.amount != null && <span className="fin-num font-normal"> · SAR {formatMoney(a.details.amount)}</span>}</p>
+                      <p className="font-medium text-foreground">{ACTIVITY_LABEL[a.action] ?? a.action.replace(/_/g, ' ').toLowerCase()}{a.details.amount != null && <span className="fin-num font-normal"> · {cur()} {formatMoney(a.details.amount)}</span>}</p>
                       {a.details.reason && <p className="text-[11px] text-foreground">“{a.details.reason}”{a.details.reversal_entry ? ` · ${a.details.reversal_entry}` : ''}</p>}
                       <p className="text-[11px] text-muted-foreground">{formatDate(a.at)} {new Date(a.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}{a.by ? ` · ${a.by}` : ''}</p>
                     </li>

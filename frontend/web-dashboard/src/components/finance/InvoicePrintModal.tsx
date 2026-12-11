@@ -9,6 +9,7 @@ import { Printer, X, FileText, CheckCircle2 } from 'lucide-react';
 import { settingsService } from '@/services/settingsService';
 import type { Invoice } from '@mercon/shared-types';
 import { printedLineVat, printedVatByRate } from '@/lib/finance/invoices';
+import { cur } from '@/lib/currency';
 
 interface InvoicePrintModalProps {
   isOpen: boolean;
@@ -333,7 +334,7 @@ export function InvoicePrintModal({
                 )}
                 <div className="flex justify-between p-2 bg-card text-foreground border border-border font-black">
                   <span>Total Amount including VAT / <span className="font-arabic">اجمالي المبلغ المـ</span>:</span>
-                  <span className="font-mono text-sm text-[#FA634E]">SAR {totalAmount.toFixed(2)}</span>
+                  <span className="font-mono text-sm text-[#FA634E]">{cur()} {totalAmount.toFixed(2)}</span>
                 </div>
               </div>
             </div>

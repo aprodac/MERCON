@@ -23,6 +23,7 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from '@/components/ui/chart';
+import { cur } from '@/lib/currency';
 
 export type PeriodType = 'monthly' | '6months' | 'yearly';
 
@@ -52,9 +53,9 @@ const FALLBACK_DATASETS = {
 };
 
 const PERIOD_KPI_FALLBACK = {
-  monthly:  { rev: 'SAR 42,420', net: 'SAR 28,100', exp: 'SAR 14,320', revPct: '+14.2%', netPct: '+12.5%', expPct: '-8.3%', margin: '66.2%' },
-  '6months':{ rev: 'SAR 221,520', net: 'SAR 152,370', exp: 'SAR 69,150', revPct: '+18.7%', netPct: '+14.1%', expPct: '-5.2%', margin: '68.7%' },
-  yearly:   { rev: 'SAR 540,000', net: 'SAR 365,000', exp: 'SAR 175,000', revPct: '+22.4%', netPct: '+16.8%', expPct: '-3.8%', margin: '67.6%' },
+  monthly:  { rev: `${cur()} 42,420`, net: `${cur()} 28,100`, exp: `${cur()} 14,320`, revPct: '+14.2%', netPct: '+12.5%', expPct: '-8.3%', margin: '66.2%' },
+  '6months':{ rev: `${cur()} 221,520`, net: `${cur()} 152,370`, exp: `${cur()} 69,150`, revPct: '+18.7%', netPct: '+14.1%', expPct: '-5.2%', margin: '68.7%' },
+  yearly:   { rev: `${cur()} 540,000`, net: `${cur()} 365,000`, exp: `${cur()} 175,000`, revPct: '+22.4%', netPct: '+16.8%', expPct: '-3.8%', margin: '67.6%' },
 };
 
 const chartConfig = {
@@ -119,9 +120,9 @@ export default function MonthlyOverview() {
         ? `${summaryData.kpis.revenue_this_month.delta > 0 ? '+' : ''}${summaryData.kpis.revenue_this_month.delta.toFixed(1)}%`
         : fallback.revPct;
       return {
-        rev: `SAR ${revVal.toLocaleString('en-US')}`,
-        net: `SAR ${netVal.toLocaleString('en-US')}`,
-        exp: `SAR ${expVal.toLocaleString('en-US')}`,
+        rev: `${cur()} ${revVal.toLocaleString('en-US')}`,
+        net: `${cur()} ${netVal.toLocaleString('en-US')}`,
+        exp: `${cur()} ${expVal.toLocaleString('en-US')}`,
         revPct,
         netPct: fallback.netPct,
         expPct: fallback.expPct,
@@ -254,7 +255,7 @@ export default function MonthlyOverview() {
                 <ChartTooltip
                   content={
                     <ChartTooltipContent
-                      formatter={(val) => `SAR ${Number(val).toLocaleString()}`}
+                      formatter={(val) => `${cur()} ${Number(val).toLocaleString()}`}
                     />
                   }
                 />

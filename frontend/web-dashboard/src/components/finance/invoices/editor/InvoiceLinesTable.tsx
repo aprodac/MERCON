@@ -11,6 +11,7 @@ import { formatMoney } from '@/lib/finance/format';
 import { billedLines, lineFigures, type DraftLine } from '@/lib/finance/invoiceDraft';
 import { tripDestination, tripOrigin, tripRef } from '@/lib/finance/tripBilling';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 /** Descriptions offered when adding a charge line; any text can be typed instead. */
 const CHARGE_PRESETS = ['Waiting & labour charges', 'Additional stop charges', 'Detention charges', 'Offloading charges'];
@@ -153,7 +154,7 @@ export function InvoiceLinesTable({
                 {unbilled.count} completed {unbilled.count === 1 ? 'trip is' : 'trips are'} ready to bill
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Worth <span className="fin-num font-medium text-foreground">SAR {formatMoney(unbilled.amount)}</span> before VAT.
+                Worth <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(unbilled.amount)}</span> before VAT.
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-2">
@@ -314,7 +315,7 @@ export function InvoiceLinesTable({
         {addButtons}
         {unbilled.count > 0 && (
           <button type="button" onClick={onAddAllTrips} className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-            Add the other {unbilled.count} unbilled {unbilled.count === 1 ? 'trip' : 'trips'} (SAR {formatMoney(unbilled.amount)})
+            Add the other {unbilled.count} unbilled {unbilled.count === 1 ? 'trip' : 'trips'} ({cur()} {formatMoney(unbilled.amount)})
           </button>
         )}
       </div>

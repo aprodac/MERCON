@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { maintenanceService, MaintenanceRecord, CreateMaintenancePayload, MaintenanceType, MaintenanceStatus, VehicleSystemCategory } from '@/services/maintenanceService';
 import { vehicleService } from '@/services/vehicleService';
+import { cur } from '@/lib/currency';
 
 const TODAY_ISO = new Date().toISOString().split('T')[0];
 
@@ -464,7 +465,7 @@ export default function MaintenanceRecordModal({
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Cost / Expense (SAR)</Label>
+                <Label className="text-xs font-bold text-slate-700 dark:text-slate-300">Cost / Expense ({cur()})</Label>
                 <div className="relative">
                   <DollarSign className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                   <Input

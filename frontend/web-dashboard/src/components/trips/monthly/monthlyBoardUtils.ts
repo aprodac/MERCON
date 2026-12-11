@@ -1,4 +1,5 @@
 import type { MonthlyBoardTrip } from '@/services/tripService';
+import { appCurrency, cur } from '@/lib/currency';
 
 /** Current month as YYYY-MM, from local time — the board's default. */
 export const currentMonthKey = (): string => {
@@ -64,8 +65,8 @@ export const initialsOf = (name: string): string =>
     .slice(0, 2)
     .toUpperCase() || '—';
 
-export const formatMoney = (value: number, currency = 'SAR'): string =>
-  `${currency} ${value.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+export const formatMoney = (value: number, currency = appCurrency()): string =>
+  `${cur(currency)} ${value.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
 
 /** Clean location display by stripping redundant code prefix ("BAHA — AL BAHA" -> "AL BAHA") */
 export function formatLocationClean(loc: string | null | undefined): string {

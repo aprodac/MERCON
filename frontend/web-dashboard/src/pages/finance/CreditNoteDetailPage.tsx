@@ -18,16 +18,17 @@ import { creditDisplayStatus, creditSteps, settledPct } from '@/lib/finance/cred
 import { financeService, type CreditNote } from '@/services/financeService';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const th = 'px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 
 /** Timeline from the note's own data: issued, each use, each refund, voids. Newest first. */
 function timeline(n: CreditNote): ActivityItem[] {
   const items: (ActivityItem & { sort: string })[] = [
-    { id: 'issued', title: `Issued for SAR ${formatMoney(n.total_amount)}`, meta: `${n.reason}${n.invoice_ref ? ` · on ${n.invoice_ref}` : ''}`, at: n.credit_date, tone: 'brand', sort: `${n.credit_date}0` },
-    ...n.applications.map((a) => ({ id: a.id, title: `Used on ${a.invoice_ref ?? 'invoice'}`, meta: `SAR ${formatMoney(a.amount)}`, at: a.applied_date, tone: 'positive' as const, sort: `${a.applied_date}1` })),
+    { id: 'issued', title: `Issued for ${cur()} ${formatMoney(n.total_amount)}`, meta: `${n.reason}${n.invoice_ref ? ` · on ${n.invoice_ref}` : ''}`, at: n.credit_date, tone: 'brand', sort: `${n.credit_date}0` },
+    ...n.applications.map((a) => ({ id: a.id, title: `Used on ${a.invoice_ref ?? 'invoice'}`, meta: `${cur()} ${formatMoney(a.amount)}`, at: a.applied_date, tone: 'positive' as const, sort: `${a.applied_date}1` })),
     ...n.refunds.flatMap((r) => [
-      { id: r.id, title: `Refunded ${r.ref_id ?? ''}`.trim(), meta: `SAR ${formatMoney(r.amount)}${r.account_name ? ` from ${r.account_name}` : ''}${r.reference ? ` · ${r.reference}` : ''}`, at: r.refund_date, tone: 'positive' as const, sort: `${r.refund_date}2` },
+      { id: r.id, title: `Refunded ${r.ref_id ?? ''}`.trim(), meta: `${cur()} ${formatMoney(r.amount)}${r.account_name ? ` from ${r.account_name}` : ''}${r.reference ? ` · ${r.reference}` : ''}`, at: r.refund_date, tone: 'positive' as const, sort: `${r.refund_date}2` },
       ...(r.status === 'Void' && r.voided_at ? [{ id: `${r.id}-v`, title: `Refund ${r.ref_id ?? ''} voided`, meta: 'The credit was available again', at: r.voided_at, tone: 'negative' as const, sort: `${r.voided_at}3` }] : []),
     ]),
     ...(n.status === 'Void' && n.voided_at ? [{ id: 'void', title: 'Credit note voided', meta: 'Revenue and VAT put back; invoice balances restored', at: n.voided_at, tone: 'negative' as const, sort: `${n.voided_at}4` }] : []),
@@ -131,7 +132,7 @@ export default function CreditNoteDetailPage() {
             <section className="overflow-hidden rounded-xl border bg-card shadow-xs">
               <div className="flex items-center justify-between border-b px-4 py-2.5">
                 <h3 className="text-[15px] font-semibold">What was credited</h3>
-                <span className="text-xs text-muted-foreground">SAR</span>
+                <span className="text-xs text-muted-foreground">{cur()}</span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[480px] text-left text-xs">
@@ -156,7 +157,7 @@ export default function CreditNoteDetailPage() {
                   <tfoot className="border-t">
                     <tr><td className="px-3 pt-2 text-muted-foreground">Before VAT</td><td colSpan={3} className="fin-num px-3 pt-2 text-right">{formatMoney(note.subtotal)}</td></tr>
                     <tr><td className="px-3 text-muted-foreground">VAT</td><td colSpan={3} className="fin-num px-3 text-right">{formatMoney(note.tax_amount)}</td></tr>
-                    <tr><td className="px-3 pb-2.5 pt-1 text-sm font-semibold">Credit</td><td colSpan={3} className={cn('fin-num px-3 pb-2.5 pt-1 text-right text-sm font-semibold', note.status === 'Void' && 'line-through')}>SAR {formatMoney(note.total_amount)}</td></tr>
+                    <tr><td className="px-3 pb-2.5 pt-1 text-sm font-semibold">Credit</td><td colSpan={3} className={cn('fin-num px-3 pb-2.5 pt-1 text-right text-sm font-semibold', note.status === 'Void' && 'line-through')}>{cur()} {formatMoney(note.total_amount)}</td></tr>
                   </tfoot>
                 </table>
               </div>

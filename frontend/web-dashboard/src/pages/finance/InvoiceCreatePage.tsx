@@ -44,6 +44,7 @@ import {
 } from '@/lib/finance/invoiceDraft';
 import { tripAmount, tripBillable, tripCharges, tripLineDescription } from '@/lib/finance/tripBilling';
 import type { Account, Invoice } from '@mercon/shared-types';
+import { cur } from '@/lib/currency';
 
 /** Days per payment-terms option; "custom" means a date picked by hand. */
 const TERM_DAYS: Record<string, number> = { due_on_receipt: 0, net15: 15, net30: 30, net45: 45, net60: 60, net90: 90 };
@@ -570,7 +571,7 @@ export default function InvoiceCreatePage() {
           setConfirmIssue(false);
           saveMutation.mutate({ issue: true });
         }}
-        title={`Issue this invoice for SAR ${formatMoney(totals.total)}?`}
+        title={`Issue this invoice for ${cur()} ${formatMoney(totals.total)}?`}
         description={`It posts ${postingAccounts.receivable} Dr ${formatMoney(totals.total)} against ${postingAccounts.revenue} Cr ${formatMoney(totals.subtotal)}${
           totals.tax > 0.005 ? ` and ${postingAccounts.vat} Cr ${formatMoney(totals.tax)}` : ''
         }, and marks ${totals.tripCount} ${totals.tripCount === 1 ? 'trip' : 'trips'} as invoiced. An issued invoice can't be edited, only voided.`}

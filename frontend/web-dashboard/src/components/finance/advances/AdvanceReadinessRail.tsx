@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Check, X, AlertCircle } from 'lucide-react';
 import { JournalLinesTable } from '@/components/finance/kit';
 import type { Account, AdvancePartyType, AdvanceDirection, AccountingPeriod, Settings } from '@mercon/shared-types';
+import { cur } from '@/lib/currency';
 
 interface ReadinessCheck {
   id: string;
@@ -96,7 +97,7 @@ export const AdvanceReadinessRail: React.FC<AdvanceReadinessRailProps> = ({
     },
     {
       id: 'amount',
-      label: 'Amount is greater than 0.00 SAR',
+      label: `Amount is greater than 0.00 ${cur()}`,
       passed: amount > 0,
       errorMsg: 'Amount must be greater than 0',
     },

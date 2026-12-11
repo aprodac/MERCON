@@ -23,6 +23,7 @@ import { financeService, type SupplierCredit, type SupplierRefund } from '@/serv
 import { todayIso } from '@/lib/expenses/expenseMeta';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -62,7 +63,7 @@ function SupplierRefundSheet({ credit, onClose }: { credit: SupplierCredit | nul
     setSaving(true);
     try {
       const r = await financeService.recordSupplierRefund(credit.id, { amount: value, refund_date: date, account_id: accountId, payment_method: method, reference: reference.trim() || null });
-      toast.success(`${r.ref_id} recorded: SAR ${formatMoney(r.amount)} received from ${credit.supplier_name ?? 'the supplier'}`);
+      toast.success(`${r.ref_id} recorded: ${cur()} ${formatMoney(r.amount)} received from ${credit.supplier_name ?? 'the supplier'}`);
       refresh();
       onClose();
     } catch (err) {
@@ -77,12 +78,12 @@ function SupplierRefundSheet({ credit, onClose }: { credit: SupplierCredit | nul
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-[540px]">
         <SheetHeader className="border-b p-5 pr-14">
           <SheetTitle className="text-base">Money back from {credit?.supplier_name ?? 'the supplier'}</SheetTitle>
-          <SheetDescription className="text-xs">{credit?.ref_id} has <span className="fin-num font-medium text-foreground">SAR {formatMoney(left)}</span> of credit left. Record what they paid back.</SheetDescription>
+          <SheetDescription className="text-xs">{credit?.ref_id} has <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(left)}</span> of credit left. Record what they paid back.</SheetDescription>
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-xs">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label htmlFor="sr-amount" className="text-[11px] text-muted-foreground">Amount received (SAR)</Label>
+              <Label htmlFor="sr-amount" className="text-[11px] text-muted-foreground">Amount received ({cur()})</Label>
               <Input id="sr-amount" type="number" inputMode="decimal" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className="fin-num h-9 text-right text-sm" />
             </div>
             <div className="space-y-1">
@@ -162,7 +163,7 @@ function ApplySupplierCreditSheet({ credit, onClose }: { credit: SupplierCredit 
         await financeService.applySupplierCredit(credit.id, { bill_id: r.id, amount: num[r.id], applied_date: date });
         done += 1;
       }
-      toast.success(`SAR ${formatMoney(used)} of supplier credit used on ${done} bill${done === 1 ? '' : 's'}`);
+      toast.success(`${cur()} ${formatMoney(used)} of supplier credit used on ${done} bill${done === 1 ? '' : 's'}`);
       onClose();
     } catch (err) {
       toast.error(`${done ? `${done} saved, then: ` : ''}${apiError(err, 'The credit could not be used.')}`);
@@ -181,7 +182,7 @@ function ApplySupplierCreditSheet({ credit, onClose }: { credit: SupplierCredit 
         </SheetHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-xs">
           <div className="space-y-2 rounded-xl border p-3">
-            <div className="flex justify-between"><span className="text-muted-foreground">Credit available</span><span className="fin-num text-base font-semibold">SAR {formatMoney(pool)}</span></div>
+            <div className="flex justify-between"><span className="text-muted-foreground">Credit available</span><span className="fin-num text-base font-semibold">{cur()} {formatMoney(pool)}</span></div>
             <Progress value={pool > 0 ? Math.min(100, (used / pool) * 100) : 0} className="h-1.5 bg-muted" />
             <div className="flex justify-between text-muted-foreground"><span>Using <span className="fin-num font-medium text-foreground">{formatMoney(used)}</span></span><span>Left after <span className="fin-num font-medium">{formatMoney(pool - used)}</span></span></div>
           </div>
@@ -262,10 +263,10 @@ function ActionDialog({ action, onClose, onSwitch }: { action: Action; onClose: 
     );
   } else if (action?.kind === 'void-refund') {
     title = `Void ${action.refund.ref_id ?? 'refund'}?`;
-    body = <p>Only if the money did not actually arrive. SAR {formatMoney(action.refund.amount)} comes back out of {action.refund.account_name ?? 'the bank'} and becomes supplier credit again.</p>;
+    body = <p>Only if the money did not actually arrive. {cur()} {formatMoney(action.refund.amount)} comes back out of {action.refund.account_name ?? 'the bank'} and becomes supplier credit again.</p>;
   } else if (action?.kind === 'remove-use') {
     title = `Take the credit back off ${action.use.bill_ref ?? 'the bill'}?`;
-    body = <p>{action.use.bill_ref ?? 'The bill'} will owe SAR {formatMoney(action.use.amount)} more; {action.credit.ref_id} gets that much credit back. Nothing posts.</p>;
+    body = <p>{action.use.bill_ref ?? 'The bill'} will owe {cur()} {formatMoney(action.use.amount)} more; {action.credit.ref_id} gets that much credit back. Nothing posts.</p>;
   }
   return (
     <AlertDialog open={action !== null} onOpenChange={(o) => !o && !busy && onClose()}>

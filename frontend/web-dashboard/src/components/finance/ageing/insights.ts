@@ -3,6 +3,7 @@ import type { ChipTone } from '@/components/ui/chip';
 import type { Advance } from '@mercon/shared-types';
 import { addDays, dueSoon, sumBalance, type AgeingDocument } from '@/lib/finance/ageing';
 import { formatDate, formatMoney } from '@/lib/finance/format';
+import { cur } from '@/lib/currency';
 
 export interface AgeingInsight {
   id: string;
@@ -27,7 +28,7 @@ export function oldestOverdueInsight(docs: AgeingDocument[], action: { label: st
     icon: AlertTriangle,
     tone: oldest.days_overdue > 60 ? 'negative' : 'warning',
     title: `${oldest.party_name} — ${oldest.ref_id ?? 'oldest'}`,
-    detail: `${oldest.days_overdue} days overdue · SAR ${formatMoney(oldest.balance)}`,
+    detail: `${oldest.days_overdue} days overdue · ${cur()} ${formatMoney(oldest.balance)}`,
     actionLabel: action.label,
     onAction: () => action.run(oldest),
   };
@@ -46,7 +47,7 @@ export function dueThisWeekInsight(
     icon: CalendarClock,
     tone: 'info',
     title: `${week.length} ${noun}${week.length === 1 ? '' : 's'} due this week`,
-    detail: `SAR ${formatMoney(sumBalance(week))} by ${formatDate(addDays(asOf, 7))}`,
+    detail: `${cur()} ${formatMoney(sumBalance(week))} by ${formatDate(addDays(asOf, 7))}`,
     actionLabel: action.label,
     onAction: () => action.run(week),
   };
@@ -62,7 +63,7 @@ export function advanceInsight(advances: Advance[], detail: string, action: { la
     icon: Wallet,
     tone: 'teal',
     title: open.length === 1 ? `${first.party?.name ?? 'An advance'} has credit` : `${open.length} advances with credit`,
-    detail: `SAR ${formatMoney(total)} ${detail}`,
+    detail: `${cur()} ${formatMoney(total)} ${detail}`,
     actionLabel: action.label,
     onAction: () => action.run(first),
   };

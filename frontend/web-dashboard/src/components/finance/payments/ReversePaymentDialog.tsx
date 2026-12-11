@@ -20,6 +20,7 @@ import { apiError } from '@/components/finance/credits/useCreditRefresh';
 import { financeService } from '@/services/financeService';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 export const REVERSAL_REASONS = ['Wrong invoice', 'Wrong amount', 'Recorded twice', 'Transfer bounced', 'Cheque returned'] as const;
 
@@ -67,7 +68,7 @@ export function ReversePaymentDialog({ payment, onClose, onDone }: { payment: Pa
     try {
       if (payment.kind === 'invoice') await financeService.reverseInvoicePayment(payment.id, reason.trim());
       else await financeService.reverseBillPayment(payment.id, reason.trim());
-      toast.success(`Payment of SAR ${formatMoney(amount)} reversed; ${payment.docRef} owes ${formatMoney(owesAfter)} again`);
+      toast.success(`Payment of ${cur()} ${formatMoney(amount)} reversed; ${payment.docRef} owes ${formatMoney(owesAfter)} again`);
       ['invoices', 'bills', 'finance-reports', 'journalEntries', 'bank-accounts', 'credit-notes'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
       onDone?.();
       onClose();
@@ -92,11 +93,11 @@ export function ReversePaymentDialog({ payment, onClose, onDone }: { payment: Pa
                     {[payment?.payment_method, payment?.reference, payment?.account ? `${payment.kind === 'invoice' ? 'into' : 'from'} ${payment.account}` : null].filter(Boolean).map((x) => ` · ${x}`).join('')}
                   </span>
                 </span>
-                <span className="fin-num font-semibold">SAR {formatMoney(amount)}</span>
+                <span className="fin-num font-semibold">{cur()} {formatMoney(amount)}</span>
               </div>
               <p>
                 For a payment entered by mistake or one that never arrived. The entry is reversed (both stay in the ledger), the payment comes off, and{' '}
-                <span className="font-medium text-foreground">{payment?.docRef} owes SAR {formatMoney(owesAfter)}</span> again.
+                <span className="font-medium text-foreground">{payment?.docRef} owes {cur()} {formatMoney(owesAfter)}</span> again.
               </p>
             </div>
           </AlertDialogDescription>

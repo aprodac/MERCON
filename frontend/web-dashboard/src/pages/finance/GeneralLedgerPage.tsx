@@ -66,6 +66,7 @@ import {
   type GlParentGroup,
   type GlSort,
 } from '@/lib/finance/glSummary';
+import { cur } from '@/lib/currency';
 
 const CUSTOMIZE_STORAGE_KEY = 'mercon_gl_customize_v1';
 
@@ -509,12 +510,12 @@ export default function GeneralLedgerPage() {
         { id: 'group', label: 'Group', accessor: (r) => r.group },
         { id: 'account_code', label: 'Account code', accessor: (r) => r.account_code },
         { id: 'account_name', label: 'Account', accessor: (r) => r.account_name },
-        { id: 'opening', label: 'Opening (SAR)', accessor: (r) => r.opening },
+        { id: 'opening', label: `Opening (${cur()})`, accessor: (r) => r.opening },
         { id: 'opening_side', label: 'Opening Dr/Cr', accessor: (r) => r.opening_side },
-        { id: 'debit', label: 'Debit (SAR)', accessor: (r) => r.debit },
-        { id: 'credit', label: 'Credit (SAR)', accessor: (r) => r.credit },
-        { id: 'net_change', label: 'Net change Dr − Cr (SAR)', accessor: (r) => r.net_change },
-        { id: 'closing', label: 'Closing (SAR)', accessor: (r) => r.closing },
+        { id: 'debit', label: `Debit (${cur()})`, accessor: (r) => r.debit },
+        { id: 'credit', label: `Credit (${cur()})`, accessor: (r) => r.credit },
+        { id: 'net_change', label: `Net change Dr − Cr (${cur()})`, accessor: (r) => r.net_change },
+        { id: 'closing', label: `Closing (${cur()})`, accessor: (r) => r.closing },
         { id: 'closing_side', label: 'Closing Dr/Cr', accessor: (r) => r.closing_side },
         { id: 'lines', label: 'Lines', accessor: (r) => r.lines },
       ];
@@ -524,15 +525,15 @@ export default function GeneralLedgerPage() {
         { id: 'ref_id', label: 'Vch No.', accessor: (r) => r.ref_id },
         { id: 'particulars', label: 'Particulars', accessor: (r) => r.particulars },
         { id: 'source_type', label: 'Vch Type', accessor: (r) => r.source_type },
-        { id: 'debit', label: 'Debit (SAR)', accessor: (r) => r.debit },
-        { id: 'credit', label: 'Credit (SAR)', accessor: (r) => r.credit },
+        { id: 'debit', label: `Debit (${cur()})`, accessor: (r) => r.debit },
+        { id: 'credit', label: `Credit (${cur()})`, accessor: (r) => r.credit },
         { id: 'balance', label: 'Balance', accessor: (r) => r.balance },
       ];
     } else {
       return [
         { id: 'month', label: 'Month', accessor: (r) => r.month },
-        { id: 'debit', label: 'Debit (SAR)', accessor: (r) => r.debit },
-        { id: 'credit', label: 'Credit (SAR)', accessor: (r) => r.credit },
+        { id: 'debit', label: `Debit (${cur()})`, accessor: (r) => r.debit },
+        { id: 'credit', label: `Credit (${cur()})`, accessor: (r) => r.credit },
         { id: 'closing', label: 'Closing Balance', accessor: (r) => r.closing },
       ];
     }
@@ -635,7 +636,7 @@ export default function GeneralLedgerPage() {
               {companyLegalName && <p className="text-xs text-muted-foreground">{companyLegalName}</p>}
               <h1 className="text-xl font-semibold">General ledger summary</h1>
               <p className="text-xs text-muted-foreground">
-                {formatDate(dateFrom)} – {formatDate(dateTo)} · amounts in SAR
+                {formatDate(dateFrom)} – {formatDate(dateTo)} · amounts in {cur()}
               </p>
             </div>
             <ReportViewState
@@ -1090,8 +1091,8 @@ export default function GeneralLedgerPage() {
                   <thead>
                     <tr className="border-b border-border text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                       <th className="py-2.5 px-3">Month</th>
-                      <th className="py-2.5 px-3 text-right w-36">Debit (SAR)</th>
-                      <th className="py-2.5 px-3 text-right w-36">Credit (SAR)</th>
+                      <th className="py-2.5 px-3 text-right w-36">Debit ({cur()})</th>
+                      <th className="py-2.5 px-3 text-right w-36">Credit ({cur()})</th>
                       <th className="py-2.5 px-3 text-right w-44">Closing Balance</th>
                     </tr>
                   </thead>

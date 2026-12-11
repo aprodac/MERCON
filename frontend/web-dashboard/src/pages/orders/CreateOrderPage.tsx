@@ -28,6 +28,7 @@ import {
 } from '@/services/jobOrderService';
 import { MarginText, ServiceBadge, SERVICE_META, apiError, sar } from './orderUi';
 import DriverPicks, { emptyPick, picksPayload, type DriverMode, type Pick, type VehicleLite } from './DriverPicks';
+import { cur } from '@/lib/currency';
 
 type UnitChoice = 'Hour' | 'Day' | 'Job';
 
@@ -255,7 +256,7 @@ export default function CreateOrderPage() {
     const route = quotationRoute(q);
     return {
       value: q.id,
-      label: `${q.quotation_number != null ? `#${q.quotation_number} · ` : ''}${q.name}${route ? ` · ${route}` : ''} · SAR ${Number(q.rate).toLocaleString()}`,
+      label: `${q.quotation_number != null ? `#${q.quotation_number} · ` : ''}${q.name}${route ? ` · ${route}` : ''} · ${cur()} ${Number(q.rate).toLocaleString()}`,
       keywords: `${q.quotation_number ?? ''} ${q.name} ${route} ${q.vehicle_class ?? ''}`,
     };
   }), [quotationList]);
@@ -731,15 +732,15 @@ export default function CreateOrderPage() {
                               ]} />
                           </Field>
 
-                          <Field label={`Price per ${l.service === 'Manpower' ? 'person per ' : l.service === 'Equipment' ? 'machine per ' : ''}${RATE_UNIT_LABEL[l.service === 'Transport' ? 'Trip' : l.rate_unit]} (SAR)`} htmlFor={`price-${l.key}`}>
+                          <Field label={`Price per ${l.service === 'Manpower' ? 'person per ' : l.service === 'Equipment' ? 'machine per ' : ''}${RATE_UNIT_LABEL[l.service === 'Transport' ? 'Trip' : l.rate_unit]} (${cur()})`} htmlFor={`price-${l.key}`}>
                             <Input id={`price-${l.key}`} type="number" min={0} step="0.01" value={l.unit_price} onChange={(e) => setLine(l.key, { unit_price: e.target.value })} placeholder={l.service === 'Transport' ? 'From the quotation' : ''} />
                           </Field>
                           {l.service === 'Transport' && l.fulfilment === 'OwnFleet' ? (
-                            <Field label="Driver pay per trip (SAR)" htmlFor={`pay-${l.key}`}>
+                            <Field label={`Driver pay per trip (${cur()})`} htmlFor={`pay-${l.key}`}>
                               <Input id={`pay-${l.key}`} type="number" min={0} step="0.01" value={l.driver_payout} onChange={(e) => setLine(l.key, { driver_payout: e.target.value })} />
                             </Field>
                           ) : (
-                            <Field label={`${l.fulfilment === 'ThirdParty' ? 'Partner cost' : 'Our running cost'} per ${RATE_UNIT_LABEL[l.service === 'Transport' ? 'Trip' : l.rate_unit]} (SAR)`} htmlFor={`cost-${l.key}`}
+                            <Field label={`${l.fulfilment === 'ThirdParty' ? 'Partner cost' : 'Our running cost'} per ${RATE_UNIT_LABEL[l.service === 'Transport' ? 'Trip' : l.rate_unit]} (${cur()})`} htmlFor={`cost-${l.key}`}
                               hint={l.fulfilment === 'OwnFleet' ? 'Fuel, operator pay, wear' : undefined}>
                               <Input id={`cost-${l.key}`} type="number" min={0} step="0.01" value={l.unit_cost} onChange={(e) => setLine(l.key, { unit_cost: e.target.value })} />
                             </Field>

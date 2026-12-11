@@ -3,6 +3,7 @@ import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Plus, ReceiptText, ChevronDown } from 'lucide-react';
+import { appCurrency, cur } from '@/lib/currency';
 
 interface TripFinancialsCardProps {
   baseRate?: number;
@@ -23,7 +24,7 @@ export default function TripFinancialsCard({
   onAddCharge,
   onViewBreakdown,
 }: TripFinancialsCardProps) {
-  const [currency, setCurrency] = React.useState<'SAR' | 'USD'>('SAR');
+  const [currency, setCurrency] = React.useState<string>(appCurrency());
 
   const fmt = (amt: number) =>
     amt.toLocaleString('en-US', {
@@ -41,7 +42,7 @@ export default function TripFinancialsCard({
         <div className="relative">
           <button
             type="button"
-            onClick={() => setCurrency(currency === 'SAR' ? 'USD' : 'SAR')}
+            onClick={() => setCurrency(currency === 'USD' ? appCurrency() : 'USD')}
             className="flex items-center gap-1 text-xs font-bold text-[#3E3C3D] dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 py-1 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 transition-colors"
           >
             {currency} <ChevronDown size={12} />
@@ -55,7 +56,7 @@ export default function TripFinancialsCard({
           Total Amount
         </span>
         <h2 className="text-2xl sm:text-3xl font-black text-[#3E3C3D] dark:text-slate-100 font-mono tracking-tight">
-          {currency} {fmt(totalAmount)}
+          {cur(currency)} {fmt(totalAmount)}
         </h2>
 
         {/* Paid vs Balance Due Badges */}
@@ -65,7 +66,7 @@ export default function TripFinancialsCard({
               Paid
             </span>
             <span className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">
-              {currency} {fmt(paidAmount)}
+              {cur(currency)} {fmt(paidAmount)}
             </span>
           </div>
 
@@ -76,7 +77,7 @@ export default function TripFinancialsCard({
               Balance Due
             </span>
             <span className="text-sm font-extrabold text-rose-600 dark:text-rose-400 font-mono">
-              {currency} {fmt(balanceDue)}
+              {cur(currency)} {fmt(balanceDue)}
             </span>
           </div>
         </div>
@@ -87,14 +88,14 @@ export default function TripFinancialsCard({
         <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
           <span className="font-medium">Base Rate</span>
           <span className="font-mono font-bold">
-            {currency} {fmt(baseRate)}
+            {cur(currency)} {fmt(baseRate)}
           </span>
         </div>
 
         <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
           <span className="font-medium">Additional Charges</span>
           <span className="font-mono font-bold">
-            {currency} {fmt(additionalCharges)}
+            {cur(currency)} {fmt(additionalCharges)}
           </span>
         </div>
 
@@ -103,7 +104,7 @@ export default function TripFinancialsCard({
         <div className="flex items-center justify-between text-[#3E3C3D] dark:text-slate-100 font-bold text-sm">
           <span>Total</span>
           <span className="font-mono">
-            {currency} {fmt(totalAmount)}
+            {cur(currency)} {fmt(totalAmount)}
           </span>
         </div>
       </div>

@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react';
 import type { StmtItem } from '@/lib/finance/statementModel';
 import { StatementTable } from './StatementTable';
+import { cur } from '@/lib/currency';
 
 type TableProps = ComponentProps<typeof StatementTable>;
 type Shared = Omit<TableProps, 'items' | 'title' | 'aside' | 'footer' | 'fill'>;
@@ -24,7 +25,7 @@ export interface TwoColumnPart {
  * Two-column statement (Tally layout): each part is a pair of equal-height cards whose totals sit
  * on the same line. The whole view scrolls as one; cards don't scroll on their own.
  */
-export function TwoColumnStatement({ parts, aside = 'Amount (SAR)', ...table }: Shared & { parts: TwoColumnPart[]; aside?: string }) {
+export function TwoColumnStatement({ parts, aside = `Amount (${cur()})`, ...table }: Shared & { parts: TwoColumnPart[]; aside?: string }) {
   return (
     <div className="table-container min-h-0 flex-1 space-y-4 overflow-auto pb-1 print:overflow-visible">
       {parts.map((p) => (

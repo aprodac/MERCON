@@ -9,6 +9,7 @@ import type { AgeingDocument, ScheduleWeek } from '@/lib/finance/ageing';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
 import { TONE_CLASSES } from './tones';
+import { cur } from '@/lib/currency';
 
 const th = 'h-9 px-3 text-xs font-semibold text-foreground whitespace-nowrap';
 const td = 'px-3 py-2 text-xs align-middle';
@@ -76,7 +77,7 @@ export function AgeingSchedule({
       toolbar={
         <>
           <p className="text-xs text-muted-foreground">
-            Starting from <span className="fin-num font-medium text-foreground">SAR {formatMoney(startCash)}</span> in bank and cash
+            Starting from <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(startCash)}</span> in bank and cash
             {lowPoint >= 0 && <span className={TONE_CLASSES.negative.fg}> · cash goes below zero in {weekName(base[lowPoint])}</span>}
           </p>
           {headerAction}
@@ -90,7 +91,7 @@ export function AgeingSchedule({
             <XAxis dataKey="label" tickLine={false} axisLine={false} fontSize={11} />
             <YAxis tickLine={false} axisLine={false} width={48} fontSize={11} tickFormatter={(v: number) => `${Math.round(v / 1000)}k`} />
             <ReferenceLine y={0} stroke="var(--border)" />
-            <ChartTooltip content={<ChartTooltipContent formatter={(v, name) => `${config[name as string]?.label ?? name}: SAR ${formatMoney(Math.abs(Number(v)))}`} />} />
+            <ChartTooltip content={<ChartTooltipContent formatter={(v, name) => `${config[name as string]?.label ?? name}: ${cur()} ${formatMoney(Math.abs(Number(v)))}`} />} />
             {inflows && <Bar dataKey="inflow" fill="var(--color-inflow)" radius={[3, 3, 0, 0]} maxBarSize={36} />}
             {outflows && <Bar dataKey="outflow" fill="var(--color-outflow)" radius={[0, 0, 3, 3]} maxBarSize={36} />}
             <Line dataKey="cash" type="monotone" stroke="var(--color-cash)" strokeWidth={2} dot={{ r: 2.5 }} />

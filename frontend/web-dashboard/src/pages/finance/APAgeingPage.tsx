@@ -18,17 +18,18 @@ import { useAgeingWorkspace } from '@/hooks/useAgeingWorkspace';
 import { financeService, type AgeingRow } from '@/services/financeService';
 import { dueWithin, sumBalance, type AgeingDocument } from '@/lib/finance/ageing';
 import { formatDate, formatMoney } from '@/lib/finance/format';
+import { cur } from '@/lib/currency';
 
 type View = 'vendor' | 'bill' | 'schedule';
 
 const exportColumns: ExportColumn<AgeingRow>[] = [
   { id: 'party_name', label: 'Vendor', accessor: (r) => r.party_name },
-  { id: 'current', label: 'Current (SAR)', accessor: (r) => formatMoney(r.current) },
-  { id: 'days_1_30', label: '1–30 days (SAR)', accessor: (r) => formatMoney(r.days_1_30) },
-  { id: 'days_31_60', label: '31–60 days (SAR)', accessor: (r) => formatMoney(r.days_31_60) },
-  { id: 'days_61_90', label: '61–90 days (SAR)', accessor: (r) => formatMoney(r.days_61_90) },
-  { id: 'days_90_plus', label: '90+ days (SAR)', accessor: (r) => formatMoney(r.days_90_plus) },
-  { id: 'total', label: 'Total (SAR)', accessor: (r) => formatMoney(r.total) },
+  { id: 'current', label: `Current (${cur()})`, accessor: (r) => formatMoney(r.current) },
+  { id: 'days_1_30', label: `1–30 days (${cur()})`, accessor: (r) => formatMoney(r.days_1_30) },
+  { id: 'days_31_60', label: `31–60 days (${cur()})`, accessor: (r) => formatMoney(r.days_31_60) },
+  { id: 'days_61_90', label: `61–90 days (${cur()})`, accessor: (r) => formatMoney(r.days_61_90) },
+  { id: 'days_90_plus', label: `90+ days (${cur()})`, accessor: (r) => formatMoney(r.days_90_plus) },
+  { id: 'total', label: `Total (${cur()})`, accessor: (r) => formatMoney(r.total) },
 ];
 
 export default function APAgeingPage() {
@@ -65,13 +66,13 @@ export default function APAgeingPage() {
       value: formatMoney(due30),
       tone: short > 0 ? 'warning' : undefined,
       breakdown: [
-        { label: 'Overdue now', value: `SAR ${formatMoney(overdue)}`, tone: overdue > 0 ? 'warning' : undefined },
-        { label: 'Due in 7 days', value: `SAR ${formatMoney(due7)}` },
-        { label: 'Due in 30 days', value: `SAR ${formatMoney(due30)}` },
-        { label: 'Bank & cash', value: `SAR ${formatMoney(ws.cashOnHand)}` },
+        { label: 'Overdue now', value: `${cur()} ${formatMoney(overdue)}`, tone: overdue > 0 ? 'warning' : undefined },
+        { label: 'Due in 7 days', value: `${cur()} ${formatMoney(due7)}` },
+        { label: 'Due in 30 days', value: `${cur()} ${formatMoney(due30)}` },
+        { label: 'Bank & cash', value: `${cur()} ${formatMoney(ws.cashOnHand)}` },
         short > 0
-          ? { label: 'Short by', value: `SAR ${formatMoney(short)}`, tone: 'negative' }
-          : { label: 'Covered, with spare', value: `SAR ${formatMoney(-short)}`, tone: 'positive' },
+          ? { label: 'Short by', value: `${cur()} ${formatMoney(short)}`, tone: 'negative' }
+          : { label: 'Covered, with spare', value: `${cur()} ${formatMoney(-short)}`, tone: 'positive' },
       ],
       explain: 'Due amounts include bills already overdue. Bank & cash is the book balance of every active bank and cash account.',
       footer: (

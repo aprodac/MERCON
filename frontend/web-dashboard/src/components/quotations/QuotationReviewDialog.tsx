@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { quotationService } from '@/services/quotationService';
 import { resolveTaxonomyOption } from '@/utils/taxonomyRegistry';
 import type { QuotationLineItem, QuotationSurchargeRule } from '@/pages/quotations/AddQuotationPage';
+import { cur } from '@/lib/currency';
 
 const money = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
 const norm = (v?: string | null) => String(v || '').trim().toLowerCase().replace(/_/g, ' ');
@@ -69,8 +70,8 @@ export function QuotationReviewDialog({
       const notes: Note[] = [];
 
       if (pay != null && !isNaN(pay)) {
-        if (rate > 0 && pay >= rate) notes.push({ tone: 'warn', text: `Driver pay (SAR ${money(pay)}) is more than the price (SAR ${money(rate)}).` });
-        else if (pay > 0 && pay < 10) notes.push({ tone: 'warn', text: `Driver pay SAR ${money(pay)} looks too low${rate ? ` for a SAR ${money(rate)} trip` : ''}. Check for a missing digit.` });
+        if (rate > 0 && pay >= rate) notes.push({ tone: 'warn', text: `Driver pay (${cur()} ${money(pay)}) is more than the price (${cur()} ${money(rate)}).` });
+        else if (pay > 0 && pay < 10) notes.push({ tone: 'warn', text: `Driver pay ${cur()} ${money(pay)} looks too low${rate ? ` for a ${cur()} ${money(rate)} trip` : ''}. Check for a missing digit.` });
       }
 
       const same = existing.filter((q) => {
@@ -85,7 +86,7 @@ export function QuotationReviewDialog({
         const ref = formatQuotationRef(q.quotation_number) ?? 'another quotation';
         notes.push(qRate === rate
           ? { tone: 'info', text: `${customerName} already has this route and truck at the same price (${ref}). Saving adds a duplicate.` }
-          : { tone: 'warn', text: `${customerName} already has this route and truck at SAR ${money(qRate)} (${ref}). Saving adds a second price.` });
+          : { tone: 'warn', text: `${customerName} already has this route and truck at ${cur()} ${money(qRate)} (${ref}). Saving adds a second price.` });
       }
       return { line, names, rate, pay, notes };
     });
@@ -129,11 +130,11 @@ export function QuotationReviewDialog({
                         {line.vehicleClass} · {lineTypeLabel(line.lineType)}
                         {names.length > 2 && ` · ${names.length} stops`}
                         {' · '}
-                        {pay != null && !isNaN(pay) ? `driver pay SAR ${money(pay)}` : 'driver pay set at booking'}
+                        {pay != null && !isNaN(pay) ? `driver pay ${cur()} ${money(pay)}` : 'driver pay set at booking'}
                       </div>
                     </div>
                     <div className="shrink-0 text-right font-mono text-sm font-bold text-[#3E3C3D] dark:text-slate-100">
-                      SAR {money(rate)}
+                      {cur()} {money(rate)}
                       <span className="ml-1 text-[11px] font-medium text-slate-500">{monthly || line.pricingBasis === 'PER_MONTH' ? '/mo' : '/trip'}</span>
                     </div>
                   </div>
@@ -161,7 +162,7 @@ export function QuotationReviewDialog({
                 {surchargeRules.map((rule) => (
                   <li key={rule.id} className="flex items-center justify-between gap-3 text-xs">
                     <span className="text-[#3E3C3D] dark:text-slate-200">{rule.name || 'Unnamed charge'} <span className="text-slate-400">· {rule.unit}</span></span>
-                    <span className="font-mono font-semibold text-[#3E3C3D] dark:text-slate-100">SAR {money(parseFloat(rule.amount || '0') || 0)}</span>
+                    <span className="font-mono font-semibold text-[#3E3C3D] dark:text-slate-100">{cur()} {money(parseFloat(rule.amount || '0') || 0)}</span>
                   </li>
                 ))}
               </ul>

@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { financeService } from '@/services/financeService';
 import { ReversePaymentDialog, type PaymentToReverse } from '@/components/finance/payments/ReversePaymentDialog';
 import type { Bill, BillStatus, Account } from '@mercon/shared-types';
+import { cur } from '@/lib/currency';
 
 const STATUS_BADGES: Record<BillStatus, string> = {
   Draft: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 ring-1 ring-inset ring-amber-600/20 text-amber-700 border-amber-200',
@@ -164,14 +165,14 @@ export default function BillsPage() {
       header: 'Total',
       headerClassName: 'text-right',
       className: 'text-right',
-      accessor: (bill) => <span className="font-mono text-foreground">SAR {Number(bill.total_amount).toFixed(2)}</span>,
+      accessor: (bill) => <span className="font-mono text-foreground">{cur()} {Number(bill.total_amount).toFixed(2)}</span>,
       mobilePriority: 'meta',
     },
     {
       header: 'Balance Due',
       headerClassName: 'text-right',
       className: 'text-right',
-      accessor: (bill) => <span className="font-mono font-semibold text-foreground">SAR {Number(bill.balance_due).toFixed(2)}</span>,
+      accessor: (bill) => <span className="font-mono font-semibold text-foreground">{cur()} {Number(bill.balance_due).toFixed(2)}</span>,
       mobilePriority: 'secondary',
     },
     {
@@ -252,7 +253,7 @@ export default function BillsPage() {
           <KpiCard title="TOTAL BILLS" value={kpis.total} variant="slate" icon={CreditCard} description="Across all statuses" />
           <KpiCard
             title="OUTSTANDING AP"
-            value={<span><span className="text-[16px] font-semibold mr-1 opacity-85">SAR</span>{kpis.outstanding.toLocaleString()}</span>}
+            value={<span><span className="text-[16px] font-semibold mr-1 opacity-85">{cur()}</span>{kpis.outstanding.toLocaleString()}</span>}
             variant="amber"
             icon={AlertTriangle}
             description="Approved or partially paid"
@@ -316,11 +317,11 @@ export default function BillsPage() {
                   </div>
                   <div>
                     <span className="text-muted-foreground block font-medium">Total</span>
-                    <span className="fin-num font-semibold text-foreground">SAR {Number(viewingBill.total_amount).toFixed(2)}</span>
+                    <span className="fin-num font-semibold text-foreground">{cur()} {Number(viewingBill.total_amount).toFixed(2)}</span>
                   </div>
                   <div>
                     <span className="text-muted-foreground block font-medium">Balance Due</span>
-                    <span className="fin-num font-semibold text-foreground">SAR {Number(viewingBill.balance_due).toFixed(2)}</span>
+                    <span className="fin-num font-semibold text-foreground">{cur()} {Number(viewingBill.balance_due).toFixed(2)}</span>
                   </div>
                 </div>
 
@@ -338,7 +339,7 @@ export default function BillsPage() {
                         <tr key={line.id}>
                           <td className="p-2.5 text-foreground">{line.description}</td>
                           <td className="p-2.5 text-muted-foreground">{line.account ? `${line.account.account_code} - ${line.account.name}` : '—'}</td>
-                          <td className="p-2.5 text-right font-mono text-foreground">SAR {Number(line.amount).toFixed(2)}</td>
+                          <td className="p-2.5 text-right font-mono text-foreground">{cur()} {Number(line.amount).toFixed(2)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -353,7 +354,7 @@ export default function BillsPage() {
                         <div key={p.id} className="p-2 flex items-center justify-between gap-2">
                           <span className="text-muted-foreground">{new Date(p.payment_date).toLocaleDateString()} {p.payment_method ? `— ${p.payment_method}` : ''}</span>
                           <span className="flex items-center gap-2">
-                            <span className="font-mono font-semibold text-emerald-700">SAR {Number(p.amount).toFixed(2)}</span>
+                            <span className="font-mono font-semibold text-emerald-700">{cur()} {Number(p.amount).toFixed(2)}</span>
                             {viewingBill.status !== 'Void' && (
                               <button
                                 type="button"
@@ -412,7 +413,7 @@ export default function BillsPage() {
             </DialogHeader>
             <form onSubmit={handleRecordPayment} className="space-y-3 py-2">
               <div>
-                <label className="text-xs font-semibold text-foreground mb-1 block">Amount * (Balance Due: SAR {Number(viewingBill?.balance_due || 0).toFixed(2)})</label>
+                <label className="text-xs font-semibold text-foreground mb-1 block">Amount * (Balance Due: {cur()} {Number(viewingBill?.balance_due || 0).toFixed(2)})</label>
                 <Input type="number" step="0.01" min="0.01" value={paymentAmount} onChange={(e) => setPaymentAmount(parseFloat(e.target.value) || 0)} className="h-9 text-xs" />
               </div>
               <div>

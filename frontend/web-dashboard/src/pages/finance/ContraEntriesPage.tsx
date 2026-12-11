@@ -26,6 +26,7 @@ import { CONTRA_FILTERS, CONTRA_META } from '@/lib/finance/contra';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const TYPE_ICON: Record<ContraType, ComponentType<{ className?: string }>> = {
   deposit: ArrowDownToLine,
@@ -319,7 +320,7 @@ export default function ContraEntriesPage() {
                 </div>
                 <SheetDescription className="text-xs">{formatDate(viewing.entry_date)}{viewing.memo ? ` · ${viewing.memo}` : ''}</SheetDescription>
                 <p className="fin-num text-2xl font-semibold text-foreground">
-                  <span className="mr-1 text-sm font-medium text-muted-foreground">SAR</span>
+                  <span className="mr-1 text-sm font-medium text-muted-foreground">{cur()}</span>
                   {formatMoney(viewing.amount)}
                 </p>
               </div>
@@ -391,7 +392,7 @@ export default function ContraEntriesPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Void {voiding?.ref_id ?? 'this entry'}?</AlertDialogTitle>
             <AlertDialogDescription>
-              A reversing entry dated today puts SAR {formatMoney(voiding?.amount ?? 0)} back in {voiding?.from?.name ?? 'the source account'}
+              A reversing entry dated today puts {cur()} {formatMoney(voiding?.amount ?? 0)} back in {voiding?.from?.name ?? 'the source account'}
               {voiding && voiding.charges > 0.005 ? ' and reverses the bank charges' : ''}. This can&apos;t be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>

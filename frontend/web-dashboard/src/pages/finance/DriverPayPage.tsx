@@ -21,6 +21,7 @@ import { MonthlyPayouts } from '@/components/finance/driverPay/MonthlyPayouts';
 import { financeService } from '@/services/financeService';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 type Tab = 'owed' | 'monthly' | 'paid';
 
@@ -232,7 +233,7 @@ export default function DriverPayPage() {
                   {d.reference ? ` · ${d.reference}` : ''}
                 </SheetDescription>
                 <p className="fin-num text-2xl font-semibold">
-                  <span className="mr-1 text-sm font-medium text-muted-foreground">SAR</span>
+                  <span className="mr-1 text-sm font-medium text-muted-foreground">{cur()}</span>
                   {formatMoney(d.net)}
                 </p>
               </div>

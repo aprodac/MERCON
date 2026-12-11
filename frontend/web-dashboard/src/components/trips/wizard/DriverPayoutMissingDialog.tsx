@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle } from 'lucide-react';
 import Btn from '@/components/ui/Btn';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { cur } from '@/lib/currency';
 
 interface DriverPayoutMissingDialogProps {
   isOpen: boolean;
@@ -69,7 +70,7 @@ export default function DriverPayoutMissingDialog({ isOpen, quotationLabel, hasQ
           }}
         >
           <label className="block">
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Driver payout for this trip (SAR)</span>
+            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">Driver payout for this trip ({cur()})</span>
             <input
               ref={inputRef}
               type="number"

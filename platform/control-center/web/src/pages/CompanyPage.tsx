@@ -3,9 +3,9 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Check, Copy, ExternalLink, LifeBuoy, Lock, RefreshCw, ShieldAlert, UserPlus } from 'lucide-react';
 import {
-  BUSINESS_PACKS, MODULES, MODULE_GROUPS, checkModules, dependentsOf, packSelection, requirementsOf, type FeatureKey, type ModuleKey,
+  BUSINESS_PACKS, COMPANY_REGIONS, MODULES, MODULE_GROUPS, checkModules, dependentsOf, packSelection, requirementsOf, type FeatureKey, type ModuleKey,
 } from '@mercon/shared-types';
-import { api, logoSrc, type Activity, type Company, type CompanyStatus, type SupportSession } from '../api';
+import { api, logoSrc, type Activity, type ClientStatus, type Company, type CompanyStatus, type SupportSession } from '../api';
 import { AccountsTab, AddAccountDialog, type Made } from '../accounts';
 import { PlanTab } from './PlanTab';
 import { DemoTab } from './DemoTab';
@@ -109,7 +109,7 @@ function Overview({ c }: { c: Company }) {
           <dt className="text-muted">App code</dt><dd>{c.app_code ? <span className="font-mono font-bold">{c.app_code}</span> : <span className="text-muted">Not in the Linaul apps</span>}</dd>
           <dt className="text-muted">Release ring</dt><dd>{c.ring === 'pilot' ? <Pill tone="accent">Pilot</Pill> : 'Everyone'}</dd>
           <dt className="text-muted">Database</dt><dd>{st ? `${st.database_ms} ms` : '—'}</dd>
-          <dt className="text-muted">Time zone</dt><dd>{st?.company.timezone ?? '—'}</dd>
+          <dt className="text-muted">Region</dt><dd>{regionLine(st)}</dd>
           <dt className="text-muted">Maintenance</dt><dd>{st?.maintenance.on ? <Pill tone="warn">On</Pill> : 'Off'}</dd>
           <dt className="text-muted">API</dt><dd className="break-all">{c.api_base}</dd>
           <dt className="text-muted">Added</dt><dd>{when(c.created_at)}</dd>
@@ -373,6 +373,75 @@ function SupportDialog({ c, open, onClose }: { c: Company; open: boolean; onClos
   );
 }
 
+// ─── Region ───────────────────────────────────────────────────────────────────
+
+function regionLine(st: ClientStatus | null | undefined) {
+  const co = st?.company;
+  if (!co) return '—';
+  const r = COMPANY_REGIONS.find((x) => x.key === co.country_code);
+  return [r?.label ?? co.country_code, co.currency, co.dial_code, co.timezone].filter(Boolean).join(' · ') || '—';
+}
+
+/** Country (time zone, phone code, currency) and the company's bata and diesel price, on their system. */
+function RegionCard({ c }: { c: Company }) {
+  const me = useMe();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const co = c.last_check?.status?.company;
+  const editable = can.editCompanySettings(me) && !!co;
+  const known = !!co && co.currency !== undefined;
+  const saved = useMemo(() => ({
+    region: COMPANY_REGIONS.find((x) => x.key === co?.country_code)?.key ?? '',
+    bata: co?.bata_per_day != null ? String(co.bata_per_day) : '',
+    fuel: co?.fuel_price_per_litre != null ? String(co.fuel_price_per_litre) : '',
+  }), [co]);
+  const [form, setForm] = useState(saved);
+  useEffect(() => setForm(saved), [saved]);
+  const r = COMPANY_REGIONS.find((x) => x.key === form.region);
+  const num = (v: string) => (v.trim() === '' ? null : Number(v));
+  const bad = [form.bata, form.fuel].some((v) => v.trim() !== '' && !(Number(v) >= 0));
+  const save = useMutation({
+    mutationFn: () => api<Company>(`/clients/${c.id}/config`, {
+      method: 'PUT',
+      body: {
+        ...(form.region && form.region !== saved.region ? { region: form.region } : {}),
+        ...(form.bata !== saved.bata ? { defaultBataPerDay: num(form.bata) } : {}),
+        ...(form.fuel !== saved.fuel ? { fuelPricePerLitre: num(form.fuel) } : {}),
+      },
+    }),
+    onSuccess: (x) => { qc.setQueryData(['company', c.id], x); qc.invalidateQueries({ queryKey: ['activity', c.id] }); toast('Region saved on their system.', 'ok'); },
+    onError: (e) => toast((e as Error).message, 'bad'),
+  });
+  const changed = form.region !== saved.region || form.bata !== saved.bata || form.fuel !== saved.fuel;
+  const cur = r?.baseCurrency ?? co?.currency ?? '';
+  return (
+    <Card className="grid gap-4 p-5 sm:grid-cols-3">
+      <div className="sm:col-span-3">
+        <p className="text-sm font-bold">Region</p>
+        <p className="text-[12.5px] text-muted">Where the company works. The country sets the time zone, phone code and currency the whole system shows (₹ for India, SAR for Saudi Arabia).</p>
+      </div>
+      {!co && <p className="text-[13px] text-muted sm:col-span-3">Not known until the system answers.</p>}
+      {co && !known && <p className="text-[13px] text-muted sm:col-span-3">This system is on an older version that doesn't report its region yet. Saving still works.</p>}
+      <Field label="Country">
+        <select id="region-country" className={inputCls} value={form.region} disabled={!editable} onChange={(e) => setForm({ ...form, region: e.target.value })}>
+          {!form.region && <option value="">Choose…</option>}
+          {COMPANY_REGIONS.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+        </select>
+      </Field>
+      <Field label={`Bata per day${cur ? ` (${cur})` : ''}`} hint="For drivers without their own rate. Empty = none.">
+        <input id="region-bata" inputMode="decimal" className={inputCls} value={form.bata} disabled={!editable} onChange={(e) => setForm({ ...form, bata: e.target.value })} />
+      </Field>
+      <Field label={`Diesel price per litre${cur ? ` (${cur})` : ''}`} hint="Prefilled on fuel entries. Empty = not set.">
+        <input id="region-fuel" inputMode="decimal" className={inputCls} value={form.fuel} disabled={!editable} onChange={(e) => setForm({ ...form, fuel: e.target.value })} />
+      </Field>
+      {r && <p className="text-[12.5px] text-muted sm:col-span-3">{r.label}: currency {r.baseCurrency} · phone {r.defaultCountryDialCode} · time {r.timezone}</p>}
+      {editable
+        ? <Button className="self-start" disabled={!changed || bad} onClick={() => save.mutate()} busy={save.isPending}>Save region</Button>
+        : <p className="text-[13px] text-muted sm:col-span-3">Only an Owner or Support can change these.</p>}
+    </Card>
+  );
+}
+
 // ─── Settings (connection) ────────────────────────────────────────────────────
 
 function SettingsTab({ c }: { c: Company }) {
@@ -394,6 +463,7 @@ function SettingsTab({ c }: { c: Company }) {
   });
   return (
     <div className="flex flex-col gap-4">
+      <RegionCard c={c} />
       <Card className="grid gap-4 p-5 sm:grid-cols-2">
         <Field label="Company name"><input id="set-name" className={inputCls} value={form.name} disabled={!editable} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
         <Field label="Status">

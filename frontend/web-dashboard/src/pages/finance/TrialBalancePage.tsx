@@ -20,6 +20,7 @@ import ExportModal, { type ExportColumn } from '@/components/ui/ExportModal';
 
 import { financeService, type TrialBalanceItem } from '@/services/financeService';
 import type { AccountingPeriod } from '@mercon/shared-types';
+import { cur } from '@/lib/currency';
 
 function formatMoney(amount: number): string {
   return (amount || 0).toLocaleString('en-US', {
@@ -123,9 +124,9 @@ export default function TrialBalancePage() {
     { id: 'account_code', label: 'Account Code', accessor: (r) => r.account_code },
     { id: 'name', label: 'Account Name', accessor: (r) => r.name },
     { id: 'account_type', label: 'Type', accessor: (r) => r.account_type },
-    { id: 'debit', label: 'Debit (SAR)', accessor: (r) => r.debit },
-    { id: 'credit', label: 'Credit (SAR)', accessor: (r) => r.credit },
-    { id: 'balance', label: 'Balance (SAR)', accessor: (r) => r.balance },
+    { id: 'debit', label: `Debit (${cur()})`, accessor: (r) => r.debit },
+    { id: 'credit', label: `Credit (${cur()})`, accessor: (r) => r.credit },
+    { id: 'balance', label: `Balance (${cur()})`, accessor: (r) => r.balance },
   ];
 
   const selectedPeriodName = useMemo(() => {
@@ -207,8 +208,8 @@ export default function TrialBalancePage() {
                 CRITICAL: Trial Balance is Out of Balance!
               </p>
               <p className="text-rose-700 text-xs">
-                Total Debits (SAR {formatMoney(report.total_debit)}) do not equal Total Credits (SAR{' '}
-                {formatMoney(report.total_credit)}). Discrepancy of SAR{' '}
+                Total Debits ({cur()} {formatMoney(report.total_debit)}) do not equal Total Credits ({cur()}{' '}
+                {formatMoney(report.total_credit)}). Discrepancy of {cur()}{' '}
                 {formatMoney(Math.abs(report.total_debit - report.total_credit))}.
               </p>
             </div>
@@ -219,7 +220,7 @@ export default function TrialBalancePage() {
           <div className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20 border border-emerald-200/80 rounded-xl p-3 text-emerald-800 flex items-center gap-2.5 text-xs font-medium">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>
-              Trial Balance is fully balanced — Total Debits match Total Credits exactly (SAR{' '}
+              Trial Balance is fully balanced — Total Debits match Total Credits exactly ({cur()}{' '}
               {formatMoney(report.total_debit)}).
             </span>
           </div>
@@ -250,9 +251,9 @@ export default function TrialBalancePage() {
                     <th className="py-3 px-4 w-32">Account Code</th>
                     <th className="py-3 px-4">Account Name</th>
                     <th className="py-3 px-4 w-32 text-center">Type</th>
-                    <th className="py-3 px-4 text-right w-36">Debit (SAR)</th>
-                    <th className="py-3 px-4 text-right w-36">Credit (SAR)</th>
-                    <th className="py-3 px-4 text-right w-36">Balance (SAR)</th>
+                    <th className="py-3 px-4 text-right w-36">Debit ({cur()})</th>
+                    <th className="py-3 px-4 text-right w-36">Credit ({cur()})</th>
+                    <th className="py-3 px-4 text-right w-36">Balance ({cur()})</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
@@ -355,10 +356,10 @@ export default function TrialBalancePage() {
                         Grand Total
                       </td>
                       <td className="py-3 px-4 text-right font-mono text-xs font-bold text-foreground">
-                        SAR {formatMoney(report.total_debit)}
+                        {cur()} {formatMoney(report.total_debit)}
                       </td>
                       <td className="py-3 px-4 text-right font-mono text-xs font-bold text-foreground">
-                        SAR {formatMoney(report.total_credit)}
+                        {cur()} {formatMoney(report.total_credit)}
                       </td>
                       <td className="py-3 px-4 text-right font-mono text-xs font-bold text-foreground">
                         —

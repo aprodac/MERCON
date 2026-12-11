@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { appCurrency, cur } from '@/lib/currency';
 
 const custRef = (c: Customer) => `CUST-${c.id.slice(0, 5).toUpperCase()}`;
 const contactPhone = (c: Customer) => c.primary_contact_phone || c.contact_phone || c.phone || '';
@@ -39,7 +40,7 @@ const CUSTOMER_EXPORT_COLUMNS: ExportColumn<Customer>[] = [
   { id: 'contact_phone', label: 'Contact Phone', accessor: (c) => contactPhone(c) || '—' },
   { id: 'status', label: 'Status', accessor: (c) => (c.isActive !== false ? 'Active' : 'Inactive') },
   { id: 'trips_count', label: 'Total Trips', accessor: (c) => c._count?.trips ?? 0 },
-  { id: 'outstanding', label: 'Outstanding (SAR)', accessor: (c) => c.stats?.outstanding ?? 0 },
+  { id: 'outstanding', label: `Outstanding (${cur()})`, accessor: (c) => c.stats?.outstanding ?? 0 },
   { id: 'created_at', label: 'Created Date', accessor: (c) => (c.createdAt ? new Date(c.createdAt).toLocaleDateString() : '—') },
 ];
 
@@ -253,7 +254,7 @@ export default function CustomerListPage() {
             label="Outstanding"
             icon={Wallet}
             tone="amber"
-            unit="SAR"
+            unit={cur()}
             value={summary ? money(summary.outstanding.amount) : '—'}
             sub={summary ? `${summary.outstanding.customers} ${summary.outstanding.customers === 1 ? 'customer owes' : 'customers owe'} on issued invoices` : 'Loading…'}
             active={view === 'balance'}
@@ -263,7 +264,7 @@ export default function CustomerListPage() {
             label="Overdue"
             icon={CalendarClock}
             tone="rose"
-            unit="SAR"
+            unit={cur()}
             value={summary ? money(summary.overdue.amount) : '—'}
             sub={summary ? (summary.overdue.amount > 0 ? `${summary.overdue.customers} customer${summary.overdue.customers === 1 ? '' : 's'} past due` : 'Nothing past due') : 'Loading…'}
             subTone={summary && summary.overdue.amount > 0 ? 'rose' : undefined}
@@ -465,7 +466,7 @@ export default function CustomerListPage() {
                           <td className={cn(ui.td, 'text-right tabular-nums')}>
                             {owed > 0 ? (
                               <>
-                                <p className="font-medium text-slate-900 dark:text-white"><span className="text-xs font-normal text-slate-400">SAR</span> {money(owed)}</p>
+                                <p className="font-medium text-slate-900 dark:text-white"><span className="text-xs font-normal text-slate-400">{cur()}</span> {money(owed)}</p>
                                 {overdue > 0 && <p className="text-xs font-medium text-rose-600">{money(overdue)} overdue</p>}
                               </>
                             ) : (
@@ -513,7 +514,7 @@ export default function CustomerListPage() {
                         {[
                           { label: 'Trips', value: c._count?.trips ?? 0 },
                           { label: 'Live', value: live, className: live > 0 ? 'text-emerald-600' : undefined },
-                          { label: 'Owes (SAR)', value: owed > 0 ? money(owed) : '—', className: overdue > 0 ? 'text-rose-600' : undefined },
+                          { label: `Owes (${cur()})`, value: owed > 0 ? money(owed) : '—', className: overdue > 0 ? 'text-rose-600' : undefined },
                         ].map((s) => (
                           <div key={s.label} className="bg-white px-3 py-2.5 dark:bg-slate-900">
                             <dt className={ui.label}>{s.label}</dt>
