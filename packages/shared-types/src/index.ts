@@ -1358,3 +1358,4 @@ export * from './updateHeadline';
 export * from './dutyStopNames';
 export * from './modules';
 export * from './plans';
+export * from './tripEndTimes';

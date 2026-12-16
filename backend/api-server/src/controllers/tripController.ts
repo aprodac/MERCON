@@ -8,7 +8,7 @@ import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
 import { Prisma, TripStatus, StopType, DriverStatus, AssetStatus, AssignmentEntityType, DocStatus } from '@prisma/client';
 import { logger } from '../utils/logger';
-import { isValidTransition, completeTripAndInvoice, endTimeProblem, stampStopTransition, releaseDriversIfFree, releaseVehiclesIfFree, type DelayDetection } from '../services/tripLifecycle';
+import { isValidTransition, completeTripAndInvoice, endTimeProblem, pullStopsBackToEnd, stopsAfterEndOf, stampStopTransition, releaseDriversIfFree, releaseVehiclesIfFree, type DelayDetection } from '../services/tripLifecycle';
 import { findRateForLane, findPricingRuleForLane, findQuotationForLane } from '../services/rateLookup';
 import { resolveLocation } from './locationController';
 import { resolveVehicleLocation, resolveVehicleLocationsForTrips } from '../services/locationResolver';
@@ -1619,7 +1619,7 @@ export const updateTripStatus = async (req: Request, res: Response) => {
           const problem = endTimeProblem(current, endedAt);
           if (problem) throw Object.assign(new Error('BAD_END_TIME'), { detail: problem });
         }
-        return completeTripAndInvoice(tx, tripId, (req as any).user?.id, endedAt);
+        return completeTripAndInvoice(tx, tripId, (req as any).user?.id, endedAt, endedAt ? stopsAfterEndOf(req.body.stops_after_end) : null);
       }
 
       const updateData: any = { status: status as TripStatus, updated_by: (req as any).user?.id };
@@ -1691,9 +1691,14 @@ export const updateTripStatus = async (req: Request, res: Response) => {
 };
 
 /**
- * PATCH /trips/:id/end-time { ended_at } — correct when a finished trip ended
- * (the office closed it for the driver and the time was off). Completed trips
- * only: an invoiced trip's times are what was billed.
+ * PATCH /trips/:id/end-time { ended_at, stops_after_end? } — correct when a
+ * finished trip ended (the office closed it for the driver and the time was
+ * off). Completed trips only: an invoiced trip's times are what was billed.
+ *
+ * stops_after_end ('move' | 'clear'): stop times recorded after the new end are
+ * pulled back to it, or cleared (TRP-0509: the driver tapped the last stop a day
+ * late, and the end time alone left it "arrived 16 Dec 13:53"). Left out (older
+ * app builds): only the end time changes, as before.
  */
 export const updateTripEndTime = async (req: Request, res: Response) => {
   try {
@@ -1708,9 +1713,20 @@ export const updateTripEndTime = async (req: Request, res: Response) => {
     const problem = endTimeProblem(trip, endedAt);
     if (problem) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: problem } });
     const userId = isUuid((req as any).user?.id) ? (req as any).user.id : undefined;
-    const updated = await prisma.trip.update({ where: { id: trip.id }, data: { actual_end: endedAt, updated_by: userId } });
-    void logAuditEvent({ req, action: 'TRIP_END_TIME_CHANGED', entityType: 'Trip', entityId: trip.id, metadata: { from: trip.actual_end?.toISOString() ?? null, to: endedAt.toISOString() } });
-    res.json({ success: true, data: { id: updated.id, actual_end: updated.actual_end } });
+    const mode = stopsAfterEndOf(req.body?.stops_after_end);
+    const { updated, stops } = await prisma.$transaction(async (tx) => {
+      const stops = mode ? await pullStopsBackToEnd(tx, trip.id, endedAt, mode) : [];
+      const updated = await tx.trip.update({ where: { id: trip.id }, data: { actual_end: endedAt, updated_by: userId } });
+      return { updated, stops };
+    });
+    void logAuditEvent({
+      req,
+      action: 'TRIP_END_TIME_CHANGED',
+      entityType: 'Trip',
+      entityId: trip.id,
+      metadata: { from: trip.actual_end?.toISOString() ?? null, to: endedAt.toISOString(), ...(stops.length ? { stops_after_end: mode, stops } : {}) },
+    });
+    res.json({ success: true, data: { id: updated.id, actual_end: updated.actual_end, stops_changed: stops.length } });
   } catch (error) {
     logger.error({ err: error }, 'updateTripEndTime error:');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to change the end time' } });
@@ -2323,6 +2339,8 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
     const tz = (await prisma.settings.findFirst({ select: { timezone: true } }))?.timezone || 'Asia/Riyadh';
 
     const updates: { id: string; data: { actual_arrival?: Date | null; actual_departure?: Date | null } }[] = [];
+    // Times taken away, for the audit log (TRP-0509: a stop the truck never went to).
+    const cleared: { stop_id: string; arrival: string | null; departure: string | null }[] = [];
     for (const row of input) {
       const stop = byId.get(row.stop_id);
       if (!stop) {
@@ -2347,6 +2365,13 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
         });
       }
       if (Object.keys(data).length) updates.push({ id: stop.id, data });
+      if ((data.actual_arrival === null && stop.actual_arrival) || (data.actual_departure === null && stop.actual_departure)) {
+        cleared.push({
+          stop_id: stop.id,
+          arrival: data.actual_arrival === null ? stop.actual_arrival?.toISOString() ?? null : null,
+          departure: data.actual_departure === null ? stop.actual_departure?.toISOString() ?? null : null,
+        });
+      }
     }
 
     // Stops the operator still has to fix were left out of the save: their screenshots stay to check.
@@ -2378,7 +2403,10 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
       return tx.document.updateMany({ where: { id: { in: ids } }, data: { status: DocStatus.Verified, verified_by: verifiedBy } });
     });
 
-    res.json({ success: true, data: { stops_updated: updates.length, screenshots_verified: verified.count } });
+    if (cleared.length) {
+      void logAuditEvent({ req, action: 'TRIP_STOP_TIMES_CLEARED', entityType: 'Trip', entityId: tripId, metadata: { stops: cleared } });
+    }
+    res.json({ success: true, data: { stops_updated: updates.length, stops_cleared: cleared.length, screenshots_verified: verified.count } });
   } catch (error) {
     logger.error({ err: error }, 'Failed to confirm trip times');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to confirm trip times' } });
