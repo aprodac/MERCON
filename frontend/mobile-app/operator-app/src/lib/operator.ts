@@ -1712,8 +1712,8 @@ export const operatorService = {
    * Only changed times are sent; an empty list confirms the tapped times. */
   async confirmTripTimes(
     tripId: string,
-    /** `clear`: the stop wasn't reached — its arrival and departure are taken away. */
-    stops: { stop_id: string; actual_arrival?: string; actual_departure?: string; clear?: boolean }[],
+    /** null removes that time; removing arrived removes left too. */
+    stops: { stop_id: string; actual_arrival?: string | null; actual_departure?: string | null }[],
     /** Stops left out because their times still have a problem: their screenshots stay to check. */
     keepPendingStopIds: string[] = [],
   ): Promise<{ stops_updated: number; screenshots_verified: number }> {

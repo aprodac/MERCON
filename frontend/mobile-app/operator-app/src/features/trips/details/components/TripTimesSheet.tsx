@@ -16,7 +16,7 @@ import { sortedStops, stopName } from '../tripDetailsModel';
 import { ACTION, INK, MUTED } from './parts';
 import { TimeWheel } from './TimeWheel';
 import { ZoomableImage } from '../../../../components/ZoomableImage';
-import { Check, ChevronLeft, ChevronRight, Maximize2, Minimize2, ScanText, XCircle } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight, Maximize2, Minimize2, ScanText } from 'lucide-react-native';
 
 /** Drop-offs show planned and arrived only — when the truck left doesn't matter there. */
 export const isDropoff = (st: { stop_type?: string | null }) => /drop|deliver/i.test(st.stop_type ?? '');
@@ -94,11 +94,6 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
   const shots = focused.length ? focused : allShots;
 
   const [typed, setTyped] = useState<Record<string, Record<Field, string>>>({});
-  /**
-   * Stops marked "not reached": their tapped times are taken away on Save (TRP-0509 —
-   * the driver tapped the last stop a day late; only moving the time was possible).
-   */
-  const [cleared, setCleared] = useState<Record<string, boolean>>({});
   /** A day the operator set for a time (YYYY-MM-DD), when the inferred one is wrong. */
   const [typedDate, setTypedDate] = useState<Record<string, Partial<Record<Field, string>>>>({});
   const [shotIdx, setShotIdx] = useState(0);
@@ -116,6 +111,11 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
    */
   const { height: winH } = useWindowDimensions();
   const editShotH = Math.max(120, Math.min(300, Math.round(winH * 0.94 - 600)));
+  /**
+   * Times the operator removed (a wrong tap — TestFlight 16 Dec: "How to remove this time").
+   * Removing "Arrived" removes "Left" too: a stop the truck didn't reach, it didn't leave.
+   */
+  const [removed, setRemoved] = useState<Record<string, true>>({});
   /** Which time the wheels are editing: index into stops × FIELDS. */
   const [active, setActive] = useState<number | null>(null);
 
@@ -123,16 +123,15 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
   const [shownFor, setShownFor] = useState(false);
   if (visible !== shownFor) {
     setShownFor(visible);
-    if (visible) { setTyped({}); setTypedDate({}); setCleared({}); setShotIdx(0); setTall(false); setActive(null); setOnlyStop(stopId ?? null); }
+    if (visible) { setTyped({}); setTypedDate({}); setRemoved({}); setShotIdx(0); setTall(false); setActive(null); setOnlyStop(stopId ?? null); }
   }
 
-  // A stop marked "not reached" counts as having no times, so the stops around it are checked without it.
   const rows: StopTimeRow[] = stops.map((s) => ({
     stopId: s.id,
-    recordedArrival: cleared[s.id] ? null : s.actual_arrival,
-    recordedDeparture: cleared[s.id] ? null : s.actual_departure,
-    arrival: cleared[s.id] ? '' : typed[s.id]?.arrival ?? '',
-    departure: cleared[s.id] ? '' : typed[s.id]?.departure ?? '',
+    recordedArrival: removed[s.id] ? null : s.actual_arrival,
+    recordedDeparture: removed[s.id] ? null : s.actual_departure,
+    arrival: typed[s.id]?.arrival ?? '',
+    departure: typed[s.id]?.departure ?? '',
     leftFollowsArrival: isDropoff(s),
     arrivalDate: typedDate[s.id]?.arrival,
     departureDate: typedDate[s.id]?.departure,
@@ -150,19 +149,10 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
   // What the operator actually changed: a drop-off's hidden "Left" pulled back on its own rides
   // along when saving, but doesn't make an untouched sheet say "Save 1 stop".
   const edited = resolved.filter((r, i) => !bad(r) && (r.arrival.changed || (r.departure.changed && !isDropoff(stops[i]))));
-  /** Stops with tapped times the operator marked "not reached". */
-  const clearedIds = stops.filter((st) => cleared[st.id] && (st.actual_arrival || st.actual_departure)).map((st) => st.id);
-  const editCount = edited.length + clearedIds.length;
-  const hasError = badStops.length > 0 && editCount === 0;
-  /** Take a stop's tapped times away (or put them back): "the truck never went there on this trip". */
-  const markCleared = (stopId: string, on: boolean) => {
-    setCleared((c) => ({ ...c, [stopId]: on }));
-    if (on) {
-      setTyped((t) => ({ ...t, [stopId]: { arrival: '', departure: '' } }));
-      setTypedDate((t) => ({ ...t, [stopId]: {} }));
-      setActive(null);
-    }
-  };
+  /** Stops whose wrong time is removed and nothing typed in its place. */
+  const removals = stops.filter((st) => removed[st.id] && (st.actual_arrival || st.actual_departure) && !typed[st.id]?.arrival && !typed[st.id]?.departure);
+  const changedCount = edited.filter((r) => !removed[r.stopId] || !removals.some((x) => x.id === r.stopId)).length + removals.length;
+  const hasError = badStops.length > 0 && changedCount === 0;
 
   const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock : null);
   /** "17 Oct" — said instead of "+1d" when a time falls on another day than the trip's first stop (TestFlight: "why +1 day"). */
@@ -170,6 +160,14 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
 
   const set = (stopId: string, field: Field, value: string) =>
     setTyped((t) => ({ ...t, [stopId]: { ...(t[stopId] ?? { arrival: '', departure: '' }), [field]: value } }));
+  /** Remove a stop's recorded times, or bring them back. */
+  const removeTimes = (stopId: string, on: boolean) => {
+    setRemoved((r) => { const n = { ...r }; if (on) n[stopId] = true; else delete n[stopId]; return n; });
+    if (on) {
+      setTyped((t) => ({ ...t, [stopId]: { arrival: '', departure: '' } }));
+      setTypedDate((t) => ({ ...t, [stopId]: {} }));
+    }
+  };
 
   /** What a time box shows: the picked time, else the time on record. */
   const shown = (idx: number) => {
@@ -278,8 +276,8 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
 
   /** Closing with times changed and not saved asks first, so a stray tap doesn't lose the work. */
   const close = () => {
-    if (!editCount || saving) { onClose(); return; }
-    Alert.alert('Discard your changes?', `${editCount} stop${editCount === 1 ? '' : 's'} changed and not saved.`, [
+    if (!changedCount || saving) { onClose(); return; }
+    Alert.alert('Discard your changes?', `${changedCount} stop${changedCount === 1 ? '' : 's'} changed and not saved.`, [
       { text: 'Keep editing', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: onClose },
     ]);
@@ -302,14 +300,16 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
       // changed one let the server pair it with its own copy of the other — and when that copy
       // differed, a correct 22:46 (7 Nov) → 05:00 (8 Nov) came back "left is before arrived"
       // (owner 15 Nov, TRP-0182).
-      await operatorService.confirmTripTimes(trip.id, [
-        ...(editCount ? changes : []).filter((c) => !cleared[c.stopId]).map((c) => ({
+      const rowsOut: { stop_id: string; actual_arrival?: string | null; actual_departure?: string | null }[] = (changedCount ? changes : [])
+        .filter((c) => !removals.some((x) => x.id === c.stopId))
+        .map((c) => ({
           stop_id: c.stopId,
-          ...(c.arrival.iso ? { actual_arrival: c.arrival.iso } : {}),
-          ...(c.departure.iso ? { actual_departure: c.departure.iso } : {}),
-        })),
-        ...clearedIds.map((id) => ({ stop_id: id, clear: true })),
-      ], badStops);
+          // A removed stop given a new time: its other time stays removed.
+          ...(c.arrival.iso ? { actual_arrival: c.arrival.iso } : removed[c.stopId] ? { actual_arrival: null } : {}),
+          ...(c.departure.iso ? { actual_departure: c.departure.iso } : removed[c.stopId] ? { actual_departure: null } : {}),
+        }));
+      for (const st of removals) rowsOut.push({ stop_id: st.id, actual_arrival: null });
+      await operatorService.confirmTripTimes(trip.id, rowsOut, badStops);
       onDone();
       onClose();
     } catch (e) {
@@ -410,34 +410,16 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
                     ) : null}
                     <Text style={[s.name, { flexShrink: 1 }]} numberOfLines={1}>{stopName(st, i)}</Text>
                   </View>
-                  {cleared[st.id] ? (
-                    <Text style={s.clearedHint} numberOfLines={1}>
-                      Not reached{'  ·  '}
-                      <Text style={s.link} onPress={() => markCleared(st.id, false)} accessibilityRole="button" accessibilityLabel={`Undo: keep ${stopName(st, i)}'s times`}>Undo</Text>
-                    </Text>
-                  ) : (
-                    <Text style={s.hint} numberOfLines={1}>
-                      {st.actual_arrival ? `tapped ${clock(st.actual_arrival)?.slice(0, 5)}${st.actual_departure ? `–${clock(st.actual_departure)?.slice(0, 5)}` : ''}` : 'not reached'}
-                    </Text>
-                  )}
+                  <Text style={s.hint} numberOfLines={1}>
+                    {st.actual_arrival ? `tapped ${clock(st.actual_arrival)?.slice(0, 5)}${st.actual_departure ? `–${clock(st.actual_departure)?.slice(0, 5)}` : ''}` : 'not reached'}
+                  </Text>
                 </View>
                 {FIELDS.map((field, f) => {
                   if (hidden(i * 2 + f)) return <View key={field} style={s.col} />;
                   const t = r[field];
                   const recorded = field === 'arrival' ? st.actual_arrival : st.actual_departure;
                   const idx = i * 2 + f;
-                  const value = typed[st.id]?.[field] || clock(recorded);
-                  if (cleared[st.id]) {
-                    return (
-                      <View key={field} style={s.col}>
-                        <TouchableOpacity activeOpacity={0.7} onPress={() => markCleared(st.id, false)} style={[s.input, s.inputCleared]}
-                          accessibilityLabel={`${stopName(st, i)} ${FIELD_LABEL[field]} cleared. Tap to put it back`}>
-                          <Text style={[s.inputText, s.inputClearedText]}>—</Text>
-                        </TouchableOpacity>
-                        {recorded ? <Text style={[s.note, s.noteStruck]} numberOfLines={1}>was {clock(recorded)?.slice(0, 5)}</Text> : null}
-                      </View>
-                    );
-                  }
+                  const value = typed[st.id]?.[field] || (removed[st.id] ? null : clock(recorded));
                   return (
                     <View key={field} style={s.col}>
                       <TouchableOpacity
@@ -448,7 +430,9 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
                       >
                         <Text style={[s.inputText, !value && s.inputEmpty, !typed[st.id]?.[field] && !!value && s.inputTapped]}>{value ? value.slice(0, 5) : 'set'}</Text>
                       </TouchableOpacity>
-                      {!t.error && t.changed ? (
+                      {removed[st.id] && recorded && !typed[st.id]?.[field] ? (
+                        <Text style={[s.note, { color: '#B42318' }]} numberOfLines={1}>removed</Text>
+                      ) : !t.error && t.changed ? (
                         <Text style={s.note} numberOfLines={1}>
                           {[t.dayOffset && t.iso ? dayOf(t.iso) : '', recorded ? `was ${clock(recorded)?.slice(0, 5)}` : 'new'].filter(Boolean).join(' · ')}
                         </Text>
@@ -484,9 +468,23 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
                 <Text style={[s.name, { flexShrink: 1 }]} numberOfLines={1}>{stopName(st, i)}</Text>
                 <Text style={s.hint}>· stop {i + 1} of {stops.length}</Text>
               </View>
-              {picked ? (
+              {removed[st.id] ? (
+                <TouchableOpacity onPress={() => removeTimes(st.id, false)} hitSlop={8} accessibilityRole="button">
+                  <Text style={s.link}>Undo remove</Text>
+                </TouchableOpacity>
+              ) : picked ? (
                 <TouchableOpacity onPress={() => { set(st.id, field, ''); setTypedDate((t) => ({ ...t, [st.id]: { ...(t[st.id] ?? {}), [field]: undefined } })); }} hitSlop={8}>
                   <Text style={s.link}>{recorded ? `Undo · tapped ${clock(recorded)}` : 'Clear'}</Text>
+                </TouchableOpacity>
+              ) : st.actual_arrival || st.actual_departure ? (
+                <TouchableOpacity
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove the times at ${stopName(st, i)}`}
+                  // No extra "are you sure": nothing changes until Save, and "Undo remove" brings it back.
+                  onPress={() => { removeTimes(st.id, true); setActive(null); }}
+                >
+                  <Text style={[s.link, { color: '#B42318' }]}>Remove time</Text>
                 </TouchableOpacity>
               ) : null}
             </View>
@@ -510,14 +508,6 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
               })}
             </View>
             {problemOf(i) ? <Text style={s.problem}>{problemOf(i)}</Text> : null}
-            {/* The driver tapped a stop the truck never went to (TRP-0509): take its times away. */}
-            {st.actual_arrival || st.actual_departure ? (
-              <TouchableOpacity style={s.clearBtn} onPress={() => markCleared(st.id, true)} activeOpacity={0.75} accessibilityRole="button"
-                accessibilityLabel={`${stopName(st, i)} was not reached. Clear its times`}>
-                <XCircle size={15} color="#B42318" strokeWidth={2.4} />
-                <Text style={s.clearText}>Not reached? Clear this stop's times</Text>
-              </TouchableOpacity>
-            ) : null}
             {/* The day, with ‹ › to move it (TestFlight 24 Oct: "a date column … for any confusion"). */}
             <View style={s.dayRow}>
               <TouchableOpacity style={s.dayBtn} onPress={() => shiftDay(active, -1)} hitSlop={6} accessibilityLabel="Day before">
@@ -599,23 +589,18 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
             </TouchableOpacity>
           ) : null}
           <Text style={[s.hint, { flex: 1 }]} numberOfLines={2}>
-            Tap a time to change it. Untouched times stay as the driver tapped them.
+            Tap a time to change or remove it. Untouched times stay as the driver tapped them.
           </Text>
         </View>
       )}
       <TouchableOpacity style={[s.btn, (saving || hasError) && { opacity: 0.5 }]} onPress={confirm} disabled={saving || hasError}>
         <Text style={s.btnText}>
-          {saving ? 'Saving…' : editCount ? `${saveLabel(edited.length, clearedIds.length)}${badStops.length ? ` · ${badStops.length} to fix later` : ''}` : badStops.length ? 'Fix the times in red' : 'Times are right'}
+          {saving ? 'Saving…' : changedCount ? `Save ${changedCount} stop${changedCount === 1 ? '' : 's'}${badStops.length ? ` · ${badStops.length} to fix later` : ''}` : badStops.length ? 'Fix the times in red' : 'Times are right'}
         </Text>
       </TouchableOpacity>
     </AppModal>
   );
 }
-
-const plural = (n: number) => `${n} stop${n === 1 ? '' : 's'}`;
-/** "Save 2 stops", "Save · clear 1 stop", "Save 2 stops · clear 1". */
-const saveLabel = (changed: number, cleared: number) =>
-  !cleared ? `Save ${plural(changed)}` : !changed ? `Save · clear ${plural(cleared)}` : `Save ${plural(changed)} · clear ${cleared}`;
 
 const s = StyleSheet.create({
   shot: { width: '100%', height: 200, borderRadius: 14, backgroundColor: '#F1F3F7' },
@@ -629,12 +614,6 @@ const s = StyleSheet.create({
   dotOn: { backgroundColor: INK, width: 16 },
   dotPending: { backgroundColor: '#F59E0B' },
   hint: { fontSize: 12, color: MUTED },
-  clearedHint: { fontSize: 12, color: '#B42318', fontWeight: '600' },
-  inputCleared: { borderStyle: 'dashed', borderColor: '#F04438', backgroundColor: '#FEF3F2' },
-  inputClearedText: { color: '#B42318' },
-  noteStruck: { textDecorationLine: 'line-through' },
-  clearBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 8, paddingVertical: 4 },
-  clearText: { fontSize: 13, fontWeight: '700', color: '#B42318' },
   tabs: { flexDirection: 'row', gap: 8, marginTop: 8 },
   tab: { flex: 1, borderRadius: 12, borderWidth: 1, borderColor: '#E4E4E7', backgroundColor: '#FAFAFB', paddingVertical: 7, paddingHorizontal: 10 },
   tabOn: { borderColor: INK, borderWidth: 2, backgroundColor: '#FFFFFF' },
