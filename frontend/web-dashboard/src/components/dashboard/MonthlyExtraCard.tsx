@@ -17,7 +17,7 @@ type Mode = 'monthly' | 'extra';
 const KEY = 'web_home_monthly_extra_v1';
 
 /** The trip states, in the bar's order, with the operator app's colours. */
-const KINDS: { kind: SetStatusKind; label: string; bar: string; border: string }[] = [
+export const KINDS: { kind: SetStatusKind; label: string; bar: string; border: string }[] = [
   { kind: 'done', label: 'Done', bar: 'bg-emerald-600', border: 'border-emerald-600' },
   { kind: 'leg2', label: 'Return leg', bar: 'bg-violet-600', border: 'border-violet-600' },
   { kind: 'road', label: 'On the road', bar: 'bg-blue-600', border: 'border-blue-600' },
@@ -25,7 +25,7 @@ const KINDS: { kind: SetStatusKind; label: string; bar: string; border: string }
   { kind: 'delayed', label: 'Delayed', bar: 'bg-rose-600', border: 'border-rose-600' },
   { kind: 'scheduled', label: 'To start', bar: 'bg-slate-300 dark:bg-slate-600', border: 'border-slate-300 dark:border-slate-600' },
 ];
-const KIND = Object.fromEntries(KINDS.map((k) => [k.kind, k])) as Record<SetStatusKind, (typeof KINDS)[number]>;
+export const KIND = Object.fromEntries(KINDS.map((k) => [k.kind, k])) as Record<SetStatusKind, (typeof KINDS)[number]>;
 
 const CHIP: Record<SetChipTone, string> = {
   neutral: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
@@ -48,7 +48,7 @@ const dayTitle = (day: string) => {
 const place = (s: string | null) => (s ? (s.split(' — ')[1] ?? s).trim() : null);
 const initials = (name?: string | null) => (name ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 /** "IMILE DELIVERY SAUDI LLC" → "Imile Delivery Saudi Llc"; acronyms (JDL) and mixed case stay (operator app's niceName). */
-function niceName(s?: string | null): string {
+export function niceName(s?: string | null): string {
   const v = (s || '').trim();
   if (!v || (v !== v.toLowerCase() && v !== v.toUpperCase())) return v;
   if (/^[A-Z0-9&]{2,4}$/.test(v)) return v;
@@ -264,7 +264,7 @@ function Stat({ icon: Icon, tone, text }: { icon: typeof Truck; tone: string; te
   );
 }
 
-function Logo({ name, src, size = 'size-11' }: { name: string; src?: string | null; size?: string }) {
+export function Logo({ name, src, size = 'size-11' }: { name: string; src?: string | null; size?: string }) {
   const [broken, setBroken] = useState(false);
   return (
     <span className={cn('flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-white text-xs font-extrabold text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300', size)}>
@@ -273,7 +273,7 @@ function Logo({ name, src, size = 'size-11' }: { name: string; src?: string | nu
   );
 }
 
-function Face({ name, src, className }: { name?: string | null; src?: string | null; className?: string }) {
+export function Face({ name, src, className }: { name?: string | null; src?: string | null; className?: string }) {
   const [broken, setBroken] = useState(false);
   const url = driverPhotoUrl(src);
   return (
