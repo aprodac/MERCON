@@ -150,11 +150,14 @@ export default function MaintenanceDetailsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['maintenance'] });
       queryClient.invalidateQueries({ queryKey: ['vehicles'] });
+      queryClient.invalidateQueries({ queryKey: ['expenses'] });
       if (record?.vehicleId) {
         queryClient.invalidateQueries({ queryKey: ['vehicle', record.vehicleId] });
       }
+      toast.success(`Service order ${record?.ref_id ?? ''} deleted, with its expense`.replace('  ', ' '));
       navigate('/maintenance');
     },
+    onError: (err: any) => toast.error(err?.response?.data?.error?.message || 'The service order could not be deleted.'),
   });
 
   const handleOpenEditModal = () => {
@@ -623,7 +626,7 @@ export default function MaintenanceDetailsPage() {
             <DialogDescription className="text-xs text-slate-500 mt-1">
               This deletes service order <strong className="font-mono text-slate-900 dark:text-slate-100">{orderNo}</strong>
               {vehicle ? <> for vehicle <strong className="text-slate-900 dark:text-slate-100">{vehicle.plate_number}</strong></> : null}.
-              The order number is released and will be reused by the next service order.
+              Its cost lines and its expense go too, and come out of the ledger and the truck's P&L. The order number is released and will be reused by the next service order.
             </DialogDescription>
           </DialogHeader>
 

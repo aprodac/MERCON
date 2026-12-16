@@ -35,7 +35,7 @@ const toDate = (value?: string | Date | null): Date | null => {
   return isNaN(d.getTime()) ? null : d;
 };
 
-import { syncAllMaintenanceRecordsToExpenses } from '../utils/syncMaintenanceExpense';
+import { deleteMaintenanceWithExpense, maintenanceLinks, syncAllMaintenanceRecordsToExpenses, syncSingleMaintenanceExpense } from '../utils/syncMaintenanceExpense';
 
 export const getExpenses = async (req: Request, res: Response) => {
   try {
@@ -91,10 +91,11 @@ export const getExpenses = async (req: Request, res: Response) => {
       if (row.category && SALARY_CATEGORIES.has(row.category)) salaryAmount += sum;
     }
 
-    const posted = await inLedgerExpenseIds(records.map((r) => r.id));
+    const [posted, links] = await Promise.all([inLedgerExpenseIds(records.map((r) => r.id)), maintenanceLinks(records)]);
     res.json({
       success: true,
-      data: records.map((r) => ({ ...r, ledger_posted: posted.has(r.id) })),
+      // maintenance: the service order an expense mirrors (edit and delete go through it)
+      data: records.map((r) => ({ ...r, ledger_posted: posted.has(r.id), maintenance: links.get(r.id) ?? null })),
       kpis: {
         total_amount: totalAmount,
         paid_amount: paidAmount,
@@ -174,7 +175,8 @@ export const getExpenseById = async (req: Request, res: Response) => {
         error: { code: 'NOT_FOUND', message: 'Expense not found' },
       });
     }
-    res.json({ success: true, data: record });
+    const links = await maintenanceLinks([record]);
+    res.json({ success: true, data: { ...record, maintenance: links.get(record.id) ?? null } });
   } catch (error) {
     res.status(500).json({
       success: false,
@@ -434,6 +436,11 @@ export const updateExpense = async (req: Request, res: Response) => {
       });
     }
 
+    // A service order's expense follows the order: only its payment can be set from here, and
+    // that is written to the order, so the next sync can't undo it.
+    const link = (await maintenanceLinks([existing])).get(existing.id);
+    if (link) return updateMaintenanceExpensePayment(req, res, existing, link);
+
     const data: any = { ...parseResult.data };
 
     // Check the links as they will be after the update, not just the fields sent
@@ -539,6 +546,63 @@ export const updateExpense = async (req: Request, res: Response) => {
   }
 };
 
+type FoundExpense = NonNullable<Awaited<ReturnType<typeof findExpenseByIdOrRef>>>;
+
+/**
+ * Sets the payment of a service order's expense by setting it on the order. Anything else is
+ * edited on the order itself.
+ */
+async function updateMaintenanceExpensePayment(req: Request, res: Response, existing: FoundExpense, link: { id: string; ref_id: string | null; status: string }) {
+  const order = link.ref_id ?? 'this service order';
+  const sent = Object.keys(req.body ?? {}).filter((k) => req.body[k] !== undefined);
+  if (!sent.every((k) => ['status', 'bill_paid_date', 'payment_account_id'].includes(k))) {
+    return res.status(409).json({
+      success: false,
+      error: { code: 'MAINTENANCE_LINKED', message: `This expense comes from service order ${order}. Edit the order; the expense follows it.`, maintenance_id: link.id },
+    });
+  }
+  const status = req.body.status ?? existing.status;
+  if (status === 'Paid' && link.status !== 'Completed') {
+    return res.status(409).json({
+      success: false,
+      error: { code: 'MAINTENANCE_OPEN', message: `Service order ${order} is still open. Close it first; the workshop is paid once the work is done.`, maintenance_id: link.id },
+    });
+  }
+  const account = status === 'Paid' ? ('payment_account_id' in req.body ? req.body.payment_account_id || null : existing.paymentAccountId) : null;
+  const problem = await checkPaymentAccount(account);
+  if (problem) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: problem } });
+
+  const userId = (req as any).user?.id;
+  await prisma.maintenanceRecord.update({
+    where: { id: link.id },
+    data: { payment_status: status === 'Paid' ? 'Paid' : 'Pending', paymentAccountId: account, updated_by: userId },
+  });
+  await syncSingleMaintenanceExpense(link.id);
+  const fresh = await findExpenseByIdOrRef(existing.id);
+  const ledger = await syncExpenseLedger(existing.id, userId);
+  res.json({ success: true, data: { ...fresh, ledger_posted: ledger.entries.length > 0, maintenance: link }, ledger });
+}
+
+/**
+ * Deletes an expense and reverses what it had posted (dated today, so closed periods keep their
+ * figures). A service order's expense goes with its order: deleting the expense alone was undone
+ * by the next sync, which made it again from the order.
+ */
+async function removeExpense(existing: FoundExpense, userId?: string): Promise<{ maintenance: string | null }> {
+  const link = (await maintenanceLinks([existing])).get(existing.id);
+  if (link) {
+    await deleteMaintenanceWithExpense(link.id, userId);
+    return { maintenance: link.ref_id };
+  }
+  await prisma.$transaction(async (tx) => {
+    // Gives back to the driver advance anything it had drawn
+    await moveAdvanceSpend(tx, existing.deletedAt ? null : { advanceId: existing.advanceId, amount: existing.amount, status: existing.status }, null);
+    await tx.expense.delete({ where: { id: existing.id } });
+  });
+  await syncExpenseLedger(existing.id, userId);
+  return { maintenance: null };
+}
+
 export const deleteExpense = async (req: Request, res: Response) => {
   try {
     const existing = await findExpenseByIdOrRef(req.params.id as string);
@@ -549,15 +613,13 @@ export const deleteExpense = async (req: Request, res: Response) => {
       });
     }
 
-    await prisma.$transaction(async (tx) => {
-      // Gives back to the driver advance anything it had drawn
-      await moveAdvanceSpend(tx, existing.deletedAt ? null : { advanceId: existing.advanceId, amount: existing.amount, status: existing.status }, null);
-      await tx.expense.delete({ where: { id: existing.id } });
-    });
-    // Reverses anything it had posted (dated today, so closed periods keep their figures)
-    await syncExpenseLedger(existing.id, (req as any).user?.id);
+    const { maintenance } = await removeExpense(existing, (req as any).user?.id);
 
-    res.json({ success: true, message: 'Expense permanently deleted successfully' });
+    res.json({
+      success: true,
+      message: maintenance ? `Expense and service order ${maintenance} deleted` : 'Expense permanently deleted successfully',
+      data: { maintenance_deleted: maintenance },
+    });
   } catch (error) {
     if (advanceErrorResponse(res, error)) return;
     logger.error({ err: error }, 'Failed to delete expense');
@@ -566,6 +628,33 @@ export const deleteExpense = async (req: Request, res: Response) => {
       error: { code: 'SERVER_ERROR', message: 'Failed to delete expense' },
     });
   }
+};
+
+/**
+ * Deletes several expenses, each as DELETE /:id would. One that can't be deleted doesn't stop the
+ * rest; the answer says which failed and why.
+ */
+export const bulkDeleteExpenses = async (req: Request, res: Response) => {
+  const parsed = z.object({ ids: z.array(z.string().min(1)).min(1).max(500) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Choose the expenses to delete.' } });
+  const userId = (req as any).user?.id;
+  let deleted = 0;
+  const maintenance: string[] = [];
+  const failed: { id: string; message: string }[] = [];
+  for (const id of [...new Set(parsed.data.ids)]) {
+    try {
+      const existing = await findExpenseByIdOrRef(id);
+      // Already gone, e.g. it went with a service order deleted a moment ago in this same list
+      if (!existing) continue;
+      const r = await removeExpense(existing, userId);
+      deleted += 1;
+      if (r.maintenance) maintenance.push(r.maintenance);
+    } catch (error: any) {
+      logger.error({ err: error, id }, 'Failed to delete expense in bulk');
+      failed.push({ id, message: error instanceof AccountingError ? error.message : 'Could not be deleted' });
+    }
+  }
+  res.json({ success: true, data: { deleted, maintenance_deleted: maintenance, failed } });
 };
 
 /** A paid expense's "paid from" must be a bank or cash account (Finance → Bank & cash). */

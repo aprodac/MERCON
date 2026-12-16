@@ -5,7 +5,7 @@ import { DOCUMENT_LIST_SELECT, DOCUMENT_FILES_SELECT } from '../utils/documentSe
 import { generateRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
 import { syncVehicleMaintenanceStatus, ACTIVE_MAINTENANCE_STATUSES } from '../utils/vehicleMaintenanceStatus';
-import { syncSingleMaintenanceExpense } from '../utils/syncMaintenanceExpense';
+import { deleteMaintenanceWithExpense, syncSingleMaintenanceExpense } from '../utils/syncMaintenanceExpense';
 import { buildSearchAnd } from '../utils/search';
 import { itemsProblem, orderTotals, type ItemInput } from '../services/maintenance/engine';
 
@@ -51,7 +51,7 @@ const toDate = (value?: string | Date | null): Date | null => {
 
 export const getMaintenanceRecords = async (req: Request, res: Response) => {
   try {
-    const { vehicle_id, status, maintenance_type, system, search, page = '1', per_page = '50' } = req.query;
+    const { vehicle_id, status, maintenance_type, system, search, workshop, payment_status, date_from, date_to, page = '1', per_page = '50' } = req.query;
 
     const pageNumber = parseInt(page as string);
     const limit = parseInt(per_page as string);
@@ -76,6 +76,25 @@ export const getMaintenanceRecords = async (req: Request, res: Response) => {
 
     if (system && system !== 'all') {
       whereClause.system = system as string;
+    }
+
+    if (typeof workshop === 'string' && workshop && workshop !== 'all') {
+      whereClause.workshop_name = { equals: workshop, mode: 'insensitive' };
+    }
+
+    // Owed to the workshop: open orders always are; a closed one until it's marked paid
+    if (payment_status === 'Pending') whereClause.OR = [{ payment_status: 'Pending' }, { status: { notIn: ['Completed', 'Cancelled'] } }];
+    if (payment_status === 'Paid') {
+      whereClause.payment_status = { not: 'Pending' };
+      whereClause.status = whereClause.status ?? 'Completed';
+    }
+
+    // Booked or taken in within these days (YYYY-MM-DD, both ends included)
+    const from = toDate(typeof date_from === 'string' ? date_from : null);
+    const to = toDate(typeof date_to === 'string' ? date_to : null);
+    if (from || to) {
+      if (to) to.setHours(23, 59, 59, 999);
+      whereClause.start_date = { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) };
     }
 
     const searchAnd = buildSearchAnd(search, MAINTENANCE_SEARCH_FIELDS);
@@ -869,6 +888,32 @@ export const returnVehicleToService = async (req: Request, res: Response) => {
   }
 };
 
+/**
+ * Deletes several service orders, each as DELETE /:id would (with its expense). One that can't
+ * be deleted doesn't stop the rest; the answer says which failed.
+ */
+export const bulkDeleteMaintenanceRecords = async (req: Request, res: Response) => {
+  const parsed = z.object({ ids: z.array(z.string().min(1)).min(1).max(500) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Choose the service orders to delete.' } });
+  const userId = (req as any).user?.id;
+  let deleted = 0;
+  let expenses = 0;
+  const failed: { id: string; message: string }[] = [];
+  for (const id of [...new Set(parsed.data.ids)]) {
+    try {
+      const existing = await findMaintenanceRecordByIdOrRef(id);
+      if (!existing) continue;
+      const r = await deleteMaintenanceWithExpense(existing.id, userId);
+      deleted += 1;
+      expenses += r?.expenseIds.length ?? 0;
+    } catch (error) {
+      logger.error({ err: error, id }, 'Failed to delete service order in bulk');
+      failed.push({ id, message: 'Could not be deleted' });
+    }
+  }
+  res.json({ success: true, data: { deleted, expenses_deleted: expenses, failed } });
+};
+
 export const deleteMaintenanceRecord = async (req: Request, res: Response) => {
   try {
     const recordId = req.params.id as string;
@@ -881,15 +926,12 @@ export const deleteMaintenanceRecord = async (req: Request, res: Response) => {
       });
     }
 
-    await prisma.maintenanceRecord.delete({
-      where: { id: existing.id }
-    });
+    // Takes its expense (and that expense's ledger entry) with it, and lets the truck out of
+    // the workshop if this order had put it there. It used to delete the order alone, leaving
+    // its expense in the Expenses list and the ledger.
+    const removed = await deleteMaintenanceWithExpense(existing.id, (req as any).user?.id);
 
-    // Deleting the order that put the vehicle in the workshop must let it out again.
-    await syncVehicleMaintenanceStatus(existing.vehicleId);
-    await syncSingleMaintenanceExpense(existing.id);
-
-    res.json({ success: true, message: 'Maintenance record deleted successfully' });
+    res.json({ success: true, message: 'Service order deleted', data: { expenses_deleted: removed?.expenseIds.length ?? 0 } });
   } catch (error) {
     logger.error({ err: error }, 'Failed to delete maintenance record');
     res.status(500).json({

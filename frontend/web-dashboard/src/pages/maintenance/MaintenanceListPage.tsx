@@ -1,13 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import { Building2, ChevronLeft, ChevronRight, Download, Plus, Search } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Building2, ChevronLeft, ChevronRight, Download, ExternalLink, Eye, MoreHorizontal, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { toast } from 'sonner';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import ManageWorkshopsModal from '@/components/maintenance/ManageWorkshopsModal';
 import ExportModal, { type ExportColumn } from '@/components/ui/ExportModal';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import ConfirmModal from '@/components/ui/ConfirmModal';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { PeriodControl } from '@/components/finance/kit/PeriodControl';
+import { resolvePeriodPreset, type PeriodPreset } from '@/lib/finance/pnlPeriodHelpers';
 import { Chip } from '@/components/ui/chip';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -67,10 +73,16 @@ export default function MaintenanceListPage() {
       if (!('page' in patch)) n.delete('page');
       return n;
     });
-  const setTab = (t: HubTab) => set({ tab: t === 'workshop' ? null : t, q: null, type: null, status: null });
+  const setTab = (t: HubTab) => set({ tab: t === 'workshop' ? null : t, q: null, type: null, status: null, workshop: null, pay: null, preset: null, from: null, to: null });
   const page = Math.max(1, Number(params.get('page')) || 1);
   const type = params.get('type') || ALL;
   const statusFilter = params.get('status') || ALL;
+  const workshop = params.get('workshop') || ALL;
+  const pay = (params.get('pay') as 'Paid' | 'Pending' | null) || null;
+  // History covers every date unless a period is picked
+  const preset = (params.get('preset') as PeriodPreset | null) || 'any';
+  const anyDate = preset === 'any';
+  const range = anyDate ? { from: '', to: '' } : preset === 'custom' ? { from: params.get('from') || '', to: params.get('to') || '' } : resolvePeriodPreset(preset);
   const [searchDraft, setSearchDraft] = useState(params.get('q') || '');
   const search = useDebouncedValue(searchDraft, 300);
   useEffect(() => {
@@ -87,6 +99,10 @@ export default function MaintenanceListPage() {
     status: tab === 'workshop' ? 'In_Progress' : tab === 'scheduled' ? 'Scheduled' : statusFilter === ALL ? undefined : statusFilter,
     maintenance_type: tab === 'history' && type !== ALL ? type : undefined,
     search: tab === 'history' ? params.get('q') || undefined : undefined,
+    workshop: tab === 'history' && workshop !== ALL ? workshop : undefined,
+    payment_status: tab === 'history' ? pay ?? undefined : undefined,
+    date_from: tab === 'history' ? range.from || undefined : undefined,
+    date_to: tab === 'history' ? range.to || undefined : undefined,
     page: tab === 'history' ? page : 1,
     per_page: tab === 'history' ? PER_PAGE : 200,
   };
@@ -99,6 +115,40 @@ export default function MaintenanceListPage() {
     return data;
   }, [list.data, tab]);
   const pages = list.data?.meta.total_pages ?? 1;
+  const filtered = tab === 'history' && Boolean(params.get('q') || type !== ALL || statusFilter !== ALL || workshop !== ALL || pay || !anyDate);
+  const workshops = useQuery({ queryKey: ['maintenance', 'workshops'], queryFn: maintenanceService.getWorkshops, enabled: tab === 'history', staleTime: 60_000 });
+
+  // ── Selection, delete ───────────────────────────────────────────────────
+  const queryClient = useQueryClient();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const listKey = JSON.stringify(listParams);
+  useEffect(() => setSelected(new Set()), [tab, listKey]);
+  const selectedRows = rows.filter((r) => selected.has(r.id));
+  const allOnPage = rows.length > 0 && rows.every((r) => selected.has(r.id));
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const pageCost = rows.reduce((s, r) => s + (Number(r.cost) || 0), 0);
+  const selectedCost = selectedRows.reduce((s, r) => s + (Number(r.cost) || 0), 0);
+  const [toDelete, setToDelete] = useState<MaintenanceRecord[] | null>(null);
+  const remove = useMutation({
+    mutationFn: (items: MaintenanceRecord[]) => maintenanceService.bulkDelete(items.map((r) => r.id)),
+    onSuccess: (r) => {
+      // Their expenses went too, and a truck may be out of the workshop now
+      ['maintenance', 'expenses', 'vehicles'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+      setSelected(new Set(r.failed.map((f) => f.id)));
+      setToDelete(null);
+      if (r.deleted > 0) toast.success(`${r.deleted} service ${r.deleted === 1 ? 'order' : 'orders'} deleted${r.expenses_deleted ? `, with ${r.expenses_deleted === 1 ? 'its expense' : `${r.expenses_deleted} expenses`}` : ''}`);
+      if (r.failed.length > 0) toast.error(`${r.failed.length} could not be deleted. They're still selected.`);
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.error?.message || 'The service orders could not be deleted.'),
+  });
+  const deleteCost = (toDelete ?? []).reduce((s, r) => s + (Number(r.cost) || 0), 0);
+  const deleteOpen = (toDelete ?? []).filter((r) => isOpen(r.status));
 
   const workCell = (r: MaintenanceRecord) => (
     <td className="max-w-[320px] px-3 py-2">
@@ -141,7 +191,24 @@ export default function MaintenanceListPage() {
             </div>
           </div>
 
-          {tab === 'history' && (
+          {ordersTab && selected.size > 0 ? (
+            <div className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-2">
+              <span className="text-xs font-medium text-foreground">
+                {selected.size} selected · <span className="fin-num">{cur()} {formatMoney(selectedCost)}</span>
+              </span>
+              <Button variant="ghost" size="sm" className="h-7 gap-1 text-xs" onClick={() => setSelected(new Set())}>
+                <X className="size-3.5" /> Clear
+              </Button>
+              <div className="ml-auto flex items-center gap-2">
+                <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => setExportOpen(true)}>
+                  <Download className="size-3.5" /> Export
+                </Button>
+                <Button size="sm" variant="outline" className={cn('h-8 gap-1.5 text-xs', TONE_CLASSES.negative.fg)} onClick={() => setToDelete(selectedRows)}>
+                  <Trash2 className="size-3.5" /> Delete
+                </Button>
+              </div>
+            </div>
+          ) : tab === 'history' && (
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
               <div className="relative">
                 <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -164,6 +231,43 @@ export default function MaintenanceListPage() {
                   <SelectItem value="Cancelled" className="text-xs">Cancelled</SelectItem>
                 </SelectContent>
               </Select>
+              <Select value={workshop} onValueChange={(v) => v && set({ workshop: v === ALL ? null : v })}>
+                <SelectTrigger className={cn('h-8 w-44 text-xs', workshop !== ALL && 'border-ring bg-muted/40')} aria-label="Workshop"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL} className="text-xs">All workshops</SelectItem>
+                  {(workshops.data ?? []).map((w) => <SelectItem key={w.name} value={w.name} className="text-xs">{w.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Select value={pay ?? ALL} onValueChange={(v) => v && set({ pay: v === ALL ? null : v })}>
+                <SelectTrigger className={cn('h-8 w-32 text-xs', pay && 'border-ring bg-muted/40')} aria-label="Payment"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL} className="text-xs">Any payment</SelectItem>
+                  <SelectItem value="Pending" className="text-xs">To pay</SelectItem>
+                  <SelectItem value="Paid" className="text-xs">Paid</SelectItem>
+                </SelectContent>
+              </Select>
+              <PeriodControl
+                preset={preset as PeriodPreset}
+                from={range.from}
+                to={range.to}
+                allowAll
+                onChange={({ preset: p, from, to }) =>
+                  !from && !to ? set({ preset: null, from: null, to: null }) : set({ preset: p, from: p === 'custom' ? from : null, to: p === 'custom' ? to : null })
+                }
+              />
+              {filtered && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-8 gap-1 text-xs text-muted-foreground"
+                  onClick={() => {
+                    setSearchDraft('');
+                    set({ q: null, type: null, status: null, workshop: null, pay: null, preset: null, from: null, to: null });
+                  }}
+                >
+                  <X className="size-3.5" /> Clear filters
+                </Button>
+              )}
               <Button variant="outline" size="sm" className="ml-auto h-8 gap-1.5 text-xs" onClick={() => setExportOpen(true)}>
                 <Download className="size-3.5" /> Export
               </Button>
@@ -180,6 +284,14 @@ export default function MaintenanceListPage() {
                 <table className="w-full min-w-[820px] text-xs">
                   <thead className="sticky top-0 z-10 bg-card text-[11px] text-muted-foreground">
                     <tr className="border-b text-left">
+                      <th className="w-9 py-2 pl-3">
+                        <Checkbox
+                          checked={allOnPage}
+                          onCheckedChange={() => setSelected(allOnPage ? new Set() : new Set(rows.map((r) => r.id)))}
+                          aria-label="Select all on this page"
+                          disabled={rows.length === 0}
+                        />
+                      </th>
                       {tab === 'history' && <th className="px-3 py-2 font-medium">In</th>}
                       <th className="px-3 py-2 font-medium">Truck</th>
                       <th className="px-3 py-2 font-medium">Work</th>
@@ -190,16 +302,17 @@ export default function MaintenanceListPage() {
                       {tab === 'history' && <th className="px-3 py-2 font-medium">Days out</th>}
                       {tab === 'history' && <th className="px-3 py-2 font-medium">Status</th>}
                       <th className="px-3 py-2 text-right font-medium">Cost</th>
+                      <th className="w-10" />
                     </tr>
                   </thead>
                   <tbody>
                     {list.isLoading &&
                       Array.from({ length: 6 }, (_, i) => (
-                        <tr key={i} className="border-b border-border/60"><td colSpan={7} className="px-3 py-2"><Skeleton className="h-5 w-full" /></td></tr>
+                        <tr key={i} className="border-b border-border/60"><td colSpan={10} className="px-3 py-2"><Skeleton className="h-5 w-full" /></td></tr>
                       ))}
                     {!list.isLoading && rows.length === 0 && (
                       <tr>
-                        <td colSpan={7} className="px-3 py-14 text-center">
+                        <td colSpan={10} className="px-3 py-14 text-center">
                           <p className="text-sm font-medium text-foreground">
                             {tab === 'workshop' ? 'Every truck is on the road' : tab === 'scheduled' ? 'Nothing booked' : 'No service orders match'}
                           </p>
@@ -215,7 +328,16 @@ export default function MaintenanceListPage() {
                       const tone = open ? stayTone(d, r.expected_end_date) : 'neutral';
                       const until = Math.ceil((new Date(r.start_date).getTime() - Date.now()) / 86_400_000);
                       return (
-                        <tr key={r.id} onClick={() => setViewId(r.id)} className={cn('cursor-pointer border-b border-border/60 hover:bg-muted/40', viewId === r.id && 'bg-muted/60')}>
+                        <tr
+                          key={r.id}
+                          tabIndex={0}
+                          onClick={() => setViewId(r.id)}
+                          onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && setViewId(r.id)}
+                          className={cn('group cursor-pointer border-b border-border/60 outline-none hover:bg-muted/40 focus-visible:bg-muted/60', (viewId === r.id || selected.has(r.id)) && 'bg-muted/60')}
+                        >
+                          <td className="py-2 pl-3" onClick={(e) => e.stopPropagation()}>
+                            <Checkbox checked={selected.has(r.id)} onCheckedChange={() => toggle(r.id)} aria-label={`Select ${r.ref_id ?? 'order'}`} />
+                          </td>
                           {tab === 'history' && <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{formatDate(r.start_date)}</td>}
                           <td className="whitespace-nowrap px-3 py-2">
                             <span className="font-semibold text-foreground">{r.vehicle?.plate_number ?? '—'}</span>
@@ -248,21 +370,45 @@ export default function MaintenanceListPage() {
                               <Chip tone={STATUS_TONE[r.status] ?? 'neutral'} size="sm">{STATUS_LABEL[r.status] ?? r.status}</Chip>
                             </td>
                           )}
-                          <td className="fin-num whitespace-nowrap px-3 py-2 text-right font-medium text-foreground">{Number(r.cost) > 0 ? formatMoney(r.cost) : <span className="text-muted-foreground">—</span>}</td>
+                          <td className="fin-num whitespace-nowrap px-3 py-2 text-right font-medium text-foreground">
+                            {Number(r.cost) > 0 ? formatMoney(r.cost) : <span className="text-muted-foreground">—</span>}
+                            {Number(r.cost) > 0 && (r.payment_status === 'Pending' || isOpen(r.status) || r.status === 'Scheduled') && (
+                              <span className={cn('block text-[10px] font-normal', TONE_CLASSES.warning.fg)}>To pay</span>
+                            )}
+                          </td>
+                          <td className="pr-2" onClick={(e) => e.stopPropagation()}>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon" className="size-7 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100 max-md:opacity-100" aria-label={`Actions for ${r.ref_id ?? 'order'}`}>
+                                  <MoreHorizontal className="size-4" />
+                                </Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-44">
+                                <DropdownMenuItem className="gap-2 text-xs" onSelect={() => setViewId(r.id)}><Eye className="size-3.5" /> Quick view</DropdownMenuItem>
+                                <DropdownMenuItem className="gap-2 text-xs" onSelect={() => navigate(`/maintenance/${r.id}/edit`)}><Pencil className="size-3.5" /> Edit</DropdownMenuItem>
+                                <DropdownMenuItem className="gap-2 text-xs" onSelect={() => navigate(`/maintenance/${r.id}`)}><ExternalLink className="size-3.5" /> Full details</DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem className={cn('gap-2 text-xs', TONE_CLASSES.negative.fg)} onSelect={() => setToDelete([r])}><Trash2 className="size-3.5" /> Delete</DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          </td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
               </div>
-              {tab === 'history' && pages > 1 && (
+              {rows.length > 0 && (
                 <div className="flex shrink-0 items-center justify-between border-t px-3 py-2 text-xs text-muted-foreground">
-                  <span>{list.data?.meta.total ?? 0} orders</span>
-                  <span className="flex items-center gap-1">
+                  <span>
+                    {list.data?.meta.total ?? rows.length} {(list.data?.meta.total ?? rows.length) === 1 ? 'order' : 'orders'}
+                    {pages > 1 ? ' · this page' : ''} · <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(pageCost)}</span>
+                  </span>
+                  {tab === 'history' && pages > 1 && <span className="flex items-center gap-1">
                     <Button variant="ghost" size="icon" className="size-7" disabled={page <= 1} onClick={() => set({ page: String(page - 1) })} aria-label="Previous page"><ChevronLeft className="size-4" /></Button>
                     {page} / {pages}
                     <Button variant="ghost" size="icon" className="size-7" disabled={page >= pages} onClick={() => set({ page: String(page + 1) })} aria-label="Next page"><ChevronRight className="size-4" /></Button>
-                  </span>
+                  </span>}
                 </div>
               )}
             </>
@@ -270,7 +416,20 @@ export default function MaintenanceListPage() {
         </Card>
       </div>
 
-      <OrderSheet id={viewId} onOpenChange={(o) => !o && setViewId(null)} />
+      <OrderSheet id={viewId} onOpenChange={(o) => !o && setViewId(null)} onDelete={(r) => setToDelete([r])} />
+      <ConfirmModal
+        isOpen={toDelete !== null}
+        onClose={() => setToDelete(null)}
+        onConfirm={() => toDelete && remove.mutate(toDelete)}
+        title={toDelete && toDelete.length > 1 ? `Delete ${toDelete.length} service orders?` : `Delete ${toDelete?.[0]?.ref_id ?? 'this service order'}?`}
+        description={
+          `${toDelete && toDelete.length > 1 ? 'Their' : 'Its'} cost lines and ${toDelete && toDelete.length > 1 ? 'expenses' : 'expense'} (${cur()} ${formatMoney(deleteCost)}) go too, and come out of the ledger and the truck's P&L.` +
+          (deleteOpen.length ? ` ${deleteOpen.map((r) => r.vehicle?.plate_number ?? r.ref_id).join(', ')} ${deleteOpen.length === 1 ? 'leaves' : 'leave'} the workshop.` : '')
+        }
+        confirmLabel="Delete"
+        variant="destructive"
+        isLoading={remove.isPending}
+      />
       <ManageWorkshopsModal open={workshopsOpen} onOpenChange={setWorkshopsOpen} />
       <ExportModal
         isOpen={exportOpen}
@@ -282,7 +441,7 @@ export default function MaintenanceListPage() {
         subtitle="Fleet maintenance"
         filteredData={rows}
         allData={rows}
-        selectedData={[]}
+        selectedData={selectedRows}
         totalCount={list.data?.meta.total ?? rows.length}
         columns={EXPORT_COLUMNS}
         filters={[]}

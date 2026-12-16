@@ -1,6 +1,69 @@
 import { prisma } from '../db';
 import { logger } from './logger';
 import { syncExpenseLedger } from './expenseLedger';
+import { syncVehicleMaintenanceStatus } from './vehicleMaintenanceStatus';
+
+/**
+ * A service order's expense carries its key twice: ref_id `EXP-MNT-<key>` and a `[MNT-<key>]`
+ * tag at the start of the description, where key is the order's ref_id (MNT-003), or the first
+ * six characters of its id for an order without one.
+ */
+const mirrorKey = (record: { ref_id: string | null; id: string }) => record.ref_id || record.id.slice(0, 6);
+const mirrorWhere = (key: string) => ({
+  category: 'Maintenance',
+  OR: [{ ref_id: `EXP-MNT-${key}` }, { description: { contains: `[MNT-${key}]` } }],
+});
+
+/** The key of the service order an expense mirrors, or null for an expense entered by hand. */
+export function maintenanceKeyOfExpense(e: { category: string; ref_id: string | null; description: string | null }): string | null {
+  if (e.category !== 'Maintenance') return null;
+  if (e.ref_id?.startsWith('EXP-MNT-')) return e.ref_id.slice('EXP-MNT-'.length) || null;
+  const tag = e.description?.match(/^\[MNT-([^\]]+)\]/);
+  return tag ? tag[1] : null;
+}
+
+export type MaintenanceLink = { id: string; ref_id: string | null; status: string; payment_status: string | null };
+
+/**
+ * The service orders a page of expenses mirrors, keyed by expense id. An expense whose order is
+ * gone maps to nothing.
+ */
+export async function maintenanceLinks(
+  expenses: { id: string; category: string; ref_id: string | null; description: string | null }[],
+): Promise<Map<string, MaintenanceLink>> {
+  const keyed = expenses.map((e) => ({ id: e.id, key: maintenanceKeyOfExpense(e) })).filter((x): x is { id: string; key: string } => !!x.key);
+  const out = new Map<string, MaintenanceLink>();
+  if (keyed.length === 0) return out;
+  const records = await prisma.maintenanceRecord.findMany({
+    where: { deletedAt: null, ref_id: { in: [...new Set(keyed.map((k) => k.key))] } },
+    select: { id: true, ref_id: true, status: true, payment_status: true },
+  });
+  const byKey = new Map(records.map((r) => [r.ref_id as string, r]));
+  for (const k of keyed) {
+    const r = byKey.get(k.key);
+    if (r) out.set(k.id, r);
+  }
+  return out;
+}
+
+/**
+ * Deletes a service order together with its cost lines and the expense that mirrors it, takes
+ * that expense back out of the ledger (reversed today, so closed periods keep their figures) and
+ * lets the truck out of the workshop if this was its open order.
+ */
+export async function deleteMaintenanceWithExpense(recordId: string, userId?: string): Promise<{ expenseIds: string[] } | null> {
+  const record = await prisma.maintenanceRecord.findUnique({ where: { id: recordId }, select: { id: true, ref_id: true, vehicleId: true } });
+  if (!record) return null;
+  const mirrored = await prisma.expense.findMany({ where: mirrorWhere(mirrorKey(record)), select: { id: true } });
+  const expenseIds = mirrored.map((m) => m.id);
+  await prisma.$transaction([
+    prisma.expense.deleteMany({ where: { id: { in: expenseIds } } }),
+    prisma.maintenanceRecord.delete({ where: { id: record.id } }),
+  ]);
+  for (const id of expenseIds) await syncExpenseLedger(id, userId);
+  await syncVehicleMaintenanceStatus(record.vehicleId);
+  return { expenseIds };
+}
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -22,8 +85,9 @@ export async function syncSingleMaintenanceExpense(maintenanceId: string): Promi
 
     if (!record) return;
 
-    const expRefId = `EXP-MNT-${record.ref_id || record.id.slice(0, 6)}`;
-    const mntTag = `[MNT-${record.ref_id || record.id.slice(0, 6)}]`;
+    const key = mirrorKey(record);
+    const expRefId = `EXP-MNT-${key}`;
+    const mntTag = `[MNT-${key}]`;
 
     // If maintenance record is deleted, delete corresponding expense
     if (record.deletedAt) {
@@ -56,15 +120,18 @@ export async function syncSingleMaintenanceExpense(maintenanceId: string): Promi
         category: 'Maintenance',
         OR: [{ ref_id: expRefId }, { description: { contains: mntTag } }],
       },
+      // A live row before a deleted one
+      orderBy: { deletedAt: { sort: 'asc', nulls: 'first' } },
     });
 
     if (existingExpense) {
-      // If the expense was soft-deleted by user, do not resurrect or recreate it
-      if (existingExpense.deletedAt) {
-        return;
-      }
+      // Order numbers are reused after a delete, so a soft-deleted expense of an older order with
+      // this number can be left behind. Its ref_id is unique, which blocked the new order from ever
+      // getting an expense: take the row over instead.
+      const revived = !!existingExpense.deletedAt;
       // Runs on every expenses list load: only touch the row (and the ledger) when something changed
       const changed =
+        revived ||
         Number(existingExpense.amount) !== amount ||
         Number(existingExpense.vat_amount) !== vatAmount ||
         existingExpense.paymentAccountId !== paymentAccountId ||
@@ -85,6 +152,7 @@ export async function syncSingleMaintenanceExpense(maintenanceId: string): Promi
           vehicleId: record.vehicleId,
           expense_date: expenseDate,
           description,
+          ...(revived ? { deletedAt: null, deleted_by: null, isActive: true, created_by: record.created_by } : {}),
         },
       });
       await syncExpenseLedger(existingExpense.id);

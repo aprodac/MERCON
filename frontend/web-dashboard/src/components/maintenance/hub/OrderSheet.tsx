@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck, ExternalLink, Loader2, Pencil, Truck, Wrench } from 'lucide-react';
+import { CalendarCheck, ExternalLink, Loader2, Pencil, Trash2, Truck, Wrench } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chip';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
-import { maintenanceService } from '@/services/maintenanceService';
+import { maintenanceService, type MaintenanceRecord } from '@/services/maintenanceService';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { TYPE_TONE, daysIn, isOpen, stayTone } from '@/lib/maintenance/hub';
 import { cn } from '@/lib/utils';
@@ -28,7 +28,7 @@ const KIND_LABEL = { part: 'Part', labour: 'Labour', other: 'Other' } as const;
  * One service order at a glance: the truck, how long it's been off the road, the cost lines, and
  * the next step (take it in, return it to service, edit).
  */
-export function OrderSheet({ id, onOpenChange }: { id: string | null; onOpenChange: (open: boolean) => void }) {
+export function OrderSheet({ id, onOpenChange, onDelete }: { id: string | null; onOpenChange: (open: boolean) => void; onDelete?: (r: MaintenanceRecord) => void }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const q = useQuery({ queryKey: ['maintenance', 'detail', id], queryFn: () => maintenanceService.getById(id!), enabled: Boolean(id) });
@@ -148,6 +148,11 @@ export function OrderSheet({ id, onOpenChange }: { id: string | null; onOpenChan
             </div>
 
             <div className="flex flex-wrap justify-end gap-2 border-t p-4">
+              {onDelete && (
+                <Button variant="ghost" size="sm" className={cn('mr-auto h-8 gap-1.5 rounded-full text-xs', TONE_CLASSES.negative.fg)} onClick={() => onDelete(r)} disabled={busy}>
+                  <Trash2 className="size-3.5" /> Delete
+                </Button>
+              )}
               <Button variant="outline" size="sm" className="h-8 gap-1.5 rounded-full text-xs" onClick={() => navigate(`/maintenance/${r.id}/edit`)} disabled={busy}>
                 <Pencil className="size-3.5" /> Edit
               </Button>

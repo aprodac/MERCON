@@ -2,14 +2,14 @@ import type { ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, BookOpenCheck, CheckCircle2, Copy, Pencil, Route, Trash2, Truck, User } from 'lucide-react';
+import { AlertTriangle, ArrowRight, BookOpenCheck, CheckCircle2, Copy, Pencil, Route, Trash2, Truck, User, Wrench } from 'lucide-react';
 
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chip';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
 import { expenseService, type Expense } from '@/services/expenseService';
-import { categoryTone, driverName, expenseRef } from '@/lib/expenses/expenseMeta';
+import { categoryTone, driverName, expenseRef, expenseText } from '@/lib/expenses/expenseMeta';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
 import { cur } from '@/lib/currency';
@@ -29,6 +29,7 @@ export function ExpenseQuickView({
   onClose,
   onEdit,
   onDuplicate,
+  onOpenOrder,
   onDelete,
   onMarkPaid,
   markingPaid,
@@ -37,6 +38,8 @@ export function ExpenseQuickView({
   onClose: () => void;
   onEdit: (e: Expense) => void;
   onDuplicate: (e: Expense) => void;
+  /** Opens the service order a service order's expense comes from. */
+  onOpenOrder?: (e: Expense) => void;
   onDelete: (e: Expense) => void;
   onMarkPaid: (e: Expense) => void;
   markingPaid: boolean;
@@ -98,12 +101,20 @@ export function ExpenseQuickView({
                     <CheckCircle2 className="size-3.5" /> Mark as paid
                   </Button>
                 )}
-                <Button size="sm" variant="outline" className="h-8 gap-1.5 bg-background text-xs" onClick={() => onEdit(e)}>
-                  <Pencil className="size-3.5" /> Edit
-                </Button>
-                <Button size="sm" variant="outline" className="h-8 gap-1.5 bg-background text-xs" onClick={() => onDuplicate(e)}>
-                  <Copy className="size-3.5" /> Duplicate
-                </Button>
+                {e.maintenance ? (
+                  <Button size="sm" variant="outline" className="h-8 gap-1.5 bg-background text-xs" onClick={() => onEdit(e)}>
+                    <Wrench className="size-3.5" /> Edit service order
+                  </Button>
+                ) : (
+                  <>
+                    <Button size="sm" variant="outline" className="h-8 gap-1.5 bg-background text-xs" onClick={() => onEdit(e)}>
+                      <Pencil className="size-3.5" /> Edit
+                    </Button>
+                    <Button size="sm" variant="outline" className="h-8 gap-1.5 bg-background text-xs" onClick={() => onDuplicate(e)}>
+                      <Copy className="size-3.5" /> Duplicate
+                    </Button>
+                  </>
+                )}
                 <Button size="sm" variant="outline" className="h-8 gap-1.5 bg-background text-xs" onClick={() => onDelete(e)}>
                   <Trash2 className="size-3.5" /> Delete
                 </Button>
@@ -111,6 +122,19 @@ export function ExpenseQuickView({
             </SheetHeader>
 
             <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+              {e.maintenance && (
+                <button
+                  type="button"
+                  onClick={() => onOpenOrder?.(e)}
+                  className="flex w-full items-start gap-2.5 rounded-xl border border-dashed bg-muted/30 p-3 text-left text-xs hover:bg-muted/60"
+                >
+                  <Wrench className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                  <span>
+                    <span className="block font-semibold text-foreground">From service order {e.maintenance.ref_id}</span>
+                    <span className="text-muted-foreground">Its amount, truck and workshop follow the order. Edit the order to change them; deleting this expense deletes the order too.</span>
+                  </span>
+                </button>
+              )}
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
                 <Field label="Payment method">{e.payment_method || '—'}</Field>
                 <Field label="Status">{pending ? 'Waiting to be paid' : 'Paid'}</Field>
@@ -194,7 +218,7 @@ export function ExpenseQuickView({
 
               <section className="space-y-1">
                 <h3 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Description</h3>
-                <p className="whitespace-pre-line text-sm text-foreground">{e.description || <span className="text-muted-foreground">None</span>}</p>
+                <p className="whitespace-pre-line text-sm text-foreground">{expenseText(e) || <span className="text-muted-foreground">None</span>}</p>
               </section>
 
               <Button variant="outline" size="sm" asChild className="h-8 w-full gap-1.5 text-xs">
