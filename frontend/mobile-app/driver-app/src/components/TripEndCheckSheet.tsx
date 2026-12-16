@@ -42,6 +42,11 @@ interface Props {
 }
 
 const AMBER = '#B54708';
+/**
+ * Keeps a place name in its own direction: an Arabic stop name inside an English (or
+ * Urdu) line otherwise reorders the words around it ("22 — الرياض h 04 min").
+ */
+const isolate = (s: string) => `\u2068${s}\u2069`;
 
 export function TripEndCheckSheet({ visible, kind, last, gapMs, stopName, duty, busy, onNow, onEndedThen, onClose }: Props) {
   const { t } = useLanguage();
@@ -58,15 +63,15 @@ export function TripEndCheckSheet({ visible, kind, last, gapMs, stopName, duty, 
   const thenTitle = finishing
     ? `${t('end_check_at_last', 'At my last update')}`
     : duty ? t('end_check_no_duty', 'No — the duty ended then') : t('end_check_no', 'No — the trip ended then');
-  const thenSub = `${formatDayTime(last.at)}${last.what ? ` · ${last.what}` : ''}`;
+  const thenSub = `${formatDayTime(last.at)}${last.what ? ` · ${isolate(last.what)}` : ''}`;
   const nowTitle = finishing
     ? t('end_check_now', 'Just now')
     : t('end_check_yes', 'Yes, I am still on this trip');
   const nowSub = finishing
     ? formatDayTime(now)
     : kind === 'arrive'
-      ? `${t('end_check_arrived_now', 'Arrived now')}${stopName ? ` · ${stopName}` : ''} · ${formatTime(now)}`
-      : `${t('end_check_send_now', 'Send now')}${stopName ? ` · ${stopName}` : ''}`;
+      ? `${t('end_check_arrived_now', 'Arrived now')}${stopName ? ` · ${isolate(stopName)}` : ''} · ${formatTime(now)}`
+      : `${t('end_check_send_now', 'Send now')}${stopName ? ` · ${isolate(stopName)}` : ''}`;
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -74,9 +79,12 @@ export function TripEndCheckSheet({ visible, kind, last, gapMs, stopName, duty, 
         <View style={s.sheet}>
           <View style={s.iconWrap}><Hourglass size={26} color={AMBER} strokeWidth={2.2} /></View>
           <Text style={s.title}>{title}</Text>
-          <Text style={s.body}>
-            {t('end_check_last', 'Your last update was')} <Text style={s.bold}>{thenSub}</Text> — <Text style={s.bold}>{ago}</Text> {t('end_check_ago', 'ago')}.
-          </Text>
+          {/* Two lines, so the time ago never mixes with a place name in another script. */}
+          <Text style={s.body}>{t('end_check_last', 'Your last update was')} <Text style={s.bold}>{ago}</Text> {t('end_check_ago', 'ago')}:</Text>
+          <View style={s.lastBox}>
+            <Text style={s.lastWhat} numberOfLines={1}>{last.what ? isolate(last.what) : t('ext_screenshot', 'screenshot')}</Text>
+            <Text style={s.lastAt}>{formatDayTime(last.at)}</Text>
+          </View>
 
           <TouchableOpacity style={[s.opt, s.optMain]} activeOpacity={0.85} disabled={busy} onPress={onEndedThen} accessibilityRole="button">
             <View style={[s.optIcon, { backgroundColor: '#FEF0C7' }]}><Flag size={20} color={AMBER} /></View>
@@ -110,8 +118,11 @@ const s = StyleSheet.create({
   sheet: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, paddingBottom: 30, gap: 10 },
   iconWrap: { width: 52, height: 52, borderRadius: 26, backgroundColor: '#FFFAEB', alignItems: 'center', justifyContent: 'center', alignSelf: 'center' },
   title: { fontSize: 21, fontWeight: '800', color: Colors.gray900, textAlign: 'center' },
-  body: { fontSize: 15, color: Colors.gray600, textAlign: 'center', lineHeight: 21, marginBottom: 6 },
+  body: { fontSize: 15, color: Colors.gray600, textAlign: 'center', lineHeight: 21 },
   bold: { fontWeight: '800', color: Colors.gray900 },
+  lastBox: { alignSelf: 'center', alignItems: 'center', backgroundColor: Colors.gray50, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 8, marginTop: -4, marginBottom: 6 },
+  lastWhat: { fontSize: 16, fontWeight: '800', color: Colors.gray900 },
+  lastAt: { fontSize: 14, color: Colors.gray600, marginTop: 1, fontVariant: ['tabular-nums'] },
   opt: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1.5, borderColor: Colors.gray200, borderRadius: 16, padding: 14 },
   optMain: { borderColor: '#FDB022', backgroundColor: '#FFFCF5' },
   optIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
