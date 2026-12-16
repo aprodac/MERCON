@@ -11,6 +11,7 @@ import {
   createExpense,
   updateExpense,
   deleteExpense,
+  bulkDeleteExpenses,
 } from '../controllers/expenseController';
 import { scanReceipt } from '../controllers/receiptScanController';
 import { authenticateJWT } from '../middlewares/auth';
@@ -32,6 +33,8 @@ router.get('/ledger/setup', getExpenseLedgerSetup);
 router.put('/ledger/setup', authorizeRoles('Admin'), updateExpenseLedgerSetup);
 router.post('/ledger/post-unposted', authorizeRoles('Admin'), postUnpostedExpenses);
 router.post('/', createExpense);
+// Several at once (before '/:id')
+router.post('/bulk-delete', bulkDeleteExpenses);
 router.get('/:id', getExpenseById);
 router.patch('/:id', updateExpense);
 router.delete('/:id', deleteExpense);
