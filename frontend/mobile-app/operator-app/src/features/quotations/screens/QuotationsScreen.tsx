@@ -187,11 +187,12 @@ export default function QuotationsScreen() {
     const remove = async () => {
       setBusy(true);
       try {
-        if (free.length) await quotationsApi.bulkDelete(free.map((q) => q.id));
+        // The trip counts can be a moment old: anything the API still finds in use is kept, the rest deleted.
+        const r = free.length ? await quotationsApi.bulkDeleteUnused(free.map((q) => q.id)) : { deleted: 0, used: [] };
         finish();
+        if (r.used.length) Alert.alert(`Kept ${r.used.length}`, `${r.used.length === 1 ? 'It was' : 'They were'} just used by a trip. Set ${r.used.length === 1 ? 'it' : 'them'} not active instead, or delete on the web.`);
       } catch (e) {
-        const inUse = (e as { response?: { status?: number } })?.response?.status === 409;
-        Alert.alert('Not deleted', inUse ? 'Some of these are used by trips. Set them not active instead, or delete them on the web.' : getApiErrorMessage(e));
+        Alert.alert('Not deleted', getApiErrorMessage(e));
       } finally {
         setBusy(false);
       }

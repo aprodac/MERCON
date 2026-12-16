@@ -369,33 +369,60 @@ export default function QuotationListPage() {
     });
   };
 
-  const handleBulkDelete = async () => {
+  // A 409 from the API: some of the picked quotations are used by trips (nothing was deleted).
+  const [bulkBlocked, setBulkBlocked] = useState<{ ids: string[]; trips: number } | null>(null);
+  const [singleBlocked, setSingleBlocked] = useState<{ trips: number } | null>(null);
+  const usedByTrips = (err: any) => {
+    const e = err?.response?.status === 409 ? err.response.data?.error : null;
+    return e?.details?.canForce ? e.details as { linkedTripsCount?: number; blockedIds?: string[] } : null;
+  };
+  const closeBulkDelete = () => {
+    setIsBulkDeleteModalOpen(false);
+    setBulkBlocked(null);
+  };
+
+  /** `mode`: all = ask the API (refused if any is used), others = only the ones no trip uses, force = all, detaching trips. */
+  const handleBulkDelete = async (mode: 'all' | 'others' | 'force' = 'all') => {
     if (selectedIds.size === 0) return;
     setIsBulkDeleting(true);
+    const blocked = new Set(bulkBlocked?.ids ?? []);
+    const idsArray = Array.from(selectedIds).filter((id) => mode !== 'others' || !blocked.has(id));
     try {
-      const idsArray = Array.from(selectedIds);
-      await quotationService.bulkDelete(idsArray);
-      toast.success(`Deleted ${idsArray.length} commercial route(s) successfully`);
-      setSelectedIds(new Set());
-      setIsBulkDeleteModalOpen(false);
+      if (idsArray.length) await quotationService.bulkDelete(idsArray, mode === 'force');
+      toast.success(`Deleted ${idsArray.length} quotation${idsArray.length === 1 ? '' : 's'}`);
+      setSelectedIds(mode === 'others' ? new Set(blocked) : new Set());
+      closeBulkDelete();
       queryClient.invalidateQueries({ queryKey: ['quotations'] });
     } catch (err: any) {
-      toast.error(err.message || 'Failed to delete selected quotations');
+      const used = usedByTrips(err);
+      if (used && mode !== 'force') {
+        // Keep the dialog open and ask what to do with the ones trips use.
+        setBulkBlocked({ ids: used.blockedIds ?? [], trips: used.linkedTripsCount ?? 0 });
+      } else {
+        toast.error(err.userMessage || err.message || 'Failed to delete selected quotations');
+      }
     } finally {
       setIsBulkDeleting(false);
     }
   };
 
+  const closeSingleDelete = () => {
+    setIsDeleteModalOpen(false);
+    setSingleBlocked(null);
+  };
+
   const handleDelete = async () => {
     if (!selectedQuotation) return;
     try {
-      await quotationService.delete(selectedQuotation.id);
+      await quotationService.delete(selectedQuotation.id, !!singleBlocked);
       toast.success('Quotation deleted successfully');
       queryClient.invalidateQueries({ queryKey: ['quotations'] });
-      setIsDeleteModalOpen(false);
+      closeSingleDelete();
       setSelectedQuotation(null);
     } catch (err: any) {
-      toast.error(err.message || 'Failed to delete quotation');
+      const used = usedByTrips(err);
+      if (used && !singleBlocked) setSingleBlocked({ trips: used.linkedTripsCount ?? 0 });
+      else toast.error(err.userMessage || err.message || 'Failed to delete quotation');
     }
   };
 
@@ -1002,24 +1029,42 @@ export default function QuotationListPage() {
       {/* Delete Confirmation Modal */}
       <ConfirmModal
         isOpen={isDeleteModalOpen}
-        onClose={() => setIsDeleteModalOpen(false)}
+        onClose={closeSingleDelete}
         onConfirm={handleDelete}
-        title="Delete quotation"
-        message="Are you sure you want to delete this commercial route quotation? Historical trips billed with this quotation will retain their commercial snapshot."
-        confirmLabel="Delete Route"
+        title={singleBlocked ? 'Used by trips' : 'Delete quotation'}
+        message={singleBlocked
+          ? `This quotation is used by ${singleBlocked.trips} trip${singleBlocked.trips === 1 ? '' : 's'}. Delete it anyway? The trips keep their price; only their link to this quotation is removed. Or set it inactive instead to stop offering it.`
+          : 'Are you sure you want to delete this commercial route quotation? Historical trips billed with this quotation will retain their commercial snapshot.'}
+        confirmLabel={singleBlocked ? 'Delete anyway' : 'Delete Route'}
         isDestructive
       />
 
-      {/* Bulk Delete Confirmation Modal */}
+      {/* Bulk Delete Confirmation Modal — a second step when some are used by trips (API 409). */}
       <ConfirmModal
         isOpen={isBulkDeleteModalOpen}
-        onClose={() => setIsBulkDeleteModalOpen(false)}
-        onConfirm={handleBulkDelete}
-        title={`Delete ${selectedIds.size} quotations`}
-        message={`Are you sure you want to delete ${selectedIds.size} selected commercial route(s)? Historical trips billed with these quotations will retain their commercial rate snapshots.`}
-        confirmLabel={isBulkDeleting ? 'Deleting...' : `Delete ${selectedIds.size} Routes`}
+        onClose={closeBulkDelete}
+        onConfirm={() => handleBulkDelete(bulkBlocked ? 'force' : 'all')}
+        isLoading={isBulkDeleting}
+        title={bulkBlocked
+          ? `${bulkBlocked.ids.length} of ${selectedIds.size} used by trips`
+          : `Delete ${selectedIds.size} quotations`}
+        message={bulkBlocked
+          ? `${bulkBlocked.ids.length === 1 ? 'It is' : 'They are'} used by ${bulkBlocked.trips} trip${bulkBlocked.trips === 1 ? '' : 's'}, so nothing was deleted yet. Delete all anyway (the trips keep their price; only their link to the quotation is removed), or delete only the ones no trip uses.`
+          : `Are you sure you want to delete ${selectedIds.size} selected commercial route(s)? Historical trips billed with these quotations will retain their commercial rate snapshots.`}
+        confirmLabel={isBulkDeleting ? 'Deleting...' : bulkBlocked ? `Delete all ${selectedIds.size} anyway` : `Delete ${selectedIds.size} Routes`}
         isDestructive
-      />
+      >
+        {bulkBlocked && selectedIds.size > bulkBlocked.ids.length && (
+          <Button
+            variant="outline"
+            className="w-full"
+            disabled={isBulkDeleting}
+            onClick={() => handleBulkDelete('others')}
+          >
+            Delete only the other {selectedIds.size - bulkBlocked.ids.length}
+          </Button>
+        )}
+      </ConfirmModal>
 
       {/* Excel Import Modal */}
       <ExcelImportDialog
