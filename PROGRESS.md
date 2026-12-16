@@ -750,7 +750,7 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ## 3. 🔜 What's next (remaining work)
 
-### Operator app — TestFlight build 171 feedback (15–16 Dec) — ✅ built 2026-12-16 on branch `claude/nice-darwin-x5hzo0`, not yet released (needs a new operator app build)
+### Operator app — TestFlight build 171 feedback (15–16 Dec) — ✅ released 2026-12-16 (Release PR #445 → mercon.tech; operator app iOS build 172 to TestFlight, Android to Play internal testing)
 
 - ✅ TRP-0521, "TT was 3 hours .. it took 3.1 hour .. still not showing delay" (`packages/shared-types/src/tripTransit.ts`):
   - A leg whose stops have no planned times now takes its TT from the customer's saved TT for the route (`given_tt_min`, filled from Transit times in `useTripDetails`), else, on the way back between the same two places, from the way out's TT (`ttFrom`).
@@ -765,7 +765,7 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 - ✅ TestFlight 16 Dec 10:52, "Replace option" (a truck's document viewer had only Send / Open with…): the viewer on a truck's Docs tab (`VehicleDetailsScreen.tsx`) now has **Replace**, which opens the Documents page on that truck with the document's sheet open (`/documents?kind=Vehicle&owner=…&type=<document type id>`; new file or edit its dates). Verified locally.
 - ✅ TestFlight 16 Dec 10:56, "How to remove this time" (Check times, a wrong tapped time): the time editor has **Remove time** (red) for a stop with a recorded time; the box shows "removed", **Undo remove** brings it back, and Save clears it. Removing "Arrived" removes "Left" too. API: `PATCH /trips/:id/confirm-times` now takes `actual_arrival` / `actual_departure` = `null` to clear (additive; old builds unaffected). Verified locally: TRP-0521's last stop arrival removed and saved as empty.
 
-### Quotations: several vehicle classes on one route (owner, 16 Dec: "under route 1 itself … a 10 TON quotation for a route, and there might be a 40 FEET quotation also … a button in that box … same everything, but vehicle class only changing") — ✅ built 2026-12-16 on branch `claude/nice-darwin-x5hzo0`, not yet released (web only; no server change, no migration)
+### Quotations: several vehicle classes on one route (owner, 16 Dec: "under route 1 itself … a 10 TON quotation for a route, and there might be a 40 FEET quotation also … a button in that box … same everything, but vehicle class only changing") — ✅ released 2026-12-16 (Release PR #445), not yet released (web only; no server change, no migration)
 
 - ✅ New / Edit quotation (`pages/quotations/AddQuotationPage.tsx`): each route card has a **Vehicle classes & rates** list (class · agreed rate + per trip/month · driver payout, ✕ to remove) and **+ Add another vehicle class for this route**. Origin, destination, stops and line type are the route's. The header lists the classes ("10 TON · 20 TON · 40 FEET").
 - ✅ Saved as before: each class is its own `Quotation` with the route's stops (`expandLines`); edit = the open quotation updated, added classes created. Review dialog, print, summary and totals use the expanded list; review button reads "Save N quotations".
