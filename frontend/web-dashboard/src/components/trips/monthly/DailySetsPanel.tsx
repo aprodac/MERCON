@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react';
 import { mergeMonthlyBoards, monthlySetDay, shiftDay, statusHeadline } from '@mercon/shared-types';
@@ -37,8 +37,10 @@ const heading = (day: string) => {
 export default function DailySetsPanel() {
   const navigate = useNavigate();
   const tz = useDeploymentTimezone();
-  const [customerId, setCustomerId] = useState<string | null>(null);
-  const [dayState, setDay] = useState<string | null>(null);
+  // Home's Monthly & Extra card links here with ?customer=…&day=… (its set row).
+  const [params] = useSearchParams();
+  const [customerId, setCustomerId] = useState<string | null>(params.get('customer'));
+  const [dayState, setDay] = useState<string | null>(/^\d{4}-\d{2}-\d{2}$/.test(params.get('day') ?? '') ? params.get('day') : null);
   const day = dayState ?? monthlySetDay(new Date(), tz);
 
   // Months holding the set, the previous set and the loads that spill past midnight.

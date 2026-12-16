@@ -100,7 +100,8 @@ export default function MonthlyTripsPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const [tab, setTab] = useState<'grid' | 'sets'>('grid');
+  // Home's Monthly & Extra card opens a customer's set here: ?tab=sets&customer=…&day=…
+  const [tab, setTab] = useState<'grid' | 'sets'>(searchParams.get('tab') === 'sets' ? 'sets' : 'grid');
   const [month, setMonth] = useState(currentMonthKey());
   const [search, setSearch] = useState('');
   const [companyId, setCompanyId] = useState('All');
