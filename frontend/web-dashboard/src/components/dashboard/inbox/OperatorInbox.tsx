@@ -331,7 +331,7 @@ interface Alert {
 /** GPS silence on a running trip worth flagging. */
 const QUIET_MINUTES = 30;
 
-function buildAlerts(units: LiveUnit[], trips: Trip[]): Alert[] {
+export function buildAlerts(units: LiveUnit[], trips: Trip[]): Alert[] {
   const out: Alert[] = [];
   const now = Date.now();
   for (const u of units) {
