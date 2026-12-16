@@ -233,8 +233,9 @@ function TripSummary({ trip, overview, f }: { trip: OperatorTripDetail; overview
     // Against the transit time, said plainly (TestFlight 11 Nov: "TT 5 h, driver took 6 h, not evident he's late").
     ...(tt.legs.length ? [{
       label: 'Against TT',
-      value: tt.delayed ? `Completed with delay · ${formatDuration(tt.overMin * 60)} over` : 'Within the TT',
-      color: tt.delayed ? TONE.red.fg : TONE.green.fg,
+      value: tt.delayed ? `Completed with delay · ${formatDuration(tt.overMin * 60)} over`
+        : tt.overMin > 0 ? `${formatDuration(tt.overMin * 60)} over · within the ${ON_TIME_GRACE_MIN} min margin` : 'Within the TT',
+      color: tt.delayed ? TONE.red.fg : tt.overMin > 0 ? TONE.amber.fg : TONE.green.fg,
     }] : []),
     // Under 1 km means the truck's GPS never reported the drive, not that it didn't move.
     { label: 'Distance driven', value: meters >= 1000 ? `${Math.round(meters / 1000)} km` : 'No GPS record' },

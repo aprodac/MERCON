@@ -137,3 +137,39 @@ test('a 10 / 12 hours duty has no TT legs', () => {
 test('without pins the stops in between are spaced evenly', () => {
   assert.deepEqual(roadShares([{}, {}, {}, {}]), [0, 1 / 3, 2 / 3, 1]);
 });
+
+// TRP-0521 (TestFlight 16 Dec 07:57): Khamis → Muhayil and back; the return stops have no planned
+// time. "TT was 3 hours .. it took 3.1 hour .. still not showing delay".
+const KHM = { location_lat: 18.30, location_lng: 42.73, location_name: 'khamis mushayt' };
+const MUH = { location_lat: 18.55, location_lng: 42.05, location_name: 'muhayil' };
+const trp0521 = (given?: number) => ({
+  rate_category: 'Round trip',
+  given_tt_min: given != null ? { 1: given } : null,
+  stops: [
+    { stop_sequence: 1, stop_type: 'Pickup', leg_index: 0, planned_arrival: R('2026-12-15T22:00'), actual_arrival: R('2026-12-15T22:05'), actual_departure: R('2026-12-15T23:00'), ...KHM },
+    { stop_sequence: 2, stop_type: 'Dropoff', leg_index: 0, planned_arrival: R('2026-12-16T01:00'), actual_arrival: R('2026-12-16T02:10'), ...MUH },
+    { stop_sequence: 3, stop_type: 'Pickup', leg_index: 1, actual_arrival: R('2026-12-16T06:18'), actual_departure: R('2026-12-16T06:18'), ...MUH },
+    { stop_sequence: 4, stop_type: 'Dropoff', leg_index: 1, actual_arrival: R('2026-12-16T09:23'), ...KHM },
+  ],
+});
+
+test('TRP-0521: a way back with no planned times takes the way out\'s TT', () => {
+  const back = transitLegs(trp0521()).find((L) => L.leg === 1)!;
+  assert.equal(back.ttMin, 180);
+  assert.equal(back.ttFrom, 'way_out');
+  const v = stopVerdict(trp0521(), 3);
+  assert.equal(v.minutes, 5); // 06:18 + 3 h = 09:18, arrived 09:23
+  assert.equal(v.state, 'on_time'); // within the grace: shown as "5 min over TT", not late
+});
+
+test('TRP-0521: the customer\'s saved TT comes before the way out\'s', () => {
+  const back = transitLegs(trp0521(150)).find((L) => L.leg === 1)!;
+  assert.equal(back.ttMin, 150);
+  assert.equal(back.ttFrom, 'saved');
+  assert.equal(stopVerdict(trp0521(150), 3).state, 'late');
+  assert.equal(tripTransitVerdict(trp0521(150)).delayed, true);
+});
+
+test('planned times still win over a saved TT', () => {
+  assert.equal(transitLegs(trp0521(999)).find((L) => L.leg === 0)!.ttFrom, 'planned');
+});

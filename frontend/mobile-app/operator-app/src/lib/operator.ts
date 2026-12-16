@@ -182,6 +182,8 @@ export interface OperatorTripDetail {
   /** Truck class and trip type as booked ("5 TON", "SINGLE_TRIP"). */
   vehicle_type?: string | null;
   rate_category?: string | null;
+  /** Set on the phone, not by the server: the customer's saved TT per leg, for legs with no planned times. */
+  given_tt_min?: Partial<Record<0 | 1, number | null>> | null;
 
   // Third-party / subcontracted trips.
   is_third_party?: boolean;

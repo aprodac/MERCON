@@ -109,6 +109,11 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
   const draftBilled = useMemo(() => new Set(d?.lines.map((l) => l.tripChargeId).filter((x): x is string => !!x) ?? []), [d]);
   const [chargeOn, setChargeOn] = useState<Map<string, boolean>>(() => new Map());
   const [notes, setNotes] = useState(d?.notes ?? '');
+  // Bill one period (TestFlight 15 Dec: "Date of the invoice included, eg Nov 1 to Nov 30 / Nov 5 to Nov 30"):
+  // the trips finished in it are ticked, and the period goes in the note while the note is empty.
+  const [tripFrom, setTripFrom] = useState('');
+  const [tripTo, setTripTo] = useState('');
+  const [autoNote, setAutoNote] = useState('');
   const [termsText, setTermsText] = useState(d?.terms ?? '');
   const [po, setPo] = useState(d?.po_number ?? '');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -149,6 +154,20 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
     for (const t of ready) g.set(tripMonth(t), [...(g.get(tripMonth(t)) ?? []), t]);
     return [...g.entries()].slice(0, 3);
   }, [ready]);
+
+  const tripDay = (t: BillableTrip) => { const at = t.actual_end ?? t.planned_start; return at && !Number.isNaN(Date.parse(at)) ? riyadhYmd(at) : ''; };
+  const inPeriod = (t: BillableTrip, from: string, to: string) => { const day = tripDay(t); return !!day && (!from || day >= from) && (!to || day <= to); };
+  const periodTrips = tripFrom || tripTo ? ready.filter((t) => inPeriod(t, tripFrom, tripTo)) : [];
+  const applyPeriod = (from: string, to: string) => {
+    tap();
+    setTripFrom(from);
+    setTripTo(to);
+    if (from && to && from > to) return;
+    if (from || to) setPicked(new Set(ready.filter((t) => inPeriod(t, from, to)).map((t) => t.id)));
+    const yr = (v: string) => v.slice(0, 4) !== todayYmd().slice(0, 4);
+    const text = from && to ? `Trips ${ymdText(from, yr(from))} – ${ymdText(to, yr(to))}` : '';
+    if (!notes.trim() || notes === autoNote) { setNotes(text); setAutoNote(text); }
+  };
 
   const rate = Number(vat);
   // Only this customer's priced, billable trips count (picks from another customer drop out).
@@ -312,6 +331,19 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
               <Text style={f.hint}>No completed trips to bill for this customer. Add charges below.</Text>
             ) : (
               <>
+                {/* Bill one period: ticks the priced trips finished between these days. */}
+                <View style={{ gap: 6 }}>
+                  <View style={{ flexDirection: 'row', gap: 10 }}>
+                    <DateField label="Trips from" value={tripFrom} onChange={(v) => applyPeriod(v, tripTo)} placeholder="First day" clearable />
+                    <DateField label="Trips to" value={tripTo} onChange={(v) => applyPeriod(tripFrom, v)} placeholder="Last day" clearable />
+                  </View>
+                  {tripFrom && tripTo && tripFrom > tripTo ? (
+                    <Text style={s.readyWarn}>“Trips from” is after “Trips to”</Text>
+                  ) : tripFrom || tripTo ? (
+                    <Text style={f.hint}>{periodTrips.length ? `${periodTrips.length} trip${periodTrips.length === 1 ? '' : 's'} in this period · SAR ${sar(periodTrips.reduce((a, t) => a + t.billing_amount, 0), 0)} — ticked` : 'No priced trips finished in this period'}</Text>
+                  ) : null}
+                </View>
+
                 {pickedCount ? (
                   <View style={s.trips}>
                     {tripLines.slice(0, 4).map((t, i) => (

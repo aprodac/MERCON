@@ -259,7 +259,11 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                 {/* Never green beside a delay (TestFlight 1 Nov 15:40: "it's delayed but showing in green"):
                     a delay the driver reported here, or the trip flagged Delayed on its way to this stop. */}
                 {isNext ? <Chip label={tripDelayed ? 'Next · delayed' : 'Next'} tone={tripDelayed ? 'red' : 'blue'} solid /> : late != null ? (
-                  <Chip label={late > ON_TIME_GRACE_MIN ? `${late} min late` : delay ? 'Delayed' : 'On time'} tone={late > ON_TIME_GRACE_MIN || delay ? 'red' : 'green'} />
+                  // A few minutes over the TT is shown, in amber; late (red) only past the margin (TestFlight 16 Dec, TRP-0521).
+                  <Chip
+                    label={late > ON_TIME_GRACE_MIN ? `${minutesText(late)} late` : delay ? 'Delayed' : late > 0 && timing.role === 'deadline' ? `${minutesText(late)} over TT` : 'On time'}
+                    tone={late > ON_TIME_GRACE_MIN || delay ? 'red' : late > 0 && timing.role === 'deadline' ? 'amber' : 'green'}
+                  />
                 ) : behind != null ? (
                   // A stop in between is never "late": behind pace is a warning (owner, 15 Nov).
                   <Chip label={behind > ON_TIME_GRACE_MIN ? `${minutesText(behind)} behind pace` : delay ? 'Delayed' : 'On pace'} tone={behind > ON_TIME_GRACE_MIN ? 'amber' : delay ? 'red' : 'green'} />
@@ -277,7 +281,8 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                 </Text>
               ) : null}
               {st.actual_arrival ? (() => {
-                const { late: lateMin, behind: behindMin, role, due, dwell, movedDue } = timing;
+                const { late: lateMin, behind: behindMin, role, due, dwell, movedDue, ttFrom } = timing;
+                const byTT = ttFrom === 'saved' ? "by the customer's saved TT" : ttFrom === 'way_out' ? "by the way out's TT" : 'by transit time';
                 const pace = role === 'pace';
                 return (
                   <>
@@ -290,9 +295,11 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                     <Text style={s.timeNote}>
                       {pace
                         ? behindMin == null ? 'No transit time to pace by' : behindMin > ON_TIME_GRACE_MIN ? `${minutesText(behindMin)} behind pace` : delay ? 'Delay reported' : behindMin < -ON_TIME_GRACE_MIN ? `${minutesText(behindMin)} ahead of pace` : 'On pace'
-                        : lateMin == null ? 'No planned time' : lateMin > ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} late` : delay ? 'Delay reported' : lateMin < -ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} early` : 'On time'}
+                        : lateMin == null ? 'No planned time' : lateMin > ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} late` : delay ? 'Delay reported'
+                        : lateMin > 0 && role === 'deadline' ? `${minutesText(lateMin)} over TT · within the ${ON_TIME_GRACE_MIN} min margin`
+                        : lateMin < -ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} early` : 'On time'}
                       {dwell != null && !isDropoff(st) ? ` · ${minutesText(dwell)} at the stop` : ''}
-                      {!pace && movedDue ? ` · due ${f.time(movedDue)} by transit time` : ''}
+                      {!pace && movedDue ? ` · due ${f.time(movedDue)} ${byTT}` : ''}
                     </Text>
                   </>
                 );

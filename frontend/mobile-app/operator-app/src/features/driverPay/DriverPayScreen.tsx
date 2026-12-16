@@ -189,27 +189,41 @@ function PaySheet({ row, onClose, onPaid, onError }: { row: OwedRow; onClose: ()
   const [fromState, setFrom] = useState('');
   const [payAccState, setPayAcc] = useState('');
   const [day, setDay] = useState(todayYmd());
+  // Pay for a period only (TestFlight 15 Dec: "Select date range"): trips outside it are left owed.
+  const [rangeFrom, setRangeFrom] = useState('');
+  const [rangeTo, setRangeTo] = useState('');
   const [busy, setBusy] = useState(false);
   // Shown in the sheet itself: a toast would sit behind it.
   const [err, setErr] = useState<string | null>(null);
   const d = payable.data;
 
-  const picked = useMemo(() => pickedState ?? new Set((d?.trips ?? []).map(key)), [pickedState, d]);
-  const take = useMemo(() => {
+  const inRange = (t: { day: string }) => (!rangeFrom || t.day.slice(0, 10) >= rangeFrom) && (!rangeTo || t.day.slice(0, 10) <= rangeTo);
+  const shown = (d?.trips ?? []).filter(inRange);
+  const shownKeys = shown.map(key).join(',');
+  const picked = pickedState ?? new Set(shownKeys ? shownKeys.split(',') : []);
+  const setRange = (from: string, to: string) => {
+    // A new period ticks every trip in it again.
+    setRangeFrom(from);
+    setRangeTo(to);
+    setPicked(null);
+  };
+  const take = ((): Record<string, string> => {
     if (takeState) return takeState;
-    if (!d) return {} as Record<string, string>;
-    const rec = suggestRecovery(d.trips.reduce((t, x) => t + x.amount, 0), d.advances);
-    return Object.fromEntries(d.advances.map((a, i) => [a.id, rec[i] ? String(rec[i]) : ''])) as Record<string, string>;
-  }, [takeState, d]);
+    if (!d) return {};
+    const rec = suggestRecovery(d.trips.filter((x) => picked.has(key(x))).reduce((t, x) => t + x.amount, 0), d.advances);
+    return Object.fromEntries(d.advances.map((a, i) => [a.id, rec[i] ? String(rec[i]) : '']));
+  })();
   const payFrom = useMemo(() => [...(banks.data ?? [])].sort((a, b) => Number(b.is_cash) - Number(a.is_cash)), [banks.data]);
   const from = fromState || payFrom[0]?.accountId || '';
   const payAcc = payAccState || suggestPayAccount(accounts.data ?? []);
 
-  const chosen = (d?.trips ?? []).filter((t) => picked?.has(key(t)));
+  const chosen = shown.filter((t) => picked?.has(key(t)));
   const adv = (d?.advances ?? []).map((a) => ({ ...a, take: Number(take[a.id]) || 0 }));
   const tot = settleTotals(chosen.map((t) => t.amount), adv.map((a) => a.take));
   const accountSet = Boolean(d?.driver_pay_account_id);
-  const problem = !chosen.length ? 'Tick at least one trip'
+  const problem = rangeFrom && rangeTo && rangeFrom > rangeTo ? 'The “From” day is after the “To” day'
+    : !shown.length && (rangeFrom || rangeTo) ? 'No trips owed in this period'
+    : !chosen.length ? 'Tick at least one trip'
     : adv.some((a) => a.take - a.remaining > 0.005) ? 'An advance can’t be taken back for more than is left on it'
     : tot.deducted - tot.gross > 0.005 ? 'Advances taken back can’t be more than the trip pay'
     : tot.net > 0.005 && !from ? (payFrom.length ? 'Choose where the money comes from' : 'Add a bank or cash account on the web first')
@@ -217,7 +231,7 @@ function PaySheet({ row, onClose, onPaid, onError }: { row: OwedRow; onClose: ()
     : null;
 
   const toggle = (k: string) => { tap(); const n = new Set(picked ?? []); if (n.has(k)) n.delete(k); else n.add(k); setPicked(n); };
-  const allOn = !!d && chosen.length === d.trips.length;
+  const allOn = !!d && shown.length > 0 && chosen.length === shown.length;
 
   const pay = async () => {
     if (problem || busy) return;
@@ -264,13 +278,21 @@ function PaySheet({ row, onClose, onPaid, onError }: { row: OwedRow; onClose: ()
               <View style={{ gap: 8 }}>
                 <View style={s.secHead}>
                   <Text style={s.secTitle}>Trips</Text>
-                  <TouchableOpacity onPress={() => { tap(); setPicked(allOn ? new Set() : new Set(d.trips.map(key))); }}><Text style={f.link}>{allOn ? 'None' : 'All'}</Text></TouchableOpacity>
+                  <TouchableOpacity onPress={() => { tap(); setPicked(allOn ? new Set() : new Set(shown.map(key))); }}><Text style={f.link}>{allOn ? 'None' : 'All'}</Text></TouchableOpacity>
                 </View>
+                {/* Pay one period only: from / to the trip day. Empty = every owed trip. */}
+                <View style={{ flexDirection: 'row', gap: 10 }}>
+                  <DateField label="From" value={rangeFrom} onChange={(v) => setRange(v, rangeTo)} placeholder="First trip" clearable />
+                  <DateField label="To" value={rangeTo} onChange={(v) => setRange(rangeFrom, v)} placeholder="Last trip" clearable />
+                </View>
+                {rangeFrom || rangeTo ? (
+                  <Text style={s.meta}>{`${shown.length} of ${d.trips.length} trips in this period · ${money(shown.reduce((t, x) => t + x.amount, 0))}${shown.length < d.trips.length ? ' · the rest stay owed' : ''}`}</Text>
+                ) : null}
                 <View style={s.group}>
-                  {d.trips.map((t, i) => {
+                  {shown.map((t, i) => {
                     const on = !!picked?.has(key(t));
                     return (
-                      <TouchableOpacity key={key(t)} style={[s.tripRow, i < d.trips.length - 1 && s.rowLine]} onPress={() => toggle(key(t))} activeOpacity={0.7} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
+                      <TouchableOpacity key={key(t)} style={[s.tripRow, i < shown.length - 1 && s.rowLine]} onPress={() => toggle(key(t))} activeOpacity={0.7} accessibilityRole="checkbox" accessibilityState={{ checked: on }}>
                         <View style={[s.box, on && s.boxOn]}>{on ? <Check size={13} color="#fff" strokeWidth={3} /> : null}</View>
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text style={s.tripTitle} numberOfLines={1}>{niceName(t.customer) || t.refId || 'Trip'}</Text>
