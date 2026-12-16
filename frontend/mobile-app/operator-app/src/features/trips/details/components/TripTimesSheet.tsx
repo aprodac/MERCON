@@ -412,8 +412,8 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
                   </View>
                   {cleared[st.id] ? (
                     <Text style={s.clearedHint} numberOfLines={1}>
-                      Not reached · times cleared on Save{'  '}
-                      <Text style={s.link} onPress={() => markCleared(st.id, false)} accessibilityRole="button">Undo</Text>
+                      Not reached{'  ·  '}
+                      <Text style={s.link} onPress={() => markCleared(st.id, false)} accessibilityRole="button" accessibilityLabel={`Undo: keep ${stopName(st, i)}'s times`}>Undo</Text>
                     </Text>
                   ) : (
                     <Text style={s.hint} numberOfLines={1}>
@@ -605,12 +605,17 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
       )}
       <TouchableOpacity style={[s.btn, (saving || hasError) && { opacity: 0.5 }]} onPress={confirm} disabled={saving || hasError}>
         <Text style={s.btnText}>
-          {saving ? 'Saving…' : editCount ? `Save ${editCount} stop${editCount === 1 ? '' : 's'}${clearedIds.length ? ` · ${clearedIds.length} cleared` : ''}${badStops.length ? ` · ${badStops.length} to fix later` : ''}` : badStops.length ? 'Fix the times in red' : 'Times are right'}
+          {saving ? 'Saving…' : editCount ? `${saveLabel(edited.length, clearedIds.length)}${badStops.length ? ` · ${badStops.length} to fix later` : ''}` : badStops.length ? 'Fix the times in red' : 'Times are right'}
         </Text>
       </TouchableOpacity>
     </AppModal>
   );
 }
+
+const plural = (n: number) => `${n} stop${n === 1 ? '' : 's'}`;
+/** "Save 2 stops", "Save · clear 1 stop", "Save 2 stops · clear 1". */
+const saveLabel = (changed: number, cleared: number) =>
+  !cleared ? `Save ${plural(changed)}` : !changed ? `Save · clear ${plural(cleared)}` : `Save ${plural(changed)} · clear ${cleared}`;
 
 const s = StyleSheet.create({
   shot: { width: '100%', height: 200, borderRadius: 14, backgroundColor: '#F1F3F7' },
