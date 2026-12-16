@@ -760,6 +760,7 @@ export function transitTripOf(trip: OperatorTripDetail) {
     rate_category: trip.rate_category ?? null,
     planned_start: trip.planned_start ?? null,
     actual_start: trip.actual_start ?? null,
+    given_tt_min: trip.given_tt_min ?? null,
     stops: (trip.stops ?? []).filter((s) => !(s as { deletedAt?: string | null }).deletedAt),
   };
 }
@@ -796,8 +797,11 @@ export function stopTiming(trip: OperatorTripDetail, st: Stop) {
   const dwell = st.actual_arrival && st.actual_departure
     ? Math.max(0, Math.round((new Date(st.actual_departure).getTime() - new Date(st.actual_arrival).getTime()) / 60000))
     : null;
+  const ttFrom = x?.p ? transitLegs(x.t).find((L) => L.leg === x.p!.leg)?.ttFrom ?? null : null;
   return {
     role,
+    /** Where the leg's TT came from: its planned times, the customer's saved TT, or the way out's. */
+    ttFrom,
     /** Minutes past due at a deadline (negative = early); null for a stop in between. */
     late: role === 'pace' ? null : minutes,
     /** Minutes behind pace at a stop in between (negative = ahead). */

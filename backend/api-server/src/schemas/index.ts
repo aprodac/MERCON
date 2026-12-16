@@ -496,8 +496,9 @@ export const dismissScreenshotsBulkBody = z.object({
 export const confirmTripTimesBody = z.object({
   stops: z.array(z.object({
     stop_id: z.string().uuid(),
-    actual_arrival: z.string().datetime({ offset: true }).optional(),
-    actual_departure: z.string().datetime({ offset: true }).optional(),
+    /** null removes a wrong time (TestFlight 16 Dec: "How to remove this time"). */
+    actual_arrival: z.string().datetime({ offset: true }).nullable().optional(),
+    actual_departure: z.string().datetime({ offset: true }).nullable().optional(),
   })).max(100),
   /** Stops whose times still have a problem: their screenshots stay "to check". */
   keep_pending_stop_ids: z.array(z.string().uuid()).max(100).optional(),

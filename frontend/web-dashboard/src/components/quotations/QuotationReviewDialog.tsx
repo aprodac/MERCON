@@ -97,7 +97,7 @@ export function QuotationReviewDialog({
   const validity = validFrom || validTo
     ? `valid ${validFrom ? fmtDate(validFrom) : 'from today'} → ${validTo ? fmtDate(validTo) : 'no end date'}`
     : 'valid from today, no end date';
-  const saveLabel = rows.length > 1 ? `Save ${rows.length} routes` : 'Save quotation';
+  const saveLabel = rows.length > 1 ? `Save ${rows.length} quotations` : 'Save quotation';
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -176,8 +176,8 @@ export function QuotationReviewDialog({
               rows.length === 1
                 ? 'No driver pay yet — it’s asked when the trip is booked.'
                 : missingPay === rows.length
-                ? `None of the ${rows.length} routes has driver pay yet — it’s asked when the trip is booked.`
-                : `${missingPay} of ${rows.length} routes ${missingPay === 1 ? 'has' : 'have'} no driver pay yet — it’s asked when the trip is booked.`
+                ? `None of the ${rows.length} quotations has driver pay yet — it’s asked when the trip is booked.`
+                : `${missingPay} of ${rows.length} quotations ${missingPay === 1 ? 'has' : 'have'} no driver pay yet — it’s asked when the trip is booked.`
             )}
           </span>
           <div className="flex shrink-0 items-center gap-2">

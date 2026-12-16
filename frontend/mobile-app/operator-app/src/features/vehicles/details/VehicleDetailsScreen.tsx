@@ -10,7 +10,7 @@ import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ChevronRight, FileText, Fuel, MapPin, MapPinOff, MessageCircle, Navigation, Phone, Plus, Send, SquarePen, Truck, UserRoundCog, Wrench, type LucideIcon } from 'lucide-react-native';
+import { ArrowLeft, ChevronRight, FileText, Fuel, MapPin, MapPinOff, MessageCircle, Navigation, Pencil, Phone, Plus, Send, SquarePen, Truck, UserRoundCog, Wrench, type LucideIcon } from 'lucide-react-native';
 import { EmptyHint, SectionLabel, TabIcon, Tile, FactRow } from '@/components/pageCues';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
@@ -70,7 +70,8 @@ export default function VehicleDetailsScreen() {
   const [driverSheet, setDriverSheet] = useState(false);
   const [packOpen, setPackOpen] = useState(false);
   /** The truck's documents in the in-app viewer (PDF or photo, swipe to the next). */
-  const [docView, setDocView] = useState<{ docs: ViewerDocument[]; index: number } | null>(null);
+  /** typeOf: viewer document id → its document type id, for Replace. */
+  const [docView, setDocView] = useState<{ docs: ViewerDocument[]; index: number; typeOf: Map<string, string> } | null>(null);
   const [drivers, setDrivers] = useState<OperatorDriverOption[] | null>(null);
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [workshopOpen, setWorkshopOpen] = useState(false);
@@ -498,7 +499,8 @@ export default function VehicleDetailsScreen() {
                         subtitle: [vehicle.plate_number, y.document?.expiry_date ? `Expires ${fmtDay(y.document.expiry_date.slice(0, 10))}` : null].filter(Boolean).join(' · '),
                       }));
                       const index = filed.indexOf(x);
-                      if (index >= 0) setDocView({ docs, index });
+                      const typeOf = new Map(filed.map((y) => [y.document!.id, y.documentType.id]));
+                      if (index >= 0) setDocView({ docs, index, typeOf });
                     }}
                   />
                 ))
@@ -548,7 +550,21 @@ export default function VehicleDetailsScreen() {
         onClose={() => setWorkshopOpen(false)}
         onDone={(message) => { setToast({ message, type: 'success' }); v.refresh(); }}
       />
-      <DocumentViewer docs={docView?.docs ?? null} startIndex={docView?.index ?? 0} onClose={() => setDocView(null)} />
+      <DocumentViewer
+        docs={docView?.docs ?? null}
+        startIndex={docView?.index ?? 0}
+        onClose={() => setDocView(null)}
+        extraAction={{
+          label: 'Replace',
+          icon: Pencil,
+          // The Documents page opens this document's sheet: new file, or edit its expiry date.
+          onPress: (d) => {
+            const type = docView?.typeOf.get(d.id);
+            setDocView(null);
+            setTimeout(() => router.push({ pathname: '/documents', params: { kind: 'Vehicle', owner: vehicle.id, ...(type ? { type } : {}) } }), 350);
+          },
+        }}
+      />
       {vehicle && packOpen ? (
         <DocumentPackSheet visible onClose={() => setPackOpen(false)} kind="Vehicle" ownerId={vehicle.id} ownerName={vehicle.plate_number || 'Truck'} />
       ) : null}

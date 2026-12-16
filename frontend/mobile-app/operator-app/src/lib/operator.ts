@@ -182,6 +182,8 @@ export interface OperatorTripDetail {
   /** Truck class and trip type as booked ("5 TON", "SINGLE_TRIP"). */
   vehicle_type?: string | null;
   rate_category?: string | null;
+  /** Set on the phone, not by the server: the customer's saved TT per leg, for legs with no planned times. */
+  given_tt_min?: Partial<Record<0 | 1, number | null>> | null;
 
   // Third-party / subcontracted trips.
   is_third_party?: boolean;
@@ -1707,7 +1709,8 @@ export const operatorService = {
    * Only changed times are sent; an empty list confirms the tapped times. */
   async confirmTripTimes(
     tripId: string,
-    stops: { stop_id: string; actual_arrival?: string; actual_departure?: string }[],
+    /** null removes that time; removing arrived removes left too. */
+    stops: { stop_id: string; actual_arrival?: string | null; actual_departure?: string | null }[],
     /** Stops left out because their times still have a problem: their screenshots stay to check. */
     keepPendingStopIds: string[] = [],
   ): Promise<{ stops_updated: number; screenshots_verified: number }> {

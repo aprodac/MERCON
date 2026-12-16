@@ -89,6 +89,7 @@ interface FiledDocument {
   doc_type?: string | null;
   file_url: string | null;
   expiry_date: string | null;
+  issue_date?: string | null;
   files?: { id: string; file_url: string }[];
 }
 
@@ -206,6 +207,17 @@ const toIso = (ddmmyyyy: string): string | null => {
   const d = new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1]), 12);
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 };
+/** An ISO date as the date picker's dd/mm/yyyy (the day as the phone shows it). */
+const fromIso = (iso: string | null | undefined): string => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+};
+/** dd/mm/yyyy as "24 Oct 2026". */
+const dayText = (ddmmyyyy: string): string => {
+  const iso = toIso(ddmmyyyy);
+  return iso ? new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+};
 const todayText = () => {
   const d = new Date();
   return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
@@ -214,7 +226,7 @@ const todayText = () => {
 export default function DocumentsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const params = useLocalSearchParams<{ kind?: string; owner?: string }>();
+  const params = useLocalSearchParams<{ kind?: string; owner?: string; type?: string }>();
   const startKind: Kind = params.kind === 'Vehicle' ? 'Vehicle' : 'Driver';
   const fromOwner = params.owner || null;
   const [kind, setKind] = useState<Kind>(startKind);
@@ -308,6 +320,16 @@ export default function DocumentsScreen() {
   const failed = types.error || filed.error || owners.error;
   const refreshing = filed.isRefetching || owners.isRefetching;
   const refresh = () => { setNow(Date.now()); types.refetch(); filed.refetch(); owners.refetch(); };
+
+  // Opened with &type=<document type id> (Replace from a truck's or driver's viewer):
+  // open that document's sheet once, to replace the file or edit its dates.
+  const [typeOpened, setTypeOpened] = useState(false);
+  const typeSlot = !typeOpened && params.type && openGroup ? openGroup.slots.find((x) => x.type.id === params.type) ?? null : null;
+  if (typeSlot && openGroup) {
+    // Set during render (React's "adjust state on a prop" pattern), once.
+    setTypeOpened(true);
+    setPicked({ owner: openGroup.owner, slot: typeSlot });
+  }
 
   /** Opens the viewer on a sheet's file, with the folder's other documents a swipe away. */
   const view = (owner: Owner, slots: Slot[], slot: Slot) => {
@@ -625,7 +647,21 @@ function SlotActions({ owner, slot, onClose, onChanged, onView }: { owner: Owner
   const [viewingFile, setViewingFile] = useState(false);
   const [expiry, setExpiry] = useState('');
   const [issue, setIssue] = useState('');
-  const [dateFor, setDateFor] = useState<'expiry' | 'issue' | null>(null);
+  const [dateFor, setDateFor] = useState<'expiry' | 'issue' | 'editExpiry' | 'editIssue' | null>(null);
+  // Fix the dates of the document on file without uploading it again (owner, 16 Dec: "already
+  // uploaded documents, edit expiry date option needed"). undefined = not touched, null = removed.
+  const [newExpiry, setNewExpiry] = useState<string | null | undefined>(undefined);
+  const [newIssue, setNewIssue] = useState<string | null | undefined>(undefined);
+  const curExpiry = fromIso(slot.doc?.expiry_date);
+  const curIssue = fromIso(slot.doc?.issue_date);
+  const expiryChanged = newExpiry !== undefined && (newExpiry ?? '') !== curExpiry;
+  const issueChanged = newIssue !== undefined && (newIssue ?? '') !== curIssue;
+  const datesChanged = expiryChanged || issueChanged;
+  const shownExpiry = newExpiry === undefined ? curExpiry : newExpiry ?? '';
+  const shownIssue = newIssue === undefined ? curIssue : newIssue ?? '';
+  const datesProblem = needsExpiryOf(slot) && !shownExpiry ? `${slot.type.name} needs an expiry date`
+    : shownIssue && shownExpiry && toIso(shownExpiry)! < toIso(shownIssue)! ? 'The expiry date can’t be before the issue date'
+    : null;
   const [picking, setPicking] = useState(false);
 
   const fileUrl = resolveMediaUrl(slot.doc?.file_url || slot.doc?.files?.[0]?.file_url);
@@ -682,6 +718,15 @@ function SlotActions({ owner, slot, onClose, onChanged, onView }: { owner: Owner
     onError: (e) => Alert.alert('Couldn’t upload the document', getApiErrorMessage(e)),
   });
 
+  const saveDates = useMutation({
+    mutationFn: () => api.patch(`/documents/${slot.doc!.id}`, {
+      ...(expiryChanged ? { expiry_date: newExpiry ? toIso(newExpiry) : null } : {}),
+      ...(issueChanged ? { issue_date: newIssue ? toIso(newIssue) : null } : {}),
+    }),
+    onSuccess: () => { onChanged(); onClose(); },
+    onError: (e) => Alert.alert('Couldn’t save the dates', getApiErrorMessage(e)),
+  });
+
   const remove = useMutation({
     mutationFn: () => api.delete(`/documents/${slot.doc!.id}`),
     onSuccess: () => { onChanged(); onClose(); },
@@ -695,7 +740,7 @@ function SlotActions({ owner, slot, onClose, onChanged, onView }: { owner: Owner
     ]);
   };
 
-  const busy = upload.isPending || remove.isPending;
+  const busy = upload.isPending || remove.isPending || saveDates.isPending;
   const isPdf = !!photo && (photo.mimeType === 'application/pdf' || /\.pdf$/i.test(photo.fileName || photo.uri));
 
   return (
@@ -712,6 +757,50 @@ function SlotActions({ owner, slot, onClose, onChanged, onView }: { owner: Owner
             {remove.isPending ? <ActivityIndicator color="#B42318" /> : <Trash2 size={18} color="#B42318" />}
             <Text style={[s.actionText, { color: '#B42318' }]}>Delete</Text>
           </TouchableOpacity>
+        </View>
+      ) : null}
+
+      {slot.doc ? (
+        <View style={{ gap: 8 }}>
+          <Text style={s.sheetHead}>Dates on this document</Text>
+          <View style={s.dateCard}>
+            <EditDateRow
+              label="Expiry date"
+              value={shownExpiry}
+              was={expiryChanged ? curExpiry : null}
+              empty={needsExpiryOf(slot) ? 'Not set' : 'No expiry date'}
+              onEdit={() => setDateFor('editExpiry')}
+              onRemove={!needsExpiryOf(slot) && shownExpiry ? () => setNewExpiry(null) : undefined}
+              disabled={busy}
+            />
+            {needsIssue || curIssue ? (
+              <>
+                <View style={s.dateLine} />
+                <EditDateRow
+                  label="Issue date"
+                  value={shownIssue}
+                  was={issueChanged ? curIssue : null}
+                  empty="Not set"
+                  onEdit={() => setDateFor('editIssue')}
+                  disabled={busy}
+                />
+              </>
+            ) : null}
+          </View>
+          {datesChanged ? (
+            <>
+              {datesProblem ? <Text style={s.dateProblem}>{datesProblem}</Text> : null}
+              <View style={s.actions}>
+                <TouchableOpacity style={s.action} disabled={busy} activeOpacity={0.8} onPress={() => { setNewExpiry(undefined); setNewIssue(undefined); }}>
+                  <Text style={s.actionText}>Undo</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={[s.action, { backgroundColor: INK }, (!!datesProblem || busy) && { opacity: 0.5 }]} disabled={!!datesProblem || busy} activeOpacity={0.85} onPress={() => saveDates.mutate()}>
+                  {saveDates.isPending ? <ActivityIndicator color="#FFFFFF" /> : <Check size={18} color="#FFFFFF" />}
+                  <Text style={[s.actionText, { color: '#FFFFFF' }]}>Save dates</Text>
+                </TouchableOpacity>
+              </View>
+            </>
+          ) : null}
         </View>
       ) : null}
 
@@ -773,11 +862,43 @@ function SlotActions({ owner, slot, onClose, onChanged, onView }: { owner: Owner
       <DatePickerModal
         visible={dateFor !== null}
         onClose={() => setDateFor(null)}
-        title={dateFor === 'issue' ? 'Issue date' : 'Expiry date'}
-        showPresets={dateFor === 'issue'}
-        selectedDate={(dateFor === 'issue' ? issue : expiry) || todayText()}
-        onSelectDate={(d) => { if (dateFor === 'issue') setIssue(d); else setExpiry(d); setDateFor(null); }}
+        title={dateFor === 'issue' || dateFor === 'editIssue' ? 'Issue date' : 'Expiry date'}
+        showPresets={dateFor === 'issue' || dateFor === 'editIssue'}
+        selectedDate={(dateFor === 'issue' ? issue : dateFor === 'editIssue' ? shownIssue : dateFor === 'editExpiry' ? shownExpiry : expiry) || todayText()}
+        onSelectDate={(d) => {
+          if (dateFor === 'issue') setIssue(d);
+          else if (dateFor === 'editIssue') setNewIssue(d);
+          else if (dateFor === 'editExpiry') setNewExpiry(d);
+          else setExpiry(d);
+          setDateFor(null);
+        }}
       />
+    </View>
+  );
+}
+
+const needsExpiryOf = (slot: Slot) => !!slot.type.requiresExpiryDate;
+
+/** One date of the document on file: its value and Edit; once changed, what it was. */
+function EditDateRow({ label, value, was, empty, onEdit, onRemove, disabled }: {
+  label: string; value: string; was: string | null; empty: string; onEdit: () => void; onRemove?: () => void; disabled?: boolean;
+}) {
+  return (
+    <View style={s.dateRow}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={s.dateLabel}>{label}</Text>
+        <Text style={[s.dateValue, !value && { color: '#9898A4', fontWeight: '500' }, was !== null && { color: '#2449A8' }]} numberOfLines={1}>{value ? dayText(value) : empty}</Text>
+        {was !== null ? <Text style={s.dateWas} numberOfLines={1}>{`was ${was ? dayText(was) : 'not set'}`}</Text> : null}
+      </View>
+      {onRemove ? (
+        <TouchableOpacity onPress={onRemove} disabled={disabled} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove the ${label.toLowerCase()}`}>
+          <Text style={{ color: MUTED, fontWeight: '600', fontSize: 14 }}>Remove</Text>
+        </TouchableOpacity>
+      ) : null}
+      <TouchableOpacity style={s.dateEdit} onPress={onEdit} disabled={disabled} activeOpacity={0.75} accessibilityRole="button" accessibilityLabel={`Edit the ${label.toLowerCase()}`}>
+        <Pencil size={14} color={INK} />
+        <Text style={s.dateEditText}>Edit</Text>
+      </TouchableOpacity>
     </View>
   );
 }
@@ -853,6 +974,13 @@ const s = StyleSheet.create({
   date: { height: 48, borderRadius: 12, borderWidth: 1, borderColor: '#E4E4E7', paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   dateLabel: { fontSize: 14, color: MUTED },
   dateValue: { fontSize: 15, fontWeight: '600', color: INK },
+  dateCard: { borderRadius: 14, borderWidth: 1, borderColor: '#E4E4E7', paddingHorizontal: 14 },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  dateLine: { height: 1, backgroundColor: '#EFEFF1' },
+  dateWas: { fontSize: 12, color: MUTED, marginTop: 1 },
+  dateEdit: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 14, borderRadius: 10, backgroundColor: '#F4F4F5' },
+  dateEditText: { fontSize: 14, fontWeight: '700', color: INK },
+  dateProblem: { fontSize: 13, color: '#B42318', fontWeight: '600' },
   save: { height: 50, borderRadius: 15, backgroundColor: INK, alignItems: 'center', justifyContent: 'center' },
   saveText: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
 });
