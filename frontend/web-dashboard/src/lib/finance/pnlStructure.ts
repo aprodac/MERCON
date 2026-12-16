@@ -24,7 +24,7 @@ export function getDefaultPnlClass(
     }
     return 'operating_income';
   } else {
-    if (/cost of (sales|services|goods|revenue)|direct|driver salar|fuel|toll|vehicle maint|haulage|subcontract/i.test(combined)) {
+    if (/cost of (sales|services|goods|revenue)|direct|driver.{0,20}salar|fuel|diesel|bata|toll|tyre|trip expense|vehicle maint|repairs? (&|and) maint|haulage|subcontract/i.test(combined)) {
       return 'cost_of_sales';
     }
     if (/interest|finance cost|loss on|non.?operating/i.test(combined)) {

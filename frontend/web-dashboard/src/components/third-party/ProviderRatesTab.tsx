@@ -18,6 +18,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
+import { cur } from '@/lib/currency';
 
 interface ProviderRatesTabProps {
   providerId: string;
@@ -184,7 +185,7 @@ export default function ProviderRatesTab({ providerId, providerName }: ProviderR
       accessor: (row) => (
         <div className="flex flex-col">
           <span className="font-mono text-xs font-extrabold text-slate-900 dark:text-slate-100">
-            SAR {Number(row.cost).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+            {cur()} {Number(row.cost).toLocaleString(undefined, { minimumFractionDigits: 2 })}
           </span>
           <span className="text-[10px] text-slate-400 font-sans">
             {row.pricing_basis === 'Per Month' ? 'per month' : 'per trip'}
@@ -352,7 +353,7 @@ export default function ProviderRatesTab({ providerId, providerName }: ProviderR
             </div>
 
             <div className="space-y-1.5">
-              <Label className="text-xs font-bold">Subcontract Cost (SAR) *</Label>
+              <Label className="text-xs font-bold">Subcontract Cost ({cur()}) *</Label>
               <Input
                 type="number"
                 step="0.01"

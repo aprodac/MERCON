@@ -23,6 +23,7 @@ import {
   AccountChip,
   ReconChip,
 } from '@/lib/finance/chips';
+import { appCurrency, cur } from '@/lib/currency';
 
 export default function FinanceKitPage() {
   const [activeTab, setActiveTab] = useState('all');
@@ -68,19 +69,19 @@ export default function FinanceKitPage() {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 items-baseline">
             <div>
               <p className="text-xs text-muted-foreground mb-1">Hero (default)</p>
-              <MoneyText value={1265000.5} currency="SAR" size="hero" />
+              <MoneyText value={1265000.5} currency={appCurrency()} size="hero" />
             </div>
             <div>
               <p className="text-xs text-muted-foreground mb-1">Large (positive)</p>
-              <MoneyText value={45200.00} currency="SAR" size="lg" tone="positive" signed />
+              <MoneyText value={45200.00} currency={appCurrency()} size="lg" tone="positive" signed />
             </div>
             <div>
               <p className="text-xs text-muted-foreground mb-1">Medium (negative)</p>
-              <MoneyText value={-12400.75} currency="SAR" size="md" tone="negative" signed />
+              <MoneyText value={-12400.75} currency={appCurrency()} size="md" tone="negative" signed />
             </div>
             <div>
               <p className="text-xs text-muted-foreground mb-1">Small (muted)</p>
-              <MoneyText value={0} currency="SAR" size="sm" tone="muted" />
+              <MoneyText value={0} currency={appCurrency()} size="sm" tone="muted" />
             </div>
           </div>
         </section>
@@ -123,9 +124,9 @@ export default function FinanceKitPage() {
           <div className="space-y-3">
             <h3 className="text-xs font-semibold text-foreground">C. StatPill (Summary Pill)</h3>
             <div className="flex flex-wrap items-center gap-3">
-              <StatPill count={12} label="invoices due" value="4,250.00 SAR" tone="warning" />
-              <StatPill label="Total Outstanding" value="1,265,000.50 SAR" tone="positive" />
-              <StatPill count={3} label="overdue accounts" value="12,400.00 SAR" tone="negative" />
+              <StatPill count={12} label="invoices due" value={`4,250.00 ${cur()}`} tone="warning" />
+              <StatPill label="Total Outstanding" value={`1,265,000.50 ${cur()}`} tone="positive" />
+              <StatPill count={3} label="overdue accounts" value={`12,400.00 ${cur()}`} tone="negative" />
             </div>
           </div>
 
@@ -160,7 +161,7 @@ export default function FinanceKitPage() {
               {
                 label: 'Total Outstanding',
                 value: 1000000,
-                currency: 'SAR',
+                currency: appCurrency(),
                 flex: '1.5',
                 sub: 'Across 142 open customer invoices',
                 bar: { segments: sampleBarSegments },
@@ -168,21 +169,21 @@ export default function FinanceKitPage() {
               {
                 label: 'Current (0–30 Days)',
                 value: 650000,
-                currency: 'SAR',
+                currency: appCurrency(),
                 tone: 'positive',
                 sub: '65% of total outstanding',
               },
               {
                 label: 'Overdue (>30 Days)',
                 value: 350000,
-                currency: 'SAR',
+                currency: appCurrency(),
                 tone: 'negative',
                 sub: '35% requires collection follow-up',
               },
               {
                 label: 'Collected This Month',
                 value: 1450000,
-                currency: 'SAR',
+                currency: appCurrency(),
                 tone: 'default',
                 sub: '+12.4% vs previous month',
               },

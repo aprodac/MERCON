@@ -18,6 +18,10 @@
  *    mentioned, but it shows due … which will show delay".
  *  - Once the truck reaches a stop in between, the leg's last stop is projected from there:
  *    "Projected Jeddah 15:10 · 1 h 10 late" — the warning that matters while there is time to act.
+ *  - A leg with no planned times of its own takes its TT from `given_tt_min` (the customer's saved
+ *    TT for that route), else, on the way back of a round trip between the same two places, from
+ *    the way out's TT (TestFlight 16 Dec, TRP-0521: "TT was 3 hours .. it took 3.1 hour .. still
+ *    not showing delay" — the return stops had no planned time, so there was nothing to judge by).
  *  - Late means more than TRANSIT_GRACE_MIN past due, everywhere.
  *  - A finished leg took from leaving the loading (else arriving there) to reaching its last stop;
  *    over the TT by more than the grace, the trip was "completed with delay" (TestFlight 11 Nov).
@@ -42,7 +46,8 @@ export interface TransitStop {
   actual_departure?: When;
   location_lat?: number | null;
   location_lng?: number | null;
-  /** A Location row; its lat / lng are used when the stop has no pin of its own. */
+  location_name?: string | null;
+  /** A Location row; its lat / lng (and name) are used when the stop has none of its own. */
   location?: object | null;
 }
 
@@ -51,6 +56,8 @@ export interface TransitTrip {
   rate_category?: string | null;
   planned_start?: When;
   actual_start?: When;
+  /** A leg's TT, minutes, for when its stops have no planned times (the customer's saved TT): 0 the way out, 1 the way back. */
+  given_tt_min?: Partial<Record<0 | 1, number | null>> | null;
 }
 
 export type TransitRole = 'load' | 'pace' | 'deadline';
@@ -70,8 +77,10 @@ export interface LegPlan {
   leg: 0 | 1;
   /** Indexes into the trip's stops, in route order. */
   indexes: number[];
-  /** The leg's TT in minutes, or null when the loading or the last stop has no planned time. */
+  /** The leg's TT in minutes, or null when there is none (see ttFrom). */
   ttMin: number | null;
+  /** Where the TT came from: the leg's planned times, the customer's saved TT, or the way out's (way back only). */
+  ttFrom: 'planned' | 'saved' | 'way_out' | null;
   /** When the leg really started: leaving the loading, else arriving there (else the trip's start, way out). */
   startedAt: Date | null;
   /** Reached its last stop. */
@@ -100,6 +109,20 @@ function pointOf(s: TransitStop) {
   return lat != null && lng != null && (lat !== 0 || lng !== 0) ? { lat, lng } : null;
 }
 
+const nameOf = (s: TransitStop) => {
+  const loc = (s.location ?? null) as { name?: string | null } | null;
+  return (s.location_name || loc?.name || '').replace(/\[RETURN:.*?\]/gi, '').trim().toLowerCase().replace(/\s+/g, ' ');
+};
+/** Two stops at the same place: pins under 2 km apart, else the same name. */
+function sameEnds(a: TransitStop | undefined, b: TransitStop | undefined): boolean {
+  if (!a || !b) return false;
+  const pa = pointOf(a);
+  const pb = pointOf(b);
+  if (pa && pb) return haversineKm(pa, pb) < 2;
+  const na = nameOf(a);
+  return !!na && na === nameOf(b);
+}
+
 /** The legs of a trip: the way out, and the way back on a round trip. None for a 10 / 12 h duty. */
 export function transitLegs(trip: TransitTrip): LegPlan[] {
   if (isDutyCategory(trip.rate_category)) return [];
@@ -112,11 +135,17 @@ export function transitLegs(trip: TransitTrip): LegPlan[] {
     const last = st[indexes[indexes.length - 1]];
     const loadPlanned = ms(first.planned_arrival) ?? (leg === 0 ? ms(trip.planned_start) : null);
     const lastPlanned = ms(last.planned_arrival);
-    const ttMin = loadPlanned != null && lastPlanned != null && lastPlanned > loadPlanned ? Math.round((lastPlanned - loadPlanned) / MIN) : null;
+    const plannedTT = loadPlanned != null && lastPlanned != null && lastPlanned > loadPlanned ? Math.round((lastPlanned - loadPlanned) / MIN) : null;
+    const given = trip.given_tt_min?.[leg];
+    const savedTT = given != null && given > 0 ? Math.round(given) : null;
+    const out = leg === 1 ? legs.find((L) => L.leg === 0) : undefined;
+    const backTT = out?.ttMin != null && sameEnds(st[out.indexes[out.indexes.length - 1]], first) && sameEnds(st[out.indexes[0]], last) ? out.ttMin : null;
+    const ttMin = plannedTT ?? savedTT ?? backTT;
+    const ttFrom = plannedTT != null ? 'planned' as const : savedTT != null ? 'saved' as const : backTT != null ? 'way_out' as const : null;
     const startedAt = ms(first.actual_departure) ?? ms(first.actual_arrival) ?? (leg === 0 ? ms(trip.actual_start) : null);
     const arrivedAt = ms(last.actual_arrival);
     const actualMin = startedAt != null && arrivedAt != null && arrivedAt >= startedAt ? Math.round((arrivedAt - startedAt) / MIN) : null;
-    legs.push({ leg, indexes, ttMin, startedAt: at(startedAt), arrivedAt: at(arrivedAt), actualMin });
+    legs.push({ leg, indexes, ttMin, ttFrom, startedAt: at(startedAt), arrivedAt: at(arrivedAt), actualMin });
   }
   return legs;
 }

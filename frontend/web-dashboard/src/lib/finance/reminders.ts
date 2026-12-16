@@ -1,5 +1,6 @@
 import { addDays, dueOn, sumBalance, type AgeingDocument } from './ageing';
 import { formatDate, formatMoney } from './format';
+import { cur } from '@/lib/currency';
 
 export type ReminderTone = 'friendly' | 'firm' | 'final';
 export type ReminderLanguage = 'en' | 'ar';
@@ -36,8 +37,8 @@ const COPY = {
       final: (co: string) => `Despite our earlier reminders, the following invoices on your account with ${co} remain unpaid:`,
     },
     line: (d: AgeingDocument) =>
-      `• ${d.ref_id ?? 'Invoice'} — SAR ${formatMoney(d.balance)}, due ${formatDate(dueOn(d))}${d.days_overdue > 0 ? ` (${d.days_overdue} days overdue)` : ''}`,
-    total: (amount: number) => `Total: SAR ${formatMoney(amount)}`,
+      `• ${d.ref_id ?? 'Invoice'} — ${cur()} ${formatMoney(d.balance)}, due ${formatDate(dueOn(d))}${d.days_overdue > 0 ? ` (${d.days_overdue} days overdue)` : ''}`,
+    total: (amount: number) => `Total: ${cur()} ${formatMoney(amount)}`,
     ask: {
       friendly: () => 'We would be grateful if you could arrange payment at your earliest convenience.',
       firm: (by: string) => `Please arrange payment by ${by}.`,

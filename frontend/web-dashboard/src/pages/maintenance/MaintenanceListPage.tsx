@@ -22,6 +22,7 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { TYPE_TONE, daysIn, isOpen, stayTone, workSummary } from '@/lib/maintenance/hub';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const TYPES: MaintenanceType[] = ['Routine', 'Repair', 'Inspection', 'Renewal', 'Emergency'];
 const STATUS_LABEL: Record<string, string> = { In_Progress: 'In workshop', 'In Progress': 'In workshop', Scheduled: 'Scheduled', Completed: 'Completed', Cancelled: 'Cancelled' };
@@ -38,8 +39,8 @@ const EXPORT_COLUMNS: ExportColumn<MaintenanceRecord>[] = [
   { id: 'workshop_name', label: 'Workshop', accessor: (r) => r.workshop_name },
   { id: 'start_date', label: 'In', accessor: (r) => (r.start_date ? formatDate(r.start_date) : '—') },
   { id: 'end_date', label: 'Out', accessor: (r) => (r.end_date ? formatDate(r.end_date) : '—') },
-  { id: 'vat', label: 'VAT (SAR)', accessor: (r) => formatMoney(r.vat_amount ?? 0) },
-  { id: 'cost', label: 'Total (SAR)', accessor: (r) => formatMoney(r.cost ?? 0) },
+  { id: 'vat', label: `VAT (${cur()})`, accessor: (r) => formatMoney(r.vat_amount ?? 0) },
+  { id: 'cost', label: `Total (${cur()})`, accessor: (r) => formatMoney(r.cost ?? 0) },
   { id: 'invoice_number', label: 'Invoice', accessor: (r) => r.invoice_number || '—' },
 ];
 

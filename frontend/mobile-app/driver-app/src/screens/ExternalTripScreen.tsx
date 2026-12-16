@@ -24,7 +24,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, Camera, Check, ChevronRight, Flag, ImagePlus, LocateFixed, MapPin, Navigation, Plus, RotateCcw, X } from 'lucide-react-native';
-import { canUndoTripLogEntry, dutyHours, isDutyCategory, tripLogEntries, TRIP_LOG_OPERATION, TRIP_LOG_STATE } from '@mercon/shared-types';
+import { canUndoTripLogEntry, driverSilence, dutyHours, isDutyCategory, tripLogEntries, TRIP_LOG_OPERATION, TRIP_LOG_STATE } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { tripService, stopLabel, type MobileTrip, type TripStop } from '@mercon/mobile-shared/lib/trips';
 import { getDeviceLocationTag, pickFromGallery, pickManyFromGallery, takePhoto, type CapturedPhoto, type LocationTag } from '@mercon/mobile-shared/lib/camera';
@@ -37,6 +37,7 @@ import { useTripById } from '../hooks/use-trip-by-id';
 import { DelayButton } from '../components/DelayButton';
 import { DelayReportModal } from '../components/DelayReportModal';
 import { showToast } from '../components/AppToast';
+import { TripEndCheckSheet, type LastUpdate } from '../components/TripEndCheckSheet';
 
 type Doc = NonNullable<MobileTrip['documents']>[number];
 type NewStop = { name?: string; stop_type: 'Pickup' | 'Dropoff'; lat?: number; lng?: number };
@@ -68,6 +69,11 @@ const MAX_IMAGES = 3;
 /** Load stops green, offload stops blue — the same on the big card and in the list. */
 const KIND_LOAD = '#15803D';
 const KIND_DROP = '#1D4ED8';
+
+/** Finish this long after the last update asks when the trip really ended (TRP-0509). */
+const FINISH_SILENCE_MS = 2 * 60 * 60 * 1000;
+type EndAnswer = 'now' | 'then' | 'cancel';
+interface EndCheck { kind: 'finish' | 'arrive' | 'send'; stopName: string | null; gapMs: number; resolve: (a: EndAnswer) => void }
 
 /** A trip planned to start more than this far ahead asks before its first screenshot. */
 const EARLY_SEND_MS = 3 * 60 * 60 * 1000;
@@ -111,6 +117,44 @@ function useExternalTrip() {
       };
     });
   }, [trip?.stops, entries, t]);
+  /**
+   * The driver's last update: the latest stop tap or send, with what it was. A tap hours
+   * after it asks whether the trip is still running (TRP-0509: the last stop tapped a day late).
+   */
+  const lastUpdate = useMemo<LastUpdate | null>(() => {
+    const now = Date.now();
+    let best: { ms: number; what: string | null } | null = null;
+    const add = (iso: string | null | undefined, what: string | null) => {
+      const ms = iso ? Date.parse(iso) : NaN;
+      if (Number.isFinite(ms) && ms <= now && (!best || ms > best.ms)) best = { ms, what };
+    };
+    for (const r of rows) { add(r.stop.actual_arrival, r.name); add(r.stop.actual_departure, r.name); }
+    for (const e of entries) {
+      const r = e.stop_id ? rows.find((x) => x.stop.id === e.stop_id) : undefined;
+      add(e.at, r ? r.name : t('ext_screenshot', 'screenshot'));
+    }
+    const b = best as { ms: number; what: string | null } | null;
+    return b ? { at: new Date(b.ms).toISOString(), what: b.what } : null;
+  }, [rows, entries, t]);
+  const [endCheck, setEndCheck] = useState<EndCheck | null>(null);
+  /**
+   * Ask before a tap that comes after a long silence: "Still on this trip?" on Arrived / a
+   * send, "When did the trip end?" on Finish. Resolves 'now' straight away when there's none.
+   */
+  const askEnd = (kind: EndCheck['kind'], stop?: TripStop | null): Promise<EndAnswer> => {
+    if (!lastUpdate || entries.length === 0) return Promise.resolve('now');
+    const now = Date.now();
+    const gap = kind === 'finish'
+      ? (now - Date.parse(lastUpdate.at) >= FINISH_SILENCE_MS ? { gapMs: now - Date.parse(lastUpdate.at) } : null)
+      : duty ? null : driverSilence(lastUpdate.at, stop?.planned_arrival ?? null, now);
+    if (!gap) return Promise.resolve('now');
+    return new Promise((resolve) => setEndCheck({ kind, stopName: stop ? stopLabel(stop) ?? null : null, gapMs: gap.gapMs, resolve }));
+  };
+  const answerEnd = (a: EndAnswer) => {
+    endCheck?.resolve(a);
+    setEndCheck(null);
+  };
+
   // The stop after the furthest one done — the driver may have skipped one.
   const lastDone = rows.reduce((n, r, i) => (r.done ? i : n), -1);
   const next = lastDone + 1 < rows.length ? lastDone + 1 : -1;
@@ -181,12 +225,27 @@ function useExternalTrip() {
     if (!(await rightTrip())) return false;
     const shots = photos ?? [await pickFromGallery()].filter((p): p is CapturedPhoto => !!p);
     if (!shots.length) return false;
+    // Hours after the last update: is the trip still running?
+    const stop = target && 'stop_id' in target ? rows.find((r) => r.stop.id === target.stop_id)?.stop ?? null : null;
+    const answer = target ? await askEnd('send', stop) : 'now';
+    if (answer === 'cancel') return false;
+    if (answer === 'then' && lastUpdate) {
+      // Sent on no stop, so it stamps no stop time — the office still sees it — then finished at the last update.
+      const at = lastUpdate.at;
+      const ok = await deliver({ photos: shots, sent: 0, target: null, entry: newEntryId() }, label);
+      if (ok) await complete(at);
+      return ok;
+    }
     return deliver({ photos: shots, sent: 0, target, entry: newEntryId() }, label);
   };
 
   /** "Arrived" at a stop: the server stamps the time once; the answer is the trip with it. */
   const arrive = async (stopId: string) => {
     if (!trip || arriving) return;
+    // A day after the last update (TRP-0509): ask before stamping "arrived now".
+    const answer = await askEnd('arrive', rows.find((r) => r.stop.id === stopId)?.stop ?? null);
+    if (answer === 'cancel') return;
+    if (answer === 'then' && lastUpdate) { await complete(lastUpdate.at); return; }
     setArriving(stopId);
     try {
       const loc = await getDeviceLocationTag().catch(() => null);
@@ -231,11 +290,12 @@ function useExternalTrip() {
     ]);
   };
 
-  const complete = async () => {
+  /** Finish; `endedAt` when the driver says the trip ended at their last update, not now. */
+  const complete = async (endedAt?: string) => {
     if (!trip) return;
     setFinishing(true);
     try {
-      setTrip(await tripService.updateStatus(trip.id, 'Completed', 'COMPLETED', undefined, undefined, trip.id));
+      setTrip(await tripService.updateStatus(trip.id, 'Completed', 'COMPLETED', undefined, undefined, trip.id, endedAt));
       router.replace({ pathname: '/trip/completed', params: { tripId: trip.id } } as any);
     } catch (err) {
       showToast(getApiErrorMessage(err), 'error');
@@ -244,13 +304,17 @@ function useExternalTrip() {
     }
   };
 
-  const finish = () => {
+  const finish = async () => {
     if (!trip) return;
     if (sending) return showToast(t('tlog_wait_uploads', 'Wait until all screenshots are sent.'), 'error');
     if (failed) return showToast(t('tlog_failed', 'Not sent. Tap to try again'), 'error');
     if (entries.length === 0) {
       return showToast(duty ? t('duty_finish_first', 'Send at least one screenshot, then you can finish.') : photoMode ? t('ext_finish_empty_photos', 'Send the photos of at least one stop before finishing.') : t('tlog_finish_empty', 'Send at least one screenshot before finishing.'), 'error');
     }
+    // Finishing hours after the last update: the driver says when it really ended (TRP-0509).
+    const answer = await askEnd('finish');
+    if (answer === 'cancel') return;
+    if (answer === 'then' && lastUpdate) { void complete(lastUpdate.at); return; }
     if (duty) {
       Alert.alert(
         `${t('duty_finish', 'Finish duty')} ${trip.ref_id ?? ''}`.trim(),
@@ -281,7 +345,7 @@ function useExternalTrip() {
     );
   };
 
-  return { trip, refetch, duty, photoMode, entries, rows, next, loose, sending, arriving, removing, failed, finishing, arrive, sendTo, deliver, place, remove, finish };
+  return { trip, refetch, duty, photoMode, entries, rows, next, loose, sending, arriving, removing, failed, finishing, arrive, sendTo, deliver, place, remove, finish, lastUpdate, endCheck, answerEnd };
 }
 
 type Model = ReturnType<typeof useExternalTrip>;
@@ -355,7 +419,7 @@ export default function ExternalTripScreen() {
       </ScrollView>
 
       <View style={s.footer}>
-        <TouchableOpacity style={[s.finishBtn, ready && s.finishReady]} activeOpacity={0.85} onPress={m.finish} disabled={m.finishing}>
+        <TouchableOpacity style={[s.finishBtn, ready && s.finishReady]} activeOpacity={0.85} onPress={() => void m.finish()} disabled={m.finishing}>
           {m.finishing ? <ActivityIndicator color={Colors.gray900} /> : <Flag size={18} color={ready ? '#fff' : Colors.gray900} />}
           <Text style={[s.finishText, ready && { color: '#fff' }]}>{duty ? t('duty_finish', 'Finish duty') : t('tlog_finish', 'Finish trip')}</Text>
         </TouchableOpacity>
@@ -363,6 +427,9 @@ export default function ExternalTripScreen() {
 
       <AddStopSheet visible={adding} onClose={() => setAdding(false)} onAdd={addStop} />
       <DelayReportModal visible={delayOpen} tripId={trip.id} onClose={() => setDelayOpen(false)} onSuccess={() => setDelayOpen(false)} />
+      <TripEndCheckSheet visible={!!m.endCheck} kind={m.endCheck?.kind ?? 'finish'} last={m.lastUpdate} gapMs={m.endCheck?.gapMs ?? 0}
+        stopName={m.endCheck?.stopName} duty={!!duty} busy={m.finishing}
+        onNow={() => m.answerEnd('now')} onEndedThen={() => m.answerEnd('then')} onClose={() => m.answerEnd('cancel')} />
     </SafeAreaView>
   );
 }

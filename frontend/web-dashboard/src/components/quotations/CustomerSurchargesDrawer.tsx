@@ -21,6 +21,7 @@ import { toast } from 'sonner';
 import { surchargeRuleService, SurchargeRule } from '@/services/rateCardService';
 import SurchargeRuleFormDialog from '@/components/quotations/SurchargeRuleFormDialog';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import { cur } from '@/lib/currency';
 
 interface CustomerSurchargesDrawerProps {
   open: boolean;
@@ -165,7 +166,7 @@ export function CustomerSurchargesDrawer({
                           {/* Rate */}
                           <td className="py-3 px-3.5 text-right whitespace-nowrap">
                             <span className="font-mono font-black text-xs text-[#3E3C3D] dark:text-slate-100">
-                              SAR {Number(rule.rate || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                              {cur()} {Number(rule.rate || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                             </span>
                           </td>
 

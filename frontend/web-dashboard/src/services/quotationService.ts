@@ -326,8 +326,12 @@ export const quotationService = {
     clearQuotationLookupCache();
   },
 
-  async bulkDelete(ids: string[]): Promise<void> {
-    await api.post('/quotations/bulk-delete', { ids });
+  /**
+   * Without `force` the API refuses (409) when any of them is used by a trip, and deletes none;
+   * the error's `details.blockedIds` says which. `force` detaches those trips (they keep their price).
+   */
+  async bulkDelete(ids: string[], force?: boolean): Promise<void> {
+    await api.post('/quotations/bulk-delete', { ids, ...(force ? { force: true } : {}) });
     clearQuotationLookupCache();
   },
 

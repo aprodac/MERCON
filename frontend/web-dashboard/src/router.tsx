@@ -34,6 +34,7 @@ import NotRecordedGate from '@/components/trips/NotRecordedGate';
 
 /* ─── Protected pages (lazy with automatic chunk retry) ──────────────────── */
 const DashboardPage           = lazyWithRetry(() => import('@/pages/dashboard/DashboardPage'));
+const NeedsPage               = lazyWithRetry(() => import('@/pages/dashboard/NeedsPage'));
 const NotificationsPage       = lazyWithRetry(() => import('@/pages/notifications/NotificationsPage'));
 
 // Trips
@@ -343,6 +344,7 @@ export default function AppRouter() {
             }
           >
             <Route path="/"            element={<RequireModule moduleKey="dashboard"><DashboardPage /></RequireModule>} />
+            <Route path="/home/:kind"  element={<RequireModule moduleKey="dashboard"><NeedsPage /></RequireModule>} />
             <Route path="/notifications" element={<NotificationsPage />} />
 
             {/* Trips */}

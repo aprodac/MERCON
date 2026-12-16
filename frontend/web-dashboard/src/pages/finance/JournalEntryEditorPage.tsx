@@ -16,6 +16,7 @@ import type { JournalEntry, Account, AccountingPeriod } from '@mercon/shared-typ
 import { FinancePageHeader, MoneyText, JournalLinesTable } from '@/components/finance/kit';
 import { formatMoney } from '@/lib/finance';
 import { Chip } from '@/components/ui/chip';
+import { appCurrency, cur } from '@/lib/currency';
 
 export default function JournalEntryEditorPage() {
   const { id } = useParams<{ id?: string }>();
@@ -401,8 +402,8 @@ export default function JournalEntryEditorPage() {
                   <th className="py-2.5 px-3 w-10 text-center">#</th>
                   <th className="py-2.5 px-3 w-5/12">Account (Code - Name) *</th>
                   <th className="py-2.5 px-3 w-3/12">Description</th>
-                  <th className="py-2.5 px-3 w-2/12 text-right">Debit (SAR)</th>
-                  <th className="py-2.5 px-3 w-2/12 text-right">Credit (SAR)</th>
+                  <th className="py-2.5 px-3 w-2/12 text-right">Debit ({cur()})</th>
+                  <th className="py-2.5 px-3 w-2/12 text-right">Credit ({cur()})</th>
                   <th className="py-2.5 px-3 w-10 text-center"></th>
                 </tr>
               </thead>
@@ -476,7 +477,7 @@ export default function JournalEntryEditorPage() {
                                 onClick={() => handleBalanceRemaining(idx)}
                                 title="Fill remaining balance"
                               >
-                                Balance remaining ({formatMoney(diff, { currency: 'SAR' })})
+                                Balance remaining ({formatMoney(diff, { currency: appCurrency() })})
                               </button>
                             </Chip>
                           )}
@@ -507,12 +508,12 @@ export default function JournalEntryEditorPage() {
             <div className="flex items-center gap-6 text-xs">
               <div className="flex items-center gap-2">
                 <span className="text-muted-foreground font-medium">Total Debit:</span>
-                <MoneyText value={totalDebit} currency="SAR" className="font-bold text-foreground text-sm" />
+                <MoneyText value={totalDebit} currency={appCurrency()} className="font-bold text-foreground text-sm" />
               </div>
 
               <div className="flex items-center gap-2">
                 <span className="text-muted-foreground font-medium">Total Credit:</span>
-                <MoneyText value={totalCredit} currency="SAR" className="font-bold text-foreground text-sm" />
+                <MoneyText value={totalCredit} currency={appCurrency()} className="font-bold text-foreground text-sm" />
               </div>
 
               <div>
@@ -522,7 +523,7 @@ export default function JournalEntryEditorPage() {
                   </Chip>
                 ) : (
                   <Chip tone="warning" icon={AlertCircle}>
-                    Out by {formatMoney(diff, { currency: 'SAR' })}
+                    Out by {formatMoney(diff, { currency: appCurrency() })}
                   </Chip>
                 )}
               </div>

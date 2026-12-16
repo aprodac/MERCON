@@ -30,6 +30,7 @@ import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
 import { exportExcelTable } from '@/utils/exportUtils';
 import { cn } from '@/lib/utils';
 import { Badge, Count, CustomerAvatar, PhoneLine, StatCell, ui, type CustomerTabId } from '@/components/customers/customerUi';
+import { cur } from '@/lib/currency';
 
 /** ?tab= values, including the older names other pages still link with. */
 const TAB_ALIASES: Record<string, CustomerTabId> = {
@@ -268,7 +269,7 @@ export default function CustomerDetailsPage() {
       key="owed"
       label="Outstanding"
       icon={Wallet}
-      unit="SAR"
+      unit={cur()}
       value={statement ? money(statement.total_outstanding) : '—'}
       sub={!statement ? (isStatementLoading ? 'loading…' : undefined) : overdueAmount > 0 ? `${money(overdueAmount)} overdue` : `${openInvoicesCount} open invoice${openInvoicesCount === 1 ? '' : 's'}`}
       subTone={overdueAmount > 0 ? 'rose' : undefined}

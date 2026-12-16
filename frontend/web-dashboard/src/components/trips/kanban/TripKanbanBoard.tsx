@@ -39,6 +39,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
+import { cur } from '@/lib/currency';
 export interface TripKanbanBoardRef {
   scroll: (direction: 'left' | 'right') => void;
 }
@@ -510,7 +511,7 @@ const TripKanbanBoard = forwardRef<TripKanbanBoardRef, TripKanbanBoardProps>(fun
                     ? (trip.third_party_vehicle_plate || '3PL Vehicle')
                     : '—';
                   const tripRate = trip.billing_amount ?? trip.applied_rate;
-                  const rate = tripRate != null ? `${Number(tripRate).toLocaleString()} SAR` : '—';
+                  const rate = tripRate != null ? `${Number(tripRate).toLocaleString()} ${cur()}` : '—';
 
                   return (
                     <tr

@@ -18,6 +18,7 @@ import { KbdBadge } from '@/components/ui/KbdBadge';
 import DriverAvatar from '@/components/ui/DriverAvatar';
 import { cn } from '@/lib/utils';
 import { summarizeTripRows, type TripImportRow } from '@mercon/shared-types';
+import { cur } from '@/lib/currency';
 
 interface TripReviewConfirmModalProps {
   isOpen: boolean;
@@ -372,7 +373,7 @@ export const TripReviewConfirmModal: React.FC<TripReviewConfirmModalProps> = ({
                             <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 mt-0.5">
                               <span className="font-mono text-slate-700 dark:text-slate-300">{vPlate}</span>
                               <span className="text-[#FA634E] font-mono font-bold">
-                                {pair.daysCount}d {singleDriverRate > 0 ? `(SAR ${driverPayoutTotal.toLocaleString()})` : ''}
+                                {pair.daysCount}d {singleDriverRate > 0 ? `(${cur()} ${driverPayoutTotal.toLocaleString()})` : ''}
                               </span>
                             </div>
                           </div>
@@ -405,7 +406,7 @@ export const TripReviewConfirmModal: React.FC<TripReviewConfirmModalProps> = ({
                         <span className="font-mono text-slate-700 dark:text-slate-300 truncate">{primaryVehiclePlate}</span>
                         {rosterPairs.length > 0 && rosterPairs[0]?.daysCount && (
                           <span className="text-[#FA634E] font-mono font-bold shrink-0">
-                            {rosterPairs[0].daysCount}d {primarySlot.driverPayout ? `(SAR ${(parseFloat(String(primarySlot.driverPayout)) * rosterPairs[0].daysCount).toLocaleString()})` : ''}
+                            {rosterPairs[0].daysCount}d {primarySlot.driverPayout ? `(${cur()} ${(parseFloat(String(primarySlot.driverPayout)) * rosterPairs[0].daysCount).toLocaleString()})` : ''}
                           </span>
                         )}
                       </div>
@@ -484,7 +485,7 @@ export const TripReviewConfirmModal: React.FC<TripReviewConfirmModalProps> = ({
                       <div className="flex items-center justify-between">
                         <span className="text-slate-500 font-medium">Customer Billing</span>
                         <span className="font-mono font-black text-slate-900 dark:text-white">
-                          SAR {totalBilling.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                          {cur()} {totalBilling.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                         </span>
                       </div>
 
@@ -492,7 +493,7 @@ export const TripReviewConfirmModal: React.FC<TripReviewConfirmModalProps> = ({
                         <div className="flex items-center justify-between">
                           <span className="text-slate-500 font-medium">incl. extra charges</span>
                           <span className="font-mono font-bold text-slate-700 dark:text-slate-300">
-                            SAR {totals.charges.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                            {cur()} {totals.charges.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                           </span>
                         </div>
                       )}
@@ -502,7 +503,7 @@ export const TripReviewConfirmModal: React.FC<TripReviewConfirmModalProps> = ({
                           {assignmentType === 'third_party' ? '3PL Cost' : 'Driver Payout'}
                         </span>
                         <span className="font-mono font-bold text-slate-700 dark:text-slate-300">
-                          {costValue > 0 ? `SAR ${totalCost.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : '—'}
+                          {costValue > 0 ? `${cur()} ${totalCost.toLocaleString(undefined, { maximumFractionDigits: 2 })}` : '—'}
                         </span>
                       </div>
                     </div>
@@ -516,7 +517,7 @@ export const TripReviewConfirmModal: React.FC<TripReviewConfirmModalProps> = ({
                         netMargin >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
                       )}
                     >
-                      {netMargin >= 0 ? '+' : ''}SAR {netMargin.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                      {netMargin >= 0 ? '+' : ''}{cur()} {netMargin.toLocaleString(undefined, { maximumFractionDigits: 2 })}
                     </span>
                   </div>
                 </div>

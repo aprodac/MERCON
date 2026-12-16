@@ -13,6 +13,7 @@ import { financeService, type VatBox, type VatDoc } from '@/services/financeServ
 import { resolvePeriodPreset, type PeriodPreset } from '@/lib/finance/pnlPeriodHelpers';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const BOX_META: Record<VatBox, { no: string; label: string; hint: string }> = {
   standard_sales: { no: '1', label: 'Standard-rated sales (15%)', hint: 'Invoice lines with VAT' },
@@ -101,7 +102,7 @@ export default function VatReturnPage() {
             <p className="text-[11px] font-medium text-muted-foreground">{refund ? 'VAT to reclaim' : 'Net VAT payable'} · {formatDate(range.from)} – {formatDate(range.to)}</p>
             {r ? (
               <p className={cn('fin-num text-3xl font-semibold', payable ? TONE_CLASSES.warning.fg : refund ? TONE_CLASSES.positive.fg : 'text-foreground')}>
-                <span className="mr-1 text-base font-medium text-muted-foreground">SAR</span>
+                <span className="mr-1 text-base font-medium text-muted-foreground">{cur()}</span>
                 {formatMoney(Math.abs(r.net_vat))}
               </p>
             ) : (
@@ -123,7 +124,7 @@ export default function VatReturnPage() {
               <tr className="border-b">
                 <th className="px-3 py-2 text-left font-medium">Box</th>
                 <th className="px-3 py-2 text-left font-medium">Sales</th>
-                <th className="px-3 py-2 text-right font-medium">Amount (SAR)</th>
+                <th className="px-3 py-2 text-right font-medium">Amount ({cur()})</th>
                 <th className="px-3 py-2 text-right font-medium">Adjustment</th>
                 <th className="px-3 py-2 text-right font-medium">VAT</th>
               </tr>

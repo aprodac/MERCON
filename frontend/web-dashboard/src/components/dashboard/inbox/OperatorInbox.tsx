@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -21,13 +21,17 @@ import type { DocType } from '@/services/documentService';
 import { ShareUpdateDialog } from './ShareUpdateDialog';
 import { expiryBucket, expiryPhrase, mediaCount, reminderText, shortAgo, updateTitle, type ExpiryBucket } from './inboxText';
 
-type Tab = 'updates' | 'documents' | 'alerts' | 'phones';
+export type InboxTab = 'updates' | 'documents' | 'alerts' | 'phones';
+type Tab = InboxTab;
 
 interface Props {
   /** The dashboard's trip list — used for "no driver or truck" alerts. */
   trips: Trip[];
   /** Fly the live map to a trip's truck. */
   onFocusTrip: (tripId: string) => void;
+  /** Open on this tab; a new `tabNonce` opens it again (Home's "Photos to send" card). */
+  openTab?: Tab;
+  tabNonce?: number;
 }
 
 const STAGE_STYLE: Record<LiveMediaStage, { icon: typeof Truck; tile: string }> = {
@@ -49,8 +53,11 @@ const STAGE_STYLE: Record<LiveMediaStage, { icon: typeof Truck; tile: string }> 
  *  - Phones: drivers whose phone can't receive work, trips not acknowledged,
  *    drivers gone silent on a trip, pushes that didn't arrive
  */
-export default function OperatorInbox({ trips, onFocusTrip }: Props) {
+export default function OperatorInbox({ trips, onFocusTrip, openTab, tabNonce }: Props) {
   const [tab, setTab] = useState<Tab>('updates');
+  useEffect(() => {
+    if (openTab) setTab(openTab);
+  }, [openTab, tabNonce]);
 
   const updatesQ = useQuery({
     queryKey: ['operator-inbox', 'driver-updates'],
@@ -324,7 +331,7 @@ interface Alert {
 /** GPS silence on a running trip worth flagging. */
 const QUIET_MINUTES = 30;
 
-function buildAlerts(units: LiveUnit[], trips: Trip[]): Alert[] {
+export function buildAlerts(units: LiveUnit[], trips: Trip[]): Alert[] {
   const out: Alert[] = [];
   const now = Date.now();
   for (const u of units) {

@@ -26,7 +26,8 @@ import {
   Receipt,
   Printer,
   Coins,
-  Clock
+  Clock,
+  Truck
 } from 'lucide-react';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -55,6 +56,7 @@ import {
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { SortableList, DragGrip, arrayMove } from '@/components/ui/SortableList';
+import { appCurrency, cur } from '@/lib/currency';
 
 export interface QuotationLineItem {
   id: string;
@@ -70,6 +72,38 @@ export interface QuotationLineItem {
   currency: string;
   sourceVehicleLabel: string;
   viaStops: Array<{ id: string; locationId: string; locationName?: string }>;
+  /**
+   * More vehicle classes on the same route (owner, 16 Dec: "under route 1 itself … a 10 TON and a
+   * 40 FEET quotation … only the vehicle class changing"). Everything else — origin, destination,
+   * stops, line type — is the route's. Each one is saved as its own quotation, like a route line.
+   */
+  extraClasses?: ClassRate[];
+}
+
+/** One more vehicle class on a route: its own class, rate and driver payout. */
+export interface ClassRate {
+  id: string;
+  vehicleClass: string;
+  rate: string;
+  driverPayout: string;
+  pricingBasis: QuotationLineItem['pricingBasis'];
+}
+
+/** Every quotation the form will save: each route, then each extra vehicle class on it as a copy of the route. */
+export function expandLines(lines: QuotationLineItem[]): QuotationLineItem[] {
+  return lines.flatMap((line) => [
+    { ...line, extraClasses: [] },
+    ...(line.extraClasses ?? []).map((c) => ({
+      ...line,
+      id: c.id,
+      vehicleClass: c.vehicleClass,
+      rate: c.rate,
+      driverPayout: c.driverPayout,
+      pricingBasis: c.pricingBasis,
+      sourceVehicleLabel: '',
+      extraClasses: [],
+    })),
+  ]);
 }
 
 export interface QuotationSurchargeRule {
@@ -80,10 +114,10 @@ export interface QuotationSurchargeRule {
 }
 
 const COMMON_SURCHARGE_PRESETS = [
-  { name: 'Within City Same Day Delivery', amount: '75', unit: 'Per Delivery', label: '+ Same Day (75 SAR)' },
-  { name: 'Labor Charges', amount: '125', unit: 'Per Person', label: '+ Labor (125 SAR)' },
-  { name: 'Jack Trolley', amount: '100', unit: 'Per Trip', label: '+ Jack Trolley (100 SAR)' },
-  { name: 'Waiting Hour Charge', amount: '50', unit: 'Per Hour', label: '+ Waiting Hour (50 SAR)' },
+  { name: 'Within City Same Day Delivery', amount: '75', unit: 'Per Delivery', label: `+ Same Day (75 ${cur()})` },
+  { name: 'Labor Charges', amount: '125', unit: 'Per Person', label: `+ Labor (125 ${cur()})` },
+  { name: 'Jack Trolley', amount: '100', unit: 'Per Trip', label: `+ Jack Trolley (100 ${cur()})` },
+  { name: 'Waiting Hour Charge', amount: '50', unit: 'Per Hour', label: `+ Waiting Hour (50 ${cur()})` },
 ];
 
 const VEHICLE_CLASSES = ['3-4 TON', '5 TON', '10 TON', '20 TON', '40 FEET'];
@@ -97,7 +131,7 @@ const createEmptyLine = (overrides?: Partial<QuotationLineItem>): QuotationLineI
   pricingBasis: 'PER_TRIP',
   rate: '',
   driverPayout: '',
-  currency: 'SAR',
+  currency: appCurrency(),
   sourceVehicleLabel: '',
   viaStops: [],
   ...overrides,
@@ -208,8 +242,11 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
   }, [locationsRes?.data]);
 
   // Formatted line items for official document print preview
+  // Each extra vehicle class on a route is its own quotation everywhere past the form.
+  const allLines = useMemo(() => expandLines(lineItems), [lineItems]);
+
   const printLineItems = useMemo(() => {
-    return lineItems.map((line) => {
+    return allLines.map((line) => {
       const rawOrigin = locationMap.get(line.originLocationId) || '';
       const rawDest = locationMap.get(line.destinationLocationId) || '';
       const originName = rawOrigin.includes('—') ? rawOrigin.split('—')[1].trim() : rawOrigin || 'Origin';
@@ -223,7 +260,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
         lineType: line.lineType,
       };
     });
-  }, [lineItems, locationMap]);
+  }, [allLines, locationMap]);
 
   // Fetch existing quotation if editing
   const { data: existingQuotation } = useQuery({
@@ -283,7 +320,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
         pricingBasis: (existingQuotation.pricing_basis as any) || 'NULL',
         rate: String(existingQuotation.rate || ''),
         driverPayout: existingQuotation.driver_payout != null ? String(existingQuotation.driver_payout) : '',
-        currency: existingQuotation.currency || 'SAR',
+        currency: existingQuotation.currency || appCurrency(),
         sourceVehicleLabel: existingQuotation.source_vehicle_label || '',
         viaStops: restStops,
       },
@@ -340,9 +377,29 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
       ...lineToCopy,
       id: `line-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       viaStops: lineToCopy.viaStops.map((v) => ({ ...v, id: `via-${Date.now()}-${Math.random()}` })),
+      extraClasses: (lineToCopy.extraClasses ?? []).map((c) => ({ ...c, id: `class-${Date.now()}-${Math.random()}` })),
     });
     setLineItems((prev) => [...prev.slice(0, index + 1), duplicatedLine, ...prev.slice(index + 1)]);
     toast.success(`Duplicated Line #${index + 1}`);
+  };
+
+  // More vehicle classes on one route.
+  const handleAddClass = (index: number) => {
+    setLineItems((prev) => prev.map((line, i) => {
+      if (i !== index) return line;
+      // Empty: the operator picks the truck (a guessed class is easy to save by mistake).
+      const added: ClassRate = { id: `class-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`, vehicleClass: '', rate: '', driverPayout: '', pricingBasis: line.pricingBasis || 'PER_TRIP' };
+      return { ...line, extraClasses: [...(line.extraClasses ?? []), added] };
+    }));
+  };
+  const handleUpdateClass = (index: number, classId: string, key: keyof ClassRate, value: string) => {
+    setLineItems((prev) => prev.map((line, i) => (i !== index ? line : {
+      ...line,
+      extraClasses: (line.extraClasses ?? []).map((c) => (c.id === classId ? { ...c, [key]: value } : c)),
+    })));
+  };
+  const handleRemoveClass = (index: number, classId: string) => {
+    setLineItems((prev) => prev.map((line, i) => (i !== index ? line : { ...line, extraClasses: (line.extraClasses ?? []).filter((c) => c.id !== classId) })));
   };
 
   const handleRemoveLine = (index: number) => {
@@ -411,7 +468,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
     let totalPayout = 0;
     let validLinesCount = 0;
 
-    lineItems.forEach((item) => {
+    allLines.forEach((item) => {
       const r = parseFloat(item.rate) || 0;
       const p = parseFloat(item.driverPayout) || 0;
       if (r > 0) validLinesCount++;
@@ -420,10 +477,10 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
     });
 
     const netMargin = totalRate - totalPayout;
-    const avgRate = lineItems.length > 0 ? totalRate / lineItems.length : 0;
+    const avgRate = allLines.length > 0 ? totalRate / allLines.length : 0;
 
     return { totalRate, totalPayout, netMargin, avgRate, validLinesCount };
-  }, [lineItems]);
+  }, [allLines]);
 
   // Commercial Agreement Setup Metrics
   const agreementSummaryMetrics = useMemo(() => {
@@ -434,7 +491,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
       SHIFT_12H: '12h Shift',
     };
 
-    const vehicleClassesList = Array.from(new Set(lineItems.map((l) => l.vehicleClass).filter(Boolean)));
+    const vehicleClassesList = Array.from(new Set(allLines.map((l) => l.vehicleClass).filter(Boolean)));
     const lineTypesList = Array.from(new Set(lineItems.map((l) => lineTypeLabels[l.lineType] || l.lineType).filter(Boolean)));
 
     let validityText = 'Immediate / Open';
@@ -458,7 +515,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
       lineTypesLabel: lineTypesList.length > 0 ? lineTypesList.join(', ') : 'Single Trip',
       validityText,
     };
-  }, [lineItems, validFrom, validTo]);
+  }, [lineItems, allLines, validFrom, validTo]);
 
   // Form Validation
   const validateForm = () => {
@@ -494,6 +551,31 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
           return false;
         }
       }
+      const seen = new Set([item.vehicleClass]);
+      for (const c of item.extraClasses ?? []) {
+        const where = `Route #${i + 1} · ${c.vehicleClass || 'vehicle class'}`;
+        if (!c.vehicleClass) {
+          setFormError(`Route #${i + 1}: pick a vehicle class for every rate.`);
+          return false;
+        }
+        if (seen.has(c.vehicleClass)) {
+          setFormError(`Route #${i + 1}: ${c.vehicleClass} is there twice — each vehicle class once per route.`);
+          return false;
+        }
+        seen.add(c.vehicleClass);
+        const r = parseFloat(c.rate);
+        if (isNaN(r) || !isFinite(r) || r <= 0 || r > 999999999.99) {
+          setFormError(`${where}: enter a valid agreed rate.`);
+          return false;
+        }
+        if (c.driverPayout) {
+          const pay = parseFloat(c.driverPayout);
+          if (isNaN(pay) || !isFinite(pay) || pay < 0 || pay > 999999999.99) {
+            setFormError(`${where}: enter a valid driver payout amount.`);
+            return false;
+          }
+        }
+      }
     }
 
     for (let i = 0; i < surchargeRules.length; i++) {
@@ -525,75 +607,45 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
 
       let createdQuotations: any[] = [];
 
-      if (lineItems.length > 0) {
+      const payloadOf = (line: QuotationLineItem): CreateQuotationPayload => {
+        const rawOrigin = locationMap.get(line.originLocationId) || '';
+        const rawDest = locationMap.get(line.destinationLocationId) || '';
+        const origName = line.originName || (rawOrigin.includes('—') ? rawOrigin.split('—')[1].trim() : rawOrigin) || undefined;
+        const destName = line.destinationName || (rawDest.includes('—') ? rawDest.split('—')[1].trim() : rawDest) || undefined;
+        return {
+          customerId,
+          origin_location_id: line.originLocationId || null,
+          destination_location_id: line.destinationLocationId || null,
+          origin_name: origName,
+          destination_name: destName,
+          vehicle_class: line.vehicleClass,
+          operation_type: operationType,
+          billing_type: operationType,
+          line_type: line.lineType,
+          pricing_basis: line.pricingBasis !== 'NULL' ? line.pricingBasis : undefined,
+          rate: parseSafeDecimal(line.rate) ?? 0,
+          driver_payout: parseSafeDecimal(line.driverPayout),
+          currency: line.currency,
+          source_vehicle_label: line.sourceVehicleLabel || line.vehicleClass,
+          valid_from: validFrom || undefined,
+          valid_to: validTo || undefined,
+          stops: [
+            ...(line.originLocationId || origName ? [{ sequence: 1, locationId: line.originLocationId || null, location_id: line.originLocationId || null, source_label: origName || null, stop_type: 'Pickup' as const }] : []),
+            ...line.viaStops.map((v, i) => ({ sequence: i + 2, locationId: v.locationId || null, location_id: v.locationId || null, source_label: v.locationName || null, stop_type: 'Rest' as const })),
+            ...(line.destinationLocationId || destName ? [{ sequence: line.viaStops.length + 2, locationId: line.destinationLocationId || null, location_id: line.destinationLocationId || null, source_label: destName || null, stop_type: 'Dropoff' as const }] : []),
+          ],
+        };
+      };
+
+      if (allLines.length > 0) {
         if (isEdit && id) {
-          // Single quotation update
-          const line = lineItems[0];
-          const rawOrigin = locationMap.get(line.originLocationId) || '';
-          const rawDest = locationMap.get(line.destinationLocationId) || '';
-          const origName = line.originName || (rawOrigin.includes('—') ? rawOrigin.split('—')[1].trim() : rawOrigin) || undefined;
-          const destName = line.destinationName || (rawDest.includes('—') ? rawDest.split('—')[1].trim() : rawDest) || undefined;
-
-          const payload: CreateQuotationPayload = {
-            customerId,
-            origin_location_id: line.originLocationId || null,
-            destination_location_id: line.destinationLocationId || null,
-            origin_name: origName,
-            destination_name: destName,
-            vehicle_class: line.vehicleClass,
-            operation_type: operationType,
-            billing_type: operationType,
-            line_type: line.lineType,
-            pricing_basis: line.pricingBasis !== 'NULL' ? line.pricingBasis : undefined,
-            rate: parseSafeDecimal(line.rate) ?? 0,
-            driver_payout: parseSafeDecimal(line.driverPayout),
-            currency: line.currency,
-            source_vehicle_label: line.sourceVehicleLabel || line.vehicleClass,
-            valid_from: validFrom || undefined,
-            valid_to: validTo || undefined,
-            stops: [
-              ...(line.originLocationId || origName ? [{ sequence: 1, locationId: line.originLocationId || null, location_id: line.originLocationId || null, source_label: origName || null, stop_type: 'Pickup' as const }] : []),
-              ...line.viaStops.map((v, i) => ({ sequence: i + 2, locationId: v.locationId || null, location_id: v.locationId || null, source_label: v.locationName || null, stop_type: 'Rest' as const })),
-              ...(line.destinationLocationId || destName ? [{ sequence: line.viaStops.length + 2, locationId: line.destinationLocationId || null, location_id: line.destinationLocationId || null, source_label: destName || null, stop_type: 'Dropoff' as const }] : []),
-            ],
-          };
-          const updated = await quotationService.update(id, payload);
-          createdQuotations = [updated];
+          // The quotation being edited is the first line; vehicle classes added to its route become new quotations.
+          const [first, ...added] = allLines;
+          const updated = await quotationService.update(id, payloadOf(first));
+          const created = await Promise.all(added.map((line) => quotationService.create(payloadOf(line))));
+          createdQuotations = [updated, ...created];
         } else {
-          // Create multiple rate lines in parallel for customer
-          const requests = lineItems.map((line) => {
-            const rawOrigin = locationMap.get(line.originLocationId) || '';
-            const rawDest = locationMap.get(line.destinationLocationId) || '';
-            const origName = line.originName || (rawOrigin.includes('—') ? rawOrigin.split('—')[1].trim() : rawOrigin) || undefined;
-            const destName = line.destinationName || (rawDest.includes('—') ? rawDest.split('—')[1].trim() : rawDest) || undefined;
-
-            const payload: CreateQuotationPayload = {
-              customerId,
-              origin_location_id: line.originLocationId || null,
-              destination_location_id: line.destinationLocationId || null,
-              origin_name: origName,
-              destination_name: destName,
-              vehicle_class: line.vehicleClass,
-              operation_type: operationType,
-              billing_type: operationType,
-              line_type: line.lineType,
-              pricing_basis: line.pricingBasis !== 'NULL' ? line.pricingBasis : undefined,
-              rate: parseSafeDecimal(line.rate) ?? 0,
-              driver_payout: parseSafeDecimal(line.driverPayout),
-              currency: line.currency,
-              source_vehicle_label: line.sourceVehicleLabel || line.vehicleClass,
-              valid_from: validFrom || undefined,
-              valid_to: validTo || undefined,
-              stops: [
-                ...(line.originLocationId || origName ? [{ sequence: 1, locationId: line.originLocationId || null, location_id: line.originLocationId || null, source_label: origName || null, stop_type: 'Pickup' as const }] : []),
-                ...line.viaStops.map((v, i) => ({ sequence: i + 2, locationId: v.locationId || null, location_id: v.locationId || null, source_label: v.locationName || null, stop_type: 'Rest' as const })),
-                ...(line.destinationLocationId || destName ? [{ sequence: line.viaStops.length + 2, locationId: line.destinationLocationId || null, location_id: line.destinationLocationId || null, source_label: destName || null, stop_type: 'Dropoff' as const }] : []),
-              ],
-            };
-            return quotationService.create(payload);
-          });
-
-          createdQuotations = await Promise.all(requests);
+          createdQuotations = await Promise.all(allLines.map((line) => quotationService.create(payloadOf(line))));
         }
       }
 
@@ -606,7 +658,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
             charge_type: rule.name.trim(),
             rate: parseFloat(rule.amount) || 0,
             unit: rule.unit || 'Per Delivery',
-            currency: 'SAR',
+            currency: appCurrency(),
             is_active: true,
           });
         });
@@ -642,7 +694,9 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
           parts.push(`${data.surchargesCount} surcharge rule${data.surchargesCount > 1 ? 's' : ''}`);
         }
         const successMsg = isEdit
-          ? 'Quotation updated successfully'
+          ? data.createdQuotationsCount > 1
+            ? `Quotation updated · ${data.createdQuotationsCount - 1} more vehicle class${data.createdQuotationsCount > 2 ? 'es' : ''} added`
+            : 'Quotation updated successfully'
           : `Successfully saved ${parts.length > 0 ? parts.join(' and ') : 'commercial agreement'}`;
         toast.success(successMsg);
         // Delay navigation slightly so refetch can populate the cache before the list page mounts
@@ -683,7 +737,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [customerId, operationType, lineItems, validFrom, validTo]);
+  }, [customerId, operationType, lineItems, surchargeRules, validFrom, validTo]);
 
   return (
     <DashboardLayout active="Quotations" title={isEdit ? 'Edit quotation' : 'New quotation'} hideBackButton={true}>
@@ -950,6 +1004,11 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                         <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
                           Route #{index + 1}
                         </span>
+                        {(line.extraClasses?.length ?? 0) > 0 && (
+                          <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                            · {[line.vehicleClass, ...(line.extraClasses ?? []).map((c) => c.vehicleClass)].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -1025,22 +1084,9 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
 
                   </div>
 
-                  {/* Specifications & Financials Single Row: Vehicle Class (3) + Line Type (3) + Agreed Rate (4) + Driver Payout (2) */}
+                  {/* Line type: the route's, the same for every vehicle class below. */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-2.5 pt-1">
-                    {/* Vehicle Class Dropdown */}
-                    <div className="space-y-1 xl:col-span-3">
-                      <Label className="text-[11px] font-bold text-slate-800 dark:text-slate-200">Vehicle Class *</Label>
-                      <TaxonomySelect
-                        category="VEHICLE_CLASS"
-                        value={line.vehicleClass}
-                        onValueChange={(val: string) => handleUpdateLine(index, 'vehicleClass', val)}
-                        size="sm"
-                        placeholder="Select Vehicle Class"
-                      />
-                    </div>
-
-                    {/* Line Type */}
-                    <div className="space-y-1 xl:col-span-3">
+                    <div className="space-y-1 xl:col-span-4">
                       <Label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Line Type *</Label>
                       <TaxonomySelect
                         category="LINE_TYPE"
@@ -1050,56 +1096,104 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                         placeholder="Select Line Type"
                       />
                     </div>
+                  </div>
 
-                    {/* Agreed Rate + Pricing Basis Inline (Wider 4/12) */}
-                    <div className="space-y-1 xl:col-span-4">
-                      <Label className="text-[11px] font-bold text-slate-900 dark:text-slate-100 flex items-center justify-between">
-                        <span className="flex items-center gap-1">
-                          <Banknote className="h-3.5 w-3.5 text-[#FA634E]" /> Agreed Rate *
-                        </span>
-                        <span className="text-[10px] font-bold text-slate-400">SAR</span>
-                      </Label>
-                      <div className="relative flex items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#2D2B2C] focus-within:ring-2 focus-within:ring-[#FA634E] overflow-hidden h-8.5 shadow-2xs">
-                        <Input
-                          type="number"
-                          step="0.01"
-                          value={line.rate}
-                          onChange={(e) => handleUpdateLine(index, 'rate', e.target.value)}
-                          placeholder="Enter rate..."
-                          className="h-full text-xs font-black border-0 bg-transparent focus-visible:ring-0 focus-visible:outline-none shadow-none flex-1 px-3 min-w-0"
-                        />
-                        <div className="h-full border-l border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50 flex items-center shrink-0">
-                          <Select
-                            value={line.pricingBasis || 'PER_TRIP'}
-                            onValueChange={(val) => handleUpdateLine(index, 'pricingBasis', val as any)}
-                          >
-                            <SelectTrigger className="h-full text-[11px] font-bold text-slate-800 dark:text-slate-200 border-0 bg-transparent focus:ring-0 focus:outline-none shadow-none px-2 rounded-none whitespace-nowrap">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent className="z-[9999] min-w-[115px]">
-                              <SelectItem value="PER_TRIP" className="text-xs font-semibold whitespace-nowrap">Per Trip</SelectItem>
-                              <SelectItem value="PER_MONTH" className="text-xs font-semibold whitespace-nowrap">Per Month</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
+                  {/* Vehicle classes & rates: one row per class on this route; each row is saved as its own quotation. */}
+                  <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200/80 dark:border-slate-800">
+                      <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                        <Truck className="h-3.5 w-3.5 text-[#FA634E]" /> Vehicle classes &amp; rates
+                        <span className="rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 px-1.5 text-[10px] text-slate-500 tabular-nums">{1 + (line.extraClasses?.length ?? 0)}</span>
+                      </span>
+                      <span className="hidden sm:block text-[10px] font-semibold text-slate-400">Same route, stops and line type · only the truck and price change</span>
                     </div>
-
-                    {/* Driver Charge / Payout (Narrower 2/12) */}
-                    <div className="space-y-1 xl:col-span-2">
-                      <Label className="text-[11px] font-bold text-slate-800 dark:text-slate-200 flex items-center justify-between">
-                        <span>Driver Payout</span>
-                        <span className="text-[10px] font-bold text-slate-400">SAR</span>
-                      </Label>
-                      <Input
-                        type="number"
-                        step="0.01"
-                        value={line.driverPayout}
-                        onChange={(e) => handleUpdateLine(index, 'driverPayout', e.target.value)}
-                        placeholder="Payout..."
-                        className="h-8.5 text-xs bg-white dark:bg-[#2D2B2C] font-extrabold rounded-xl border-slate-200 dark:border-slate-800"
-                      />
+                    <div className="hidden xl:grid grid-cols-12 gap-2.5 px-3 pt-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">
+                      <span className="col-span-3">Vehicle class *</span>
+                      <span className="col-span-5 flex justify-between"><span>Agreed rate *</span><span>{cur()}</span></span>
+                      <span className="col-span-3 flex justify-between"><span>Driver payout</span><span>{cur()}</span></span>
                     </div>
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                      {[
+                        { id: null as string | null, vehicleClass: line.vehicleClass, rate: line.rate, driverPayout: line.driverPayout, pricingBasis: line.pricingBasis },
+                        ...(line.extraClasses ?? []),
+                      ].map((row, rowIdx) => {
+                        const set = (key: 'vehicleClass' | 'rate' | 'driverPayout' | 'pricingBasis', value: string) =>
+                          row.id ? handleUpdateClass(index, row.id, key, value) : handleUpdateLine(index, key, value);
+                        return (
+                          <div key={row.id ?? 'main'} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-2.5 px-3 py-2.5 items-center">
+                            <div className="xl:col-span-3 space-y-1">
+                              <Label className="xl:hidden text-[11px] font-bold text-slate-800 dark:text-slate-200">Vehicle Class *</Label>
+                              <TaxonomySelect
+                                category="VEHICLE_CLASS"
+                                value={row.vehicleClass}
+                                onValueChange={(val: string) => set('vehicleClass', val)}
+                                size="sm"
+                                allowClear={false}
+                                placeholder="Select Vehicle Class"
+                              />
+                            </div>
+                            <div className="xl:col-span-5 space-y-1">
+                              <Label className="xl:hidden text-[11px] font-bold text-slate-900 dark:text-slate-100">Agreed Rate * ({cur()})</Label>
+                              <div className="relative flex items-center rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#2D2B2C] focus-within:ring-2 focus-within:ring-[#FA634E] overflow-hidden h-8.5 shadow-2xs">
+                                <Banknote className="ml-2.5 h-3.5 w-3.5 shrink-0 text-[#FA634E]" />
+                                <Input
+                                  type="number"
+                                  step="0.01"
+                                  value={row.rate}
+                                  onChange={(e) => set('rate', e.target.value)}
+                                  placeholder={rowIdx === 0 ? 'Enter rate...' : `Rate for ${row.vehicleClass || 'this truck'}...`}
+                                  aria-label={`Agreed rate for ${row.vehicleClass || 'vehicle class'}`}
+                                  className="h-full text-xs font-black border-0 bg-transparent focus-visible:ring-0 focus-visible:outline-none shadow-none flex-1 px-2 min-w-0"
+                                />
+                                <div className="h-full border-l border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/50 flex items-center shrink-0">
+                                  <Select value={row.pricingBasis || 'PER_TRIP'} onValueChange={(val) => set('pricingBasis', val)}>
+                                    <SelectTrigger className="h-full text-[11px] font-bold text-slate-800 dark:text-slate-200 border-0 bg-transparent focus:ring-0 focus:outline-none shadow-none px-2 rounded-none whitespace-nowrap">
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent className="z-[9999] min-w-[115px]">
+                                      <SelectItem value="PER_TRIP" className="text-xs font-semibold whitespace-nowrap">Per Trip</SelectItem>
+                                      <SelectItem value="PER_MONTH" className="text-xs font-semibold whitespace-nowrap">Per Month</SelectItem>
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="xl:col-span-3 space-y-1">
+                              <Label className="xl:hidden text-[11px] font-bold text-slate-800 dark:text-slate-200">Driver Payout ({cur()})</Label>
+                              <Input
+                                type="number"
+                                step="0.01"
+                                value={row.driverPayout}
+                                onChange={(e) => set('driverPayout', e.target.value)}
+                                placeholder="Payout..."
+                                aria-label={`Driver payout for ${row.vehicleClass || 'vehicle class'}`}
+                                className="h-8.5 text-xs bg-white dark:bg-[#2D2B2C] font-extrabold rounded-xl border-slate-200 dark:border-slate-800"
+                              />
+                            </div>
+                            <div className="xl:col-span-1 flex justify-end">
+                              {row.id ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveClass(index, row.id!)}
+                                  title={`Remove ${row.vehicleClass || 'this vehicle class'}`}
+                                  aria-label={`Remove ${row.vehicleClass || 'this vehicle class'}`}
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors rounded-lg cursor-pointer"
+                                >
+                                  <X size={14} />
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleAddClass(index)}
+                      className="w-full flex items-center justify-center gap-1.5 py-2 text-xs font-bold text-[#FA634E] border-t border-dashed border-[#FA634E]/30 bg-[#FA634E]/[0.03] hover:bg-[#FA634E]/10 transition-colors cursor-pointer"
+                    >
+                      <Plus size={13} /> Add another vehicle class for this route
+                    </button>
                   </div>
 
                   {/* Dynamic Intermediate Via-Stops */}
@@ -1240,7 +1334,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
 
                       <div className="sm:col-span-3 space-y-1">
                         <Label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                          Amount (SAR)
+                          Amount ({cur()})
                         </Label>
                         <div className="relative">
                           <Input
@@ -1252,7 +1346,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                             className="h-8.5 text-xs bg-white dark:bg-[#2D2B2C] font-black rounded-xl border-slate-200 dark:border-slate-800 pr-12 focus-visible:ring-1 focus-visible:ring-[#FA634E]"
                           />
                           <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400 pointer-events-none">
-                            SAR
+                            {cur()}
                           </span>
                         </div>
                       </div>
@@ -1313,7 +1407,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
         operationType={operationType}
         validFrom={validFrom}
         validTo={validTo}
-        lineItems={lineItems}
+        lineItems={allLines}
         surchargeRules={surchargeRules}
         locationNames={locationNameMap}
         editingId={isEdit ? id : undefined}

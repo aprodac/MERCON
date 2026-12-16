@@ -4,13 +4,14 @@
  * Refreshes on its own while the screen is open and the trip is running, and
  * stops when the app goes to the background.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { autoTrackingUrl, operatorService, type DriverUpdate, type OperatorTripDetail, type TrackingLinkInfo, type TripOverview } from '../../../lib/operator';
 import { legDestinationStop, phaseOf, remainingTo, stopName, type Remaining } from './tripDetailsModel';
+import { savedTransitMinutes } from '../../transit/transitModel';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTIVE_REFRESH_MS = 20_000;
@@ -141,8 +142,34 @@ export function useTripDetails(id: string | undefined) {
     }, [load, phase]),
   );
 
+  // The customer's saved TT for each leg's route (Transit times): the TT of a leg whose stops have
+  // no planned times (TestFlight 16 Dec, TRP-0521: "TT was 3 hours .. it took 3.1 hour .. still not
+  // showing delay").
+  const customerId = trip?.customer?.id ?? null;
+  const savedQ = useQuery({
+    queryKey: ['transit', customerId, 'saved'],
+    queryFn: () => operatorService.savedTransits(customerId!),
+    enabled: !!customerId,
+    staleTime: 10 * 60_000,
+  });
+  const tripWithTT = useMemo(() => {
+    const saved = savedQ.data;
+    if (!trip || !saved?.length) return trip;
+    const size = trip.vehicle_type ?? trip.rateCard?.vehicle_type ?? null;
+    const stops = [...(trip.stops ?? [])].filter((x) => !(x as { deletedAt?: string | null }).deletedAt).sort((a, b) => (a.stop_sequence ?? 0) - (b.stop_sequence ?? 0));
+    const given: Partial<Record<0 | 1, number | null>> = {};
+    for (const leg of [0, 1] as const) {
+      const on = stops.filter((x) => (x.leg_index ?? 0) === leg);
+      if (on.length < 2) continue;
+      const from = stopName(on[0], 0);
+      const to = stopName(on[on.length - 1], on.length - 1);
+      given[leg] = savedTransitMinutes(saved, leg === 0 ? 'out' : 'return', from, to, size);
+    }
+    return given[0] == null && given[1] == null ? trip : { ...trip, given_tt_min: given };
+  }, [trip, savedQ.data]);
+
   return {
-    trip,
+    trip: tripWithTT,
     overview,
     updates,
     whatsappApi,

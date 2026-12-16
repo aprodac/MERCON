@@ -23,6 +23,7 @@ import { settingsService } from '@/services/settingsService';
 import { allocateOldestFirst, addDays, dueOn, toDateOnly, type AgeingDocument } from '@/lib/finance/ageing';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { BankAccountPicker } from './BankAccountPicker';
+import { cur } from '@/lib/currency';
 
 export type SettlementMode = 'pay' | 'collect';
 
@@ -224,7 +225,7 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
     setResults(out);
     [...cfg.invalidate, ['bank-accounts'], ['journal-entries']].forEach((queryKey) => queryClient.invalidateQueries({ queryKey }));
     const ok = out.filter((r) => r.ok && r.doc.id !== 'advance').length;
-    if (out.some((r) => r.ok && r.doc.id === 'advance')) toast.success(`SAR ${formatMoney(extra)} kept as an advance for this customer`);
+    if (out.some((r) => r.ok && r.doc.id === 'advance')) toast.success(`${cur()} ${formatMoney(extra)} kept as an advance for this customer`);
     if (ok > 0) {
       toast.success(`${ok} ${ok === 1 ? cfg.documentNoun.slice(0, -1) : cfg.documentNoun} ${mode === 'pay' ? 'paid' : 'settled'}`);
       onSuccess?.();
@@ -255,7 +256,7 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
             {results ? (
               <div className="space-y-2">
                 <p className="text-sm font-medium">
-                  {results.filter((r) => r.ok).length} of {results.length} recorded · SAR{' '}
+                  {results.filter((r) => r.ok).length} of {results.length} recorded · {cur()}{' '}
                   <span className="fin-num">{formatMoney(results.filter((r) => r.ok).reduce((s, r) => s + r.amount, 0))}</span>
                 </p>
                 {results.map((r) => (
@@ -298,7 +299,7 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                       </Select>
                     </div>
                     <div className="space-y-1.5">
-                      <Label htmlFor="settle-received" className="text-xs">Amount received (SAR)</Label>
+                      <Label htmlFor="settle-received" className="text-xs">Amount received ({cur()})</Label>
                       <div className="flex gap-2">
                         <Input
                           id="settle-received"
@@ -336,7 +337,7 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                   <Alert>
                     <HandCoins className="size-4" />
                     <AlertDescription className="text-xs">
-                      This customer has SAR {formatMoney(advanceTotal)} in unapplied advances. Apply those first from the{' '}
+                      This customer has {cur()} {formatMoney(advanceTotal)} in unapplied advances. Apply those first from the{' '}
                       <Link to={`/finance/advances/${openAdvances[0].id}`} className="font-medium underline underline-offset-2">advance</Link>, then record the rest here.
                     </AlertDescription>
                   </Alert>
@@ -357,7 +358,7 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                       {workingDocs.length} {cfg.documentNoun}
                     </span>
                     <span className="text-muted-foreground">
-                      Applying <span className="fin-num font-medium text-foreground">SAR {formatMoney(total)}</span>
+                      Applying <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(total)}</span>
                     </span>
                   </div>
                   {workingDocs.length === 0 ? (
@@ -406,11 +407,11 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                     <Alert>
                       <AlertTriangle className="size-4" />
                       <AlertDescription className="space-y-1.5 text-xs">
-                        <p>SAR {formatMoney(unallocated)} is more than the open invoices.</p>
+                        <p>{cur()} {formatMoney(unallocated)} is more than the open invoices.</p>
                         <label className="flex cursor-pointer items-start gap-2">
                           <input type="checkbox" checked={keepExtra} onChange={(e) => setKeepExtra(e.target.checked)} className="mt-0.5 size-3.5 accent-[var(--brand,#FA634E)]" />
                           <span>
-                            Keep the extra <span className="fin-num font-medium">SAR {formatMoney(unallocated)}</span> as an advance from this customer — it's held for them and can be
+                            Keep the extra <span className="fin-num font-medium">{cur()} {formatMoney(unallocated)}</span> as an advance from this customer — it's held for them and can be
                             used on their next invoice (Finance → Advances) or refunded.
                           </span>
                         </label>
@@ -496,7 +497,7 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
           <AlertDialogHeader>
             <AlertDialogTitle>{cfg.confirm}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This posts {workingDocs.filter((d) => (amounts.get(d.id) ?? 0) > 0).length} {cfg.documentNoun === 'bills' ? 'payments' : 'receipts'} totalling SAR{' '}
+              This posts {workingDocs.filter((d) => (amounts.get(d.id) ?? 0) > 0).length} {cfg.documentNoun === 'bills' ? 'payments' : 'receipts'} totalling {cur()}{' '}
               {formatMoney(total)} {mode === 'pay' ? 'from' : 'into'} {bank?.bank_name || 'the selected account'} on {formatDate(date)}.
             </AlertDialogDescription>
           </AlertDialogHeader>

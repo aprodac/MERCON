@@ -1,5 +1,5 @@
 import { Prisma, TripStatus, DriverStatus, AssetStatus, StopType } from '@prisma/client';
-import { TRANSIT_GRACE_MIN, getLegEndpoints, isRoundTrip, resolveAuthoritativeActiveStop, routeStops, stopVerdict, type AuthoritativeActiveStop } from '@mercon/shared-types';
+import { STOPS_AFTER_END, stopsPastEnd, type EndTimeStopChange, type StopsAfterEnd, TRANSIT_GRACE_MIN, getLegEndpoints, isRoundTrip, resolveAuthoritativeActiveStop, routeStops, stopVerdict, type AuthoritativeActiveStop } from '@mercon/shared-types';
 
 export { resolveAuthoritativeActiveStop, type AuthoritativeActiveStop };
 
@@ -172,6 +172,8 @@ export async function completeTrip(
    * Check it with endTimeProblem() first.
    */
   endedAt?: Date | null,
+  /** With endedAt: stop times the driver recorded after it are moved back to it, or cleared. */
+  stopsAfterEnd?: StopsAfterEnd | null,
 ) {
   const trip = await tx.trip.findUnique({ where: { id: tripId } });
   if (!trip) throw new Error('NOT_FOUND');
@@ -195,6 +197,8 @@ export async function completeTrip(
       },
     });
   }
+
+  if (endedAt && stopsAfterEnd) await pullStopsBackToEnd(tx, tripId, endedAt, stopsAfterEnd);
 
   const updatedTrip = await tx.trip.update({
     where: { id: tripId },
@@ -224,6 +228,56 @@ export function endTimeProblem(
   if (endedAt.getTime() > now.getTime() + 2 * 60_000) return 'The end time can’t be in the future.';
   if (trip.actual_start && endedAt.getTime() < trip.actual_start.getTime()) return 'The end time is before the trip started.';
   return null;
+}
+
+/**
+ * Why an end time the DRIVER picked on Finish can't be used, or null. The driver
+ * app only offers "at my last update" or "now" after a long silence (TRP-0509),
+ * so it is never before a stop time already recorded on the trip (a driver
+ * can't shorten a trip below what they tapped), nor more than a week back.
+ */
+export function driverEndTimeProblem(
+  trip: { actual_start: Date | null },
+  stops: { actual_arrival: Date | null; actual_departure: Date | null }[],
+  endedAt: Date,
+  now: Date = new Date(),
+): string | null {
+  const office = endTimeProblem(trip, endedAt, now);
+  if (office) return office;
+  if (endedAt.getTime() < now.getTime() - 7 * 24 * 3600_000) return 'The end time is too far back. Ask the office to set it.';
+  const latest = Math.max(0, ...stops.flatMap((s) => [s.actual_arrival?.getTime() ?? 0, s.actual_departure?.getTime() ?? 0]));
+  if (endedAt.getTime() < latest - 60_000) return 'The end time is before your last stop time.';
+  return null;
+}
+
+/** The office's answer for stop times recorded after a new end time, from a request body. */
+export function stopsAfterEndOf(v: unknown): StopsAfterEnd | null {
+  return typeof v === 'string' && (STOPS_AFTER_END as readonly string[]).includes(v) ? (v as StopsAfterEnd) : null;
+}
+
+/**
+ * Pull the stop times recorded after `endedAt` back to it (or clear them) — the
+ * same rule the Operator app previews (shared-types stopsPastEnd). Returns what
+ * changed, for the audit log. Call inside a transaction.
+ */
+export async function pullStopsBackToEnd(
+  tx: Prisma.TransactionClient,
+  tripId: string,
+  endedAt: Date,
+  mode: StopsAfterEnd,
+): Promise<EndTimeStopChange[]> {
+  const stops = await tx.tripStop.findMany({
+    where: { tripId, deletedAt: null },
+    select: { id: true, stop_sequence: true, actual_arrival: true, actual_departure: true },
+  });
+  const changes = stopsPastEnd(stops, endedAt, mode);
+  for (const c of changes) {
+    const data: { actual_arrival?: Date | null; actual_departure?: Date | null } = {};
+    if (c.arrival) data.actual_arrival = c.arrival.to ? new Date(c.arrival.to) : null;
+    if (c.departure) data.actual_departure = c.departure.to ? new Date(c.departure.to) : null;
+    await tx.tripStop.update({ where: { id: c.stopId }, data });
+  }
+  return changes;
 }
 
 /** Trip statuses that keep a driver and truck "On trip". */

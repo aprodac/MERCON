@@ -99,6 +99,25 @@ export const quotationsApi = {
   },
 
   /**
+   * Delete the ones no trip uses. The API refuses the whole list (409) when any is used and
+   * names them (`details.blockedIds`); those are left and the rest deleted in a second call.
+   */
+  async bulkDeleteUnused(ids: string[]): Promise<{ deleted: number; used: string[] }> {
+    try {
+      await api.post('/quotations/bulk-delete', { ids });
+      return { deleted: ids.length, used: [] };
+    } catch (e) {
+      const res = (e as { response?: { status?: number; data?: { error?: { details?: { blockedIds?: string[] } } } } })?.response;
+      const blocked = res?.status === 409 ? res.data?.error?.details?.blockedIds : undefined;
+      if (!blocked?.length) throw e;
+      const used = new Set(blocked);
+      const rest = ids.filter((id) => !used.has(id));
+      if (rest.length) await api.post('/quotations/bulk-delete', { ids: rest });
+      return { deleted: rest.length, used: [...used] };
+    }
+  },
+
+  /**
    * PUT /quotations/:id { is_active } for each one — the API has no bulk status route, and a
    * PUT with only `is_active` changes nothing else. Returns the ids that failed.
    */

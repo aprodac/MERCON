@@ -19,7 +19,7 @@ function sar(value: number): React.ReactNode {
     : value.toLocaleString('en-US', { maximumFractionDigits: 0 });
   return (
     <span>
-      <span className="text-[16px] font-semibold mr-1.5 opacity-85">SAR</span>
+      <span className="text-[16px] font-semibold mr-1.5 opacity-85">{cur()}</span>
       {formatted}
     </span>
   );
@@ -27,6 +27,7 @@ function sar(value: number): React.ReactNode {
 
 import ReportsHeader from '@/components/reports/ReportsHeader';
 import { exportExcelTable, exportPDFTable } from '@/utils/exportUtils';
+import { cur } from '@/lib/currency';
 
 export default function RevenueReportsPage() {
   const { data, isLoading, isError, refetch } = useQuery({
@@ -37,17 +38,17 @@ export default function RevenueReportsPage() {
   const handleExport = (format: 'excel' | 'pdf') => {
     if (!data) return;
 
-    const headers = ['SECTION', 'METRIC / CATEGORY', 'VALUE (SAR)'];
+    const headers = ['SECTION', 'METRIC / CATEGORY', `VALUE (${cur()})`];
     const rows = [
       ['Revenue Overview', 'All-Time Gross Paid Revenue', data.total_all_time || 0],
       ['Revenue Overview', 'Outstanding Unpaid Invoices', data.outstanding_total || 0],
       ['Revenue Overview', 'Paid Invoices Count', data.paid_invoice_count || 0],
       ['Revenue Overview', 'Average Revenue Per Invoice', Math.round(data.avg_per_invoice || 0)],
       ['', '', ''],
-      ['Monthly Revenue Breakdown', 'Month', 'Gross Paid Revenue (SAR)'],
+      ['Monthly Revenue Breakdown', 'Month', `Gross Paid Revenue (${cur()})`],
       ...(data.monthly_breakdown || []).map((r) => ['Monthly Revenue Breakdown', r.month, r.revenue]),
       ['', '', ''],
-      ['Top Customers by Revenue', 'Customer Name', 'Paid Revenue (SAR)'],
+      ['Top Customers by Revenue', 'Customer Name', `Paid Revenue (${cur()})`],
       ...(data.top_customers || []).map((c) => ['Top Customers by Revenue', c.name, c.value]),
     ];
 
@@ -183,7 +184,7 @@ export default function RevenueReportsPage() {
                     <XAxis type="number" hide />
                     <YAxis dataKey="name" type="category" tick={{ fontSize: 11, fill: '#444', fontWeight: 600 }} axisLine={false} tickLine={false} width={80} />
                     <Tooltip cursor={{ fill: 'transparent' }} formatter={(val) => sar(Number(val))} contentStyle={{ borderRadius: 12, border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
-                    <Bar dataKey="value" name="Revenue (SAR)" fill="var(--color-brand)" radius={[0, 4, 4, 0]} barSize={24} />
+                    <Bar dataKey="value" name={`Revenue (${cur()})`} fill="var(--color-brand)" radius={[0, 4, 4, 0]} barSize={24} />
                   </BarChart>
                 </ResponsiveContainer>
               )}

@@ -16,6 +16,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { TaxonomyBadge } from '@/components/common/TaxonomyBadge';
 import { quotationService, Quotation } from '@/services/quotationService';
+import { cur } from '@/lib/currency';
 
 interface QuotationSelectionCardProps {
   customerId: string;
@@ -186,11 +187,11 @@ export default function QuotationSelectionCard({
                         {isMonthly ? 'Monthly Contract' : 'Billing Rate / Trip'}
                       </span>
                       <div className="text-lg font-black text-emerald-700 dark:text-emerald-400 tracking-tight">
-                        {selectedQuotation.currency || 'SAR'} {rawRate.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                        {cur(selectedQuotation.currency)} {rawRate.toLocaleString(undefined, { minimumFractionDigits: 2 })}
                       </div>
                       {isMonthly && rawRate > 0 && (
                         <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 block">
-                          ≈ SAR {(rawRate / 30).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                          ≈ {cur()} {(rawRate / 30).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
                         </span>
                       )}
                     </>
@@ -202,7 +203,7 @@ export default function QuotationSelectionCard({
                 <div className="text-right border-l border-emerald-200 dark:border-emerald-900 pl-4">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Driver Charge / Trip</span>
                   <div className="text-lg font-extrabold text-amber-700 dark:text-amber-400 tracking-tight">
-                    SAR {Number(selectedQuotation.driver_payout).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                    {cur()} {Number(selectedQuotation.driver_payout).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                   </div>
                 </div>
               )}
@@ -264,7 +265,7 @@ export default function QuotationSelectionCard({
                   <div className="text-[11px] text-slate-500 font-medium flex items-center gap-2">
                     <span>{q.vehicle_class || '10 TON'}</span>
                     {q.driver_payout != null && Number(q.driver_payout) > 0 && (
-                      <span className="text-amber-700 font-semibold">· Driver Charge: SAR {Number(q.driver_payout).toLocaleString()}</span>
+                      <span className="text-amber-700 font-semibold">· Driver Charge: {cur()} {Number(q.driver_payout).toLocaleString()}</span>
                     )}
                   </div>
                 </div>
@@ -272,7 +273,7 @@ export default function QuotationSelectionCard({
                 <div className="flex items-center gap-3 shrink-0">
                   <div className="text-right">
                     <span className="font-extrabold text-sm text-slate-900 dark:text-slate-100 block">
-                      {q.currency || 'SAR'} {Number(q.rate ?? q.base_price ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      {cur(q.currency)} {Number(q.rate ?? q.base_price ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                     </span>
                   </div>
                   <Button

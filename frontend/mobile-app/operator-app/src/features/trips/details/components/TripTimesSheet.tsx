@@ -111,6 +111,11 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
    */
   const { height: winH } = useWindowDimensions();
   const editShotH = Math.max(120, Math.min(300, Math.round(winH * 0.94 - 600)));
+  /**
+   * Times the operator removed (a wrong tap — TestFlight 16 Dec: "How to remove this time").
+   * Removing "Arrived" removes "Left" too: a stop the truck didn't reach, it didn't leave.
+   */
+  const [removed, setRemoved] = useState<Record<string, true>>({});
   /** Which time the wheels are editing: index into stops × FIELDS. */
   const [active, setActive] = useState<number | null>(null);
 
@@ -118,13 +123,13 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
   const [shownFor, setShownFor] = useState(false);
   if (visible !== shownFor) {
     setShownFor(visible);
-    if (visible) { setTyped({}); setTypedDate({}); setShotIdx(0); setTall(false); setActive(null); setOnlyStop(stopId ?? null); }
+    if (visible) { setTyped({}); setTypedDate({}); setRemoved({}); setShotIdx(0); setTall(false); setActive(null); setOnlyStop(stopId ?? null); }
   }
 
   const rows: StopTimeRow[] = stops.map((s) => ({
     stopId: s.id,
-    recordedArrival: s.actual_arrival,
-    recordedDeparture: s.actual_departure,
+    recordedArrival: removed[s.id] ? null : s.actual_arrival,
+    recordedDeparture: removed[s.id] ? null : s.actual_departure,
     arrival: typed[s.id]?.arrival ?? '',
     departure: typed[s.id]?.departure ?? '',
     leftFollowsArrival: isDropoff(s),
@@ -144,7 +149,10 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
   // What the operator actually changed: a drop-off's hidden "Left" pulled back on its own rides
   // along when saving, but doesn't make an untouched sheet say "Save 1 stop".
   const edited = resolved.filter((r, i) => !bad(r) && (r.arrival.changed || (r.departure.changed && !isDropoff(stops[i]))));
-  const hasError = badStops.length > 0 && edited.length === 0;
+  /** Stops whose wrong time is removed and nothing typed in its place. */
+  const removals = stops.filter((st) => removed[st.id] && (st.actual_arrival || st.actual_departure) && !typed[st.id]?.arrival && !typed[st.id]?.departure);
+  const changedCount = edited.filter((r) => !removed[r.stopId] || !removals.some((x) => x.id === r.stopId)).length + removals.length;
+  const hasError = badStops.length > 0 && changedCount === 0;
 
   const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock : null);
   /** "17 Oct" — said instead of "+1d" when a time falls on another day than the trip's first stop (TestFlight: "why +1 day"). */
@@ -152,6 +160,14 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
 
   const set = (stopId: string, field: Field, value: string) =>
     setTyped((t) => ({ ...t, [stopId]: { ...(t[stopId] ?? { arrival: '', departure: '' }), [field]: value } }));
+  /** Remove a stop's recorded times, or bring them back. */
+  const removeTimes = (stopId: string, on: boolean) => {
+    setRemoved((r) => { const n = { ...r }; if (on) n[stopId] = true; else delete n[stopId]; return n; });
+    if (on) {
+      setTyped((t) => ({ ...t, [stopId]: { arrival: '', departure: '' } }));
+      setTypedDate((t) => ({ ...t, [stopId]: {} }));
+    }
+  };
 
   /** What a time box shows: the picked time, else the time on record. */
   const shown = (idx: number) => {
@@ -260,8 +276,8 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
 
   /** Closing with times changed and not saved asks first, so a stray tap doesn't lose the work. */
   const close = () => {
-    if (!edited.length || saving) { onClose(); return; }
-    Alert.alert('Discard your changes?', `${edited.length} stop${edited.length === 1 ? '' : 's'} changed and not saved.`, [
+    if (!changedCount || saving) { onClose(); return; }
+    Alert.alert('Discard your changes?', `${changedCount} stop${changedCount === 1 ? '' : 's'} changed and not saved.`, [
       { text: 'Keep editing', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: onClose },
     ]);
@@ -284,11 +300,16 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
       // changed one let the server pair it with its own copy of the other — and when that copy
       // differed, a correct 22:46 (7 Nov) → 05:00 (8 Nov) came back "left is before arrived"
       // (owner 15 Nov, TRP-0182).
-      await operatorService.confirmTripTimes(trip.id, (edited.length ? changes : []).map((c) => ({
-        stop_id: c.stopId,
-        ...(c.arrival.iso ? { actual_arrival: c.arrival.iso } : {}),
-        ...(c.departure.iso ? { actual_departure: c.departure.iso } : {}),
-      })), badStops);
+      const rowsOut: { stop_id: string; actual_arrival?: string | null; actual_departure?: string | null }[] = (changedCount ? changes : [])
+        .filter((c) => !removals.some((x) => x.id === c.stopId))
+        .map((c) => ({
+          stop_id: c.stopId,
+          // A removed stop given a new time: its other time stays removed.
+          ...(c.arrival.iso ? { actual_arrival: c.arrival.iso } : removed[c.stopId] ? { actual_arrival: null } : {}),
+          ...(c.departure.iso ? { actual_departure: c.departure.iso } : removed[c.stopId] ? { actual_departure: null } : {}),
+        }));
+      for (const st of removals) rowsOut.push({ stop_id: st.id, actual_arrival: null });
+      await operatorService.confirmTripTimes(trip.id, rowsOut, badStops);
       onDone();
       onClose();
     } catch (e) {
@@ -398,7 +419,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
                   const t = r[field];
                   const recorded = field === 'arrival' ? st.actual_arrival : st.actual_departure;
                   const idx = i * 2 + f;
-                  const value = typed[st.id]?.[field] || clock(recorded);
+                  const value = typed[st.id]?.[field] || (removed[st.id] ? null : clock(recorded));
                   return (
                     <View key={field} style={s.col}>
                       <TouchableOpacity
@@ -409,7 +430,9 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
                       >
                         <Text style={[s.inputText, !value && s.inputEmpty, !typed[st.id]?.[field] && !!value && s.inputTapped]}>{value ? value.slice(0, 5) : 'set'}</Text>
                       </TouchableOpacity>
-                      {!t.error && t.changed ? (
+                      {removed[st.id] && recorded && !typed[st.id]?.[field] ? (
+                        <Text style={[s.note, { color: '#B42318' }]} numberOfLines={1}>removed</Text>
+                      ) : !t.error && t.changed ? (
                         <Text style={s.note} numberOfLines={1}>
                           {[t.dayOffset && t.iso ? dayOf(t.iso) : '', recorded ? `was ${clock(recorded)?.slice(0, 5)}` : 'new'].filter(Boolean).join(' · ')}
                         </Text>
@@ -445,9 +468,23 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
                 <Text style={[s.name, { flexShrink: 1 }]} numberOfLines={1}>{stopName(st, i)}</Text>
                 <Text style={s.hint}>· stop {i + 1} of {stops.length}</Text>
               </View>
-              {picked ? (
+              {removed[st.id] ? (
+                <TouchableOpacity onPress={() => removeTimes(st.id, false)} hitSlop={8} accessibilityRole="button">
+                  <Text style={s.link}>Undo remove</Text>
+                </TouchableOpacity>
+              ) : picked ? (
                 <TouchableOpacity onPress={() => { set(st.id, field, ''); setTypedDate((t) => ({ ...t, [st.id]: { ...(t[st.id] ?? {}), [field]: undefined } })); }} hitSlop={8}>
                   <Text style={s.link}>{recorded ? `Undo · tapped ${clock(recorded)}` : 'Clear'}</Text>
+                </TouchableOpacity>
+              ) : st.actual_arrival || st.actual_departure ? (
+                <TouchableOpacity
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove the times at ${stopName(st, i)}`}
+                  // No extra "are you sure": nothing changes until Save, and "Undo remove" brings it back.
+                  onPress={() => { removeTimes(st.id, true); setActive(null); }}
+                >
+                  <Text style={[s.link, { color: '#B42318' }]}>Remove time</Text>
                 </TouchableOpacity>
               ) : null}
             </View>
@@ -552,13 +589,13 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
             </TouchableOpacity>
           ) : null}
           <Text style={[s.hint, { flex: 1 }]} numberOfLines={2}>
-            Tap a time to change it. Untouched times stay as the driver tapped them.
+            Tap a time to change or remove it. Untouched times stay as the driver tapped them.
           </Text>
         </View>
       )}
       <TouchableOpacity style={[s.btn, (saving || hasError) && { opacity: 0.5 }]} onPress={confirm} disabled={saving || hasError}>
         <Text style={s.btnText}>
-          {saving ? 'Saving…' : edited.length ? `Save ${edited.length} stop${edited.length === 1 ? '' : 's'}${badStops.length ? ` · ${badStops.length} to fix later` : ''}` : badStops.length ? 'Fix the times in red' : 'Times are right'}
+          {saving ? 'Saving…' : changedCount ? `Save ${changedCount} stop${changedCount === 1 ? '' : 's'}${badStops.length ? ` · ${badStops.length} to fix later` : ''}` : badStops.length ? 'Fix the times in red' : 'Times are right'}
         </Text>
       </TouchableOpacity>
     </AppModal>

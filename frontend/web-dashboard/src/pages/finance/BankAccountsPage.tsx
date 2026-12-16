@@ -66,6 +66,7 @@ import { formatDate, formatMoney } from '@/lib/finance';
 import { ReconChip } from '@/lib/finance/chips';
 import { financeService } from '@/services/financeService';
 import type { BankAccount } from '@mercon/shared-types';
+import { appCurrency, cur } from '@/lib/currency';
 
 // SVG Sparkline component for card view
 function BankSparkline({ data, colorHex = '#FA634E' }: { data?: Array<{ date: string; balance: number }>; colorHex?: string }) {
@@ -241,7 +242,7 @@ export default function BankAccountsPage() {
         <div className="text-right">
           <MoneyText
             value={Number(row.book_balance ?? row.opening_balance)}
-            currency={row.currency || 'SAR'}
+            currency={cur(row.currency)}
             className="font-extrabold text-xs text-foreground"
           />
           {Number(row.opening_balance || 0) !== 0 && (
@@ -330,7 +331,7 @@ export default function BankAccountsPage() {
     { id: 'iban', label: 'IBAN', accessor: (r) => r.iban || '' },
     { id: 'swift_code', label: 'SWIFT', accessor: (r) => r.swift_code || '' },
     { id: 'account', label: 'GL Account', accessor: (r) => (r.account ? `${r.account.account_code} ${r.account.name}` : '') },
-    { id: 'currency', label: 'Currency', accessor: (r) => r.currency || 'SAR' },
+    { id: 'currency', label: 'Currency', accessor: (r) => r.currency || appCurrency() },
     { id: 'opening_balance', label: 'Opening Balance', accessor: (r) => Number(r.opening_balance || 0) },
     { id: 'book_balance', label: 'Book Balance', accessor: (r) => Number(r.book_balance ?? r.opening_balance) },
     { id: 'last_reconciled_at', label: 'Last Reconciled At', accessor: (r) => r.last_reconciled_at || 'Never' },
@@ -449,17 +450,17 @@ export default function BankAccountsPage() {
           items={[
             {
               label: 'Total cash & bank',
-              value: formatMoney(summaryMetrics.totalBook, { currency: 'SAR' }),
+              value: formatMoney(summaryMetrics.totalBook, { currency: appCurrency() }),
               sub: `${counts.all} active accounts`,
             },
             {
               label: 'Money in this month',
-              value: formatMoney(summaryMetrics.totalIn, { currency: 'SAR' }),
+              value: formatMoney(summaryMetrics.totalIn, { currency: appCurrency() }),
               tone: 'positive',
             },
             {
               label: 'Money out this month',
-              value: formatMoney(summaryMetrics.totalOut, { currency: 'SAR' }),
+              value: formatMoney(summaryMetrics.totalOut, { currency: appCurrency() }),
               tone: 'negative',
             },
             {
@@ -589,7 +590,7 @@ export default function BankAccountsPage() {
                       )}
                     </div>
                     <div className="text-2xl font-extrabold fin-num text-foreground tracking-tight">
-                      {formatMoney(bookBal, { currency: acc.currency || 'SAR' })}
+                      {formatMoney(bookBal, { currency: acc.currency || appCurrency() })}
                     </div>
                   </div>
 

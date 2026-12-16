@@ -53,6 +53,7 @@ import {
 import { formatDate, formatMoney, SOURCE_CONFIG, renderSourceBadge } from '@/lib/finance';
 import { AccountChip, SourceChip } from '@/lib/finance/chips';
 import { Chip } from '@/components/ui/chip';
+import { appCurrency } from '@/lib/currency';
 
 // Account flow summary helper returning structured Dr and Cr account data
 function getAccountFlowDetails(lines?: JournalEntry['lines']) {
@@ -495,7 +496,7 @@ export default function JournalEntriesPage() {
                     <div className="text-right flex items-center gap-1.5">
                       <span className="text-muted-foreground font-mono text-[11px]">Dr</span>
                       <span className="font-mono text-foreground dark:text-white font-bold">
-                        {formatMoney(group.totalDebit, { currency: 'SAR' })}
+                        {formatMoney(group.totalDebit, { currency: appCurrency() })}
                       </span>
                     </div>
                   </div>
@@ -578,7 +579,7 @@ export default function JournalEntriesPage() {
                               <div className="text-right">
                                 <MoneyText
                                   value={totalDebit}
-                                  currency="SAR"
+                                  currency={appCurrency()}
                                   className={`text-xs font-semibold ${isVoided ? 'line-through text-muted-foreground' : ''}`}
                                 />
                               </div>

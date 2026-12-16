@@ -47,6 +47,7 @@ import { surchargeRuleService, SurchargeRule } from '@/services/rateCardService'
 import { customerService } from '@/services/customerService';
 import { exportExcelTable, exportPDFTable } from '@/utils/exportUtils';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { cur } from '@/lib/currency';
 
 function getChargeTypeBadgeStyle(type: string): string {
   const t = (type || '').toUpperCase();
@@ -69,7 +70,7 @@ function getChargeTypeBadgeStyle(type: string): string {
 }
 
 const SURCHARGE_EXPORT_HEADERS = [
-  'Customer', 'Charge Type', 'Unit', 'Applies To Lane', 'Vehicle Type', 'Rate (SAR)', 'Status'
+  'Customer', 'Charge Type', 'Unit', 'Applies To Lane', 'Vehicle Type', `Rate (${cur()})`, 'Status'
 ];
 
 export function getSurchargeLaneLabel(rateCard?: any): string {
@@ -649,7 +650,7 @@ export default function SurchargeFeesPanel({ activeTab = 'surcharges', setActive
                     {/* Rate */}
                     <td className="px-4 py-3 text-right">
                       <div className="font-mono text-xs font-extrabold text-slate-900 dark:text-slate-100 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 rounded-md border border-slate-200/60 dark:border-slate-700 inline-block">
-                        {rule.currency || 'SAR'} {Number(rule.rate).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                        {cur(rule.currency)} {Number(rule.rate).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                       </div>
                     </td>
 

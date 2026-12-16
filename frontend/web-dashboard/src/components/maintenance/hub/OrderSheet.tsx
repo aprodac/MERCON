@@ -13,6 +13,7 @@ import { maintenanceService } from '@/services/maintenanceService';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { TYPE_TONE, daysIn, isOpen, stayTone } from '@/lib/maintenance/hub';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const STATUS_CHIP: Record<string, { tone: 'warning' | 'info' | 'positive' | 'neutral'; label: string }> = {
   In_Progress: { tone: 'warning', label: 'In workshop' },
@@ -79,7 +80,7 @@ export function OrderSheet({ id, onOpenChange }: { id: string | null; onOpenChan
                 <span>· {Math.round(r.odometer_reading || r.vehicle?.current_odometer || 0).toLocaleString('en-US')} km</span>
               </SheetDescription>
               <p className="fin-num text-2xl font-semibold">
-                <span className="mr-1 text-sm font-medium text-muted-foreground">SAR</span>
+                <span className="mr-1 text-sm font-medium text-muted-foreground">{cur()}</span>
                 {formatMoney(r.cost)}
               </p>
             </div>

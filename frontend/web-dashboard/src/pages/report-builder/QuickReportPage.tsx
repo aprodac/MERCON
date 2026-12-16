@@ -34,6 +34,7 @@ import KpiCard from '@/components/ui/KpiCard';
 import DataTable from '@/components/ui/DataTable';
 import { reportBuilderService, ReportQuerySpec, ReportResult } from '@/services/reportBuilderService';
 import { downloadCSVTable, exportPDFTable, exportExcelTable } from '@/utils/exportUtils';
+import { cur } from '@/lib/currency';
 
 interface PresetQuestion {
   id: string;
@@ -483,7 +484,7 @@ export default function QuickReportPage() {
           accessor: (row: any) => {
             const rev = row['drivers.revenue'];
             if (rev === null || rev === undefined || rev === 0) return '—';
-            return `SAR ${Number(rev).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            return `${cur()} ${Number(rev).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
           },
         },
       ];
@@ -506,7 +507,7 @@ export default function QuickReportPage() {
           if (isMoney) {
             const num = Number(val);
             if (isNaN(num) || num === 0) return '—';
-            return `SAR ${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            return `${cur()} ${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
           }
           if (typeof val === 'number') return val.toLocaleString();
           if (typeof val === 'boolean') return val ? 'Yes' : 'No';
@@ -564,7 +565,7 @@ export default function QuickReportPage() {
       cards.push({
         title: `TOTAL ${label.toUpperCase()}`,
         value: isMoney
-          ? `SAR ${total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+          ? `${cur()} ${total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
           : total.toLocaleString(),
         subtitle: `Aggregated sum (${v.agg})`,
       });
@@ -573,7 +574,7 @@ export default function QuickReportPage() {
         cards.push({
           title: `AVG ${label.toUpperCase()}`,
           value: isMoney
-            ? `SAR ${avg.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+            ? `${cur()} ${avg.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
             : avg.toFixed(1),
           subtitle: `Average per group`,
         });
@@ -595,7 +596,7 @@ export default function QuickReportPage() {
     if (!executedSpec || !processedRows.length) return { headers: [], exportRows: [] };
 
     if (selectedModule === 'drivers') {
-      const headers = ['Driver Name', 'Driver ID', 'Completed Trips', 'Dispatched Trips', 'Cancelled Trips', 'Total Trips', 'Revenue (SAR)'];
+      const headers = ['Driver Name', 'Driver ID', 'Completed Trips', 'Dispatched Trips', 'Cancelled Trips', 'Total Trips', `Revenue (${cur()})`];
       const exportRows = processedRows.map((r) => [
         r['drivers.full_name'] || '—',
         r['drivers.ref_id'] || '—',

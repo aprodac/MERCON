@@ -15,6 +15,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 
 import { financeService, CreateReconciliationDTO } from '@/services/financeService';
 import type { BankAccount, BankReconciliation, JournalEntry, JournalLine } from '@mercon/shared-types';
+import { cur } from '@/lib/currency';
 
 interface CandidateLine {
   lineId: string;
@@ -250,7 +251,7 @@ export default function ReconciliationPage() {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
           })}{' '}
-          <span className="text-xs text-muted-foreground">SAR</span>
+          <span className="text-xs text-muted-foreground">{cur()}</span>
         </div>
       ),
     },
@@ -334,7 +335,7 @@ export default function ReconciliationPage() {
 
                 <div className="space-y-1.5">
                   <Label className="text-xs font-semibold text-foreground">
-                    Statement Closing Balance (SAR) <span className="text-rose-500">*</span>
+                    Statement Closing Balance ({cur()}) <span className="text-rose-500">*</span>
                   </Label>
                   <Input
                     type="number"
@@ -361,7 +362,7 @@ export default function ReconciliationPage() {
               <div className="bg-card p-4 rounded-xl border border-border shadow-xs space-y-1">
                 <span className="text-xs text-muted-foreground block">Opening Position</span>
                 <div className="text-lg font-mono font-bold text-foreground">
-                  {effectiveOpeningBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })} SAR
+                  {effectiveOpeningBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })} {cur()}
                 </div>
                 {latestPastReconciliation ? (
                   <span className="text-[10px] text-emerald-600 font-medium block truncate">
@@ -380,7 +381,7 @@ export default function ReconciliationPage() {
                 </span>
                 <div className="text-lg font-mono font-bold text-blue-600">
                   {netMovement >= 0 ? `+${netMovement.toLocaleString('en-US', { minimumFractionDigits: 2 })}` : netMovement.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                  SAR
+                  {cur()}
                 </div>
               </div>
 
@@ -388,7 +389,7 @@ export default function ReconciliationPage() {
                 <span className="text-xs text-muted-foreground">Calculated Ending Balance</span>
                 <div className="text-lg font-mono font-bold text-foreground">
                   {calculatedEndingBalance.toLocaleString('en-US', { minimumFractionDigits: 2 })}{' '}
-                  SAR
+                  {cur()}
                 </div>
               </div>
 
@@ -410,7 +411,7 @@ export default function ReconciliationPage() {
                 <div className="text-lg font-mono font-bold">
                   {statementClosingBalance === ''
                     ? 'Enter Statement Balance'
-                    : `${variance.toLocaleString('en-US', { minimumFractionDigits: 2 })} SAR`}
+                    : `${variance.toLocaleString('en-US', { minimumFractionDigits: 2 })} ${cur()}`}
                 </div>
               </div>
             </div>

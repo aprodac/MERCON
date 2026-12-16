@@ -5,7 +5,7 @@ import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { TripStatus, DocType } from '@prisma/client';
 import { isNotRecorded } from '../services/notRecordedTrips';
-import { isValidTransition, markOnTrip, completeTripAndInvoice, stampStopTransition, stampWorkflowTransition, resolveIncomingWorkflowState, stampIntermediateStopVisit, resolveAuthoritativeActiveStop, type DelayDetection } from '../services/tripLifecycle';
+import { isValidTransition, markOnTrip, completeTripAndInvoice, driverEndTimeProblem, stampStopTransition, stampWorkflowTransition, resolveIncomingWorkflowState, stampIntermediateStopVisit, resolveAuthoritativeActiveStop, type DelayDetection } from '../services/tripLifecycle';
 import { buildTripRouteTimeline, getLegEndpoints } from '../services/tripRouteTimeline';
 import { notifyOperatorsOfDelay } from './notificationController';
 import { recordDriverActivity } from '../services/driverPhone/activity';
@@ -394,9 +394,19 @@ export const updateTripStatus = async (req: Request, res: Response) => {
     // generating its invoice, since only the web dashboard's deliveryVerify
     // did that.
     if (status === TripStatus.Completed) {
+      // After a long silence the app asks the driver when the trip ended (TRP-0509: tapped a
+      // day late, the duty read 20 h). Only an answer no earlier than the stops already tapped.
+      let endedAt: Date | null = null;
+      if (req.body?.ended_at != null && trip.status !== TripStatus.Completed) {
+        endedAt = new Date(String(req.body.ended_at));
+        const stops = await prisma.tripStop.findMany({ where: { tripId: id, deletedAt: null }, select: { actual_arrival: true, actual_departure: true } });
+        const problem = driverEndTimeProblem(trip, stops, endedAt);
+        if (problem) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: problem } });
+      }
       const updatedTrip = await prisma.$transaction(async (tx) => {
         await stampWorkflowTransition(tx, id, driver_workflow_state ?? 'COMPLETED');
-        const ut = await completeTripAndInvoice(tx, id, null);
+        // The final stop's departure was just stamped "now": it moves back to the chosen end.
+        const ut = await completeTripAndInvoice(tx, id, null, endedAt, endedAt ? 'move' : null);
         return tx.trip.update({
           where: { id: ut.id },
           data: {
@@ -410,7 +420,7 @@ export const updateTripStatus = async (req: Request, res: Response) => {
       });
       void recordDriverActivity(driverId, 'TripStatusChanged', {
         tripId: id,
-        metadata: { from: trip.status, to: status, workflow: driver_workflow_state ?? 'COMPLETED' },
+        metadata: { from: trip.status, to: status, workflow: driver_workflow_state ?? 'COMPLETED', ...(endedAt ? { endedAtChosen: endedAt.toISOString() } : {}) },
       });
       void notifyStaffOfTripStatus(driverId, id, {
         fromStatus: trip.status,

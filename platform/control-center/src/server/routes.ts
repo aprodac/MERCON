@@ -271,6 +271,10 @@ const configBody = z.object({
   pack: z.string().trim().max(40).optional(),
   /** Where the company operates: sets its timezone, phone country and currency (COMPANY_REGIONS). */
   region: z.enum(COMPANY_REGION_KEYS).optional(),
+  /** Overrides on top of the region (null clears): the currency code, and the company's bata and diesel price. */
+  baseCurrency: z.string().trim().regex(/^[A-Z]{3}$/, 'Currency: a 3-letter code like INR').optional(),
+  defaultBataPerDay: z.number().min(0).max(100_000).nullable().optional(),
+  fuelPricePerLitre: z.number().min(0).max(10_000).nullable().optional(),
 });
 
 router.put('/clients/:id/config', requireStaff('Owner', 'Support'), async (req: StaffRequest, res) => {
@@ -280,7 +284,7 @@ router.put('/clients/:id/config', requireStaff('Owner', 'Support'), async (req: 
   if (!c) return fail(res, 404, 'NOT_FOUND', 'Client not found');
   try {
     const { region, ...rest } = b;
-    await platformCall(c.api_base, decrypt(c.platform_key_enc), 'PUT', '/platform/config', { ...rest, ...(region ? regionSettings(region) : {}), by: req.staff!.name });
+    await platformCall(c.api_base, decrypt(c.platform_key_enc), 'PUT', '/platform/config', { ...(region ? regionSettings(region) : {}), ...rest, by: req.staff!.name });
   } catch (e) { return platformFail(res, e); }
   await record(req.staff!.id, 'changed client settings', c.id, { changed: Object.keys(b) });
   await checkClient(c);
@@ -401,6 +405,59 @@ router.post('/clients/:id/accounts', requireStaff('Owner', 'Engineer', 'Support'
     await record(req.staff!.id, kind === 'office' ? `added ${String(r.role ?? 'user').toLowerCase()}` : 'added driver', c.id,
       kind === 'office' ? { name: r.name, username: r.username, role: r.role } : { name: r.name, ref_id: r.ref_id, phone: r.phone, with_password: r.has_password });
     res.status(201).json({ success: true, data: r });
+  } catch (e) { platformFail(res, e); }
+});
+
+/**
+ * PUT /clients/:id/accounts/:kind/:aid — new password, or switch an office account off / on.
+ * kind: office (Admin / Operator) or driver (driver-app password). The password goes to the
+ * company's system only; Activity records that it changed, never what to.
+ */
+router.put('/clients/:id/accounts/:kind/:aid', requireStaff('Owner', 'Engineer', 'Support'), async (req: StaffRequest, res) => {
+  const { kind, aid } = req.params;
+  if ((kind !== 'office' && kind !== 'driver') || !/^[0-9a-f-]{36}$/i.test(aid)) return fail(res, 404, 'NOT_FOUND', 'Account not found');
+  const b = parse(z.object({ password: z.string().min(4).max(200).optional(), active: z.boolean().optional() }), req.body, res);
+  if (!b) return;
+  if (!b.password && b.active === undefined) return fail(res, 400, 'VALIDATION_ERROR', 'Nothing to change.');
+  const c = await prisma.client.findUnique({ where: { id: req.params.id } });
+  if (!c) return fail(res, 404, 'NOT_FOUND', 'Company not found');
+  try {
+    const r = await platformCall<{ name: string; username?: string; ref_id?: string; active?: boolean; password_changed: boolean }>(
+      c.api_base, decrypt(c.platform_key_enc), 'PUT', `/platform/accounts/${kind}/${aid}`, { ...b, by: req.staff!.name },
+    );
+    const what = [b.password ? 'changed password' : null, b.active === false ? 'switched account off' : b.active === true ? 'switched account on' : null].filter(Boolean).join(', ');
+    await record(req.staff!.id, what, c.id, { name: r.name, ...(r.username ? { username: r.username } : {}), ...(r.ref_id ? { ref_id: r.ref_id } : {}) });
+    res.json({ success: true, data: r });
+  } catch (e) { platformFail(res, e); }
+});
+
+// ─── Demo data (companies marked Demo; their server must also run with DEMO_DATA=on) ───
+
+/** GET /clients/:id/demo-data — packs and what is in the company now. */
+router.get('/clients/:id/demo-data', requireStaff(), async (req, res) => {
+  const c = await prisma.client.findUnique({ where: { id: req.params.id } });
+  if (!c) return fail(res, 404, 'NOT_FOUND', 'Company not found');
+  try { res.json({ success: true, data: await platformCall(c.api_base, decrypt(c.platform_key_enc), 'GET', '/platform/demo-data') }); }
+  catch (e) { platformFail(res, e); }
+});
+
+/**
+ * POST /clients/:id/demo-data — { action: load | reset | clear, pack?, confirm }. Only for a
+ * company marked Demo here; `confirm` must be its short name (typed in the dialog), as reset and
+ * clear remove its trips, customers, drivers, trucks and finance.
+ */
+router.post('/clients/:id/demo-data', requireStaff('Owner', 'Support'), async (req: StaffRequest, res) => {
+  const b = parse(z.object({ action: z.enum(['load', 'reset', 'clear']), pack: z.string().trim().max(40).optional().nullable(), confirm: z.string().trim() }), req.body, res);
+  if (!b) return;
+  const c = await prisma.client.findUnique({ where: { id: req.params.id } });
+  if (!c) return fail(res, 404, 'NOT_FOUND', 'Company not found');
+  if (c.status !== 'Demo') return fail(res, 409, 'NOT_DEMO', 'Demo data is only for companies marked Demo (Settings → Status).');
+  if (b.confirm.toLowerCase() !== c.key) return fail(res, 400, 'CONFIRM', `Type "${c.key}" to confirm.`);
+  try {
+    const r = await platformCall<Record<string, unknown>>(c.api_base, decrypt(c.platform_key_enc), 'POST', '/platform/demo-data', { action: b.action, pack: b.pack ?? null, by: req.staff!.name }, 120_000);
+    await record(req.staff!.id, b.action === 'load' ? 'loaded demo data' : b.action === 'reset' ? 'reset demo data' : 'cleared demo data', c.id, { pack: b.pack ?? null });
+    await checkClient(c).catch(() => undefined);
+    res.json({ success: true, data: r });
   } catch (e) { platformFail(res, e); }
 });
 

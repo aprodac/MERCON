@@ -88,7 +88,7 @@ export function TaxonomySelect({
     ? options.find(
         o => normalizeCode(o.code) === normalizeCode(value) || o.code === value || o.label === value
       )?.code || value
-    : NONE_VALUE;
+    : allowClear ? NONE_VALUE : ''; // '' shows the placeholder
 
   const heightClass = {
     sm: 'h-8 text-[11px]',

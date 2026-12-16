@@ -27,6 +27,7 @@ import {
 } from '@/services/serviceCatalogueService';
 import type { JobOrderService } from '@/services/jobOrderService';
 import { ServiceBadge, SERVICE_META, apiError, sar } from './orderUi';
+import { cur } from '@/lib/currency';
 
 const KINDS: JobOrderService[] = ['Transport', 'Equipment', 'Manpower'];
 const KIND_HELP: Record<JobOrderService, string> = {
@@ -730,9 +731,9 @@ function TypeEditor({ service, editor, busy, onChange, onClose, onSave }: {
                     <label className="flex flex-col gap-1"><span className={labelCls}>Usual {d.rate_unit === 'Hour' ? 'hours' : 'days'}</span>
                       <Input id="type-units" type="number" min={0} value={d.planned_units} onChange={(e) => set({ planned_units: e.target.value })} placeholder="e.g. 8" /></label>
                   )}
-                  <label className="flex flex-col gap-1"><span className={labelCls}>Price per {unitWord} (SAR)</span>
+                  <label className="flex flex-col gap-1"><span className={labelCls}>Price per {unitWord} ({cur()})</span>
                     <Input id="type-price" type="number" min={0} step="0.01" value={d.unit_price} onChange={(e) => set({ unit_price: e.target.value })} placeholder={transport ? 'From the quotation' : 'Optional'} /></label>
-                  <label className="flex flex-col gap-1"><span className={labelCls}>{transport ? 'Partner cost' : 'Cost'} per {unitWord} (SAR)</span>
+                  <label className="flex flex-col gap-1"><span className={labelCls}>{transport ? 'Partner cost' : 'Cost'} per {unitWord} ({cur()})</span>
                     <Input id="type-cost" type="number" min={0} step="0.01" value={d.unit_cost} onChange={(e) => set({ unit_cost: e.target.value })} placeholder="Optional" /></label>
                 </div>
                 {m != null && (

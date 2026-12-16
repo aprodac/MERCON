@@ -82,7 +82,13 @@ export const platformStatus = async (_req: Request, res: Response) => {
         version: process.env.APP_VERSION || process.env.GIT_SHA || null,
         server_time: new Date().toISOString(),
         database_ms: Date.now() - started,
-        company: { name: settings?.appName ?? null, legal_name: settings?.companyLegalName ?? null, timezone: settings?.timezone ?? null },
+        company: {
+          name: settings?.appName ?? null, legal_name: settings?.companyLegalName ?? null, timezone: settings?.timezone ?? null,
+          // Region: what the Control Center's Region card shows and changes.
+          country_code: settings?.defaultCountryCode ?? null, dial_code: settings?.defaultCountryDialCode ?? null, currency: settings?.baseCurrency ?? null,
+          bata_per_day: settings?.defaultBataPerDay != null ? Number(settings.defaultBataPerDay) : null,
+          fuel_price_per_litre: settings?.fuelPricePerLitre != null ? Number(settings.fuelPricePerLitre) : null,
+        },
         // Current branding, for the Control Center's Branding tab (logo: a link, an /uploads path or an inline image).
         branding: {
           app_name: settings?.appName ?? null, legal_name: settings?.companyLegalName ?? null, legal_name_ar: settings?.companyNameAr ?? null,
@@ -116,7 +122,24 @@ export const platformConfig = async (req: Request, res: Response) => {
   const body: Record<string, unknown> = {};
   for (const k of CONFIG_KEYS) if (req.body?.[k] !== undefined) body[k] = req.body[k];
   if (typeof req.body?.pack === 'string') body.pack = req.body.pack;
-  if (!Object.keys(body).length) return fail(res, 400, 'VALIDATION_ERROR', `Nothing to change. Allowed: ${CONFIG_KEYS.join(', ')}.`);
+  // Region money settings, kept here (the settings handler has its own endpoints for them): null clears.
+  const money = z.object({
+    defaultBataPerDay: z.number().min(0).max(100_000).nullable().optional(),
+    fuelPricePerLitre: z.number().min(0).max(10_000).nullable().optional(),
+  }).safeParse({ defaultBataPerDay: req.body?.defaultBataPerDay, fuelPricePerLitre: req.body?.fuelPricePerLitre });
+  if (!money.success) return fail(res, 400, 'VALIDATION_ERROR', 'Bata per day and diesel price must be amounts of 0 or more (or empty).');
+  const moneyData: Prisma.SettingsUpdateInput = {};
+  if (money.data.defaultBataPerDay !== undefined) moneyData.defaultBataPerDay = money.data.defaultBataPerDay === null ? null : Math.round(money.data.defaultBataPerDay * 100) / 100;
+  if (money.data.fuelPricePerLitre !== undefined) {
+    moneyData.fuelPricePerLitre = money.data.fuelPricePerLitre === null ? null : Math.round(money.data.fuelPricePerLitre * 1000) / 1000;
+    moneyData.fuelPriceUpdatedAt = new Date();
+  }
+  if (!Object.keys(body).length && !Object.keys(moneyData).length) return fail(res, 400, 'VALIDATION_ERROR', `Nothing to change. Allowed: ${CONFIG_KEYS.join(', ')}, defaultBataPerDay, fuelPricePerLitre.`);
+  if (Object.keys(moneyData).length) {
+    await prisma.settings.update({ where: { id: 'singleton' }, data: moneyData });
+    await logAuditEvent({ req, action: 'SETTINGS_UPDATED', entityType: 'Settings', metadata: { platform_actor: `Linaul Control Center (${who.data.by})`, changed: Object.keys(moneyData) } });
+    if (!Object.keys(body).length) return res.json({ success: true, data: { changed: Object.keys(moneyData) } });
+  }
   // A logo sent by the Control Center: a link, or a small inline image (kept in Settings like customer logos).
   if (typeof body.logoUrl === 'string' && body.logoUrl.startsWith('data:')) {
     if (!/^data:image\/(png|jpeg|webp|svg\+xml);base64,/i.test(body.logoUrl)) return fail(res, 400, 'VALIDATION_ERROR', 'The logo must be a PNG, JPG, WebP or SVG image.');

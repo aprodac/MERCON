@@ -605,6 +605,8 @@ export const bulkDeleteQuotations = async (req: Request, res: Response) => {
             message: `Cannot delete selected quotation(s) because ${blockedQuotationIds.size} of them are linked to active operational trips.`,
             details: {
               linkedTripsCount: linkedTrips.length,
+              // Which of the selected ones are used — so the app can delete the rest, or ask to force these.
+              blockedIds: [...blockedQuotationIds],
               canForce: true
             }
           }

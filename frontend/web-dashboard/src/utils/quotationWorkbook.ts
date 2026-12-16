@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import { formatQuotationRef } from '@mercon/shared-types';
 import type { Quotation, SurchargeRule } from '@/services/quotationService';
 import { isMonthlyQuotation, quotationOffLabel, quotationStopNames } from '@/components/quotations/QuotationRouteMatrix';
+import { cur } from '@/lib/currency';
 
 /** Same look as the other MERCON exports (exportUtils): orange header row, slate text, zebra rows. */
 const C = {
@@ -51,9 +52,9 @@ const COLUMNS: Array<{ header: string; width: number; money?: boolean; date?: bo
   { header: 'Truck', width: 10, center: true },
   { header: 'Line type', width: 14 },
   { header: 'Operation', width: 11, center: true },
-  { header: 'Price (SAR)', width: 13, money: true },
+  { header: `Price (${cur()})`, width: 13, money: true },
   { header: 'Per', width: 7, center: true },
-  { header: 'Driver pay (SAR)', width: 15, money: true },
+  { header: `Driver pay (${cur()})`, width: 15, money: true },
   { header: 'Valid from', width: 12, date: true },
   { header: 'Valid to', width: 12, date: true },
   { header: 'Status', width: 10, center: true },
@@ -161,7 +162,7 @@ function addCustomerSheet(wb: ExcelJS.Workbook, sheetName: string, c: CustomerQu
     r++;
     // Spans over the quotation columns so each field has room: [first col, last col].
     const spans: Array<[number, number]> = [[1, 4], [5, 7], [8, 8], [9, 9], [10, 11]];
-    const heads = ['Charge', 'Unit', 'Truck', 'Price (SAR)', 'Applies to'];
+    const heads = ['Charge', 'Unit', 'Truck', `Price (${cur()})`, 'Applies to'];
     const put = (row: number, values: Array<string | number | null>, header: boolean) => {
       values.forEach((v, i) => {
         const [c1, c2] = spans[i];

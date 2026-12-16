@@ -974,9 +974,9 @@ export default function TripDetailsScreen() {
       />
       {endSheet ? (
         <EndTimeSheet visible trip={trip} tz={tz} f={f} mode={endSheet} dutyHours={dutyOf(trip)} onClose={() => setEndSheet(null)}
-          onSubmit={async (endedAt) => {
-            if (endSheet === 'confirm') await operatorService.updateTripStatus(trip.id, 'Completed', { ended_at: endedAt });
-            else await operatorService.updateTripEndTime(trip.id, endedAt);
+          onSubmit={async (endedAt, stopsAfterEnd) => {
+            if (endSheet === 'confirm') await operatorService.updateTripStatus(trip.id, 'Completed', { ended_at: endedAt, ...(stopsAfterEnd ? { stops_after_end: stopsAfterEnd } : {}) });
+            else await operatorService.updateTripEndTime(trip.id, endedAt, stopsAfterEnd);
             setEndSheet(null);
             invalidateOperatorTrips();
             reload();
@@ -1071,8 +1071,8 @@ const s = StyleSheet.create({
     shadowColor: '#14141E', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: -6 }, elevation: 12,
   },
   more: { left: undefined, right: 14 },
-  primary: { flex: 1, height: 52, borderRadius: 16, backgroundColor: ACTION, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 10 },
-  primaryText: { color: Colors.white, fontSize: 16, fontWeight: '700' },
+  primary: { flex: 1, height: 52, borderRadius: 16, backgroundColor: ACTION, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 16, minWidth: 0 },
+  primaryText: { color: Colors.white, fontSize: 16, fontWeight: '700', flexShrink: 1 },
   primaryQuiet: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', alignSelf: 'stretch', backgroundColor: '#F1F1F3' },
   waitRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
   waitText: { flex: 1, fontSize: 13, fontWeight: '600', color: MUTED },
