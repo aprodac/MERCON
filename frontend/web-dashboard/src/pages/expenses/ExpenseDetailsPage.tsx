@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -24,7 +25,9 @@ import {
   XCircle,
   Building2,
   ClockIcon,
+  Wrench,
 } from 'lucide-react';
+import { expenseText } from '@/lib/expenses/expenseMeta';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Card, CardContent } from '@/components/ui/card';
@@ -134,15 +137,19 @@ export default function ExpenseDetailsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expense-detail', id] });
       queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      queryClient.invalidateQueries({ queryKey: ['maintenance'] });
     },
+    onError: (err: any) => toast.error(err?.response?.data?.error?.message || 'The status could not be changed.'),
   });
 
   const deleteMutation = useMutation({
     mutationFn: () => expenseService.delete(id!),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['expenses'] });
+    onSuccess: (r) => {
+      ['expenses', 'maintenance', 'vehicles'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+      toast.success(r.maintenance_deleted ? `Expense and service order ${r.maintenance_deleted} deleted` : 'Expense deleted');
       navigate('/expenses');
     },
+    onError: (err: any) => toast.error(err?.response?.data?.error?.message || 'The expense could not be deleted.'),
   });
 
   if (isLoading) {
@@ -279,11 +286,12 @@ export default function ExpenseDetailsPage() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => navigate(`/expenses/${record?.id ?? id}/edit`)}
+                  // A service order's expense follows the order: edit the order
+                  onClick={() => navigate(record.maintenance ? `/maintenance/${record.maintenance.id}/edit` : `/expenses/${record?.id ?? id}/edit`)}
                   className="h-9 px-3 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-brand hover:bg-orange-50 dark:hover:bg-orange-950/30 gap-1.5"
                   title="Edit Expense"
                 >
-                  <Edit2 className="w-3.5 h-3.5 text-amber-500" /> Edit
+                  <Edit2 className="w-3.5 h-3.5 text-amber-500" /> {record.maintenance ? 'Edit service order' : 'Edit'}
                 </Button>
                 <span className="w-px h-5 bg-slate-200 dark:bg-slate-800" />
                 <Button
@@ -440,9 +448,21 @@ export default function ExpenseDetailsPage() {
               </div>
 
               <div className="px-5 sm:px-6 py-5">
-                {record.description ? (
+                {record.maintenance && (
+                  <Link
+                    to={`/maintenance/${record.maintenance.id}`}
+                    className="mb-3 flex items-start gap-2.5 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-3 text-xs hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    <Wrench className="mt-0.5 size-4 shrink-0 text-slate-500" />
+                    <span>
+                      <span className="block font-semibold text-slate-900 dark:text-slate-100">From service order {record.maintenance.ref_id}</span>
+                      <span className="text-slate-500">Its amount, truck and workshop follow the order. Deleting this expense deletes the order too.</span>
+                    </span>
+                  </Link>
+                )}
+                {expenseText(record) ? (
                   <p className="text-sm text-slate-800 dark:text-slate-200 whitespace-pre-line leading-relaxed border-l-2 border-brand/50 pl-4 py-1">
-                    {record.description}
+                    {expenseText(record)}
                   </p>
                 ) : (
                   <div className="flex items-center justify-center gap-2 text-xs text-slate-400 py-6 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
@@ -577,6 +597,9 @@ export default function ExpenseDetailsPage() {
                 {record.currency} {(record.amount || 0).toLocaleString()}
               </strong>
               ?
+              {record.maintenance && (
+                <span className="mt-2 block font-semibold text-rose-700">It comes from service order {record.maintenance.ref_id}, which is deleted with it.</span>
+              )}
             </DialogDescription>
           </DialogHeader>
 

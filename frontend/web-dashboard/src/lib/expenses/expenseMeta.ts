@@ -36,7 +36,12 @@ export const linkKind = (e: Pick<Expense, 'vehicleId' | 'driverId' | 'tripId'>):
 
 export const driverName = (e: Pick<Expense, 'driver'>) => (e.driver ? `${e.driver.first_name} ${e.driver.last_name}`.trim() : null);
 
-export const expenseRef = (e: Pick<Expense, 'ref_id' | 'id'>) => e.ref_id || `EXP-${e.id.slice(0, 5).toUpperCase()}`;
+/** A service order's expense shows the order's number (MNT-011), not its EXP-MNT-MNT-011 key. */
+export const expenseRef = (e: Pick<Expense, 'ref_id' | 'id'>) =>
+  e.ref_id?.startsWith('EXP-MNT-') ? e.ref_id.slice('EXP-MNT-'.length) : e.ref_id || `EXP-${e.id.slice(0, 5).toUpperCase()}`;
+
+/** The description without the [MNT-…] tag that ties a service order's expense to its order. */
+export const expenseText = (e: Pick<Expense, 'description'>) => (e.description ?? '').replace(/^\[MNT-[^\]]+\]\s*/, '');
 
 /** Change from the previous period, in percent; null when there's nothing to compare with. */
 export function changePercent(current: number, previous: number | null | undefined): number | null {

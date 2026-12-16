@@ -19,6 +19,11 @@ export interface Expense {
   advanceId?: string | null;
   /** It has a posted ledger entry (list, create and update responses). */
   ledger_posted?: boolean;
+  /**
+   * The service order this expense mirrors. Its amount, truck and payee follow the order, so it
+   * is edited there; deleting the expense deletes the order too.
+   */
+  maintenance?: { id: string; ref_id: string | null; status: string; payment_status: string | null } | null;
   /** Returned by create / update: what happened in the ledger. */
   ledger?: ExpenseLedgerResult;
   payee?: string | null;
@@ -232,7 +237,20 @@ export const expenseService = {
     return res.data.data;
   },
 
-  async delete(id: string): Promise<void> {
-    await api.delete(`/expenses/${id}`);
+  /** Deleting a service order's expense deletes that order too; its number comes back. */
+  async delete(id: string): Promise<{ maintenance_deleted: string | null }> {
+    const res = await api.delete<ApiResponse<{ maintenance_deleted: string | null }>>(`/expenses/${id}`);
+    return res.data.data ?? { maintenance_deleted: null };
+  },
+
+  /** Deletes several; one that fails doesn't stop the rest. */
+  async bulkDelete(ids: string[]): Promise<BulkDeleteResult & { maintenance_deleted: string[] }> {
+    const res = await api.post<ApiResponse<BulkDeleteResult & { maintenance_deleted: string[] }>>('/expenses/bulk-delete', { ids });
+    return res.data.data;
   },
 };
+
+export interface BulkDeleteResult {
+  deleted: number;
+  failed: { id: string; message: string }[];
+}

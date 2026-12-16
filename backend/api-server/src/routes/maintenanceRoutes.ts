@@ -5,6 +5,7 @@ import {
   createMaintenanceRecord,
   updateMaintenanceRecord,
   deleteMaintenanceRecord,
+  bulkDeleteMaintenanceRecords,
   returnVehicleToService,
   getWorkshops,
   createSavedWorkshop,
@@ -51,6 +52,9 @@ router.delete('/workshops/:id', deleteSavedWorkshop);
 router.get('/work-items', getSavedWorkItems);
 router.post('/work-items', createSavedWorkItem);
 router.delete('/work-items/:id', deleteSavedWorkItem);
+
+// Several at once (above '/:id')
+router.post('/bulk-delete', bulkDeleteMaintenanceRecords);
 
 router.get('/:id', getMaintenanceRecordById);
 router.post('/', createMaintenanceRecord);

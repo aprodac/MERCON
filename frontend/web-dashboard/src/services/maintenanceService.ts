@@ -98,6 +98,12 @@ export interface MaintenanceFilters {
   status?: string;
   maintenance_type?: string;
   search?: string;
+  workshop?: string;
+  /** Pending: still owed to the workshop (open, or closed and not paid). */
+  payment_status?: 'Paid' | 'Pending';
+  /** On start_date, YYYY-MM-DD, both ends included. */
+  date_from?: string;
+  date_to?: string;
   page?: number;
   per_page?: number;
 }
@@ -265,8 +271,15 @@ export const maintenanceService = {
     return res.data.data;
   },
 
+  /** Deletes the order with its expense. */
   async delete(id: string): Promise<void> {
     await api.delete(`/maintenance/${id}`);
+  },
+
+  /** Deletes several orders, each with its expense; one that fails doesn't stop the rest. */
+  async bulkDelete(ids: string[]): Promise<{ deleted: number; expenses_deleted: number; failed: { id: string; message: string }[] }> {
+    const res = await api.post<ApiResponse<{ deleted: number; expenses_deleted: number; failed: { id: string; message: string }[] }>>('/maintenance/bulk-delete', { ids });
+    return res.data.data;
   },
 
   /**

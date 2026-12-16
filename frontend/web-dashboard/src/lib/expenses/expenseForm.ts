@@ -81,7 +81,8 @@ export function expenseFormFrom(e: Expense, duplicate: boolean): ExpenseForm {
     driver_id: e.driverId ?? '',
     bill_issued_date: duplicate ? '' : dateOnly(e.bill_issued_date),
     bill_paid_date: duplicate ? '' : dateOnly(e.bill_paid_date),
-    description: e.description ?? '',
+    // Without the [MNT-…] tag: a copy of a service order's expense must not pass for that order's
+    description: (e.description ?? '').replace(/^\[MNT-[^\]]+\]\s*/, ''),
     paid_by: duplicate ? 'office' : e.advanceId ? 'advance' : e.paid_by_driver ? 'own' : 'office',
     advance_id: duplicate ? '' : e.advanceId ?? '',
   };

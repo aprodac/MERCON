@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { financeService } from '@/services/financeService';
 import { lastPayFrom, payFromOptions, suggestPayFrom } from '@/lib/expenses/expenseForm';
-import { BookOpenCheck, CheckCircle2, ChevronLeft, ChevronRight, Copy, Download, MoreHorizontal, Pencil, Plus, Route, Search, Trash2, Truck, User, X } from 'lucide-react';
+import { BookOpenCheck, CheckCircle2, ChevronLeft, ChevronRight, Copy, Download, MoreHorizontal, Pencil, Plus, Route, Search, Trash2, Truck, User, Wrench, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { EXPENSE_CATEGORIES, EXPENSE_PAYMENT_METHODS } from '@mercon/shared-types';
 
@@ -28,7 +28,7 @@ import { authStore } from '@/store/authStore';
 import { expenseService, type Expense, type ExpenseFilters, type ExpenseLink, type ExpenseSort } from '@/services/expenseService';
 import { resolvePeriodPreset, type PeriodPreset } from '@/lib/finance/pnlPeriodHelpers';
 import { formatDate, formatMoney } from '@/lib/finance/format';
-import { categoryTone, driverName, expenseRef, LINK_KINDS, LINK_LABEL, monthKey, monthLabel, todayIso } from '@/lib/expenses/expenseMeta';
+import { categoryTone, driverName, expenseRef, expenseText, LINK_KINDS, LINK_LABEL, monthKey, monthLabel, todayIso } from '@/lib/expenses/expenseMeta';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { cn } from '@/lib/utils';
 import { cur } from '@/lib/currency';
@@ -159,7 +159,10 @@ export default function ExpenseListPage() {
   const [viewing, setViewing] = useState<Expense | null>(null);
   // New, edit and duplicate open the expense page; it comes back here
   const openNew = () => navigate('/expenses/new');
-  const openEdit = (e: Expense) => navigate(`/expenses/${e.id}/edit?back=${encodeURIComponent('/expenses')}`);
+  // A service order's expense follows the order, so it's edited there
+  const openEdit = (e: Expense) =>
+    e.maintenance ? navigate(`/maintenance/${e.maintenance.id}/edit`) : navigate(`/expenses/${e.id}/edit?back=${encodeURIComponent('/expenses')}`);
+  const openOrder = (e: Expense) => e.maintenance && navigate(`/maintenance?tab=history&view=${e.maintenance.id}`);
   const openDuplicate = (e: Expense) => navigate(`/expenses/new?from=${e.id}`);
   // After saving a new expense the page returns with ?view=<id>: show it
   const viewId = params.get('view');
@@ -228,16 +231,22 @@ export default function ExpenseListPage() {
   });
 
   const remove = useMutation({
-    mutationFn: async (items: Expense[]) => Promise.all(items.map((e) => expenseService.delete(e.id))),
-    onSuccess: (_r, items) => {
-      refresh();
-      setSelected(new Set());
+    mutationFn: (items: Expense[]) => expenseService.bulkDelete(items.map((e) => e.id)),
+    onSuccess: (r) => {
+      // Service orders went too: their lists and the trucks' workshop state change
+      ['expenses', 'maintenance', 'vehicles'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
+      setSelected(new Set(r.failed.map((f) => f.id)));
       setToDelete(null);
       setViewing(null);
-      toast.success(`${items.length} ${items.length === 1 ? 'expense' : 'expenses'} deleted`);
+      if (r.deleted > 0) {
+        const orders = r.maintenance_deleted.length;
+        toast.success(`${r.deleted} ${r.deleted === 1 ? 'expense' : 'expenses'} deleted${orders ? `, with ${orders === 1 ? `service order ${r.maintenance_deleted[0]}` : `${orders} service orders`}` : ''}`);
+      }
+      if (r.failed.length > 0) toast.error(`${r.failed.length} could not be deleted: ${r.failed[0].message}. They're still selected.`);
     },
-    onError: () => toast.error('Some expenses could not be deleted.'),
+    onError: (err: any) => toast.error(err?.response?.data?.error?.message || 'The expenses could not be deleted.'),
   });
+  const deletingOrders = (toDelete ?? []).filter((e) => e.maintenance);
 
   // "/" focuses the search box
   const searchRef = useRef<HTMLInputElement>(null);
@@ -548,9 +557,23 @@ export default function ExpenseListPage() {
                           <Chip tone={categoryTone(r.category)} size="sm" dot className="max-w-[170px]">
                             <span className="truncate">{r.category}</span>
                           </Chip>
-                          <span className="text-[11px] text-muted-foreground tabular-nums">{expenseRef(r)}</span>
+                          {r.maintenance ? (
+                            <button
+                              type="button"
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                openOrder(r);
+                              }}
+                              title="From this service order: open it"
+                              className="inline-flex items-center gap-1 rounded-md border border-dashed px-1.5 py-0.5 text-[11px] font-medium text-foreground tabular-nums hover:border-solid hover:bg-muted"
+                            >
+                              <Wrench className="size-3 text-muted-foreground" /> {r.maintenance.ref_id ?? 'Service order'}
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground tabular-nums">{expenseRef(r)}</span>
+                          )}
                         </div>
-                        {r.description && <p className="mt-0.5 max-w-[320px] truncate text-[11px] text-muted-foreground">{r.description}</p>}
+                        {r.description && <p className="mt-0.5 max-w-[320px] truncate text-[11px] text-muted-foreground">{expenseText(r)}</p>}
                       </td>
                       <td className={cn(td, 'max-w-[180px] truncate text-foreground')}>{r.payee || <span className="text-muted-foreground">—</span>}</td>
                       <td className={td}>
@@ -598,12 +621,20 @@ export default function ExpenseListPage() {
                                 <CheckCircle2 className="size-3.5" /> Mark as paid
                               </DropdownMenuItem>
                             )}
-                            <DropdownMenuItem className="gap-2 text-xs" onSelect={() => openEdit(r)}>
-                              <Pencil className="size-3.5" /> Edit
-                            </DropdownMenuItem>
-                            <DropdownMenuItem className="gap-2 text-xs" onSelect={() => openDuplicate(r)}>
-                              <Copy className="size-3.5" /> Duplicate
-                            </DropdownMenuItem>
+                            {r.maintenance ? (
+                              <DropdownMenuItem className="gap-2 text-xs" onSelect={() => openEdit(r)}>
+                                <Wrench className="size-3.5" /> Edit service order
+                              </DropdownMenuItem>
+                            ) : (
+                              <>
+                                <DropdownMenuItem className="gap-2 text-xs" onSelect={() => openEdit(r)}>
+                                  <Pencil className="size-3.5" /> Edit
+                                </DropdownMenuItem>
+                                <DropdownMenuItem className="gap-2 text-xs" onSelect={() => openDuplicate(r)}>
+                                  <Copy className="size-3.5" /> Duplicate
+                                </DropdownMenuItem>
+                              </>
+                            )}
                             <DropdownMenuSeparator />
                             <DropdownMenuItem className={cn('gap-2 text-xs', TONE_CLASSES.negative.fg)} onSelect={() => setToDelete([r])}>
                               <Trash2 className="size-3.5" /> Delete
@@ -631,6 +662,7 @@ export default function ExpenseListPage() {
         onClose={() => setViewing(null)}
         onEdit={openEdit}
         onDuplicate={openDuplicate}
+        onOpenOrder={openOrder}
         onDelete={(e) => setToDelete([e])}
         onMarkPaid={(e) => markPaid.mutate([e])}
         markingPaid={markPaid.isPending}
@@ -642,7 +674,14 @@ export default function ExpenseListPage() {
         onClose={() => setToDelete(null)}
         onConfirm={() => toDelete && remove.mutate(toDelete)}
         title={toDelete && toDelete.length > 1 ? `Delete ${toDelete.length} expenses?` : `Delete ${toDelete?.[0] ? expenseRef(toDelete[0]) : 'this expense'}?`}
-        description={`${cur()} ${formatMoney((toDelete ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0))} will be removed from the expenses and from any truck's P&L.`}
+        description={
+          `${cur()} ${formatMoney((toDelete ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0))} will be removed from the expenses, the ledger and any truck's P&L.` +
+          (deletingOrders.length === 0
+            ? ''
+            : deletingOrders.length === 1
+              ? ` ${toDelete!.length === 1 ? 'It comes' : 'One of them comes'} from service order ${deletingOrders[0].maintenance!.ref_id}, which is deleted with it.`
+              : ` ${deletingOrders.length} of them come from service orders (${deletingOrders.map((e) => e.maintenance!.ref_id).join(', ')}), which are deleted with them.`)
+        }
         confirmLabel="Delete"
         variant="destructive"
         isLoading={remove.isPending}

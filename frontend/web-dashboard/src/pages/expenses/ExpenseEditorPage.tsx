@@ -87,6 +87,11 @@ export default function ExpenseEditorPage() {
   const [forPick, setForPick] = useState<ExpenseFor | null>(null);
   const loaded = useRef<string | null>(null);
 
+  // A service order's expense follows the order: editing it here would be undone by the next sync
+  useEffect(() => {
+    if (editing && source.data?.maintenance) navigate(`/maintenance/${source.data.maintenance.id}/edit`, { replace: true });
+  }, [editing, source.data, navigate]);
+
   useEffect(() => {
     if (!source.data || loaded.current === source.data.id) return;
     loaded.current = source.data.id;
