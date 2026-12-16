@@ -17,6 +17,7 @@ import { todayIso } from '@/lib/expenses/expenseMeta';
 import { creditableLeft, splitCredit } from '@/lib/finance/creditNote';
 import { formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 export const SUPPLIER_CREDIT_REASONS = ['Goods returned', 'Overcharged', 'Price correction', 'Damaged parts', 'Billed twice'] as const;
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -94,7 +95,7 @@ export function SupplierCreditSheet({ bill, onOpenChange }: { bill: Bill | null;
         reason: reason.trim(),
         lines: rows.map((r) => ({ description: r.description.trim(), account_id: r.accountId, amount: Number(r.amount), tax_rate: Number(r.taxRate) || 0 })),
       });
-      toast.success(c.remaining_amount > 0 ? `${c.ref_id} issued: SAR ${formatMoney(c.remaining_amount)} is supplier credit — use it on another bill or record the money back` : `${c.ref_id} issued: SAR ${formatMoney(c.total_amount)} off ${ref}`);
+      toast.success(c.remaining_amount > 0 ? `${c.ref_id} issued: ${cur()} ${formatMoney(c.remaining_amount)} is supplier credit — use it on another bill or record the money back` : `${c.ref_id} issued: ${cur()} ${formatMoney(c.total_amount)} off ${ref}`);
       ['bills', 'supplier-credits', 'finance-reports', 'journalEntries'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
       onOpenChange(false);
     } catch (err) {
@@ -110,8 +111,8 @@ export function SupplierCreditSheet({ bill, onOpenChange }: { bill: Bill | null;
         <SheetHeader className="border-b p-5 pr-14">
           <SheetTitle className="text-base">Supplier credit / purchase return on {ref}</SheetTitle>
           <SheetDescription className="text-xs">
-            {bill?.provider?.name ?? bill?.payee_name ?? 'Supplier'} · {ref} still owes <span className="fin-num font-medium text-foreground">SAR {formatMoney(balance)}</span> · up to{' '}
-            <span className="fin-num font-medium text-foreground">SAR {formatMoney(creditable)}</span> can be credited. Anything beyond what is owed becomes supplier credit.
+            {bill?.provider?.name ?? bill?.payee_name ?? 'Supplier'} · {ref} still owes <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(balance)}</span> · up to{' '}
+            <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(creditable)}</span> can be credited. Anything beyond what is owed becomes supplier credit.
           </SheetDescription>
         </SheetHeader>
 
@@ -178,7 +179,7 @@ export function SupplierCreditSheet({ bill, onOpenChange }: { bill: Bill | null;
               <div className="space-y-1 rounded-xl border p-3">
                 <div className="flex justify-between"><span className="text-muted-foreground">Before VAT</span><span className="fin-num">{formatMoney(fig.sub)}</span></div>
                 <div className="flex justify-between"><span className="text-muted-foreground">VAT</span><span className="fin-num">{formatMoney(fig.tax)}</span></div>
-                <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>Credit</span><span className="fin-num">SAR {formatMoney(fig.total)}</span></div>
+                <div className="flex justify-between border-t pt-1 text-sm font-semibold"><span>Credit</span><span className="fin-num">{cur()} {formatMoney(fig.total)}</span></div>
                 {balance > 0.005 && <div className="flex justify-between text-muted-foreground"><span>Off {ref}'s balance</span><span className="fin-num">{formatMoney(split.applied)}</span></div>}
                 {split.remaining > 0.005 && (
                   <div className={cn('flex justify-between rounded-md px-2 py-1', TONE_CLASSES.info.bg, TONE_CLASSES.info.fg)}>

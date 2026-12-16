@@ -3,6 +3,7 @@ import type { SummaryFigure } from '@/components/finance/kit/FigurePopover';
 import { financeService, type AgeingRow } from '@/services/financeService';
 import { addDays, collectionHealth, daysSalesOutstanding, overdueAmountOf, type AgeingDocument } from '@/lib/finance/ageing';
 import { formatMoney } from '@/lib/finance/format';
+import { cur } from '@/lib/currency';
 
 const DSO_WINDOW = 90;
 
@@ -31,7 +32,7 @@ export function useCollectionHealthFigures(rows: AgeingRow[], docs: AgeingDocume
       value: `${health.overduePct.toFixed(1)}%`,
       tone: overdueTone,
       breakdown: [
-        { label: 'Overdue amount', value: `SAR ${formatMoney(health.overdue)}`, tone: overdueTone },
+        { label: 'Overdue amount', value: `${cur()} ${formatMoney(health.overdue)}`, tone: overdueTone },
         ...(priorPct === null ? [] : [{ label: '30 days ago', value: `${priorPct.toFixed(1)}%` }]),
         { label: 'Avg days overdue (by amount)', value: health.weightedDaysOverdue === null ? '—' : health.weightedDaysOverdue.toFixed(1) },
         ...(health.topParty
@@ -46,8 +47,8 @@ export function useCollectionHealthFigures(rows: AgeingRow[], docs: AgeingDocume
       label: 'DSO',
       value: dso === null ? '—' : `${dso} days`,
       breakdown: [
-        { label: 'Open receivables', value: `SAR ${formatMoney(health.total)}` },
-        { label: `Revenue, last ${DSO_WINDOW} days`, value: revenue === null ? '—' : `SAR ${formatMoney(revenue)}` },
+        { label: 'Open receivables', value: `${cur()} ${formatMoney(health.total)}` },
+        { label: `Revenue, last ${DSO_WINDOW} days`, value: revenue === null ? '—' : `${cur()} ${formatMoney(revenue)}` },
       ],
       explain: `Days sales outstanding: how many days of sales are still unpaid. Open receivables ÷ average daily revenue over the last ${DSO_WINDOW} days.`,
     },

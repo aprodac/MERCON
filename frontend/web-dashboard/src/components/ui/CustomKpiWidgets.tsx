@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { cn } from '@/lib/utils';
 import { Star, ShieldCheck, Truck, User, ArrowRight, AlertTriangle, CheckCircle, Clock } from 'lucide-react';
+import { appCurrency, cur } from '@/lib/currency';
 
 /**
  * 1. Speedometer Dial Gauge (For /dashboard Fleet Utilization)
@@ -142,7 +143,7 @@ export function VehicleTelematicsKpi({ activeCount, maintenanceCount, avgFuel }:
 /**
  * 5. Credit Limit vs Exposure Bar (For /customers)
  */
-export function CreditExposureKpi({ usedAmount, limitAmount, currency = 'SAR' }: { usedAmount: number; limitAmount: number; currency?: string }) {
+export function CreditExposureKpi({ usedAmount, limitAmount, currency = appCurrency() }: { usedAmount: number; limitAmount: number; currency?: string }) {
   const pct = limitAmount > 0 ? Math.min(100, Math.round((usedAmount / limitAmount) * 100)) : 0;
   const isHighRisk = pct >= 80;
 
@@ -151,7 +152,7 @@ export function CreditExposureKpi({ usedAmount, limitAmount, currency = 'SAR' }:
       <div className="flex items-center justify-between text-[11px]">
         <span className="font-semibold text-slate-500">Credit Used</span>
         <span className={cn("font-bold font-mono", isHighRisk ? "text-rose-600" : "text-slate-900 dark:text-slate-100")}>
-          {currency} {usedAmount.toLocaleString()} / {limitAmount.toLocaleString()}
+          {cur(currency)} {usedAmount.toLocaleString()} / {limitAmount.toLocaleString()}
         </span>
       </div>
 

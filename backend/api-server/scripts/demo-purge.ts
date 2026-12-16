@@ -47,19 +47,26 @@ async function main() {
   // reference customers/drivers/vehicles.
   const tripIds = (await prisma.trip.findMany({ where: tagged, select: { id: true } })).map((t) => t.id);
 
+  await prisma.tripLocation.deleteMany({ where: { tripId: { in: tripIds } } });
   const stops = await prisma.tripStop.deleteMany({ where: { tripId: { in: tripIds } } });
   const invoices = await prisma.invoice.deleteMany({ where: { tripId: { in: tripIds } } });
   const notes = await prisma.notification.deleteMany({ where: { entity_id: { in: tripIds } } });
+  // Trip kanakku (Tamil Nadu demo): expenses point at advances, advances at trips
+  const delExpenses = await prisma.expense.deleteMany({ where: tagged });
+  const delAdvances = await prisma.advance.deleteMany({ where: tagged });
   const delTrips = await prisma.trip.deleteMany({ where: tagged });
   const delMaint = await prisma.maintenanceRecord.deleteMany({ where: tagged });
   const delDrivers = await prisma.driver.deleteMany({ where: tagged });
   const delVehicles = await prisma.vehicle.deleteMany({ where: tagged });
   const delCustomers = await prisma.customer.deleteMany({ where: tagged });
+  // Accounts the demo created, unless something real was posted to them since
+  const delAccounts = await prisma.account.deleteMany({ where: { ...tagged, advances: { none: {} }, expensesPaidFrom: { none: {} } } });
 
   console.log(
     `\nremoved: ${delTrips.count} trips · ${stops.count} stops · ${invoices.count} invoices · ` +
     `${notes.count} notifications · ${delMaint.count} repairs · ${delCustomers.count} customers · ` +
-    `${delDrivers.count} drivers · ${delVehicles.count} trucks`,
+    `${delDrivers.count} drivers · ${delVehicles.count} trucks · ${delExpenses.count} expenses · ` +
+    `${delAdvances.count} advances · ${delAccounts.count} accounts`,
   );
   console.log('Real records (created_by null or a real user id) were not touched.');
 }

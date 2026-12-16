@@ -11,6 +11,7 @@ import { DateRangePicker } from '@/components/ui/date-range-picker';
 import ExportFormatDialog, { exportFormatsKey } from '@/components/reports/ExportFormatDialog';
 import { cn } from '@/lib/utils';
 import { reportTemplateService, type ExportSummary, type ReportTemplateSummary } from '@/services/reportTemplateService';
+import { cur } from '@/lib/currency';
 
 /** 'day' is the daily sheet: the same layout as the monthly one, for one day's trips. */
 export type ExportPeriod = 'day' | 'last_month' | 'this_month' | 'custom';
@@ -30,8 +31,8 @@ const SOURCE_TONE: Record<ReportSource, string> = {
 /** What that data holds for the period, next to each group heading. */
 function summaryText(source: ReportSource, s?: ExportSummary): string {
   if (!s) return '';
-  if (source === 'trips') return `${s.rows} trip${s.rows === 1 ? '' : 's'} · SAR ${money(s.amount)}`;
-  if (source === 'statement') return `${s.rows} entr${s.rows === 1 ? 'y' : 'ies'} · closing balance SAR ${money(s.closingBalance)}`;
+  if (source === 'trips') return `${s.rows} trip${s.rows === 1 ? '' : 's'} · ${cur()} ${money(s.amount)}`;
+  if (source === 'statement') return `${s.rows} entr${s.rows === 1 ? 'y' : 'ies'} · closing balance ${cur()} ${money(s.closingBalance)}`;
   return `${s.rows} active quotation${s.rows === 1 ? '' : 's'}`;
 }
 

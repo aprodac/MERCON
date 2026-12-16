@@ -8,6 +8,7 @@ import { FactChip, StatusTag, type DriverFacts } from './DriverPickerRow';
 import { DISPATCH_RULES, truckClassOfVehicle, compareTruckClass, normalizeSaudiPlate } from '@mercon/shared-types';
 import { thirdPartyService, ProviderRateCard, Previous3PLDriver } from '@/services/thirdPartyService';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 interface ExecutionAssignmentSectionProps {
   assignmentType: 'own' | 'third_party' | '3pl';
@@ -738,7 +739,7 @@ export const ExecutionAssignmentSection: React.FC<ExecutionAssignmentSectionProp
             <div className="space-y-1">
               <div className="flex items-center justify-between min-h-[16px] mb-1 min-w-0">
                 <label className="text-[10px] font-extrabold text-[#FA634E] uppercase tracking-wider truncate">
-                  3PL COST PER TRIP (SAR) *
+                  3PL COST PER TRIP ({cur()}) *
                 </label>
                 {!isAssignmentLocked && matchedRate && (
                   <button
@@ -747,7 +748,7 @@ export const ExecutionAssignmentSection: React.FC<ExecutionAssignmentSectionProp
                     className="text-[9px] font-extrabold text-purple-700 bg-purple-50 dark:bg-purple-950/60 dark:text-purple-300 px-1.5 py-0.2 rounded border border-purple-200 dark:border-purple-800 cursor-pointer hover:bg-purple-100 flex items-center gap-1 shrink-0"
                     title="Click to auto-fill suggested baseline rate card cost"
                   >
-                    <Tag className="w-2.5 h-2.5 text-purple-600" /> Rate: SAR {Number(matchedRate.cost).toLocaleString()}
+                    <Tag className="w-2.5 h-2.5 text-purple-600" /> Rate: {cur()} {Number(matchedRate.cost).toLocaleString()}
                   </button>
                 )}
               </div>
@@ -768,7 +769,7 @@ export const ExecutionAssignmentSection: React.FC<ExecutionAssignmentSectionProp
                     isAssignmentLocked && "bg-slate-100/90 dark:bg-slate-800/60 text-slate-400 cursor-not-allowed pointer-events-none border-slate-200 dark:border-slate-800"
                   )}
                 />
-                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">SAR</span>
+                <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">{cur()}</span>
               </div>
               {fieldErrors?.['thirdPartyCost'] && (
                 <div className="flex items-center gap-1.5 mt-1 text-[11px] font-bold text-rose-600 dark:text-rose-400">
@@ -814,14 +815,14 @@ export const ExecutionAssignmentSection: React.FC<ExecutionAssignmentSectionProp
                   <div className="bg-white dark:bg-slate-900 p-1.5 rounded-lg border border-slate-200/60 dark:border-slate-800">
                     <span className="text-[9px] font-extrabold text-slate-400 uppercase block">Billing</span>
                     <span className="text-xs font-mono font-black text-slate-800 dark:text-slate-100">
-                      SAR {billingAmountNum.toLocaleString()}
+                      {cur()} {billingAmountNum.toLocaleString()}
                     </span>
                   </div>
 
                   <div className="bg-white dark:bg-slate-900 p-1.5 rounded-lg border border-slate-200/60 dark:border-slate-800">
                     <span className="text-[9px] font-extrabold text-slate-400 uppercase block">3PL Cost</span>
                     <span className="text-xs font-mono font-black text-slate-800 dark:text-slate-100">
-                      SAR {costNum.toLocaleString()}
+                      {cur()} {costNum.toLocaleString()}
                     </span>
                   </div>
 
@@ -836,7 +837,7 @@ export const ExecutionAssignmentSection: React.FC<ExecutionAssignmentSectionProp
                     <span className={`text-xs font-mono font-black ${
                       isPositive ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'
                     }`}>
-                      {isPositive ? '+' : ''}SAR {marginNum.toLocaleString()}
+                      {isPositive ? '+' : ''}{cur()} {marginNum.toLocaleString()}
                     </span>
                   </div>
                 </div>

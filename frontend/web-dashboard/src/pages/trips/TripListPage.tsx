@@ -124,6 +124,7 @@ import {
   DropdownMenuSubContent,
   DropdownMenuPortal,
 } from '@/components/ui/dropdown-menu';
+import { cur } from '@/lib/currency';
 
 type ExportStatusGroup = 'All' | 'Completed' | 'InTransit' | 'NotCompleted';
 
@@ -1695,7 +1696,7 @@ export default function TripListPage() {
           <div className="flex items-center font-mono text-xs">
             <span className="font-extrabold text-slate-900 dark:text-slate-200">
               {price !== undefined && price !== null && price > 0
-                ? `SAR ${Number(price).toLocaleString('en-US')}`
+                ? `${cur()} ${Number(price).toLocaleString('en-US')}`
                 : '—'}
             </span>
           </div>
@@ -1716,7 +1717,7 @@ export default function TripListPage() {
           <div className="flex flex-col font-mono text-xs" title="What MERCON pays the driver(s) — not the customer-billed amount">
             <span className="font-bold text-slate-500 dark:text-slate-400">
               {combinedCharge !== undefined && combinedCharge > 0
-                ? `SAR ${combinedCharge.toLocaleString('en-US')}`
+                ? `${cur()} ${combinedCharge.toLocaleString('en-US')}`
                 : '—'}
             </span>
             {coDriverPayout > 0 && (

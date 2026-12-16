@@ -33,6 +33,7 @@ import { toPickedTrip, type PickedTrip } from '@/lib/expenses/pickedTrip';
 import { tripService } from '@/services/tripService';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { appCurrency } from '@/lib/currency';
 
 const NONE = '__none';
 const label = 'text-[11px] font-medium text-muted-foreground';
@@ -118,7 +119,7 @@ export default function ExpenseEditorPage() {
     [bankRes],
   );
   const { data: appSettings } = useQuery({ queryKey: ['settings'], queryFn: settingsService.get, staleTime: 60_000 });
-  const currency = appSettings?.baseCurrency || 'SAR';
+  const currency = appSettings?.baseCurrency || appCurrency();
   const ledgerSetup = useQuery({ queryKey: ['expenses', 'ledger-setup'], queryFn: expenseService.getLedgerSetup, staleTime: 60_000 });
   const vehicles = (vehiclesRes?.data ?? []) as { id: string; plate_number: string; asset_type?: string }[];
   const drivers = (driversRes?.data ?? []) as Driver[];

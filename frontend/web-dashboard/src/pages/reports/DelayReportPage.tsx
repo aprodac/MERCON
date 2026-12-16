@@ -41,6 +41,7 @@ import {
 import { FileSpreadsheet, FileText } from 'lucide-react';
 import DataTable, { Column } from '@/components/ui/DataTable';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
+import { cur } from '@/lib/currency';
 
 type Tab = 'log' | 'grid' | 'analysis';
 
@@ -749,7 +750,7 @@ export default function DelayReportPage() {
                   <Board title="Trucks — breakdowns & repair spend"
                     empty="No breakdown-related delays in this period."
                     rows={analysis.data.vehicles.map((v) => ({
-                      label: v.label, value: `${v.breakdowns} · SAR ${v.maintenance_cost.toLocaleString()}`,
+                      label: v.label, value: `${v.breakdowns} · ${cur()} ${v.maintenance_cost.toLocaleString()}`,
                       weight: v.breakdowns, delta: <Delta value={v.change === 0 ? null : v.change} suffix="" />,
                     }))} />
                 </div>

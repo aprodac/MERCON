@@ -12,6 +12,7 @@ import { expenseService, type Expense } from '@/services/expenseService';
 import { categoryTone, driverName, expenseRef } from '@/lib/expenses/expenseMeta';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -79,7 +80,7 @@ export function ExpenseQuickView({
               </div>
               <div>
                 <SheetTitle className="fin-num text-2xl font-semibold">
-                  <span className="mr-1 text-sm font-medium text-muted-foreground">{e.currency || 'SAR'}</span>
+                  <span className="mr-1 text-sm font-medium text-muted-foreground">{cur(e.currency)}</span>
                   {formatMoney(e.amount)}
                 </SheetTitle>
                 <SheetDescription className="text-xs">

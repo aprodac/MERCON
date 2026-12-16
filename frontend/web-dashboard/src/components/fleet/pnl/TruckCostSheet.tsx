@@ -14,6 +14,7 @@ import { extractApiErrorMessage } from '@/lib/api';
 import { formatDate } from '@/lib/finance/format';
 import { sar0 } from '@/lib/vehiclePnl';
 import { useCostInvalidation } from './useCostInvalidation';
+import { cur } from '@/lib/currency';
 
 /** Suggested recurring costs of owning a truck in KSA; free text is allowed too. */
 const FIXED_COST_CATEGORIES = ['Insurance', 'Istimara', 'Operating card', 'Tracking / GPS', 'Parking permit', 'Other'];
@@ -75,7 +76,7 @@ function OwnershipForm({ vehicle, today }: { vehicle: CostSetupVehicle; today: s
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1">
-          <Label htmlFor="own-price" className="text-xs">Purchase price (SAR)</Label>
+          <Label htmlFor="own-price" className="text-xs">Purchase price ({cur()})</Label>
           <Input id="own-price" type="number" min={0} step="1" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="360000" className="h-8 text-xs" />
         </div>
         <div className="space-y-1">
@@ -87,7 +88,7 @@ function OwnershipForm({ vehicle, today }: { vehicle: CostSetupVehicle; today: s
           <Input id="own-life" type="number" min={1} max={40} step="1" value={life} onChange={(e) => setLife(e.target.value)} className="h-8 text-xs" />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="own-resale" className="text-xs">Resale value at the end (SAR)</Label>
+          <Label htmlFor="own-resale" className="text-xs">Resale value at the end ({cur()})</Label>
           <Input id="own-resale" type="number" min={0} step="1" value={resale} onChange={(e) => setResale(e.target.value)} placeholder="60000" className="h-8 text-xs" />
         </div>
       </div>
@@ -170,7 +171,7 @@ function FixedCosts({ vehicle, today }: { vehicle: CostSetupVehicle; today: stri
           <Input id="fc-label" value={draft.label ?? ''} onChange={(e) => setDraft((d) => ({ ...d, label: e.target.value }))} placeholder="Tawuniya comprehensive" className="h-8 text-xs" />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="fc-amount" className="text-xs">Amount (SAR)</Label>
+          <Label htmlFor="fc-amount" className="text-xs">Amount ({cur()})</Label>
           <Input id="fc-amount" type="number" min={0} step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-8 text-xs" />
         </div>
         <div className="space-y-1">

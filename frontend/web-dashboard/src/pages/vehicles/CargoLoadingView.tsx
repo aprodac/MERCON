@@ -31,6 +31,7 @@ import DriverAvatar from '@/components/ui/DriverAvatar';
 import DocumentsValidityFolder from '@/components/ui/DocumentsValidityFolder';
 import VisualRouteProgress from '@/components/trips/VisualRouteProgress';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
+import { cur } from '@/lib/currency';
 
 function WhatsAppIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -478,7 +479,7 @@ export default function CargoLoadingView() {
         workshop_name: r.workshop_name || 'Standard Workshop',
         service_date: r.service_date ? new Date(r.service_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—',
         odometer_reading: r.odometer_reading ? `${r.odometer_reading.toLocaleString()} km` : '—',
-        cost: r.cost ? `SAR ${r.cost.toLocaleString()}` : '—',
+        cost: r.cost ? `${cur()} ${r.cost.toLocaleString()}` : '—',
         status: r.status || 'Completed',
         typeIndex: idx % 3,
       }))
@@ -611,7 +612,7 @@ export default function CargoLoadingView() {
         { label: 'Policy Number', value: 'POL-TAW-8849-2025', isMono: true, isHighlight: true },
         { label: 'Coverage Type', value: 'Comprehensive Commercial Fleet & 3rd Party' },
         { label: 'Insured Entity', value: 'MERCON LOGISTICS CO.' },
-        { label: 'Deductible Amount', value: 'SAR 1,500 per Incident' },
+        { label: 'Deductible Amount', value: `${cur()} 1,500 per Incident` },
         { label: 'Towing & Roadside', value: 'Included (24/7 Kingdom-wide)' },
         { label: 'Claims Support', value: '9200-19990' },
       ]
@@ -740,7 +741,7 @@ export default function CargoLoadingView() {
 
     const mDate = item.service_date ? new Date(item.service_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '—';
     const mOdometer = item.odometer_reading ? `${Number(item.odometer_reading).toLocaleString()} km` : '—';
-    const mCost = item.cost ? `SAR ${Number(item.cost).toLocaleString()}` : '—';
+    const mCost = item.cost ? `${cur()} ${Number(item.cost).toLocaleString()}` : '—';
     const mParts = (item as any).parts_replaced || (item as any).replaced_parts || defaultParts;
 
     return {
@@ -1605,7 +1606,7 @@ export default function CargoLoadingView() {
                       const recTitle = currentRec?.work_done || currentRec?.maintenance_type || selectedService.title;
                       const recWorkshop = currentRec?.workshop_name || selectedService.workshop;
                       const recOdometer = currentRec?.odometer_reading ? `${Number(currentRec.odometer_reading).toLocaleString()} km` : selectedService.odometer;
-                      const recCost = currentRec?.cost ? `SAR ${Number(currentRec.cost).toLocaleString()}` : selectedService.cost;
+                      const recCost = currentRec?.cost ? `${cur()} ${Number(currentRec.cost).toLocaleString()}` : selectedService.cost;
                       const recStatus = currentRec?.status || selectedService.status;
                       const rawP = (currentRec as any)?.parts_replaced || (currentRec as any)?.replaced_parts;
                       const recParts = rawP ? (Array.isArray(rawP) ? rawP : [String(rawP)]) : selectedService.partsReplaced;

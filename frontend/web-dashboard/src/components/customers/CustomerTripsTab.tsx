@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { formatInDeploymentTz, useDeploymentTimezone } from '@/lib/datetime';
 import { cn } from '@/lib/utils';
 import { EmptyRow, Pager, SearchField, Segmented, SkeletonRows, Toolbar, TripStatusBadge, ui } from '@/components/customers/customerUi';
+import { cur } from '@/lib/currency';
 
 interface CustomerTripsTabProps {
   customerId: string;
@@ -115,7 +116,7 @@ export default function CustomerTripsTab({ customerId, customerName }: CustomerT
                 <th className={ui.thc}>Route</th>
                 <th className={ui.thc}>Driver & truck</th>
                 <th className={ui.thc}>Status</th>
-                <th className={cn(ui.thc, 'text-right')}>Value (SAR)</th>
+                <th className={cn(ui.thc, 'text-right')}>Value ({cur()})</th>
                 <th className={cn(ui.thc, 'w-24 pr-4')}><span className="sr-only">Actions</span></th>
               </tr>
             </thead>

@@ -20,6 +20,7 @@ import PinChip, { isExactPin } from '@/components/locations/PinChip';
 import SetPinDialog from '@/components/locations/SetPinDialog';
 import { pinCustomerLocation } from '@/components/locations/pinCustomerLocation';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import { cur } from '@/lib/currency';
 
 interface RouteWorkspaceProps {
   slot: any;
@@ -597,7 +598,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                     />
                   </div>
                   <label className="flex items-center gap-1 h-8 w-[92px] shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2" title="Fee billed for this stop">
-                    <span className="text-[10px] font-semibold text-slate-400">SAR</span>
+                    <span className="text-[10px] font-semibold text-slate-400">{cur()}</span>
                     <input
                       type="number"
                       min="0"
@@ -793,7 +794,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                       />
                     </div>
                   <label className="flex items-center gap-1 h-8 w-[92px] shrink-0 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2" title="Fee billed for this stop">
-                    <span className="text-[10px] font-semibold text-slate-400">SAR</span>
+                    <span className="text-[10px] font-semibold text-slate-400">{cur()}</span>
                     <input
                       type="number"
                       min="0"

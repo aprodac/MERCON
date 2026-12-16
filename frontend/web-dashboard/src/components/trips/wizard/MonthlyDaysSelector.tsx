@@ -11,6 +11,7 @@ import { tripService } from '@/services/tripService';
 import { useDeploymentTimezone } from '@/lib/datetime';
 import { cn } from '@/lib/utils';
 import { dateInZone, rosterClashes, runEvents, summarizeTripRows, type DayAssignmentInput, type MonthlyCrewMember, type RunEvent, type TripImportRow } from '@mercon/shared-types';
+import { cur } from '@/lib/currency';
 
 export interface MonthDateItem {
   dateStr: string;
@@ -92,7 +93,7 @@ interface MonthlyDaysSelectorProps {
   contractVehicleType?: string;
 }
 
-const money = (n: number) => `SAR ${Math.round(n).toLocaleString()}`;
+const money = (n: number) => `${cur()} ${Math.round(n).toLocaleString()}`;
 
 const PICKER_CLASS = 'h-8 rounded-lg border-slate-200 dark:border-slate-700 text-xs font-semibold shadow-2xs';
 
@@ -625,7 +626,7 @@ export const MonthlyDaysSelector: React.FC<MonthlyDaysSelectorProps> = ({
                 </label>
               ))}
               <label id="field-3pl-cost" className="space-y-1">
-                <span className="text-[11px] font-semibold text-slate-500">Cost per trip (SAR)</span>
+                <span className="text-[11px] font-semibold text-slate-500">Cost per trip ({cur()})</span>
                 <input
                   type="number"
                   min="0"

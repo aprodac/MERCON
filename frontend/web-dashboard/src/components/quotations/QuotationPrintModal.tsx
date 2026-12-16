@@ -7,6 +7,7 @@ import {
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Printer, Download, X, FileText } from 'lucide-react';
+import { cur } from '@/lib/currency';
 
 interface QuotationPrintLineItem {
   originName?: string;
@@ -71,7 +72,7 @@ export function QuotationPrintModal({
     });
 
     const vehicleClassesArr = Array.from(vcSet);
-    if (vehicleClassesArr.length === 0) vehicleClassesArr.push('Rate (SAR)');
+    if (vehicleClassesArr.length === 0) vehicleClassesArr.push(`Rate (${cur()})`);
 
     return {
       vehicleClasses: vehicleClassesArr,
@@ -259,7 +260,7 @@ export function QuotationPrintModal({
                     {surchargeRules.map((rule, sIdx) => {
                       const displayAmount =
                         rule.amount != null && !isNaN(Number(rule.amount)) && Number(rule.amount) > 0
-                          ? `${Number(rule.amount).toLocaleString()} SAR`
+                          ? `${Number(rule.amount).toLocaleString()} ${cur()}`
                           : '—';
                       return (
                         <tr key={sIdx} className="border-t-2 border-slate-900 bg-slate-50">

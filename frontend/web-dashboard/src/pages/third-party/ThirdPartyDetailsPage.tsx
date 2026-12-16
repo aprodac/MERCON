@@ -40,6 +40,7 @@ import VisualRouteProgress from '@/components/trips/VisualRouteProgress';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
 import { exportExcelTable } from '@/utils/exportUtils';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 function renderTripCardBadge(status: string) {
   const norm = (status || '').toLowerCase().replace(/[\s\-_]+/g, '');
@@ -645,7 +646,7 @@ export default function ThirdPartyDetailsPage() {
     
     const headers = [
       'S/L', 'DATE', 'TRIP REF', 'CUSTOMER', 'VEHICLE PLATE', '3PL DRIVER',
-      'RENTAL COST (SAR)', 'STATUS'
+      `RENTAL COST (${cur()})`, 'STATUS'
     ];
 
     const rows = trips.map((t: any, index: number) => [
@@ -715,7 +716,7 @@ export default function ThirdPartyDetailsPage() {
       header: 'Rental Fee',
       accessor: (row: any) => (
         <span className="font-bold text-xs font-mono text-slate-900 dark:text-slate-100">
-          {row.third_party_cost ? `SAR ${Number(row.third_party_cost).toLocaleString()}` : '—'}
+          {row.third_party_cost ? `${cur()} ${Number(row.third_party_cost).toLocaleString()}` : '—'}
         </span>
       ),
     },
@@ -894,7 +895,7 @@ export default function ThirdPartyDetailsPage() {
                     TOTAL RENTAL OUTLAY
                   </p>
                   <span className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white leading-none font-mono">
-                    SAR {totalRentalOutlay > 0 ? Math.round(totalRentalOutlay).toLocaleString() : '0'}
+                    {cur()} {totalRentalOutlay > 0 ? Math.round(totalRentalOutlay).toLocaleString() : '0'}
                   </span>
                   <p className="text-[11px] font-semibold text-slate-400 mt-1 truncate">
                     Cumulative vendor spend
@@ -973,7 +974,7 @@ export default function ThirdPartyDetailsPage() {
                         const stops = trip.stops || [];
                         const origin = trip.route_origin || trip.origin_name || stops[0]?.source_label || stops[0]?.location_name || 'Riyadh';
                         const dest = trip.route_destination || trip.destination_name || stops[stops.length - 1]?.source_label || stops[stops.length - 1]?.location_name || 'Dammam';
-                        const feeStr = trip.third_party_cost ? `SAR ${Number(trip.third_party_cost).toLocaleString()}` : '—';
+                        const feeStr = trip.third_party_cost ? `${cur()} ${Number(trip.third_party_cost).toLocaleString()}` : '—';
                         const dateStr = formatInDeploymentTz(trip.createdAt || new Date(), tz, 'dd MMM yyyy');
                         const isSelected = selectedPreviewTrip?.id === trip.id;
 
@@ -1150,7 +1151,7 @@ export default function ThirdPartyDetailsPage() {
                       ];
 
                       const rawPayout = Number(selectedPreviewTrip.third_party_cost || selectedPreviewTrip.driver_charge || 0);
-                      const payoutStr = rawPayout > 0 ? `SAR ${rawPayout.toFixed(2)}` : '—';
+                      const payoutStr = rawPayout > 0 ? `${cur()} ${rawPayout.toFixed(2)}` : '—';
                       const distanceStr = selectedPreviewTrip.planned_distance || selectedPreviewTrip.distance_km ? `${selectedPreviewTrip.planned_distance || selectedPreviewTrip.distance_km} km` : '—';
 
                       return (
@@ -1327,7 +1328,7 @@ export default function ThirdPartyDetailsPage() {
                         <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-200/80 dark:border-slate-800">
                           <div className="text-[10px] font-black uppercase text-slate-400">BASELINE COST</div>
                           <div className="text-sm font-black font-mono text-[#FA634E] mt-1">
-                            SAR {Number(selectedPreviewRate.cost).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                            {cur()} {Number(selectedPreviewRate.cost).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                           </div>
                         </div>
                       </div>
@@ -1405,7 +1406,7 @@ export default function ThirdPartyDetailsPage() {
                           <div className="flex items-center gap-3">
                             <Banknote className="w-6.5 h-6.5 text-[#FA634E] stroke-[1.75] shrink-0" />
                             <span className="text-xl sm:text-2xl font-black text-[#FA634E] leading-none truncate font-mono">
-                              {totalRentalOutlay > 0 ? `SAR ${Math.round(totalRentalOutlay / 1000)}k` : 'SAR 0'}
+                              {totalRentalOutlay > 0 ? `${cur()} ${Math.round(totalRentalOutlay / 1000)}k` : `${cur()} 0`}
                             </span>
                           </div>
                           <p className="text-xs font-semibold text-slate-400 truncate mt-0.5">
@@ -1662,7 +1663,7 @@ export default function ThirdPartyDetailsPage() {
                                   RATE
                                 </span>
                                 <span className="text-sm sm:text-base font-black font-mono text-slate-900 dark:text-white leading-none block tracking-tight">
-                                  SAR {Number(costAmount).toLocaleString()}
+                                  {cur()} {Number(costAmount).toLocaleString()}
                                 </span>
                               </div>
                             </div>
@@ -1821,7 +1822,7 @@ export default function ThirdPartyDetailsPage() {
                 </div>
 
                 <div className="space-y-1">
-                  <Label className="text-xs font-bold">Baseline Cost (SAR)</Label>
+                  <Label className="text-xs font-bold">Baseline Cost ({cur()})</Label>
                   <Input
                     type="number"
                     step="0.01"

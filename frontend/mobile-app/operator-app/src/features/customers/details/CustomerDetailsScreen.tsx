@@ -91,12 +91,18 @@ export default function CustomerDetailsScreen() {
         onPress: async () => {
           setDeletingQ(true);
           try {
-            await quotationsApi.bulkDelete(ids);
+            // One used by a trip no longer blocks the rest: those are kept, the others deleted.
+            const { deleted, used } = await quotationsApi.bulkDeleteUnused(ids);
             setPickedQ(null);
             await c.refresh();
+            if (used.length) {
+              Alert.alert(
+                deleted ? `Deleted ${deleted}, kept ${used.length}` : 'Not deleted',
+                `${used.length === 1 ? '1 is' : `${used.length} are`} used by trips, so ${used.length === 1 ? 'it was' : 'they were'} kept. Set ${used.length === 1 ? 'it' : 'them'} inactive instead, or delete ${used.length === 1 ? 'it' : 'them'} on the web.`,
+              );
+            }
           } catch (e) {
-            const used = (e as { response?: { status?: number } })?.response?.status === 409;
-            Alert.alert('Not deleted', used ? 'Some of these are used by trips. Set them inactive instead, or delete them on the web.' : getApiErrorMessage(e));
+            Alert.alert('Not deleted', getApiErrorMessage(e));
           } finally {
             setDeletingQ(false);
           }

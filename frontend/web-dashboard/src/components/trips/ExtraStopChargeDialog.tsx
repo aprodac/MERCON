@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { tripService } from '@/services/tripService';
+import { cur } from '@/lib/currency';
 
 export interface ExtraStopPrompt {
   tripId: string;
@@ -73,14 +74,14 @@ export function ExtraStopChargeDialog({ prompt, onClose }: { prompt: ExtraStopPr
           </label>
           {addCharge && (
             <div className="flex items-center gap-2 pl-6">
-              <span className="text-slate-500">{prompt.chargeType} · SAR</span>
+              <span className="text-slate-500">{prompt.chargeType} · {cur()}</span>
               <Input type="number" min="0" inputMode="decimal" value={rate} onChange={(e) => setRate(e.target.value)} className="w-28" aria-label="Charge per stop" />
               <span className="text-slate-500">× {prompt.added}</span>
             </div>
           )}
           {prompt.hasDriver && (
             <div className="flex items-center gap-2">
-              <span className="font-semibold">Raise driver payout by SAR</span>
+              <span className="font-semibold">Raise driver payout by {cur()}</span>
               <Input type="number" min="0" inputMode="decimal" value={payout} onChange={(e) => setPayout(e.target.value)} placeholder="optional" className="w-28" aria-label="Driver payout raise" />
             </div>
           )}

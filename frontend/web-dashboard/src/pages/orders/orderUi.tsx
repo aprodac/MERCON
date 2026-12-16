@@ -2,6 +2,7 @@ import { Construction, Truck, Users, type LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatMoney } from '@/lib/finance/format';
 import { JOB_ORDER_STATUS_LABEL, WORK_STATUS_LABEL, type JobOrderService, type JobOrderStatus, type JobOrderWorkStatus } from '@/services/jobOrderService';
+import { cur } from '@/lib/currency';
 
 /** Small pieces shared by the Orders pages. */
 
@@ -73,7 +74,7 @@ export function ServiceIcons({ services }: { services: JobOrderService[] }) {
   );
 }
 
-export const sar = (n: number | null | undefined) => `SAR ${formatMoney(n ?? 0)}`;
+export const sar = (n: number | null | undefined) => `${cur()} ${formatMoney(n ?? 0)}`;
 
 export function MarginText({ margin, pct, className }: { margin: number; pct: number | null; className?: string }) {
   return (

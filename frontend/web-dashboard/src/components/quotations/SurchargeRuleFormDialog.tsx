@@ -17,6 +17,7 @@ import ChargeTypeCombobox from '@/components/quotations/ChargeTypeCombobox';
 import { rateCardService, surchargeRuleService, SurchargeRule } from '@/services/rateCardService';
 import { customerService } from '@/services/customerService';
 import Btn from '@/components/ui/Btn';
+import { cur } from '@/lib/currency';
 
 interface SurchargeRuleFormDialogProps {
   isOpen: boolean;
@@ -210,7 +211,7 @@ export default function SurchargeRuleFormDialog({
 
             <div className="space-y-1.5">
               <Label htmlFor="surcharge_rate" className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                <Banknote className="h-3.5 w-3.5 text-slate-400" /> Base Price per Unit (SAR)
+                <Banknote className="h-3.5 w-3.5 text-slate-400" /> Base Price per Unit ({cur()})
               </Label>
               <input
                 id="surcharge_rate"
@@ -228,7 +229,7 @@ export default function SurchargeRuleFormDialog({
               <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-orange-50/70 dark:bg-orange-950/30 border border-orange-200/70 dark:border-orange-900/40 text-xs font-medium text-amber-900 dark:text-amber-200">
                 <Sparkles className="w-3.5 h-3.5 text-brand shrink-0" />
                 <span>
-                  Preset surcharge of <strong className="font-mono font-bold text-brand">{numericRate.toLocaleString()} SAR</strong> for <strong>{chargeType}</strong>.
+                  Preset surcharge of <strong className="font-mono font-bold text-brand">{numericRate.toLocaleString()} {cur()}</strong> for <strong>{chargeType}</strong>.
                 </span>
               </div>
             )}

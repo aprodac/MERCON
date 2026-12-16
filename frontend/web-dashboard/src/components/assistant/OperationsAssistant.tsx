@@ -15,6 +15,7 @@ import CrewChief, { type CrewChiefHandle, type CrewChiefMood } from './CrewChief
 import { buildChargeHints, daysWaiting } from './chargeHints';
 import { useAssistantHidden } from './assistantVisibility';
 import { useAssistantConfig } from './useAssistantConfig';
+import { cur } from '@/lib/currency';
 
 /**
  * The extra-charges assistant: after a trip is completed, asks whether the
@@ -45,7 +46,7 @@ const SNOOZE = [
   { label: 'Tomorrow', minutes: 24 * 60 },
 ];
 
-const sar = (n: number) => `SAR ${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
+const sar = (n: number) => `${cur()} ${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 const pick = <T,>(arr: T[]) => arr[Math.floor(Math.random() * arr.length)];
 const lineAmount = (l: DraftLine) => (Number(l.rate) || 0) * l.quantity;
 const initials = (name?: string | null) =>
@@ -621,7 +622,7 @@ export default function OperationsAssistant() {
                               inputMode="decimal"
                               value={l.rate}
                               placeholder="Rate"
-                              aria-label={`Rate in SAR for ${l.charge_type}`}
+                              aria-label={`Rate in ${cur()} for ${l.charge_type}`}
                               onChange={(e) => onRateChange(i, e.target.value)}
                               className="h-[30px] w-full rounded-lg border border-slate-300 bg-white px-2 text-right font-mono text-[12.5px] font-semibold outline-none focus:border-brand dark:border-slate-600 dark:bg-slate-900"
                             />

@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { getDriverMonthKanakku } from '@/services/driverService';
 import { kanakkuMoney } from '@/services/kanakkuService';
 import { cn } from '@/lib/utils';
+import { appCurrency } from '@/lib/currency';
 
 const shiftMonth = (month: string, by: number) => {
   const [y, m] = month.split('-').map(Number);
@@ -22,7 +23,7 @@ const monthLabel = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocale
 export function DriverMonthKanakku({ driverId }: { driverId: string }) {
   const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const { data: k, isLoading } = useQuery({ queryKey: ['driver-kanakku', driverId, month], queryFn: () => getDriverMonthKanakku(driverId, month) });
-  const m = (v: number) => kanakkuMoney(v, k?.currency ?? 'SAR');
+  const m = (v: number) => kanakkuMoney(v, k?.currency ?? appCurrency());
   const balance = (b: number) => (b > 0.005 ? <span className="text-amber-700 dark:text-amber-400">Collect {m(b)}</span> : b < -0.005 ? <span className="text-rose-600">Pay {m(-b)}</span> : <span className="text-emerald-700 dark:text-emerald-400">Settled</span>);
 
   return (

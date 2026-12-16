@@ -31,7 +31,12 @@ export interface Staff { id: string; name: string; email: string; role: Role; is
 
 export interface ClientStatus {
   client: string | null; version: string | null; server_time: string; database_ms: number;
-  company: { name: string | null; legal_name: string | null; timezone: string | null };
+  company: {
+    name: string | null; legal_name: string | null; timezone: string | null;
+    /** Region (client stacks from 2026-12-11 on; older ones don't send these). */
+    country_code?: string | null; dial_code?: string | null; currency?: string | null;
+    bata_per_day?: number | null; fuel_price_per_litre?: number | null;
+  };
   branding?: { app_name: string | null; legal_name: string | null; legal_name_ar: string | null; logo_url: string | null; primary_color: string | null };
   counts: { users: number; drivers: number; trucks: number; trips_this_month: number };
   modules: { enabled: ModuleKey[]; hidden: ModuleKey[]; disabled_features: FeatureKey[] };

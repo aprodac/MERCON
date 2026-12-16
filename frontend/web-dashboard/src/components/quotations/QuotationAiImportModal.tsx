@@ -41,6 +41,7 @@ import { quotationService } from '@/services/quotationService';
 import { customerService } from '@/services/customerService';
 import { documentService } from '@/services/documentService';
 import { locationService } from '@/services/locationService';
+import { appCurrency, cur } from '@/lib/currency';
 
 interface QuotationAiImportModalProps {
   isOpen: boolean;
@@ -328,7 +329,7 @@ export default function QuotationAiImportModal({
               billing_type: r.billingType || null,
               rate: Number(r.rate),
               driver_payout: r.driverPayout.trim() ? Number(r.driverPayout) : null,
-              currency: 'SAR',
+              currency: appCurrency(),
             });
           });
         } else {
@@ -344,7 +345,7 @@ export default function QuotationAiImportModal({
             billing_type: r.billingType || null,
             rate: Number(r.rate),
             driver_payout: r.driverPayout.trim() ? Number(r.driverPayout) : null,
-            currency: 'SAR',
+            currency: appCurrency(),
           });
         }
       });
@@ -370,7 +371,7 @@ export default function QuotationAiImportModal({
               unit: s.unit.trim() || null,
               vehicle_type: s.vehicleType.trim() || null,
               rate: Number(s.rate),
-              currency: 'SAR',
+              currency: appCurrency(),
             })),
         };
 
@@ -616,8 +617,8 @@ export default function QuotationAiImportModal({
                     <th className="p-2.5 w-[38%]">Commercial Route &amp; Multi-Stop Flow</th>
                     <th className="p-2.5">Vehicle Class &amp; Label</th>
                     <th className="p-2.5">Line &amp; Billing Type</th>
-                    <th className="p-2.5">Billing Rate (SAR)</th>
-                    <th className="p-2.5">Driver Charge (SAR)</th>
+                    <th className="p-2.5">Billing Rate ({cur()})</th>
+                    <th className="p-2.5">Driver Charge ({cur()})</th>
                     <th className="p-2.5 text-right">Action</th>
                   </tr>
                 </thead>
@@ -717,7 +718,7 @@ export default function QuotationAiImportModal({
                                     checked={route.structureChoice !== 'SEPARATE_ROUTES'}
                                     onChange={() => handleUpdateCandidateRoute(route.id, { structureChoice: 'MULTI_STOP' })}
                                   />
-                                  <span>Multi-stop (1 Route = {route.rate} SAR)</span>
+                                  <span>Multi-stop (1 Route = {route.rate} {cur()})</span>
                                 </label>
                                 <label className="flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-300 cursor-pointer">
                                   <input
@@ -846,7 +847,7 @@ export default function QuotationAiImportModal({
                     <th className="p-2.5">Charge Type</th>
                     <th className="p-2.5">Unit / Basis</th>
                     <th className="p-2.5">Vehicle Tier</th>
-                    <th className="p-2.5">Rate (SAR)</th>
+                    <th className="p-2.5">Rate ({cur()})</th>
                     <th className="p-2.5 text-right">Action</th>
                   </tr>
                 </thead>

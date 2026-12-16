@@ -12,6 +12,7 @@ import { formatDuration, formatKm, timeAgo } from '@/lib/fleetLive';
 import type { LiveGpsFix, TripOverview } from '@/services/fleetLiveService';
 import type { Trip } from '@/services/tripService';
 import { stopTransitTiming } from './stopEvidence';
+import { cur } from '@/lib/currency';
 
 // The one grace for "late" everywhere (shared-types tripTransit).
 const ON_TIME_GRACE_MIN = TRANSIT_GRACE_MIN;
@@ -343,7 +344,7 @@ export interface FinancialFigures {
   quotationName: string | null;
 }
 
-const sar = (n: number) => `SAR ${Math.round(n).toLocaleString('en-US')}`;
+const sar = (n: number) => `${cur()} ${Math.round(n).toLocaleString('en-US')}`;
 
 /**
  * The trip's money, compact enough for the header: billing with margin and

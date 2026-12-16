@@ -1,6 +1,7 @@
 import type { Invoice, InvoiceLine } from '@mercon/shared-types';
 import { addDays, toDateOnly } from './ageing';
 import { formatDate, formatMoney } from './format';
+import { cur } from '@/lib/currency';
 
 /** Where an invoice stands, as the list and the panel talk about it. */
 export type InvoiceState = 'draft' | 'unpaid' | 'part_paid' | 'overdue' | 'paid' | 'void';
@@ -86,8 +87,8 @@ export function invoiceNotice(
     `Dear ${customerName},`,
     '',
     `Please find invoice ${ref} dated ${formatDate(inv.invoice_date)} from ${companyName}.`,
-    `Amount: SAR ${formatMoney(inv.total_amount)}`,
-    n(inv.balance_due) < n(inv.total_amount) ? `Balance due: SAR ${formatMoney(inv.balance_due)}` : null,
+    `Amount: ${cur()} ${formatMoney(inv.total_amount)}`,
+    n(inv.balance_due) < n(inv.total_amount) ? `Balance due: ${cur()} ${formatMoney(inv.balance_due)}` : null,
     inv.due_date ? `Due by: ${formatDate(inv.due_date)}` : null,
     '',
     'The invoice PDF is attached. Thank you for your business.',

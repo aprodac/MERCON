@@ -624,7 +624,7 @@ export interface Settings {
 }
 
 /** Subset returned by the unauthenticated GET /settings/public endpoint. */
-export type PublicSettings = Pick<Settings, 'appName' | 'companyLegalName' | 'vatNumber' | 'crNumber' | 'logoUrl' | 'primaryColor' | 'timezone' | 'defaultCountryCode' | 'defaultCountryDialCode'>;
+export type PublicSettings = Pick<Settings, 'appName' | 'companyLegalName' | 'vatNumber' | 'crNumber' | 'logoUrl' | 'primaryColor' | 'timezone' | 'defaultCountryCode' | 'defaultCountryDialCode' | 'baseCurrency'>;
 
 // ─── Location DTO ───────────────────────────────────────────────
 export interface Location {

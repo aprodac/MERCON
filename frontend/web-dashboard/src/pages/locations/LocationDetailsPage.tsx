@@ -54,6 +54,7 @@ import { usePastedLocation } from '@/hooks/usePastedLocation';
 import { cn } from '@/lib/utils';
 import PinChip from '@/components/locations/PinChip';
 import SetPinDialog from '@/components/locations/SetPinDialog';
+import { cur } from '@/lib/currency';
 
 const customPinIcon = L.divIcon({
   html: `
@@ -667,7 +668,7 @@ export default function LocationDetailsPage() {
                                   {origin} → {dest}
                                 </span>
                                 <span className="font-mono font-bold text-slate-900 dark:text-slate-100 shrink-0">
-                                  SAR {(q.rate ?? q.rate_amount) != null ? Number(q.rate ?? q.rate_amount).toLocaleString() : '—'}
+                                  {cur()} {(q.rate ?? q.rate_amount) != null ? Number(q.rate ?? q.rate_amount).toLocaleString() : '—'}
                                 </span>
                               </div>
                               <Link

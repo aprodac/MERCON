@@ -22,6 +22,7 @@ import { creditDisplayStatus, settledPct } from '@/lib/finance/credits';
 import { financeService, type CreditNote, type CustomerRefund } from '@/services/financeService';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 type View = 'notes' | 'refunds';
 type NoteTab = 'all' | 'open' | 'used' | 'refunded' | 'void';
@@ -48,12 +49,12 @@ const noteExport: ExportColumn<CreditNote>[] = [
   { id: 'customer', label: 'Customer', accessor: (n) => n.customer_name ?? '' },
   { id: 'invoice', label: 'Invoice', accessor: (n) => n.invoice_ref ?? '' },
   { id: 'reason', label: 'Reason', accessor: (n) => n.reason },
-  { id: 'subtotal', label: 'Before VAT (SAR)', accessor: (n) => n.subtotal },
-  { id: 'vat', label: 'VAT (SAR)', accessor: (n) => n.tax_amount },
-  { id: 'total', label: 'Credit (SAR)', accessor: (n) => n.total_amount },
-  { id: 'applied', label: 'Used on invoices (SAR)', accessor: (n) => n.applied_amount },
-  { id: 'refunded', label: 'Refunded (SAR)', accessor: (n) => n.refunded_amount },
-  { id: 'left', label: 'Credit left (SAR)', accessor: (n) => n.remaining_amount },
+  { id: 'subtotal', label: `Before VAT (${cur()})`, accessor: (n) => n.subtotal },
+  { id: 'vat', label: `VAT (${cur()})`, accessor: (n) => n.tax_amount },
+  { id: 'total', label: `Credit (${cur()})`, accessor: (n) => n.total_amount },
+  { id: 'applied', label: `Used on invoices (${cur()})`, accessor: (n) => n.applied_amount },
+  { id: 'refunded', label: `Refunded (${cur()})`, accessor: (n) => n.refunded_amount },
+  { id: 'left', label: `Credit left (${cur()})`, accessor: (n) => n.remaining_amount },
   { id: 'status', label: 'Status', accessor: (n) => creditDisplayStatus(n) },
 ];
 const refundExport: ExportColumn<CustomerRefund>[] = [
@@ -65,7 +66,7 @@ const refundExport: ExportColumn<CustomerRefund>[] = [
   { id: 'account', label: 'Paid from', accessor: (r) => r.account_name ?? '' },
   { id: 'method', label: 'Method', accessor: (r) => r.payment_method ?? '' },
   { id: 'reference', label: 'Reference', accessor: (r) => r.reference ?? '' },
-  { id: 'amount', label: 'Amount (SAR)', accessor: (r) => r.amount },
+  { id: 'amount', label: `Amount (${cur()})`, accessor: (r) => r.amount },
   { id: 'status', label: 'Status', accessor: (r) => r.status },
 ];
 
@@ -218,7 +219,7 @@ export default function CreditNotesPage() {
             footer={
               <>
                 <span className="text-muted-foreground">Showing {shownNotes.length} of {notes.length}</span>
-                <span className="text-muted-foreground">Credit left in view <span className="fin-num font-semibold text-foreground">SAR {formatMoney(leftInView)}</span></span>
+                <span className="text-muted-foreground">Credit left in view <span className="fin-num font-semibold text-foreground">{cur()} {formatMoney(leftInView)}</span></span>
               </>
             }
           >
@@ -304,7 +305,7 @@ export default function CreditNotesPage() {
             footer={
               <>
                 <span className="text-muted-foreground">Showing {shownRefunds.length} of {refunds.length}</span>
-                <span className="text-muted-foreground">Refunded in view <span className="fin-num font-semibold text-foreground">SAR {formatMoney(refundedInView)}</span></span>
+                <span className="text-muted-foreground">Refunded in view <span className="fin-num font-semibold text-foreground">{cur()} {formatMoney(refundedInView)}</span></span>
               </>
             }
           >

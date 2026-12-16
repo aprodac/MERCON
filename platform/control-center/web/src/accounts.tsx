@@ -7,7 +7,8 @@
  */
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, KeyRound, RefreshCw, Smartphone, Truck, UserPlus, Users } from 'lucide-react';
+import { Check, Copy, KeyRound, Power, RefreshCw, Settings2, Smartphone, Truck, UserPlus, Users } from 'lucide-react';
+import { isValidDriverLicence, isValidDriverPhone } from '@mercon/shared-types';
 import { api, type Company } from './api';
 import { slugUser } from './invite';
 import { Button, Card, Dialog, Empty, Field, Pill, cn, inputCls, when } from './ui';
@@ -68,7 +69,7 @@ export function AddAccountDialog({ c, open, onClose, initial }: { c: Company; op
   const office = role !== 'Driver';
   const ok = office
     ? name.trim().length >= 2 && /^[a-z0-9._-]{3,40}$/.test(username) && password.length >= 8
-    : first.trim() && last.trim() && phone.trim() && /^[12]\d{9}$/.test(licence.trim()) && !!expiry && (!driverPw || password.trim().length >= 4);
+    : first.trim() && last.trim() && isValidDriverPhone(phone) && isValidDriverLicence(licence.trim()) && !!expiry && (!driverPw || password.trim().length >= 4);
 
   const go = async () => {
     setBusy(true); setError(null);
@@ -135,8 +136,8 @@ export function AddAccountDialog({ c, open, onClose, initial }: { c: Company; op
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="First name"><input id="acc-first" className={inputCls} value={first} onChange={(e) => setFirst(e.target.value)} /></Field>
               <Field label="Last name"><input id="acc-last" className={inputCls} value={last} onChange={(e) => setLast(e.target.value)} /></Field>
-              <Field label="Phone" hint="Saudi mobile, e.g. 05XXXXXXXX. They sign in with it."><input id="acc-dphone" className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="05…" /></Field>
-              <Field label="Licence / Iqama number" hint="10 digits, starts with 1 or 2."><input id="acc-licence" inputMode="numeric" className={`${inputCls} font-mono`} value={licence} onChange={(e) => setLicence(e.target.value.replace(/[^\d]/g, '').slice(0, 10))} /></Field>
+              <Field label="Phone" hint="Saudi (05XXXXXXXX) or Indian (+91 98765 43210). They sign in with it."><input id="acc-dphone" className={inputCls} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="05… or +91…" /></Field>
+              <Field label="Licence / Iqama number" hint="Saudi: 10 digits starting 1 or 2. India: driving licence like TN01 20110012345."><input id="acc-licence" className={`${inputCls} font-mono`} value={licence} onChange={(e) => setLicence(e.target.value.toUpperCase().slice(0, 20))} /></Field>
               <Field label="Licence expiry"><input id="acc-expiry" type="date" className={inputCls} value={expiry} onChange={(e) => setExpiry(e.target.value)} /></Field>
               <div className="flex flex-col gap-2 sm:col-span-2">
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={driverPw} onChange={(e) => setDriverPw(e.target.checked)} /> Give an app password <span className="text-muted">(without one they sign in with phone + licence number)</span></label>
@@ -156,6 +157,7 @@ export function AddAccountDialog({ c, open, onClose, initial }: { c: Company; op
 
 /** Accounts tab: who can sign in to this company. */
 export function AccountsTab({ c, onAdd, canAdd }: { c: Company; onAdd: () => void; canAdd: boolean }) {
+  const [manage, setManage] = useState<Managed | null>(null);
   const q = useQuery({ queryKey: ['accounts', c.id], queryFn: () => api<Accounts>(`/clients/${c.id}/accounts`), enabled: !!c.last_check?.ok });
   if (!c.last_check?.ok) return <Card className="p-6 text-sm text-muted">The accounts show once this company’s system answers.</Card>;
   if (q.isLoading) return <div className="h-48 animate-pulse rounded-xl bg-sunk" />;
@@ -177,6 +179,7 @@ export function AccountsTab({ c, onAdd, canAdd }: { c: Company; onAdd: () => voi
                 <Pill tone={u.role === 'Admin' ? 'accent' : 'info'} dot={false}>{u.role}</Pill>
                 {!u.active ? <Pill tone="grey">Off</Pill> : !u.can_sign_in ? <Pill tone="warn">No password yet</Pill> : null}
                 <span className="hidden w-28 text-right text-[12px] text-muted sm:block">{when(u.created_at)}</span>
+                {canAdd && <Button size="sm" kind="outline" onClick={() => setManage({ kind: 'office', id: u.id, name: u.name, username: u.username, role: u.role, active: u.active })}><Settings2 className="h-3.5 w-3.5" /> Manage</Button>}
               </li>
             ))}
           </ul>
@@ -192,11 +195,71 @@ export function AccountsTab({ c, onAdd, canAdd }: { c: Company; onAdd: () => voi
                 <span className="inline-flex items-center gap-1 text-[12px] text-muted"><Smartphone className="h-3.5 w-3.5" />{d.has_password ? 'Password' : 'Phone + licence'}</span>
                 {!d.active && <Pill tone="grey">Off</Pill>}
                 <span className="hidden w-28 text-right text-[12px] text-muted sm:block">{when(d.created_at)}</span>
+                {canAdd && <Button size="sm" kind="outline" onClick={() => setManage({ kind: 'driver', id: d.id, name: d.name, phone: d.phone, active: d.active })}><Settings2 className="h-3.5 w-3.5" /> Manage</Button>}
               </li>
             ))}
           </ul>
         )}
       </Card>
+      <ManageAccountDialog c={c} account={manage} onClose={() => setManage(null)} />
     </div>
+  );
+}
+
+type Managed =
+  | { kind: 'office'; id: string; name: string; username: string; role: 'Admin' | 'Operator'; active: boolean }
+  | { kind: 'driver'; id: string; name: string; phone: string | null; active: boolean };
+
+/** New password, or switch an office account off / on. The password is shown once and not kept here. */
+function ManageAccountDialog({ c, account, onClose }: { c: Company; account: Managed | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const [password, setPassword] = useState('');
+  const [saved, setSaved] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<'password' | 'active' | null>(null);
+  useEffect(() => { if (account) { setPassword(randomPassword()); setSaved(null); setError(null); } }, [account]);
+  if (!account) return null;
+  const office = account.kind === 'office';
+  const min = office ? 8 : 4;
+  const send = async (body: { password?: string; active?: boolean }, what: 'password' | 'active') => {
+    setBusy(what); setError(null);
+    try {
+      await api(`/clients/${c.id}/accounts/${account.kind}/${account.id}`, { method: 'PUT', body });
+      qc.invalidateQueries({ queryKey: ['accounts', c.id] });
+      qc.invalidateQueries({ queryKey: ['activity', c.id] });
+      if (what === 'password') setSaved(body.password!); else onClose();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(null); }
+  };
+  return (
+    <Dialog open onClose={onClose} title={saved ? 'Password changed' : account.name}
+      description={saved ? undefined : office ? `${account.role} · ${account.username}` : `Driver · ${account.phone ?? 'no phone'}`}
+      footer={saved ? <Button onClick={onClose}>Done</Button> : <Button kind="ghost" onClick={onClose}>Close</Button>}>
+      {saved ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm"><b>{account.name}</b> signs in with the new password from now on.</p>
+          {office ? <CopyLine label="Username" value={account.username} /> : <CopyLine label="Phone" value={account.phone ?? ''} />}
+          <CopyLine label="Password" value={saved} />
+          <p className="text-[12px] text-muted">Shown only now; it isn’t kept in the Control Center.</p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-5">
+          <Field label="New password" hint={`At least ${min} characters. ${office ? 'Web dashboard and operator app.' : 'Driver app (phone + password).'}`}>
+            <div className="flex gap-2">
+              <input id="manage-password" className={cn(inputCls, 'font-mono')} value={password} onChange={(e) => setPassword(e.target.value)} />
+              <Button type="button" kind="outline" onClick={() => setPassword(randomPassword())} aria-label="New password"><RefreshCw className="h-4 w-4" /></Button>
+              <Button onClick={() => send({ password }, 'password')} busy={busy === 'password'} disabled={password.length < min}><KeyRound className="h-4 w-4" /> Set</Button>
+            </div>
+          </Field>
+          {office && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-line px-4 py-3">
+              <div><p className="text-sm font-semibold">{account.active ? 'Can sign in' : 'Switched off'}</p>
+                <p className="text-[12.5px] text-muted">{account.active ? 'Switching off stops them signing in; nothing they did is removed.' : 'Switch back on to let them sign in again.'}</p></div>
+              <Button kind="outline" onClick={() => send({ active: !account.active }, 'active')} busy={busy === 'active'}><Power className="h-4 w-4" /> {account.active ? 'Switch off' : 'Switch on'}</Button>
+            </div>
+          )}
+          {error && <p className="rounded-lg bg-bad-soft px-3 py-2 text-sm font-semibold text-bad">{error}</p>}
+        </div>
+      )}
+    </Dialog>
   );
 }

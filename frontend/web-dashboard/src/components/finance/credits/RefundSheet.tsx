@@ -17,6 +17,7 @@ import { todayIso } from '@/lib/expenses/expenseMeta';
 import { formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
 import { apiError, useCreditRefresh } from './useCreditRefresh';
+import { cur } from '@/lib/currency';
 
 const METHODS = ['Bank transfer', 'Cheque', 'Cash', 'Card'];
 
@@ -67,7 +68,7 @@ export function RefundSheet({ note, onOpenChange }: { note: CreditNote | null; o
     setSaving(true);
     try {
       const r = await financeService.refundCreditNote(note.id, { amount: value, refund_date: date, account_id: accountId, payment_method: method, reference: reference.trim() || null, notes: notes.trim() || null });
-      toast.success(`${r.ref_id} recorded: SAR ${formatMoney(r.amount)} refunded to ${note.customer_name ?? 'the customer'}`);
+      toast.success(`${r.ref_id} recorded: ${cur()} ${formatMoney(r.amount)} refunded to ${note.customer_name ?? 'the customer'}`);
       refresh();
       onOpenChange(false);
     } catch (err) {
@@ -83,7 +84,7 @@ export function RefundSheet({ note, onOpenChange }: { note: CreditNote | null; o
         <SheetHeader className="border-b p-5 pr-14">
           <SheetTitle className="text-base">Refund {note?.ref_id ?? 'credit'}</SheetTitle>
           <SheetDescription className="text-xs">
-            {note?.customer_name ?? 'The customer'} has <span className="fin-num font-medium text-foreground">SAR {formatMoney(left)}</span> of unused credit from this credit note
+            {note?.customer_name ?? 'The customer'} has <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(left)}</span> of unused credit from this credit note
             {note?.invoice_ref ? ` (on ${note.invoice_ref})` : ''}. Record the money you paid back.
           </SheetDescription>
         </SheetHeader>
@@ -91,7 +92,7 @@ export function RefundSheet({ note, onOpenChange }: { note: CreditNote | null; o
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-xs">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1">
-              <Label htmlFor="rf-amount" className="text-[11px] text-muted-foreground">Amount refunded (SAR)</Label>
+              <Label htmlFor="rf-amount" className="text-[11px] text-muted-foreground">Amount refunded ({cur()})</Label>
               <Input id="rf-amount" type="number" inputMode="decimal" min="0" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} className="fin-num h-9 text-right text-sm" />
               {left > 0 && Number(amount) !== left && (
                 <button type="button" onClick={() => setAmount(String(left))} className="text-[11px] text-muted-foreground hover:text-foreground">

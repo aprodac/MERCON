@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/sheet';
 import { MoneyText, JournalLinesTable } from '@/components/finance/kit';
 import type { PeriodRow } from './types';
+import { appCurrency } from '@/lib/currency';
 
 interface GuidedFiscalYearCloseSheetProps {
   isOpen: boolean;
@@ -156,7 +157,7 @@ export function GuidedFiscalYearCloseSheet({
               <span className="font-bold text-foreground">Estimated FY Net Income</span>
               <MoneyText
                 value={pnlRes?.data?.net_profit || 0}
-                currency="SAR"
+                currency={appCurrency()}
                 tone={(pnlRes?.data?.net_profit || 0) >= 0 ? 'positive' : 'negative'}
                 className="font-bold text-xs"
               />

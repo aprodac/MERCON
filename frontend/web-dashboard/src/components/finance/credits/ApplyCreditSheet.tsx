@@ -17,6 +17,7 @@ import { allocateOldestFirst, allocationProblems } from '@/lib/finance/credits';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
 import { apiError, useCreditRefresh } from './useCreditRefresh';
+import { cur } from '@/lib/currency';
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -110,7 +111,7 @@ export function ApplyCreditSheet({
         await financeService.applyCreditNote(noteId, { invoice_id: invoiceId, amount: numeric[r.id], applied_date: date });
         done += 1;
       }
-      toast.success(`SAR ${formatMoney(used)} of credit used${fromNote ? ` on ${done} invoice${done === 1 ? '' : 's'}` : ` on ${fromInvoice?.ref_id ?? 'the invoice'}`}`);
+      toast.success(`${cur()} ${formatMoney(used)} of credit used${fromNote ? ` on ${done} invoice${done === 1 ? '' : 's'}` : ` on ${fromInvoice?.ref_id ?? 'the invoice'}`}`);
       onOpenChange(false);
     } catch (err) {
       toast.error(`${done ? `${done} saved, then: ` : ''}${apiError(err, 'The credit could not be used.')}`);
@@ -136,7 +137,7 @@ export function ApplyCreditSheet({
           <div className="space-y-2 rounded-xl border p-3">
             <div className="flex items-baseline justify-between">
               <span className="text-muted-foreground">{poolLabel}</span>
-              <span className="fin-num text-base font-semibold">SAR {formatMoney(pool)}</span>
+              <span className="fin-num text-base font-semibold">{cur()} {formatMoney(pool)}</span>
             </div>
             <Progress value={pool > 0 ? Math.min(100, (used / pool) * 100) : 0} className="h-1.5 bg-muted" />
             <div className="flex justify-between text-muted-foreground">
@@ -224,7 +225,7 @@ export function ApplyCreditSheet({
         </div>
 
         <SheetFooter className="flex-row items-center justify-between gap-2 border-t p-4">
-          <span className="text-[11px] text-muted-foreground">{picked.length ? `${picked.length} ${fromNote ? 'invoice' : 'credit note'}${picked.length === 1 ? '' : 's'} · SAR ${formatMoney(used)}` : 'Nothing picked yet'}</span>
+          <span className="text-[11px] text-muted-foreground">{picked.length ? `${picked.length} ${fromNote ? 'invoice' : 'credit note'}${picked.length === 1 ? '' : 's'} · ${cur()} ${formatMoney(used)}` : 'Nothing picked yet'}</span>
           <div className="flex gap-2">
             <Button type="button" variant="ghost" size="sm" className="h-8 text-xs" onClick={() => onOpenChange(false)} disabled={saving}>Cancel</Button>
             <Button type="button" size="sm" className="h-8 gap-1.5 bg-brand text-xs text-white hover:bg-brand-hover" onClick={save} disabled={saving || !picked.length || problems.length > 0}>

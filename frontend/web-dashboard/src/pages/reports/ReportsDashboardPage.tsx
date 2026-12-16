@@ -33,6 +33,7 @@ import ReportsHeader from '@/components/reports/ReportsHeader';
 
 import { documentService } from '@/services/documentService';
 import { daysUntil } from '@/lib/documents';
+import { cur } from '@/lib/currency';
 
 const CHART_COLORS = ['var(--color-brand)', '#111111', '#16A34A', '#2563EB', '#CA8A04', '#9898A4'];
 
@@ -71,11 +72,11 @@ export default function ReportsDashboardPage() {
       ['KPI Summary', 'Active Drivers', summary.kpis?.active_drivers?.value || 0],
       ['KPI Summary', 'Fleet Available (Standby)', summary.kpis?.fleet_available?.value || 0],
       ['KPI Summary', 'Fleet On Road', summary.kpis?.fleet_on_trip?.value || 0],
-      ['KPI Summary', 'Revenue This Month (SAR)', summary.kpis?.revenue_this_month?.value || 0],
+      ['KPI Summary', `Revenue This Month (${cur()})`, summary.kpis?.revenue_this_month?.value || 0],
       ['KPI Summary', 'Documents Expiring Soon (30d)', summary.kpis?.docs_expiring_soon?.value || 0],
       ['Trip Status Distribution', 'Status', 'Count'],
       ...Object.entries(summary.trip_status_distribution || {}).map(([status, count]) => ['Trip Status Distribution', status, count]),
-      ['Monthly Revenue', 'Month', 'Revenue (SAR)'],
+      ['Monthly Revenue', 'Month', `Revenue (${cur()})`],
       ...(summary.monthly_revenue_chart || []).map((m: any) => ['Monthly Revenue', m.month, m.revenue]),
     ];
 
@@ -150,7 +151,7 @@ export default function ReportsDashboardPage() {
           {/* Card 1: Monthly Revenue Trend — Financial Sparkline */}
           <KpiCard
             title="TOTAL REVENUE (MONTH)"
-            value={`SAR ${(kpis?.revenue_this_month?.value || 0).toLocaleString()}`}
+            value={`${cur()} ${(kpis?.revenue_this_month?.value || 0).toLocaleString()}`}
             variant="emerald"
             trend="up"
             trendValue={kpis?.revenue_this_month?.delta ? `${kpis.revenue_this_month.delta}%` : '+8.5%'}
@@ -269,7 +270,7 @@ export default function ReportsDashboardPage() {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Monthly Revenue Trend</h3>
-                <p className="text-xs text-slate-500">Gross completed payments breakdown (SAR)</p>
+                <p className="text-xs text-slate-500">Gross completed payments breakdown ({cur()})</p>
               </div>
             </div>
             <div className="h-[280px]">
@@ -287,13 +288,13 @@ export default function ReportsDashboardPage() {
                     axisLine={false} 
                     tickLine={false} 
                     tick={{ fill: '#6E6E80', fontSize: 11, fontWeight: 600 }}
-                    tickFormatter={(val) => `SAR ${val / 1000}k`}
+                    tickFormatter={(val) => `${cur()} ${val / 1000}k`}
                     dx={-10}
                   />
                   <RechartsTooltip 
                     cursor={{ fill: '#00000005' }}
                     contentStyle={{ borderRadius: '12px', border: '1px solid #00000015', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }}
-                    formatter={(value: any) => [`SAR ${Number(value).toLocaleString()}`, 'Revenue']}
+                    formatter={(value: any) => [`${cur()} ${Number(value).toLocaleString()}`, 'Revenue']}
                   />
                   <Bar dataKey="revenue" radius={[6, 6, 0, 0]} maxBarSize={48}>
                     {(monthly_revenue_chart || []).map((entry, index) => (

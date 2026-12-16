@@ -31,6 +31,7 @@ import { formatDate, formatMoney } from '@/lib/finance/format';
 import { categoryTone, driverName, expenseRef, LINK_KINDS, LINK_LABEL, monthKey, monthLabel, todayIso } from '@/lib/expenses/expenseMeta';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const ALL = 'all';
 const PAGE_SIZES = [25, 50, 100];
@@ -41,7 +42,7 @@ const EXPORT_COLUMNS: ExportColumn<Expense>[] = [
   { id: 'expense_date', label: 'Date', accessor: (e) => (e.expense_date ? formatDate(e.expense_date) : '') },
   { id: 'category', label: 'Category', accessor: (e) => e.category },
   { id: 'status', label: 'Status', accessor: (e) => e.status },
-  { id: 'amount', label: 'Amount (SAR)', accessor: (e) => Number(e.amount) || 0 },
+  { id: 'amount', label: `Amount (${cur()})`, accessor: (e) => Number(e.amount) || 0 },
   { id: 'payee', label: 'Paid to', accessor: (e) => e.payee || '' },
   { id: 'vehicle', label: 'Truck', accessor: (e) => e.vehicle?.plate_number || '' },
   { id: 'driver', label: 'Driver', accessor: (e) => driverName(e) || '' },
@@ -336,7 +337,7 @@ export default function ExpenseListPage() {
             selected.size > 0 ? (
               <div className="flex w-full flex-wrap items-center gap-2">
                 <span className="text-xs font-medium text-foreground">
-                  {selected.size} selected · <span className="fin-num">SAR {formatMoney(selectedAmount)}</span>
+                  {selected.size} selected · <span className="fin-num">{cur()} {formatMoney(selectedAmount)}</span>
                 </span>
                 <Button variant="ghost" size="sm" className="h-7 gap-1 text-xs" onClick={() => setSelected(new Set())}>
                   <X className="size-3.5" /> Clear
@@ -421,7 +422,7 @@ export default function ExpenseListPage() {
                 {shownSummary && total > 0 && (
                   <>
                     {' '}
-                    · total <span className="fin-num font-medium text-foreground">SAR {formatMoney(shownSummary.total)}</span>
+                    · total <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(shownSummary.total)}</span>
                   </>
                 )}
               </span>
@@ -641,7 +642,7 @@ export default function ExpenseListPage() {
         onClose={() => setToDelete(null)}
         onConfirm={() => toDelete && remove.mutate(toDelete)}
         title={toDelete && toDelete.length > 1 ? `Delete ${toDelete.length} expenses?` : `Delete ${toDelete?.[0] ? expenseRef(toDelete[0]) : 'this expense'}?`}
-        description={`SAR ${formatMoney((toDelete ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0))} will be removed from the expenses and from any truck's P&L.`}
+        description={`${cur()} ${formatMoney((toDelete ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0))} will be removed from the expenses and from any truck's P&L.`}
         confirmLabel="Delete"
         variant="destructive"
         isLoading={remove.isPending}
@@ -651,7 +652,7 @@ export default function ExpenseListPage() {
         isOpen={exportOpen}
         onClose={() => setExportOpen(false)}
         title="Export expenses"
-        subtitle={`${periodText} · ${shownSummary?.count ?? total} expenses · SAR ${formatMoney(shownSummary?.total ?? 0)}`}
+        subtitle={`${periodText} · ${shownSummary?.count ?? total} expenses · ${cur()} ${formatMoney(shownSummary?.total ?? 0)}`}
         filename={`Expenses_${dateFrom || 'all'}_${dateTo || 'dates'}`}
         sheetName="Expenses"
         filteredData={allFiltered.data?.data ?? rows}

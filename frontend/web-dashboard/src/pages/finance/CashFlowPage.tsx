@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 
 import { financeService } from '@/services/financeService';
+import { cur } from '@/lib/currency';
 
 function formatMoney(amount: number): string {
   return (amount || 0).toLocaleString('en-US', {
@@ -85,7 +86,7 @@ export default function CashFlowPage() {
             <div className="bg-card p-4 rounded-xl border border-border shadow-xs flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Opening Cash</p>
-                <p className="text-xl font-bold font-mono text-foreground mt-1">SAR {formatMoney(report.opening_cash)}</p>
+                <p className="text-xl font-bold font-mono text-foreground mt-1">{cur()} {formatMoney(report.opening_cash)}</p>
               </div>
               <div className="p-2.5 rounded-lg bg-muted text-muted-foreground">
                 <Wallet className="w-5 h-5" />
@@ -96,7 +97,7 @@ export default function CashFlowPage() {
               <div>
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Net Change in Cash</p>
                 <p className={`text-xl font-bold font-mono mt-1 ${report.net_change_in_cash >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                  {report.net_change_in_cash >= 0 ? '+' : ''}SAR {formatMoney(report.net_change_in_cash)}
+                  {report.net_change_in_cash >= 0 ? '+' : ''}{cur()} {formatMoney(report.net_change_in_cash)}
                 </p>
               </div>
               <div className={`p-2.5 rounded-lg ${report.net_change_in_cash >= 0 ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 ring-1 ring-inset ring-emerald-600/20 text-emerald-600' : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 ring-1 ring-inset ring-rose-600/20 text-rose-600'}`}>
@@ -107,7 +108,7 @@ export default function CashFlowPage() {
             <div className="bg-card p-4 rounded-xl border border-border shadow-xs flex items-center justify-between">
               <div>
                 <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Closing Cash</p>
-                <p className="text-xl font-bold font-mono text-[#FA634E] mt-1">SAR {formatMoney(report.closing_cash)}</p>
+                <p className="text-xl font-bold font-mono text-[#FA634E] mt-1">{cur()} {formatMoney(report.closing_cash)}</p>
               </div>
               <div className="p-2.5 rounded-lg bg-orange-50 text-[#FA634E]">
                 <TrendingUp className="w-5 h-5" />

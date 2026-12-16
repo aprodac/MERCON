@@ -19,6 +19,7 @@ import { todayIso } from '@/lib/expenses/expenseMeta';
 import { settleProblems, settleTotals, suggestDriverPayAccount, suggestRecovery } from '@/lib/finance/driverPay';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const label = 'text-[11px] font-medium text-muted-foreground';
 const LAST_PAY_FROM = 'mercon.driverPay.payFrom';
@@ -122,7 +123,7 @@ export function SettleDriverSheet({ driver, onOpenChange }: { driver: { id: stri
       } catch {
         /* private mode */
       }
-      toast.success(`${res.ref_id}: ${driver.name} paid SAR ${formatMoney(res.net)}`);
+      toast.success(`${res.ref_id}: ${driver.name} paid ${cur()} ${formatMoney(res.net)}`);
       ['driver-pay', 'bank-accounts', 'bankAccounts', 'finance-reports', 'journalEntries', 'advances'].forEach((k) => queryClient.invalidateQueries({ queryKey: [k] }));
       onOpenChange(false);
     } catch (err: any) {
@@ -275,7 +276,7 @@ export function SettleDriverSheet({ driver, onOpenChange }: { driver: { id: stri
               )}
               <div className="flex justify-between border-t pt-1 text-sm">
                 <span className="font-semibold">To pay now</span>
-                <span className="fin-num font-semibold">SAR {formatMoney(totals.net)}</span>
+                <span className="fin-num font-semibold">{cur()} {formatMoney(totals.net)}</span>
               </div>
               <div className="space-y-0.5 border-t pt-1.5 text-[11px]">
                 <p className="flex justify-between gap-2">
@@ -314,7 +315,7 @@ export function SettleDriverSheet({ driver, onOpenChange }: { driver: { id: stri
             Cancel
           </Button>
           <Button type="button" size="sm" className="h-8 gap-1.5 bg-brand text-xs text-white hover:bg-brand-hover" onClick={pay} disabled={saving || trips.length === 0 || (!accountSet && !isAdmin)}>
-            {saving && <Loader2 className="size-3.5 animate-spin" />} Pay SAR {formatMoney(totals.net)}
+            {saving && <Loader2 className="size-3.5 animate-spin" />} Pay {cur()} {formatMoney(totals.net)}
           </Button>
         </SheetFooter>
       </SheetContent>

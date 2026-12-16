@@ -56,6 +56,7 @@ import { exportExcelTable } from '@/utils/exportUtils';
 import { FileSpreadsheet } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
+import { appCurrency, cur } from '@/lib/currency';
 
 const EMPTY = '—';
 
@@ -65,8 +66,8 @@ const formatDate = (value: string | null | undefined, tz: string) => {
   return isNaN(d.getTime()) ? EMPTY : formatInDeploymentTz(d, tz, 'dd MMM yyyy');
 };
 
-const formatCurrency = (amount: number, currency: string = 'SAR') => {
-  return `${currency} ${(amount || 0).toLocaleString(undefined, {
+const formatCurrency = (amount: number, currency: string = appCurrency()) => {
+  return `${cur(currency)} ${(amount || 0).toLocaleString(undefined, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
@@ -407,7 +408,7 @@ export default function ExpenseDetailsPage() {
                       </span>
                     }
                   />
-                  <Field label="Currency" value={record.currency || 'SAR'} mono />
+                  <Field label="Currency" value={cur(record.currency)} mono />
                   <Field label="Expense Date" value={formatDate(record.expense_date, tz)} mono />
                   <Field label="Payment Method" value={record.payment_method || EMPTY} />
                   <Field

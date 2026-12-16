@@ -31,6 +31,7 @@ import {
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import OperatorInbox from '@/components/dashboard/inbox/OperatorInbox';
+import NeedsChips from '@/components/dashboard/NeedsChips';
 import DataTable, { Column } from '@/components/ui/DataTable';
 import StatusBadge from '@/components/ui/StatusBadge';
 import { Badge } from '@/components/ui/badge';
@@ -71,6 +72,7 @@ import { exportToCSV } from '@/utils/exportUtils';
 import { cn } from '@/lib/utils';
 import FleetCommandMap from '@/components/maps/live/FleetCommandMap';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
+import { cur } from '@/lib/currency';
 
 const DATE_FILTER_OPTIONS = [
   { label: 'All Dates', value: 'all' },
@@ -128,7 +130,7 @@ const DASHBOARD_EXPORT_COLUMNS: ExportColumn<any>[] = [
   { id: 'status', label: 'Status', accessor: (t) => t.status || t.rawStatus },
   { id: 'departure', label: 'Departure', accessor: (t) => t.startTime || (t.planned_start ? formatInDeploymentTz(t.planned_start, 'Asia/Riyadh', 'yyyy-MM-dd') : '—') },
   { id: 'eta', label: 'ETA', accessor: (t) => t.eta || '—' },
-  { id: 'price', label: 'Rate (SAR)', accessor: (t) => (t.price || t.billing_amount ? `SAR ${Number(t.price || t.billing_amount).toLocaleString('en-US')}` : '—') },
+  { id: 'price', label: `Rate (${cur()})`, accessor: (t) => (t.price || t.billing_amount ? `${cur()} ${Number(t.price || t.billing_amount).toLocaleString('en-US')}` : '—') },
 ];
 
 // ─── Fallback Coordinates for Saudi Hubs ────────────────────────────────────
@@ -250,6 +252,8 @@ export default function DashboardPage() {
   const [dashboardViewMode, setDashboardViewMode] = useState<'kanban' | 'collapsed' | 'ledger'>('ledger');
   /** Inbox → map: which trip's truck to fly to. The nonce lets the same trip be requested twice. */
   const [mapFocus, setMapFocus] = useState<{ tripId: string; nonce: number } | null>(null);
+  // Home's "Photos to send" card opens the inbox's Driver updates tab (again on every click).
+  const [inboxNonce, setInboxNonce] = useState(0);
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('all');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('all');
   const [selectedCompany, setSelectedCompany] = useState<string>('all');
@@ -810,7 +814,7 @@ export default function DashboardPage() {
           <div className="flex items-center justify-end font-mono text-xs">
             <span className="font-extrabold text-slate-900 dark:text-slate-200">
               {price !== undefined && price !== null && Number(price) > 0
-                ? `SAR ${Number(price).toLocaleString('en-US')}`
+                ? `${cur()} ${Number(price).toLocaleString('en-US')}`
                 : '—'}
             </span>
           </div>
@@ -857,7 +861,13 @@ export default function DashboardPage() {
             </div>
 
             {/* Right: Actions */}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Check timestamp · Photos to send — the operator app's Home cards */}
+              <NeedsChips onPhotos={() => {
+                setInboxNonce((n) => n + 1);
+                document.getElementById('dashboard-inbox')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+              }} />
+              <span className="mx-0.5 hidden h-5 w-px bg-slate-200 sm:block dark:bg-slate-800" />
               <Button
                 onClick={() => navigate('/trips/new')}
                 className="h-8 gap-1.5 px-3.5 bg-brand hover:bg-brand-hover text-white text-xs font-extrabold rounded-lg shadow-sm transition-all active:scale-[0.97]"
@@ -918,8 +928,8 @@ export default function DashboardPage() {
             </div>
 
             {/* 2. Inbox — driver updates to forward, document expiries, alerts */}
-            <div className={cn("w-full lg:w-[40%] xl:w-[38%] shrink-0 transition-all duration-300 ease-in-out", dashboardViewMode === 'collapsed' ? "h-[calc(100vh-325px)] min-h-[300px] max-h-[365px]" : "h-[390px] max-h-[390px]")}>
-              <OperatorInbox trips={rawTrips} onFocusTrip={(tripId) => setMapFocus((f) => ({ tripId, nonce: (f?.nonce ?? 0) + 1 }))} />
+            <div id="dashboard-inbox" className={cn("w-full lg:w-[40%] xl:w-[38%] shrink-0 transition-all duration-300 ease-in-out", dashboardViewMode === 'collapsed' ? "h-[calc(100vh-325px)] min-h-[300px] max-h-[365px]" : "h-[390px] max-h-[390px]")}>
+              <OperatorInbox trips={rawTrips} openTab={inboxNonce ? 'updates' : undefined} tabNonce={inboxNonce} onFocusTrip={(tripId) => setMapFocus((f) => ({ tripId, nonce: (f?.nonce ?? 0) + 1 }))} />
             </div>
 
           </div>

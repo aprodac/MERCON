@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { settingsService } from '@/services/settingsService';
 import type { CustomerRefund } from '@/services/financeService';
 import { amountInWords, formatDate, formatMoney } from '@/lib/finance/format';
+import { appCurrency, cur } from '@/lib/currency';
 
 /**
  * Payment voucher for a customer refund: what was paid back, to whom, from which account, against
@@ -65,8 +66,8 @@ export function RefundVoucher({ refund, onClose }: { refund: CustomerRefund | nu
 
           <div className="rounded-xl border p-4">
             <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Amount refunded</p>
-            <p className="fin-num text-2xl font-semibold">SAR {formatMoney(refund.amount)}</p>
-            <p className="text-xs text-muted-foreground">{amountInWords(refund.amount, 'SAR')}</p>
+            <p className="fin-num text-2xl font-semibold">{cur()} {formatMoney(refund.amount)}</p>
+            <p className="text-xs text-muted-foreground">{amountInWords(refund.amount, appCurrency())}</p>
           </div>
 
           {refund.notes && <p className="text-xs"><span className="text-muted-foreground">Note: </span>{refund.notes}</p>}

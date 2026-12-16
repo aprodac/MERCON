@@ -31,6 +31,7 @@ import type { PeriodPreset } from '@/lib/finance/pnlPeriodHelpers';
 import { dueText, invoiceState, paidShare } from '@/lib/finance/invoices';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const PER_PAGE = 25;
 
@@ -57,11 +58,11 @@ const exportColumns: ExportColumn<Invoice>[] = [
   { id: 'invoice_date', label: 'Invoice date', accessor: (i) => formatDate(i.invoice_date) },
   { id: 'due_date', label: 'Due date', accessor: (i) => (i.due_date ? formatDate(i.due_date) : '') },
   { id: 'status', label: 'Status', accessor: (i) => i.status },
-  { id: 'subtotal', label: 'Subtotal (SAR)', accessor: (i) => Number(i.subtotal) },
-  { id: 'tax', label: 'VAT (SAR)', accessor: (i) => Number(i.tax_amount) },
-  { id: 'total', label: 'Total (SAR)', accessor: (i) => Number(i.total_amount) },
-  { id: 'paid', label: 'Paid (SAR)', accessor: (i) => Number(i.paid_amount) },
-  { id: 'balance', label: 'Balance due (SAR)', accessor: (i) => Number(i.balance_due) },
+  { id: 'subtotal', label: `Subtotal (${cur()})`, accessor: (i) => Number(i.subtotal) },
+  { id: 'tax', label: `VAT (${cur()})`, accessor: (i) => Number(i.tax_amount) },
+  { id: 'total', label: `Total (${cur()})`, accessor: (i) => Number(i.total_amount) },
+  { id: 'paid', label: `Paid (${cur()})`, accessor: (i) => Number(i.paid_amount) },
+  { id: 'balance', label: `Balance due (${cur()})`, accessor: (i) => Number(i.balance_due) },
 ];
 
 const DISMISS_KEY = 'mercon_ready_to_bill_dismissed';
@@ -225,7 +226,7 @@ export default function InvoicesPage() {
               <span className="font-semibold">
                 {ub.trip_count} completed trip{ub.trip_count === 1 ? '' : 's'} not invoiced
               </span>{' '}
-              · SAR {formatMoney(ub.amount)} · {billableCustomers} customer{billableCustomers === 1 ? '' : 's'}
+              · {cur()} {formatMoney(ub.amount)} · {billableCustomers} customer{billableCustomers === 1 ? '' : 's'}
             </span>
             <span className="flex-1" />
             <Button size="sm" variant="outline" className="h-7 bg-background text-xs text-foreground" onClick={() => setReadyOpen(true)}>
@@ -282,7 +283,7 @@ export default function InvoicesPage() {
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted px-2.5 py-1.5">
                   <span className="text-xs text-muted-foreground">
                     {selectedRows.length} selected ·{' '}
-                    <span className="fin-num font-medium text-foreground">SAR {formatMoney(selectedRows.reduce((t, i) => t + Number(i.balance_due), 0))}</span> due
+                    <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(selectedRows.reduce((t, i) => t + Number(i.balance_due), 0))}</span> due
                   </span>
                   <span className="flex-1" />
                   {selectedDrafts.length > 0 && (
@@ -480,7 +481,7 @@ export default function InvoicesPage() {
         open={bulkIssue}
         onOpenChange={setBulkIssue}
         title={`Issue ${selectedDrafts.length} draft${selectedDrafts.length === 1 ? '' : 's'}?`}
-        description={`They're posted to the ledger for SAR ${formatMoney(selectedDrafts.reduce((t, i) => t + Number(i.total_amount), 0))} in total and can no longer be edited. Their trips are marked invoiced.`}
+        description={`They're posted to the ledger for ${cur()} ${formatMoney(selectedDrafts.reduce((t, i) => t + Number(i.total_amount), 0))} in total and can no longer be edited. Their trips are marked invoiced.`}
         hasVat={selectedDrafts.some((i) => Number(i.tax_amount) > 0.005)}
         pending={bulkRunning}
         onConfirm={issueSelected}

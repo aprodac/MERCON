@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { settingsService } from '@/services/settingsService';
+import { setAppCurrency } from '@/lib/currency';
 
 /**
  * This deployment's branding (appName/logoUrl/primaryColor), fetched once and
@@ -39,6 +40,9 @@ export function useApplyBranding() {
       );
     }
     if (data.appName) document.title = data.appName;
+    // Money labels read the currency when they draw: if it changed (first visit, or the Control
+    // Center switched the region), reload once so every screen shows it.
+    if (setAppCurrency(data.baseCurrency)) window.location.reload();
   }, [data]);
 }
 

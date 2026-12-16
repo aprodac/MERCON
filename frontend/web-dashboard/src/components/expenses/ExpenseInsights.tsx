@@ -5,6 +5,7 @@ import type { ExpenseLink, ExpenseSummary } from '@/services/expenseService';
 import { categoryTone, changePercent, LINK_KINDS, LINK_LABEL, LINK_TONE, monthLabel, share, type LinkKind } from '@/lib/expenses/expenseMeta';
 import { formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 const MAX_CATEGORIES = 5;
 const col = 'min-w-0 space-y-2.5 p-4';
@@ -66,13 +67,13 @@ export function ExpenseInsights({
         <p className={heading}>Spent in period</p>
         <div className="flex items-baseline gap-2">
           <p className="fin-num text-2xl font-semibold leading-none text-foreground">
-            <span className="mr-1 text-xs font-medium text-muted-foreground">SAR</span>
+            <span className="mr-1 text-xs font-medium text-muted-foreground">{cur()}</span>
             {formatMoney(s.total)}
           </p>
           {change !== null && (
             <span
               className={cn('fin-num text-xs font-medium', Math.abs(change) < 0.05 ? 'text-muted-foreground' : change > 0 ? TONE_CLASSES.negative.fg : TONE_CLASSES.positive.fg)}
-              title={`Compared with ${comparedWith}: SAR ${formatMoney(s.previous_total)}`}
+              title={`Compared with ${comparedWith}: ${cur()} ${formatMoney(s.previous_total)}`}
             >
               {change > 0 ? '▲' : change < 0 ? '▼' : ''} {Math.abs(change).toFixed(1)}%
             </span>
@@ -89,8 +90,8 @@ export function ExpenseInsights({
                 key={m.month}
                 type="button"
                 role="listitem"
-                title={`${monthLabel(m.month)}: SAR ${formatMoney(m.amount)} (${m.count})`}
-                aria-label={`${monthLabel(m.month)}: SAR ${formatMoney(m.amount)}. Show only this month.`}
+                title={`${monthLabel(m.month)}: ${cur()} ${formatMoney(m.amount)} (${m.count})`}
+                aria-label={`${monthLabel(m.month)}: ${cur()} ${formatMoney(m.amount)}. Show only this month.`}
                 onClick={() => onMonth(m.month)}
                 className="group flex h-full min-w-0 flex-1 items-end outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
@@ -120,7 +121,7 @@ export function ExpenseInsights({
         >
           <p className={heading}>Still to pay</p>
           <p className={cn('fin-num text-xl font-semibold leading-tight', s.pending > 0.005 ? TONE_CLASSES.warning.fg : 'text-foreground')}>
-            <span className="mr-1 text-xs font-medium text-muted-foreground">SAR</span>
+            <span className="mr-1 text-xs font-medium text-muted-foreground">{cur()}</span>
             {formatMoney(s.pending)}
           </p>
           <p className="text-[11px] text-muted-foreground">

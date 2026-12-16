@@ -48,6 +48,7 @@ import { quotationService } from '@/services/quotationService';
 import { customerService } from '@/services/customerService';
 import { documentService } from '@/services/documentService';
 import { locationService, Location } from '@/services/locationService';
+import { appCurrency, cur } from '@/lib/currency';
 
 export interface StopItem {
   id: string;
@@ -505,7 +506,7 @@ export default function QuotationAiImportPage() {
           billing_type: r.billingType || null,
           rate: Number(r.rate),
           driver_payout: r.driverPayout.trim() ? Number(r.driverPayout) : null,
-          currency: 'SAR',
+          currency: appCurrency(),
         });
       });
 
@@ -525,7 +526,7 @@ export default function QuotationAiImportPage() {
             unit: s.unit.trim() || null,
             vehicle_type: s.vehicleType.trim() || null,
             rate: Number(s.rate),
-            currency: 'SAR',
+            currency: appCurrency(),
           })),
       };
 
@@ -914,7 +915,7 @@ export default function QuotationAiImportPage() {
                   <th className="p-3">Vehicle Class</th>
                   <th className="p-3">Line Type</th>
                   <th className="p-3">Billing Type</th>
-                  <th className="p-3">Billing Rate (SAR)</th>
+                  <th className="p-3">Billing Rate ({cur()})</th>
                   <th className="p-3">Driver Charge</th>
                   <th className="p-3">Valid From</th>
                   <th className="p-3">Valid Until</th>
@@ -1333,7 +1334,7 @@ export default function QuotationAiImportPage() {
                   <th className="p-2">Charge Type</th>
                   <th className="p-2">Unit / Basis</th>
                   <th className="p-2">Vehicle Restriction</th>
-                  <th className="p-2">Rate (SAR)</th>
+                  <th className="p-2">Rate ({cur()})</th>
                   <th className="p-2 text-right">Action</th>
                 </tr>
               </thead>

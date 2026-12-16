@@ -5,6 +5,7 @@ import type { MaintenanceOverview } from '@/services/maintenanceService';
 import { formatMoney } from '@/lib/finance/format';
 import { LONG_STAY_DAYS } from '@/lib/maintenance/hub';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 export type HubTab = 'workshop' | 'due' | 'scheduled' | 'history' | 'plans';
 
@@ -98,7 +99,7 @@ export function MaintenanceKpiRow({ data, tab, onTab }: { data?: MaintenanceOver
         variant="emerald"
         icon={ReceiptText}
         standaloneIcon={false}
-        value={<span>{formatMoney(cost.this_month)}<span className="ml-1.5 text-[16px] font-semibold opacity-85">SAR</span></span>}
+        value={<span>{formatMoney(cost.this_month)}<span className="ml-1.5 text-[16px] font-semibold opacity-85">{cur()}</span></span>}
         trend={change === null ? 'neutral' : change > 0 ? 'down' : 'up'}
         trendValue={`${change === null ? 'No cost last month' : `${change > 0 ? '+' : ''}${change}% vs last month`} · ${cost.downtime_days} truck-days off`}
         chartData={cost.trend.map((t) => t.amount)}

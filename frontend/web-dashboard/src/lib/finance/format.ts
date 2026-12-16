@@ -1,3 +1,4 @@
+import { appCurrency, cur } from '@/lib/currency';
 /**
  * Finance formatting utilities.
  */
@@ -31,7 +32,9 @@ export function formatMoney(
     maximumFractionDigits: 2,
   });
 
-  const currStr = opts?.currency ? `${opts.currency} ` : '';
+  // A currency code shows as its label: '₹' for INR (no space), 'SAR ' for SAR.
+  const label = opts?.currency ? cur(opts.currency) : '';
+  const currStr = label ? (label.length === 1 ? label : `${label} `) : '';
 
   if (num < 0 && opts?.negativeFormat === 'parentheses') {
     return `${currStr}(${absFormatted})`;
@@ -179,7 +182,9 @@ export function dueLabel(doc: DueLabelParams, today: Date = new Date()): string 
  * E.g., 3000.00 -> "Three Thousand SAR Only"
  * E.g., 2000.50 -> "Two Thousand SAR and 50/100 Only"
  */
-export function amountInWords(amount: number | string | null | undefined, currency = 'SAR'): string {
+export function amountInWords(amount: number | string | null | undefined, currencyCode = appCurrency()): string {
+  // Written out, as on a voucher: "Rupees" for INR, otherwise the code ("SAR").
+  const currency = currencyCode.toUpperCase() === 'INR' ? 'Rupees' : currencyCode;
   let num = typeof amount === 'number' ? amount : parseFloat(String(amount || 0));
   if (isNaN(num) || num <= 0) return `Zero ${currency} Only`;
 

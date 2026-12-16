@@ -1,3 +1,4 @@
+import { cur } from '@/lib/currency';
 /**
  * MERCON Single Source of Truth — Financial Calculation Engine
  * 
@@ -175,15 +176,15 @@ export function computeTripFinancials(inputs: TripFinancialInputs): ComputedTrip
     : 0;
 
   // 7. Formatted UI Labels
-  const monthlyLabel = `SAR ${monthlyRate.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}/mo`;
-  const dailyLabel = `SAR ${dailyRate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day`;
+  const monthlyLabel = `${cur()} ${monthlyRate.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}/mo`;
+  const dailyLabel = `${cur()} ${dailyRate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day`;
   const driverPayoutLabel = driverCount > 1
-    ? `SAR ${resolvedDriverPayout.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} (${driverCount} Drivers)`
-    : `SAR ${perDriverPayout.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}/trip`;
+    ? `${cur()} ${resolvedDriverPayout.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} (${driverCount} Drivers)`
+    : `${cur()} ${perDriverPayout.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}/trip`;
   
   const scheduleBillingLabel = isMonthly && inputs.selectedOperatingDays && inputs.selectedOperatingDays > 1
-    ? `SAR ${resolvedBilling.toLocaleString()} (${inputs.selectedOperatingDays} days @ ${dailyLabel})`
-    : `SAR ${resolvedBilling.toLocaleString()}`;
+    ? `${cur()} ${resolvedBilling.toLocaleString()} (${inputs.selectedOperatingDays} days @ ${dailyLabel})`
+    : `${cur()} ${resolvedBilling.toLocaleString()}`;
 
   return {
     isMonthly,

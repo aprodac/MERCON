@@ -12,12 +12,13 @@ import Btn from '@/components/ui/Btn';
 import { reportsService } from '@/services/reportsService';
 
 function sar(value: number): string {
-  if (Math.abs(value) >= 1000) return `SAR ${(value / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })}K`;
-  return `SAR ${value.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+  if (Math.abs(value) >= 1000) return `${cur()} ${(value / 1000).toLocaleString('en-US', { maximumFractionDigits: 1 })}K`;
+  return `${cur()} ${value.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
 }
 
 import ReportsHeader from '@/components/reports/ReportsHeader';
 import { exportExcelTable, exportPDFTable } from '@/utils/exportUtils';
+import { cur } from '@/lib/currency';
 
 export default function FleetPerformancePage() {
   const { data: response, isLoading, isError, refetch } = useQuery({
@@ -30,7 +31,7 @@ export default function FleetPerformancePage() {
   const handleExport = (format: 'excel' | 'pdf') => {
     if (!rows || rows.length === 0) return;
 
-    const headers = ['S/L', 'Plate Number', 'Vehicle Ref ID', 'Status', 'Odometer Reading (KM)', 'Total Trips', 'Completed Trips', 'Completion Rate (%)', 'Maintenance Cost (SAR)'];
+    const headers = ['S/L', 'Plate Number', 'Vehicle Ref ID', 'Status', 'Odometer Reading (KM)', 'Total Trips', 'Completed Trips', 'Completion Rate (%)', `Maintenance Cost (${cur()})`];
     
     let sumTrips = 0;
     let sumCompleted = 0;
@@ -185,7 +186,7 @@ export default function FleetPerformancePage() {
           <div className="bg-white border border-black/[0.08] rounded-lg p-5 shadow-sm">
             <div className="mb-6">
               <h3 className="text-sm font-bold text-[#111]">Maintenance Cost per Vehicle</h3>
-              <p className="text-xs text-[#6E6E80]">Total recorded maintenance spend (SAR)</p>
+              <p className="text-xs text-[#6E6E80]">Total recorded maintenance spend ({cur()})</p>
             </div>
             <div className="h-[280px]">
               {chartState === 'ready' && maintenanceByVehicle.length > 0 ? (
@@ -195,7 +196,7 @@ export default function FleetPerformancePage() {
                     <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#9898A4' }} axisLine={false} tickLine={false} />
                     <YAxis tick={{ fontSize: 11, fill: '#9898A4' }} axisLine={false} tickLine={false} tickFormatter={(v) => `${v / 1000}k`} />
                     <Tooltip formatter={(v) => sar(Number(v))} contentStyle={{ borderRadius: 12, border: 'none', boxShadow: '0 4px 6px -1px rgb(0 0 0 / 0.1)' }} />
-                    <Bar dataKey="cost" name="Maintenance (SAR)" fill="#DC2626" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="cost" name={`Maintenance (${cur()})`} fill="#DC2626" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               ) : <ChartFallback empty={maintenanceByVehicle.length === 0} />}

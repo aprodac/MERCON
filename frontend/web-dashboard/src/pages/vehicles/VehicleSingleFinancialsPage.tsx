@@ -21,6 +21,7 @@ import { resolvePeriodPreset, type PeriodPreset } from '@/lib/finance/pnlPeriodH
 import { formatDate } from '@/lib/finance/format';
 import { COST_LINE_LABEL, COST_LINE_TONE, compact, monthShort, previousPeriod, sar0, signed0, truckIssues, type StatementKey } from '@/lib/vehiclePnl';
 import { cn } from '@/lib/utils';
+import { cur } from '@/lib/currency';
 
 type LedgerTab = 'trips' | 'costs' | 'salary' | 'ownership';
 
@@ -155,8 +156,8 @@ export default function VehicleSingleFinancialsPage() {
     { id: 'ref', label: 'Trip', accessor: (r) => r.ref_id ?? '' },
     { id: 'customer', label: 'Customer', accessor: (r) => r.customer },
     { id: 'drivers', label: 'Drivers', accessor: (r) => r.drivers.join(', ') },
-    { id: 'revenue', label: 'Revenue (SAR)', accessor: (r) => r.revenue },
-    { id: 'pay', label: 'Trip pay (SAR)', accessor: (r) => r.driver_pay },
+    { id: 'revenue', label: `Revenue (${cur()})`, accessor: (r) => r.revenue },
+    { id: 'pay', label: `Trip pay (${cur()})`, accessor: (r) => r.driver_pay },
   ];
   const costExport: ExportColumn<VehiclePnl['ledger']['costs'][number]>[] = [
     { id: 'day', label: 'Date', accessor: (r) => r.day },
@@ -165,7 +166,7 @@ export default function VehicleSingleFinancialsPage() {
     { id: 'line', label: 'P&L line', accessor: (r) => COST_LINE_LABEL[r.line] },
     { id: 'category', label: 'Category', accessor: (r) => r.category },
     { id: 'description', label: 'Description', accessor: (r) => r.description ?? '' },
-    { id: 'amount', label: 'Amount (SAR)', accessor: (r) => r.amount },
+    { id: 'amount', label: `Amount (${cur()})`, accessor: (r) => r.amount },
   ];
 
   const periodLabel = data ? `${formatDate(data.range.from)} – ${formatDate(data.range.to)}` : '';

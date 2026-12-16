@@ -28,6 +28,7 @@ import { thirdPartyService } from '@/services/thirdPartyService';
 import { expenseService } from '@/services/expenseService';
 import { vehicleService } from '@/services/vehicleService';
 import type { Account } from '@mercon/shared-types';
+import { cur } from '@/lib/currency';
 
 export default function BillCreatePage() {
   const navigate = useNavigate();
@@ -255,7 +256,7 @@ export default function BillCreatePage() {
                 <div className="sm:col-span-2 lg:col-span-4 pt-1 border-t border-border dark:border-border">
                   <div className="space-y-1 max-w-xs">
                     <Label className="text-xs font-semibold text-foreground">
-                      VAT / Tax Amount (SAR)
+                      VAT / Tax Amount ({cur()})
                     </Label>
                     <Input
                       type="number"
@@ -373,7 +374,7 @@ export default function BillCreatePage() {
                               </div>
                               <div className="text-right shrink-0">
                                 <span className="font-mono font-bold text-foreground text-xs block">
-                                  SAR {(Number(exp.amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                  {cur()} {(Number(exp.amount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                 </span>
                                 <span className="text-[10px] text-muted-foreground">
                                   {exp.expense_date ? new Date(exp.expense_date).toLocaleDateString() : '—'}
@@ -463,7 +464,7 @@ export default function BillCreatePage() {
                           </Select>
                         </div>
                         <div className="md:col-span-2">
-                          <Label className="md:hidden text-[10px] text-muted-foreground mb-1 block">Amount (SAR)</Label>
+                          <Label className="md:hidden text-[10px] text-muted-foreground mb-1 block">Amount ({cur()})</Label>
                           <Input
                             type="number"
                             step="0.01"
@@ -507,35 +508,35 @@ export default function BillCreatePage() {
                   <div className="flex justify-between items-center text-muted-foreground dark:text-muted-foreground">
                     <span>Selected Expenses ({selectedExpenseIds.length})</span>
                     <span className="font-mono font-semibold text-foreground">
-                      SAR {expensesSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {cur()} {expensesSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
 
                   <div className="flex justify-between items-center text-muted-foreground dark:text-muted-foreground">
                     <span>Manual Lines ({manualLines.length})</span>
                     <span className="font-mono font-semibold text-foreground">
-                      SAR {manualLinesSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {cur()} {manualLinesSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
 
                   <div className="pt-2 border-t border-border dark:border-border flex justify-between items-center font-semibold text-foreground">
                     <span>Subtotal</span>
                     <span className="font-mono font-bold text-foreground">
-                      SAR {estimatedSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {cur()} {estimatedSubtotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
 
                   <div className="flex justify-between items-center text-muted-foreground dark:text-muted-foreground">
                     <span>VAT / Tax Amount</span>
                     <span className="font-mono font-semibold text-foreground">
-                      SAR {(Number(taxAmount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {cur()} {(Number(taxAmount) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
 
                   <div className="pt-3 border-t-2 border-border dark:border-border flex justify-between items-center text-sm font-black">
                     <span className="text-[#3E3C3D]">Grand Total</span>
                     <span className="font-mono text-base text-[#FA634E]">
-                      SAR {estimatedGrandTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      {cur()} {estimatedGrandTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </span>
                   </div>
                 </div>
