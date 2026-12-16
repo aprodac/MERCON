@@ -226,7 +226,7 @@ const todayText = () => {
 export default function DocumentsScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const params = useLocalSearchParams<{ kind?: string; owner?: string }>();
+  const params = useLocalSearchParams<{ kind?: string; owner?: string; type?: string }>();
   const startKind: Kind = params.kind === 'Vehicle' ? 'Vehicle' : 'Driver';
   const fromOwner = params.owner || null;
   const [kind, setKind] = useState<Kind>(startKind);
@@ -320,6 +320,16 @@ export default function DocumentsScreen() {
   const failed = types.error || filed.error || owners.error;
   const refreshing = filed.isRefetching || owners.isRefetching;
   const refresh = () => { setNow(Date.now()); types.refetch(); filed.refetch(); owners.refetch(); };
+
+  // Opened with &type=<document type id> (Replace from a truck's or driver's viewer):
+  // open that document's sheet once, to replace the file or edit its dates.
+  const [typeOpened, setTypeOpened] = useState(false);
+  const typeSlot = !typeOpened && params.type && openGroup ? openGroup.slots.find((x) => x.type.id === params.type) ?? null : null;
+  if (typeSlot && openGroup) {
+    // Set during render (React's "adjust state on a prop" pattern), once.
+    setTypeOpened(true);
+    setPicked({ owner: openGroup.owner, slot: typeSlot });
+  }
 
   /** Opens the viewer on a sheet's file, with the folder's other documents a swipe away. */
   const view = (owner: Owner, slots: Slot[], slot: Slot) => {

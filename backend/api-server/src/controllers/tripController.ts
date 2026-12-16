@@ -2311,7 +2311,9 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
     if (!tripId) {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
     }
-    const input = (req.body.stops ?? []) as { stop_id: string; actual_arrival?: string; actual_departure?: string }[];
+    // null = remove that time (a wrong tap). Removing "arrived" removes "left" too: a stop the
+    // truck didn't reach, it didn't leave (TestFlight 16 Dec: "How to remove this time").
+    const input = (req.body.stops ?? []) as { stop_id: string; actual_arrival?: string | null; actual_departure?: string | null }[];
 
     const stops = await prisma.tripStop.findMany({
       where: { tripId, deletedAt: null },
@@ -2320,17 +2322,19 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
     const byId = new Map(stops.map((s) => [s.id, s]));
     const tz = (await prisma.settings.findFirst({ select: { timezone: true } }))?.timezone || 'Asia/Riyadh';
 
-    const updates: { id: string; data: { actual_arrival?: Date; actual_departure?: Date } }[] = [];
+    const updates: { id: string; data: { actual_arrival?: Date | null; actual_departure?: Date | null } }[] = [];
     for (const row of input) {
       const stop = byId.get(row.stop_id);
       if (!stop) {
         return res.status(400).json({ success: false, error: { code: 'UNKNOWN_STOP', message: 'A stop does not belong to this trip' } });
       }
-      const data: { actual_arrival?: Date; actual_departure?: Date } = {};
+      const data: { actual_arrival?: Date | null; actual_departure?: Date | null } = {};
       if (row.actual_arrival) data.actual_arrival = new Date(row.actual_arrival);
+      else if (row.actual_arrival === null) { data.actual_arrival = null; data.actual_departure = null; }
       if (row.actual_departure) data.actual_departure = new Date(row.actual_departure);
-      const arrival = data.actual_arrival ?? stop.actual_arrival;
-      const departure = data.actual_departure ?? stop.actual_departure;
+      else if (row.actual_departure === null) data.actual_departure = null;
+      const arrival = data.actual_arrival !== undefined ? data.actual_arrival : stop.actual_arrival;
+      const departure = data.actual_departure !== undefined ? data.actual_departure : stop.actual_departure;
       if (arrival && departure && Math.floor(departure.getTime() / 60_000) < Math.floor(arrival.getTime() / 60_000)) {
         return res.status(400).json({
           success: false,
