@@ -974,9 +974,9 @@ export default function TripDetailsScreen() {
       />
       {endSheet ? (
         <EndTimeSheet visible trip={trip} tz={tz} f={f} mode={endSheet} dutyHours={dutyOf(trip)} onClose={() => setEndSheet(null)}
-          onSubmit={async (endedAt) => {
-            if (endSheet === 'confirm') await operatorService.updateTripStatus(trip.id, 'Completed', { ended_at: endedAt });
-            else await operatorService.updateTripEndTime(trip.id, endedAt);
+          onSubmit={async (endedAt, stopsAfterEnd) => {
+            if (endSheet === 'confirm') await operatorService.updateTripStatus(trip.id, 'Completed', { ended_at: endedAt, ...(stopsAfterEnd ? { stops_after_end: stopsAfterEnd } : {}) });
+            else await operatorService.updateTripEndTime(trip.id, endedAt, stopsAfterEnd);
             setEndSheet(null);
             invalidateOperatorTrips();
             reload();

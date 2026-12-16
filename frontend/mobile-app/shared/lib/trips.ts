@@ -459,6 +459,8 @@ export const tripService = {
     completedStopId?: string,
     /** Trip-log trips: the trip the driver believes they are finishing — the server refuses a mismatch. */
     claimedTripId?: string,
+    /** Finish only: when the trip really ended, if the driver says it was earlier than now (TRP-0509). */
+    endedAt?: string,
   ): Promise<MobileTrip> {
     if (driver_workflow_state) {
       if (driver_workflow_state === 'COMPLETED') {
@@ -469,6 +471,7 @@ export const tripService = {
     }
     const { data } = await api.post(`/mobile/trips/${id}/status`, {
       status, driver_workflow_state, reason, notes: reason, completed_stop_id: completedStopId, trip_id: claimedTripId,
+      ...(endedAt ? { ended_at: endedAt } : {}),
     });
     const trip = data.data as MobileTrip;
     if (driver_workflow_state && !trip.driver_workflow_state) {

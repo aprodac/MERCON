@@ -16,7 +16,7 @@ import { sortedStops, stopName } from '../tripDetailsModel';
 import { ACTION, INK, MUTED } from './parts';
 import { TimeWheel } from './TimeWheel';
 import { ZoomableImage } from '../../../../components/ZoomableImage';
-import { Check, ChevronLeft, ChevronRight, Maximize2, Minimize2, ScanText } from 'lucide-react-native';
+import { Check, ChevronLeft, ChevronRight, Maximize2, Minimize2, ScanText, XCircle } from 'lucide-react-native';
 
 /** Drop-offs show planned and arrived only — when the truck left doesn't matter there. */
 export const isDropoff = (st: { stop_type?: string | null }) => /drop|deliver/i.test(st.stop_type ?? '');
@@ -94,6 +94,11 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
   const shots = focused.length ? focused : allShots;
 
   const [typed, setTyped] = useState<Record<string, Record<Field, string>>>({});
+  /**
+   * Stops marked "not reached": their tapped times are taken away on Save (TRP-0509 —
+   * the driver tapped the last stop a day late; only moving the time was possible).
+   */
+  const [cleared, setCleared] = useState<Record<string, boolean>>({});
   /** A day the operator set for a time (YYYY-MM-DD), when the inferred one is wrong. */
   const [typedDate, setTypedDate] = useState<Record<string, Partial<Record<Field, string>>>>({});
   const [shotIdx, setShotIdx] = useState(0);
@@ -118,15 +123,16 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
   const [shownFor, setShownFor] = useState(false);
   if (visible !== shownFor) {
     setShownFor(visible);
-    if (visible) { setTyped({}); setTypedDate({}); setShotIdx(0); setTall(false); setActive(null); setOnlyStop(stopId ?? null); }
+    if (visible) { setTyped({}); setTypedDate({}); setCleared({}); setShotIdx(0); setTall(false); setActive(null); setOnlyStop(stopId ?? null); }
   }
 
+  // A stop marked "not reached" counts as having no times, so the stops around it are checked without it.
   const rows: StopTimeRow[] = stops.map((s) => ({
     stopId: s.id,
-    recordedArrival: s.actual_arrival,
-    recordedDeparture: s.actual_departure,
-    arrival: typed[s.id]?.arrival ?? '',
-    departure: typed[s.id]?.departure ?? '',
+    recordedArrival: cleared[s.id] ? null : s.actual_arrival,
+    recordedDeparture: cleared[s.id] ? null : s.actual_departure,
+    arrival: cleared[s.id] ? '' : typed[s.id]?.arrival ?? '',
+    departure: cleared[s.id] ? '' : typed[s.id]?.departure ?? '',
     leftFollowsArrival: isDropoff(s),
     arrivalDate: typedDate[s.id]?.arrival,
     departureDate: typedDate[s.id]?.departure,
@@ -144,7 +150,19 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
   // What the operator actually changed: a drop-off's hidden "Left" pulled back on its own rides
   // along when saving, but doesn't make an untouched sheet say "Save 1 stop".
   const edited = resolved.filter((r, i) => !bad(r) && (r.arrival.changed || (r.departure.changed && !isDropoff(stops[i]))));
-  const hasError = badStops.length > 0 && edited.length === 0;
+  /** Stops with tapped times the operator marked "not reached". */
+  const clearedIds = stops.filter((st) => cleared[st.id] && (st.actual_arrival || st.actual_departure)).map((st) => st.id);
+  const editCount = edited.length + clearedIds.length;
+  const hasError = badStops.length > 0 && editCount === 0;
+  /** Take a stop's tapped times away (or put them back): "the truck never went there on this trip". */
+  const markCleared = (stopId: string, on: boolean) => {
+    setCleared((c) => ({ ...c, [stopId]: on }));
+    if (on) {
+      setTyped((t) => ({ ...t, [stopId]: { arrival: '', departure: '' } }));
+      setTypedDate((t) => ({ ...t, [stopId]: {} }));
+      setActive(null);
+    }
+  };
 
   const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock : null);
   /** "17 Oct" — said instead of "+1d" when a time falls on another day than the trip's first stop (TestFlight: "why +1 day"). */
@@ -260,8 +278,8 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
 
   /** Closing with times changed and not saved asks first, so a stray tap doesn't lose the work. */
   const close = () => {
-    if (!edited.length || saving) { onClose(); return; }
-    Alert.alert('Discard your changes?', `${edited.length} stop${edited.length === 1 ? '' : 's'} changed and not saved.`, [
+    if (!editCount || saving) { onClose(); return; }
+    Alert.alert('Discard your changes?', `${editCount} stop${editCount === 1 ? '' : 's'} changed and not saved.`, [
       { text: 'Keep editing', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: onClose },
     ]);
@@ -284,11 +302,14 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
       // changed one let the server pair it with its own copy of the other — and when that copy
       // differed, a correct 22:46 (7 Nov) → 05:00 (8 Nov) came back "left is before arrived"
       // (owner 15 Nov, TRP-0182).
-      await operatorService.confirmTripTimes(trip.id, (edited.length ? changes : []).map((c) => ({
-        stop_id: c.stopId,
-        ...(c.arrival.iso ? { actual_arrival: c.arrival.iso } : {}),
-        ...(c.departure.iso ? { actual_departure: c.departure.iso } : {}),
-      })), badStops);
+      await operatorService.confirmTripTimes(trip.id, [
+        ...(editCount ? changes : []).filter((c) => !cleared[c.stopId]).map((c) => ({
+          stop_id: c.stopId,
+          ...(c.arrival.iso ? { actual_arrival: c.arrival.iso } : {}),
+          ...(c.departure.iso ? { actual_departure: c.departure.iso } : {}),
+        })),
+        ...clearedIds.map((id) => ({ stop_id: id, clear: true })),
+      ], badStops);
       onDone();
       onClose();
     } catch (e) {
@@ -389,9 +410,16 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
                     ) : null}
                     <Text style={[s.name, { flexShrink: 1 }]} numberOfLines={1}>{stopName(st, i)}</Text>
                   </View>
-                  <Text style={s.hint} numberOfLines={1}>
-                    {st.actual_arrival ? `tapped ${clock(st.actual_arrival)?.slice(0, 5)}${st.actual_departure ? `–${clock(st.actual_departure)?.slice(0, 5)}` : ''}` : 'not reached'}
-                  </Text>
+                  {cleared[st.id] ? (
+                    <Text style={s.clearedHint} numberOfLines={1}>
+                      Not reached · times cleared on Save{'  '}
+                      <Text style={s.link} onPress={() => markCleared(st.id, false)} accessibilityRole="button">Undo</Text>
+                    </Text>
+                  ) : (
+                    <Text style={s.hint} numberOfLines={1}>
+                      {st.actual_arrival ? `tapped ${clock(st.actual_arrival)?.slice(0, 5)}${st.actual_departure ? `–${clock(st.actual_departure)?.slice(0, 5)}` : ''}` : 'not reached'}
+                    </Text>
+                  )}
                 </View>
                 {FIELDS.map((field, f) => {
                   if (hidden(i * 2 + f)) return <View key={field} style={s.col} />;
@@ -399,6 +427,17 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
                   const recorded = field === 'arrival' ? st.actual_arrival : st.actual_departure;
                   const idx = i * 2 + f;
                   const value = typed[st.id]?.[field] || clock(recorded);
+                  if (cleared[st.id]) {
+                    return (
+                      <View key={field} style={s.col}>
+                        <TouchableOpacity activeOpacity={0.7} onPress={() => markCleared(st.id, false)} style={[s.input, s.inputCleared]}
+                          accessibilityLabel={`${stopName(st, i)} ${FIELD_LABEL[field]} cleared. Tap to put it back`}>
+                          <Text style={[s.inputText, s.inputClearedText]}>—</Text>
+                        </TouchableOpacity>
+                        {recorded ? <Text style={[s.note, s.noteStruck]} numberOfLines={1}>was {clock(recorded)?.slice(0, 5)}</Text> : null}
+                      </View>
+                    );
+                  }
                   return (
                     <View key={field} style={s.col}>
                       <TouchableOpacity
@@ -471,6 +510,14 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
               })}
             </View>
             {problemOf(i) ? <Text style={s.problem}>{problemOf(i)}</Text> : null}
+            {/* The driver tapped a stop the truck never went to (TRP-0509): take its times away. */}
+            {st.actual_arrival || st.actual_departure ? (
+              <TouchableOpacity style={s.clearBtn} onPress={() => markCleared(st.id, true)} activeOpacity={0.75} accessibilityRole="button"
+                accessibilityLabel={`${stopName(st, i)} was not reached. Clear its times`}>
+                <XCircle size={15} color="#B42318" strokeWidth={2.4} />
+                <Text style={s.clearText}>Not reached? Clear this stop's times</Text>
+              </TouchableOpacity>
+            ) : null}
             {/* The day, with ‹ › to move it (TestFlight 24 Oct: "a date column … for any confusion"). */}
             <View style={s.dayRow}>
               <TouchableOpacity style={s.dayBtn} onPress={() => shiftDay(active, -1)} hitSlop={6} accessibilityLabel="Day before">
@@ -558,7 +605,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
       )}
       <TouchableOpacity style={[s.btn, (saving || hasError) && { opacity: 0.5 }]} onPress={confirm} disabled={saving || hasError}>
         <Text style={s.btnText}>
-          {saving ? 'Saving…' : edited.length ? `Save ${edited.length} stop${edited.length === 1 ? '' : 's'}${badStops.length ? ` · ${badStops.length} to fix later` : ''}` : badStops.length ? 'Fix the times in red' : 'Times are right'}
+          {saving ? 'Saving…' : editCount ? `Save ${editCount} stop${editCount === 1 ? '' : 's'}${clearedIds.length ? ` · ${clearedIds.length} cleared` : ''}${badStops.length ? ` · ${badStops.length} to fix later` : ''}` : badStops.length ? 'Fix the times in red' : 'Times are right'}
         </Text>
       </TouchableOpacity>
     </AppModal>
@@ -577,6 +624,12 @@ const s = StyleSheet.create({
   dotOn: { backgroundColor: INK, width: 16 },
   dotPending: { backgroundColor: '#F59E0B' },
   hint: { fontSize: 12, color: MUTED },
+  clearedHint: { fontSize: 12, color: '#B42318', fontWeight: '600' },
+  inputCleared: { borderStyle: 'dashed', borderColor: '#F04438', backgroundColor: '#FEF3F2' },
+  inputClearedText: { color: '#B42318' },
+  noteStruck: { textDecorationLine: 'line-through' },
+  clearBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: 8, paddingVertical: 4 },
+  clearText: { fontSize: 13, fontWeight: '700', color: '#B42318' },
   tabs: { flexDirection: 'row', gap: 8, marginTop: 8 },
   tab: { flex: 1, borderRadius: 12, borderWidth: 1, borderColor: '#E4E4E7', backgroundColor: '#FAFAFB', paddingVertical: 7, paddingHorizontal: 10 },
   tabOn: { borderColor: INK, borderWidth: 2, backgroundColor: '#FFFFFF' },

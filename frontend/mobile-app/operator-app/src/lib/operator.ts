@@ -8,7 +8,7 @@ import { TRACKING_OFF_MESSAGE, featureOn } from '@mercon/mobile-shared/lib/modul
 import { useCallback, useEffect, useState } from 'react';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import type { MonthlyBoardCompany, AssignmentPreview, DriverGroup, DriverReason, SameDayConflict } from '@mercon/shared-types';
+import type { MonthlyBoardCompany, AssignmentPreview, DriverGroup, DriverReason, SameDayConflict, StopsAfterEnd } from '@mercon/shared-types';
 import { mergeMonthlyBoards } from '@mercon/shared-types';
 import { transitPlan } from '@mercon/shared-types';
 
@@ -1653,7 +1653,7 @@ export const operatorService = {
   },
 
   /** Generic trip status transition — drives most of the trip lifecycle. */
-  async updateTripStatus(id: string, status: string, extra?: { ended_at?: string }): Promise<OperatorTripDetail> {
+  async updateTripStatus(id: string, status: string, extra?: { ended_at?: string; stops_after_end?: StopsAfterEnd }): Promise<OperatorTripDetail> {
     const { data } = await api.patch(`/trips/${id}/status`, { status, ...extra });
     return data.data as OperatorTripDetail;
   },
@@ -1670,9 +1670,12 @@ export const operatorService = {
     return data.data;
   },
 
-  /** Correct when a finished trip ended. */
-  async updateTripEndTime(id: string, endedAt: string): Promise<void> {
-    await api.patch(`/trips/${id}/end-time`, { ended_at: endedAt });
+  /**
+   * Correct when a finished trip ended. `stopsAfterEnd`: stop times the driver
+   * recorded after the new end are moved back to it, or cleared (TRP-0509).
+   */
+  async updateTripEndTime(id: string, endedAt: string, stopsAfterEnd?: StopsAfterEnd | null): Promise<void> {
+    await api.patch(`/trips/${id}/end-time`, { ended_at: endedAt, ...(stopsAfterEnd ? { stops_after_end: stopsAfterEnd } : {}) });
   },
 
   /** Stamps the pickup stop's actual arrival time in addition to the status change. */
@@ -1709,7 +1712,8 @@ export const operatorService = {
    * Only changed times are sent; an empty list confirms the tapped times. */
   async confirmTripTimes(
     tripId: string,
-    stops: { stop_id: string; actual_arrival?: string; actual_departure?: string }[],
+    /** `clear`: the stop wasn't reached — its arrival and departure are taken away. */
+    stops: { stop_id: string; actual_arrival?: string; actual_departure?: string; clear?: boolean }[],
     /** Stops left out because their times still have a problem: their screenshots stay to check. */
     keepPendingStopIds: string[] = [],
   ): Promise<{ stops_updated: number; screenshots_verified: number }> {
