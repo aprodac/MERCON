@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, CalendarDays, Check, ChevronRight, Clock, Loader2, MapPinOff, RefreshCw, Search, Timer, Truck, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronRight, Loader2, MapPinOff, RefreshCw, Search, Timer, Truck, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveFileUrl } from '@/lib/documents';
 import { trackingService, type DeliveredTrip, type FleetTruck, type MonthSummary } from '@/services/trackingService';
 import { filterFleet, routesOf } from './fleetFilters';
 import { useTrackingText, type TrackingText } from './trackingI18n';
-import { AskButton, BrandMark, Centered, Chip, LangToggle, Photo, TRACK_BLUE } from './trackingParts';
+import { AskButton, BrandMark, Centered, Chip, LangToggle, Photo } from './trackingParts';
 
 /**
  * The customer-wide tracking page (/c/:token): every truck of one customer
@@ -17,12 +17,18 @@ import { AskButton, BrandMark, Centered, Chip, LangToggle, Photo, TRACK_BLUE } f
  * here); each truck opens its own trip page, which has the map.
  * One card per truck: a truck with several queued trips shows its current trip
  * and the rest as "Next". No login: the token is the permission.
+ *
+ * Read like the trip page (owner, 18 Dec): what's going well first. No
+ * progress bars, no "updated arrival times" banner or tab, no count of
+ * delayed trips; a delay names only causes outside the truck; a truck whose
+ * location is old reads "Next stop … · Updated 09:20 · near …", like the rest.
+ * Every time shown is a real one.
  */
 const REFRESH_MS = 60_000;
 const DAYS_SHOWN_FIRST = 3;
 const SOON_SECONDS = 60 * 60;
 
-type Tab = 'all' | 'road' | 'scheduled' | 'late' | 'delivered';
+type Tab = 'all' | 'road' | 'scheduled' | 'delivered';
 
 /** A truck and its trips on this page: the one it's doing now, then the ones queued after it. */
 interface TruckGroup {
@@ -32,8 +38,6 @@ interface TruckGroup {
 }
 
 const quiet = (x: FleetTruck) => x.phase === 'active' && (x.eta_gap === 'stale' || x.eta_gap === 'no_position');
-/** Running late — only what the customer's settings show (expected lateness, or a delay reason). */
-const late = (x: FleetTruck) => x.phase === 'active' && ((x.punctuality?.late_min ?? 0) > 0 || Boolean(x.delay));
 const arrivingSoon = (x: FleetTruck) => x.phase === 'active' && !quiet(x) && x.eta != null && x.eta.seconds <= SOON_SECONDS;
 
 function groupByTruck(trucks: FleetTruck[]): TruckGroup[] {
@@ -83,7 +87,7 @@ export default function FleetTrackingPage() {
 
   const filteredGroups = useMemo(() => (data ? groupByTruck(filterFleet(data.trucks, query, route)) : []), [data, query, route]);
   const shownGroups = filteredGroups.filter((g) =>
-    tab === 'road' ? g.current.phase === 'active' : tab === 'scheduled' ? g.current.phase === 'planned' : tab === 'late' ? late(g.current) : tab === 'delivered' ? false : true);
+    tab === 'road' ? g.current.phase === 'active' : tab === 'scheduled' ? g.current.phase === 'planned' : tab === 'delivered' ? false : true);
 
   if (isLoading) {
     return (
@@ -108,13 +112,11 @@ export default function FleetTrackingPage() {
   const deliveredToday = data.delivered.filter((d) => d.finished_at && Date.now() - new Date(d.finished_at).getTime() < 86_400_000).length;
   const routes = routesOf(data.trucks);
   const shownDelivered = filterFleet(data.delivered, query, route);
-  const lateGroups = allGroups.filter((g) => late(g.current));
   const soonGroups = allGroups.filter((g) => arrivingSoon(g.current));
   const tabs: { key: Tab; label: string; count: number }[] = [
     { key: 'all', label: text.t.tabAll, count: allGroups.length },
     { key: 'road', label: text.t.tabOnRoad, count: onRoad },
     { key: 'scheduled', label: text.t.tabScheduled, count: soon },
-    ...(lateGroups.length > 0 ? [{ key: 'late' as Tab, label: text.t.tabLate, count: lateGroups.length }] : []),
     { key: 'delivered', label: text.t.tabDelivered, count: data.delivered.length },
   ];
 
@@ -141,7 +143,8 @@ export default function FleetTrackingPage() {
               </div>
             </div>
             <div className="mt-4 flex flex-wrap gap-1.5">
-              <Chip tone="blue"><Truck className="size-3.5" /> {text.t.trucksOnRoad(onRoad)}</Chip>
+              {/* A zero says "nothing's happening": the chip shows only when a truck is on the road. */}
+              {onRoad > 0 && <Chip tone="blue"><Truck className="size-3.5" /> {text.t.trucksOnRoad(onRoad)}</Chip>}
               {soon > 0 && <Chip tone="violet">{text.t.loadingSoon(soon)}</Chip>}
               {deliveredToday > 0 && <Chip tone="green"><Check className="size-3.5" strokeWidth={3} /> {text.t.deliveredToday(deliveredToday)}</Chip>}
             </div>
@@ -151,20 +154,6 @@ export default function FleetTrackingPage() {
 
         <div className="mt-4 grid grid-cols-1 gap-4 lg:mt-5 lg:grid-cols-[minmax(0,1fr)_360px] lg:items-start lg:gap-5">
           <main className={cn(card, 'min-w-0 p-4 sm:p-6 [&>*:first-child]:mt-0')}>
-            {lateGroups.length > 0 && tab !== 'late' && (
-              <button
-                type="button"
-                onClick={() => setTab('late')}
-                // Calm blue, "updated arrival times" — not a red alarm (owner, 1 Dec).
-                className="mt-4 flex w-full items-center gap-2.5 rounded-2xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-start text-sm text-blue-900 hover:bg-blue-100/70"
-              >
-                <Clock className="size-4 shrink-0 text-blue-600" />
-                <span className="min-w-0 flex-1 font-semibold">{text.t.runningLate(lateGroups.length)}</span>
-                <span className="shrink-0 text-xs font-semibold text-blue-700">{text.t.seeLate}</span>
-                <ChevronRight className={cn('size-4 shrink-0 text-blue-500', text.rtl && 'rotate-180')} />
-              </button>
-            )}
-
             {soonGroups.length > 0 && <ArrivingSoon groups={soonGroups} text={text} fleetToken={token} />}
 
             <FleetFilters text={text} routes={routes} query={query} onQuery={setQuery} route={route} onRoute={setRoute} />
@@ -180,7 +169,6 @@ export default function FleetTrackingPage() {
                   className={cn(
                     'flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium transition-colors',
                     tab === tb.key ? 'bg-[#3E3C3D] text-white' : 'text-slate-600 hover:bg-slate-100',
-                    tb.key === 'late' && tab !== tb.key && 'text-rose-700',
                   )}
                 >
                   {tb.label}
@@ -209,7 +197,7 @@ export default function FleetTrackingPage() {
             <div className={cn(card, 'p-4 sm:p-5')}>
               <AskButton brand={data.brand} text={text} about={data.customer.name} />
               <footer className="mt-3 flex items-center justify-between gap-2 text-xs text-slate-400">
-                <span>{text.t.updated(text.ago(new Date(dataUpdatedAt).toISOString()))}</span>
+                <span dir="ltr">{text.t.updatedAtShort(text.clock(new Date(dataUpdatedAt).toISOString()))}</span>
                 <button type="button" onClick={() => refetch()} className="flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-slate-600 hover:bg-slate-100">
                   <RefreshCw className={cn('size-3.5', isFetching && 'animate-spin')} /> {text.t.refresh}
                 </button>
@@ -228,16 +216,19 @@ const tripLink = (tripToken: string, fleetToken: string) => `/t/${tripToken}?c=$
 
 /** One truck: what it's doing now, and the trips queued after it. */
 function TruckCard({ group, text, fleetToken }: { group: TruckGroup; text: TrackingText; fleetToken: string }) {
-  const { t, clock, duration } = text;
+  const { t, clock } = text;
   const x = group.current;
+  // Only a cause outside the truck is named; the time shown is the arrival time either way.
+  const reason = text.outsideReason(x.delay?.reason);
   const status = x.phase === 'planned' ? <Chip tone="violet">{t.scheduled}</Chip>
-    : x.position?.fresh && !x.position.moving ? <Chip tone="amber">{t.stopped}</Chip>
+    // A brief stop is normal driving: blue like "On the way", not a warning amber.
+    : x.position?.fresh && !x.position.moving ? <Chip tone="blue">{t.stopped}</Chip>
     : <Chip tone="blue">{t.onTheWay}</Chip>;
 
   let when: string;
   if (x.eta) when = `${x.phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} ${x.next_stop_name ?? ''} · ${clock(x.eta.arrival)}`;
   else if (x.phase === 'planned') when = x.planned_start ? `${t.startsAt} ${clock(x.planned_start)}` : t.soon;
-  else if (quiet(x) && x.position) when = [x.next_stop_name && `${t.to} ${x.next_stop_name}`, x.position.place ? t.nearAt(x.position.place, clock(x.position.recorded_at)) : t.updatedAtShort(clock(x.position.recorded_at))].filter(Boolean).join(' · ');
+  else if (quiet(x)) when = x.next_stop_name ? `${t.nextStopLabel} ${x.next_stop_name}` : t.onTheWay;
   else when = x.next_stop_name ? `${t.to} ${x.next_stop_name}` : t.onTheWay;
 
   return (
@@ -259,18 +250,14 @@ function TruckCard({ group, text, fleetToken }: { group: TruckGroup; text: Track
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
           <span>{t.stopsDone(x.stops_done, x.stops_total)}</span>
           {x.driver_first_name && <span>· {t.driver} {x.driver_first_name}</span>}
-          {x.position?.fresh && <span>· {t.updatedAtShort(clock(x.position.recorded_at))}</span>}
-          {/* Running behind reads as a new time, never "late" in red (owner, 1 Dec). */}
-          {x.punctuality && (x.punctuality.late_min > 0
-            ? <span className="inline-flex items-center gap-1 font-medium text-blue-700"><Clock className="size-3" /> {t.updatedTimes}</span>
-            : <span className="font-medium text-emerald-700">· {t.onTime}</span>)}
-          {x.delay && <span className="inline-flex items-center gap-1 font-medium text-slate-600">· {text.delayReason(x.delay.reason)}</span>}
+          {/* Every truck on the road says when it last updated — old or fresh, the same line. */}
+          {x.phase === 'active' && x.position && (
+            <span>· {t.updatedAtShort(clock(x.position.recorded_at))}{!x.position.fresh && x.position.place ? ` · ${t.nearPlace(x.position.place)}` : ''}</span>
+          )}
+          {/* On time is said, gladly; running behind gets no tag — the time shown is the arrival time. */}
+          {x.punctuality && x.punctuality.late_min <= 0 && <span className="font-medium text-emerald-700">· {t.onTime}</span>}
+          {reason && <span className="font-medium text-slate-600">· {reason}</span>}
         </div>
-        {x.phase === 'active' && x.progress_pct != null && !quiet(x) && (
-          <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-slate-100">
-            <div className="h-full rounded-full" style={{ width: `${Math.max(3, x.progress_pct)}%`, backgroundColor: TRACK_BLUE }} />
-          </div>
-        )}
       </Link>
 
       {group.next.length > 0 && (
@@ -290,7 +277,7 @@ function TruckCard({ group, text, fleetToken }: { group: TruckGroup; text: Track
   );
 }
 
-/** This month so far — "October so far · 312 trips delivered · 94% on time · 18 delayed, mostly waiting at the site". */
+/** This month so far — "October so far · 312 trips delivered · 94% on time". */
 function MonthCard({ month, text, timezone, className }: { month: MonthSummary; text: TrackingText; timezone: string; className?: string }) {
   const { t } = text;
   const name = new Intl.DateTimeFormat(text.rtl ? 'ar-SA' : 'en-GB', { month: 'long', timeZone: timezone }).format(new Date(`${month.month}-15T12:00:00Z`));
@@ -300,12 +287,8 @@ function MonthCard({ month, text, timezone, className }: { month: MonthSummary; 
       <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><CalendarDays className="size-3.5" /> {t.monthSoFar(name)}</p>
       <div className="mt-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
         <span className="text-lg font-semibold text-slate-900">{t.monthTrips(month.trips)}</span>
-        {pct != null && <span className={cn('text-sm font-semibold', pct >= 90 ? 'text-emerald-700' : pct >= 75 ? 'text-amber-700' : 'text-rose-700')}>{t.onTimePct(pct)}</span>}
-        {month.delayed != null && month.delayed > 0 && (
-          <span className="text-sm text-slate-600">
-            {t.delayedTrips(month.delayed)}{month.top_reason ? ` · ${t.mostly(text.delayReason(month.top_reason))}` : ''}
-          </span>
-        )}
+        {/* The on-time share only when it is something to be proud of; no count of delayed trips (owner, 18 Dec). */}
+        {pct != null && pct >= 90 && <span className="text-sm font-semibold text-emerald-700">{t.onTimePct(pct)}</span>}
       </div>
     </section>
   );
