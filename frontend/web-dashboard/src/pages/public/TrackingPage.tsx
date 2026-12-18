@@ -1,12 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowDown, Info, ArrowUp, Check, ChevronLeft, Clock, Clock3, Hash, Loader2, MapPin, MapPinOff, Play, RefreshCw, Truck } from 'lucide-react';
+import { ArrowDown, Info, ArrowUp, Check, ChevronLeft, Clock, Clock3, Hash, Loader2, MapPin, MapPinOff, Play, RefreshCw, Truck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveFileUrl } from '@/lib/documents';
 import { trackingService, type PublicTracking, type PublicTrackingStop } from '@/services/trackingService';
 import { useTrackingText, type TrackingText } from './trackingI18n';
-import { TrackingMap, wherePos } from './trackingMap';
+import { TrackingMap } from './trackingMap';
 import { AskButton, BrandMark, Centered, Chip, LangToggle, Photo, PhotoViewer, TRACK_BLUE, isVideoUrl } from './trackingParts';
 
 /**
@@ -19,6 +19,13 @@ import { AskButton, BrandMark, Centered, Chip, LangToggle, Photo, PhotoViewer, T
  * full-screen map. English / Arabic. A truck whose location is old is shown
  * with the clock time it was last updated — never "2h ago", never as an alarm
  * (customers read those as a fault, Lazin #9889, #9896).
+ *
+ * The page puts what's going well first (owner, 18 Dec): progress is the stops
+ * ticked off — no km bar that sits at 1% or stays put at 71%; a stop shows when
+ * it was done, not how long the truck waited; a started trip shows when it
+ * started, not its booked time; an old location keeps the same calm layout
+ * ("Updated 08:20 · Next stop Dammam"); and a delay names only causes outside
+ * the truck (traffic, weather, the site). Every time shown is a real one.
  */
 const LIVE_REFRESH_MS = 30_000;
 const IDLE_REFRESH_MS = 120_000;
@@ -124,7 +131,6 @@ export default function TrackingPage() {
       >
         <div className="mb-3 flex justify-center md:hidden"><span className="h-1.5 w-10 rounded-full bg-slate-200" /></div>
         <Headline data={data} text={text} />
-        <Progress data={data} text={text} />
         <DelayUpdates data={data} text={text} />
         <Timeline data={data} text={text} onPhoto={setPhoto} onShowOnMap={showOnMap} highlight={highlight} />
         {/* No Ask button while the location is old: live location is an extra, not a promise (Lazin #9896–#9897). */}
@@ -169,13 +175,15 @@ function MapTopBar({ data, text, fleetToken }: { data: PublicTracking; text: Tra
         </span>
       )}
       <div className="flex items-center gap-2">
-        {running && pos?.fresh && (
+        {/* Always a pill here: "Live" while fresh, else the time of the last update — the page never loses a piece. */}
+        {running && pos && (
           <span className="pointer-events-auto flex h-9 items-center gap-2 rounded-xl border border-black/5 bg-white/90 px-3 text-xs font-medium whitespace-nowrap text-slate-700 shadow-sm backdrop-blur">
             <span className="relative flex size-2">
-              <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400 opacity-60" />
-              <span className="relative size-2 rounded-full bg-emerald-500" />
+              {pos.fresh && <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400 opacity-60" />}
+              {/* Green only while it is live — a grey dot for an old location, so the pill never claims more than it knows. */}
+              <span className={cn('relative size-2 rounded-full', pos.fresh ? 'bg-emerald-500' : 'bg-slate-400')} />
             </span>
-            {text.t.live}
+            {pos.fresh ? text.t.live : <span dir="ltr">{text.t.updatedAtShort(text.clock(pos.recorded_at))}</span>}
           </span>
         )}
         <LangToggle text={text} />
@@ -227,11 +235,9 @@ function StatusChips({ data, text }: { data: PublicTracking; text: TrackingText 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {main}
-      {/* Running behind reads as a new time, never "late" in red; on time is said, gladly (owner, 1 Dec). */}
-      {p && (p.late_min > 0
-        ? data.eta && <Chip tone="blue"><Clock className="size-3.5" /> {text.t.updatedArrival(text.clock(data.eta.arrival))}</Chip>
-        : <Chip tone="green"><Check className="size-3.5" strokeWidth={3} /> {text.t.onTime}</Chip>)}
-      {data.delay && <Chip tone="slate"><Info className="size-3.5" /> {text.delayReason(data.delay.reason)}</Chip>}
+      {/* On time is said, gladly. Running behind gets no chip at all — the big time is the arrival time,
+          and an "Updated arrival" chip only said "it changed" (owner, 18 Dec). */}
+      {p && p.late_min <= 0 && <Chip tone="green"><Check className="size-3.5" strokeWidth={3} /> {text.t.onTime}</Chip>}
     </div>
   );
 }
@@ -276,7 +282,8 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
   } else if (eta && target) {
     label = <>{phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} <span className="font-semibold text-slate-800">{duty.name(eta!.stop_index)}</span></>;
     big = clock(eta.arrival);
-    details.push(`${t.in} ${duration(eta.seconds)}`);
+    // A countdown feels like waiting: only when it is close. Otherwise the clock time says it.
+    if (eta.seconds < 2 * 3600) details.push(`${t.in} ${duration(eta.seconds)}`);
     // The due time only while the truck is on it: next to a later ETA it would just say "late".
     if (target.due_at && Date.parse(eta.arrival) <= Date.parse(target.due_at)) details.push(`${t.due} ${clock(target.due_at)}`);
     if (phase === 'active' && after > 0) details.push(t.thenMore(after));
@@ -292,10 +299,13 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
     if (next) details.push(`${next.type === 'Pickup' ? t.loading : t.stop}: ${duty.name(data.next_stop_index!)}`);
   } else {
     // On the way, but no arrival time just now (old location, or no route yet).
-    label = next ? t.headingTo : null;
+    label = next ? t.nextStopLabel : null;
     big = next ? duty.name(data.next_stop_index!) : t.onTheWay;
     bigIsTime = false;
   }
+
+  // The cause of a delay, small and under the time — only when it is outside the truck.
+  const reason = (phase === 'active' || phase === 'planned') && data.delay ? text.outsideReason(data.delay.reason) : null;
 
   const tone = phase === 'done' ? 'from-emerald-50 ring-emerald-100'
     : phase === 'planned' ? 'from-violet-50 ring-violet-100'
@@ -319,6 +329,9 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
           {big}
         </p>
         {details.length > 0 && <p className="mt-2 text-sm leading-snug text-slate-600">{details.join(' · ')}</p>}
+        {reason && (
+          <p className="mt-1.5 flex items-center gap-1.5 text-xs text-slate-500"><Info className="size-3.5 shrink-0" /> {reason}</p>
+        )}
         {dutyBar && (
           <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-emerald-100" dir="ltr">
             <div className="h-full rounded-full bg-emerald-500" style={{ width: `${Math.max(3, dutyBar.pct)}%` }} />
@@ -330,14 +343,14 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
   );
 }
 
-/** When the location isn't live: one quiet line with the time it was last updated. */
+/** When the location isn't live: one plain line — "Last update 08:20 · near Al Hofuf". */
 function LocationLine({ data, text }: { data: PublicTracking; text: TrackingText }) {
   const { phase } = data.trip;
   const pos = data.position;
   if ((phase !== 'active' && phase !== 'planned') || data.options.show_position === false || !pos || pos.fresh) return null;
   return (
-    <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-400">
-      <MapPin className="size-3.5 shrink-0" /> {wherePos(pos, text)}
+    <p className="mt-2 flex items-center gap-1.5 text-sm text-slate-600">
+      <MapPin className="size-3.5 shrink-0 text-slate-400" /> {text.t.lastUpdate(text.clock(pos.recorded_at), pos.place ?? null)}
     </p>
   );
 }
@@ -346,13 +359,13 @@ function LocationLine({ data, text }: { data: PublicTracking; text: TrackingText
 function TripSummary({ data, text }: { data: PublicTracking; text: TrackingText }) {
   const { t, clock } = text;
   const duty = dutyView(data, text);
-  // A duty: "12 h duty · Riyadh" and its counts. Its booked time isn't a promise once it has
-  // started ("Scheduled 22:00 · Started 19:50" read as a mistake), so only the start shows then.
+  // A duty: "12 h duty · Riyadh" and its counts. Once any trip has started only its start shows:
+  // "Scheduled 08:35 · Started 08:45" invited the customer to subtract (owner, 18 Dec).
   const title = duty.hours ? t.dutyTitle(duty.hours, duty.city) : data.trip.route_label;
   const facts = [
     duty.hours && data.stops.length > 0 && t.stopCounts(duty.loads, duty.offloads),
     data.vehicle.type,
-    data.trip.planned_start && !(duty.hours && data.trip.started_at) && `${t.scheduledFor} ${clock(data.trip.planned_start)}`,
+    data.trip.planned_start && !data.trip.started_at && `${t.scheduledFor} ${clock(data.trip.planned_start)}`,
     data.trip.started_at && `${t.startedAt} ${clock(data.trip.started_at)}`,
   ].filter(Boolean);
   if (!title && facts.length === 0 && !data.customer) return null;
@@ -362,23 +375,6 @@ function TripSummary({ data, text }: { data: PublicTracking; text: TrackingText 
       <div className="min-w-0">
         {title && <p className="text-base font-semibold text-slate-900">{title}</p>}
         {facts.length > 0 && <p className="text-xs text-slate-500">{facts.join(' · ')}</p>}
-      </div>
-    </div>
-  );
-}
-
-function Progress({ data, text }: { data: PublicTracking; text: TrackingText }) {
-  const p = data.progress;
-  if (!p || data.trip.phase !== 'active') return null;
-  return (
-    <div className="mt-4">
-      <div className="mb-1.5 flex items-baseline justify-between text-xs text-slate-500">
-        <span>{text.km(p.done_m)} {text.t.done}</span>
-        <span className="font-semibold text-slate-700 tabular-nums" dir="ltr">{Math.round(p.pct)}%</span>
-        <span>{text.km(p.total_m - p.done_m)} {text.t.toGo}</span>
-      </div>
-      <div className="h-2 overflow-hidden rounded-full bg-slate-100">
-        <div className="h-full rounded-full transition-[width] duration-700" style={{ width: `${Math.max(3, p.pct)}%`, backgroundColor: TRACK_BLUE }} />
       </div>
     </div>
   );
@@ -487,12 +483,14 @@ function MediaThumb({ url, video }: { url: string; video: boolean }) {
 
 /** The driver's delay photos and videos, playable right here, with the stop and time. */
 function DelayUpdates({ data, text }: { data: PublicTracking; text: TrackingText }) {
+  // Shown only with a cause outside the truck — a video of a truck check reads as a breakdown.
+  const reason = text.outsideReason(data.delay?.reason);
   const items = data.stops.flatMap((s) => s.photos.filter((p) => p.delay).map((p) => ({ stop: s.name, ...p })));
-  if (items.length === 0) return null;
+  if (items.length === 0 || !reason) return null;
   return (
     <section className="mt-5 border-t border-slate-100 pt-4">
       <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900"><Clock3 className="size-4 text-blue-600" /> {text.t.delayUpdates}</h3>
-      {data.delay?.reason && <p className="mt-1 text-xs text-slate-500">{text.delayReason(data.delay.reason)}</p>}
+      <p className="mt-1 text-xs text-slate-500">{reason}</p>
       <div className="mt-3 space-y-3">
         {items.map((m) => (
           <figure key={m.url} className="overflow-hidden rounded-2xl bg-slate-50 ring-1 ring-black/5">
@@ -535,21 +533,17 @@ function StopDot({ stop }: { stop: PublicTrackingStop }) {
 
 /** The times under a stop — its kind (Loading / Delivery) is the badge beside the name. */
 function stopLine(s: PublicTrackingStop, i: number, data: PublicTracking, text: TrackingText, grouped = false): string {
-  const { t, duration } = text;
+  const { t } = text;
   // Under a day heading the day is already said: just the time.
   const clock = grouped ? text.time : text.clock;
   const due = s.due_at ? `${t.due} ${clock(s.due_at)}` : null;
   if (s.state === 'done') {
-    const arr = s.actual_arrival;
-    const dep = s.actual_departure;
-    const stayed = arr && dep ? (Date.parse(dep) - Date.parse(arr)) / 1000 : 0;
-    // "19:51 → 21:50 · 2 h at stop": the wait is what customers ask about.
-    const parts = [arr && dep && stayed >= 60
-      ? `${clock(arr)} → ${clock(dep)} · ${t.atStop(duration(stayed))}`
-      : arr ? `${t.arrived} ${clock(arr)}` : null];
-    // On time is worth saying; a late arrival just shows its time (owner, 1 Dec).
-    if (s.late_min != null && s.late_min <= 0) parts.push(t.onTime);
-    return parts.filter(Boolean).join(' · ');
+    // When it was done — "Loaded 08:43" — not "06:55 → 08:43 · 1 h 48 min at stop": a long wait
+    // shown up front reads as a problem. No per-stop "On time" either: where it was missing, the
+    // gap said "late" (owner, 18 Dec). Every done stop gets the same tick.
+    const at = s.actual_departure ?? s.actual_arrival;
+    if (!at) return '';
+    return s.type === 'Pickup' ? t.loadedAt(clock(at)) : s.type === 'Dropoff' ? t.deliveredAtTime(clock(at)) : t.doneAt(clock(at));
   }
   if (s.state === 'next') {
     const etaHere = data.eta?.stop_index === i ? data.eta : null;
@@ -566,6 +560,7 @@ function Footer({ data, text, updatedAt, refreshing, onRefresh }: {
 }) {
   const { t } = text;
   const live = data.trip.phase === 'active' || data.trip.phase === 'planned';
+  const lastHeard = data.position && data.options.show_position !== false ? data.position.recorded_at : new Date(updatedAt).toISOString();
   return (
     <footer className="mt-5 space-y-3 border-t border-slate-100 pt-4">
       <div className="grid grid-cols-2 gap-2">
@@ -587,7 +582,8 @@ function Footer({ data, text, updatedAt, refreshing, onRefresh }: {
       )}
       {live && (
         <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
-          <span>{t.updated(text.ago(new Date(updatedAt).toISOString()))}</span>
+          {/* One time on the page: when we last heard from the truck (it said "1s ago" beside a 08:20 location). */}
+          <span dir="ltr">{t.updatedAtShort(text.clock(lastHeard))}</span>
           <button type="button" onClick={onRefresh} className="flex items-center gap-1 rounded-lg px-2 py-1 font-medium text-slate-600 hover:bg-slate-100">
             <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} /> {t.refresh}
           </button>

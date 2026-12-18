@@ -39,6 +39,11 @@ const EN = {
   arrived: 'Arrived',
   left: 'left',
   nextStop: 'next stop',
+  nextStopLabel: 'Next stop',
+  lastUpdate: (at: string, place: string | null) => (place ? `Last update ${at} · near ${place}` : `Last update ${at}`),
+  loadedAt: (at: string) => `Loaded ${at}`,
+  deliveredAtTime: (at: string) => `Delivered ${at}`,
+  doneAt: (at: string) => `Done ${at}`,
   eta: 'ETA',
   due: 'Due',
   onTime: 'On time',
@@ -169,6 +174,11 @@ const AR: Dict = {
   arrived: 'وصلت',
   left: 'غادرت',
   nextStop: 'المحطة التالية',
+  nextStopLabel: 'المحطة التالية',
+  lastUpdate: (at: string, place: string | null) => (place ? `آخر تحديث ${at} · قرب ${place}` : `آخر تحديث ${at}`),
+  loadedAt: (at: string) => `تم التحميل ${at}`,
+  deliveredAtTime: (at: string) => `تم التسليم ${at}`,
+  doneAt: (at: string) => `اكتملت ${at}`,
   eta: 'الوصول المتوقع',
   due: 'الموعد',
   onTime: 'في الموعد',
@@ -266,6 +276,13 @@ const AR: Dict = {
   },
 };
 
+/**
+ * Delay reasons the trip page names: the road, the weather, the site. A reason about the
+ * truck itself ("Quick check on the truck") or an unnamed one reads as a fault, so the
+ * page leaves it out and just shows the time (owner, 18 Dec).
+ */
+const OUTSIDE_REASONS = new Set(['Traffic', 'Weather', 'RouteBlocked', 'CustomerNotReady', 'Documentation']);
+
 function initialLang(): TrackingLang {
   try {
     const saved = localStorage.getItem(STORE_KEY);
@@ -338,8 +355,10 @@ export function useTrackingText(timezone: string) {
   }, [t]);
 
   const delayReason = useCallback((reason: string) => t.delayReasons[reason] ?? t.delayReasons.Other, [t]);
+  /** The reason as the trip page shows it — only causes outside the truck, else null (see OUTSIDE_REASONS). */
+  const outsideReason = useCallback((reason: string | null | undefined) => (reason && OUTSIDE_REASONS.has(reason) ? t.delayReasons[reason] : null), [t]);
 
-  return { lang, t, toggle, clock, time, day, dayKey, duration, km, ago, delayReason, rtl: lang === 'ar' };
+  return { lang, t, toggle, clock, time, day, dayKey, duration, km, ago, delayReason, outsideReason, rtl: lang === 'ar' };
 }
 
 export type TrackingText = ReturnType<typeof useTrackingText>;
