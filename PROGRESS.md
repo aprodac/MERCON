@@ -750,7 +750,7 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ## 3. 🔜 What's next (remaining work)
 
-### ✅ Operator app TestFlight feedback 17–19 Dec (build 172) — released 2026-12-19 (backend + web + operator app; no migration; iOS build from `main`)
+### ✅ Operator app TestFlight feedback 17–19 Dec (build 172) — released 2026-12-19 (Release PR #453, deployed to mercon.tech; no migration; operator iOS build 174 from `main` on TestFlight)
 - ✅ **Expired licence can be saved** ("should be able to save, just give notification that it's expired"): `createDriverBody` / `updateDriverBody` accept any real date; the operator app's Add/Edit driver shows an amber "This licence has expired" note and a "Saved — licence expired" alert; the web Add/Edit driver pages no longer block a past date (badge "Expired License").
 - ✅ **Documents while adding a driver** ("option to upload driver documents while creating his id"): Add driver has a Documents choice (Upload documents next / Later); with "next", saving goes straight to the driver's documents screen.
 - ✅ **Delay report cells cut off** ("show full, or add swipe feature"): Left / Plan / Actual / Delay / Avg late / Worst / Plan → actual columns widened so "6 h 30 m" shows in full; note under the table says to swipe it sideways.
