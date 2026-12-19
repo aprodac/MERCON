@@ -1,7 +1,9 @@
 /**
  * Add / edit a driver. `/driver-edit` with no id creates one (POST /drivers);
  * with `?id=` it edits (PATCH /drivers/:id, only the fields that changed —
- * the backend re-validates whatever it's sent, e.g. a past licence expiry).
+ * the backend re-validates whatever it's sent). An expired licence is saved
+ * with a warning (TestFlight 19 Dec). A new driver goes straight on to their
+ * documents, so the Iqama / licence can be uploaded while adding them.
  * A password typed here is set on save via POST /drivers/:id/set-password,
  * which also creates the driver's app login if it doesn't exist yet.
  */
@@ -12,7 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { CircleUser, IdCard, KeyRound, Activity, Truck, CheckCircle2, CircleDashed } from 'lucide-react-native';
+import { CircleUser, IdCard, KeyRound, Activity, Truck, CheckCircle2, CircleDashed, AlertTriangle, FileText } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { FilterChip } from '@mercon/mobile-shared/components/Badge';
 import { DatePickerModal } from '@mercon/mobile-shared/components/common/DateTimePickerModal';
@@ -61,7 +63,17 @@ const DriverEditScreen = () => {
   const isNew = !id;
 
   const body = () => {
-    if (isNew) return <DriverForm onDone={() => router.back()} />;
+    // A new driver goes on to their documents (TestFlight 19 Dec: "option to upload driver
+    // documents while creating his id"); back from there returns to the list.
+    if (isNew) {
+      return (
+        <DriverForm
+          onDone={(newId) => newId
+            ? router.replace({ pathname: '/documents', params: { kind: 'Driver', owner: newId } } as any)
+            : router.back()}
+        />
+      );
+    }
     if (loading && !driver) return <ActivityIndicator color={Colors.primary} style={{ marginTop: 48 }} />;
     if (!driver) return <Text style={formStyles.errorText}>{error ?? 'Driver not found'}</Text>;
     return <DriverForm key={driver.id} driver={driver} onDone={() => router.back()} />;
@@ -82,7 +94,14 @@ const DriverEditScreen = () => {
 
 type Errors = Partial<Record<'firstName' | 'lastName' | 'phone' | 'license' | 'expiry' | 'password', string>>;
 
-function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () => void }) {
+function isPast(d: Date | undefined): boolean {
+  if (!d) return false;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return d < today;
+}
+
+function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: (newDriverId?: string) => void }) {
   const queryClient = useQueryClient();
   const isNew = !driver;
   const initialExpiry = toDDMMYYYY(driver?.license_expiry);
@@ -102,6 +121,8 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
   const [truckPickerOpen, setTruckPickerOpen] = useState(false);
   const truckChanged = truckId !== originalTruckId;
   const [errors, setErrors] = useState<Errors>({});
+  const [docsNext, setDocsNext] = useState(true);
+  const expired = isPast(parseDDMMYYYY(licenseExpiry));
   const [saving, setSaving] = useState(false);
 
   const validate = (): Errors => {
@@ -117,11 +138,8 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
           : lic.length !== 10 ? `It has ${lic.length} digit${lic.length === 1 ? '' : 's'} — a Saudi licence / Iqama number has 10`
             : 'It should start with 1 (Saudi) or 2 (Iqama)';
     }
-    const expiry = parseDDMMYYYY(licenseExpiry);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    if (!expiry) e.expiry = 'Pick a date';
-    else if (licenseExpiry !== initialExpiry && expiry < today) e.expiry = 'Must be today or later';
+    // An expired licence is allowed (it shows a warning and the driver is listed as expired).
+    if (!parseDDMMYYYY(licenseExpiry)) e.expiry = 'Pick a date';
     if (password && password.trim().length < 4) e.password = 'At least 4 characters';
     return e;
   };
@@ -181,7 +199,13 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
       await queryClient.invalidateQueries({ queryKey: ['drivers'] });
       // When editing, stay on the form so the password can be fixed and saved again.
       if (passwordFailed && !isNew) return;
-      onDone();
+      if (expired && licenseExpiry !== initialExpiry) {
+        Alert.alert(
+          'Saved — licence expired',
+          `${niceFirst(firstName)}'s driving licence expired on ${licenseExpiry}. They are listed with an expired licence until it is renewed.`,
+        );
+      }
+      onDone(isNew && docsNext ? driverId : undefined);
     } catch (err) {
       Alert.alert(isNew ? 'Could not add driver' : 'Could not save driver', getApiErrorMessage(err));
     } finally {
@@ -243,7 +267,27 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
             onPressBox={() => setPickerOpen(true)}
             error={errors.expiry}
           />
+          {expired ? (
+            <View style={warn.box}>
+              <AlertTriangle size={16} color="#B45309" />
+              <Text style={warn.text}>This licence has expired. You can still save; the driver will show as expired until it is renewed.</Text>
+            </View>
+          ) : null}
         </Section>
+
+        {isNew ? (
+          <Section title="Documents" Icon={FileText} note="Optional">
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              <FilterChip label="Upload documents next" active={docsNext} onPress={() => setDocsNext(true)} />
+              <FilterChip label="Later" active={!docsNext} onPress={() => setDocsNext(false)} />
+            </View>
+            <Text style={warn.hint}>
+              {docsNext
+                ? 'After “Add driver” you go straight to their documents: Iqama, driving licence, photo and the rest.'
+                : 'Add them later from the driver’s Documents tab.'}
+            </Text>
+          </Section>
+        ) : null}
 
         {!isNew && (
           <Section title="Status" Icon={Activity}>
@@ -297,7 +341,7 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: () =>
         ) : null}
       </ScrollView>
 
-      <SaveBar label={isNew ? 'Add driver' : 'Save changes'} onPress={handleSave} saving={saving} />
+      <SaveBar label={isNew ? (docsNext ? 'Add driver, then documents' : 'Add driver') : 'Save changes'} onPress={handleSave} saving={saving} />
 
       <TruckPicker
         visible={truckPickerOpen}
@@ -345,6 +389,14 @@ export function SignInMethods({ phone, license, hasPassword }: { phone: string; 
     </View>
   );
 }
+
+const niceFirst = (v: string) => v.trim() || 'The driver';
+
+const warn = {
+  box: { flexDirection: 'row' as const, alignItems: 'flex-start' as const, gap: 8, backgroundColor: '#FFFBEB', borderColor: '#FDE68A', borderWidth: 1, borderRadius: 10, padding: 10, marginTop: 4 },
+  text: { flex: 1, fontSize: 13, lineHeight: 18, color: '#92400E' },
+  hint: { fontSize: 13, lineHeight: 18, color: '#6B6B76', marginTop: 8 },
+};
 
 const signIn = {
   box: { backgroundColor: '#F8FAFC', borderRadius: 12, borderWidth: 1, borderColor: '#E2E8F0', padding: 12, gap: 8 } as const,

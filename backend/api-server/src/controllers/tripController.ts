@@ -3356,11 +3356,16 @@ export const updateTripFinancials = async (req: Request, res: Response) => {
       billing_amount,
       carrier_name,
       awb_number,
+      vehicle_type,
       is_post_trip_settled = true,
     } = req.body;
 
     if (charges !== undefined && !Array.isArray(charges)) {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: '"charges" must be an array' } });
+    }
+    // The truck class the trip runs with (TestFlight 17 Dec: "created at 10 ton, later changed to 5 ton").
+    if (vehicle_type !== undefined && vehicle_type !== null && (typeof vehicle_type !== 'string' || vehicle_type.trim().length > 60)) {
+      return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: '"vehicle_type" must be a truck class of up to 60 characters' } });
     }
 
     const result = await prisma.$transaction(async (tx) => {
@@ -3436,6 +3441,16 @@ export const updateTripFinancials = async (req: Request, res: Response) => {
         }
       }
 
+      // Only the truck class sent: change nothing else (not the payout, not "settled").
+      const classOnly = vehicle_type !== undefined && Object.keys(req.body ?? {}).every((k) => k === 'vehicle_type');
+      if (classOnly) {
+        return tx.trip.update({
+          where: { id: tripId },
+          data: { vehicle_type: vehicle_type ? String(vehicle_type).trim() || null : null, updated_by: (req as any).user?.id },
+          include: { customer: true, driver: true, vehicle: true, charges: true },
+        });
+      }
+
       const updatedTrip = await tx.trip.update({
         where: { id: tripId },
         data: {
@@ -3443,6 +3458,7 @@ export const updateTripFinancials = async (req: Request, res: Response) => {
           billing_amount: billing_amount !== undefined ? (parseOptionalFloat(billing_amount) ?? 0) : trip.billing_amount,
           carrier_name: carrier_name !== undefined ? carrier_name : trip.carrier_name,
           awb_number: awb_number !== undefined ? (awb_number ? String(awb_number).trim() : null) : trip.awb_number,
+          ...(vehicle_type !== undefined ? { vehicle_type: vehicle_type ? String(vehicle_type).trim() || null : null } : {}),
           is_post_trip_settled: Boolean(is_post_trip_settled),
           updated_by: (req as any).user?.id,
         },
