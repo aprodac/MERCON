@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -360,7 +361,7 @@ export default function CreateOrderPage() {
       quotation_id: qid,
       vehicle_type: q.source_vehicle_label || q.vehicle_class || '',
       line_type: q.line_type || '',
-      unit_price: String(monthly ? Math.round((Number(q.rate) / 30) * 100) / 100 : Number(q.rate)),
+      unit_price: String(monthly ? monthlyTripShare(q.rate, q as any) : Number(q.rate)),
       driver_payout: q.driver_payout != null ? String(q.driver_payout) : '',
     });
   };

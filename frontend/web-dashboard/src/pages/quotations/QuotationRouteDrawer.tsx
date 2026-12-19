@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -45,7 +46,12 @@ export function QuotationRouteDrawer({
 }: QuotationRouteDrawerProps) {
   const navigate = useNavigate();
 
-  const stops = (quotation?.stops || (quotation as any)?.via_stops || (quotation as any)?.viaStops || []) as any[];
+  // Going stops first, then a round trip's return leg (leg_index 1), each in order.
+  const stops = useMemo(
+    () => [...((quotation?.stops || (quotation as any)?.via_stops || (quotation as any)?.viaStops || []) as any[])]
+      .sort((a, b) => (a.leg_index ?? 0) - (b.leg_index ?? 0) || (a.sequence ?? 0) - (b.sequence ?? 0)),
+    [quotation],
+  );
 
   // Determine canonical stop details in exact sequence
   const stopDetails = useMemo(() => {
@@ -64,19 +70,20 @@ export function QuotationRouteDrawer({
           city,
           stop_type: s.stop_type,
           location: s.location,
+          leg: (s.leg_index ?? 0) as number,
         };
       });
     }
     const origin = quotation.route_origin || 'Origin';
     const dest = quotation.route_destination || 'Destination';
     return [
-      { shortName: origin, canonicalName: null, city: null, stop_type: 'Pickup', location: null },
-      { shortName: dest, canonicalName: null, city: null, stop_type: 'Dropoff', location: null },
+      { shortName: origin, canonicalName: null, city: null, stop_type: 'Pickup', location: null, leg: 0 },
+      { shortName: dest, canonicalName: null, city: null, stop_type: 'Dropoff', location: null, leg: 0 },
     ];
   }, [stops, quotation]);
 
   // Backward compatible stop names array
-  const stopNames = useMemo(() => stopDetails.map((s) => s.shortName), [stopDetails]);
+  const stopNames = useMemo(() => stopDetails.filter((s) => s.leg === 0).map((s) => s.shortName), [stopDetails]);
 
   // Fetch trips consuming this specific rate / quotation (Always called unconditionally at top level)
   const { data: tripsRes, isLoading: isLoadingTrips } = useQuery({
@@ -134,7 +141,9 @@ export function QuotationRouteDrawer({
   if (!quotation) return null;
 
   const firstStop = stopDetails[0] || { shortName: 'Origin', canonicalName: null };
-  const lastStop = stopDetails[stopDetails.length - 1] || { shortName: 'Destination', canonicalName: null };
+  // The headline is the going leg: a round trip's return would make it "Jeddah → Jeddah".
+  const goingStops = stopDetails.filter((s) => s.leg === 0);
+  const lastStop = goingStops[goingStops.length - 1] || stopDetails[stopDetails.length - 1] || { shortName: 'Destination', canonicalName: null };
   const intermediateStops = stopNames.slice(1, -1);
   const totalStops = Math.max(stopDetails.length, 2);
 
@@ -316,8 +325,15 @@ export function QuotationRouteDrawer({
                 const rawStop = stops[idx];
                 const semanticType = stop.stop_type || rawStop?.stop_type; // Only render if explicitly present
 
+                const returnStarts = stop.leg === 1 && (idx === 0 || stopDetails[idx - 1].leg !== 1);
                 return (
-                  <div key={idx} className="relative flex items-start gap-3.5 pb-4 last:pb-0">
+                  <React.Fragment key={idx}>
+                  {returnStarts && (
+                    <div className="mb-2 flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-wide text-sky-700 dark:text-sky-400">
+                      <span className="h-px flex-1 bg-sky-200 dark:bg-sky-900" /> Return <span className="h-px flex-1 bg-sky-200 dark:bg-sky-900" />
+                    </div>
+                  )}
+                  <div className="relative flex items-start gap-3.5 pb-4 last:pb-0">
                     {/* Vertical connecting line */}
                     {!isLast && (
                       <div className="absolute left-[13px] top-6 bottom-0 w-0.5 bg-slate-200 dark:bg-slate-700" />
@@ -363,6 +379,7 @@ export function QuotationRouteDrawer({
                       )}
                     </div>
                   </div>
+                  </React.Fragment>
                 );
               })}
             </div>
@@ -382,7 +399,7 @@ export function QuotationRouteDrawer({
               const opRaw = String(quotation.operation_type || quotation.billing_type || '').toUpperCase();
               const isMonthlyRateBasis = pbRaw === 'PER_MONTH' || pbRaw === 'PER MONTH' || (pbRaw === '' && opRaw.includes('MONTH'));
               const rawRateVal = Number(quotation.rate ?? quotation.base_price ?? 0);
-              const dailyBreakdownVal = isMonthlyRateBasis ? Number((rawRateVal / 30).toFixed(2)) : rawRateVal;
+              const dailyBreakdownVal = isMonthlyRateBasis ? monthlyTripShare(rawRateVal, quotation as any) : rawRateVal;
 
               return (
                 <div className="grid grid-cols-2 gap-2.5 text-xs">
@@ -425,7 +442,7 @@ export function QuotationRouteDrawer({
                       </span>
                       {isMonthlyRateBasis && rawRateVal > 0 && (
                         <span className="text-[10px] font-bold text-purple-600 dark:text-purple-400 block font-sans mt-0.5">
-                          ≈ {cur()} {dailyBreakdownVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                          ≈ {cur()} {dailyBreakdownVal.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / trip · {tripsPerTruckMonth(quotation as any)} trips a month{Number((quotation as any).trucks_committed) > 1 ? ` · ${(quotation as any).trucks_committed} trucks` : ''}
                         </span>
                       )}
                     </div>

@@ -8,6 +8,7 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
+import { monthlyTripShare } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { generateRefId } from '../utils/refId';
@@ -251,9 +252,10 @@ async function findOrderId(idOrRef: string): Promise<string> {
 }
 
 /** Same default as Create trip: a monthly card's daily price, else the quotation's rate. */
-function quotationPrice(q: { rate: Prisma.Decimal; billing_type?: string | null; line_type?: string | null; operation_type?: string | null }): number {
+function quotationPrice(q: { rate: Prisma.Decimal; billing_type?: string | null; line_type?: string | null; operation_type?: string | null; trips_per_truck_month?: number | null }): number {
   const monthly = [q.billing_type, q.line_type, q.operation_type].some((v) => (v || '').toLowerCase().includes('monthly'));
-  return monthly ? Math.round((Number(q.rate) / 30) * 100) / 100 : Number(q.rate);
+  // One trip's share: the monthly rate ÷ the trips a truck does a month (30 unless the quotation says).
+  return monthly ? monthlyTripShare(Number(q.rate), q) : Number(q.rate);
 }
 
 /** Turns a line from the form into what is stored. */

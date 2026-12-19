@@ -45,9 +45,15 @@ export interface CreateQuotationPayload {
     locationId?: string | null;
     location_id?: string | null;
     stop_type?: string;
+    /** 0 going, 1 return. */
+    leg_index?: number;
     source_label?: string | null;
     location_name?: string | null;
   }>;
+  /** Monthly lines: trucks on the contract (null = 1). */
+  trucks_committed?: number | null;
+  /** Monthly lines: trips one truck does a month (null = 30). */
+  trips_per_truck_month?: number | null;
   origin_location_id?: string | null;
   destination_location_id?: string | null;
   origin_name?: string | null;

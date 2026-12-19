@@ -2,7 +2,7 @@ import { logAuditEvent } from '../services/auditService';
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
-import { DISPATCH_RULES, TRIP_LOG_OPERATION, dutyStopsShown, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
+import { DISPATCH_RULES, TRIP_LOG_OPERATION, dutyStopsShown, monthlyTripShare, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
@@ -1036,7 +1036,7 @@ export const createTrip = async (req: Request, res: Response) => {
             defaultBilling = Number(billing_amount);
           } else if (appliedQuotation) {
             const isMonthlyCard = (appliedQuotation.billing_type || '').toLowerCase().includes('monthly') || (appliedQuotation.line_type || '').toLowerCase().includes('monthly');
-            defaultBilling = isMonthlyCard ? Math.round((Number(appliedQuotation.rate) / 30) * 100) / 100 : Number(appliedQuotation.rate);
+            defaultBilling = isMonthlyCard ? monthlyTripShare(appliedQuotation.rate as any, appliedQuotation as any) : Number(appliedQuotation.rate);
           }
 
           const rawTripCharges = trip_charges ?? req.body.driver_payout ?? req.body.driver_charge;
