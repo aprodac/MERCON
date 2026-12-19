@@ -27,7 +27,8 @@ import {
   Printer,
   Coins,
   Clock,
-  Truck
+  Truck,
+  ChevronDown
 } from 'lucide-react';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -235,11 +236,49 @@ function LineTermsAndPreview({ line, onChange }: { line: QuotationLineItem; onCh
   const monthly = rows.some((r) => r.pricingBasis === 'PER_MONTH');
   const checks = lineChecks(line);
   const priced = rows.filter((r) => parseFloat(r.rate) > 0);
+  const [open, setOpen] = useState(false);
+  const t = lineMoney({ trucks_committed: line.trucks, trips_per_truck_month: line.tripsPerTruck });
   return (
     <div className="space-y-2">
+      {/* What each rate bills, one line per vehicle class (Mercon, 19 Dec: "no separate big section"). */}
+      {priced.length > 0 && (
+        <div className="space-y-0.5 px-1">
+          {priced.map((r) => {
+            const m = lineMoney({ rate: r.rate, driver_payout: r.driverPayout, pricing_basis: r.pricingBasis, trucks_committed: line.trucks, trips_per_truck_month: line.tripsPerTruck });
+            const pay = parseFloat(r.driverPayout) > 0;
+            return (
+              <div key={r.id} className="flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                {rows.length > 1 && <span className="font-bold text-slate-600 dark:text-slate-300">{r.vehicleClass || 'Vehicle'}:</span>}
+                <span><b className="tabular-nums text-slate-800 dark:text-slate-100">{fmtMoney(m.perTrip)}</b> {cur()} a trip</span>
+                {m.basis === 'PER_MONTH' && (
+                  <span>· <b className="tabular-nums text-slate-800 dark:text-slate-100">{fmtMoney(m.monthTotal ?? 0)}</b> {cur()} a month{m.trucks > 1 ? ` (${m.trucks} trucks)` : ''}</span>
+                )}
+                {pay && (
+                  <span className={m.marginPerTrip < 0 ? 'text-rose-600 font-bold' : ''}>· left after driver {fmtMoney(m.marginPerTrip)} a trip{m.marginMonth != null ? `, ${fmtMoney(m.marginMonth)} a month` : ''}</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Trucks and trips a month: folded under an arrow, opened only when needed. */}
       {monthly && (
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="w-full flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-left hover:border-sky-400 transition-colors"
+        >
+          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+            Trucks and trips a month
+            <span className="ml-1.5 font-semibold text-slate-400">· {t.trucks} truck{t.trucks > 1 ? 's' : ''}, {t.tripsPerTruck} trips each</span>
+          </span>
+          <ChevronDown className={cn('h-4 w-4 text-slate-400 transition-transform', open && 'rotate-180')} />
+        </button>
+      )}
+      {monthly && open && (
         <div className="rounded-xl border border-sky-200 bg-sky-50/60 dark:border-sky-900 dark:bg-sky-950/30 p-3 space-y-2.5">
-          <div className="text-[11px] font-extrabold uppercase tracking-wide text-sky-800 dark:text-sky-300">Monthly terms · for the Per Month rates on this route</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Trucks</Label>
@@ -284,38 +323,6 @@ function LineTermsAndPreview({ line, onChange }: { line: QuotationLineItem; onCh
               </div>
             </div>
           </div>
-        </div>
-      )}
-
-      {priced.length > 0 && (
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/20 px-3 py-2 space-y-1">
-          <div className="text-[10px] font-extrabold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">What this bills</div>
-          {priced.map((r) => {
-            const m = lineMoney({ rate: r.rate, driver_payout: r.driverPayout, pricing_basis: r.pricingBasis, trucks_committed: line.trucks, trips_per_truck_month: line.tripsPerTruck });
-            const pay = parseFloat(r.driverPayout) > 0;
-            return (
-              <div key={r.id} className="flex flex-wrap items-baseline gap-x-2 text-[11px] text-slate-700 dark:text-slate-200">
-                <span className="font-extrabold">{r.vehicleClass || 'Vehicle'}:</span>
-                {m.basis === 'PER_MONTH' ? (
-                  <>
-                    <span><b className="tabular-nums">{fmtMoney(m.perTrip)}</b> {cur()} / trip</span>
-                    <span className="text-slate-400">·</span>
-                    <span>{m.trucks} truck{m.trucks > 1 ? 's' : ''} × {fmtMoney(parseFloat(r.rate))} = <b className="tabular-nums">{fmtMoney(m.monthTotal ?? 0)}</b> {cur()} / month</span>
-                    <span className="text-slate-400">·</span>
-                    <span>{m.trucks * m.tripsPerTruck} trips a month</span>
-                  </>
-                ) : (
-                  <span><b className="tabular-nums">{fmtMoney(m.perTrip)}</b> {cur()} / trip</span>
-                )}
-                {pay && (
-                  <>
-                    <span className="text-slate-400">·</span>
-                    <span className={m.marginPerTrip < 0 ? 'text-rose-600 font-bold' : ''}>margin {fmtMoney(m.marginPerTrip)} / trip{m.marginMonth != null ? ` (${fmtMoney(m.marginMonth)} / month)` : ''}</span>
-                  </>
-                )}
-              </div>
-            );
-          })}
         </div>
       )}
 
