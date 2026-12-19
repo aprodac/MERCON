@@ -142,8 +142,7 @@ export default function AddDriverPage() {
     formData.last_name.trim() !== '' &&
     isPhoneValid &&
     isLicenseValid &&
-    formData.license_expiry !== '' &&
-    isExpiryValid;
+    formData.license_expiry !== '';
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -157,9 +156,6 @@ export default function AddDriverPage() {
     if (!isLicenseValid) return setError(`Invalid licence number. ${formats.licenceHint}`);
     if (formData.bata_per_day !== '' && !(Number(formData.bata_per_day) >= 0)) return setError('Bata per day must be an amount');
     if (!formData.license_expiry) return setError('License expiry date is required');
-    if (!isExpiryValid) {
-      return setError('License is already expired. Only drivers with a valid, future-dated license can be added.');
-    }
 
     createMutation.mutate({
       first_name: formData.first_name.trim(),
@@ -179,7 +175,7 @@ export default function AddDriverPage() {
     { label: 'Last Name', filled: formData.last_name.trim() !== '' },
     { label: formats.phoneLabel, filled: formData.phone_primary.trim() !== '' && isPhoneValid },
     { label: formats.licenceLabel, filled: formData.license_number.trim() !== '' && isLicenseValid },
-    { label: 'License Expiry', filled: formData.license_expiry !== '' && isExpiryValid },
+    { label: 'License Expiry', filled: formData.license_expiry !== '' },
   ];
   const filledCount = completionFields.filter(f => f.filled).length;
   const completionPct = Math.round((filledCount / completionFields.length) * 100);
@@ -373,7 +369,6 @@ export default function AddDriverPage() {
                         onChange={(_, dateStr) => handleChange('license_expiry', dateStr)}
                         placeholder="Select expiry date..."
                         error={isExpired}
-                        minDate={new Date()}
                       />
                     </div>
 

@@ -540,19 +540,17 @@ export const extraStopChargeBody = z.object({
   driver_payout_increase: z.number().positive().max(1_000_000).optional(),
 }).refine((b) => b.charge || b.driver_payout_increase, { message: 'Send a charge or a driver payout increase' });
 
+const licenseExpirySchema = z.coerce.date().refine((d) => !Number.isNaN(d.getTime()), { message: 'License expiry must be a date' });
+
 /* ─── Drivers ────────────────────────────────────────────────────────────── */
 export const createDriverBody = z.object({
   first_name: nonEmpty('First name'),
   last_name: nonEmpty('Last name'),
   phone_primary: saudiPhoneSchema,
   license_number: saudiLicenseSchema,
-  license_expiry: z.coerce.date().refine((val) => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return val >= today;
-  }, {
-    message: 'License expiry date must be today or in the future',
-  }),
+  // An expired licence is saved (TestFlight 19 Dec: "should be able to save, just
+  // give a notification that it's expired"); the apps warn and list it as expired.
+  license_expiry: licenseExpirySchema,
   assigned_vehicle_id: z.string().uuid().nullable().optional(),
   avatar_url: z.string().nullable().optional(),
   bata_per_day: z.union([z.number(), z.string(), z.null()]).optional().transform((v, ctx) => {
@@ -571,13 +569,7 @@ export const updateDriverBody = z.object({
   last_name: nonEmpty('Last name').optional(),
   phone_primary: saudiPhoneSchema.optional(),
   license_number: saudiLicenseSchema.optional(),
-  license_expiry: z.coerce.date().refine((val) => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return val >= today;
-  }, {
-    message: 'License expiry date must be today or in the future',
-  }).optional(),
+  license_expiry: licenseExpirySchema.optional(),
   status: z.enum(['Available', 'OnTrip', 'OffDuty', 'Inactive']).optional(),
   assigned_vehicle_id: z.string().uuid().nullable().optional(),
   avatar_url: z.string().nullable().optional(),

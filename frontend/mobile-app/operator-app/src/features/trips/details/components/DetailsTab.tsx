@@ -82,11 +82,21 @@ function scheduleRows(trip: OperatorTripDetail, f: Formatters): { label: string;
   ];
 }
 
+function vehicleClassText(trip: Props['trip']): string | null {
+  const t = trip as typeof trip & { vehicle_type?: string | null; financials?: { quotation_vehicle_class?: string | null } | null };
+  const quoted = (t.quotation as { vehicle_class?: string | null } | null | undefined)?.vehicle_class?.trim() || t.financials?.quotation_vehicle_class?.trim() || null;
+  const now = t.vehicle_type?.trim() || quoted;
+  if (!now) return null;
+  return quoted && quoted.toUpperCase() !== now.toUpperCase() ? `${now} · quoted as ${quoted}` : now;
+}
+
 export function DetailsTab({ trip, phase, overview, f, onChange, onCharges, onUpload, onActivity, onOpenDoc }: Props) {
   const paperwork = (trip.documents ?? []).filter((d) => !['POD', 'Waybill', 'Emergency'].includes(d.doc_type ?? ''));
   const info: { label: string; value: string; mono?: boolean }[] = [
     ...scheduleRows(trip, f),
     { label: 'Line type', value: lineType(trip) },
+    // TestFlight 17 Dec: "show at which vehicle class the trip was created" — and what it was quoted as, if changed since.
+    ...(vehicleClassText(trip) ? [{ label: 'Vehicle class', value: vehicleClassText(trip)! }] : []),
     { label: 'Billing', value: billingLabel(trip) },
     ...(trip.awb_number ? [{ label: 'AWB', value: trip.awb_number, mono: true }] : []),
     ...(trip.planned_distance ? [{ label: 'Planned distance', value: `${Math.round(trip.planned_distance)} km` }] : []),

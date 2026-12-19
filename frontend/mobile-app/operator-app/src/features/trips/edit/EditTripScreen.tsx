@@ -15,9 +15,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { CalendarClock, Clock, GripVertical, Lock, MapPin, Plus, Route, Wallet, X } from 'lucide-react-native';
+import { CalendarClock, Clock, GripVertical, Lock, MapPin, Plus, Route, Truck, Wallet, X } from 'lucide-react-native';
 import { DragReorder } from '@/components/DragReorder';
-import { dateInZone, extraStopNote, findExtraStopRule, isStopReached, isTripRouteEditable, stopsEditMode, zonedWallTimeToUtcIso } from '@mercon/shared-types';
+import { TRUCK_CLASSES, dateInZone, extraStopNote, findExtraStopRule, isStopReached, isTripRouteEditable, stopsEditMode, zonedWallTimeToUtcIso } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import {
@@ -158,6 +158,14 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
       setEndFollowed(true);
     }
   };
+  // The truck class (TestFlight 17 Dec: "trip created at 10 ton later changed to 5 ton").
+  const tx = trip as typeof trip & { vehicle_type?: string | null; financials?: { quotation_vehicle_class?: string | null } | null };
+  const quotedClass = (tx.quotation as { vehicle_class?: string | null } | null | undefined)?.vehicle_class?.trim() || tx.financials?.quotation_vehicle_class?.trim() || '';
+  const initialClass = tx.vehicle_type?.trim() || quotedClass;
+  const [truckClass, setTruckClass] = useState(initialClass);
+  const [classPicker, setClassPicker] = useState(false);
+  const classOpen = !['Invoiced', 'Cancelled'].includes(status);
+  const classChanged = classOpen && !!truckClass && truckClass !== initialClass;
   const [billing, setBilling] = useState(initialBilling);
   const [payout, setPayout] = useState(initialPayout);
 
@@ -205,7 +213,7 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
   const billingChanged = billingOpen && billing !== initialBilling;
   const payoutChanged = payoutOpen && payout !== initialPayout;
   const routeSave = routeOpen ? scheduleChanged || routeChanged : stopsOpen && (scheduleChanged || routeChanged);
-  const dirty = routeSave || billingChanged || payoutChanged;
+  const dirty = routeSave || billingChanged || payoutChanged || classChanged;
 
   const clear = (k: keyof Errors) => errors[k] && setErrors((prev) => ({ ...prev, [k]: undefined }));
 
@@ -334,6 +342,7 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
           routeSaved = true;
         }
       }
+      if (classChanged) await operatorService.updateTripVehicleClass(trip.id, truckClass);
       if (billingChanged || payoutChanged) {
         const price = {
           ...(billingChanged ? { billing_amount: parseFloat(billing) } : {}),
@@ -508,6 +517,22 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
           )) : null}
         </Section>
 
+        <Section title="Truck class" Icon={Truck}>
+          <ValueTile caption="Vehicle class" value={truckClass} placeholder="Pick a class" onPress={() => { if (classOpen) { tap(); setClassPicker(true); } }} />
+          {!classOpen ? (
+            <View style={s.noteRow}>
+              <Lock size={13} color={Colors.gray500} />
+              <Text style={s.noteText}>{`The class is locked because this trip is ${statusWord(status)}.`}</Text>
+            </View>
+          ) : (
+            <Text style={s.hint}>
+              {quotedClass && truckClass && truckClass !== quotedClass
+                ? `Quoted as ${quotedClass}. The price below does not change by itself — change it if this class has another rate.`
+                : 'Changing the class keeps the price; change it below if needed.'}
+            </Text>
+          )}
+        </Section>
+
         <Section title="Price" Icon={Wallet}>
           <View style={formStyles.row}>
             <View style={{ flex: 1 }}>
@@ -548,6 +573,15 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
       </ScrollView>
 
       <SaveBar label="Save changes" onPress={handleSave} saving={saving} disabled={!dirty} />
+
+      <PickerSheet
+        visible={classPicker}
+        title="Vehicle class"
+        options={Array.from(new Set([...(TRUCK_CLASSES as readonly string[]), ...(initialClass ? [initialClass] : [])])).map((c) => ({ value: c, label: c }))}
+        value={truckClass}
+        onSelect={(v) => setTruckClass(v)}
+        onClose={() => setClassPicker(false)}
+      />
 
       <MovePlanSheet
         visible={!!movePick}
