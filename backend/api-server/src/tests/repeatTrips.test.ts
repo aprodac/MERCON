@@ -71,6 +71,14 @@ describe('repeat trips: the copy', () => {
     assert.equal(b.stops[1].planned_arrival, '2026-10-28T09:30:00.000Z');
   });
 
+  it('moves a monthly set chosen by hand with the copy, and leaves an automatic one automatic', () => {
+    // Loads 20 Oct, put in 19 Oct's set by hand → the copy on 28 Oct sits in 27 Oct's set.
+    const b = copyTripBody(source({ set_day: new Date('2026-10-19T00:00:00Z') }), { targetDay: '2026-10-28', shiftMin: 0, tz: TZ });
+    assert.equal((b as { set_day?: string }).set_day, '2026-10-27');
+    const auto = copyTripBody(source(), { targetDay: '2026-10-28', shiftMin: 0, tz: TZ });
+    assert.equal((auto as { set_day?: string }).set_day, undefined);
+  });
+
   it('keeps a co-driver’s payout separate so it is not split again', () => {
     const b = copyTripBody(source({ co_driver_id: 'd2', driver_payout: '150', co_driver_payout: '150' }), { targetDay: '2026-10-28', shiftMin: 0, tz: TZ });
     assert.equal(b.co_driver_id, 'd2');

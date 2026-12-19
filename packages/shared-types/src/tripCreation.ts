@@ -558,6 +558,8 @@ export interface TripImportRow {
   customer_id: string;
   planned_start: string;
   planned_end?: string;
+  /** Monthly set day chosen by the office (YYYY-MM-DD); absent = automatic (06:00 rule). */
+  set_day?: string | null;
   driver_id?: string;
   co_driver_id?: string;
   vehicle_id?: string;

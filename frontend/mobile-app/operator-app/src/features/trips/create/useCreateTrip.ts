@@ -15,6 +15,7 @@ import {
   buildTripRows,
   countPastTrips,
   dateInZone,
+  withSetDayOffset,
   isRoundTripCategory,
   normalizeBillingTypeToken,
   normalizeLineTypeToken,
@@ -362,6 +363,12 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     setCoDriverSplit({});
   }, []);
   const [awbNumber, setAwbNumber] = useState('');
+  /**
+   * Monthly set of every trip made here, counted from each trip's pickup day: null = automatic
+   * (pickups before 06:00 count to the day before), -1 = day before, 0 = pickup day, 1 = day after.
+   * Voice note 19 Dec: an after-midnight trip landed in the next day's set.
+   */
+  const [setDayOffset, setSetDayOffset] = useState<number | null>(null);
   const [thirdPartyProviderId, setThirdPartyProviderId] = useState('');
   const [thirdPartyDriverName, setThirdPartyDriverName] = useState('');
   const [thirdPartyDriverPhone, setThirdPartyDriverPhone] = useState('');
@@ -811,6 +818,47 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
             returnIntermediateStopTypes: padKinds(s.returnIntermediateStopTypes, (s.returnIntermediateLocations || []).length).filter((_, i) => i !== index),
           },
     );
+  }, []);
+
+  /**
+   * Takes the last stop off a leg: the stop before it becomes the new end (TestFlight 19 Dec:
+   * "option to remove last stop also — quotation was Jed-Mak-Taif round, but it can vary").
+   * Only when there is a stop in between to take its place.
+   */
+  const removeLastStop = useCallback((leg: 0 | 1) => {
+    setSlot((s) => {
+      if (leg === 0) {
+        const n = s.intermediateLocations.length;
+        if (!n) return s;
+        const pin = padPins(s.intermediateStopPins, n)[n - 1];
+        return {
+          ...s,
+          destination: s.intermediateLocations[n - 1],
+          destinationLocationId: (s.intermediateLocationIds || [])[n - 1] ?? null,
+          destinationLat: pin?.lat ?? null,
+          destinationLng: pin?.lng ?? null,
+          destinationAddress: pin?.address || undefined,
+          intermediateLocations: s.intermediateLocations.slice(0, -1),
+          intermediateLocationIds: (s.intermediateLocationIds || []).slice(0, n - 1),
+          intermediateStopFees: padFees(s.intermediateStopFees, n).slice(0, -1),
+          intermediateStopPins: padPins(s.intermediateStopPins, n).slice(0, -1),
+          intermediateStopTypes: padKinds(s.intermediateStopTypes, n).slice(0, -1),
+        };
+      }
+      const names = s.returnIntermediateLocations || [];
+      const n = names.length;
+      if (!n) return s;
+      return {
+        ...s,
+        returnDestination: names[n - 1],
+        returnDestinationLocationId: (s.returnIntermediateLocationIds || [])[n - 1] ?? null,
+        returnIntermediateLocations: names.slice(0, -1),
+        returnIntermediateLocationIds: (s.returnIntermediateLocationIds || []).slice(0, n - 1),
+        returnIntermediateStopFees: padFees(s.returnIntermediateStopFees, n).slice(0, -1),
+        returnIntermediateStopPins: padPins(s.returnIntermediateStopPins, n).slice(0, -1),
+        returnIntermediateStopTypes: padKinds(s.returnIntermediateStopTypes, n).slice(0, -1),
+      };
+    });
   }, []);
 
   /** Moves a stop in between from one place to another (dragged), with its place, fee and pin (TestFlight 29 Oct). */
@@ -1477,6 +1525,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
 
         let rows = buildRows(newQuotationId);
         if (countPastTrips(rows) > 0) rows = applyPastTripStatus(rows, pastChoice, tz);
+        if (isMonthly) rows = withSetDayOffset(rows, setDayOffset, tz);
 
         const res = await operatorService.bulkImportTrips(rows);
         if (!res || !res.imported) {
@@ -1506,7 +1555,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
         setSubmitting(false);
       }
     },
-    [allIssues, slot, savesNewQuotation, isMonthly, customerId, vehicleType, rateCategory, billingType, assignmentType, buildRows, tz],
+    [allIssues, slot, savesNewQuotation, isMonthly, setDayOffset, customerId, vehicleType, rateCategory, billingType, assignmentType, buildRows, tz],
   );
 
   /* ── Derived lookups ── */
@@ -1566,6 +1615,8 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     vehicleType,
     setVehicleType,
     isMonthly,
+    setDayOffset,
+    setSetDayOffset,
     /** Booked on calendar days: a monthly contract, or an extra trip on several days. */
     daysMode,
     extraDays,
@@ -1588,6 +1639,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     setEndpoint,
     addStop: (leg: 0 | 1, loc: LocationPick) => { keepApplied(); addStop(leg, loc); },
     removeStop: (leg: 0 | 1, index: number) => { keepApplied(); removeStop(leg, index); },
+    removeLastStop: (leg: 0 | 1) => { keepApplied(); removeLastStop(leg); },
     setReturnEndpoint,
     createLocation,
     createPinnedLocation,

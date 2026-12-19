@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { CalendarClock, Clock, GripVertical, Lock, MapPin, Plus, Route, Truck, Wallet, X } from 'lucide-react-native';
+import { CalendarCheck, CalendarClock, Clock, GripVertical, Lock, MapPin, Plus, Route, Truck, Wallet, X } from 'lucide-react-native';
 import { DragReorder } from '@/components/DragReorder';
 import { TRUCK_CLASSES, dateInZone, extraStopNote, findExtraStopRule, isStopReached, isTripRouteEditable, stopsEditMode, zonedWallTimeToUtcIso } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
@@ -28,10 +28,11 @@ import { Field, FormHeader, SaveBar, Section, formStyles } from '@/features/user
 import { PickerSheet, ValueTile, fmtDay, niceName, tap } from '../create/components/ui';
 import { WhenSheet, type WhenValue } from '../create/components/WhenSheet';
 import { TransitSheet, transitText } from '../create/components/TransitSheet';
-import { askPriceForAll, deltaText, moveTrips, tripsMadeWith, tripsMadeWithForPrice } from './movePlan';
+import { askOneWayForAll, askPriceForAll, deltaText, makeTripsOneWay, moveTrips, tripsMadeWith, tripsMadeWithForPrice } from './movePlan';
 import { ExtraStopSheet, type ExtraStopSheetValue } from './ExtraStopSheet';
 import { MovePlanSheet } from './MovePlanSheet';
 import { isMonthly, sortedStops, stopName } from '../details/tripDetailsModel';
+import { SetDayPicker } from '../sets/SetDayPicker';
 
 interface StopDraft {
   key: string;
@@ -166,6 +167,10 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
   const [classPicker, setClassPicker] = useState(false);
   const classOpen = !['Invoiced', 'Cancelled'].includes(status);
   const classChanged = classOpen && !!truckClass && truckClass !== initialClass;
+  // Monthly set (voice note 19 Dec): automatic, or a day the office picks.
+  const initialSetDay = ((trip as { set_day?: string | null }).set_day ?? null)?.slice(0, 10) ?? null;
+  const [setDay, setSetDay] = useState<string | null>(initialSetDay);
+  const setDayChanged = monthly && setDay !== initialSetDay;
   const [billing, setBilling] = useState(initialBilling);
   const [payout, setPayout] = useState(initialPayout);
 
@@ -213,7 +218,7 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
   const billingChanged = billingOpen && billing !== initialBilling;
   const payoutChanged = payoutOpen && payout !== initialPayout;
   const routeSave = routeOpen ? scheduleChanged || routeChanged : stopsOpen && (scheduleChanged || routeChanged);
-  const dirty = routeSave || billingChanged || payoutChanged || classChanged;
+  const dirty = routeSave || billingChanged || payoutChanged || classChanged || setDayChanged;
 
   const clear = (k: keyof Errors) => errors[k] && setErrors((prev) => ({ ...prev, [k]: undefined }));
 
@@ -342,7 +347,17 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
           routeSaved = true;
         }
       }
+      // Made one way here: offer the same on the trips created with it (TestFlight 19 Dec, a 5-day Ruh > Mak plan).
+      if (routeSaved && oneWay && initialStops.some((st) => st.leg_index > 0)) {
+        const madeWith = await tripsMadeWith(trip).catch(() => []);
+        const ids = await askOneWayForAll(madeWith);
+        if (ids.length) {
+          const r = await makeTripsOneWay(madeWith.filter((t) => ids.includes(t.id)));
+          if (r.failed.length) Alert.alert(`Made ${r.moved + 1} trips one way`, r.failed.map((x) => `${x.ref}: ${x.reason}`).join('\n'));
+        }
+      }
       if (classChanged) await operatorService.updateTripVehicleClass(trip.id, truckClass);
+      if (setDayChanged) await operatorService.setTripSetDay(trip.id, setDay);
       if (billingChanged || payoutChanged) {
         const price = {
           ...(billingChanged ? { billing_amount: parseFloat(billing) } : {}),
@@ -516,6 +531,14 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
             </TouchableOpacity>
           )) : null}
         </Section>
+
+        {monthly ? (
+          <Section title="Monthly set" Icon={CalendarCheck}>
+            <SetDayPicker
+              loadIso={start.date && start.time ? zonedWallTimeToUtcIso(start.date, start.time, tz) : trip.planned_start ?? null}
+              tz={tz} value={setDay} onChange={(v) => { tap(); setSetDay(v); }} />
+          </Section>
+        ) : null}
 
         <Section title="Truck class" Icon={Truck}>
           <ValueTile caption="Vehicle class" value={truckClass} placeholder="Pick a class" onPress={() => { if (classOpen) { tap(); setClassPicker(true); } }} />
