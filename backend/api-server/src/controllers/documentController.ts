@@ -241,7 +241,40 @@ export const uploadDocument = async (req: Request, res: Response) => {
     // A trip upload from the office can say which stop / step it belongs to, the
     // same tags the driver app writes, so it shows under that stop on the trip.
     let tripMeta: Record<string, unknown> | null = null;
-    if (entity_type === 'Trip' && (req.body.stop_id || req.body.operation)) {
+    let tripStatus: DocStatus | null = null;
+    const logEntry = entity_type === 'Trip' && typeof req.body.log_entry === 'string' ? req.body.log_entry.trim() : '';
+    if (logEntry) {
+      // Check timestamp's "Add picture" / "Add a send" (American team, 19 Dec: the office could not
+      // add or remove pictures there). `new`: a send of its own, on no stop yet, to check like the
+      // driver's. Otherwise the picture joins that send: same entry, same stop, and checked if the
+      // send already is, so adding a picture never reopens a checked send.
+      const trip = await prisma.trip.findFirst({ where: { id: entity_id, deletedAt: null }, select: { driver_workflow: true } });
+      if (!trip) return reject('Trip not found');
+      const customerApp = trip.driver_workflow === 'EXTERNAL_APP';
+      if (logEntry === 'new') {
+        tripMeta = {
+          operation: TRIP_LOG_OPERATION,
+          log_entry: `office-${randomUUID()}`,
+          placed_by: 'office',
+          added_by_office: true,
+          gps: { captured_at: new Date().toISOString() },
+          ...(customerApp ? { source: 'external_app_screenshot' } : {}),
+        };
+      } else {
+        if (!/^[\w:.-]{1,120}$/.test(logEntry)) return reject('Unknown send');
+        const same = await prisma.document.findMany({
+          where: { entity_type: 'Trip', entity_id, deletedAt: null, ai_extracted_json: { path: ['log_entry'], equals: logEntry } },
+          select: { status: true, ai_extracted_json: true },
+          orderBy: { createdAt: 'asc' },
+        });
+        if (!same.length) return reject('That send is not on this trip');
+        const base = (same[0].ai_extracted_json ?? {}) as Record<string, unknown>;
+        const keep = ['operation', 'log_entry', 'place', 'stop_id', 'leg_index', 'gps', 'source', 'log_placed', 'placed_by'];
+        tripMeta = Object.fromEntries(keep.filter((k) => base[k] !== undefined).map((k) => [k, base[k]]));
+        tripMeta.added_by_office = true;
+        if (base.stop_id && same.every((d) => d.status === DocStatus.Verified)) tripStatus = DocStatus.Verified;
+      }
+    } else if (entity_type === 'Trip' && (req.body.stop_id || req.body.operation)) {
       tripMeta = { source: 'office' };
       let stop: { id: string; actual_arrival: Date | null; actual_departure: Date | null } | null = null;
       if (typeof req.body.stop_id === 'string' && req.body.stop_id) {
@@ -277,7 +310,8 @@ export const uploadDocument = async (req: Request, res: Response) => {
         entity_id,
         doc_type: doc_type ? (doc_type as DocType) : null,
         documentTypeId: documentType?.id ?? null,
-        status: DocStatus.PendingReview,
+        status: tripStatus ?? DocStatus.PendingReview,
+        ...(tripStatus === DocStatus.Verified && userId ? { verified_by: userId } : {}),
         file_url: urlFor(primary),
         mime_type: primary.mimetype,
         folderId: targetFolderId,
