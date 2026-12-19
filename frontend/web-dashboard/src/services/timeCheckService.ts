@@ -72,6 +72,27 @@ export const timeCheckService = {
     await api.delete(`/trips/${tripId}/photos/${docId}`);
   },
 
+  /**
+   * The office adds pictures: to send `entry`, or `'new'` for a send of its own (on no stop yet,
+   * to check like the driver's). One document per picture, so each shows on its own. Returns the
+   * send's id.
+   */
+  async addPictures(tripId: string, files: File[], entry: string | 'new'): Promise<string> {
+    let into = entry;
+    for (const f of files) {
+      const form = new FormData();
+      form.append('file', f);
+      form.append('entity_type', 'Trip');
+      form.append('entity_id', tripId);
+      form.append('doc_type', 'Waybill');
+      form.append('log_entry', into);
+      const { data } = await api.post('/documents', form, { headers: { 'Content-Type': 'multipart/form-data' }, timeout: 120_000 });
+      const id = (data?.data?.ai_extracted_json as { log_entry?: string } | null)?.log_entry;
+      if (id) into = id;
+    }
+    return into;
+  },
+
   /** "Fill with AI": read the screenshots and save every sure time. */
   async autoCheck(tripId: string): Promise<AutoCheckResult> {
     const { data } = await api.post(`/trips/${tripId}/log/auto-check`, {}, { timeout: 120_000 });

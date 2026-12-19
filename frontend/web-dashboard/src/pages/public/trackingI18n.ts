@@ -39,6 +39,11 @@ const EN = {
   arrived: 'Arrived',
   left: 'left',
   nextStop: 'next stop',
+  nextStopLabel: 'Next stop',
+  lastUpdate: (at: string, place: string | null) => (place ? `Last update ${at} · near ${place}` : `Last update ${at}`),
+  loadedAt: (at: string) => `Loaded ${at}`,
+  deliveredAtTime: (at: string) => `Delivered ${at}`,
+  doneAt: (at: string) => `Done ${at}`,
   eta: 'ETA',
   due: 'Due',
   onTime: 'On time',
@@ -47,7 +52,6 @@ const EN = {
   expectedLate: (d: string) => `Expected ${d} late`,
   /** The customer-facing way to say a truck runs behind: the new time, not "late" (owner, 1 Dec). */
   updatedArrival: (at: string) => `Updated arrival ${at}`,
-  updatedTimes: 'Updated arrival times',
   delayed: 'Delayed',
   photos: 'Photos',
   proofOfDelivery: 'Proof of delivery',
@@ -57,7 +61,6 @@ const EN = {
   truck: 'Truck',
   driver: 'Driver',
   trip: 'Trip',
-  updated: (ago: string) => `Updated ${ago} · refreshes on its own`,
   refresh: 'Refresh',
   sharedBy: (b: string) => `Shared by ${b}`,
   ask: (b: string) => `Ask ${b}`,
@@ -103,19 +106,14 @@ const EN = {
   deliveredRecently: 'Delivered — last 30 days',
   noDelivered: 'No deliveries in the last 30 days.',
   arrivingSoon: (n: number) => n === 1 ? '1 truck arriving in the next hour' : `${n} trucks arriving in the next hour`,
-  runningLate: (n: number) => n === 1 ? '1 truck has an updated arrival time' : `${n} trucks have updated arrival times`,
-  seeLate: 'See them',
   tabAll: 'All',
   tabOnRoad: 'On the road',
   tabScheduled: 'Scheduled',
   tabDelivered: 'Delivered',
-  tabLate: 'Updated times',
   noneInTab: 'Nothing here right now.',
   monthSoFar: (month: string) => `${month} so far`,
   monthTrips: (n: number) => `${n} ${n === 1 ? 'trip' : 'trips'} delivered`,
   onTimePct: (pct: number) => `${pct}% on time`,
-  delayedTrips: (n: number) => `${n} delayed`,
-  mostly: (reason: string) => `mostly ${reason.toLowerCase()}`,
   podPhotos: (n: number) => (n === 1 ? '1 photo' : `${n} photos`),
   nextTrip: 'Next',
   moreTrips: (n: number) => `+${n} more ${n === 1 ? 'trip' : 'trips'} queued`,
@@ -169,6 +167,11 @@ const AR: Dict = {
   arrived: 'وصلت',
   left: 'غادرت',
   nextStop: 'المحطة التالية',
+  nextStopLabel: 'المحطة التالية',
+  lastUpdate: (at: string, place: string | null) => (place ? `آخر تحديث ${at} · قرب ${place}` : `آخر تحديث ${at}`),
+  loadedAt: (at: string) => `تم التحميل ${at}`,
+  deliveredAtTime: (at: string) => `تم التسليم ${at}`,
+  doneAt: (at: string) => `اكتملت ${at}`,
   eta: 'الوصول المتوقع',
   due: 'الموعد',
   onTime: 'في الموعد',
@@ -176,7 +179,6 @@ const AR: Dict = {
   arrivedLate: (d: string) => `وصلت متأخرة ${d}`,
   expectedLate: (d: string) => `يُتوقع التأخر ${d}`,
   updatedArrival: (at: string) => `موعد الوصول المحدّث ${at}`,
-  updatedTimes: 'مواعيد وصول محدّثة',
   delayed: 'متأخرة',
   photos: 'الصور',
   proofOfDelivery: 'إثبات التسليم',
@@ -186,7 +188,6 @@ const AR: Dict = {
   truck: 'الشاحنة',
   driver: 'السائق',
   trip: 'الرحلة',
-  updated: (ago: string) => `آخر تحديث ${ago} · يتحدّث تلقائيًا`,
   refresh: 'تحديث',
   sharedBy: (b: string) => `مشاركة من ${b}`,
   ask: (b: string) => `تواصل مع ${b}`,
@@ -231,19 +232,14 @@ const AR: Dict = {
   deliveredRecently: 'تم التسليم — آخر 30 يومًا',
   noDelivered: 'لا توجد عمليات تسليم في آخر 30 يومًا.',
   arrivingSoon: (n: number) => (n === 1 ? 'شاحنة واحدة تصل خلال الساعة القادمة' : `${n} شاحنات تصل خلال الساعة القادمة`),
-  runningLate: (n: number) => (n === 1 ? 'شاحنة واحدة بموعد وصول محدّث' : `${n} شاحنات بمواعيد وصول محدّثة`),
-  seeLate: 'عرضها',
   tabAll: 'الكل',
   tabOnRoad: 'في الطريق',
   tabScheduled: 'مجدولة',
   tabDelivered: 'تم التسليم',
-  tabLate: 'مواعيد محدّثة',
   noneInTab: 'لا يوجد شيء هنا حاليًا.',
   monthSoFar: (month: string) => `${month} حتى الآن`,
   monthTrips: (n: number) => `${n} رحلات مُسلّمة`,
   onTimePct: (pct: number) => `${pct}% في الموعد`,
-  delayedTrips: (n: number) => `${n} متأخرة`,
-  mostly: (reason: string) => `غالبًا: ${reason}`,
   podPhotos: (n: number) => `${n} صور`,
   nextTrip: 'التالية',
   moreTrips: (n: number) => `+${n} رحلات أخرى في الانتظار`,
@@ -265,6 +261,13 @@ const AR: Dict = {
     Weather: 'أحوال جوية على الطريق', Documentation: 'أوراق في الموقع', RouteBlocked: 'تحويلة على الطريق', Other: 'توقف قصير في الطريق',
   },
 };
+
+/**
+ * Delay reasons the trip page names: the road, the weather, the site. A reason about the
+ * truck itself ("Quick check on the truck") or an unnamed one reads as a fault, so the
+ * page leaves it out and just shows the time (owner, 18 Dec).
+ */
+const OUTSIDE_REASONS = new Set(['Traffic', 'Weather', 'RouteBlocked', 'CustomerNotReady', 'Documentation']);
 
 function initialLang(): TrackingLang {
   try {
@@ -338,8 +341,10 @@ export function useTrackingText(timezone: string) {
   }, [t]);
 
   const delayReason = useCallback((reason: string) => t.delayReasons[reason] ?? t.delayReasons.Other, [t]);
+  /** The reason as the trip page shows it — only causes outside the truck, else null (see OUTSIDE_REASONS). */
+  const outsideReason = useCallback((reason: string | null | undefined) => (reason && OUTSIDE_REASONS.has(reason) ? t.delayReasons[reason] : null), [t]);
 
-  return { lang, t, toggle, clock, time, day, dayKey, duration, km, ago, delayReason, rtl: lang === 'ar' };
+  return { lang, t, toggle, clock, time, day, dayKey, duration, km, ago, delayReason, outsideReason, rtl: lang === 'ar' };
 }
 
 export type TrackingText = ReturnType<typeof useTrackingText>;

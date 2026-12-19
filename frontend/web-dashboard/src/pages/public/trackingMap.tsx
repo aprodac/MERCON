@@ -18,7 +18,7 @@ import { TRACK_BLUE, TruckPuck, line } from './trackingParts';
  *    ("Load 1 +2"); tapping it zooms in, or lists the stops when they are at the same spot.
  *    Tapping a pin opens its stop in the list; tapping a stop in the list shows it here.
  *    Only the next and the last stop carry a name until the map is zoomed in.
- * 2. Live: a "Next: … · 00:55 · 14 km" chip on the map; the map follows the truck (truck and
+ * 2. Live: a "Next: … · ~00:55" chip on the map; the map follows the truck (truck and
  *    next stop in view) until the customer moves it, then a button brings it back. A truck
  *    that stopped reporting is grey, with "Last seen 07:40".
  * 3. Finished: the road driven goes light → dark green from start to end, and a soft ring
@@ -366,8 +366,8 @@ export function TrackingMap({ data, text, stopName, focus, onPick, expanded, onT
           <span className="min-w-0">
             <span className="block truncate text-xs font-semibold text-slate-900">{t.nextStopChip(stopName(nextIdx))}</span>
             <span className="block truncate text-[11px] text-slate-500" dir="ltr">
-              {[eta && eta.stop_index === nextIdx ? `~${text.clock(eta.arrival)}` : null, eta && eta.stop_index === nextIdx ? text.km(eta.distance_m) : null]
-                .filter(Boolean).join(' · ') || t.onTheWay}
+              {/* The arrival time only — "395 km" made the trip feel long (owner, 18 Dec). */}
+              {eta && eta.stop_index === nextIdx ? `~${text.clock(eta.arrival)}` : t.onTheWay}
             </span>
           </span>
         </button>
