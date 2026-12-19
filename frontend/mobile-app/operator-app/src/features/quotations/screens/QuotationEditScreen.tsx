@@ -139,6 +139,7 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
   const [isActive, setIsActive] = useState(src?.is_active ?? true);
   const [trucks, setTrucks] = useState(src?.trucks_committed != null ? String(src.trucks_committed) : '');
   const [tripsPerTruck, setTripsPerTruck] = useState(src?.trips_per_truck_month != null ? String(src.trips_per_truck_month) : '');
+  const [termsOpen, setTermsOpen] = useState(false);
 
   const [locations, setLocations] = useState<OperatorLocation[]>([]);
   const [picker, setPicker] = useState<{ kind: 'customer' } | { kind: 'stop'; key: string } | { kind: 'line' } | null>(null);
@@ -251,6 +252,7 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
     if (saving) return;
     const e = validate();
     setErrors(e);
+    if (e.trucks || e.trips) setTermsOpen(true);
     if (Object.keys(e).length) return;
 
     const first = going[0];
@@ -509,8 +511,34 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
               />
             </View>
           </View>
+          {/* Monthly result in one line, right under the rate (Mercon, 19 Dec: "no separate big section"). */}
+          {monthly && rateNum > 0 ? (
+            <View style={s.resultLine}>
+              <Text style={s.resultText}>
+                <Text style={s.resultStrong}>SAR {fmt(m.perTrip)}</Text> a trip · <Text style={s.resultStrong}>SAR {fmt(m.monthTotal ?? 0)}</Text> a month{m.trucks > 1 ? ` (${m.trucks} trucks)` : ''}
+              </Text>
+              {margin != null ? (
+                <Text style={[s.resultSub, margin < 0 && { color: Colors.error }]}>Left after driver: SAR {fmt(margin)} a trip{m.marginMonth != null ? ` · SAR ${fmt(m.marginMonth)} a month` : ''}</Text>
+              ) : null}
+            </View>
+          ) : null}
+          {/* Trucks and trips a month: folded under an arrow, open only when needed. */}
           {monthly ? (
-            <View style={s.monthlyBox}>
+            <View>
+              <TouchableOpacity
+                style={s.termsToggle}
+                activeOpacity={0.7}
+                onPress={() => { tap(); setTermsOpen((o) => !o); }}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: termsOpen }}
+              >
+                <Text style={s.termsToggleText}>
+                  Trucks and trips a month <Text style={s.termsToggleSub}>· {m.trucks} truck{m.trucks > 1 ? 's' : ''}, {m.tripsPerTruck} trips each</Text>
+                </Text>
+                <ChevronDown size={18} color={Colors.gray500} style={termsOpen ? { transform: [{ rotate: '180deg' }] } : undefined} />
+              </TouchableOpacity>
+              {termsOpen ? (
+                <View style={s.monthlyBox}>
               <View style={formStyles.row}>
                 <View style={{ flex: 1 }}>
                   <Field
@@ -546,18 +574,13 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
                 })}
               </View>
             </View>
-          ) : null}
-          {rateNum > 0 ? (
-            <View style={s.summary}>
-              {monthly ? (
-                <>
-                  <SummaryRow label={`Per trip (month ÷ ${m.tripsPerTruck})`} value={`SAR ${fmt(m.perTrip)}`} />
-                  <SummaryRow label={`A month · ${m.trucks} truck${m.trucks > 1 ? 's' : ''}, ${m.trucks * m.tripsPerTruck} trips`} value={`SAR ${fmt(m.monthTotal ?? 0)}`} strong />
-                </>
               ) : null}
-              {margin != null ? <SummaryRow label="Left after driver payout, per trip" value={`SAR ${fmt(margin)}`} strong tone={margin < 0 ? Colors.error : undefined} /> : null}
-              {monthly && margin != null && m.marginMonth != null ? <SummaryRow label="Left after driver payout, a month" value={`SAR ${fmt(m.marginMonth)}`} tone={m.marginMonth < 0 ? Colors.error : undefined} /> : null}
-              {!monthly && margin == null ? <SummaryRow label="Customer pays per trip" value={`SAR ${fmt(rateNum)}`} strong /> : null}
+            </View>
+          ) : null}
+          {!monthly && rateNum > 0 ? (
+            <View style={s.summary}>
+              {margin != null ? <SummaryRow label="Left after driver payout" value={`SAR ${fmt(margin)}`} strong tone={margin < 0 ? Colors.error : undefined} /> : null}
+              {margin == null ? <SummaryRow label="Customer pays per trip" value={`SAR ${fmt(rateNum)}`} strong /> : null}
             </View>
           ) : null}
           {warnings.map((w) => <Text key={w.text} style={s.warn}>{w.text}</Text>)}
@@ -687,7 +710,14 @@ const s = StyleSheet.create({
   resetText: { fontSize: 12, fontWeight: '600', color: Colors.gray500 },
   returnDefault: { fontSize: 14, fontWeight: '600', color: Colors.charcoal },
   returnHint: { fontSize: 12, fontWeight: '400', color: Colors.gray500 },
-  monthlyBox: { gap: 8, padding: 12, borderRadius: 12, backgroundColor: Colors.gray50, borderWidth: 1, borderColor: Colors.gray200 },
+  resultLine: { gap: 2, marginTop: -2 },
+  resultText: { fontSize: 13, color: Colors.gray600 },
+  resultStrong: { fontWeight: '800', color: Colors.charcoal },
+  resultSub: { fontSize: 12, color: Colors.gray500 },
+  termsToggle: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: Colors.gray200, backgroundColor: Colors.white },
+  termsToggleText: { flex: 1, fontSize: 13, fontWeight: '700', color: Colors.charcoal },
+  termsToggleSub: { fontWeight: '500', color: Colors.gray500 },
+  monthlyBox: { gap: 8, padding: 12, marginTop: 8, borderRadius: 12, backgroundColor: Colors.gray50, borderWidth: 1, borderColor: Colors.gray200 },
   chipSm: { paddingHorizontal: 10, height: 30, borderRadius: 999, borderWidth: 1, borderColor: Colors.gray200, backgroundColor: Colors.white, justifyContent: 'center' },
   chipSmText: { fontSize: 12, fontWeight: '600', color: Colors.gray700 },
   warn: { fontSize: 12, color: Colors.warning, fontWeight: '600' },
