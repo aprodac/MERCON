@@ -11,6 +11,7 @@ import { dutyEndsAt, dutyHours, dutyStopsShown, isDutyCategory, formatTripStatus
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
 import { niceName } from '../create/components/ui';
 import { legLabel, liveLegOf, splitLegs } from '../tripLegs';
+import { monthlyTripShare } from '@mercon/shared-types';
 
 export type Stop = OperatorTripStop;
 
@@ -367,7 +368,7 @@ export function moneyOf(t: OperatorTripDetail): Money {
   let billing = rawBilling;
   if (monthly) {
     const rate = num(t.quotation?.rate);
-    billing = rate > 0 ? Math.round((rate / 30) * 100) / 100 : rawBilling > 3000 ? Math.round((rawBilling / 30) * 100) / 100 : rawBilling;
+    billing = rate > 0 ? monthlyTripShare(rate, t.quotation as any) : rawBilling > 3000 ? monthlyTripShare(rawBilling, t.quotation as any) : rawBilling;
   }
 
   const co = num(t.co_driver_payout);

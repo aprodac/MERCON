@@ -607,6 +607,10 @@ export interface OperatorQuotationDetail {
   valid_from?: string | null;
   valid_to?: string | null;
   is_active: boolean;
+  /** Monthly lines: trucks on the contract (null = 1). */
+  trucks_committed?: number | null;
+  /** Monthly lines: trips one truck does a month (null = 30). */
+  trips_per_truck_month?: number | null;
   stops?: {
     id: string;
     sequence: number;

@@ -1,3 +1,4 @@
+import { monthlyTripShare } from '@mercon/shared-types';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, MapPin, Banknote, Tag, Calendar, FileText, CheckCircle2, Loader2 } from 'lucide-react';
@@ -379,7 +380,7 @@ export default function QuotationFormDialog({
             {(pricingBasis === 'PER_MONTH' || billingType?.toLowerCase().includes('monthly')) && parseFloat(price || '0') > 0 && (
               <div className="p-2.5 rounded-lg bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 flex items-center justify-between text-xs font-bold text-purple-900 dark:text-purple-200">
                 <span>Monthly Rate: <strong className="font-mono">{cur()} {parseFloat(price).toLocaleString()}/mo</strong></span>
-                <span>Daily Rate Breakdown (1/30): <strong className="font-mono">{cur()} {(parseFloat(price) / 30).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day</strong></span>
+                <span>Per trip (30 trips a month): <strong className="font-mono">{cur()} {monthlyTripShare(price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/trip</strong></span>
               </div>
             )}
 

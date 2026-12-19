@@ -6,6 +6,7 @@
  */
 
 import { TripStatus } from '@prisma/client';
+import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
 import { parseOptionalFloat } from './uuid';
 
 export type Money = number | string | null | undefined | { toNumber(): number };
@@ -26,7 +27,7 @@ export interface BackendTripFinancialInputs {
   billing_amount?: Money;
   applied_rate?: Money;
   rateCard?: { base_price?: Money; driver_payout?: Money };
-  quotation?: { rate?: Money; driver_payout?: Money; pricing_basis?: string };
+  quotation?: { rate?: Money; driver_payout?: Money; pricing_basis?: string; trips_per_truck_month?: number | null };
 
   driver_payout?: Money;
   co_driver_payout?: Money;
@@ -241,15 +242,18 @@ export function calculateBackendTripFinancials(trip: BackendTripFinancialInputs)
   const operatingDays = days > 0 ? days : 1;
 
   if (isMonthly) {
+    // One trip's share of the monthly rate: ÷ the trips a truck does a month (30 unless the
+    // quotation says — shared-types quotationPricing). "dailyRate" is that share.
+    const tripsMonth = tripsPerTruckMonth(trip.quotation);
     if (quotationRate > 0) {
       monthlyRate = quotationRate;
-      dailyRate = Number((monthlyRate / 30).toFixed(2));
+      dailyRate = monthlyTripShare(monthlyRate, trip.quotation);
     } else if (rawBaseBilling > 3000) {
       monthlyRate = rawBaseBilling;
-      dailyRate = Number((monthlyRate / 30).toFixed(2));
+      dailyRate = monthlyTripShare(monthlyRate, trip.quotation);
     } else {
       dailyRate = rawBaseBilling;
-      monthlyRate = Number((dailyRate * 30).toFixed(2));
+      monthlyRate = Number((dailyRate * tripsMonth).toFixed(2));
     }
 
     perTripBilling = days > 1 ? Number((dailyRate * days).toFixed(2)) : dailyRate;

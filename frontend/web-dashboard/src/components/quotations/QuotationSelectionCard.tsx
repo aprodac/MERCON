@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
 import { useQuery } from '@tanstack/react-query';
 import {
   Sparkles,
@@ -191,7 +192,7 @@ export default function QuotationSelectionCard({
                       </div>
                       {isMonthly && rawRate > 0 && (
                         <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-300 block">
-                          ≈ {cur()} {(rawRate / 30).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                          ≈ {cur()} {monthlyTripShare(rawRate, selectedQuotation as any).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / trip · {tripsPerTruckMonth(selectedQuotation as any)} trips a month
                         </span>
                       )}
                     </>

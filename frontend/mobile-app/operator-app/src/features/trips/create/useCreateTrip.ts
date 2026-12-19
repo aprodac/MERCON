@@ -1291,7 +1291,7 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
 
   /* ── Money ── */
   const money = useMemo(() => {
-    const perTrip = perTripBilling(slot, billingType);
+    const perTrip = perTripBilling(slot, billingType, (slot as any).matchedRateCard);
     const fees = [...(slot.intermediateStopFees || []), ...(slot.returnIntermediateStopFees || [])].reduce((a, f) => a + num(f), 0);
     const chargesTotal = charges.reduce((a, c) => a + num(c.amount), 0);
     const billing = perTrip + fees + chargesTotal;

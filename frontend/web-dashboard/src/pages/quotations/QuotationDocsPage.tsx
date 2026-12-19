@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -212,7 +213,7 @@ export default function QuotationDocsPage() {
                 const pbRaw = String(quotation.pricing_basis || '').toUpperCase();
                 const opRaw = String(quotation.operation_type || quotation.billing_type || '').toUpperCase();
                 const isMonthlyRate = pbRaw === 'PER_MONTH' || pbRaw === 'PER MONTH' || (pbRaw === '' && opRaw.includes('MONTH'));
-                const dailyBreakdown = isMonthlyRate ? currentRate / 30 : null;
+                const dailyBreakdown = isMonthlyRate ? monthlyTripShare(currentRate, quotation as any) : null;
 
                 return (
                   <>
@@ -227,7 +228,7 @@ export default function QuotationDocsPage() {
                     </span>
                     {isMonthlyRate && currentRate > 0 && (
                       <span className="text-[10px] font-bold text-purple-600 dark:text-purple-400 block font-sans">
-                        ≈ {cur()} {dailyBreakdown?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                        ≈ {cur()} {dailyBreakdown?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / trip
                       </span>
                     )}
                   </>

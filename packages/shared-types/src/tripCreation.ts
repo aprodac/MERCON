@@ -5,6 +5,7 @@
  * how to turn a local date + time into UTC (the web uses date-fns-tz, the
  * operator app uses `zonedWallTimeToUtcIso` below).
  */
+import { tripsPerTruckMonth, type QuotationTermsLike } from './quotationPricing';
 import { buildTripStops, isRoundTripCategory, type BuiltTripStop } from './tripRoute';
 import { quotationMatchesRoute, type RouteLegs, type RouteStopRef } from './quotationMatching';
 import { normalizeSaudiPlate } from './saudiPlate';
@@ -588,10 +589,13 @@ export interface TripImportRow {
 const isMonthlyBilling = (slot: TripSlotDraft, billingType: string) =>
   slot.pricingBasis === 'Per Month' || slot.pricingBasis === 'PER_MONTH' || (billingType || '').toLowerCase().includes('monthly');
 
-/** The customer rate billed on one trip: a monthly rate is spread over 30 days. */
-export function perTripBilling(slot: Pick<TripSlotDraft, 'billingAmount' | 'pricingBasis'>, billingType: string): number {
+/**
+ * The customer rate billed on one trip: a monthly rate is spread over the trips one truck does a
+ * month (`terms.trips_per_truck_month`, 30 when the quotation doesn't say — quotationPricing).
+ */
+export function perTripBilling(slot: Pick<TripSlotDraft, 'billingAmount' | 'pricingBasis'>, billingType: string, terms?: QuotationTermsLike | null): number {
   const base = Number(slot.billingAmount) || 0;
-  return isMonthlyBilling(slot as TripSlotDraft, billingType) && base > 0 ? base / 30 : base;
+  return isMonthlyBilling(slot as TripSlotDraft, billingType) && base > 0 ? base / tripsPerTruckMonth(terms) : base;
 }
 
 /** Whole days from one YYYY-MM-DD to another (negative if earlier). */
@@ -784,7 +788,7 @@ export function buildTripRows(input: TripRowsInput): TripImportRow[] {
 
       const outboundFeesSum = (slot.intermediateStopFees || []).reduce((sum, f) => sum + (Number(f) || 0), 0);
       const returnFeesSum = (slot.returnIntermediateStopFees || []).reduce((sum, f) => sum + (Number(f) || 0), 0);
-      const totalAmount = perTripBilling(slot, billingType) + outboundFeesSum + returnFeesSum;
+      const totalAmount = perTripBilling(slot, billingType, slot.matchedRateCard as QuotationTermsLike | null | undefined) + outboundFeesSum + returnFeesSum;
 
       const origin = (slot.origin || '').trim();
       const destination = (slot.destination || '').trim();

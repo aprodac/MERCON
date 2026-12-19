@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
+import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -535,7 +536,7 @@ export function useCreateTripForm() {
                       ? false
                       : (card.billing_type || '').toLowerCase().includes('monthly');
 
-                    const perTripAmount = isMonthlyRate ? Math.round((cardRate / 30) * 100) / 100 : cardRate;
+                    const perTripAmount = isMonthlyRate ? monthlyTripShare(cardRate, card as any) : cardRate;
                     return {
                       ...slot,
                       matchedRateCard: card,

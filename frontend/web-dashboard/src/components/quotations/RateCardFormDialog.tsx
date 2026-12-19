@@ -1,3 +1,4 @@
+import { monthlyTripShare } from '@mercon/shared-types';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, Building2, Loader2, Receipt, MapPin, Banknote, Tag, Sparkles, Calendar, FileText } from 'lucide-react';
@@ -402,7 +403,7 @@ export default function QuotationFormDialog({
             {(pricingBasis === 'PER_MONTH' || billingType?.toLowerCase().includes('monthly')) && parseFloat(price || '0') > 0 && (
               <div className="p-2.5 rounded-lg bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-800 flex items-center justify-between text-xs font-bold text-purple-900 dark:text-purple-200">
                 <span>Monthly Rate: <strong className="font-mono">{cur()} {parseFloat(price).toLocaleString()}/mo</strong></span>
-                <span>Daily Rate Breakdown (1/30): <strong className="font-mono">{cur()} {(parseFloat(price) / 30).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day</strong></span>
+                <span>Per trip (30 trips a month): <strong className="font-mono">{cur()} {monthlyTripShare(price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/trip</strong></span>
               </div>
             )}
 
@@ -410,9 +411,9 @@ export default function QuotationFormDialog({
             {billingType?.toLowerCase().includes('monthly') && price && !isNaN(Number(price)) && Number(price) > 0 && (
               <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400 bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 p-2.5 rounded-lg space-y-0.5">
                 <div className="font-bold text-emerald-900 dark:text-emerald-300 flex items-center gap-1">
-                  <span>Daily operational equivalent:</span>
+                  <span>Per trip (30 trips a month):</span>
                   <span className="font-mono text-emerald-700 dark:text-emerald-400 font-extrabold">
-                    {cur(currency)} {(Number(price) / 30).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / day
+                    {cur(currency)} {monthlyTripShare(price).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} / trip
                   </span>
                 </div>
                 <div className="text-[10px] text-slate-500 dark:text-slate-400">

@@ -1,5 +1,5 @@
 import { DatePicker } from '@/components/ui/date-picker';
-import { formatQuotationRef } from '@mercon/shared-types';
+import { formatQuotationRef, lineMoney, pricingChecks, routeChecks, TRIP_FREQUENCY_PRESETS, type PricingCheck, type RouteBuilderStop } from '@mercon/shared-types';
 import { resolveTaxonomyOption } from '@/utils/taxonomyRegistry';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -27,11 +27,12 @@ import {
   Printer,
   Coins,
   Clock,
-  Truck
+  Truck,
+  ChevronDown
 } from 'lucide-react';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import LocationCombobox from '@/components/quotations/LocationCombobox';
+import RouteBuilder, { reverseOf, type RouteRow } from '@/components/quotations/RouteBuilder';
 import { CustomerSelectionCard } from '@/components/quotations/CustomerSelectionCard';
 import { QuotationPrintModal } from '@/components/quotations/QuotationPrintModal';
 import { QuotationReviewDialog } from '@/components/quotations/QuotationReviewDialog';
@@ -55,7 +56,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
-import { SortableList, DragGrip, arrayMove } from '@/components/ui/SortableList';
 import { appCurrency, cur } from '@/lib/currency';
 
 export interface QuotationLineItem {
@@ -71,7 +71,13 @@ export interface QuotationLineItem {
   driverPayout: string;
   currency: string;
   sourceVehicleLabel: string;
-  viaStops: Array<{ id: string; locationId: string; locationName?: string }>;
+  viaStops: Array<{ id: string; locationId: string; locationName?: string; kind?: 'Pickup' | 'Dropoff' }>;
+  /** Round trips: the return leg stop by stop. null/absent: the way out backwards (far end → start). */
+  returnStops?: RouteRow[] | null;
+  /** Monthly lines: trucks on the contract (blank = 1). */
+  trucks?: string;
+  /** Monthly lines: trips one truck does a month (blank = 30). */
+  tripsPerTruck?: string;
   /**
    * More vehicle classes on the same route (owner, 16 Dec: "under route 1 itself … a 10 TON and a
    * 40 FEET quotation … only the vehicle class changing"). Everything else — origin, destination,
@@ -136,6 +142,208 @@ const createEmptyLine = (overrides?: Partial<QuotationLineItem>): QuotationLineI
   viaStops: [],
   ...overrides,
 });
+
+/** The going leg as one ordered list: start, the stops between, the end. */
+function goingRows(line: QuotationLineItem): RouteRow[] {
+  return [
+    { id: 'going-start', locationId: line.originLocationId, locationName: line.originName, kind: 'Pickup' },
+    ...line.viaStops,
+    { id: 'going-end', locationId: line.destinationLocationId, locationName: line.destinationName, kind: 'Dropoff' },
+  ];
+}
+
+/** Back from the ordered list into the line's start, stops between and end. */
+function fromGoingRows(rows: RouteRow[]): Pick<QuotationLineItem, 'originLocationId' | 'originName' | 'destinationLocationId' | 'destinationName' | 'viaStops'> {
+  const first = rows[0];
+  const last = rows[rows.length - 1];
+  return {
+    originLocationId: first?.locationId ?? '',
+    originName: first?.locationName,
+    destinationLocationId: last?.locationId ?? '',
+    destinationName: last?.locationName,
+    viaStops: rows.slice(1, -1).map((r) => ({ id: r.id.startsWith('going-') ? `via-${Math.random().toString(36).slice(2, 8)}` : r.id, locationId: r.locationId, locationName: r.locationName, kind: r.kind ?? 'Dropoff' })),
+  };
+}
+
+const isRoundTrip = (line: QuotationLineItem) => line.lineType === 'ROUND_TRIP';
+
+/** The line's stops as the shared checks read them. */
+function builderStops(line: QuotationLineItem): RouteBuilderStop[] {
+  const toStop = (r: RouteRow, i: number, n: number, leg: 0 | 1): RouteBuilderStop => ({
+    locationId: r.locationId || null,
+    name: r.locationName || null,
+    kind: i === 0 ? 'Pickup' : i === n - 1 ? 'Dropoff' : r.kind ?? 'Dropoff',
+    leg,
+  });
+  const going = goingRows(line);
+  const ret = isRoundTrip(line) ? line.returnStops ?? reverseOf(going) : [];
+  return [...going.map((r, i) => toStop(r, i, going.length, 0)), ...ret.map((r, i) => toStop(r, i, ret.length, 1))];
+}
+
+/** Everything the form says about a line before saving: errors block, warnings don't. */
+function lineChecks(line: QuotationLineItem): PricingCheck[] {
+  const rows = [
+    { rate: line.rate, driverPayout: line.driverPayout, pricingBasis: line.pricingBasis },
+    ...(line.extraClasses ?? []),
+  ];
+  return [
+    ...routeChecks(builderStops(line), isRoundTrip(line)),
+    ...rows.flatMap((r) => pricingChecks({ rate: r.rate, driver_payout: r.driverPayout, pricing_basis: r.pricingBasis, trucks_committed: line.trucks, trips_per_truck_month: line.tripsPerTruck })),
+  ];
+}
+
+/** Start-from shapes for a route line; everything stays editable after. */
+const ROUTE_TEMPLATES: Array<{ key: string; label: string; apply: (l: QuotationLineItem) => Partial<QuotationLineItem> }> = [
+  { key: 'one-way', label: 'One-way', apply: () => ({ lineType: 'SINGLE_TRIP', returnStops: null }) },
+  { key: 'round', label: 'Round trip', apply: () => ({ lineType: 'ROUND_TRIP', returnStops: null }) },
+  {
+    key: 'multi-drop',
+    label: 'Multi-drop',
+    apply: (l) => ({
+      lineType: 'SINGLE_TRIP',
+      viaStops: l.viaStops.length ? l.viaStops : [{ id: `via-${Math.random().toString(36).slice(2, 8)}`, locationId: '', kind: 'Dropoff' }],
+    }),
+  },
+  {
+    key: 'return-elsewhere',
+    label: 'Return load from another city',
+    apply: (l) => ({
+      lineType: 'ROUND_TRIP',
+      returnStops: [
+        { id: `ret-${Math.random().toString(36).slice(2, 8)}`, locationId: '', kind: 'Pickup' },
+        { id: `ret-${Math.random().toString(36).slice(2, 8)}`, locationId: l.originLocationId, locationName: l.originName, kind: 'Dropoff' },
+      ],
+    }),
+  },
+  {
+    key: 'monthly',
+    label: 'Monthly dedicated truck',
+    apply: (l) => ({ pricingBasis: 'PER_MONTH', trucks: l.trucks || '1', tripsPerTruck: l.tripsPerTruck || '' }),
+  },
+];
+
+const fmtMoney = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+/**
+ * Under a route's rates: the monthly terms (trucks, trips a truck does a month) and what each rate
+ * comes to — per trip, a month for all trucks, the driver and the margin — before anything is saved.
+ */
+function LineTermsAndPreview({ line, onChange }: { line: QuotationLineItem; onChange: (key: 'trucks' | 'tripsPerTruck', value: string) => void }) {
+  const rows = [
+    { id: 'main', vehicleClass: line.vehicleClass, rate: line.rate, driverPayout: line.driverPayout, pricingBasis: line.pricingBasis },
+    ...(line.extraClasses ?? []),
+  ];
+  const monthly = rows.some((r) => r.pricingBasis === 'PER_MONTH');
+  const checks = lineChecks(line);
+  const priced = rows.filter((r) => parseFloat(r.rate) > 0);
+  const [open, setOpen] = useState(false);
+  const t = lineMoney({ trucks_committed: line.trucks, trips_per_truck_month: line.tripsPerTruck });
+  return (
+    <div className="space-y-2">
+      {/* What each rate bills, one line per vehicle class (Mercon, 19 Dec: "no separate big section"). */}
+      {priced.length > 0 && (
+        <div className="space-y-0.5 px-1">
+          {priced.map((r) => {
+            const m = lineMoney({ rate: r.rate, driver_payout: r.driverPayout, pricing_basis: r.pricingBasis, trucks_committed: line.trucks, trips_per_truck_month: line.tripsPerTruck });
+            const pay = parseFloat(r.driverPayout) > 0;
+            return (
+              <div key={r.id} className="flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                {rows.length > 1 && <span className="font-bold text-slate-600 dark:text-slate-300">{r.vehicleClass || 'Vehicle'}:</span>}
+                <span><b className="tabular-nums text-slate-800 dark:text-slate-100">{fmtMoney(m.perTrip)}</b> {cur()} a trip</span>
+                {m.basis === 'PER_MONTH' && (
+                  <span>· <b className="tabular-nums text-slate-800 dark:text-slate-100">{fmtMoney(m.monthTotal ?? 0)}</b> {cur()} a month{m.trucks > 1 ? ` (${m.trucks} trucks)` : ''}</span>
+                )}
+                {pay && (
+                  <span className={m.marginPerTrip < 0 ? 'text-rose-600 font-bold' : ''}>· left after driver {fmtMoney(m.marginPerTrip)} a trip{m.marginMonth != null ? `, ${fmtMoney(m.marginMonth)} a month` : ''}</span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Trucks and trips a month: folded under an arrow, opened only when needed. */}
+      {monthly && (
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="w-full flex items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-left hover:border-sky-400 transition-colors"
+        >
+          <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+            Trucks and trips a month
+            <span className="ml-1.5 font-semibold text-slate-400">· {t.trucks} truck{t.trucks > 1 ? 's' : ''}, {t.tripsPerTruck} trips each</span>
+          </span>
+          <ChevronDown className={cn('h-4 w-4 text-slate-400 transition-transform', open && 'rotate-180')} />
+        </button>
+      )}
+      {monthly && open && (
+        <div className="rounded-xl border border-sky-200 bg-sky-50/60 dark:border-sky-900 dark:bg-sky-950/30 p-3 space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Trucks</Label>
+              <Input
+                type="number"
+                min={1}
+                value={line.trucks ?? ''}
+                onChange={(e) => onChange('trucks', e.target.value)}
+                placeholder="1"
+                aria-label="Trucks on the contract"
+                className="h-8.5 text-xs font-extrabold rounded-xl bg-white dark:bg-[#2D2B2C]"
+              />
+              <p className="text-[10px] text-slate-500">The rate is per truck; the month is the rate × trucks.</p>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Trips per truck per month</Label>
+              <Input
+                type="number"
+                min={1}
+                value={line.tripsPerTruck ?? ''}
+                onChange={(e) => onChange('tripsPerTruck', e.target.value)}
+                placeholder="30"
+                aria-label="Trips per truck per month"
+                className="h-8.5 text-xs font-extrabold rounded-xl bg-white dark:bg-[#2D2B2C]"
+              />
+              <div className="flex flex-wrap gap-1">
+                {TRIP_FREQUENCY_PRESETS.map((p) => (
+                  <button
+                    key={p.trips}
+                    type="button"
+                    onClick={() => onChange('tripsPerTruck', String(p.trips))}
+                    className={cn(
+                      'rounded-full border px-2 py-0.5 text-[10px] font-bold transition-colors',
+                      Number(line.tripsPerTruck || 30) === p.trips
+                        ? 'border-sky-600 bg-sky-600 text-white'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-sky-500 dark:bg-slate-900 dark:border-slate-700 dark:text-slate-300',
+                    )}
+                  >
+                    {p.label} · {p.trips}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {checks.length > 0 && (
+        <ul className="space-y-1">
+          {checks.map((c, i) => (
+            <li
+              key={i}
+              className={cn(
+                'flex items-start gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold',
+                c.level === 'error' ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300' : 'bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300',
+              )}
+            >
+              <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-px" /> {c.text}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean }) {
   const navigate = useNavigate();
@@ -288,7 +496,10 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
     setValidFrom(existingQuotation.valid_from ? existingQuotation.valid_from.substring(0, 10) : '');
     setValidTo(existingQuotation.valid_to ? existingQuotation.valid_to.substring(0, 10) : '');
 
-    const stopsArr = existingQuotation.stops || [];
+    const allStops = [...(existingQuotation.stops || [])].sort((a: any, b: any) => (a.leg_index ?? 0) - (b.leg_index ?? 0) || (a.sequence ?? 0) - (b.sequence ?? 0));
+    // The return leg is its own list; only the going leg gives start, stops between and end.
+    const stopsArr = allStops.filter((s: any) => (s.leg_index ?? 0) === 0);
+    const returnArr = allStops.filter((s: any) => (s.leg_index ?? 0) === 1);
     const pickupStop = stopsArr.find((s: any) => s.stop_type === 'Pickup' || s.sequence === 1) || stopsArr[0];
     const dropoffStops = stopsArr.filter((s: any) => s.stop_type === 'Dropoff');
     const dropoffStop = dropoffStops.length > 0 ? dropoffStops[dropoffStops.length - 1] : (stopsArr.length > 1 ? stopsArr[stopsArr.length - 1] : null);
@@ -306,7 +517,17 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
         id: `via-${idx}`,
         locationId: s.locationId || (s as any).location_id || '',
         locationName: s.source_label || s.location?.name || '',
+        kind: s.stop_type === 'Pickup' ? ('Pickup' as const) : ('Dropoff' as const),
       }));
+    const returnStops: RouteRow[] | null = returnArr.length >= 2
+      ? returnArr.map((s: any, idx: number) => ({
+          id: `ret-${idx}`,
+          locationId: s.locationId || s.location_id || '',
+          locationName: s.source_label || s.location?.name || '',
+          kind: s.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff',
+        }))
+      : null;
+    const eq = existingQuotation as any;
 
     setLineItems([
       {
@@ -323,6 +544,9 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
         currency: existingQuotation.currency || appCurrency(),
         sourceVehicleLabel: existingQuotation.source_vehicle_label || '',
         viaStops: restStops,
+        returnStops,
+        trucks: eq.trucks_committed != null ? String(eq.trucks_committed) : '',
+        tripsPerTruck: eq.trips_per_truck_month != null ? String(eq.trips_per_truck_month) : '',
       },
     ]);
   }, [isEdit, existingQuotation]);
@@ -377,6 +601,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
       ...lineToCopy,
       id: `line-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       viaStops: lineToCopy.viaStops.map((v) => ({ ...v, id: `via-${Date.now()}-${Math.random()}` })),
+      returnStops: lineToCopy.returnStops ? lineToCopy.returnStops.map((r) => ({ ...r, id: `ret-${Date.now()}-${Math.random()}` })) : null,
       extraClasses: (lineToCopy.extraClasses ?? []).map((c) => ({ ...c, id: `class-${Date.now()}-${Math.random()}` })),
     });
     setLineItems((prev) => [...prev.slice(0, index + 1), duplicatedLine, ...prev.slice(index + 1)]);
@@ -421,41 +646,8 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
               ...line,
               viaStops: [
                 ...line.viaStops,
-                { id: `via-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`, locationId: '' },
+                { id: `via-${Date.now()}-${Math.random().toString(36).substring(2, 5)}`, locationId: '', kind: 'Dropoff' as const },
               ],
-            }
-          : line
-      )
-    );
-  };
-
-  /** Drag a via stop to another place on the route (TestFlight 31 Oct: "dragging … some stop"). */
-  const handleMoveViaStop = (lineIndex: number, from: number, to: number) => {
-    setLineItems((prev) =>
-      prev.map((line, idx) => (idx === lineIndex ? { ...line, viaStops: arrayMove(line.viaStops, from, to) } : line))
-    );
-  };
-
-  const handleRemoveViaStop = (lineIndex: number, viaIndex: number) => {
-    setLineItems((prev) =>
-      prev.map((line, idx) =>
-        idx === lineIndex
-          ? {
-              ...line,
-              viaStops: line.viaStops.filter((_, i) => i !== viaIndex),
-            }
-          : line
-      )
-    );
-  };
-
-  const handleUpdateViaStop = (lineIndex: number, viaIndex: number, locationId: string, locationName?: string) => {
-    setLineItems((prev) =>
-      prev.map((line, idx) =>
-        idx === lineIndex
-          ? {
-              ...line,
-              viaStops: line.viaStops.map((via, i) => (i === viaIndex ? { ...via, locationId, locationName: locationName || via.locationName || locationId } : via)),
             }
           : line
       )
@@ -531,13 +723,17 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
 
     for (let i = 0; i < lineItems.length; i++) {
       const item = lineItems[i];
-      if (!item.originLocationId && !item.originName) {
-        setFormError(`Line #${i + 1}: Origin pickup location is required.`);
+      const blocking = lineChecks(item).find((c) => c.level === 'error');
+      if (blocking) {
+        setFormError(`Route #${i + 1}: ${blocking.text}`);
         return false;
       }
-      if (!item.destinationLocationId && !item.destinationName) {
-        setFormError(`Line #${i + 1}: Destination dropoff location is required.`);
-        return false;
+      for (const [key, word] of [['trucks', 'Trucks'], ['tripsPerTruck', 'Trips per truck per month']] as const) {
+        const v = item[key];
+        if (v && (!/^\d+$/.test(v) || Number(v) < 1 || Number(v) > 1000)) {
+          setFormError(`Route #${i + 1}: ${word} must be a whole number from 1 to 1000.`);
+          return false;
+        }
       }
       const numRate = parseFloat(item.rate);
       if (isNaN(numRate) || !isFinite(numRate) || numRate <= 0 || numRate > 999999999.99) {
@@ -629,11 +825,23 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
           source_vehicle_label: line.sourceVehicleLabel || line.vehicleClass,
           valid_from: validFrom || undefined,
           valid_to: validTo || undefined,
-          stops: [
-            ...(line.originLocationId || origName ? [{ sequence: 1, locationId: line.originLocationId || null, location_id: line.originLocationId || null, source_label: origName || null, stop_type: 'Pickup' as const }] : []),
-            ...line.viaStops.map((v, i) => ({ sequence: i + 2, locationId: v.locationId || null, location_id: v.locationId || null, source_label: v.locationName || null, stop_type: 'Rest' as const })),
-            ...(line.destinationLocationId || destName ? [{ sequence: line.viaStops.length + 2, locationId: line.destinationLocationId || null, location_id: line.destinationLocationId || null, source_label: destName || null, stop_type: 'Dropoff' as const }] : []),
-          ],
+          trucks_committed: line.pricingBasis === 'PER_MONTH' && line.trucks ? Number(line.trucks) : null,
+          trips_per_truck_month: line.pricingBasis === 'PER_MONTH' && line.tripsPerTruck ? Number(line.tripsPerTruck) : null,
+          stops: (() => {
+            // Going, then (round trips set by hand) the return; one sequence across both legs.
+            const going = [
+              ...(line.originLocationId || origName ? [{ locationId: line.originLocationId || null, label: origName || null, kind: 'Pickup' as const }] : []),
+              ...line.viaStops.map((v) => ({ locationId: v.locationId || null, label: v.locationName || null, kind: v.kind ?? ('Dropoff' as const) })),
+              ...(line.destinationLocationId || destName ? [{ locationId: line.destinationLocationId || null, label: destName || null, kind: 'Dropoff' as const }] : []),
+            ];
+            const ret = isRoundTrip(line) && line.returnStops
+              ? line.returnStops.map((r, i, all) => ({ locationId: r.locationId || null, label: r.locationName || null, kind: i === 0 ? ('Pickup' as const) : i === all.length - 1 ? ('Dropoff' as const) : r.kind ?? ('Dropoff' as const) }))
+              : [];
+            return [
+              ...going.map((g) => ({ ...g, leg: 0 })),
+              ...ret.map((g) => ({ ...g, leg: 1 })),
+            ].map((g, i) => ({ sequence: i + 1, leg_index: g.leg, locationId: g.locationId, location_id: g.locationId, source_label: g.label, stop_type: g.kind }));
+          })(),
         };
       };
 
@@ -1043,45 +1251,19 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                       </div>
                     </div>
 
-                  {/* Route & Specifications Fields Grid */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                    
-                    {/* Origin */}
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
-                        Origin *
-                      </span>
-                      <LocationCombobox
-                        customerId={customerId}
-                        value={line.originLocationId}
-                        onChange={(val, loc) => {
-                          handleUpdateLine(index, 'originLocationId', val);
-                          if (loc?.name) handleUpdateLine(index, 'originName', loc.name);
-                          else if (val) handleUpdateLine(index, 'originName', val);
-                          if (loc?.customerId && !customerId) setCustomerId(loc.customerId);
-                        }}
-                        placeholder="Select origin location..."
-                      />
-                    </div>
-
-                    {/* Destination */}
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 block">
-                        Destination *
-                      </span>
-                      <LocationCombobox
-                        customerId={customerId}
-                        value={line.destinationLocationId}
-                        onChange={(val, loc) => {
-                          handleUpdateLine(index, 'destinationLocationId', val);
-                          if (loc?.name) handleUpdateLine(index, 'destinationName', loc.name);
-                          else if (val) handleUpdateLine(index, 'destinationName', val);
-                          if (loc?.customerId && !customerId) setCustomerId(loc.customerId);
-                        }}
-                        placeholder="Select destination location..."
-                      />
-                    </div>
-
+                  {/* Start from a common shape; every stop and price stays editable after. */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-extrabold uppercase tracking-wide text-slate-400 mr-1">Start from</span>
+                    {ROUTE_TEMPLATES.map((t) => (
+                      <button
+                        key={t.key}
+                        type="button"
+                        onClick={() => setLineItems((prev) => prev.map((l, i) => (i === index ? { ...l, ...t.apply(l) } : l)))}
+                        className="rounded-full border border-slate-200 dark:border-slate-700 px-2.5 py-1 text-[10px] font-bold text-slate-600 dark:text-slate-300 hover:border-[#FA634E] hover:text-[#FA634E] transition-colors"
+                      >
+                        {t.label}
+                      </button>
+                    ))}
                   </div>
 
                   {/* Line type: the route's, the same for every vehicle class below. */}
@@ -1097,6 +1279,17 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                       />
                     </div>
                   </div>
+
+                  {/* The route: one ordered list per leg, each stop a load or an offload. */}
+                  <RouteBuilder
+                    going={goingRows(line)}
+                    returnRows={line.returnStops ?? null}
+                    roundTrip={isRoundTrip(line)}
+                    customerId={customerId}
+                    onGoing={(rows) => setLineItems((prev) => prev.map((l, i) => (i === index ? { ...l, ...fromGoingRows(rows) } : l)))}
+                    onReturn={(rows) => handleUpdateLine(index, 'returnStops', rows)}
+                    onCustomer={(cid) => { if (!customerId) setCustomerId(cid); }}
+                  />
 
                   {/* Vehicle classes & rates: one row per class on this route; each row is saved as its own quotation. */}
                   <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden">
@@ -1196,55 +1389,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                     </button>
                   </div>
 
-                  {/* Dynamic Intermediate Via-Stops */}
-                  {line.viaStops.length > 0 && (
-                    <div className="space-y-2 p-2.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200/60 dark:border-slate-700/60">
-                      <div className="flex items-center justify-between text-[10px] font-extrabold text-[#FA634E] uppercase">
-                        <span>Intermediate Stops ({line.viaStops.length} stops)</span>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleAddViaStop(index)}
-                          className="h-6 text-[10px] font-bold text-[#FA634E] hover:bg-[#FA634E]/10 px-2 rounded-lg gap-1"
-                        >
-                          <Plus size={10} /> Add Stop
-                        </Button>
-                      </div>
-
-                      <SortableList
-                        items={line.viaStops}
-                        idOf={(via) => String(via.id)}
-                        layout="grid"
-                        className="grid grid-cols-1 sm:grid-cols-2 gap-2"
-                        onMove={(from, to) => handleMoveViaStop(index, from, to)}
-                        renderItem={(via, viaIdx, handle) => (
-                          <div className="flex items-center gap-2 bg-white dark:bg-[#2D2B2C] p-1.5 rounded-lg border border-slate-200/80 dark:border-slate-800">
-                            <DragGrip handle={handle} disabled={line.viaStops.length < 2} label={`Drag via #${viaIdx + 1} to reorder`} />
-                            <span className="text-[10px] font-bold text-[#FA634E] shrink-0">Via #{viaIdx + 1}</span>
-                            <div className="flex-1 min-w-0">
-                              <LocationCombobox
-                                customerId={customerId}
-                                value={via.locationId}
-                                onChange={(val, loc) => {
-                                  handleUpdateViaStop(index, viaIdx, val, loc?.name || val);
-                                  if (loc?.customerId && !customerId) setCustomerId(loc.customerId);
-                                }}
-                                placeholder="Select intermediate stop..."
-                              />
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveViaStop(index, viaIdx)}
-                              className="text-slate-400 hover:text-rose-600 transition-colors p-1"
-                            >
-                              <X size={13} />
-                            </button>
-                          </div>
-                        )}
-                      />
-                    </div>
-                  )}
+                  <LineTermsAndPreview line={line} onChange={(key, value) => handleUpdateLine(index, key, value)} />
 
                 </div>
               );

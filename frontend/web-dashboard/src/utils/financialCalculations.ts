@@ -1,3 +1,4 @@
+import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
 import { cur } from '@/lib/currency';
 /**
  * MERCON Single Source of Truth — Financial Calculation Engine
@@ -18,6 +19,8 @@ export interface TripFinancialInputs {
   billingAmount?: number | string | null;
   baseRate?: number | string | null;
   monthlyRate?: number | string | null;
+  /** Monthly quotations: trips one truck does a month (default 30) — one trip's share is monthlyRate ÷ this. */
+  tripsPerMonth?: number | string | null;
 
   driverPayout?: number | string | null;
   coDriverPayout?: number | string | null;
@@ -85,15 +88,16 @@ export function computeTripFinancials(inputs: TripFinancialInputs): ComputedTrip
     : 1;
 
   if (isMonthly) {
+    const terms = { trips_per_truck_month: inputs.tripsPerMonth };
     if (explicitMonthlyRate > 0) {
       monthlyRate = explicitMonthlyRate;
-      dailyRate = Number((monthlyRate / 30).toFixed(2));
+      dailyRate = monthlyTripShare(monthlyRate, terms);
     } else if (rawBillingInput > 3000) {
       monthlyRate = rawBillingInput;
-      dailyRate = Number((monthlyRate / 30).toFixed(2));
+      dailyRate = monthlyTripShare(monthlyRate, terms);
     } else {
       dailyRate = rawBillingInput;
-      monthlyRate = Number((dailyRate * 30).toFixed(2));
+      monthlyRate = Number((dailyRate * tripsPerTruckMonth(terms)).toFixed(2));
     }
 
     resolvedBilling = operatingDays > 1
