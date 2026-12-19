@@ -59,6 +59,9 @@ function routeOf(q: PdfQuotation): string {
   const names = (out.length >= 2 ? out : stops).map((s) => titleCase(s.source_label || s.location?.name || ''));
   // The built-in PDF fonts have no arrow glyph; › is in their character set.
   if (names.length === 2 && names[0].toLowerCase() === names[1].toLowerCase()) return `Within ${names[0]}`;
+  // A return leg of its own (not just the way back) is printed under the way out.
+  const back = stops.filter((s) => (s.leg_index ?? 0) === 1).map((s) => titleCase(s.source_label || s.location?.name || ''));
+  if (names.length >= 2 && back.length >= 2) return `${names.join('  ›  ')}\nReturn: ${back.join('  ›  ')}`;
   if (names.length >= 2) return names.join('  ›  ');
   return q.name.replace(/\s*->\s*/g, '  ›  ');
 }
@@ -127,7 +130,9 @@ export function renderQuotationPdf(input: PdfInput, out: NodeJS.WritableStream) 
       route: routeOf(q),
       truck: q.vehicle_class || q.source_vehicle_label || '—',
       type: `${lineTypeLabel(normalizeLineTypeToken(q.line_type) || 'SINGLE_TRIP')}\n${q.operation_type ? normalizeBillingTypeToken(q.operation_type) : 'Extra'}`,
-      rate: `${money(q.rate, q.currency || 'SAR')}\n${monthly ? 'per month' : 'per trip'}`,
+      rate: monthly
+        ? `${money(q.rate, q.currency || 'SAR')}\nper truck per month${(q as any).trucks_committed > 1 ? ` × ${(q as any).trucks_committed} trucks` : ''}${(q as any).trips_per_truck_month ? `\n${(q as any).trips_per_truck_month} trips / truck / month` : ''}`
+        : `${money(q.rate, q.currency || 'SAR')}\nper trip`,
       valid: to ? `${from ? `${from} –\n` : 'Until '}${to}` : from ? `From ${from}` : 'Ongoing',
     };
     doc.font('Helvetica').fontSize(9.5);

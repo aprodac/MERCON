@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Edit2, ExternalLink, Plus, Tag } from 'lucide-react';
@@ -163,7 +164,7 @@ export default function CustomerQuotationsTab({ customerId, onOpenAddQuotation, 
                         {rate > 0 ? rate.toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—'}
                         <span className="ml-1 text-xs font-normal text-slate-400">{monthly ? '/ month' : '/ trip'}</span>
                       </p>
-                      {monthly && rate > 0 && <p className="text-xs text-slate-500">≈ {(rate / 30).toLocaleString('en-US', { maximumFractionDigits: 0 })} / day</p>}
+                      {monthly && rate > 0 && <p className="text-xs text-slate-500">≈ {monthlyTripShare(rate, q as any).toLocaleString('en-US', { maximumFractionDigits: 0 })} / trip</p>}
                     </td>
                     <td className={ui.tdc}>{q.is_active ? <Badge tone="emerald" dot>Active</Badge> : <Badge tone="slate" dot>Inactive</Badge>}</td>
                     <td className={cn(ui.tdc, 'pr-4')}>

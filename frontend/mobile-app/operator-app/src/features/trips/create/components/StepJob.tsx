@@ -13,6 +13,7 @@ import { getQuotationRoute, getQuotationVia, type OperatorQuotation, type Operat
 import { quotationBilling, quotationClass, quotationLineType, type CreateTripForm, type LocationPick, type RecentRoute } from '../useCreateTrip';
 import { Chip, CompanyAvatar, ErrorText, FieldButton, Label, LinkButton, PickerSheet, Section, SkeletonRows, TextField, fmtSar, niceName, tap, ui } from './ui';
 import { transitText } from './TransitSheet';
+import { monthlyTripShare } from '@mercon/shared-types';
 
 // Jack trolley and Labour: TestFlight 12 Nov ("how to add extra charges of jack trolley, labour etc.?").
 const CHARGE_PRESETS = ['Labour', 'Jack trolley', 'Waiting', 'Loading / unloading', 'Toll', 'Night stay', 'Extra stop'];
@@ -873,7 +874,7 @@ export function QuotationCard({ q, fits, first, used, recent, tt, onPress }: {
           {fmtSar(rate)}
           <Text style={styles.quoteRateUnit}>{monthly ? ' /mo' : ' SAR'}</Text>
         </Text>
-        {monthly && rate > 0 ? <Text style={styles.quoteSub}>≈ {fmtSar(rate / 30)} per trip</Text> : null}
+        {monthly && rate > 0 ? <Text style={styles.quoteSub}>≈ {fmtSar(monthlyTripShare(rate, q as any))} per trip</Text> : null}
         <Text style={[styles.quoteSub, q.driver_payout == null && { color: Colors.warning }]}>
           {q.driver_payout != null ? `Driver ${fmtSar(Number(q.driver_payout))}` : 'No driver payout'}
         </Text>

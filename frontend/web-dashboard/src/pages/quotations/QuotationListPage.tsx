@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from 'react';
+import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
 import { formatQuotationRef } from '@mercon/shared-types';
 import { toast } from 'sonner';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -52,7 +53,7 @@ import QuotationFormDialog from '@/components/quotations/RateCardFormDialog';
 import { CustomerSurchargesSection } from '@/components/quotations/CustomerSurchargesSection';
 import ExcelImportDialog from '@/components/fleet/ExcelImportDialog';
 import { QuotationRouteDrawer } from './QuotationRouteDrawer';
-import { QuotationRouteMatrix, quotationRef, quotationStopNames, quotationOffLabel, isMonthlyQuotation } from '@/components/quotations/QuotationRouteMatrix';
+import { QuotationRouteMatrix, quotationRef, quotationStopNames, quotationReturnNames, quotationOffLabel, isMonthlyQuotation } from '@/components/quotations/QuotationRouteMatrix';
 import { RATE_CARD_COLUMNS } from '@/utils/importUtils';
 import { downloadQuotationWorkbook } from '@/utils/quotationWorkbook';
 
@@ -100,6 +101,7 @@ function getVehicleClassBadge(vehicleClass?: string | null) {
 
 function RouteStopsCell({ quotation }: { quotation: Quotation }) {
   const names = quotationStopNames(quotation);
+  const back = quotationReturnNames(quotation);
   const off = quotationOffLabel(quotation);
   return (
     <div className="min-w-[200px]">
@@ -111,6 +113,17 @@ function RouteStopsCell({ quotation }: { quotation: Quotation }) {
           </span>
         ))}
       </div>
+      {back.length > 0 && (
+        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] font-semibold text-sky-700 dark:text-sky-400">
+          <span className="text-[10px] font-extrabold uppercase">Back</span>
+          {back.map((n, i) => (
+            <span key={i} className="inline-flex items-center gap-1">
+              {i > 0 && <ArrowRight className="h-3 w-3 text-sky-400" />}
+              {n}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[10px] text-slate-400">
         <span>{quotationRef(quotation)}</span>
         {names.length > 2 && <span>· {names.length} stops</span>}
@@ -913,7 +926,7 @@ export default function QuotationListPage() {
                                   <span className="font-bold text-slate-900 dark:text-slate-100">{rawRate.toLocaleString(undefined, { maximumFractionDigits: 2 })}</span>
                                   <span className="ml-1 text-[10px] font-semibold text-slate-500">{monthly ? '/mo' : '/trip'}</span>
                                   {monthly && rawRate > 0 && (
-                                    <div className="text-[10px] text-slate-400">≈ {(rawRate / 30).toLocaleString(undefined, { maximumFractionDigits: 0 })} / day</div>
+                                    <div className="text-[10px] text-slate-400">≈ {monthlyTripShare(rawRate, row as any).toLocaleString(undefined, { maximumFractionDigits: 0 })} / trip</div>
                                   )}
                                 </td>
 

@@ -1359,3 +1359,4 @@ export * from './dutyStopNames';
 export * from './modules';
 export * from './plans';
 export * from './tripEndTimes';
+export * from './quotationPricing';

@@ -334,6 +334,7 @@ export default function TripDetailsPage() {
   const fin = computeTripFinancials({
     customerBilling: rawBilling,
     monthlyRate: tAny.quotation?.rate,
+    tripsPerMonth: tAny.quotation?.trips_per_truck_month,
     driverPayout: rawDriverPayout,
     coDriverPayout: coDriverPayoutRaw,
     quotationDriverPayout: tAny.quotation?.driver_payout,

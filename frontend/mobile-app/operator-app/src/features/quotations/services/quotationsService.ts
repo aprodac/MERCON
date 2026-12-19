@@ -5,6 +5,7 @@ import { lineTypeLabel, normalizeBillingTypeToken, normalizeLineTypeToken } from
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import type { RawQuotation } from '../api/quotationsApi';
 import type { QuotationFilters, QuotationListItem, QuotationSortOption, QuotationStatusFilter, QuotationStopItem, QuotationValidityStatus } from '../types';
+import { monthlyTripShare } from '@mercon/shared-types';
 
 /** An active quotation ending within this many days is flagged "Expires in N days". */
 export const EXPIRING_SOON_DAYS = 30;
@@ -82,7 +83,7 @@ export function toQuotationListItem(raw: RawQuotation): QuotationListItem {
     ? true
     : (raw.operation_type || '').toLowerCase().includes('monthly');
 
-  const dailyEquivalent = isMonthly && rawRate > 0 ? rawRate / 30 : null;
+  const dailyEquivalent = isMonthly && rawRate > 0 ? monthlyTripShare(rawRate, raw as any) : null;
   const daysLeft = validTo ? Math.ceil((validTo.getTime() - now.getTime()) / DAY_MS) : null;
   const lineTypeKey = normalizeLineTypeToken(raw.line_type) || 'SINGLE_TRIP';
 

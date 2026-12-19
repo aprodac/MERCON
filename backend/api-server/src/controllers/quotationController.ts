@@ -64,6 +64,27 @@ const resolveLane = async (tx: any, body: any, userId?: string | null) => {
 
 const MAX_SAFE_DECIMAL = 999999999.99;
 
+/**
+ * Monthly terms (trucks, trips a truck does a month): a whole number 1–1000, null to clear,
+ * undefined when the request doesn't mention it (an update then keeps what is stored).
+ */
+const parseTermInt = (body: any, key: 'trucks_committed' | 'trips_per_truck_month'): number | null | undefined => {
+  if (!(key in (body ?? {}))) return undefined;
+  const v = body[key];
+  if (v === null || v === '' || v === undefined) return null;
+  const n = Math.floor(Number(v));
+  return Number.isFinite(n) && n >= 1 && n <= 1000 ? n : null;
+};
+
+/** "Origin → Destination" from the way out only: a round trip's return ends where it started. */
+const laneLabels = (stops: Array<{ stop_type: string; source_label?: string | null; leg_index?: number }>) => {
+  const going = stops.filter((s) => (s.leg_index ?? 0) === 0);
+  const list = going.length ? going : stops;
+  const pickup = list.find((s) => s.stop_type === 'Pickup') || list[0];
+  const dropoff = list.filter((s) => s.stop_type === 'Dropoff').pop() || list[list.length - 1];
+  return { originLabel: pickup?.source_label || null, destLabel: dropoff?.source_label || null };
+};
+
 const parseDecimalSafe = (val: any): number | null => {
   if (val === null || val === undefined || val === '' || val === 'null' || val === 'NULL') return null;
   const n = Number(val);
@@ -97,7 +118,7 @@ export const createQuotation = async (req: Request, res: Response) => {
 
       const { origin, destination } = await resolveLane(tx, req.body, userId);
 
-      let stopData: Array<{ sequence: number; locationId: string | null; stop_type: 'Pickup' | 'Dropoff' | 'Rest' | 'Refuel'; source_label?: string | null }> = [];
+      let stopData: Array<{ sequence: number; leg_index?: number; locationId: string | null; stop_type: 'Pickup' | 'Dropoff' | 'Rest' | 'Refuel'; source_label?: string | null }> = [];
       if (Array.isArray(req.body.stops) && req.body.stops.length > 0) {
         stopData = await Promise.all(req.body.stops.map(async (s: any, idx: number) => {
           const rawLocId = getValidUuid(s.locationId || s.location_id || null);
@@ -128,10 +149,9 @@ export const createQuotation = async (req: Request, res: Response) => {
         ];
       }
 
-      const pickupStop = stopData.find((s) => s.stop_type === 'Pickup') || stopData[0];
-      const dropoffStop = stopData.filter((s) => s.stop_type === 'Dropoff').pop() || stopData[stopData.length - 1];
-      const originLabel = pickupStop?.source_label || origin?.name || 'Origin';
-      const destLabel = dropoffStop?.source_label || destination?.name || 'Destination';
+      const lane = laneLabels(stopData);
+      const originLabel = lane.originLabel || origin?.name || 'Origin';
+      const destLabel = lane.destLabel || destination?.name || 'Destination';
 
       const quotationName = String(name || '').trim() || `${originLabel} → ${destLabel}`;
 
@@ -147,6 +167,8 @@ export const createQuotation = async (req: Request, res: Response) => {
           line_type: rateCategory,
           operation_type: billingType || req.body.operation_type || null,
           pricing_basis: pricingBasis,
+          trucks_committed: parseTermInt(req.body, 'trucks_committed') ?? null,
+          trips_per_truck_month: parseTermInt(req.body, 'trips_per_truck_month') ?? null,
           vehicle_class: vehicleClass,
           source_vehicle_label: vehicleType,
           valid_from: validFrom,
@@ -402,7 +424,7 @@ export const updateQuotation = async (req: Request, res: Response) => {
       const newPayout = payoutVal !== undefined ? payoutVal : oldPayout;
       const payoutChanged = payoutVal !== undefined && oldPayout !== newPayout;
 
-      let stopData: Array<{ sequence: number; locationId: string | null; stop_type: 'Pickup' | 'Dropoff' | 'Rest' | 'Refuel'; source_label?: string | null }> | null = null;
+      let stopData: Array<{ sequence: number; leg_index?: number; locationId: string | null; stop_type: 'Pickup' | 'Dropoff' | 'Rest' | 'Refuel'; source_label?: string | null }> | null = null;
 
       if (Array.isArray(req.body.stops) && req.body.stops.length > 0) {
         stopData = await Promise.all(req.body.stops.map(async (s: any, idx: number) => {
@@ -452,10 +474,9 @@ export const updateQuotation = async (req: Request, res: Response) => {
 
       let nameToUse = name ? String(name).trim() : undefined;
       if (!nameToUse && stopData && stopData.length > 0) {
-        const pickupStop = stopData.find((s) => s.stop_type === 'Pickup') || stopData[0];
-        const dropoffStop = stopData.filter((s) => s.stop_type === 'Dropoff').pop() || stopData[stopData.length - 1];
-        const originLabel = pickupStop?.source_label || 'Origin';
-        const destLabel = dropoffStop?.source_label || 'Destination';
+        const lane = laneLabels(stopData);
+        const originLabel = lane.originLabel || 'Origin';
+        const destLabel = lane.destLabel || 'Destination';
         nameToUse = `${originLabel} → ${destLabel}`;
       }
 
@@ -471,6 +492,8 @@ export const updateQuotation = async (req: Request, res: Response) => {
           ...(lineTypeToUse !== undefined ? { line_type: lineTypeToUse } : {}),
           ...(billingTypeToUse !== undefined ? { operation_type: billingTypeToUse } : {}),
           ...(pricingBasisToUse !== undefined ? { pricing_basis: pricingBasisToUse } : {}),
+          ...(parseTermInt(req.body, 'trucks_committed') !== undefined ? { trucks_committed: parseTermInt(req.body, 'trucks_committed') } : {}),
+          ...(parseTermInt(req.body, 'trips_per_truck_month') !== undefined ? { trips_per_truck_month: parseTermInt(req.body, 'trips_per_truck_month') } : {}),
           ...(vehicleClassToUse !== undefined ? { vehicle_class: vehicleClassToUse } : {}),
           ...(vehicleTypeToUse !== undefined ? { source_vehicle_label: vehicleTypeToUse } : {}),
           ...(sentValidFrom !== null ? { valid_from: sentValidFrom } : {}),

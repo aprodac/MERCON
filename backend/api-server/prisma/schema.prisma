@@ -1348,6 +1348,12 @@ model Quotation {
   vehicle_class        String?
   source_vehicle_label String?
 
+  /// Monthly lines: trucks the customer takes on this line (null = 1). Mercon team, 19 Dec.
+  trucks_committed      Int?
+  /// Monthly lines: trips one truck does a month (null = 30). One trip's share of the monthly
+  /// rate is rate ÷ this (shared-types quotationPricing).
+  trips_per_truck_month Int?
+
   stops QuotationStop[]
 
   valid_from DateTime? @db.Timestamptz

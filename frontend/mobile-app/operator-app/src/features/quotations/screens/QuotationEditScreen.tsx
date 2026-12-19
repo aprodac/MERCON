@@ -28,6 +28,7 @@ import {
 } from '../../../lib/operator';
 import { Field, FormHeader, SaveBar, Section, SwitchRow, formStyles } from '@/features/users/components/FormKit';
 import { PickerSheet, Segmented, niceName, tap } from '@/features/trips/create/components/ui';
+import { monthlyTripShare } from '@mercon/shared-types';
 
 interface StopDraft {
   key: string;
@@ -189,7 +190,7 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
 
   const rateNum = parseFloat(rate);
   const payoutNum = parseFloat(payout);
-  const perTrip = basis === 'PER_MONTH' && rateNum > 0 ? rateNum / 30 : rateNum;
+  const perTrip = basis === 'PER_MONTH' && rateNum > 0 ? monthlyTripShare(rateNum, src as any) : rateNum;
   const margin = rateNum > 0 && payoutNum >= 0 && !Number.isNaN(payoutNum) ? perTrip - payoutNum : null;
 
   const validate = (): Errors => {

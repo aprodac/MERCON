@@ -21,9 +21,16 @@ export const quotationRef = (q: Quotation) => {
 
 /** Place names of a quotation's stops in order, falling back to its origin/destination. */
 export function quotationStopNames(q: Quotation): string[] {
-  const stops = [...((q.stops || []) as any[])].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+  // The going leg; a round trip's return set by hand is quotationReturnNames.
+  const stops = [...((q.stops || []) as any[])].filter((s) => (s.leg_index ?? 0) === 0).sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
   if (stops.length > 0) return stops.map((s) => tidy(s.location?.name || s.source_label || 'Place'));
   return [q.route_origin || 'Origin', q.route_destination || 'Destination'].map((n) => tidy(String(n)));
+}
+
+/** A round trip's return leg, when it was set stop by stop (empty: the way out backwards). */
+export function quotationReturnNames(q: Quotation): string[] {
+  const stops = [...((q.stops || []) as any[])].filter((s) => s.leg_index === 1).sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0));
+  return stops.length >= 2 ? stops.map((s) => tidy(s.location?.name || s.source_label || 'Place')) : [];
 }
 
 export const isMonthlyQuotation = (q: Quotation) => {

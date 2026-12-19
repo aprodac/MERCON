@@ -1,4 +1,5 @@
 import React from 'react';
+import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
 import { formatQuotationRef, quotationRouteLegs, sameRouteStop } from '@mercon/shared-types';
 import { cn } from '@/lib/utils';
 import { normalizeRateCategory, normalizeVehicleClass, normalizeBillingType } from '@/utils/taxonomyRegistry';
@@ -188,7 +189,7 @@ export const QuotationRateCard: React.FC<QuotationRateCardProps> = ({
           </span>
           {isMonthlyCard && rateVal > 0 && (
             <span className="text-[9px] font-bold text-purple-600 dark:text-purple-400 mt-0.5">
-              ≈ {cur()} {(rateVal / 30).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/day
+              ≈ {cur()} {monthlyTripShare(rateVal, rc as any).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/trip
             </span>
           )}
         </div>
