@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ArrowRight, Check, CheckCircle2, ChevronLeft, CircleCheck, ExternalLink, Loader2, Sparkles, Truck, UserRound } from 'lucide-react';
+import { ArrowRight, Check, CheckCircle2, ChevronLeft, CircleCheck, ExternalLink, ImagePlus, Loader2, Plus, Sparkles, Truck, UserRound } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { extractApiErrorMessage } from '@/lib/api';
@@ -67,6 +67,8 @@ export default function TripCheckPanel({ tripId, group, tz, nextTrip, onOpenTrip
   const [filling, setFilling] = useState(false);
   const [fillNote, setFillNote] = useState<string | null>(null);
   const [dismissing, setDismissing] = useState(false);
+  const [addingSend, setAddingSend] = useState(false);
+  const newSendPicker = useRef<HTMLInputElement>(null);
 
   // Open on the first one still to check (or the first send when all are checked).
   useEffect(() => {
@@ -157,6 +159,62 @@ export default function TripCheckPanel({ tripId, group, tz, nextTrip, onOpenTrip
     }
   };
 
+  /** Delete one picture (to Recently deleted). The last picture of a send takes the send with it. */
+  const removePicture = async (docId: string): Promise<boolean> => {
+    if (!row || !trip) return false;
+    const whole = row.e.docs.length <= 1;
+    try {
+      if (whole) {
+        // Same as the form's Remove: on a normal trip the stop and its times stay.
+        if (row.stop) await timeCheckService.logEntryOffStop(trip.id, row.e.id, { keepStop: !duty });
+        await timeCheckService.deleteTripPhoto(trip.id, docId);
+        await advance(row.e.id, `${capital(noun)} #${row.n} deleted — it is in Recently deleted`, true);
+      } else {
+        await timeCheckService.deleteTripPhoto(trip.id, docId);
+        await tripQ.refetch();
+        refreshAll();
+        setNote({ text: `Picture deleted from #${row.n} — it is in Recently deleted`, removed: true });
+      }
+      return true;
+    } catch (err) {
+      toast.error('Could not delete', { description: extractApiErrorMessage(err) });
+      return false;
+    }
+  };
+
+  /** Add pictures to the send on show. */
+  const addPictures = async (files: File[]) => {
+    if (!row || !trip) return;
+    try {
+      await timeCheckService.addPictures(trip.id, files, row.e.id);
+      await tripQ.refetch();
+      refreshAll();
+      setNote({ text: `${files.length} picture${files.length === 1 ? '' : 's'} added to #${row.n}` });
+    } catch (err) {
+      toast.error('Could not add the picture', { description: extractApiErrorMessage(err) });
+    }
+  };
+
+  /** A send of the office's own (on no stop yet): opens it to check. */
+  const addSend = async (list: FileList | null) => {
+    const files = [...(list ?? [])];
+    if (newSendPicker.current) newSendPicker.current.value = '';
+    if (!files.length || !trip) return;
+    setAddingSend(true);
+    try {
+      const id = await timeCheckService.addPictures(trip.id, files, 'new');
+      await tripQ.refetch();
+      refreshAll();
+      setCurrentId(id);
+      setReviewing(true);
+      setNote({ text: `New ${noun} added — set its stop and times` });
+    } catch (err) {
+      toast.error(`Could not add the ${noun}`, { description: extractApiErrorMessage(err) });
+    } finally {
+      setAddingSend(false);
+    }
+  };
+
   const dismiss = async () => {
     setDismissing(true);
     try {
@@ -193,6 +251,7 @@ export default function TripCheckPanel({ tripId, group, tz, nextTrip, onOpenTrip
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
+      <input ref={newSendPicker} type="file" accept="image/*" multiple hidden onChange={(e) => void addSend(e.target.files)} />
       {/* Trip header */}
       <div className="rounded-2xl border border-black/[0.06] bg-white px-4 py-3 shadow-sm dark:border-white/10 dark:bg-slate-900">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -242,6 +301,11 @@ export default function TripCheckPanel({ tripId, group, tz, nextTrip, onOpenTrip
             <span className={cn('ml-1 text-xs font-semibold', todo.length ? 'text-amber-700 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300')}>
               {todo.length ? `${todo.length} left` : 'All checked'}
             </span>
+            <button type="button" onClick={() => newSendPicker.current?.click()} disabled={addingSend}
+              title={`Add a ${noun} the driver didn’t send`}
+              className="ml-1 inline-flex h-7 items-center gap-1 rounded-lg border border-dashed border-black/20 px-2 text-xs font-semibold text-muted-foreground transition hover:bg-muted dark:border-white/20">
+              {addingSend ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />} Add {noun}
+            </button>
             <div className="ml-auto hidden h-1.5 w-40 overflow-hidden rounded-full bg-amber-100 sm:block dark:bg-amber-950/50" aria-hidden>
               <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${((rows.length - todo.length) / rows.length) * 100}%` }} />
             </div>
@@ -263,6 +327,9 @@ export default function TripCheckPanel({ tripId, group, tz, nextTrip, onOpenTrip
           </p>
           <div className="flex gap-2">
             <Button asChild variant="outline" size="sm"><Link to={`/trips/${trip.id}`}>Open the trip</Link></Button>
+            <Button variant="outline" size="sm" disabled={addingSend} onClick={() => newSendPicker.current?.click()}>
+              {addingSend ? <Loader2 className="size-3.5 animate-spin" /> : <ImagePlus className="size-3.5" />} Add a {noun}
+            </Button>
             {isAdmin && !!group?.count && (
               <Button size="sm" variant="secondary" disabled={dismissing} onClick={() => void dismiss()}>
                 {dismissing && <Loader2 className="size-3.5 animate-spin" />} Mark all as checked
@@ -293,6 +360,8 @@ export default function TripCheckPanel({ tripId, group, tz, nextTrip, onOpenTrip
             sentLabel={`Sent ${fmt(row.e.at)}${row.e.place ? ` · near ${row.e.place}` : ''}${row.checked ? ' · checked' : ''}${row.e.docs.length > 1 ? ` · ${row.e.docs.length} pictures` : ''}`}
             onPrev={idx > 0 ? () => go(-1) : undefined}
             onNext={idx < rows.length - 1 ? () => go(1) : undefined}
+            onRemovePicture={removePicture}
+            onAddPictures={addPictures}
           />
           <CheckForm
             key={row.e.id}

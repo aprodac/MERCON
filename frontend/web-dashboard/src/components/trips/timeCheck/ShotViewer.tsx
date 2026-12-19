@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, ExternalLink, Maximize2, Minimize2, RotateCw, ZoomIn } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ExternalLink, ImagePlus, Loader2, Maximize2, Minimize2, Plus, RotateCw, Trash2, ZoomIn } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveFileUrl } from '@/lib/documents';
 import type { Row } from './timeCheckModel';
@@ -10,24 +10,65 @@ const isVideo = (d: { mime_type?: string | null; file_url: string }) =>
 /**
  * The send being checked, big: zoom where you click (move the mouse to pan), rotate, open the
  * original. A send with several screenshots shows them as a strip; ‹ › go to the previous / next send.
+ * The office can delete the picture on show (to Recently deleted) and add pictures to the send.
  */
-export default function ShotViewer({ row, noun, total, sentLabel, onPrev, onNext }: {
+export default function ShotViewer({ row, noun, total, sentLabel, onPrev, onNext, onRemovePicture, onAddPictures }: {
   row: Row;
   noun: string;
   total: number;
   sentLabel: string;
   onPrev?: () => void;
   onNext?: () => void;
+  /** Delete one picture of this send; the last one takes the whole send. */
+  onRemovePicture?: (docId: string) => Promise<boolean>;
+  /** Add pictures to this send. */
+  onAddPictures?: (files: File[]) => Promise<void>;
 }) {
   const [docIdx, setDocIdx] = useState(0);
   const [zoom, setZoom] = useState(false);
   const [origin, setOrigin] = useState({ x: 50, y: 50 });
   const [turn, setTurn] = useState(0);
   const [tall, setTall] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState<null | 'remove' | 'add'>(null);
   const box = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   // A new send starts on its first screenshot, unzoomed.
-  useEffect(() => { setDocIdx(0); setZoom(false); setTurn(0); }, [row.e.id]);
+  useEffect(() => { setDocIdx(0); setZoom(false); setTurn(0); setConfirming(false); }, [row.e.id]);
+  // A picture was deleted: stay in range.
+  useEffect(() => { setDocIdx((k) => Math.min(k, Math.max(0, row.e.docs.length - 1))); }, [row.e.docs.length]);
+  useEffect(() => {
+    if (!confirming) return;
+    const t = setTimeout(() => setConfirming(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirming]);
+
+  const removeShown = async () => {
+    if (!doc || !onRemovePicture || busy) return;
+    if (!confirming) { setConfirming(true); return; }
+    setBusy('remove');
+    try {
+      if (await onRemovePicture(doc.id)) setZoom(false);
+    } finally {
+      setBusy(null);
+      setConfirming(false);
+    }
+  };
+
+  const addPicked = async (list: FileList | null) => {
+    const files = [...(list ?? [])];
+    if (picker.current) picker.current.value = '';
+    if (!files.length || !onAddPictures) return;
+    setBusy('add');
+    try {
+      await onAddPictures(files);
+      setDocIdx(row.e.docs.length);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const last = row.e.docs.length <= 1;
 
   const doc = row.e.docs[docIdx] ?? row.e.docs[0];
   const url = doc ? resolveFileUrl(doc.file_url) : '';
@@ -74,6 +115,20 @@ export default function ShotViewer({ row, noun, total, sentLabel, onPrev, onNext
             <ToolBtn label={zoom ? 'Zoom out' : 'Zoom in'} onClick={() => setZoom((z) => !z)}><ZoomIn className="size-4" /></ToolBtn>
             <ToolBtn label="Rotate" onClick={() => setTurn((t) => (t + 90) % 360)}><RotateCw className="size-4" /></ToolBtn>
             <ToolBtn label={tall ? 'Smaller' : 'Taller'} onClick={() => setTall((t) => !t)}>{tall ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</ToolBtn>
+            {onAddPictures && (
+              <ToolBtn label={busy === 'add' ? 'Adding…' : `Add a picture to this ${noun}`} onClick={() => picker.current?.click()}>
+                {busy === 'add' ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />}
+              </ToolBtn>
+            )}
+            {doc && onRemovePicture && (
+              <button type="button" onClick={() => void removeShown()} disabled={!!busy}
+                title={last ? `Delete this ${noun}` : 'Delete this picture'} aria-label={last ? `Delete this ${noun}` : 'Delete this picture'}
+                className={cn('flex h-8 items-center justify-center gap-1.5 rounded-lg text-white backdrop-blur transition',
+                  confirming ? 'bg-rose-600 px-2.5 text-xs font-semibold hover:bg-rose-700' : 'w-8 bg-black/55 hover:bg-rose-600')}>
+                {busy === 'remove' ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                {confirming && (last ? `Delete this ${noun}?` : 'Delete this picture?')}
+              </button>
+            )}
             {url && (
               <a href={url} target="_blank" rel="noreferrer" title="Open the original" aria-label="Open the original"
                 className="flex size-8 items-center justify-center rounded-lg bg-black/55 text-white backdrop-blur transition hover:bg-black/75">
@@ -103,8 +158,9 @@ export default function ShotViewer({ row, noun, total, sentLabel, onPrev, onNext
         )}
       </div>
 
+      <input ref={picker} type="file" accept="image/*" multiple hidden onChange={(e) => void addPicked(e.target.files)} />
       <div className="flex items-center gap-3 border-t border-black/[0.06] px-3 py-2 dark:border-white/10">
-        {row.e.docs.length > 1 && (
+        {(row.e.docs.length > 1 || onAddPictures) && (
           <div className="flex gap-1.5">
             {row.e.docs.map((d, k) => (
               <button key={d.id} type="button" onClick={() => setDocIdx(k)} aria-label={`Picture ${k + 1}`} aria-pressed={k === docIdx}
@@ -113,6 +169,12 @@ export default function ShotViewer({ row, noun, total, sentLabel, onPrev, onNext
                   : <img src={resolveFileUrl(d.file_url)} alt="" className="size-full object-cover" />}
               </button>
             ))}
+            {onAddPictures && (
+              <button type="button" onClick={() => picker.current?.click()} disabled={!!busy} title={`Add a picture to this ${noun}`} aria-label={`Add a picture to this ${noun}`}
+                className="flex size-11 items-center justify-center rounded-lg border border-dashed border-black/20 text-muted-foreground transition hover:bg-muted dark:border-white/20">
+                {busy === 'add' ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+              </button>
+            )}
           </div>
         )}
         <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{sentLabel}</p>
