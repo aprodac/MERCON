@@ -14,8 +14,9 @@ import { addPartnerStep, createPartnerLink, getPartnerLink, getPartnerWatch, par
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireFeatureEnabled, requireModuleEnabled } from '../middlewares/rbac';
 import { validate } from '../middlewares/validate';
-import { createTripBody, listQuery, logStopDelayBody, confirmEvidenceTimeBody, confirmTripTimesBody, bulkImportTripsBody, updateTripStopBody, updateTripStopsRouteBody, extraStopChargeBody, pinBody, reviewTripChargesBody, tripStepBackBody, dismissScreenshotsBulkBody } from '../schemas';
+import { createTripBody, listQuery, logStopDelayBody, confirmEvidenceTimeBody, confirmTripTimesBody, bulkImportTripsBody, updateTripStopBody, updateTripStopsRouteBody, extraStopChargeBody, pinBody, reviewTripChargesBody, tripStepBackBody, dismissScreenshotsBulkBody, setTripSetDayBody } from '../schemas';
 import { repeatTrips, repeatTripsBody } from '../controllers/tripRepeatController';
+import { setTripSetDay } from '../controllers/tripSetDayController';
 import { getProgressSteps, restoreStepBackPhotosHandler, undoStepBackHandler, stepBack, stepForward } from '../controllers/tripStepBackController';
 
 import { getDriverRecommendations, getVehicleRecommendations } from '../controllers/fleetDispatchController';
@@ -83,6 +84,8 @@ router.delete('/:id/photos/:docId', deleteTripPhoto);
 // …or sent at the wrong stop → move it to the right one.
 router.patch('/:id/photos/:docId', moveTripPhoto);
 router.patch('/:id/financials', updateTripFinancials);
+// Move a monthly trip to another day's set, or back to automatic (null).
+router.patch('/:id/set-day', validate({ body: setTripSetDayBody }), setTripSetDay);
 router.post('/:id/charge-review', validate({ body: reviewTripChargesBody }), reviewTripCharges);
 
 // Phase 1: Dispatch & Assignment

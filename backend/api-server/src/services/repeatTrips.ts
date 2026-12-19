@@ -18,6 +18,11 @@ export function daysBetween(fromDay: string, toDay: string): number {
   return Math.round((Date.parse(`${toDay}T00:00:00Z`) - Date.parse(`${fromDay}T00:00:00Z`)) / DAY);
 }
 
+/** A YYYY-MM-DD moved by whole days. */
+export function addDays(day: string, n: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
+}
+
 /** A time moved to `targetDay` at the same time of day (in `tz`), plus an optional shift in minutes. */
 export function shiftToDay(time: Date, targetDay: string, shiftMin: number, tz: string): Date {
   const days = daysBetween(dateInZone(time.getTime(), tz), targetDay);
@@ -51,6 +56,8 @@ export interface SourceTrip {
   co_driver_payout: unknown;
   planned_start: Date | null;
   planned_end: Date | null;
+  /** Monthly set day the office chose (null = automatic). */
+  set_day?: Date | null;
   is_third_party: boolean;
   subcontract?: { providerId: string | null; driverName: string | null; driverPhone: string | null; vehiclePlate: string | null; vehicleType: string | null; cost: unknown } | null;
   charges: Array<{ charge_type: string; rate: unknown; quantity: number; amount: unknown; surchargeRuleId: string | null }>;
@@ -88,6 +95,10 @@ export function copyTripBody(t: SourceTrip, o: { targetDay: string; shiftMin: nu
     status: 'Scheduled' as const,
     planned_start: move(t.planned_start!),
     ...(t.planned_end ? { planned_end: move(t.planned_end) } : {}),
+    // A set chosen by hand moves with the copy: same distance from the loading day.
+    ...(t.set_day && t.planned_start
+      ? { set_day: addDays(t.set_day.toISOString().slice(0, 10), daysBetween(dateInZone(t.planned_start.getTime(), o.tz), o.targetDay)) }
+      : {}),
     ...(t.is_third_party ? {
       is_third_party: true,
       third_party_provider_id: t.subcontract?.providerId ?? null,

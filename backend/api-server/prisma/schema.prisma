@@ -516,6 +516,8 @@ model Trip {
   planned_start DateTime? @db.Timestamptz
   actual_start  DateTime? @db.Timestamptz
   planned_end   DateTime? @db.Timestamptz
+  /// Monthly set day the office chose for this trip. Null = automatic (loads before 06:00 count to the day before).
+  set_day       DateTime? @db.Date
   actual_end    DateTime? @db.Timestamptz
 
   // Post-Trip Financial & Ledger Fields

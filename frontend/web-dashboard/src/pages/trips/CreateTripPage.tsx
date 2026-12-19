@@ -17,6 +17,7 @@ import EditThirdPartyModal from '@/components/third-party/EditThirdPartyModal';
 import DriverAvatar from '@/components/ui/DriverAvatar';
 import PastDateTripConfirmModal from '@/components/trips/PastDateTripConfirmModal';
 import TripWizardHeader from '@/components/trips/wizard/TripWizardHeader';
+import { MonthlySetOffsetField } from '@/components/trips/wizard/MonthlySetField';
 import TripStep1UnifiedWorkspace from '@/components/trips/wizard/TripStep1UnifiedWorkspace';
 import { MonthlyDaysSelector } from '@/components/trips/wizard/MonthlyDaysSelector';
 import { formatQuotationRef, resolveSlotDriverPayout, sameDayWarning } from '@mercon/shared-types';
@@ -235,6 +236,9 @@ export default function CreateTripPage() {
             {form.activeTab === 'contract' && (
               <div className="pb-4">
                 {/* STEP 1: CONFIGURE & DISPATCH WORKSPACE */}
+                {form.contractStep === 1 && form.contractBillingType?.toLowerCase() === 'monthly' ? (
+                  <MonthlySetOffsetField value={form.setDayOffset} onChange={form.setSetDayOffset} pickupTime={form.contractSlots?.[0]?.pickupTime} />
+                ) : null}
                 {form.contractStep === 1 && (
                   <TripStep1UnifiedWorkspace
                     contractCustomer={form.contractCustomer}

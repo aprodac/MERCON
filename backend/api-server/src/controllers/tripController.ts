@@ -825,6 +825,7 @@ export const createTrip = async (req: Request, res: Response) => {
       vehicle_id,
       planned_start,
       planned_end,
+      set_day,
       billing_amount,
       trip_charges,
       co_driver_payout,
@@ -1094,6 +1095,7 @@ export const createTrip = async (req: Request, res: Response) => {
               co_driver_payout: finalCoDriverPayout,
               planned_start: parsedPlannedStart,
               planned_end: parsedPlannedEnd,
+              ...(typeof set_day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(set_day) ? { set_day: new Date(`${set_day}T00:00:00Z`) } : {}),
               status: targetStatus,
               ...(completedOnCreateTimes(targetStatus, parsedPlannedStart, parsedPlannedEnd) ?? {}),
               carrier_name: carrierName,
@@ -1235,6 +1237,7 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
         vehicle_plate?: string;
         planned_start?: string;
         planned_end?: string;
+        set_day?: string | null;
         rate_category?: string;
         vehicle_type?: string;
         billing_type?: string;
@@ -1492,6 +1495,7 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
               } : {}),
               planned_start: parsedPlannedStart,
               planned_end: parsedPlannedEnd,
+              ...(typeof row.set_day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.set_day) ? { set_day: new Date(`${row.set_day}T00:00:00Z`) } : {}),
               status: targetStatus,
               ...(completedTimes ?? {}),
               financials: {
@@ -3621,6 +3625,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         status: true,
         planned_start: true,
         planned_end: true,
+        set_day: true,
         actual_start: true,
         actual_end: true,
         driver_workflow_state: true,
@@ -3682,6 +3687,8 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         date: toDayKey(day),
         planned_start: trip.planned_start,
         planned_end: trip.planned_end,
+        // The monthly set the office put this trip in (null = automatic, 06:00 rule).
+        set_day: trip.set_day ? trip.set_day.toISOString().slice(0, 10) : null,
         actual_start: trip.actual_start,
         actual_end: trip.actual_end,
         driver_workflow_state: trip.driver_workflow_state ?? null,

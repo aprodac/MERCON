@@ -83,4 +83,23 @@ check('Monthly sets is a header button that opens /monthly-sets', /label: 'Month
 const screen = readFileSync('src/features/trips/sets/MonthlySetsScreen.tsx', 'utf8');
 check('Send set button hands the set trip ids to the existing WhatsApp share', /shareMultipleCombinedToWhatsApp\(view\.tripIds/.test(screen));
 
+// Voice note 19 Dec: a trip made for after midnight landed in the next day's set → the office moves it.
+{
+  const auto = trip('2026-11-10', '07:30');                                  // by itself: 10 Nov set
+  const moved = trip('2026-11-10', '07:30', { set_day: '2026-11-09' });      // put in 9 Nov's set by hand
+  const forward = trip('2026-11-09', '23:00', { set_day: '2026-11-10' });    // put in the next day's set
+  const back = trip('2026-11-10', '02:00', { set_day: '2026-11-10' });       // after-midnight kept on its own day
+  const cs = [co('jdl', [a, auto, moved, forward, back])];
+  const s9 = buildSetView(cs, 'jdl', '2026-11-09', TZ, NOW);
+  const s10 = buildSetView(cs, 'jdl', '2026-11-10', TZ, NOW);
+  check('a trip moved to yesterday shows in yesterday\'s set, not its own', s9.tripIds.includes(moved.id) && !s10.tripIds.includes(moved.id));
+  const mr = s9.rows.find((r) => r.trip.id === moved.id)!;
+  check('…marked moved, +1 day, under the After-midnight divider', mr.moved && mr.afterMidnight && mr.autoDay === '2026-11-10' && s9.rows.some((r) => r.dividerBefore));
+  check('a trip not moved is not marked', !s10.rows.find((r) => r.trip.id === auto.id)!.moved);
+  const fr = s10.rows.find((r) => r.trip.id === forward.id);
+  check('a trip moved to the next day shows there as "day before", not +1 day', !!fr && fr.dayBefore && !fr.afterMidnight && fr.moved);
+  check('…and is not counted as the next day\'s after-midnight divider', !s10.rows[0].dividerBefore || s10.rows[0].trip.id !== forward.id);
+  check('set_day can keep an after-midnight load on its own calendar day', s10.tripIds.includes(back.id) && !s9.tripIds.includes(back.id));
+}
+
 if (failed) { console.error(`${failed} failed`); process.exit(1); }

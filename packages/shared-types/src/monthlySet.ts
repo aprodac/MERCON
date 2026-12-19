@@ -37,6 +37,17 @@ export function monthlySetDay(
   return hour < cutoffHour ? shiftDay(day, -1) : day;
 }
 
+/**
+ * Each row's monthly set, counted from its own pickup day (Create trip, voice note 19 Dec):
+ * null = automatic (no set_day sent), -1 = day before, 0 = pickup day, 1 = day after.
+ */
+export function withSetDayOffset<R extends { planned_start?: string | null; set_day?: string | null }>(
+  rows: R[], offset: number | null, tz: string,
+): R[] {
+  if (offset === null) return rows;
+  return rows.map((r) => (r.planned_start ? { ...r, set_day: shiftDay(dayInZone(r.planned_start, tz), offset) } : r));
+}
+
 /** Shift a YYYY-MM-DD by whole days (calendar arithmetic, no zone involved). */
 export function shiftDay(day: string, delta: number): string {
   const [y, m, d] = day.split('-').map(Number);

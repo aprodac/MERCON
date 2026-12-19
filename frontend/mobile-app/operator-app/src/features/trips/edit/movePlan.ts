@@ -86,6 +86,69 @@ export async function moveTrips(
   return result;
 }
 
+/**
+ * One trip with its way back taken off: it ends at the way out's last stop. Null when it is
+ * one way already, or the driver has already reached a stop on the way back.
+ */
+export function oneWayRoute(t: OperatorTripDetail): UpdateTripRouteInput | null {
+  const stops = sortedStops(t);
+  const back = stops.filter((st) => (st.leg_index ?? 0) > 0);
+  if (!back.length || back.some((st) => st.actual_arrival)) return null;
+  const out = stops.filter((st) => (st.leg_index ?? 0) === 0);
+  if (out.length < 2) return null;
+  return {
+    planned_end: out[out.length - 1].planned_arrival ?? undefined,
+    isRound: false,
+    stops: out.map((st) => ({
+      stop_type: st.stop_type,
+      leg_index: 0,
+      location_id: (st as unknown as { locationId?: string | null }).locationId ?? null,
+      location_name: st.location_name ?? st.location?.name ?? '',
+      lat: Number.isFinite(st.location_lat) ? st.location_lat : null,
+      lng: Number.isFinite(st.location_lng) ? st.location_lng : null,
+      planned_arrival: st.planned_arrival ?? null,
+    })),
+  };
+}
+
+/**
+ * Asks whether the trips made with this one become one way too (TestFlight 19 Dec: "5 days
+ * trip was made Ruh > Mak round … after creation I want to make it one way, so while editing
+ * ask whether to make all 5 one way"). Resolves to the ids picked.
+ */
+export function askOneWayForAll(others: OperatorTrip[]): Promise<string[]> {
+  if (!others.length) return Promise.resolve([]);
+  const refs = others.slice(0, 6).map((t) => t.ref_id).filter(Boolean).join(', ');
+  return new Promise((resolve) => {
+    Alert.alert(
+      `Make all ${others.length + 1} trips one way?`,
+      `${others.length} other ${others.length === 1 ? 'trip was' : 'trips were'} created together with this one (same customer and driver)${refs ? `: ${refs}${others.length > 6 ? '…' : ''}` : ''}. Their way back is taken off too; trips already on the way back are left as they are.`,
+      [
+        { text: 'Only this trip', style: 'cancel', onPress: () => resolve([]) },
+        { text: `All ${others.length + 1} trips`, onPress: () => resolve(others.map((t) => t.id)) },
+      ],
+      { cancelable: false },
+    );
+  });
+}
+
+/** Takes the way back off each trip; ones that are one way already are skipped, not failed. */
+export async function makeTripsOneWay(trips: OperatorTrip[]): Promise<MoveResult> {
+  const result: MoveResult = { moved: 0, failed: [] };
+  for (const t of trips) {
+    const ref = t.ref_id ?? t.id.slice(0, 8);
+    try {
+      const payload = oneWayRoute(await operatorService.tripById(t.id));
+      if (!payload) continue;
+      await operatorService.updateTripRoute(t.id, payload);
+      result.moved++;
+    } catch (e) {
+      result.failed.push({ ref, reason: getApiErrorMessage(e) });
+    }
+  }
+  return result;
+}
+
 /** "1 day later", "2 days earlier", "3 h later". */
 export function deltaText(ms: number): string {
   const later = ms > 0 ? 'later' : 'earlier';

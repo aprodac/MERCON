@@ -609,6 +609,11 @@ export const tripService = {
     return res.data.data;
   },
 
+  /** Put a monthly trip in another day's set (YYYY-MM-DD), or back to automatic (null). */
+  async setSetDay(id: string, setDay: string | null): Promise<void> {
+    await api.patch(`/trips/${id}/set-day`, { set_day: setDay });
+  },
+
   async updateFinancials(id: string, payload: UpdateTripFinancialsPayload): Promise<Trip> {
     const res = await api.patch<ApiResponse<Trip>>(`/trips/${id}/financials`, payload);
     return res.data.data;
@@ -781,6 +786,8 @@ export interface BulkImportTripRow {
   date?: string;
   planned_start?: string;
   planned_end?: string;
+  /** Monthly set day chosen by the office (YYYY-MM-DD); absent = automatic. */
+  set_day?: string | null;
   rate_card_id?: string;
   rate_category?: string;
   vehicle_type?: string;

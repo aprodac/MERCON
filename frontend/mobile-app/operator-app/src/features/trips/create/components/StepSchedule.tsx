@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Flag, RotateCcw } from 'lucide-react-native';
+import { ArrowUpRight, CalendarCheck, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Flag, RotateCcw } from 'lucide-react-native';
 import { Colors, Spacing, Radius } from '@mercon/mobile-shared/theme/tokens';
 import { addDaysToDateStr, dropoffDayOffset, returnLegDayOffsets } from '@mercon/shared-types';
 import type { CreateTripForm } from '../useCreateTrip';
@@ -300,6 +300,7 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
             </Text>
           </Section>
           {round ? wayBack() : null}
+          {form.isMonthly ? <MonthlySetChoice form={form} /> : null}
           {routeTiming}
         </>
       ) : (
@@ -443,6 +444,38 @@ export function StepSchedule({ form, showErrors }: { form: CreateTripForm; showE
         </>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * Which day's monthly set the trips go in (voice note 19 Dec: a trip made for after midnight
+ * landed in the next day's set and had to be deleted and re-timed). One choice for every
+ * trip made here, counted from each trip's own pickup day.
+ */
+function MonthlySetChoice({ form }: { form: CreateTripForm }) {
+  const time = form.slot.pickupTime;
+  const early = !!time && toMin(time) < 6 * 60;
+  const value = form.setDayOffset === null ? 'auto' : String(form.setDayOffset);
+  return (
+    <Section icon={CalendarCheck} tone="violet" title="Monthly set">
+      <Segmented
+        options={[
+          { value: 'auto', label: 'Automatic' },
+          { value: '-1', label: 'Day before' },
+          { value: '0', label: 'Pickup day' },
+        ]}
+        value={value}
+        onChange={(v) => form.setSetDayOffset(v === 'auto' ? null : Number(v))}
+      />
+      <Text style={styles.hint}>
+        {form.setDayOffset === null
+          ? `Automatic: a pickup before 06:00 goes in the day before's set${time ? ` — at ${time} that is ${early ? 'the day before' : 'the pickup day'}` : ''}.`
+          : form.setDayOffset === -1
+            ? 'Every trip goes in the set of the day before its pickup (for after-midnight trucks).'
+            : 'Every trip goes in the set of its own pickup day.'}
+        {' '}Can be changed later from Monthly sets or Edit trip.
+      </Text>
+    </Section>
   );
 }
 
