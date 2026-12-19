@@ -120,7 +120,7 @@ export default function DelayReportScreen() {
       },
     },
     {
-      key: 'delay', title: 'Delay', width: 92, align: 'right', fill: delayFill,
+      key: 'delay', title: 'Delay', width: 106, align: 'right', fill: delayFill,
       render: (r) => r.status === 'late'
         ? <DataBar share={r.delay_min! / maxDelay} color={r.delay_min! >= 30 ? R.late : R.warn}><T strong color={r.delay_min! >= 30 ? R.late : R.warn}>{`+${mins(r.delay_min)}`}</T></DataBar>
         : <T strong color={r.status === 'on_time' ? R.ok : r.departed_at ? R.road : R.faint}>{r.status === 'on_time' ? 'On time' : r.status === 'no_plan' ? 'No TT' : r.departed_at ? 'On road' : '—'}</T>,
@@ -130,9 +130,9 @@ export default function DelayReportScreen() {
     { key: 'truck', title: 'Truck', width: 118, render: (r) => <Who kind="truck" name={r.vehicle} image={r.vehicle_image} /> },
     { key: 'driver', title: 'Driver', width: 140, render: (r) => <Who kind="driver" name={r.driver} image={r.driver_avatar} /> },
     { key: 'cust', title: 'Customer', width: 110, render: (r) => <Who kind="customer" name={niceName(r.customer)} image={r.customer_logo} /> },
-    { key: 'dep', title: 'Left', width: 52, align: 'right', render: (r) => <T dim={!r.departed_at}>{r.departed_at ? timeOf(r.departed_at) : '—'}</T> },
-    { key: 'plan', title: 'Plan', width: 66, align: 'right', render: (r) => <T>{mins(r.plan_min)}</T> },
-    { key: 'act', title: 'Actual', width: 66, align: 'right', render: (r) => <T dim={r.actual_min == null}>{mins(r.actual_min)}</T> },
+    { key: 'dep', title: 'Left', width: 64, align: 'right', render: (r) => <T dim={!r.departed_at}>{r.departed_at ? timeOf(r.departed_at) : '—'}</T> },
+    { key: 'plan', title: 'Plan', width: 92, align: 'right', render: (r) => <T>{mins(r.plan_min)}</T> },
+    { key: 'act', title: 'Actual', width: 120, align: 'right', render: (r) => <T dim={r.actual_min == null}>{mins(r.actual_min)}</T> },
     { key: 'why', title: 'Reason', width: 110, render: (r) => <T dim={!r.reason} color={!r.reason && r.status === 'late' ? R.warn : undefined}>{r.reason ? REASON[r.reason] ?? r.reason : r.status === 'late' ? 'Not recorded' : '—'}</T> },
   ];
 
@@ -159,9 +159,9 @@ export default function DelayReportScreen() {
       key: 'pct', title: '% late', width: 96,
       render: (g) => <DataBar share={(g.pct_late ?? 0) / 100} color={pctColor(g.pct_late)}><T strong color={pctColor(g.pct_late)}>{g.pct_late == null ? 'No times' : `${Math.round(g.pct_late)}%`}</T></DataBar>,
     },
-    { key: 'avg', title: 'Avg late', width: 70, align: 'right', render: (g) => <T dim={g.avg_late_min == null}>{mins(g.avg_late_min)}</T> },
-    { key: 'worst', title: 'Worst', width: 70, align: 'right', fill: (g) => (g.worst_min != null && g.worst_min >= 60 ? R.lateSoft : undefined), render: (g) => <T dim={g.worst_min == null}>{mins(g.worst_min)}</T> },
-    { key: 'pa', title: 'Plan → actual', width: 120, align: 'right', render: (g) => <T>{`${mins(g.avg_plan_min)} → ${mins(g.avg_actual_min)}`}</T> },
+    { key: 'avg', title: 'Avg late', width: 92, align: 'right', render: (g) => <T dim={g.avg_late_min == null}>{mins(g.avg_late_min)}</T> },
+    { key: 'worst', title: 'Worst', width: 92, align: 'right', fill: (g) => (g.worst_min != null && g.worst_min >= 60 ? R.lateSoft : undefined), render: (g) => <T dim={g.worst_min == null}>{mins(g.worst_min)}</T> },
+    { key: 'pa', title: 'Plan → actual', width: 184, align: 'right', render: (g) => <T>{`${mins(g.avg_plan_min)} → ${mins(g.avg_actual_min)}`}</T> },
   ];
 
   const tripFooter = sum ? { route: `${sum.legs} trips`, date: '', trip: '', delay: `${sum.late} late`, act: sum.avg_late_min != null ? `avg +${mins(sum.avg_late_min)}` : '' } : undefined;
@@ -238,7 +238,7 @@ export default function DelayReportScreen() {
                 <Sheet cols={groupCols} rows={groups} keyOf={(g) => g.key} onRow={drill} empty="No trips in this period." />
               )}
             </View>
-            <Text style={s.note}>{`Late = over ${sum.grace_min} min past the TT`}</Text>
+            <Text style={s.note}>{`Swipe the table sideways for every column · Late = over ${sum.grace_min} min past the TT`}</Text>
           </>
         ) : null}
       </ScrollView>

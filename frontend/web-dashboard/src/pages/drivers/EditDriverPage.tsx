@@ -222,7 +222,8 @@ export default function EditDriverPage() {
   // (phone, password…); it is only re-validated — and re-sent — when changed.
   const originalExpiry = driver?.license_expiry ? new Date(driver.license_expiry).toISOString().split('T')[0] : '';
   const expiryChanged = formData.license_expiry !== originalExpiry;
-  const expiryOk = isExpiryValid || (!expiryChanged && formData.license_expiry !== '');
+  // An expired licence can be saved; it shows as a warning (TestFlight 19 Dec).
+  const expiryOk = formData.license_expiry !== '';
   const isPhoneValid = validateSaudiPhone(formData.phone_primary);
   const isLicenseValid = validateSaudiLicense(formData.license_number);
 
@@ -473,12 +474,11 @@ export default function EditDriverPage() {
                         onChange={(_, dateStr) => handleChange('license_expiry', dateStr)}
                         placeholder="Select expiry date..."
                         error={isExpired}
-                        minDate={new Date()}
                         buttonClassName="h-8 text-xs font-medium"
                       />
                       {isExpired && (
                         <p className="text-[10px] text-rose-500 font-semibold mt-0.5">
-                          {expiryChanged ? 'License is expired — choose a future date.' : 'License is expired — other changes can still be saved.'}
+                          License is expired — you can still save; the driver shows as expired until it is renewed.
                         </p>
                       )}
                     </div>

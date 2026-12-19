@@ -1939,6 +1939,11 @@ export const operatorService = {
     return data.data as OperatorTripDetail;
   },
 
+  /** The truck class the trip runs with (PATCH /trips/:id/financials with only vehicle_type; the price is not touched). */
+  async updateTripVehicleClass(id: string, vehicleType: string): Promise<void> {
+    await api.patch(`/trips/${id}/financials`, { vehicle_type: vehicleType });
+  },
+
   /** Replaces the trip's additional charges (PATCH /trips/:id/financials, as the web's charges editor). */
   async updateTripCharges(id: string, charges: OperatorTripCharge[]): Promise<OperatorTripDetail> {
     const { data } = await api.patch(`/trips/${id}/financials`, {
