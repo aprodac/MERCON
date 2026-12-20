@@ -10,8 +10,8 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, RefreshControl, StyleSheet, FlatList, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useInfiniteQuery } from '@tanstack/react-query';
-import { Building2, ChevronDown, Link2, Route, Search, Users, X } from 'lucide-react-native';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { Building2, ChevronDown, ChevronRight, Clock, Link2, Route, Search, Users, X } from 'lucide-react-native';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppTopBar } from '@/components/AppTopBar';
@@ -63,6 +63,14 @@ export default function LinksScreen() {
   const counts = list.data?.pages[0]?.counts;
   const now = list.dataUpdatedAt;
 
+  // Arrival time (ETA) switch: all companies, or some.
+  const eta = useQuery({ queryKey: ['tracking-eta'], queryFn: linksApi.getEta });
+  const etaOff = eta.data ? eta.data.companies.filter((c) => !c.effective).length : 0;
+  const etaLine = !eta.data ? 'All companies or some' : !eta.data.all_companies
+    ? (etaOff < eta.data.companies.length ? `Off for all · ${eta.data.companies.length - etaOff} shown` : 'Off for all companies')
+    : etaOff ? `On · off for ${etaOff} ${etaOff === 1 ? 'company' : 'companies'}` : 'On for all companies';
+  const etaAnyOff = !!eta.data && (!eta.data.all_companies || etaOff > 0);
+
   const open = (l: LinkRow) => {
     tap();
     router.push({ pathname: '/link-details', params: { kind: l.kind, id: l.id } });
@@ -76,6 +84,24 @@ export default function LinksScreen() {
           <View style={s.vline} />
           <Stat icon={Users} value={counts?.live_customer} label="Live all-trucks pages" />
         </View>
+      </View>
+      <View style={s.pad}>
+        <TouchableOpacity
+          style={[p.card, s.etaRow]}
+          onPress={() => { tap(); router.push('/tracking-eta'); }}
+          activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityLabel={`Arrival time on customer pages: ${etaLine}`}
+        >
+          <View style={[s.icon, { backgroundColor: etaAnyOff ? TONE.amber.bg : TONE.sky.bg }]}>
+            <Clock size={18} color={etaAnyOff ? TONE.amber.fg : TONE.sky.fg} strokeWidth={2.2} />
+          </View>
+          <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+            <Text style={s.title} numberOfLines={1}>Arrival time (ETA)</Text>
+            <Text style={s.sub} numberOfLines={1}>{etaLine}</Text>
+          </View>
+          <ChevronRight size={18} color={MUTED} />
+        </TouchableOpacity>
       </View>
       <View style={s.pad}>
         <View style={s.search}>
@@ -214,6 +240,7 @@ function LinkRowView({ link, now, first, last, onPress }: { link: LinkRow; now: 
 const s = StyleSheet.create({
   screen: { flex: 1, backgroundColor: BG },
   pad: { paddingHorizontal: 16 },
+  etaRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
   summary: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14 },
   vline: { width: 1, alignSelf: 'stretch', backgroundColor: LINE },
   stat: { flex: 1, alignItems: 'center', gap: 2 },

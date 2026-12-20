@@ -63,6 +63,11 @@ export interface TrackingOptions {
   show_plate: boolean;
   /** The truck on the map and the road it drove (off: status, stops and ETA only). */
   show_position: boolean;
+  /**
+   * Arrival times (ETA): "arrives 14:20", "in 40 min", "arriving in the next hour". Off: none of
+   * them — status, stops and the planned start only. Link, else the company, else all companies.
+   */
+  show_eta: boolean;
 }
 
 /** A link's own view settings (trip_update_shares / customer_tracking_links). Null = follow the customer. */
@@ -70,13 +75,14 @@ export interface LinkView {
   show_deadline: boolean | null;
   show_delay_reason: boolean | null;
   show_photos: boolean | null;
+  show_eta: boolean | null;
   show_driver: boolean;
   show_plate: boolean;
   show_position: boolean;
 }
 
 export const LINK_VIEW_SELECT = {
-  show_deadline: true, show_delay_reason: true, show_photos: true, show_driver: true, show_plate: true, show_position: true,
+  show_deadline: true, show_delay_reason: true, show_photos: true, show_eta: true, show_driver: true, show_plate: true, show_position: true,
 } as const;
 
 export interface TrackingBrand {
@@ -202,21 +208,25 @@ export interface TrackingCustomerSettings {
   tracking_show_deadline: boolean;
   tracking_show_delay_reason: boolean;
   tracking_show_photos: boolean;
+  /** Null (or absent) = follow the all-companies setting. */
+  tracking_show_eta?: boolean | null;
   /** Customer.whatsapp_group_link — where "Ask" sends the customer. */
   whatsapp_group_link?: string | null;
 }
 
-export const optionsOf = (c: TrackingCustomerSettings | null | undefined, link?: LinkView | null): TrackingOptions => ({
+/** `allEta`: the all-companies ETA setting (Settings.tracking_show_eta). */
+export const optionsOf = (c: TrackingCustomerSettings | null | undefined, link?: LinkView | null, allEta = true): TrackingOptions => ({
   show_deadline: link?.show_deadline ?? !!c?.tracking_show_deadline,
   show_delay_reason: link?.show_delay_reason ?? !!c?.tracking_show_delay_reason,
   show_photos: link?.show_photos ?? (c ? c.tracking_show_photos : true),
   show_driver: link?.show_driver ?? true,
   show_plate: link?.show_plate ?? true,
   show_position: link?.show_position ?? true,
+  show_eta: link?.show_eta ?? c?.tracking_show_eta ?? allEta,
 });
 
 const optionsKey = (o: TrackingOptions) =>
-  [o.show_deadline, o.show_delay_reason, o.show_photos, o.show_driver, o.show_plate, o.show_position].map((b) => (b ? 1 : 0)).join('');
+  [o.show_deadline, o.show_delay_reason, o.show_photos, o.show_driver, o.show_plate, o.show_position, o.show_eta].map((b) => (b ? 1 : 0)).join('');
 
 // ── Pure helpers ────────────────────────────────────────────────────────────
 
@@ -388,7 +398,8 @@ export function buildPublicTracking(input: {
 
   let eta: PublicTracking['eta'] = null;
   let eta_gap: TrackingEtaGap = null;
-  if (live && nextIdx != null) {
+  // ETA switched off: no arrival time and no "location is old" note either — the page shows status and stops.
+  if (live && nextIdx != null && options.show_eta) {
     if (!pos) eta_gap = 'no_position';
     else if (now.getTime() - new Date(pos.recorded_at).getTime() > ETA_STALE_MS) eta_gap = 'stale';
     else if (!ahead || !ahead.legs.length) eta_gap = 'no_route';
@@ -586,7 +597,7 @@ export function clearTrackingCaches(): void {
 
 export const CUSTOMER_TRACKING_SELECT = {
   tracking_enabled: true, tracking_auto_link: true, tracking_show_deadline: true,
-  tracking_show_delay_reason: true, tracking_show_photos: true, whatsapp_group_link: true,
+  tracking_show_delay_reason: true, tracking_show_photos: true, tracking_show_eta: true, whatsapp_group_link: true,
 } as const;
 
 const META_SELECT = {
@@ -607,11 +618,13 @@ const META_SELECT = {
 export interface TrackingContext {
   brand: TrackingBrand;
   timezone: string;
+  /** All-companies ETA setting (Settings.tracking_show_eta). */
+  show_eta: boolean;
 }
 
 /** Branding and timezone for a tracking page — the same for every trip. */
 export async function loadTrackingContext(db: PrismaClient): Promise<TrackingContext> {
-  const s = await db.settings.findFirst({ select: { companyLegalName: true, logoUrl: true, primaryColor: true, timezone: true, supportWhatsapp: true } });
+  const s = await db.settings.findFirst({ select: { companyLegalName: true, logoUrl: true, primaryColor: true, timezone: true, supportWhatsapp: true, tracking_show_eta: true } });
   return {
     brand: {
       // Customers see the company, never the internal app name ("MERCON Operator Platform").
@@ -623,6 +636,7 @@ export async function loadTrackingContext(db: PrismaClient): Promise<TrackingCon
       ask_group_url: null, // per customer, set by each page
     },
     timezone: s?.timezone || 'Asia/Riyadh',
+    show_eta: s?.tracking_show_eta ?? true,
   };
 }
 
@@ -640,7 +654,7 @@ export async function buildTripTracking(
   /** The link's view settings on top of the customer's; the customer's alone when absent. */
   view?: LinkView | null,
 ): Promise<PublicTracking | null> {
-  const options = optionsOf(meta.customer, view);
+  const options = optionsOf(meta.customer, view, ctx.show_eta);
   const cacheKey = `${tripId}:${optionsKey(options)}`;
   const cached = payloadCache.get(cacheKey);
   if (cached && now.getTime() - cached.at < PAYLOAD_TTL_MS) return cached.data;
@@ -737,8 +751,9 @@ export async function loadPublicTracking(
   const found = await resolveTripToken(db, token, now);
   if (found.state !== 'ok') return { state: found.state };
   if (opts.countView) recordTripLinkOpen(db, found.share.id, now, opts.device ?? null, opts.ip ?? null);
-  const view = await viewWithFleetLink(db, found.share, found.meta.customer, opts.via, now);
-  const data = await buildTripTracking(db, found.share.tripId, found.meta as unknown as TrackingTripMeta & { customer: TrackingCustomerSettings | null }, await loadTrackingContext(db), now, view);
+  const ctx = await loadTrackingContext(db);
+  const view = await viewWithFleetLink(db, found.share, found.meta.customer, opts.via, now, ctx.show_eta);
+  const data = await buildTripTracking(db, found.share.tripId, found.meta as unknown as TrackingTripMeta & { customer: TrackingCustomerSettings | null }, ctx, now, view);
   return data ? { state: 'ok', data } : { state: 'not_found' };
 }
 
@@ -752,6 +767,7 @@ async function viewWithFleetLink(
   customer: (TrackingCustomerSettings & { id: string }) | null,
   via: string | null | undefined,
   now: Date,
+  allEta = true,
 ): Promise<LinkView> {
   if (!via || !customer || via.length < 16 || via.length > 64) return share;
   const fleet = await db.customerTrackingLink.findUnique({
@@ -759,10 +775,11 @@ async function viewWithFleetLink(
     select: { customerId: true, revokedAt: true, expiresAt: true, ...LINK_VIEW_SELECT },
   });
   if (!fleet || fleet.customerId !== customer.id || fleet.revokedAt || (fleet.expiresAt && fleet.expiresAt <= now)) return share;
-  const a = optionsOf(customer, share);
-  const b = optionsOf(customer, fleet);
+  const a = optionsOf(customer, share, allEta);
+  const b = optionsOf(customer, fleet, allEta);
   return {
     show_deadline: a.show_deadline && b.show_deadline,
+    show_eta: a.show_eta && b.show_eta,
     show_delay_reason: a.show_delay_reason && b.show_delay_reason,
     show_photos: a.show_photos && b.show_photos,
     show_driver: a.show_driver && b.show_driver,

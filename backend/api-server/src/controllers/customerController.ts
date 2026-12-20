@@ -378,6 +378,7 @@ export const createCustomer = async (req: Request, res: Response) => {
       tracking_show_deadline,
       tracking_show_delay_reason,
       tracking_show_photos,
+      tracking_show_eta,
       isActive,
     } = req.body;
     
@@ -409,6 +410,7 @@ export const createCustomer = async (req: Request, res: Response) => {
         tracking_show_deadline,
         tracking_show_delay_reason,
         tracking_show_photos,
+        tracking_show_eta,
         isActive: isActive ?? true,
         created_by: (req as any).user?.id
       }

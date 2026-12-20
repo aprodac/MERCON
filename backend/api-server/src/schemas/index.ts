@@ -620,6 +620,8 @@ export const createCustomerBody = z.object({
   tracking_show_deadline: z.boolean().optional(),
   tracking_show_delay_reason: z.boolean().optional(),
   tracking_show_photos: z.boolean().optional(),
+  /** Arrival times on the tracking pages; null = same as all companies. */
+  tracking_show_eta: z.boolean().nullable().optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -650,6 +652,8 @@ export const updateCustomerBody = z.object({
   tracking_show_deadline: z.boolean().optional(),
   tracking_show_delay_reason: z.boolean().optional(),
   tracking_show_photos: z.boolean().optional(),
+  /** Arrival times on the tracking pages; null = same as all companies. */
+  tracking_show_eta: z.boolean().nullable().optional(),
   isActive: z.boolean().optional(),
 });
 

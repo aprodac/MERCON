@@ -92,6 +92,7 @@ export const VIEW_ROWS: { key: ViewKey; title: string; text: string; followsCust
   { key: 'show_position', title: 'Truck on the map', text: 'Off: only status, stops and arrival time — not where the truck is.', followsCustomer: false },
   { key: 'show_driver', title: 'Driver', text: 'First name and photo.', followsCustomer: false },
   { key: 'show_plate', title: 'Truck plate', text: 'Plate number and truck photo.', followsCustomer: false },
+  { key: 'show_eta', title: 'Arrival time (ETA)', text: '“Arrives around 14:20” and on time / late. Off: no arrival time at all.', followsCustomer: true },
   { key: 'show_deadline', title: 'Planned arrival', text: '“On time” / “late by” against the planned times.', followsCustomer: true },
   { key: 'show_delay_reason', title: 'Delay reason', text: 'The reason category, never the driver’s own words.', followsCustomer: true },
   { key: 'show_photos', title: 'Photos', text: 'Loading and delivery photos (POD) of finished stops.', followsCustomer: true },

@@ -107,6 +107,7 @@ function RootNavigator() {
         <Stack.Screen name="push-log" options={{ animation: 'none' }} />
         <Stack.Screen name="links" options={{ animation: 'none' }} />
         <Stack.Screen name="link-details" />
+        <Stack.Screen name="tracking-eta" />
         <Stack.Screen name="user-edit" />
         <Stack.Screen name="quotation-details" />
         <Stack.Screen name="quotation-edit" />
