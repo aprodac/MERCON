@@ -24,7 +24,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert } from 'react-native';
 import { Check, ChevronRight, CircleCheck, Clock3, Copy, MessageCircle, ScanText, Sparkles, Trash2 } from 'lucide-react-native';
-import { leftOnClock, longStayMin, stayText } from './leftTime';
+import { leftNextDay, leftOnClock, longStayMin, stayText } from './leftTime';
 import { TRIP_LOG_READ_SURE, entryRead, isoToWall, readForStop, suggestForEntry, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
@@ -834,7 +834,17 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
           <TimeWheel key={`${row.e.id}-${editing}`} value={clock(editing === 'arrive' ? arrive : depart) === '—' ? clock(row.e.at) : clock(editing === 'arrive' ? arrive : depart)}
             onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c, arrive)) : setDepart(leftFromWheel(c)))} />
         ) : null}
-        {departBad ? <Text style={s.error}>Left is before arrived — fix one of the two.</Text> : null}
+        {departBad ? (
+          <View style={s.beforeBox}>
+            <Text style={s.error}>Left is before arrived — fix one of the two.</Text>
+            {/* Past midnight? The office moves it, the app never does by itself (voice note 19 Dec). */}
+            {leftNextDay(arrive, depart) ? (
+              <TouchableOpacity style={s.nextDayBtn} onPress={() => { tap(); setDepart(leftNextDay(arrive, depart)); }} accessibilityRole="button">
+                <Text style={s.nextDayText}>{`Left after midnight? Move it to ${dayOf(leftNextDay(arrive, depart)!)}`}</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
         {!departBad && longStay != null ? <Text style={s.warn}>Left is {stayText(longStay)} after arrived — check the day.</Text> : null}
       </ScrollView>
 
@@ -962,6 +972,9 @@ const s = StyleSheet.create({
   readText: { flex: 1, fontSize: 13, color: '#1D4ED8', fontWeight: '600' },
   readUse: { fontSize: 13, fontWeight: '800', color: '#1D4ED8' },
   error: { fontSize: 12.5, fontWeight: '700', color: RED, textAlign: 'center', marginTop: 6 },
+  beforeBox: { alignItems: 'center', gap: 6 },
+  nextDayBtn: { borderRadius: 10, borderWidth: 1, borderColor: '#F5C2BE', backgroundColor: '#FEF3F2', paddingHorizontal: 12, paddingVertical: 7 },
+  nextDayText: { fontSize: 12.5, fontWeight: '700', color: '#B42318' },
   warn: { fontSize: 12.5, fontWeight: '700', color: '#B54708', textAlign: 'center', marginTop: 6 },
   rowSide: { alignItems: 'flex-end', gap: 8 },
   sendPill: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 32, paddingHorizontal: 12, borderRadius: 10, backgroundColor: WA },
