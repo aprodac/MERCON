@@ -307,12 +307,12 @@ export async function loadCustomerFleetTracking(
   }
 
   // Per link: two links of one customer can show different things.
-  const options = optionsOf(link.customer, link);
+  const ctx = await loadTrackingContext(db);
+  const options = optionsOf(link.customer, link, ctx.show_eta);
   const cached = fleetCache.get(link.id);
   if (cached && now.getTime() - cached.at < FLEET_TTL_MS) return { state: 'ok', data: cached.data };
 
-  const [ctx, trips, finished] = await Promise.all([
-    loadTrackingContext(db),
+  const [trips, finished] = await Promise.all([
     db.trip.findMany({
       where: fleetTripFilter(link.customer.id, now),
       select: { id: true, ...TRACKING_META_SELECT },

@@ -56,7 +56,7 @@ const route = (distanceMeters: number, durationSeconds: number): RouteResult => 
   legs: [{ distanceMeters, durationSeconds }], provider: 'osrm',
 });
 
-const DEFAULTS: TrackingOptions = { show_deadline: false, show_delay_reason: false, show_photos: true, show_driver: true, show_plate: true, show_position: true };
+const DEFAULTS: TrackingOptions = { show_deadline: false, show_delay_reason: false, show_photos: true, show_driver: true, show_plate: true, show_position: true, show_eta: true };
 const BRAND = { name: 'MERCON', logo_url: '/uploads/logo.png', primary_color: null, support_whatsapp: '966500000000', ask_group_url: null };
 
 const build = (
@@ -355,10 +355,31 @@ test('customer tracking', async (t) => {
 
   await t.test('a link overrides the customer settings; null follows the customer', () => {
     const cust = { tracking_enabled: true, tracking_auto_link: true, tracking_show_deadline: true, tracking_show_delay_reason: false, tracking_show_photos: true };
-    const view = { show_deadline: null, show_delay_reason: true, show_photos: false, show_driver: false, show_plate: true, show_position: false };
+    const view = { show_deadline: null, show_delay_reason: true, show_photos: false, show_eta: null, show_driver: false, show_plate: true, show_position: false };
     assert.deepEqual(optionsOf(cust, view), {
-      show_deadline: true, show_delay_reason: true, show_photos: false, show_driver: false, show_plate: true, show_position: false,
+      show_deadline: true, show_delay_reason: true, show_photos: false, show_driver: false, show_plate: true, show_position: false, show_eta: true,
     });
+  });
+
+  await t.test('ETA: the link, else the company, else all companies (owner, 20 Dec)', () => {
+    const cust = { tracking_enabled: true, tracking_auto_link: true, tracking_show_deadline: false, tracking_show_delay_reason: false, tracking_show_photos: true };
+    const view = { show_deadline: null, show_delay_reason: null, show_photos: null, show_eta: null, show_driver: true, show_plate: true, show_position: true };
+    assert.equal(optionsOf(cust, view, false).show_eta, false, 'all companies off');
+    assert.equal(optionsOf({ ...cust, tracking_show_eta: true }, view, false).show_eta, true, 'company on beats all companies off');
+    assert.equal(optionsOf({ ...cust, tracking_show_eta: false }, view, true).show_eta, false, 'company off');
+    assert.equal(optionsOf({ ...cust, tracking_show_eta: false }, { ...view, show_eta: true }, true).show_eta, true, 'link beats company');
+    assert.equal(optionsOf(null).show_eta, true, 'default on');
+  });
+
+  await t.test('ETA off: no arrival time and no "location is old" note; status and stops stay', () => {
+    const out = build(overview(), route(300_000, 9_000), undefined, meta, { ...DEFAULTS, show_eta: false });
+    assert.equal(out.eta, null);
+    assert.equal(out.eta_gap, null);
+    assert.equal(out.punctuality, null);
+    assert.ok(out.stops.length > 0);
+    assert.equal(out.trip.phase, 'active');
+    const truck = toFleetTruck('tok', out);
+    assert.equal(truck.eta, null);
   });
 
   await t.test('a link can hide the driver, the plate and the truck position — the ETA stays', () => {

@@ -7,6 +7,7 @@ import { trackingBaseUrl } from './operatorInboxController';
 import {
   LinkChangeError, getTrackingLink, listTrackingLinks, replaceTrackingLink, revokeTrackingLink, updateTrackingLink, type LinkKind,
 } from '../services/tracking/trackingLinksAdmin';
+import { getEtaSettings, setAllCompaniesEta, setCompanyEta } from '../services/tracking/trackingEtaSettings';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -38,6 +39,7 @@ export const updateLinkBody = z.object({
     show_deadline: z.boolean().nullable().optional(),
     show_delay_reason: z.boolean().nullable().optional(),
     show_photos: z.boolean().nullable().optional(),
+    show_eta: z.boolean().nullable().optional(),
     show_driver: z.boolean().optional(),
     show_plate: z.boolean().optional(),
     show_position: z.boolean().optional(),
@@ -115,5 +117,46 @@ export const replaceTrackingLinkHandler = async (req: Request, res: Response) =>
     res.status(201).json({ success: true, data });
   } catch (error) {
     fail(res, error, 'tracking link replace failed');
+  }
+};
+
+// ── Arrival times (ETA) on the customer pages ─────────────────────────────────
+
+export const etaAllBody = z.object({ all_companies: z.boolean() });
+export const etaCompanyParams = z.object({ id: z.string().uuid() });
+/** Null = same as all companies. */
+export const etaCompanyBody = z.object({ show_eta: z.boolean().nullable() });
+
+/** GET /tracking-links/eta — the all-companies switch and every company's own setting. */
+export const getEtaSettingsHandler = async (_req: Request, res: Response) => {
+  try {
+    res.json({ success: true, data: await getEtaSettings(prisma) });
+  } catch (error) {
+    fail(res, error, 'eta settings read failed');
+  }
+};
+
+/** PUT /tracking-links/eta — ETA on or off for every company without a setting of its own. */
+export const putEtaAllHandler = async (req: Request, res: Response) => {
+  try {
+    const { all_companies } = req.body as z.infer<typeof etaAllBody>;
+    await setAllCompaniesEta(prisma, all_companies);
+    await logAuditEvent({ req, action: 'TRACKING_ETA_ALL_UPDATED', entityType: 'Settings', entityId: 'singleton', metadata: { all_companies } });
+    res.json({ success: true, data: await getEtaSettings(prisma) });
+  } catch (error) {
+    fail(res, error, 'eta settings update failed');
+  }
+};
+
+/** PUT /tracking-links/eta/companies/:id — one company: on, off, or null = same as all companies. */
+export const putEtaCompanyHandler = async (req: Request, res: Response) => {
+  try {
+    const { id } = req.params as z.infer<typeof etaCompanyParams>;
+    const { show_eta } = req.body as z.infer<typeof etaCompanyBody>;
+    if (!(await setCompanyEta(prisma, id, show_eta))) return res.status(404).json({ success: false, error: { message: 'Company not found' } });
+    await logAuditEvent({ req, action: 'TRACKING_ETA_COMPANY_UPDATED', entityType: 'Customer', entityId: id, metadata: { show_eta } });
+    res.json({ success: true, data: await getEtaSettings(prisma) });
+  } catch (error) {
+    fail(res, error, 'eta company update failed');
   }
 };

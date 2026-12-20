@@ -219,6 +219,8 @@ model Customer {
   tracking_show_delay_reason Boolean @default(false)
   /// Finished stops show the loading / delivery photos (POD).
   tracking_show_photos       Boolean @default(true)
+  /// Arrival times (ETA) on the page. Null = follow the all-companies setting (Settings.tracking_show_eta).
+  tracking_show_eta          Boolean?
 
   created_by String?   @db.Uuid
   updated_by String?   @db.Uuid
@@ -807,6 +809,8 @@ model TripUpdateShare {
   show_deadline      Boolean?
   show_delay_reason  Boolean?
   show_photos        Boolean?
+  /// Arrival times (ETA). Null = follow the customer (then the all-companies setting).
+  show_eta           Boolean?
   /// The driver's first name and photo.
   show_driver        Boolean   @default(true)
   /// The truck's plate number and photo.
@@ -841,6 +845,8 @@ model CustomerTrackingLink {
   show_deadline      Boolean?
   show_delay_reason  Boolean?
   show_photos        Boolean?
+  /// Arrival times (ETA). Null = follow the customer (then the all-companies setting).
+  show_eta           Boolean?
   /// The driver's first name and photo.
   show_driver        Boolean   @default(true)
   /// The truck's plate number and photo.
@@ -2497,6 +2503,8 @@ model Settings {
 
   /// Ops WhatsApp number customers reach from the tracking page ("Ask us"). Digits with country code.
   supportWhatsapp String?
+  /// Customer tracking pages show arrival times (ETA) — for every company that has no setting of its own.
+  tracking_show_eta Boolean @default(true)
 
   /// The floating assistant (Settings → Assistant): what it reports and how it looks.
   /// Shape and defaults: AssistantConfig in @mercon/shared-types. Null = defaults.
