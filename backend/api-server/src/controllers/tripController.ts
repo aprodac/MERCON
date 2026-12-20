@@ -2,7 +2,7 @@ import { logAuditEvent } from '../services/auditService';
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
-import { DISPATCH_RULES, TRIP_LOG_OPERATION, dutyStopsShown, monthlyTripShare, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
+import { DISPATCH_RULES, TRIP_LOG_OPERATION, dutyStopsShown, monthlyBoardTransit, monthlyTripShare, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
@@ -3651,11 +3651,13 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
           orderBy: { stop_sequence: 'asc' },
           select: {
             stop_sequence: true, stop_type: true, location_name: true, actual_arrival: true, actual_departure: true, leg_index: true,
-            location: { select: { id: true, name: true, code: true } },
+            planned_arrival: true, location_lat: true, location_lng: true,
+            location: { select: { id: true, name: true, code: true, lat: true, lng: true } },
           },
         },
       },
     });
+    const boardNow = Date.now();
 
     // Screenshots still to check, per trip — shown on each Monthly sets card (TestFlight 14 Nov:
     // "show if any time stamp should be confirmed").
@@ -3709,6 +3711,9 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
           return { done: shown.filter((s) => s.actual_arrival).length, total: shown.length };
         })(),
         to_check: toCheckByTrip.get(trip.id) ?? 0,
+        // Late against the transit time: a leg running late now, or a finished trip that went over
+        // (TestFlight 19 Dec: "first leg is delayed .. show it", "trip was delayed, show it as completed (delayed)").
+        transit: monthlyBoardTransit({ ...trip, rate_category: trip.rate_category ?? trip.quotation?.line_type ?? null }, boardNow),
         vehicle: trip.vehicle,
         vehicle_type: trip.vehicle_type ?? trip.quotation?.source_vehicle_label ?? trip.quotation?.vehicle_class ?? null,
         rate_category: trip.rate_category ?? trip.quotation?.line_type ?? null,

@@ -102,4 +102,17 @@ check('Send set button hands the set trip ids to the existing WhatsApp share', /
   check('set_day can keep an after-midnight load on its own calendar day', s10.tripIds.includes(back.id) && !s9.tripIds.includes(back.id));
 }
 
+// TestFlight 19 Dec: started time, a leg running late, a trip done over its TT.
+{
+  const run = trip('2026-12-19', '17:30', { status: 'InTransit', actual_start: at('2026-12-19', '17:34'), transit: { late: { leg: 0, minutes: 75 }, finished_late_min: null } });
+  const doneLate = trip('2026-12-19', '11:00', { status: 'Completed', actual_start: at('2026-12-19', '11:05'), actual_end: at('2026-12-19', '22:38'), transit: { late: null, finished_late_min: 70 } });
+  const fine = trip('2026-12-19', '12:00', { status: 'Completed', actual_start: at('2026-12-19', '12:00'), actual_end: at('2026-12-19', '15:00') });
+  const v = buildSetView([co('jdl', [run, doneLate, fine])], 'jdl', '2026-12-19', TZ, Date.parse(at('2026-12-19', '23:00')));
+  const row = (id: string) => v.rows.find((r) => r.trip.id === id)!;
+  check('the card says when the truck started', row(run.id).startedAt === '17:34' && row(doneLate.id).startedAt === '11:05');
+  check('a leg running late says so', row(run.id).late === 'Leg 1 late · 1 h 15 m' && row(run.id).chip.tone === 'red');
+  check('a trip done over its TT shows as done, delayed', row(doneLate.id).late === 'Delayed · 1 h 10 m over TT' && row(doneLate.id).chip.label.startsWith('Done late'));
+  check('a trip done on time has no late pill', row(fine.id).late === null && row(fine.id).chip.tone === 'green');
+}
+
 if (failed) { console.error(`${failed} failed`); process.exit(1); }

@@ -104,6 +104,7 @@ function Card({ row, onOpen, onCheck, onActions, showCustomer, picked }: { row: 
         <View style={s.timeCol}>
           <Text style={[s.time, { color: k.color }]}>{row.time}</Text>
           {row.afterMidnight ? <Text style={s.nextDay}>+1 day</Text> : row.dayBefore ? <Text style={s.nextDay}>day before</Text> : null}
+          {row.startedAt ? <Text style={s.started} numberOfLines={1}>{`Started ${row.startedAt}`}</Text> : null}
         </View>
       </View>
       <View style={s.metaRow}>
@@ -112,6 +113,13 @@ function Card({ row, onOpen, onCheck, onActions, showCustomer, picked }: { row: 
           <View style={[s.stateDot, { backgroundColor: k.color }]} />
           <Text style={[s.stateText, { color: k.color }]} numberOfLines={1}>{row.statusLine}</Text>
         </View>
+        {/* Late against the transit time (TestFlight 19 Dec): a leg running late, or done over the TT. */}
+        {row.late ? (
+          <View style={[s.statePill, { backgroundColor: '#FDE8E7' }]}>
+            <AlertTriangle size={12} color="#B42318" />
+            <Text style={[s.stateText, { color: '#B42318' }]} numberOfLines={1}>{row.late}</Text>
+          </View>
+        ) : null}
         {/* Screenshots waiting for their time (TestFlight 14 Nov: "show if any time stamp should be confirmed"). */}
         {/* Put here by hand (Monthly sets voice note, 19 Dec): not where its loading time puts it. */}
         {row.moved ? (
@@ -451,6 +459,7 @@ const s = StyleSheet.create({
   timeCol: { alignItems: 'flex-end', alignSelf: 'flex-start', paddingTop: 2 },
   time: { color: INK, fontWeight: '800', fontSize: 18, fontVariant: ['tabular-nums'] },
   nextDay: { color: '#7651D6', fontSize: 10.5, fontWeight: '800', marginTop: 1 },
+  started: { color: MUTED, fontSize: 10.5, fontWeight: '600', marginTop: 1 },
   faceRing: { width: 48, height: 48, borderRadius: 24, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
   name: { color: INK, fontWeight: '800', fontSize: 15 },
   route: { color: MUTED, fontSize: 12.5, fontWeight: '600', marginTop: 2, lineHeight: 17 },

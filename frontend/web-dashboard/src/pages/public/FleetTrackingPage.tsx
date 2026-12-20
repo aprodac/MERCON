@@ -236,7 +236,9 @@ function TruckCard({ group, text, fleetToken }: { group: TruckGroup; text: Track
     : <Chip tone="blue">{t.onTheWay}</Chip>;
 
   let when: string;
-  if (x.eta) when = `${x.phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} ${x.next_stop_name ?? ''} · ${clock(x.eta.arrival)}`;
+  // Due by the transit time, as the office sees it (TestFlight 19 Dec) — before the live ETA.
+  if (x.phase === 'active' && x.due) when = `${t.dueAt} ${x.due.name} · ${clock(x.due.at)}`;
+  else if (x.eta) when = `${x.phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} ${x.next_stop_name ?? ''} · ${clock(x.eta.arrival)}`;
   else if (x.phase === 'planned') when = x.planned_start ? `${t.startsAt} ${clock(x.planned_start)}` : t.soon;
   else if (quiet(x)) when = x.next_stop_name ? `${t.nextStopLabel} ${x.next_stop_name}` : t.onTheWay;
   else when = x.next_stop_name ? `${t.to} ${x.next_stop_name}` : t.onTheWay;
@@ -265,7 +267,7 @@ function TruckCard({ group, text, fleetToken }: { group: TruckGroup; text: Track
             <span>· {t.updatedAtShort(clock(x.position.recorded_at))}{!x.position.fresh && x.position.place ? ` · ${t.nearPlace(x.position.place)}` : ''}</span>
           )}
           {/* On time is said, gladly; running behind gets no tag — the time shown is the arrival time. */}
-          {x.punctuality && x.punctuality.late_min <= 0 && <span className="font-medium text-emerald-700">· {t.onTime}</span>}
+          {x.punctuality && x.punctuality.late_min <= 0 && !(x.phase === 'active' && x.due) && <span className="font-medium text-emerald-700">· {t.onTime}</span>}
           {reason && <span className="font-medium text-slate-600">· {reason}</span>}
         </div>
       </Link>
@@ -414,9 +416,12 @@ function FleetFilters({ text, routes, query, onQuery, route, onRoute, billing }:
 function DeliveredHistory({ trips, total, text, fleetToken, timezone }: {
   trips: DeliveredTrip[]; total: number; text: TrackingText; fleetToken: string; timezone: string;
 }) {
-  const { t, clock } = text;
+  const { t } = text;
   const [showAll, setShowAll] = useState(false);
   const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+  const sameDay = (a: string, b: string | null) => !!b && dayKey(a) === dayKey(b);
+  // Loaded the day before it was delivered: "Loaded Sat 16:10" — short enough for one line.
+  const weekday = (iso: string) => new Intl.DateTimeFormat(text.rtl ? 'ar' : 'en-GB', { timeZone: timezone, weekday: 'short' }).format(new Date(iso));
   const today = dayKey(new Date().toISOString());
   const yesterday = dayKey(new Date(Date.now() - 86_400_000).toISOString());
   const label = (key: string, iso: string) =>
@@ -466,8 +471,12 @@ function DeliveredHistory({ trips, total, text, fleetToken, timezone }: {
                       )}
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-slate-900">{d.route_label ?? d.ref}</p>
+                        {/* When it loaded and offloaded, not on time / late (TestFlight 19 Dec). */}
+                        <p className="truncate text-xs font-medium text-slate-700">
+                          {[d.loaded_at && t.loadedAt(sameDay(d.loaded_at, d.finished_at) ? text.time(d.loaded_at) : `${weekday(d.loaded_at)} ${text.time(d.loaded_at)}`), d.finished_at && t.deliveredAt(text.time(d.finished_at))].filter(Boolean).join(' · ')}
+                        </p>
                         <p className="truncate text-xs text-slate-500">
-                          {[d.finished_at && t.deliveredAt(clock(d.finished_at)), d.plate, d.ref, d.pod_count ? `POD · ${t.podPhotos(d.pod_count)}` : null].filter(Boolean).join(' · ')}
+                          {[d.plate, d.ref, d.pod_count ? `POD · ${t.podPhotos(d.pod_count)}` : null].filter(Boolean).join(' · ')}
                         </p>
                       </div>
                       <ChevronRight className={cn('size-4 shrink-0 text-slate-400', text.rtl && 'rotate-180')} />

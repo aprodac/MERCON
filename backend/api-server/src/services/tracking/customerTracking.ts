@@ -156,6 +156,12 @@ export interface PublicTracking {
   /** Drive to the next stop (to the pickup for a trip that hasn't started). */
   eta: { stop_index: number; arrival: string; seconds: number; distance_m: number } | null;
   eta_gap: TrackingEtaGap;
+  /**
+   * When the truck is due by the transit time — the same "due 04:26" the office sees (TestFlight
+   * 19 Dec). The next stop, else the leg's last stop when the next one is a stop in between. Only
+   * when the customer sees planned times; the page then shows this, not the live ETA.
+   */
+  due: { stop_index: number; at: string } | null;
   /** ETA against the next stop's planned arrival — only when deadlines are shown. */
   punctuality: { late_min: number } | null;
   /** Delay reason category on the stop the truck is heading for — only when the customer's settings show it. */
@@ -464,6 +470,15 @@ export function buildPublicTracking(input: {
   });
 
   const nextStop = nextIdx != null ? overview.stops[nextIdx] : null;
+  let due: PublicTracking['due'] = null;
+  if (options.show_deadline && live && nextIdx != null) {
+    const leg = plan[nextIdx]?.leg ?? 0;
+    for (let i = nextIdx; i < overview.stops.length; i++) {
+      if (i > nextIdx && (plan[i]?.leg ?? 0) !== leg) break;
+      const at = dueOf(i);
+      if (at) { due = { stop_index: i, at }; break; }
+    }
+  }
   const punctualityMin = options.show_deadline && eta && nextStop && nextIdx != null && dueOf(nextIdx) ? lateMinutes(eta.arrival, dueOf(nextIdx)) : null;
   const delayReason = options.show_delay_reason && live && nextStop
     ? media?.stops.find((m) => m.stop_id === nextStop.id)?.delay?.reason ?? null
@@ -508,6 +523,7 @@ export function buildPublicTracking(input: {
     } : null,
     eta,
     eta_gap,
+    due,
     punctuality: punctualityMin != null ? { late_min: punctualityMin } : null,
     delay: delayReason ? { reason: delayReason } : null,
     progress,

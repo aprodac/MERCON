@@ -237,7 +237,7 @@ function StatusChips({ data, text }: { data: PublicTracking; text: TrackingText 
       {main}
       {/* On time is said, gladly. Running behind gets no chip at all — the big time is the arrival time,
           and an "Updated arrival" chip only said "it changed" (owner, 18 Dec). */}
-      {p && p.late_min <= 0 && <Chip tone="green"><Check className="size-3.5" strokeWidth={3} /> {text.t.onTime}</Chip>}
+      {p && p.late_min <= 0 && !(phase === 'active' && data.due) && <Chip tone="green"><Check className="size-3.5" strokeWidth={3} /> {text.t.onTime}</Chip>}
     </div>
   );
 }
@@ -279,6 +279,13 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
   } else if (phase === 'cancelled') {
     big = t.cancelled;
     bigIsTime = false;
+  } else if (phase === 'active' && data.due) {
+    // The due time by the transit time — the same "due 04:26" the office sees, not the live ETA
+    // (TestFlight 19 Dec). A truck behind it is not called late here.
+    const dueLeft = data.stops.length - 1 - data.due.stop_index;
+    label = <>{t.dueAt} <span className="font-semibold text-slate-800">{duty.name(data.due.stop_index)}</span></>;
+    big = clock(data.due.at);
+    if (dueLeft > 0) details.push(t.thenMore(dueLeft));
   } else if (eta && target) {
     label = <>{phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} <span className="font-semibold text-slate-800">{duty.name(eta!.stop_index)}</span></>;
     big = clock(eta.arrival);
@@ -544,6 +551,10 @@ function stopLine(s: PublicTrackingStop, i: number, data: PublicTracking, text: 
     const at = s.actual_departure ?? s.actual_arrival;
     if (!at) return '';
     return s.type === 'Pickup' ? t.loadedAt(clock(at)) : s.type === 'Dropoff' ? t.deliveredAtTime(clock(at)) : t.doneAt(clock(at));
+  }
+  if (s.state === 'next' && data.trip.phase === 'active' && data.due) {
+    // The due time only, as in the headline (TestFlight 19 Dec).
+    return due ?? t.nextStop;
   }
   if (s.state === 'next') {
     const etaHere = data.eta?.stop_index === i ? data.eta : null;
