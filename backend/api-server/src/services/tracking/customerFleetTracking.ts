@@ -15,7 +15,7 @@ import { logger } from '../../utils/logger';
 import { newShareToken } from '../operatorInbox';
 import {
   CUSTOMER_TRACKING_SELECT, LINK_VIEW_SELECT, TRACKING_META_SELECT, buildTripTracking, ensureTrackingLink, lateMinutes, loadTrackingContext, teamWhatsApp,
-  optionsOf, placeName, routeLabel, type PublicTracking, type TrackingBrand, type TrackingCustomerSettings, type TrackingOptions, type TrackingTripMeta,
+  optionsOf, placeName, routeLabel, bookedRouteLabel, tripBilling, type TripBilling, type PublicTracking, type TrackingBrand, type TrackingCustomerSettings, type TrackingOptions, type TrackingTripMeta,
 } from './customerTracking';
 import { publicImage } from './publicImages';
 import { tripTransitVerdict, whatsAppGroupUrl } from '@mercon/shared-types';
@@ -39,6 +39,8 @@ export interface FleetTruck {
   phase: PublicTracking['trip']['phase'];
   /** "Khamis Mushayt ⇄ Muhayil" — what the customer recognises a trip by. */
   route_label: string | null;
+  /** Monthly contract trip or an extra one. */
+  billing: TripBilling;
   plate: string | null;
   type: string | null;
   vehicle_photo_url: string | null;
@@ -78,6 +80,7 @@ export interface DeliveredTrip {
   plate: string | null;
   type: string | null;
   route_label: string | null;
+  billing: TripBilling;
   started_at: string | null;
   finished_at: string | null;
   /** First delivery photo (POD), when the customer's settings show photos. */
@@ -135,6 +138,7 @@ export function toFleetTruck(token: string, t: PublicTracking): FleetTruck {
     ref: t.trip.ref,
     phase: t.trip.phase,
     route_label: t.trip.route_label,
+    billing: t.trip.billing,
     plate: t.vehicle.plate,
     type: t.vehicle.type,
     vehicle_photo_url: t.vehicle.photo_url,
@@ -170,7 +174,8 @@ export function toDeliveredTrip(
     ref: trip.ref_id,
     plate: options && !options.show_plate ? null : third ? third.vehiclePlate : trip.vehicle?.plate_number ?? null,
     type: (third ? third.vehicleType : null) || trip.vehicle_type || trip.vehicle?.asset_type || null,
-    route_label: routeLabel(names),
+    route_label: bookedRouteLabel(trip) ?? routeLabel(names),
+    billing: tripBilling(trip),
     started_at: trip.actual_start?.toISOString() ?? null,
     finished_at: trip.actual_end?.toISOString() ?? null,
   };

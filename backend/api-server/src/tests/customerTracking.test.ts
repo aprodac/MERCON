@@ -2,7 +2,7 @@ import test from 'node:test';
 import { whatsAppGroupUrl } from '@mercon/shared-types';
 import assert from 'node:assert/strict';
 import {
-  ETA_STALE_MS, TRACKING_AFTER_END_DAYS, buildPublicTracking, firstName, lateMinutes, optionsOf, placeName, routeLabel, trackingLinkState, truckSeconds, waDigits,
+  ETA_STALE_MS, TRACKING_AFTER_END_DAYS, buildPublicTracking, bookedRouteLabel, tripBilling, firstName, lateMinutes, optionsOf, placeName, routeLabel, trackingLinkState, truckSeconds, waDigits,
   type TrackingOptions, type TrackingTripMeta,
   townOf,
 } from '../services/tracking/customerTracking';
@@ -266,7 +266,17 @@ test('customer tracking', async (t) => {
     assert.equal(routeLabel(['Riyadh', 'Dawadmi']), 'Riyadh → Dawadmi');
     assert.equal(routeLabel(['Riyadh', 'Hail', 'Qurayyat']), 'Riyadh → Hail → Qurayyat');
     assert.equal(routeLabel(['Khamis Mushayt', 'Muhayil', 'Muhayil', 'Khamis Mushayt']), 'Khamis Mushayt ⇄ Muhayil');
-    assert.equal(routeLabel(['Riyadh', 'Riyadh']), 'Riyadh');
+    assert.equal(routeLabel(['Riyadh', 'Riyadh']), 'Riyadh → Riyadh');
+    assert.equal(routeLabel(['Riyadh']), 'Riyadh');
+    // A duty trip reads as its quotation, not the driver's loads (owner, 20 Dec).
+    const q = (line: string | null, ...cities: string[]) => ({ line_type: line, stops: cities.map((c) => ({ location: { name: `${c} Load 1`, city: c } })) });
+    assert.equal(bookedRouteLabel({ rate_category: '10_HRS', quotation: q(null, 'Riyadh', 'Riyadh') }), 'Riyadh → Riyadh');
+    assert.equal(bookedRouteLabel({ rate_category: null, quotation: q('12 hours duty', 'Riyadh', 'Riyadh') }), 'Riyadh → Riyadh');
+    assert.equal(bookedRouteLabel({ rate_category: 'Round Trip', quotation: q(null, 'Jeddah', 'Makkah') }), null);
+    assert.equal(bookedRouteLabel({ rate_category: '10_HRS', quotation: null }), null);
+    assert.equal(tripBilling({ operation_type: 'Monthly' }), 'monthly');
+    assert.equal(tripBilling({ operation_type: null, quotation: { line_type: null, operation_type: 'Extra' } }), 'extra');
+    assert.equal(tripBilling({ operation_type: null, quotation: null }), null);
     assert.equal(routeLabel([]), null);
   });
 
@@ -282,7 +292,7 @@ test('customer tracking', async (t) => {
       stops: [{ location_name: 'riyadh', location_address: null }, { location_name: null, location_address: 'Dawadmi, Saudi Arabia' }],
     });
     assert.deepEqual(d, {
-      token: 'tok', ref: 'TRP-0412', plate: 'VRA-3358', type: '10 TON', route_label: 'Riyadh → Dawadmi',
+      token: 'tok', ref: 'TRP-0412', plate: 'VRA-3358', type: '10 TON', route_label: 'Riyadh → Dawadmi', billing: null,
       started_at: '2026-10-02T06:40:00.000Z', finished_at: '2026-10-01T20:00:00.000Z',
     });
   });

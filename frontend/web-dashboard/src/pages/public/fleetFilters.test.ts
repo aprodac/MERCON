@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filterFleet, matchesSearch, routesOf } from './fleetFilters';
+import { filterFleet, hasBothBillings, matchesSearch, routesOf } from './fleetFilters';
 import type { FleetTruck } from '@/services/trackingService';
 
 const truck = (plate: string, ref: string, route: string | null) => ({ plate, ref, route_label: route }) as FleetTruck;
@@ -30,5 +30,21 @@ describe('customer page search and route filter', () => {
     expect(filterFleet(TRUCKS, '', 'Khamis Mushayt ⇄ Muhayil')).toHaveLength(2);
     expect(filterFleet(TRUCKS, '3071', 'Khamis Mushayt ⇄ Muhayil').map((t) => t.plate)).toEqual(['VSA-3071']);
     expect(filterFleet(TRUCKS, '', null)).toHaveLength(4);
+  });
+});
+
+describe('Monthly / Extra filter', () => {
+  const b = (ref: string, billing: FleetTruck['billing']) => ({ plate: ref, ref, route_label: 'Riyadh → Riyadh', billing }) as FleetTruck;
+  const MIXED = [b('A', 'monthly'), b('B', 'extra'), b('C', null)];
+
+  it('shows only when the page has both kinds', () => {
+    expect(hasBothBillings(MIXED)).toBe(true);
+    expect(hasBothBillings([b('A', 'monthly'), b('C', null)])).toBe(false);
+  });
+
+  it('keeps the trucks of the chosen kind; none chosen keeps all', () => {
+    expect(filterFleet(MIXED, '', null, 'monthly').map((x) => x.ref)).toEqual(['A']);
+    expect(filterFleet(MIXED, '', null, 'extra').map((x) => x.ref)).toEqual(['B']);
+    expect(filterFleet(MIXED, '', null).length).toBe(3);
   });
 });

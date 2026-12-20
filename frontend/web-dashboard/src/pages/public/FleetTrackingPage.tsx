@@ -5,7 +5,7 @@ import { CalendarDays, Check, ChevronRight, Loader2, MapPinOff, RefreshCw, Searc
 import { cn } from '@/lib/utils';
 import { resolveFileUrl } from '@/lib/documents';
 import { trackingService, type DeliveredTrip, type FleetTruck, type MonthSummary } from '@/services/trackingService';
-import { filterFleet, routesOf } from './fleetFilters';
+import { filterFleet, hasBothBillings, routesOf, type BillingFilter } from './fleetFilters';
 import { useTrackingText, type TrackingText } from './trackingI18n';
 import { AskButton, BrandMark, Centered, Chip, LangToggle, Photo } from './trackingParts';
 
@@ -73,6 +73,8 @@ export default function FleetTrackingPage() {
   const text = useTrackingText(data?.timezone ?? 'Asia/Riyadh');
   const [query, setQuery] = useState('');
   const [route, setRoute] = useState<string | null>(null);
+  // Monthly contract trucks or extra ones (owner, 20 Dec) — shown only when the page has both.
+  const [billing, setBilling] = useState<BillingFilter>(null);
   const [tab, setTab] = useState<Tab>('all');
 
   const [, tick] = useState(0);
@@ -85,7 +87,7 @@ export default function FleetTrackingPage() {
     if (data) document.title = `${data.customer.name} · ${data.brand.name}`;
   }, [data]);
 
-  const filteredGroups = useMemo(() => (data ? groupByTruck(filterFleet(data.trucks, query, route)) : []), [data, query, route]);
+  const filteredGroups = useMemo(() => (data ? groupByTruck(filterFleet(data.trucks, query, route, billing)) : []), [data, query, route, billing]);
   const shownGroups = filteredGroups.filter((g) =>
     tab === 'road' ? g.current.phase === 'active' : tab === 'scheduled' ? g.current.phase === 'planned' : tab === 'delivered' ? false : true);
 
@@ -110,14 +112,19 @@ export default function FleetTrackingPage() {
   const onRoad = allGroups.filter((g) => g.current.phase === 'active').length;
   const soon = allGroups.filter((g) => g.current.phase === 'planned').length;
   const deliveredToday = data.delivered.filter((d) => d.finished_at && Date.now() - new Date(d.finished_at).getTime() < 86_400_000).length;
-  const routes = routesOf(data.trucks);
-  const shownDelivered = filterFleet(data.delivered, query, route);
+  const showBilling = hasBothBillings([...data.trucks, ...data.delivered]);
+  const activeBilling = showBilling ? billing : null;
+  const routes = routesOf(filterFleet(data.trucks, '', null, activeBilling));
+  const shownDelivered = filterFleet(data.delivered, query, route, activeBilling);
   const soonGroups = allGroups.filter((g) => arrivingSoon(g.current));
+  // The tab counts follow Monthly / Extra; the header keeps the whole picture.
+  const kindGroups = activeBilling ? groupByTruck(filterFleet(data.trucks, '', null, activeBilling)) : allGroups;
+  const kindDelivered = activeBilling ? filterFleet(data.delivered, '', null, activeBilling).length : data.delivered.length;
   const tabs: { key: Tab; label: string; count: number }[] = [
-    { key: 'all', label: text.t.tabAll, count: allGroups.length },
-    { key: 'road', label: text.t.tabOnRoad, count: onRoad },
-    { key: 'scheduled', label: text.t.tabScheduled, count: soon },
-    { key: 'delivered', label: text.t.tabDelivered, count: data.delivered.length },
+    { key: 'all', label: text.t.tabAll, count: kindGroups.length },
+    { key: 'road', label: text.t.tabOnRoad, count: kindGroups.filter((g) => g.current.phase === 'active').length },
+    { key: 'scheduled', label: text.t.tabScheduled, count: kindGroups.filter((g) => g.current.phase === 'planned').length },
+    { key: 'delivered', label: text.t.tabDelivered, count: kindDelivered },
   ];
 
   const card = 'rounded-3xl bg-white shadow-[0_8px_30px_rgba(0,0,0,0.06)]';
@@ -156,7 +163,10 @@ export default function FleetTrackingPage() {
           <main className={cn(card, 'min-w-0 p-4 sm:p-6 [&>*:first-child]:mt-0')}>
             {soonGroups.length > 0 && <ArrivingSoon groups={soonGroups} text={text} fleetToken={token} />}
 
-            <FleetFilters text={text} routes={routes} query={query} onQuery={setQuery} route={route} onRoute={setRoute} />
+            <FleetFilters
+              text={text} routes={routes} query={query} onQuery={setQuery} route={route} onRoute={setRoute}
+              billing={showBilling ? { value: billing, onChange: (b) => { setBilling(b); setRoute(null); } } : null}
+            />
 
             <div role="tablist" className="mt-4 -mx-1 flex gap-1 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {tabs.map((tb) => (
@@ -182,7 +192,7 @@ export default function FleetTrackingPage() {
             ) : data.trucks.length === 0 ? (
               <p className="mt-4 rounded-2xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">{text.t.noTrucks}</p>
             ) : shownGroups.length === 0 ? (
-              <p className="mt-4 rounded-2xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">{query || route ? text.t.noMatch : text.t.noneInTab}</p>
+              <p className="mt-4 rounded-2xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">{query || route || activeBilling ? text.t.noMatch : text.t.noneInTab}</p>
             ) : (
               <ul className="mt-3 grid gap-2.5 sm:grid-cols-2">
                 {shownGroups.map((g) => <TruckCard key={g.key} group={g} text={text} fleetToken={token} />)}
@@ -332,16 +342,43 @@ function CrewPhoto({ truck: x }: { truck: FleetTruck }) {
   );
 }
 
-/** Search box and route chips. */
-function FleetFilters({ text, routes, query, onQuery, route, onRoute }: {
+/** Search box, Monthly / Extra, and route chips. */
+function FleetFilters({ text, routes, query, onQuery, route, onRoute, billing }: {
   text: TrackingText; routes: string[]; query: string; onQuery: (q: string) => void; route: string | null; onRoute: (r: string | null) => void;
+  billing: { value: BillingFilter; onChange: (b: BillingFilter) => void } | null;
 }) {
+  // A long route stays on one line, cut short, so it never makes the page wider than the
+  // phone (owner, 20 Dec: the page zoomed out); the whole name is in the tooltip.
   const chip = (active: boolean) => cn(
-    'shrink-0 rounded-full border px-3 py-1 text-xs font-semibold whitespace-nowrap',
+    'max-w-full shrink-0 truncate rounded-full border px-3 py-1 text-xs font-semibold whitespace-nowrap',
     active ? 'border-[#3E3C3D] bg-[#3E3C3D] text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
   );
+  const billings: { key: BillingFilter; label: string }[] = [
+    { key: null, label: text.t.billingAll },
+    { key: 'monthly', label: text.t.billingMonthly },
+    { key: 'extra', label: text.t.billingExtra },
+  ];
   return (
-    <div className="mt-4 space-y-2">
+    <div className="mt-4 min-w-0 space-y-2">
+      {billing && (
+        <div role="radiogroup" className="flex w-full rounded-xl bg-slate-100 p-1">
+          {billings.map((b) => (
+            <button
+              key={b.key ?? 'all'}
+              type="button"
+              role="radio"
+              aria-checked={billing.value === b.key}
+              onClick={() => billing.onChange(b.key)}
+              className={cn(
+                'flex-1 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors',
+                billing.value === b.key ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700',
+              )}
+            >
+              {b.label}
+            </button>
+          ))}
+        </div>
+      )}
       <label className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 focus-within:border-slate-400">
         <Search className="size-4 shrink-0 text-slate-400" />
         <input
@@ -358,7 +395,7 @@ function FleetFilters({ text, routes, query, onQuery, route, onRoute }: {
         <div className="flex flex-wrap gap-1.5">
           <button type="button" onClick={() => onRoute(null)} className={chip(route === null)}>{text.t.allRoutes}</button>
           {routes.map((r) => (
-            <button key={r} type="button" onClick={() => onRoute(route === r ? null : r)} className={chip(route === r)}>{r}</button>
+            <button key={r} type="button" title={r} onClick={() => onRoute(route === r ? null : r)} className={chip(route === r)}>{r}</button>
           ))}
         </div>
       )}
