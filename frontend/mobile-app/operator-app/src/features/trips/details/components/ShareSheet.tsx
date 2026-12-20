@@ -78,7 +78,8 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
   const [who, setWho] = useState<Who>('customer_group');
   const [otherPhone, setOtherPhone] = useState('');
   const [chosen, setChosen] = useState<Set<string>>(new Set());
-  const [withNext, setWithNext] = useState(true);
+  // Off unless turned on for this send (TestFlight 19 Dec: "default off always .. will on if needed").
+  const [withNext, setWithNext] = useState(false);
   const [viaCompany, setViaCompany] = useState(true);
   const [text, setText] = useState('');
   // Photo message: null = the standard one (follows the photos / next-stop switch); a string = edited by hand.
@@ -137,7 +138,7 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
     setTagPick(contacts.length ? 0 : 'none');
     setOtherTag('');
     setViaCompany(true);
-    setWithNext(true);
+    setWithNext(false);
     if (target.type === 'update') {
       // One photo is usually enough (most sets have three): start with the first not yet sent; tap others to add them.
       const firstUnsent = target.update.items.find((m) => !target.update.sent_ids.includes(m.id)) ?? target.update.items[0];

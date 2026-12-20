@@ -50,6 +50,8 @@ export interface FleetTruck {
   next_stop_name: string | null;
   last_stop_name: string | null;
   eta: { arrival: string; seconds: number } | null;
+  /** Due by the transit time at `name` (see PublicTracking.due); shown instead of the ETA. */
+  due: { name: string; at: string } | null;
   eta_gap: PublicTracking['eta_gap'];
   punctuality: PublicTracking['punctuality'];
   delay: PublicTracking['delay'];
@@ -82,6 +84,8 @@ export interface DeliveredTrip {
   route_label: string | null;
   billing: TripBilling;
   started_at: string | null;
+  /** Left the loading (else reached it, else the trip's start) — "Loaded 23:56 · Delivered 04:20" (TestFlight 19 Dec). */
+  loaded_at: string | null;
   finished_at: string | null;
   /** First delivery photo (POD), when the customer's settings show photos. */
   pod_url?: string | null;
@@ -148,6 +152,7 @@ export function toFleetTruck(token: string, t: PublicTracking): FleetTruck {
     next_stop_name: next?.name ?? null,
     last_stop_name: t.stops.length ? t.stops[t.stops.length - 1].name : null,
     eta: t.eta ? { arrival: t.eta.arrival, seconds: t.eta.seconds } : null,
+    due: t.due ? { name: t.stops[t.due.stop_index]?.name ?? '', at: t.due.at } : null,
     eta_gap: t.eta_gap,
     punctuality: t.punctuality,
     delay: t.delay,
@@ -161,7 +166,7 @@ export function toFleetTruck(token: string, t: PublicTracking): FleetTruck {
 
 export function toDeliveredTrip(
   token: string,
-  trip: TrackingTripMeta & { stops: Array<{ location_name: string | null; location_address: string | null }> },
+  trip: TrackingTripMeta & { stops: Array<{ location_name: string | null; location_address: string | null; stop_type?: string | null; actual_arrival?: Date | null; actual_departure?: Date | null }> },
   options?: Pick<TrackingOptions, 'show_plate'>,
 ): DeliveredTrip {
   const third = trip.is_third_party ? trip.subcontract : null;
@@ -177,6 +182,10 @@ export function toDeliveredTrip(
     route_label: bookedRouteLabel(trip) ?? routeLabel(names),
     billing: tripBilling(trip),
     started_at: trip.actual_start?.toISOString() ?? null,
+    loaded_at: (() => {
+      const load = trip.stops.find((s) => s.stop_type === 'Pickup');
+      return (load?.actual_departure ?? load?.actual_arrival ?? trip.actual_start)?.toISOString() ?? null;
+    })(),
     finished_at: trip.actual_end?.toISOString() ?? null,
   };
 }
@@ -323,7 +332,7 @@ export async function loadCustomerFleetTracking(
       where: deliveredTripFilter(link.customer.id, now),
       select: {
         id: true, ...TRACKING_META_SELECT,
-        stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { location_name: true, location_address: true } },
+        stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { location_name: true, location_address: true, stop_type: true, actual_arrival: true, actual_departure: true } },
       },
       orderBy: { actual_end: 'desc' },
       take: MAX_DELIVERED,

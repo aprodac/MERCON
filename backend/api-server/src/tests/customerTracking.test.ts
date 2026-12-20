@@ -191,6 +191,9 @@ test('customer tracking', async (t) => {
     const on = build(overview(), route(300_000, 9_000), undefined, meta, { ...DEFAULTS, show_deadline: true });
     assert.deepEqual(on.punctuality, { late_min: 0 });
     assert.equal(on.stops[1].due_at, '2026-10-02T18:00:00Z');
+    // The page shows the due time by the TT, like the office's "due 18:00" (TestFlight 19 Dec).
+    assert.equal(off.due, null);
+    assert.deepEqual(on.due, { stop_index: 1, at: '2026-10-02T18:00:00Z' });
 
     // Planned 14:00 → 105 minutes late.
     const late = overview();
@@ -293,7 +296,7 @@ test('customer tracking', async (t) => {
     });
     assert.deepEqual(d, {
       token: 'tok', ref: 'TRP-0412', plate: 'VRA-3358', type: '10 TON', route_label: 'Riyadh → Dawadmi', billing: null,
-      started_at: '2026-10-02T06:40:00.000Z', finished_at: '2026-10-01T20:00:00.000Z',
+      started_at: '2026-10-02T06:40:00.000Z', loaded_at: '2026-10-02T06:40:00.000Z', finished_at: '2026-10-01T20:00:00.000Z',
     });
   });
 

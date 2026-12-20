@@ -307,3 +307,36 @@ export function nextStopVerdict(trip: TransitTrip, now: number = Date.now()): { 
   }
   return { index, verdict, projection };
 }
+
+/** What the Monthly sets card shows about the transit time (GET /trips/monthly `transit`). */
+export interface BoardTransit {
+  /** A leg running late right now: which leg (0 way out, 1 way back) and by how many minutes. */
+  late: { leg: 0 | 1; minutes: number } | null;
+  /** The trip finished over its TT by this many minutes (past the grace) — "completed (delayed)". */
+  finished_late_min: number | null;
+}
+
+/**
+ * Late against the transit time, for a roster card (TestFlight 19 Dec: "first leg is delayed ..
+ * show it", "trip was delayed, show it as completed (delayed)"). Finished: any leg over its TT.
+ * Running: the next stop is overdue, or a stop in between already puts the leg's end late.
+ */
+export function monthlyBoardTransit(trip: TransitTrip & { status?: string | null; actual_end?: When }, now: number = Date.now()): BoardTransit | null {
+  const finished = trip.status === 'Completed' || trip.status === 'Invoiced';
+  if (finished) {
+    const v = tripTransitVerdict(trip);
+    return v.delayed ? { late: null, finished_late_min: v.overMin } : null;
+  }
+  if (trip.status === 'Cancelled' || trip.status === 'Draft') return null;
+  // A leg already over its TT (it finished late) stays late while the trip goes on.
+  const done = tripTransitVerdict(trip).legs.filter((l) => l.overMin > TRANSIT_GRACE_MIN).pop();
+  const next = nextStopVerdict(trip, now);
+  let late: BoardTransit['late'] = null;
+  if (next && next.verdict.role !== 'load') {
+    const leg = transitPlan(trip)[next.index]?.leg ?? 0;
+    const minutes = next.verdict.role === 'pace' ? next.projection?.lateMin ?? null : next.verdict.state === 'late' ? next.verdict.minutes : null;
+    if (minutes != null && minutes > TRANSIT_GRACE_MIN) late = { leg, minutes };
+  }
+  if (!late && done) late = { leg: done.leg, minutes: done.overMin };
+  return late ? { late, finished_late_min: null } : null;
+}

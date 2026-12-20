@@ -1,6 +1,7 @@
 import { dayInZone, monthlySetDay, shiftDay } from './monthlySet';
 import { customerPlaceName } from './updateHeadline';
 import { formatFleetStatusMessage, statusHeadline, type StatusTrip } from './statusMessage';
+import type { BoardTransit } from './tripTransit';
 
 /**
  * Monthly "daily sets" — the grouping, counts, chips and WhatsApp text, shared
@@ -32,6 +33,8 @@ export interface MonthlyBoardTrip {
   destination: string | null;
   /** Stops finished / total (for the stop dots). */
   stops?: { done: number; total: number } | null;
+  /** Late against the transit time (null/absent: not late, or no TT). */
+  transit?: BoardTransit | null;
 }
 
 export interface MonthlyBoardCompany {
@@ -135,8 +138,13 @@ export type SetChipTone = 'neutral' | 'blue' | 'amber' | 'green' | 'red';
 /** The status chip for a row, from trip status + driver workflow state. */
 export function setStatusChip(t: MonthlyBoardTrip, tz: string): { label: string; tone: SetChipTone } {
   const done = (t.actual_end && fmtClock(t.actual_end, tz)) || '';
-  if (DONE.has(t.status)) return { label: done ? `Done · ${done}` : 'Done', tone: 'green' };
+  if (DONE.has(t.status)) {
+    // Finished over its TT: "completed (delayed)" (TestFlight 19 Dec).
+    if (t.transit?.finished_late_min) return { label: done ? `Done late · ${done}` : 'Done late', tone: 'amber' };
+    return { label: done ? `Done · ${done}` : 'Done', tone: 'green' };
+  }
   if (t.status === 'Delayed') return { label: 'Delayed', tone: 'red' };
+  if (t.transit?.late) return { label: `Leg ${t.transit.late.leg + 1} late · ${lateText(t.transit.late.minutes)}`, tone: 'red' };
   if (t.status === 'Loading') return { label: 'Loading', tone: 'amber' };
   if (t.status === 'InTransit') {
     return RETURN_STATES.has(t.driver_workflow_state ?? '')
@@ -144,6 +152,13 @@ export function setStatusChip(t: MonthlyBoardTrip, tz: string): { label: string;
       : { label: 'On the road', tone: 'blue' };
   }
   return { label: 'Scheduled', tone: 'neutral' };
+}
+
+/** 45 → "45 m", 130 → "2 h 10 m". */
+export function lateText(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes));
+  const h = Math.floor(m / 60);
+  return h ? (m % 60 ? `${h} h ${m % 60} m` : `${h} h`) : `${m} m`;
 }
 
 export function fmtClock(iso: string, tz: string): string {
