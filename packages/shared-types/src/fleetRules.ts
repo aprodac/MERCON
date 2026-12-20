@@ -81,14 +81,7 @@ export function isSilent(u: FleetUnitLike, now = Date.now()): boolean {
   return !u.position || now - seen > SILENT_MIN * 60_000;
 }
 
-/** Minutes a delayed truck is past its next stop's planned arrival; null when not late or unknown. */
-export function lateMin(u: FleetUnitLike, now = Date.now()): number | null {
-  if (!isDelayed(u)) return null;
-  const due = nextStop(u)?.planned_arrival;
-  if (!due) return null;
-  const min = Math.round((now - new Date(due).getTime()) / 60000);
-  return min > 0 ? min : null;
-}
+// lateMin (how late a delayed truck is) is in tripTransit.ts: judged by the TT, like the server.
 
 /** Minutes a running trip's truck has stood still; null when moving or unknown. */
 export function stoppedMin(u: FleetUnitLike, now = Date.now()): number | null {

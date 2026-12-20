@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  STOP_ALLOWANCE_MIN, TRANSIT_GRACE_MIN, nextStopVerdict, plannedTTMin, projectLeg, roadShares, stopVerdict, transitLegs, transitPlan, tripTransitVerdict,
+  STOP_ALLOWANCE_MIN, TRANSIT_GRACE_MIN, lateMin, liveTripLateMin, nextStopVerdict, plannedTTMin, projectLeg, roadShares, stopVerdict, transitLegs, transitPlan, tripTransitVerdict,
 } from '@mercon/shared-types';
 
 const R = (s: string) => new Date(`${s}:00+03:00`).toISOString(); // Riyadh wall time
@@ -191,4 +191,39 @@ test('a leg that starts early is due early: left + TT, not the booked arrival', 
   assert.equal(v.minutes, 3 * 60 + 17);
   // The stop and the trip's transit card now say the same thing.
   assert.equal(tripTransitVerdict(t).overMin, 3 * 60 + 17);
+});
+
+// TRP-0600 (TestFlight 20 Dec 09:11): round trip Riyadh ⇄ Ad Duwadimi, way back TT 4 h 30 (booked
+// 00:00 → 04:30), left Ad Duwadimi 07:11, so due 11:41. At 12:10 it is 29 min late — the Delayed list
+// said "7h 45m late" from the booked 04:30.
+const trp0600 = () => ({
+  status: 'Delayed', rate_category: 'Round trip', next_stop_index: 3, planned_end: R('2026-12-20T04:30'),
+  stops: [
+    { id: 'a', sequence: 1, type: 'Pickup', leg_index: 0, planned_arrival: R('2026-12-19T23:55'), actual_arrival: R('2026-12-19T23:50'), actual_departure: R('2026-12-19T23:56'), ...RUH, lat: 24.71, lng: 46.68 },
+    { id: 'b', sequence: 2, type: 'Dropoff', leg_index: 0, planned_arrival: R('2026-12-20T03:00'), actual_arrival: R('2026-12-20T03:05'), lat: 24.5, lng: 44.39 },
+    { id: 'c', sequence: 3, type: 'Pickup', leg_index: 1, planned_arrival: R('2026-12-20T00:00'), actual_arrival: R('2026-12-20T06:50'), actual_departure: R('2026-12-20T07:11'), lat: 24.5, lng: 44.39 },
+    { id: 'd', sequence: 4, type: 'Dropoff', leg_index: 1, planned_arrival: R('2026-12-20T04:30'), lat: 24.71, lng: 46.68 },
+  ],
+});
+
+test('a delayed live trip is as late as its TT says, not its booked time (TRP-0600)', () => {
+  const now = Date.parse(R('2026-12-20T12:10'));
+  assert.equal(liveTripLateMin(trp0600(), now), 29);
+  assert.equal(lateMin({ trip: { ...trp0600(), phase: 'delayed' } }, now), 29);
+  assert.equal(lateMin({ trip: { ...trp0600(), phase: 'active' } }, now), null);
+});
+
+// TRP-0554 (TestFlight 20 Dec 09:10): Delayed, "not showing delay time" — the way back has no planned
+// times, so the next stop had no time to count from. The way out finished 1 h 40 over its TT: that is how late.
+test('a delayed trip whose next stop has no time still says how late it is (TRP-0554)', () => {
+  const t = {
+    status: 'Delayed', rate_category: 'Round trip', next_stop_index: 3, planned_end: null,
+    stops: [
+      { id: 'a', sequence: 1, type: 'Pickup', leg_index: 0, planned_arrival: R('2026-12-19T17:30'), actual_arrival: R('2026-12-19T17:20'), actual_departure: R('2026-12-19T17:30'), lat: 18.3, lng: 42.73 },
+      { id: 'b', sequence: 2, type: 'Dropoff', leg_index: 0, planned_arrival: R('2026-12-19T21:30'), actual_arrival: R('2026-12-19T23:10'), lat: 17.49, lng: 44.13 },
+      { id: 'c', sequence: 3, type: 'Pickup', leg_index: 1, actual_arrival: R('2026-12-20T06:00'), actual_departure: R('2026-12-20T07:00'), lat: 17.49, lng: 44.13 },
+      { id: 'd', sequence: 4, type: 'Dropoff', leg_index: 1, lat: 18.3, lng: 42.73 },
+    ],
+  };
+  assert.equal(liveTripLateMin(t, Date.parse(R('2026-12-20T09:00'))), 100);
 });
