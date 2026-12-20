@@ -21,7 +21,7 @@ import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { operatorService, type OperatorTripDetail, type OperatorTripDocument } from '../../../../lib/operator';
 import { ZoomableImage } from '../../../../components/ZoomableImage';
 import { sortedStops, stopName } from '../tripDetailsModel';
-import { leftOnClock, longStayMin, stayText } from './leftTime';
+import { leftNextDay, leftOnClock, longStayMin, stayText } from './leftTime';
 import { Card, INK, MUTED, SectionHead, tap } from './parts';
 import { TimeWheel } from './TimeWheel';
 
@@ -277,6 +277,8 @@ export function LogStopSheet({ trip, entry, f, tz, onClose, onDone }: {
   const chosen = target && target !== 'new' ? stops.find((st) => st.id === target) : null;
   const isLoading = target === 'new' ? type === 'Pickup' : chosen?.stop_type === 'Pickup';
   const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock.slice(0, 5) : '—');
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const dayOf = (iso: string) => { const [, m, d] = isoToWall(iso, tz).date.split('-'); return `${Number(d)} ${MONTHS[Number(m) - 1]}`; };
 
   /**
    * The wheel turns the clock only. The day is the send's: a stop is reached
@@ -404,7 +406,17 @@ export function LogStopSheet({ trip, entry, f, tz, onClose, onDone }: {
             <Text style={s.clear}>{'No "left" time'}</Text>
           </TouchableOpacity>
         ) : null}
-        {departBad ? <Text style={s.error}>Left is before arrived — fix one of the two.</Text> : null}
+        {departBad ? (
+          <View style={s.beforeBox}>
+            <Text style={s.error}>Left is before arrived — fix one of the two.</Text>
+            {/* Past midnight? The office moves it, the app never does by itself (voice note 19 Dec). */}
+            {leftNextDay(arrive, depart) ? (
+              <TouchableOpacity style={s.nextDayBtn} onPress={() => { tap(); setDepart(leftNextDay(arrive, depart)); }} accessibilityRole="button">
+                <Text style={s.nextDayText}>{`Left after midnight? Move it to ${dayOf(leftNextDay(arrive, depart)!)}`}</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
         {!departBad && longStayMin(arrive, depart) != null ? <Text style={s.warn}>Left is {stayText(longStayMin(arrive, depart)!)} after arrived — check the day.</Text> : null}
 
         <TouchableOpacity style={[s.save, !canSave && { opacity: 0.45 }]} disabled={!canSave} onPress={() => { tap(); void save(); }} accessibilityRole="button">
@@ -484,6 +496,9 @@ const s = StyleSheet.create({
   readUse: { fontSize: 13, fontWeight: '800', color: '#1D4ED8' },
   clear: { fontSize: 12.5, fontWeight: '700', color: MUTED },
   error: { fontSize: 12.5, fontWeight: '700', color: '#B42318', textAlign: 'center', marginTop: 6 },
+  beforeBox: { alignItems: 'center', gap: 6 },
+  nextDayBtn: { borderRadius: 10, borderWidth: 1, borderColor: '#F5C2BE', backgroundColor: '#FEF3F2', paddingHorizontal: 12, paddingVertical: 7 },
+  nextDayText: { fontSize: 12.5, fontWeight: '700', color: '#B42318' },
   warn: { fontSize: 12.5, fontWeight: '700', color: '#B54708', textAlign: 'center', marginTop: 6 },
   save: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: INK, borderRadius: 14, paddingVertical: 14, paddingHorizontal: 14, marginTop: 16 },
   saveText: { flexShrink: 1, color: '#fff', fontSize: 15, fontWeight: '800' },
