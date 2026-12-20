@@ -17,7 +17,7 @@
  * pin on a city centre.
  */
 import { Prisma, type PrismaClient } from '@prisma/client';
-import { dutyEndsAt, dutyHours, dutyStopsShown, isDelayedNotStarted } from '@mercon/shared-types';
+import { dutyEndsAt, dutyHours, dutyStopsShown, isDelayedNotStarted, tripDutyCategory } from '@mercon/shared-types';
 
 interface LatestTripFix {
   tripId: string;
@@ -288,7 +288,7 @@ function driverOut(d: LiveDriverRow | null): LiveUnit['driver'] {
 
 export function tripOut(t: LiveTripRow | undefined): LiveUnit['trip'] {
   if (!t) return null;
-  const stops: LiveStop[] = dutyStopsShown([...t.stops].sort((a, b) => a.stop_sequence - b.stop_sequence), [t.rate_category, t.quotation?.line_type])
+  const stops: LiveStop[] = dutyStopsShown([...t.stops].sort((a, b) => a.stop_sequence - b.stop_sequence), [tripDutyCategory(t.rate_category, t.quotation?.line_type)])
     .map((s) => ({
       id: s.id,
       sequence: s.stop_sequence,

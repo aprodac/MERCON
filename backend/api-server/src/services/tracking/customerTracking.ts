@@ -26,7 +26,7 @@ import { SHARE_LINK_TTL_DAYS, newShareToken } from '../operatorInbox';
 import { loadTripOverview, thinPath, type TripOverview, type TripPhase } from '../tripOverview';
 import { loadTripMedia, type LiveStop, type LiveTripMedia } from '../fleetLiveMap';
 import { publicImage } from './publicImages';
-import { whatsAppGroupUrl, TRUCK_MAX_KPH, truckDriveSeconds, transitPlan, isDutyCategory, dutyHours, TRANSIT_GRACE_MIN } from '@mercon/shared-types';
+import { whatsAppGroupUrl, TRUCK_MAX_KPH, truckDriveSeconds, transitPlan, isDutyCategory, dutyHours, TRANSIT_GRACE_MIN, tripDutyCategory } from '@mercon/shared-types';
 import { logLinkOpen } from './linkOpens';
 import { namesFor, placeKey } from '../geo/placeNames';
 
@@ -353,7 +353,7 @@ export function tripBilling(meta: Pick<TrackingTripMeta, 'operation_type' | 'quo
  * quotation route — the trip's own stops are its route then.
  */
 export function bookedRouteLabel(meta: Pick<TrackingTripMeta, 'rate_category' | 'quotation'>): string | null {
-  if (!isDutyCategory(meta.rate_category) && !isDutyCategory(meta.quotation?.line_type)) return null;
+  if (!tripDutyCategory(meta.rate_category, meta.quotation?.line_type)) return null;
   const names = (meta.quotation?.stops ?? [])
     .map((s) => s.location?.city?.trim() || s.location?.name?.trim() || '')
     .filter(Boolean)
@@ -497,7 +497,7 @@ export function buildPublicTracking(input: {
       ref: meta.ref_id,
       phase,
       route_label: bookedRouteLabel(meta) ?? routeLabel(stops.map((s) => s.name)),
-      duty_hours: dutyHours(meta.rate_category) ?? dutyHours(meta.quotation?.line_type),
+      duty_hours: dutyHours(tripDutyCategory(meta.rate_category, meta.quotation?.line_type)),
       billing: tripBilling(meta),
       started_at: meta.actual_start?.toISOString() ?? null,
       finished_at: meta.actual_end?.toISOString() ?? null,

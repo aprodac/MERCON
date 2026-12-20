@@ -13,6 +13,7 @@ import { resolveFileUrl } from '@/lib/documents';
 import { whatsAppLink } from '@/lib/share';
 import { MediaViewer } from '@/components/maps/live/TripMedia';
 import { fleetLiveService, type LiveMediaItem, type LiveMediaStage, type LiveUnit } from '@/services/fleetLiveService';
+import { formatDriveTime, liveTripLateMin } from '@mercon/shared-types';
 import { needsSending, operatorInboxService, type DriverUpdate, type ExpiryItem } from '@/services/operatorInboxService';
 import type { Trip } from '@/services/tripService';
 import { driverPhoneService, type AttentionItem, type AttentionKind } from '@/services/driverPhoneService';
@@ -342,7 +343,8 @@ export function buildAlerts(units: LiveUnit[], trips: Trip[]): Alert[] {
     if (t.phase === 'delayed') {
       out.push({
         key: `delay-${t.id}`, icon: Clock, tone: 'bg-rose-600/10 text-rose-700 dark:text-rose-300',
-        title: `${t.ref_id ?? 'Trip'} is delayed`,
+        // How late, by the TT (TestFlight 20 Dec: the alert said only "is delayed").
+        title: (() => { const late = liveTripLateMin(t, now); return `${t.ref_id ?? 'Trip'} is ${late != null ? `${formatDriveTime(late * 60)} late` : 'delayed'}`; })(),
         detail: [name, next ? `heading to ${next.name ?? 'next stop'}` : null].filter(Boolean).join(' · '),
         tripId: t.id,
       });

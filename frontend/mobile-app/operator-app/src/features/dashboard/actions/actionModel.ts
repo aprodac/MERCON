@@ -6,7 +6,7 @@
  * Same rules as the web's Operator Inbox (components/dashboard/inbox).
  */
 import type { AppNotification } from '@mercon/mobile-shared/lib/notifications';
-import { updateHeadline } from '@mercon/shared-types';
+import { liveTripLateMin, updateHeadline } from '@mercon/shared-types';
 import { inCompanyZone } from '@mercon/mobile-shared/lib/dates';
 import { needsSending, type DriverUpdate, type ExpiryItem, type LiveUnit, type NotRecordedTrip, type OperatorInvoice, type OperatorTripDocument, type TimeToCheck } from '../../../lib/operator';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
@@ -260,7 +260,10 @@ export function buildActions(src: ActionSources): ActionItem[] {
 
     // 2 · Delayed trips — tell the customer.
     if (t.phase === 'delayed' && t.started !== false) {
-      const due = t.next_stop_index != null ? t.stops[t.next_stop_index]?.planned_arrival ?? null : null;
+      // How late by the TT, as the server judged it — not the next stop's booked time (TestFlight 20 Dec,
+      // TRP-0600: "only 29 mins late in leg 2 .. showing 7:45 hour late"; TRP-0554: no time shown).
+      const late = liveTripLateMin(t, now);
+      const due = late != null ? new Date(now - late * 60000).toISOString() : null;
       out.push({
         key: `delay-${t.id}`,
         kind: 'delayed',

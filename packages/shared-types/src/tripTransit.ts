@@ -8,8 +8,10 @@
  *    the way back. A 10 / 12 hours duty has no legs (its clock is `dutyEndsAt`).
  *  - The leg's TT is its last stop's planned arrival minus its loading's planned time (what Create
  *    trip and Edit trip save). Nothing else sets it: no map estimate, no stop times in between.
- *  - Only the leg's LAST stop has a deadline: the departure from the loading + the TT, never
- *    earlier than its booked time (a truck that loads late and drives the TT is on time).
+ *  - Only the leg's LAST stop has a deadline: the departure from the loading + the TT. A truck
+ *    that loads late and drives the TT is on time; one that loads early is due early too, not at
+ *    its booked time (TestFlight 20 Dec, TRP-0608: "TT is 9:30 hours, left 18:56, due should be
+ *    4:26, late by 3:17 hours" — the booked 09:00 had made it look on time).
  *  - The loading itself is due at its booked time.
  *  - A stop in between has a PACE, not a deadline: the TT, less 30 min at each stop in between,
  *    split over the road in proportion to the distance (the map's hours are wrong for a truck, its
@@ -152,7 +154,7 @@ export function transitLegs(trip: TransitTrip): LegPlan[] {
 
 /**
  * When each stop is expected. The loading: its booked time. The last stop: the leg's start + the TT
- * (never earlier than booked). A stop in between: on pace — the leg's start (else its booked start)
+ * (its booked time only while the leg has no start and no TT). A stop in between: on pace — the leg's start (else its booked start)
  * + its share of the TT. Indexes are the trip's stops in route order.
  */
 export function transitPlan(trip: TransitTrip): StopPlan[] {
@@ -167,7 +169,7 @@ export function transitPlan(trip: TransitTrip): StopPlan[] {
     out[firstIdx] = { ...out[firstIdx], role: 'load', due: at(bookedStart) };
     const base = L.startedAt?.getTime() ?? bookedStart;
     const bookedLast = ms(st[lastIdx].planned_arrival);
-    const lastDue = base != null && L.ttMin != null ? Math.max(base + L.ttMin * MIN, bookedLast ?? 0) : bookedLast;
+    const lastDue = base != null && L.ttMin != null ? base + L.ttMin * MIN : bookedLast;
     out[lastIdx] = { ...out[lastIdx], role: 'deadline', due: at(lastDue) };
     if (!middle.length) continue;
     if (base == null || L.ttMin == null) {
@@ -183,6 +185,69 @@ export function transitPlan(trip: TransitTrip): StopPlan[] {
     });
   }
   return out;
+}
+
+/** A live-map trip (API fleetLiveMap): its stops by id and sequence, as the server sends them. */
+export interface LiveTransitTrip {
+  rate_category?: string | null;
+  planned_start?: When;
+  actual_start?: When;
+  stops: Array<{
+    id: string; sequence: number; type?: string | null; leg_index?: number | null;
+    planned_arrival?: When; actual_arrival?: When; actual_departure?: When; lat?: number | null; lng?: number | null;
+  }>;
+}
+
+/** A live-map trip in the shape the TT rules read. */
+export function liveTransitTrip(trip: LiveTransitTrip): TransitTrip {
+  return {
+    rate_category: trip.rate_category ?? null, planned_start: trip.planned_start, actual_start: trip.actual_start ?? null,
+    stops: trip.stops.map((s) => ({ id: s.id, stop_sequence: s.sequence, stop_type: s.type ?? null, leg_index: s.leg_index ?? null, planned_arrival: s.planned_arrival, actual_arrival: s.actual_arrival, actual_departure: s.actual_departure, location_lat: s.lat ?? null, location_lng: s.lng ?? null })),
+  };
+}
+
+/**
+ * How late a running trip is, in minutes, by the same rule the server uses to mark it Delayed
+ * (API tripDelayMonitor): the next stop against its TT due time (a stop in between through the
+ * leg's projected end), else a leg that already finished over its TT, else, on the way out with
+ * no plan for the stop, the trip's planned end. Null when none of these says late.
+ * TestFlight 20 Dec, TRP-0600: the Delayed list said "7h 45m late" from the way back's booked
+ * time while the way back was 29 min over its TT; TRP-0554 showed no time at all.
+ */
+export function liveTripLateMin(
+  trip: LiveTransitTrip & { status?: string | null; planned_end?: When; next_stop_index?: number | null },
+  now: number = Date.now(),
+): number | null {
+  const board = monthlyBoardTransit({ ...liveTransitTrip(trip), status: trip.status ?? null }, now);
+  if (board?.late) return board.late.minutes;
+  const sorted = [...trip.stops].sort((a, b) => a.sequence - b.sequence);
+  const next = trip.next_stop_index != null ? sorted[trip.next_stop_index] ?? null : null;
+  const end = ms(trip.planned_end);
+  if (next && (next.leg_index ?? 0) === 0 && end != null && !next.planned_arrival) {
+    const min = Math.round((now - end) / MIN);
+    if (min > TRANSIT_GRACE_MIN) return min;
+  }
+  return null;
+}
+
+/** Minutes a delayed truck is late (liveTripLateMin); null when it is not delayed or nothing says how late. */
+export function lateMin(
+  u: { trip: (LiveTransitTrip & { phase?: string | null; status?: string | null; planned_end?: When; next_stop_index?: number | null }) | null },
+  now: number = Date.now(),
+): number | null {
+  if (u.trip?.phase !== 'delayed') return null;
+  return liveTripLateMin(u.trip, now);
+}
+
+/**
+ * When a live trip's stop is due by the TT: the loading at its booked time, a leg's last stop at
+ * leaving the loading + the TT, a stop in between on pace only (pace: true — never "late" on its own).
+ */
+export function liveStopDue(trip: LiveTransitTrip, stopId: string): { due: Date; pace: boolean } | null {
+  const plan = transitPlan(liveTransitTrip(trip));
+  const i = [...trip.stops].sort((a, b) => a.sequence - b.sequence).findIndex((s) => s.id === stopId);
+  const p = i >= 0 ? plan[i] : null;
+  return p?.due ? { due: p.due, pace: p.role === 'pace' } : null;
 }
 
 /**
