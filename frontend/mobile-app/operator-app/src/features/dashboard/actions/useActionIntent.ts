@@ -90,6 +90,9 @@ export function useActionIntent() {
         case 'customer':
           router.push({ pathname: '/customer-details', params: { id: intent.id } });
           return;
+        case 'notRecorded':
+          router.push({ pathname: '/needs-action', params: { kind: 'not-recorded', ...(intent.driverId ? { driver: intent.driverId } : {}) } });
+          return;
         case 'invoices':
           router.push('/invoices');
       }

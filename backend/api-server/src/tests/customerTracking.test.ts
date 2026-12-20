@@ -2,7 +2,7 @@ import test from 'node:test';
 import { whatsAppGroupUrl } from '@mercon/shared-types';
 import assert from 'node:assert/strict';
 import {
-  ETA_STALE_MS, TRACKING_AFTER_END_DAYS, buildPublicTracking, firstName, lateMinutes, optionsOf, placeName, routeLabel, trackingLinkState, truckSeconds, waDigits,
+  ETA_STALE_MS, TRACKING_AFTER_END_DAYS, buildPublicTracking, bookedRouteLabel, tripBilling, firstName, lateMinutes, optionsOf, placeName, routeLabel, trackingLinkState, truckSeconds, waDigits,
   type TrackingOptions, type TrackingTripMeta,
   townOf,
 } from '../services/tracking/customerTracking';
@@ -56,7 +56,7 @@ const route = (distanceMeters: number, durationSeconds: number): RouteResult => 
   legs: [{ distanceMeters, durationSeconds }], provider: 'osrm',
 });
 
-const DEFAULTS: TrackingOptions = { show_deadline: false, show_delay_reason: false, show_photos: true, show_driver: true, show_plate: true, show_position: true };
+const DEFAULTS: TrackingOptions = { show_deadline: false, show_delay_reason: false, show_photos: true, show_driver: true, show_plate: true, show_position: true, show_eta: true };
 const BRAND = { name: 'MERCON', logo_url: '/uploads/logo.png', primary_color: null, support_whatsapp: '966500000000', ask_group_url: null };
 
 const build = (
@@ -191,6 +191,9 @@ test('customer tracking', async (t) => {
     const on = build(overview(), route(300_000, 9_000), undefined, meta, { ...DEFAULTS, show_deadline: true });
     assert.deepEqual(on.punctuality, { late_min: 0 });
     assert.equal(on.stops[1].due_at, '2026-10-02T18:00:00Z');
+    // The page shows the due time by the TT, like the office's "due 18:00" (TestFlight 19 Dec).
+    assert.equal(off.due, null);
+    assert.deepEqual(on.due, { stop_index: 1, at: '2026-10-02T18:00:00Z' });
 
     // Planned 14:00 → 105 minutes late.
     const late = overview();
@@ -266,7 +269,17 @@ test('customer tracking', async (t) => {
     assert.equal(routeLabel(['Riyadh', 'Dawadmi']), 'Riyadh → Dawadmi');
     assert.equal(routeLabel(['Riyadh', 'Hail', 'Qurayyat']), 'Riyadh → Hail → Qurayyat');
     assert.equal(routeLabel(['Khamis Mushayt', 'Muhayil', 'Muhayil', 'Khamis Mushayt']), 'Khamis Mushayt ⇄ Muhayil');
-    assert.equal(routeLabel(['Riyadh', 'Riyadh']), 'Riyadh');
+    assert.equal(routeLabel(['Riyadh', 'Riyadh']), 'Riyadh → Riyadh');
+    assert.equal(routeLabel(['Riyadh']), 'Riyadh');
+    // A duty trip reads as its quotation, not the driver's loads (owner, 20 Dec).
+    const q = (line: string | null, ...cities: string[]) => ({ line_type: line, stops: cities.map((c) => ({ location: { name: `${c} Load 1`, city: c } })) });
+    assert.equal(bookedRouteLabel({ rate_category: '10_HRS', quotation: q(null, 'Riyadh', 'Riyadh') }), 'Riyadh → Riyadh');
+    assert.equal(bookedRouteLabel({ rate_category: null, quotation: q('12 hours duty', 'Riyadh', 'Riyadh') }), 'Riyadh → Riyadh');
+    assert.equal(bookedRouteLabel({ rate_category: 'Round Trip', quotation: q(null, 'Jeddah', 'Makkah') }), null);
+    assert.equal(bookedRouteLabel({ rate_category: '10_HRS', quotation: null }), null);
+    assert.equal(tripBilling({ operation_type: 'Monthly' }), 'monthly');
+    assert.equal(tripBilling({ operation_type: null, quotation: { line_type: null, operation_type: 'Extra' } }), 'extra');
+    assert.equal(tripBilling({ operation_type: null, quotation: null }), null);
     assert.equal(routeLabel([]), null);
   });
 
@@ -282,8 +295,8 @@ test('customer tracking', async (t) => {
       stops: [{ location_name: 'riyadh', location_address: null }, { location_name: null, location_address: 'Dawadmi, Saudi Arabia' }],
     });
     assert.deepEqual(d, {
-      token: 'tok', ref: 'TRP-0412', plate: 'VRA-3358', type: '10 TON', route_label: 'Riyadh → Dawadmi',
-      started_at: '2026-10-02T06:40:00.000Z', finished_at: '2026-10-01T20:00:00.000Z',
+      token: 'tok', ref: 'TRP-0412', plate: 'VRA-3358', type: '10 TON', route_label: 'Riyadh → Dawadmi', billing: null,
+      started_at: '2026-10-02T06:40:00.000Z', loaded_at: '2026-10-02T06:40:00.000Z', finished_at: '2026-10-01T20:00:00.000Z',
     });
   });
 
@@ -345,10 +358,31 @@ test('customer tracking', async (t) => {
 
   await t.test('a link overrides the customer settings; null follows the customer', () => {
     const cust = { tracking_enabled: true, tracking_auto_link: true, tracking_show_deadline: true, tracking_show_delay_reason: false, tracking_show_photos: true };
-    const view = { show_deadline: null, show_delay_reason: true, show_photos: false, show_driver: false, show_plate: true, show_position: false };
+    const view = { show_deadline: null, show_delay_reason: true, show_photos: false, show_eta: null, show_driver: false, show_plate: true, show_position: false };
     assert.deepEqual(optionsOf(cust, view), {
-      show_deadline: true, show_delay_reason: true, show_photos: false, show_driver: false, show_plate: true, show_position: false,
+      show_deadline: true, show_delay_reason: true, show_photos: false, show_driver: false, show_plate: true, show_position: false, show_eta: true,
     });
+  });
+
+  await t.test('ETA: the link, else the company, else all companies (owner, 20 Dec)', () => {
+    const cust = { tracking_enabled: true, tracking_auto_link: true, tracking_show_deadline: false, tracking_show_delay_reason: false, tracking_show_photos: true };
+    const view = { show_deadline: null, show_delay_reason: null, show_photos: null, show_eta: null, show_driver: true, show_plate: true, show_position: true };
+    assert.equal(optionsOf(cust, view, false).show_eta, false, 'all companies off');
+    assert.equal(optionsOf({ ...cust, tracking_show_eta: true }, view, false).show_eta, true, 'company on beats all companies off');
+    assert.equal(optionsOf({ ...cust, tracking_show_eta: false }, view, true).show_eta, false, 'company off');
+    assert.equal(optionsOf({ ...cust, tracking_show_eta: false }, { ...view, show_eta: true }, true).show_eta, true, 'link beats company');
+    assert.equal(optionsOf(null).show_eta, true, 'default on');
+  });
+
+  await t.test('ETA off: no arrival time and no "location is old" note; status and stops stay', () => {
+    const out = build(overview(), route(300_000, 9_000), undefined, meta, { ...DEFAULTS, show_eta: false });
+    assert.equal(out.eta, null);
+    assert.equal(out.eta_gap, null);
+    assert.equal(out.punctuality, null);
+    assert.ok(out.stops.length > 0);
+    assert.equal(out.trip.phase, 'active');
+    const truck = toFleetTruck('tok', out);
+    assert.equal(truck.eta, null);
   });
 
   await t.test('a link can hide the driver, the plate and the truck position — the ETA stays', () => {

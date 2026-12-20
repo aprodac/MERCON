@@ -27,7 +27,7 @@ const DAY_MS = 86_400_000;
 
 const CUSTOMER_DEFAULTS_SELECT = {
   id: true, name: true, tracking_enabled: true, tracking_auto_link: true,
-  tracking_show_deadline: true, tracking_show_delay_reason: true, tracking_show_photos: true,
+  tracking_show_deadline: true, tracking_show_delay_reason: true, tracking_show_photos: true, tracking_show_eta: true,
 } as const;
 
 const TRIP_SHARE_SELECT = {
@@ -86,7 +86,7 @@ export interface LinkDetail extends LinkRow {
   /** What the page shows right now, after the customer's settings. */
   effective: TrackingOptions;
   /** The customer's settings the first three follow when the link doesn't override them. */
-  customer_defaults: { show_deadline: boolean; show_delay_reason: boolean; show_photos: boolean } | null;
+  customer_defaults: { show_deadline: boolean; show_delay_reason: boolean; show_photos: boolean; show_eta: boolean } | null;
   opens: Array<{ id: string; opened_at: string; device: string | null; city: string | null; country: string | null }>;
   summary: {
     logged: number;
@@ -300,13 +300,22 @@ export async function listTrackingLinks(db: PrismaClient, query: ListQuery, base
 
 const OPENS_SHOWN = 200;
 
-function defaultsOf(c: CustomerDefaults | null | undefined) {
-  return c ? { show_deadline: c.tracking_show_deadline, show_delay_reason: c.tracking_show_delay_reason, show_photos: c.tracking_show_photos } : null;
+/** What a link follows when its own switch is unset: the company's setting (ETA: else all companies). */
+function defaultsOf(c: CustomerDefaults | null | undefined, allEta: boolean) {
+  return c
+    ? { show_deadline: c.tracking_show_deadline, show_delay_reason: c.tracking_show_delay_reason, show_photos: c.tracking_show_photos, show_eta: c.tracking_show_eta ?? allEta }
+    : null;
+}
+
+/** The all-companies ETA setting. */
+async function allCompaniesEta(db: PrismaClient): Promise<boolean> {
+  const s = await db.settings.findFirst({ select: { tracking_show_eta: true } });
+  return s?.tracking_show_eta ?? true;
 }
 
 function viewOf(row: LinkView): LinkView {
   return {
-    show_deadline: row.show_deadline, show_delay_reason: row.show_delay_reason, show_photos: row.show_photos,
+    show_deadline: row.show_deadline, show_delay_reason: row.show_delay_reason, show_photos: row.show_photos, show_eta: row.show_eta,
     show_driver: row.show_driver, show_plate: row.show_plate, show_position: row.show_position,
   };
 }
@@ -342,6 +351,7 @@ async function opensOf(db: PrismaClient, where: Prisma.TrackingLinkOpenWhereInpu
 }
 
 export async function getTrackingLink(db: PrismaClient, kind: LinkKind, id: string, base: string, now = new Date()): Promise<LinkDetail | null> {
+  const allEta = await allCompaniesEta(db);
   if (kind === 'trip') {
     const row = await db.tripUpdateShare.findFirst({ where: { id, update_key: TRACKING_UPDATE_KEY }, select: TRIP_SHARE_SELECT });
     if (!row) return null;
@@ -357,8 +367,8 @@ export async function getTrackingLink(db: PrismaClient, kind: LinkKind, id: stri
     return {
       ...tripRow(row, base, people, now),
       view: viewOf(row),
-      effective: optionsOf(customer, row),
-      customer_defaults: defaultsOf(customer),
+      effective: optionsOf(customer, row, allEta),
+      customer_defaults: defaultsOf(customer, allEta),
       ...opens,
       history: others.map((o) => tripRow(o, base, people, now)),
     };
@@ -376,8 +386,8 @@ export async function getTrackingLink(db: PrismaClient, kind: LinkKind, id: stri
   return {
     ...customerRow(row, base, people, now),
     view: viewOf(row),
-    effective: optionsOf(row.customer, row),
-    customer_defaults: defaultsOf(row.customer),
+    effective: optionsOf(row.customer, row, allEta),
+    customer_defaults: defaultsOf(row.customer, allEta),
     ...opens,
     history: others.map((o) => customerRow(o, base, people, now)),
   };
@@ -404,7 +414,7 @@ export async function updateTrackingLink(db: PrismaClient, kind: LinkKind, id: s
   const data: Record<string, unknown> = {};
   if (changes.label !== undefined) data.label = changes.label?.trim() ? changes.label.trim().slice(0, 120) : null;
   if (changes.view) {
-    for (const key of ['show_deadline', 'show_delay_reason', 'show_photos'] as const) {
+    for (const key of ['show_deadline', 'show_delay_reason', 'show_photos', 'show_eta'] as const) {
       if (changes.view[key] !== undefined) data[key] = changes.view[key];
     }
     for (const key of ['show_driver', 'show_plate', 'show_position'] as const) {

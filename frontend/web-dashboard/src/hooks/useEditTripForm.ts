@@ -346,8 +346,15 @@ export function useEditTripForm() {
 
   const isSubmitting = updateStatusMutation.isPending || dispatchMutation.isPending || updateFinancialsMutation.isPending || updateStopsMutation.isPending;
 
+  // Monthly set (voice note 19 Dec): the day's set this trip shows in; null = automatic (06:00 rule).
+  // undefined = not touched, so the trip's own value stands.
+  const savedSetDay: string | null = ((trip as any)?.set_day ?? null)?.slice(0, 10) ?? null;
+  const [setDayChoice, setSetDayChoice] = useState<string | null | undefined>(undefined);
+  const setDay = setDayChoice === undefined ? savedSetDay : setDayChoice;
+
   const handleReset = () => {
     if (trip) {
+      setSetDayChoice(undefined);
       populateFormWithTrip(trip);
       toast.info('Form reset to original trip state');
     }
@@ -478,6 +485,9 @@ export function useEditTripForm() {
         }
       }
 
+      // 5. Monthly set — only where the trip is grouped; times, stops and price stay.
+      if (setDay !== savedSetDay) await tripService.setSetDay(id, setDay);
+
       queryClient.invalidateQueries({ queryKey: ['trip', id] });
       queryClient.invalidateQueries({ queryKey: ['trips'] });
       toast.success('Trip updated successfully');
@@ -557,6 +567,9 @@ export function useEditTripForm() {
   return {
     id,
     trip,
+    tz,
+    setDay,
+    setSetDay: setSetDayChoice,
     isTripLoading,
     status,
     setStatus,

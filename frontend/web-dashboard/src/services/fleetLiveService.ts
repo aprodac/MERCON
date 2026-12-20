@@ -26,6 +26,8 @@ export interface LiveStop {
   planned_arrival: string | null;
   actual_arrival: string | null;
   actual_departure: string | null;
+  /** 0 the way out, 1 the way back of a round trip. */
+  leg_index?: number | null;
 }
 
 export interface LiveUnit {
@@ -58,6 +60,8 @@ export interface LiveUnit {
     customer_logo_url?: string | null;
     planned_start: string | null;
     planned_end: string | null;
+    actual_start?: string | null;
+    rate_category?: string | null;
     stops: LiveStop[];
     next_stop_index: number | null;
   } | null;

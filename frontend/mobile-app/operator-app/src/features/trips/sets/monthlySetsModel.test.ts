@@ -83,4 +83,36 @@ check('Monthly sets is a header button that opens /monthly-sets', /label: 'Month
 const screen = readFileSync('src/features/trips/sets/MonthlySetsScreen.tsx', 'utf8');
 check('Send set button hands the set trip ids to the existing WhatsApp share', /shareMultipleCombinedToWhatsApp\(view\.tripIds/.test(screen));
 
+// Voice note 19 Dec: a trip made for after midnight landed in the next day's set → the office moves it.
+{
+  const auto = trip('2026-11-10', '07:30');                                  // by itself: 10 Nov set
+  const moved = trip('2026-11-10', '07:30', { set_day: '2026-11-09' });      // put in 9 Nov's set by hand
+  const forward = trip('2026-11-09', '23:00', { set_day: '2026-11-10' });    // put in the next day's set
+  const back = trip('2026-11-10', '02:00', { set_day: '2026-11-10' });       // after-midnight kept on its own day
+  const cs = [co('jdl', [a, auto, moved, forward, back])];
+  const s9 = buildSetView(cs, 'jdl', '2026-11-09', TZ, NOW);
+  const s10 = buildSetView(cs, 'jdl', '2026-11-10', TZ, NOW);
+  check('a trip moved to yesterday shows in yesterday\'s set, not its own', s9.tripIds.includes(moved.id) && !s10.tripIds.includes(moved.id));
+  const mr = s9.rows.find((r) => r.trip.id === moved.id)!;
+  check('…marked moved, +1 day, under the After-midnight divider', mr.moved && mr.afterMidnight && mr.autoDay === '2026-11-10' && s9.rows.some((r) => r.dividerBefore));
+  check('a trip not moved is not marked', !s10.rows.find((r) => r.trip.id === auto.id)!.moved);
+  const fr = s10.rows.find((r) => r.trip.id === forward.id);
+  check('a trip moved to the next day shows there as "day before", not +1 day', !!fr && fr.dayBefore && !fr.afterMidnight && fr.moved);
+  check('…and is not counted as the next day\'s after-midnight divider', !s10.rows[0].dividerBefore || s10.rows[0].trip.id !== forward.id);
+  check('set_day can keep an after-midnight load on its own calendar day', s10.tripIds.includes(back.id) && !s9.tripIds.includes(back.id));
+}
+
+// TestFlight 19 Dec: started time, a leg running late, a trip done over its TT.
+{
+  const run = trip('2026-12-19', '17:30', { status: 'InTransit', actual_start: at('2026-12-19', '17:34'), transit: { late: { leg: 0, minutes: 75 }, finished_late_min: null } });
+  const doneLate = trip('2026-12-19', '11:00', { status: 'Completed', actual_start: at('2026-12-19', '11:05'), actual_end: at('2026-12-19', '22:38'), transit: { late: null, finished_late_min: 70 } });
+  const fine = trip('2026-12-19', '12:00', { status: 'Completed', actual_start: at('2026-12-19', '12:00'), actual_end: at('2026-12-19', '15:00') });
+  const v = buildSetView([co('jdl', [run, doneLate, fine])], 'jdl', '2026-12-19', TZ, Date.parse(at('2026-12-19', '23:00')));
+  const row = (id: string) => v.rows.find((r) => r.trip.id === id)!;
+  check('the card says when the truck started', row(run.id).startedAt === '17:34' && row(doneLate.id).startedAt === '11:05');
+  check('a leg running late says so', row(run.id).late === 'Leg 1 late · 1 h 15 m' && row(run.id).chip.tone === 'red');
+  check('a trip done over its TT shows as done, delayed', row(doneLate.id).late === 'Delayed · 1 h 10 m over TT' && row(doneLate.id).chip.label.startsWith('Done late'));
+  check('a trip done on time has no late pill', row(fine.id).late === null && row(fine.id).chip.tone === 'green');
+}
+
 if (failed) { console.error(`${failed} failed`); process.exit(1); }

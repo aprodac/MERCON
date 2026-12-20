@@ -26,7 +26,7 @@ import { SHARE_LINK_TTL_DAYS, newShareToken } from '../operatorInbox';
 import { loadTripOverview, thinPath, type TripOverview, type TripPhase } from '../tripOverview';
 import { loadTripMedia, type LiveStop, type LiveTripMedia } from '../fleetLiveMap';
 import { publicImage } from './publicImages';
-import { whatsAppGroupUrl, TRUCK_MAX_KPH, truckDriveSeconds, transitPlan, isDutyCategory, dutyHours, TRANSIT_GRACE_MIN } from '@mercon/shared-types';
+import { whatsAppGroupUrl, TRUCK_MAX_KPH, truckDriveSeconds, transitPlan, isDutyCategory, dutyHours, TRANSIT_GRACE_MIN, tripDutyCategory } from '@mercon/shared-types';
 import { logLinkOpen } from './linkOpens';
 import { namesFor, placeKey } from '../geo/placeNames';
 
@@ -63,6 +63,11 @@ export interface TrackingOptions {
   show_plate: boolean;
   /** The truck on the map and the road it drove (off: status, stops and ETA only). */
   show_position: boolean;
+  /**
+   * Arrival times (ETA): "arrives 14:20", "in 40 min", "arriving in the next hour". Off: none of
+   * them — status, stops and the planned start only. Link, else the company, else all companies.
+   */
+  show_eta: boolean;
 }
 
 /** A link's own view settings (trip_update_shares / customer_tracking_links). Null = follow the customer. */
@@ -70,13 +75,14 @@ export interface LinkView {
   show_deadline: boolean | null;
   show_delay_reason: boolean | null;
   show_photos: boolean | null;
+  show_eta: boolean | null;
   show_driver: boolean;
   show_plate: boolean;
   show_position: boolean;
 }
 
 export const LINK_VIEW_SELECT = {
-  show_deadline: true, show_delay_reason: true, show_photos: true, show_driver: true, show_plate: true, show_position: true,
+  show_deadline: true, show_delay_reason: true, show_photos: true, show_eta: true, show_driver: true, show_plate: true, show_position: true,
 } as const;
 
 export interface TrackingBrand {
@@ -124,6 +130,8 @@ export interface PublicTracking {
     route_label: string | null;
     /** 10 / 12 for a 10 / 12 hours duty (loads and offloads in one city, no fixed route); else null. */
     duty_hours: 10 | 12 | null;
+    /** Monthly contract trip or an extra one — the customer page filters by it. Null when not set. */
+    billing: TripBilling;
     started_at: string | null;
     finished_at: string | null;
     planned_start: string | null;
@@ -148,6 +156,12 @@ export interface PublicTracking {
   /** Drive to the next stop (to the pickup for a trip that hasn't started). */
   eta: { stop_index: number; arrival: string; seconds: number; distance_m: number } | null;
   eta_gap: TrackingEtaGap;
+  /**
+   * When the truck is due by the transit time — the same "due 04:26" the office sees (TestFlight
+   * 19 Dec). The next stop, else the leg's last stop when the next one is a stop in between. Only
+   * when the customer sees planned times; the page then shows this, not the live ETA.
+   */
+  due: { stop_index: number; at: string } | null;
   /** ETA against the next stop's planned arrival — only when deadlines are shown. */
   punctuality: { late_min: number } | null;
   /** Delay reason category on the stop the truck is heading for — only when the customer's settings show it. */
@@ -171,8 +185,17 @@ export interface TrackingTripMeta {
   vehicle_type: string | null;
   /** The line type: a 10 / 12 h duty has no transit time to judge stops by. */
   rate_category?: string | null;
-  /** The quotation's line type — says "10 / 12 hours" when the trip's own category is empty. */
-  quotation?: { line_type: string | null } | null;
+  /** "Monthly" / "Extra" — the trip's own, else its quotation's. */
+  operation_type?: string | null;
+  /**
+   * The quotation's line type — says "10 / 12 hours" when the trip's own category is empty — and its
+   * route as booked, which a duty trip is shown by (its stops are the driver's loads and offloads).
+   */
+  quotation?: {
+    line_type: string | null;
+    operation_type?: string | null;
+    stops?: Array<{ leg_index?: number | null; location: { name: string | null; city: string | null } | null }>;
+  } | null;
   planned_start: Date | null;
   actual_start: Date | null;
   actual_end: Date | null;
@@ -191,21 +214,25 @@ export interface TrackingCustomerSettings {
   tracking_show_deadline: boolean;
   tracking_show_delay_reason: boolean;
   tracking_show_photos: boolean;
+  /** Null (or absent) = follow the all-companies setting. */
+  tracking_show_eta?: boolean | null;
   /** Customer.whatsapp_group_link — where "Ask" sends the customer. */
   whatsapp_group_link?: string | null;
 }
 
-export const optionsOf = (c: TrackingCustomerSettings | null | undefined, link?: LinkView | null): TrackingOptions => ({
+/** `allEta`: the all-companies ETA setting (Settings.tracking_show_eta). */
+export const optionsOf = (c: TrackingCustomerSettings | null | undefined, link?: LinkView | null, allEta = true): TrackingOptions => ({
   show_deadline: link?.show_deadline ?? !!c?.tracking_show_deadline,
   show_delay_reason: link?.show_delay_reason ?? !!c?.tracking_show_delay_reason,
   show_photos: link?.show_photos ?? (c ? c.tracking_show_photos : true),
   show_driver: link?.show_driver ?? true,
   show_plate: link?.show_plate ?? true,
   show_position: link?.show_position ?? true,
+  show_eta: link?.show_eta ?? c?.tracking_show_eta ?? allEta,
 });
 
 const optionsKey = (o: TrackingOptions) =>
-  [o.show_deadline, o.show_delay_reason, o.show_photos, o.show_driver, o.show_plate, o.show_position].map((b) => (b ? 1 : 0)).join('');
+  [o.show_deadline, o.show_delay_reason, o.show_photos, o.show_driver, o.show_plate, o.show_position, o.show_eta].map((b) => (b ? 1 : 0)).join('');
 
 // ── Pure helpers ────────────────────────────────────────────────────────────
 
@@ -305,9 +332,33 @@ function stopName(s: LiveStop, i: number): string {
 export function routeLabel(names: string[]): string | null {
   const places = names.filter((n, i) => i === 0 || n !== names[i - 1]);
   if (places.length === 0) return null;
-  if (places.length === 1) return places[0];
+  // Loading and offloading in one city reads as the quotation does: "Riyadh → Riyadh".
+  if (places.length === 1) return names.length > 1 ? `${places[0]} → ${places[0]}` : places[0];
   if (places.length === 3 && places[0] === places[2]) return `${places[0]} ⇄ ${places[1]}`;
   return places.join(' → ');
+}
+
+export type TripBilling = 'monthly' | 'extra' | null;
+
+/** "Monthly" / "Extra" on the trip, else on its quotation (as the Monthly sets board reads it). */
+export function tripBilling(meta: Pick<TrackingTripMeta, 'operation_type' | 'quotation'>): TripBilling {
+  const v = (meta.operation_type ?? meta.quotation?.operation_type ?? '').trim().toLowerCase();
+  return v === 'monthly' ? 'monthly' : v === 'extra' ? 'extra' : null;
+}
+
+/**
+ * A 10 / 12 hours duty is shown by the route on its quotation ("Riyadh → Riyadh"), not by its
+ * stops: those are the driver's sends ("الرياض Load 1", "Riyadh offload 3") and made the customer
+ * page read as a list of loads (owner, 20 Dec). Null for any other trip, or a duty with no
+ * quotation route — the trip's own stops are its route then.
+ */
+export function bookedRouteLabel(meta: Pick<TrackingTripMeta, 'rate_category' | 'quotation'>): string | null {
+  if (!tripDutyCategory(meta.rate_category, meta.quotation?.line_type)) return null;
+  const names = (meta.quotation?.stops ?? [])
+    .map((s) => s.location?.city?.trim() || s.location?.name?.trim() || '')
+    .filter(Boolean)
+    .map(placeName);
+  return names.length ? routeLabel(names) : null;
 }
 
 const pointOf = (s: LiveStop): GeoPoint | null => (s.lat != null && s.lng != null ? { lat: s.lat, lng: s.lng } : null);
@@ -353,7 +404,8 @@ export function buildPublicTracking(input: {
 
   let eta: PublicTracking['eta'] = null;
   let eta_gap: TrackingEtaGap = null;
-  if (live && nextIdx != null) {
+  // ETA switched off: no arrival time and no "location is old" note either — the page shows status and stops.
+  if (live && nextIdx != null && options.show_eta) {
     if (!pos) eta_gap = 'no_position';
     else if (now.getTime() - new Date(pos.recorded_at).getTime() > ETA_STALE_MS) eta_gap = 'stale';
     else if (!ahead || !ahead.legs.length) eta_gap = 'no_route';
@@ -418,6 +470,15 @@ export function buildPublicTracking(input: {
   });
 
   const nextStop = nextIdx != null ? overview.stops[nextIdx] : null;
+  let due: PublicTracking['due'] = null;
+  if (options.show_deadline && live && nextIdx != null) {
+    const leg = plan[nextIdx]?.leg ?? 0;
+    for (let i = nextIdx; i < overview.stops.length; i++) {
+      if (i > nextIdx && (plan[i]?.leg ?? 0) !== leg) break;
+      const at = dueOf(i);
+      if (at) { due = { stop_index: i, at }; break; }
+    }
+  }
   const punctualityMin = options.show_deadline && eta && nextStop && nextIdx != null && dueOf(nextIdx) ? lateMinutes(eta.arrival, dueOf(nextIdx)) : null;
   const delayReason = options.show_delay_reason && live && nextStop
     ? media?.stops.find((m) => m.stop_id === nextStop.id)?.delay?.reason ?? null
@@ -435,8 +496,9 @@ export function buildPublicTracking(input: {
     trip: {
       ref: meta.ref_id,
       phase,
-      route_label: routeLabel(stops.map((s) => s.name)),
-      duty_hours: dutyHours(meta.rate_category) ?? dutyHours(meta.quotation?.line_type),
+      route_label: bookedRouteLabel(meta) ?? routeLabel(stops.map((s) => s.name)),
+      duty_hours: dutyHours(tripDutyCategory(meta.rate_category, meta.quotation?.line_type)),
+      billing: tripBilling(meta),
       started_at: meta.actual_start?.toISOString() ?? null,
       finished_at: meta.actual_end?.toISOString() ?? null,
       planned_start: meta.planned_start?.toISOString() ?? null,
@@ -461,6 +523,7 @@ export function buildPublicTracking(input: {
     } : null,
     eta,
     eta_gap,
+    due,
     punctuality: punctualityMin != null ? { late_min: punctualityMin } : null,
     delay: delayReason ? { reason: delayReason } : null,
     progress,
@@ -550,12 +613,18 @@ export function clearTrackingCaches(): void {
 
 export const CUSTOMER_TRACKING_SELECT = {
   tracking_enabled: true, tracking_auto_link: true, tracking_show_deadline: true,
-  tracking_show_delay_reason: true, tracking_show_photos: true, whatsapp_group_link: true,
+  tracking_show_delay_reason: true, tracking_show_photos: true, tracking_show_eta: true, whatsapp_group_link: true,
 } as const;
 
 const META_SELECT = {
   created_by: true,
-  ref_id: true, status: true, vehicle_type: true, rate_category: true, quotation: { select: { line_type: true } }, planned_start: true, actual_start: true, actual_end: true, updatedAt: true, is_third_party: true,
+  ref_id: true, status: true, vehicle_type: true, rate_category: true, operation_type: true,
+  quotation: {
+    select: {
+      line_type: true, operation_type: true,
+      stops: { orderBy: { sequence: 'asc' }, select: { leg_index: true, location: { select: { name: true, city: true } } } },
+    },
+  }, planned_start: true, actual_start: true, actual_end: true, updatedAt: true, is_third_party: true,
   vehicle: { select: { id: true, plate_number: true, asset_type: true, image_url: true } },
   driver: { select: { id: true, first_name: true, avatar_url: true } },
   subcontract: { select: { vehiclePlate: true, vehicleType: true, driverName: true } },
@@ -565,11 +634,13 @@ const META_SELECT = {
 export interface TrackingContext {
   brand: TrackingBrand;
   timezone: string;
+  /** All-companies ETA setting (Settings.tracking_show_eta). */
+  show_eta: boolean;
 }
 
 /** Branding and timezone for a tracking page — the same for every trip. */
 export async function loadTrackingContext(db: PrismaClient): Promise<TrackingContext> {
-  const s = await db.settings.findFirst({ select: { companyLegalName: true, logoUrl: true, primaryColor: true, timezone: true, supportWhatsapp: true } });
+  const s = await db.settings.findFirst({ select: { companyLegalName: true, logoUrl: true, primaryColor: true, timezone: true, supportWhatsapp: true, tracking_show_eta: true } });
   return {
     brand: {
       // Customers see the company, never the internal app name ("MERCON Operator Platform").
@@ -581,6 +652,7 @@ export async function loadTrackingContext(db: PrismaClient): Promise<TrackingCon
       ask_group_url: null, // per customer, set by each page
     },
     timezone: s?.timezone || 'Asia/Riyadh',
+    show_eta: s?.tracking_show_eta ?? true,
   };
 }
 
@@ -598,7 +670,7 @@ export async function buildTripTracking(
   /** The link's view settings on top of the customer's; the customer's alone when absent. */
   view?: LinkView | null,
 ): Promise<PublicTracking | null> {
-  const options = optionsOf(meta.customer, view);
+  const options = optionsOf(meta.customer, view, ctx.show_eta);
   const cacheKey = `${tripId}:${optionsKey(options)}`;
   const cached = payloadCache.get(cacheKey);
   if (cached && now.getTime() - cached.at < PAYLOAD_TTL_MS) return cached.data;
@@ -695,8 +767,9 @@ export async function loadPublicTracking(
   const found = await resolveTripToken(db, token, now);
   if (found.state !== 'ok') return { state: found.state };
   if (opts.countView) recordTripLinkOpen(db, found.share.id, now, opts.device ?? null, opts.ip ?? null);
-  const view = await viewWithFleetLink(db, found.share, found.meta.customer, opts.via, now);
-  const data = await buildTripTracking(db, found.share.tripId, found.meta as unknown as TrackingTripMeta & { customer: TrackingCustomerSettings | null }, await loadTrackingContext(db), now, view);
+  const ctx = await loadTrackingContext(db);
+  const view = await viewWithFleetLink(db, found.share, found.meta.customer, opts.via, now, ctx.show_eta);
+  const data = await buildTripTracking(db, found.share.tripId, found.meta as unknown as TrackingTripMeta & { customer: TrackingCustomerSettings | null }, ctx, now, view);
   return data ? { state: 'ok', data } : { state: 'not_found' };
 }
 
@@ -710,6 +783,7 @@ async function viewWithFleetLink(
   customer: (TrackingCustomerSettings & { id: string }) | null,
   via: string | null | undefined,
   now: Date,
+  allEta = true,
 ): Promise<LinkView> {
   if (!via || !customer || via.length < 16 || via.length > 64) return share;
   const fleet = await db.customerTrackingLink.findUnique({
@@ -717,10 +791,11 @@ async function viewWithFleetLink(
     select: { customerId: true, revokedAt: true, expiresAt: true, ...LINK_VIEW_SELECT },
   });
   if (!fleet || fleet.customerId !== customer.id || fleet.revokedAt || (fleet.expiresAt && fleet.expiresAt <= now)) return share;
-  const a = optionsOf(customer, share);
-  const b = optionsOf(customer, fleet);
+  const a = optionsOf(customer, share, allEta);
+  const b = optionsOf(customer, fleet, allEta);
   return {
     show_deadline: a.show_deadline && b.show_deadline,
+    show_eta: a.show_eta && b.show_eta,
     show_delay_reason: a.show_delay_reason && b.show_delay_reason,
     show_photos: a.show_photos && b.show_photos,
     show_driver: a.show_driver && b.show_driver,

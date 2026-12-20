@@ -463,7 +463,7 @@ function ViewRow({ row, detail, first, disabled, onChange }: {
   const own = detail.view[row.key as ViewKey];
   const effective = detail.effective[row.key as ViewKey];
   const base = row.followsCustomer && detail.customer_defaults
-    ? detail.customer_defaults[row.key as 'show_deadline' | 'show_delay_reason' | 'show_photos']
+    ? detail.customer_defaults[row.key as 'show_deadline' | 'show_delay_reason' | 'show_photos' | 'show_eta']
     : null;
   // On / off rows toggle from anywhere on the row — a bigger target than the switch.
   const Row = row.followsCustomer ? View : TouchableOpacity;

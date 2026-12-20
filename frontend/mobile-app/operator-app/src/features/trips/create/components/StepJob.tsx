@@ -605,7 +605,9 @@ function RouteTimeline({
             grip={slot.intermediateLocations.length > 1 ? handle : undefined} />
         )}
       />
-      <Stop dot="end" value={niceName(slot.destination)} placeholder="Drop-off" onPress={() => onPick({ kind: 'destination' })} onPin={onPin('destination')} error={Boolean(err('destination'))} />
+      {/* The last stop comes off too when there's a stop before it to end at (TestFlight 19 Dec). */}
+      <Stop dot="end" value={niceName(slot.destination)} placeholder="Drop-off" onPress={() => onPick({ kind: 'destination' })} onPin={onPin('destination')} error={Boolean(err('destination'))}
+        onRemove={slot.intermediateLocations.length ? () => form.removeLastStop(0) : undefined} />
 
       {form.isRound ? (
         <>
@@ -636,7 +638,8 @@ function RouteTimeline({
             placeholder="Final drop-off"
             tag={same(returnEnd, slot.origin) && returnEnd ? 'Back to pickup' : undefined}
             onPress={() => onPick({ kind: 'returnDestination' })}
-            onRemove={same(returnEnd, slot.origin) ? undefined : () => form.setReturnEndpoint('returnDestination', null)}
+            onRemove={!same(returnEnd, slot.origin) ? () => form.setReturnEndpoint('returnDestination', null)
+              : (slot.returnIntermediateLocations || []).length ? () => form.removeLastStop(1) : undefined}
           />
         </>
       ) : null}

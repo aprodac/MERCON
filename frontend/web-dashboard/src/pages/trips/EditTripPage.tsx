@@ -14,6 +14,7 @@ import EditVehicleModal from '@/components/fleet/EditVehicleModal';
 import EditDriverModal from '@/components/drivers/EditDriverModal';
 import EditThirdPartyModal from '@/components/third-party/EditThirdPartyModal';
 import TripStep1UnifiedWorkspace from '@/components/trips/wizard/TripStep1UnifiedWorkspace';
+import { MonthlySetDayField } from '@/components/trips/wizard/MonthlySetField';
 import { Button } from '@/components/ui/button';
 import { ExtraStopChargeDialog } from '@/components/trips/ExtraStopChargeDialog';
 import { Badge } from '@/components/ui/badge';
@@ -81,6 +82,9 @@ export default function EditTripPage() {
 
           {/* Unified Workspace Form Body */}
           <div className="flex-1 overflow-y-auto px-3 sm:px-4 pt-2 pb-4 min-h-0 custom-scrollbar">
+            {form.contractBillingType?.toLowerCase() === 'monthly' ? (
+              <MonthlySetDayField loadIso={form.trip.planned_start ?? null} tz={form.tz} value={form.setDay} onChange={form.setSetDay} />
+            ) : null}
             <TripStep1UnifiedWorkspace
               contractCustomer={form.contractCustomer}
               setContractCustomer={form.setContractCustomer}

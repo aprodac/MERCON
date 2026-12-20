@@ -14,8 +14,14 @@
  */
 import { useMemo } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { operatorService, type LiveUnit } from '../../lib/operator';
+import { liveStopDue, operatorService, type LiveUnit } from '../../lib/operator';
 import { computeEta, nextStop, onTrip, placedStops, truckDriveSeconds } from './fleetModel';
+
+/** "Late" next to the ETA is against the TT's due time (a stop in between is a pace: no verdict). */
+function dueByTT(unit: LiveUnit, stopId: string | undefined): string | null {
+  const d = unit.trip && stopId ? liveStopDue(unit.trip, stopId) : null;
+  return d && !d.pace ? d.due : null;
+}
 
 export function useTripRoute(unit: LiveUnit | null, liveUpdatedAt: number, now: number) {
   const next = unit ? nextStop(unit) : null;
@@ -62,7 +68,7 @@ export function useTripRoute(unit: LiveUnit | null, liveUpdatedAt: number, now: 
   }, [trailQ.data, here]);
 
   const eta = unit && running && (routeQ.isFetched || !target)
-    ? computeEta(unit, routeQ.data, routeQ.data ? Date.parse(routeQ.data.computedAt) : liveUpdatedAt || now)
+    ? computeEta(unit, routeQ.data, routeQ.data ? Date.parse(routeQ.data.computedAt) : liveUpdatedAt || now, dueByTT(unit, next?.id))
     : null;
 
   const lastStop = unit?.trip?.stops[unit.trip.stops.length - 1] ?? null;

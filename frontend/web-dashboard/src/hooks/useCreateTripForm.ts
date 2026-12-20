@@ -393,6 +393,8 @@ export function useCreateTripForm() {
   const [customerSearch, setCustomerSearch] = useState('');
   const [contractRateCategory, setContractRateCategory] = useState<string>('Single Trip');
   const [contractBillingType, setContractBillingType] = useState<string>(isMonthlyUrl ? 'Monthly' : 'Extra');
+  // Monthly set of the trips made, from each pickup day: null = automatic, -1 = day before, 0 = pickup day (voice note 19 Dec).
+  const [setDayOffset, setSetDayOffset] = useState<number | null>(null);
 
   useEffect(() => {
     if (urlBillingType || urlMode || urlMonth) {
@@ -1115,7 +1117,8 @@ export function useCreateTripForm() {
     setDayAssignments,
     setParsedRows,
     setImportedFile,
-    setParseError
+    setParseError,
+    setDayOffset,
   );
 
   const handleGridSubmit = () => handleGridSubmitBase(gridRows);
@@ -1314,6 +1317,8 @@ export function useCreateTripForm() {
   return {
     navigate,
     queryClient,
+    setDayOffset,
+    setSetDayOffset,
     activeTab,
     setActiveTab,
     contractStep,

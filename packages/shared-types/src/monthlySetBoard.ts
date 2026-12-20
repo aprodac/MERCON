@@ -1,6 +1,7 @@
 import { dayInZone, monthlySetDay, shiftDay } from './monthlySet';
 import { customerPlaceName } from './updateHeadline';
 import { formatFleetStatusMessage, statusHeadline, type StatusTrip } from './statusMessage';
+import type { BoardTransit } from './tripTransit';
 
 /**
  * Monthly "daily sets" — the grouping, counts, chips and WhatsApp text, shared
@@ -15,6 +16,8 @@ export interface MonthlyBoardTrip {
   date: string;
   planned_start: string | null;
   planned_end: string | null;
+  /** Monthly set day the office chose (YYYY-MM-DD); null/absent = automatic (06:00 rule). */
+  set_day?: string | null;
   actual_start: string | null;
   actual_end: string | null;
   driver_workflow_state?: string | null;
@@ -30,6 +33,8 @@ export interface MonthlyBoardTrip {
   destination: string | null;
   /** Stops finished / total (for the stop dots). */
   stops?: { done: number; total: number } | null;
+  /** Late against the transit time (null/absent: not late, or no TT). */
+  transit?: BoardTransit | null;
 }
 
 export interface MonthlyBoardCompany {
@@ -70,10 +75,23 @@ export function mergeMonthlyBoards<C extends MonthlyBoardCompany>(lists: C[][]):
 export const isMonthlyTrip = (t: Pick<MonthlyBoardTrip, 'billing_type'>): boolean =>
   /^\s*monthly\s*$/i.test(t.billing_type ?? '');
 
-/** A trip with no planned start sits on the board by its (inferred) calendar day. */
-export function setDayOf(t: MonthlyBoardTrip, tz: string): string {
+/** The set a trip falls in by itself: loads before 06:00 count to the day before; no planned start → its calendar day. */
+export function autoSetDayOf(t: Pick<MonthlyBoardTrip, 'planned_start' | 'date'>, tz: string): string {
   return t.planned_start ? monthlySetDay(t.planned_start, tz) : t.date;
 }
+
+/**
+ * The day's set a trip sits in: the one the office chose (`set_day`), else automatic.
+ * Voice note 19 Dec: a trip created for after midnight landed in the next day's set and
+ * had to be deleted and re-timed — the office can now put it in yesterday's set.
+ */
+export function setDayOf(t: Pick<MonthlyBoardTrip, 'planned_start' | 'date' | 'set_day'>, tz: string): string {
+  return t.set_day && /^\d{4}-\d{2}-\d{2}/.test(t.set_day) ? t.set_day.slice(0, 10) : autoSetDayOf(t, tz);
+}
+
+/** The office moved this trip out of the set it would fall in by itself. */
+export const isSetMoved = (t: Pick<MonthlyBoardTrip, 'planned_start' | 'date' | 'set_day'>, tz: string): boolean =>
+  !!t.set_day && setDayOf(t, tz) !== autoSetDayOf(t, tz);
 
 
 /** Monthly, non-cancelled trips of one customer in one day's set, by loading time. */
@@ -120,8 +138,13 @@ export type SetChipTone = 'neutral' | 'blue' | 'amber' | 'green' | 'red';
 /** The status chip for a row, from trip status + driver workflow state. */
 export function setStatusChip(t: MonthlyBoardTrip, tz: string): { label: string; tone: SetChipTone } {
   const done = (t.actual_end && fmtClock(t.actual_end, tz)) || '';
-  if (DONE.has(t.status)) return { label: done ? `Done · ${done}` : 'Done', tone: 'green' };
+  if (DONE.has(t.status)) {
+    // Finished over its TT: "completed (delayed)" (TestFlight 19 Dec).
+    if (t.transit?.finished_late_min) return { label: done ? `Done late · ${done}` : 'Done late', tone: 'amber' };
+    return { label: done ? `Done · ${done}` : 'Done', tone: 'green' };
+  }
   if (t.status === 'Delayed') return { label: 'Delayed', tone: 'red' };
+  if (t.transit?.late) return { label: `Leg ${t.transit.late.leg + 1} late · ${lateText(t.transit.late.minutes)}`, tone: 'red' };
   if (t.status === 'Loading') return { label: 'Loading', tone: 'amber' };
   if (t.status === 'InTransit') {
     return RETURN_STATES.has(t.driver_workflow_state ?? '')
@@ -131,6 +154,13 @@ export function setStatusChip(t: MonthlyBoardTrip, tz: string): { label: string;
   return { label: 'Scheduled', tone: 'neutral' };
 }
 
+/** 45 → "45 m", 130 → "2 h 10 m". */
+export function lateText(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes));
+  const h = Math.floor(m / 60);
+  return h ? (m % 60 ? `${h} h ${m % 60} m` : `${h} h`) : `${m} m`;
+}
+
 export function fmtClock(iso: string, tz: string): string {
   return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
 }
@@ -138,7 +168,7 @@ export function fmtClock(iso: string, tz: string): string {
 /** Loading time of a row and whether it is past midnight (the "+1 day" tag). */
 export function loadingTime(t: MonthlyBoardTrip, day: string, tz: string): { time: string; nextDay: boolean } | null {
   if (!t.planned_start) return null;
-  return { time: fmtClock(t.planned_start, tz), nextDay: dayInZone(t.planned_start, tz) !== day };
+  return { time: fmtClock(t.planned_start, tz), nextDay: dayInZone(t.planned_start, tz) > day };
 }
 
 /** First → last loading time of the set. */
@@ -227,7 +257,7 @@ export function setKindCounts(trips: Pick<MonthlyBoardTrip, 'status' | 'driver_w
 
 /** Index in `trips` (loading-time order) of the first trip loading after midnight, or -1. */
 export function firstAfterMidnightIndex(trips: MonthlyBoardTrip[], day: string, tz: string): number {
-  return trips.findIndex((t) => !!t.planned_start && dayInZone(t.planned_start, tz) !== day);
+  return trips.findIndex((t) => !!t.planned_start && dayInZone(t.planned_start, tz) > day);
 }
 
 /**
@@ -279,7 +309,7 @@ export function monthlySetSummaries(companies: MonthlyBoardCompany[], day: strin
       return {
         customer: c.customer, day,
         counts: setCounts(trips), kinds: setKindCounts(trips),
-        afterMidnight: trips.filter((t) => !!t.planned_start && dayInZone(t.planned_start, tz) !== day).length,
+        afterMidnight: trips.filter((t) => !!t.planned_start && dayInZone(t.planned_start, tz) > day).length,
       };
     })
     .filter((s) => s.counts.total > 0)

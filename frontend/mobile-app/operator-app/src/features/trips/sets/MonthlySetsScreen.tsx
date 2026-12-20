@@ -9,9 +9,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, RefreshControl, ActivityIndicator, Linking, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Svg, { Circle } from 'react-native-svg';
-import { AlertTriangle, CalendarCheck, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, MessageCircle, Moon, Phone, Send, Truck, Zap } from 'lucide-react-native';
+import { AlertTriangle, CalendarCheck, CheckCircle2, Circle as CircleIcon, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, MessageCircle, Moon, MoreHorizontal, MoveHorizontal, Phone, Send, Truck, Zap } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
@@ -81,15 +81,18 @@ const cleanRoute = (t: string) => t.replace(/\s*>{2,}\s*/g, ' → ').replace(/(\
  * coloured side border; the loading time leads, the driver's face is ringed in the trip's status
  * colour, chips for truck / status / to confirm, then a stop bar with call and WhatsApp.
  */
-function Card({ row, onOpen, onCheck, onActions, showCustomer }: { row: SetRow; onOpen: () => void; onCheck: () => void; onActions: () => void; showCustomer?: boolean }) {
+function Card({ row, onOpen, onCheck, onActions, showCustomer, picked }: { row: SetRow; onOpen: () => void; onCheck: () => void; onActions: () => void; showCustomer?: boolean; picked?: boolean | null }) {
   const started = row.kind !== 'scheduled';
   const phone = row.driverPhone;
   const k = KIND[row.kind];
   const name = titleCase(row.driverName) || 'No driver yet';
   return (
-    <TouchableOpacity style={s.card} onPress={() => { tap(); onOpen(); }} onLongPress={onActions} activeOpacity={0.85} accessibilityRole="button"
+    <TouchableOpacity style={[s.card, picked && s.cardPicked]} onPress={() => { tap(); onOpen(); }} onLongPress={onActions} activeOpacity={0.85} accessibilityRole={picked == null ? 'button' : 'checkbox'}
+      accessibilityState={picked == null ? undefined : { checked: picked }}
       accessibilityLabel={`${row.time}, ${name}, ${row.headline}, ${row.chip.label}`}>
       <View style={s.cardTop}>
+        {/* Picking several to move at once (a roster of 10–16 trucks, voice note 19 Dec). */}
+        {picked != null ? (picked ? <CheckCircle2 size={22} color="#7651D6" /> : <CircleIcon size={22} color="#B9BBC4" />) : null}
         {/* Face first, then who and where; the loading time on the right (owner, 22 Nov: time left of the photo read badly). */}
         <View style={[s.faceRing, { borderColor: k.color }]}>
           <DriverAvatar initials={initialsOf(row.driverName)} avatarUrl={row.avatarUrl} size={40} />
@@ -100,7 +103,8 @@ function Card({ row, onOpen, onCheck, onActions, showCustomer }: { row: SetRow; 
         </View>
         <View style={s.timeCol}>
           <Text style={[s.time, { color: k.color }]}>{row.time}</Text>
-          {row.afterMidnight ? <Text style={s.nextDay}>+1 day</Text> : null}
+          {row.afterMidnight ? <Text style={s.nextDay}>+1 day</Text> : row.dayBefore ? <Text style={s.nextDay}>day before</Text> : null}
+          {row.startedAt ? <Text style={s.started} numberOfLines={1}>{`Started ${row.startedAt}`}</Text> : null}
         </View>
       </View>
       <View style={s.metaRow}>
@@ -109,13 +113,31 @@ function Card({ row, onOpen, onCheck, onActions, showCustomer }: { row: SetRow; 
           <View style={[s.stateDot, { backgroundColor: k.color }]} />
           <Text style={[s.stateText, { color: k.color }]} numberOfLines={1}>{row.statusLine}</Text>
         </View>
+        {/* Late against the transit time (TestFlight 19 Dec): a leg running late, or done over the TT. */}
+        {row.late ? (
+          <View style={[s.statePill, { backgroundColor: '#FDE8E7' }]}>
+            <AlertTriangle size={12} color="#B42318" />
+            <Text style={[s.stateText, { color: '#B42318' }]} numberOfLines={1}>{row.late}</Text>
+          </View>
+        ) : null}
         {/* Screenshots waiting for their time (TestFlight 14 Nov: "show if any time stamp should be confirmed"). */}
+        {/* Put here by hand (Monthly sets voice note, 19 Dec): not where its loading time puts it. */}
+        {row.moved ? (
+          <View style={[s.statePill, { backgroundColor: '#EEE8FB' }]}>
+            <MoveHorizontal size={12} color="#7651D6" />
+            <Text style={[s.stateText, { color: '#7651D6' }]} numberOfLines={1}>Moved to this set</Text>
+          </View>
+        ) : null}
         {row.trip.to_check ? (
           <TouchableOpacity style={[s.statePill, { backgroundColor: '#FDF0D5' }]} onPress={() => { tap(); onCheck(); }} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${row.trip.to_check} to confirm, check them`}>
             <Clock3 size={12} color="#9A5B05" />
             <Text style={[s.stateText, { color: '#9A5B05' }]} numberOfLines={1}>{row.trip.to_check} to confirm</Text>
           </TouchableOpacity>
         ) : null}
+        <View style={{ flex: 1 }} />
+        {picked != null ? null : <TouchableOpacity style={s.moreBtn} onPress={() => { tap(); onActions(); }} hitSlop={8} accessibilityRole="button" accessibilityLabel="More: move to another day's set, call, open">
+          <MoreHorizontal size={18} color={MUTED} />
+        </TouchableOpacity>}
       </View>
       {started && (row.stopsTotal > 0 || phone) ? (
         <View style={s.cardBottom}>
@@ -143,6 +165,7 @@ function Card({ row, onOpen, onCheck, onActions, showCustomer }: { row: SetRow; 
 
 export default function MonthlySetsScreen() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const now = useNow();
   const [tz, setTz] = useState('Asia/Riyadh');
   // Opened from Home's Monthly | Extra card: the mode, customer and day come along.
@@ -178,8 +201,8 @@ export default function MonthlySetsScreen() {
   const q = useQuery({ queryKey: ['trips', 'monthly-sets', months.join(',')], queryFn: () => operatorService.monthlyBoards(months) });
   const companies = useMemo(() => q.data ?? [], [q.data]);
   const customerId = useMemo(() => pickCustomer(companies, remembered), [companies, remembered]);
-  const picked = companies.find((c) => c.customer.id === (mode === 'extra' ? extraCustomer : customerId))?.customer ?? null;
-  const customerName = picked?.name ?? (mode === 'extra' ? 'All customers' : 'Pick a customer');
+  const pickedCustomer = companies.find((c) => c.customer.id === (mode === 'extra' ? extraCustomer : customerId))?.customer ?? null;
+  const customerName = pickedCustomer?.name ?? (mode === 'extra' ? 'All customers' : 'Pick a customer');
   const extra = mode === 'extra';
   const viewCustomer = extra ? extraCustomer : customerId;
   const view = useMemo(() => (extra || customerId ? buildSetView(companies, viewCustomer, day, tz, now, mode) : null), [companies, customerId, viewCustomer, day, tz, now, mode, extra]);
@@ -189,6 +212,50 @@ export default function MonthlySetsScreen() {
     if (mode === 'extra') setExtraCustomer(id);
     else if (id) { setRemembered(id); safeSecureStore.setItemAsync(KEY, id).catch(() => {}); }
     setPickerOpen(false);
+  };
+
+  // Put a trip in another day's set, or back to automatic (voice note 19 Dec: a trip created
+  // for after midnight landed in the next day's set — "make it yesterday's set").
+  const [moving, setMoving] = useState(false);
+  // Several at once: null = not picking.
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const togglePick = (id: string) => setPicked((p) => { const n = new Set(p ?? []); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const moveMany = async (ids: string[], toDay: string) => {
+    if (moving || !ids.length) return;
+    setMoving(true);
+    let failed = 0;
+    for (const id of ids) {
+      try { await operatorService.setTripSetDay(id, toDay); } catch { failed += 1; }
+    }
+    await queryClient.invalidateQueries({ queryKey: ['trips', 'monthly-sets'] });
+    queryClient.invalidateQueries({ queryKey: ['trips'] }).catch(() => {});
+    setMoving(false);
+    setPicked(null);
+    const done = ids.length - failed;
+    Alert.alert(failed ? `Moved ${done} of ${ids.length}` : `Moved ${done} trip${done === 1 ? '' : 's'}`,
+      `${failed ? `${failed} could not be moved — check the connection and try again. ` : ''}They are now in ${dayTitle(toDay)}’s set.`, [
+        { text: 'Stay here', style: 'cancel' },
+        { text: `Open ${dayTitle(toDay)}`, onPress: () => { setDayTouched(true); setDay(toDay); } },
+      ]);
+  };
+  const moveSet = async (row: SetRow, toDay: string | null) => {
+    setActionsFor(null);
+    if (moving) return;
+    setMoving(true);
+    try {
+      await operatorService.setTripSetDay(row.trip.id, toDay);
+      await queryClient.invalidateQueries({ queryKey: ['trips', 'monthly-sets'] });
+      queryClient.invalidateQueries({ queryKey: ['trips'] }).catch(() => {});
+      const target = toDay ?? row.autoDay;
+      Alert.alert('Moved', `${row.trip.ref_id ?? 'The trip'} is now in ${dayTitle(target)}’s set.`, [
+        { text: 'Stay here', style: 'cancel' },
+        { text: `Open ${dayTitle(target)}`, onPress: () => { setDayTouched(true); setDay(target); } },
+      ]);
+    } catch {
+      Alert.alert('Not moved', 'Could not change the trip’s set. Check the connection and try again.');
+    } finally {
+      setMoving(false);
+    }
   };
 
   const send = async () => {
@@ -220,7 +287,7 @@ export default function MonthlySetsScreen() {
         {/* Customer and day in one bar (22 Nov redesign). */}
         <View style={s.bar}>
           <TouchableOpacity style={s.picker} onPress={() => { tap(); setPickerOpen(true); }} accessibilityRole="button" accessibilityLabel={`Customer: ${customerName}. Change`}>
-            {picked ? <CompanyAvatar name={picked.name} url={(picked as { logo_url?: string | null }).logo_url ?? null} size={30} /> : null}
+            {pickedCustomer ? <CompanyAvatar name={pickedCustomer.name} url={(pickedCustomer as { logo_url?: string | null }).logo_url ?? null} size={30} /> : null}
             <Text style={s.pickerText} numberOfLines={1}>{niceName(customerName) || customerName}</Text>
             <ChevronDown size={15} color={MUTED} />
           </TouchableOpacity>
@@ -281,7 +348,8 @@ export default function MonthlySetsScreen() {
               {r.dividerBefore ? (
                 <View style={s.divider}><Moon size={13} color={MUTED} /><Text style={s.dividerText}>{`After midnight · still ${dayTitle(day)}’s set`}</Text></View>
               ) : null}
-              <Card row={r} showCustomer={extra && !extraCustomer} onOpen={() => router.push({ pathname: '/trip-details', params: { id: r.trip.id } })}
+              <Card row={r} showCustomer={extra && !extraCustomer} picked={picked ? picked.has(r.trip.id) : null}
+                onOpen={() => (picked ? togglePick(r.trip.id) : router.push({ pathname: '/trip-details', params: { id: r.trip.id } }))}
                 onCheck={() => router.push({ pathname: '/trip-details', params: { id: r.trip.id, tab: 'stops', times: '1' } })} onActions={() => setActionsFor(r)} />
             </React.Fragment>
           ))}
@@ -289,7 +357,22 @@ export default function MonthlySetsScreen() {
       )}
 
       {/* Only when there is something to send — no big disabled button on an empty set. */}
-      {view?.tripIds.length ? <View style={s.footer}>
+      {picked ? (
+        <View style={s.footer}>
+          <Text style={s.pickCount}>{picked.size ? `${picked.size} picked — move to:` : 'Tap the trips to move'}</Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <TouchableOpacity style={[s.moveBtn, (!picked.size || moving) && { opacity: 0.45 }]} disabled={!picked.size || moving}
+              onPress={() => moveMany([...picked], shiftDay(day, -1))} accessibilityRole="button">
+              {moving ? <ActivityIndicator color="#fff" /> : <Text style={s.moveText}>{dayTitle(shiftDay(day, -1))}’s set</Text>}
+            </TouchableOpacity>
+            <TouchableOpacity style={[s.moveBtn, (!picked.size || moving) && { opacity: 0.45 }]} disabled={!picked.size || moving}
+              onPress={() => moveMany([...picked], shiftDay(day, 1))} accessibilityRole="button">
+              <Text style={s.moveText}>{dayTitle(shiftDay(day, 1))}’s set</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={s.cancelBtn} onPress={() => setPicked(null)} accessibilityRole="button"><Text style={s.cancelText}>Cancel</Text></TouchableOpacity>
+          </View>
+        </View>
+      ) : view?.tripIds.length ? <View style={s.footer}>
         <TouchableOpacity style={[s.sendBtn, (!view?.tripIds.length || sending) && { opacity: 0.5 }]} onPress={send} disabled={!view?.tripIds.length || sending} accessibilityRole="button" accessibilityLabel="Send set on WhatsApp">
           {sending ? <ActivityIndicator color="#fff" /> : <Send size={18} color="#fff" />}
           <Text style={s.sendText}>{extra ? 'Send these trips on WhatsApp' : 'Send set on WhatsApp'}</Text>
@@ -316,6 +399,26 @@ export default function MonthlySetsScreen() {
             <>
               <TouchableOpacity style={s.pickRow} onPress={() => { Linking.openURL(`tel:${actionsFor.driverPhone}`).catch(() => {}); setActionsFor(null); }}><Text style={s.pickText}>Call {actionsFor.driverName ?? 'driver'}</Text></TouchableOpacity>
               <TouchableOpacity style={s.pickRow} onPress={() => { Linking.openURL(`https://wa.me/${(actionsFor.driverPhone ?? '').replace(/[^0-9]/g, '')}`).catch(() => {}); setActionsFor(null); }}><Text style={s.pickText}>WhatsApp driver</Text></TouchableOpacity>
+            </>
+          ) : null}
+          {!extra && actionsFor ? (
+            <>
+              <Text style={s.sheetLabel}>MONTHLY SET</Text>
+              <TouchableOpacity style={s.pickRow} onPress={() => moveSet(actionsFor, shiftDay(day, -1))} accessibilityRole="button">
+                <Text style={s.pickText}>Move to {dayTitle(shiftDay(day, -1))}’s set (day before)</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={s.pickRow} onPress={() => moveSet(actionsFor, shiftDay(day, 1))} accessibilityRole="button">
+                <Text style={s.pickText}>Move to {dayTitle(shiftDay(day, 1))}’s set (day after)</Text>
+              </TouchableOpacity>
+              {actionsFor.moved ? (
+                <TouchableOpacity style={s.pickRow} onPress={() => moveSet(actionsFor, null)} accessibilityRole="button">
+                  <Text style={s.pickText}>Back to automatic · {dayTitle(actionsFor.autoDay)}’s set</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TouchableOpacity style={s.pickRow} onPress={() => { const id = actionsFor.trip.id; setActionsFor(null); setPicked(new Set([id])); }} accessibilityRole="button">
+                <Text style={s.pickText}>Pick several to move…</Text>
+              </TouchableOpacity>
+              <Text style={s.sheetHint}>Only the set changes: times, stops and price stay the same.</Text>
             </>
           ) : null}
           <TouchableOpacity style={s.pickRow} onPress={() => { const id = actionsFor?.trip.id; setActionsFor(null); if (id) router.push({ pathname: '/trip-details', params: { id } }); }}><Text style={s.pickText}>Open trip</Text></TouchableOpacity>
@@ -356,6 +459,7 @@ const s = StyleSheet.create({
   timeCol: { alignItems: 'flex-end', alignSelf: 'flex-start', paddingTop: 2 },
   time: { color: INK, fontWeight: '800', fontSize: 18, fontVariant: ['tabular-nums'] },
   nextDay: { color: '#7651D6', fontSize: 10.5, fontWeight: '800', marginTop: 1 },
+  started: { color: MUTED, fontSize: 10.5, fontWeight: '600', marginTop: 1 },
   faceRing: { width: 48, height: 48, borderRadius: 24, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
   name: { color: INK, fontWeight: '800', fontSize: 15 },
   route: { color: MUTED, fontSize: 12.5, fontWeight: '600', marginTop: 2, lineHeight: 17 },
@@ -377,4 +481,13 @@ const s = StyleSheet.create({
   sendText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   pickRow: { paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#EEF0F4' },
   pickText: { color: INK, fontWeight: '700', fontSize: 15 },
+  cardPicked: { borderColor: '#7651D6', borderWidth: 2 },
+  pickCount: { color: INK, fontWeight: '800', fontSize: 13.5, marginBottom: 8 },
+  moveBtn: { flex: 1, height: 46, borderRadius: 12, backgroundColor: '#7651D6', alignItems: 'center', justifyContent: 'center' },
+  moveText: { color: '#fff', fontWeight: '800', fontSize: 14 },
+  cancelBtn: { height: 46, paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#ECEDF1', alignItems: 'center', justifyContent: 'center' },
+  cancelText: { color: INK, fontWeight: '800', fontSize: 14 },
+  moreBtn: { width: 30, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F2F5' },
+  sheetLabel: { color: MUTED, fontSize: 11, fontWeight: '800', letterSpacing: 0.6, marginTop: 14 },
+  sheetHint: { color: MUTED, fontSize: 12, marginTop: 8, marginBottom: 4 },
 });

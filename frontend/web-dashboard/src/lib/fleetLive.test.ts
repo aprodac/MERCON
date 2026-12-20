@@ -52,6 +52,14 @@ describe('fleet live map helpers', () => {
     expect(punctuality(3)).toEqual({ label: 'On time', late: false });
   });
 
+  it('judges late against the TT: left early, due early (TestFlight 20 Dec, TRP-0608)', () => {
+    const u = unit();
+    // Booked 07:30 → 10:30 (TT 3 h); it left the loading at 06:00, so the drop-off is due 09:00.
+    const stops = [{ ...u.trip!.stops[0], planned_arrival: '2026-09-26T07:30:00Z', actual_arrival: '2026-09-26T05:50:00Z', actual_departure: '2026-09-26T06:00:00Z' }, u.trip!.stops[1]];
+    const eta = computeEta(unit({ trip: { ...u.trip!, stops } }), { distanceMeters: 42_000, durationSeconds: 45 * 60 }, NOW)!;
+    expect(eta.lateByMin).toBe(105);
+  });
+
   it('without a road route the ETA is an estimate, never a dash, and never says late', () => {
     const eta = computeEta(unit(), null, NOW)!;
     expect(eta.approx).toBe(true);

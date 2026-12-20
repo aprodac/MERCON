@@ -7,6 +7,9 @@
  *   PATCH  /tracking-links/:kind/:id            label, expiry, what the page shows
  *   POST   /tracking-links/:kind/:id/revoke     stops working now
  *   POST   /tracking-links/:kind/:id/replace    new link, same settings
+ *   GET    /tracking-links/eta                  arrival-time switch: all companies + each company
+ *   PUT    /tracking-links/eta                  { all_companies }
+ *   PUT    /tracking-links/eta/companies/:id    { show_eta: true | false | null }
  */
 import { api } from '@mercon/mobile-shared/lib/api';
 
@@ -42,6 +45,8 @@ export interface LinkView {
   show_deadline: boolean | null;
   show_delay_reason: boolean | null;
   show_photos: boolean | null;
+  /** Arrival time (ETA). Null = follow the customer, who may follow all companies. */
+  show_eta: boolean | null;
   show_driver: boolean;
   show_plate: boolean;
   show_position: boolean;
@@ -52,7 +57,7 @@ export interface LinkOpen { id: string; opened_at: string; device: string | null
 export interface LinkDetail extends LinkRow {
   view: LinkView;
   effective: Record<keyof LinkView, boolean>;
-  customer_defaults: { show_deadline: boolean; show_delay_reason: boolean; show_photos: boolean } | null;
+  customer_defaults: { show_deadline: boolean; show_delay_reason: boolean; show_photos: boolean; show_eta: boolean } | null;
   opens: LinkOpen[];
   summary: { logged: number; earlier_opens: number; devices: number; places: { label: string; count: number }[] };
   history: LinkRow[];
@@ -80,7 +85,33 @@ export interface LinkChanges {
   view?: Partial<LinkView>;
 }
 
+/** Arrival time (ETA) on customer pages: one switch for all companies, then each company. */
+export interface EtaCompany {
+  id: string;
+  name: string;
+  logo_url: string | null;
+  /** Null: same as all companies. */
+  show_eta: boolean | null;
+  /** What its customers actually see. */
+  effective: boolean;
+  tracking_enabled: boolean;
+}
+export interface EtaSettings { all_companies: boolean; companies: EtaCompany[] }
+
 export const linksApi = {
+  async getEta(): Promise<EtaSettings> {
+    const { data } = await api.get('/tracking-links/eta');
+    return data.data as EtaSettings;
+  },
+  async setAllEta(on: boolean): Promise<EtaSettings> {
+    const { data } = await api.put('/tracking-links/eta', { all_companies: on });
+    return data.data as EtaSettings;
+  },
+  async setCompanyEta(id: string, value: boolean | null): Promise<EtaSettings> {
+    const { data } = await api.put(`/tracking-links/eta/companies/${id}`, { show_eta: value });
+    return data.data as EtaSettings;
+  },
+
   async list(query: LinkListQuery): Promise<LinkList> {
     const params = Object.fromEntries(Object.entries(query).filter(([, v]) => v != null && v !== ''));
     const { data } = await api.get('/tracking-links', { params });

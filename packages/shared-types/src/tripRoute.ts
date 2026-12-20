@@ -257,6 +257,17 @@ export function isDutyCategory(category?: string | null): boolean {
 }
 
 /**
+ * A trip's duty category: its own rate_category decides once it has one; the quotation's line type
+ * (or another copy) only when it has none. A 10 hours duty edited into Riyadh → Makkah and saved as a
+ * single trip is a trip, even though it was priced on a duty quotation (voice note 20 Dec: "edited
+ * it to Riyadh to Makkah but the driver's app still shows the Riyadh local screenshot method").
+ */
+export function tripDutyCategory(own?: string | null, ...fallbacks: Array<string | null | undefined>): string | null {
+  if (own && String(own).trim()) return isDutyCategory(own) ? own : null;
+  return fallbacks.find((c) => isDutyCategory(c)) ?? null;
+}
+
+/**
  * The stops to show for a trip. A 10 / 12 hours duty is booked with placeholder stops (Riyadh →
  * Riyadh) the truck never checks in at; its real stops are the loads / offloads made from the
  * driver's sends ("Riyadh load 1", "offload 1"). Once one has a time, a stop with no time and no

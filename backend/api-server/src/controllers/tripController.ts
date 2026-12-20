@@ -2,7 +2,7 @@ import { logAuditEvent } from '../services/auditService';
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
-import { DISPATCH_RULES, TRIP_LOG_OPERATION, dutyStopsShown, monthlyTripShare, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
+import { DISPATCH_RULES, TRIP_LOG_OPERATION, dutyStopsShown, monthlyBoardTransit, monthlyTripShare, normalizeAssistantConfig, planStopsEdit, tripEnds, tripDutyCategory } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
@@ -825,6 +825,7 @@ export const createTrip = async (req: Request, res: Response) => {
       vehicle_id,
       planned_start,
       planned_end,
+      set_day,
       billing_amount,
       trip_charges,
       co_driver_payout,
@@ -1094,6 +1095,7 @@ export const createTrip = async (req: Request, res: Response) => {
               co_driver_payout: finalCoDriverPayout,
               planned_start: parsedPlannedStart,
               planned_end: parsedPlannedEnd,
+              ...(typeof set_day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(set_day) ? { set_day: new Date(`${set_day}T00:00:00Z`) } : {}),
               status: targetStatus,
               ...(completedOnCreateTimes(targetStatus, parsedPlannedStart, parsedPlannedEnd) ?? {}),
               carrier_name: carrierName,
@@ -1235,6 +1237,7 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
         vehicle_plate?: string;
         planned_start?: string;
         planned_end?: string;
+        set_day?: string | null;
         rate_category?: string;
         vehicle_type?: string;
         billing_type?: string;
@@ -1492,6 +1495,7 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
               } : {}),
               planned_start: parsedPlannedStart,
               planned_end: parsedPlannedEnd,
+              ...(typeof row.set_day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.set_day) ? { set_day: new Date(`${row.set_day}T00:00:00Z`) } : {}),
               status: targetStatus,
               ...(completedTimes ?? {}),
               financials: {
@@ -2548,7 +2552,7 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
 
     const existingTrip = await prisma.trip.findFirst({
       where: { id: tripId, deletedAt: null },
-      select: { id: true, ref_id: true, status: true, customerId: true, planned_start: true, planned_end: true, driverId: true, co_driver_id: true, vehicleId: true },
+      select: { id: true, ref_id: true, status: true, customerId: true, planned_start: true, planned_end: true, driverId: true, co_driver_id: true, vehicleId: true, rate_category: true },
     });
     if (!existingTrip) {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
@@ -2581,6 +2585,7 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
       dropoffTime,
       planned_start,
       planned_end,
+      rate_category: newCategory,
     } = req.body;
 
     const createdBy = (req as any).user?.id ?? null;
@@ -2756,16 +2761,23 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
         }
       }
 
-      // 3. Update trip planned times
+      // 3. Update trip planned times — and its kind when the edit changed it: a local duty edited into
+      // Riyadh → Makkah is a trip now, so the driver's app shows load / offload, not the duty screen
+      // (voice note 20 Dec). The financials keep the same copy, which other screens also read.
       await tx.trip.update({
         where: { id: existingTrip.id },
         data: {
           ...(parsedPlannedStart ? { planned_start: parsedPlannedStart } : {}),
           ...(parsedPlannedEnd ? { planned_end: parsedPlannedEnd } : {}),
+          ...(newCategory ? { rate_category: newCategory } : {}),
           updated_by: createdBy,
         },
       });
+      if (newCategory) await tx.tripFinancials.updateMany({ where: { tripId: existingTrip.id }, data: { quotation_line_type: newCategory } });
     });
+    if (newCategory && newCategory !== existingTrip.rate_category) {
+      void logAuditEvent({ req, action: 'TRIP_KIND_CHANGED', entityType: 'Trip', entityId: existingTrip.id, metadata: { from: existingTrip.rate_category ?? null, to: newCategory } });
+    }
 
     // Tell the driver the route changed (running trip, stops actually different).
     const routeAfter = resolvedStops.map((s: any) => `${s.leg_index ?? 0}|${s.location_id ?? s.location_name}`).join('>');
@@ -3621,6 +3633,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         status: true,
         planned_start: true,
         planned_end: true,
+        set_day: true,
         actual_start: true,
         actual_end: true,
         driver_workflow_state: true,
@@ -3646,11 +3659,13 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
           orderBy: { stop_sequence: 'asc' },
           select: {
             stop_sequence: true, stop_type: true, location_name: true, actual_arrival: true, actual_departure: true, leg_index: true,
-            location: { select: { id: true, name: true, code: true } },
+            planned_arrival: true, location_lat: true, location_lng: true,
+            location: { select: { id: true, name: true, code: true, lat: true, lng: true } },
           },
         },
       },
     });
+    const boardNow = Date.now();
 
     // Screenshots still to check, per trip — shown on each Monthly sets card (TestFlight 14 Nov:
     // "show if any time stamp should be confirmed").
@@ -3682,6 +3697,8 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         date: toDayKey(day),
         planned_start: trip.planned_start,
         planned_end: trip.planned_end,
+        // The monthly set the office put this trip in (null = automatic, 06:00 rule).
+        set_day: trip.set_day ? trip.set_day.toISOString().slice(0, 10) : null,
         actual_start: trip.actual_start,
         actual_end: trip.actual_end,
         driver_workflow_state: trip.driver_workflow_state ?? null,
@@ -3698,10 +3715,13 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         // A duty counts its real loads / offloads, not the Riyadh → Riyadh it was booked with
         // ("0/2 stops" on every duty card, owner 1 Dec) — shared-types dutyStopsShown.
         stops: (() => {
-          const shown = dutyStopsShown(trip.stops, [trip.rate_category, trip.quotation?.line_type]);
+          const shown = dutyStopsShown(trip.stops, [tripDutyCategory(trip.rate_category, trip.quotation?.line_type)]);
           return { done: shown.filter((s) => s.actual_arrival).length, total: shown.length };
         })(),
         to_check: toCheckByTrip.get(trip.id) ?? 0,
+        // Late against the transit time: a leg running late now, or a finished trip that went over
+        // (TestFlight 19 Dec: "first leg is delayed .. show it", "trip was delayed, show it as completed (delayed)").
+        transit: monthlyBoardTransit({ ...trip, rate_category: trip.rate_category ?? trip.quotation?.line_type ?? null }, boardNow),
         vehicle: trip.vehicle,
         vehicle_type: trip.vehicle_type ?? trip.quotation?.source_vehicle_label ?? trip.quotation?.vehicle_class ?? null,
         rate_category: trip.rate_category ?? trip.quotation?.line_type ?? null,

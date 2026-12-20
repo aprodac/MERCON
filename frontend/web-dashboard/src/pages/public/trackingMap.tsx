@@ -218,6 +218,7 @@ export function TrackingMap({ data, text, stopName, focus, onPick, expanded, onT
   // ── Live chip, rings, driven road ─────────────────────────────────────────
   const next = nextIdx != null ? data.stops[nextIdx] : null;
   const eta = data.eta;
+  const due = data.trip.phase === 'active' ? data.due ?? null : null;
   const rings = useMemo(() => ({
     type: 'FeatureCollection' as const,
     features: data.stops.flatMap((s) => {
@@ -367,7 +368,8 @@ export function TrackingMap({ data, text, stopName, focus, onPick, expanded, onT
             <span className="block truncate text-xs font-semibold text-slate-900">{t.nextStopChip(stopName(nextIdx))}</span>
             <span className="block truncate text-[11px] text-slate-500" dir="ltr">
               {/* The arrival time only — "395 km" made the trip feel long (owner, 18 Dec). */}
-              {eta && eta.stop_index === nextIdx ? `~${text.clock(eta.arrival)}` : t.onTheWay}
+              {/* The due time by the TT when the page shows it (TestFlight 19 Dec), else the ETA. */}
+              {due && due.stop_index === nextIdx ? `${t.due} ${text.clock(due.at)}` : eta && eta.stop_index === nextIdx ? `~${text.clock(eta.arrival)}` : t.onTheWay}
             </span>
           </span>
         </button>
@@ -421,7 +423,9 @@ function TrackPin({ cluster, data, text, stopName, duty, showLabel, open, onTap,
   const sameSite = cluster.spots === 1 && cluster.idx.length > 1;
   const name = (names.length <= 2 ? names.join(' · ') : `${names[0]} +${names.length - 1}`)
     + (duty && sameSite ? ` · ${t.visits(cluster.idx.length)}` : '');
-  const etaText = isNext && data.eta && cluster.idx.includes(data.eta.stop_index) ? text.clock(data.eta.arrival) : null;
+  const due = data.trip.phase === 'active' ? data.due ?? null : null;
+  const etaText = isNext && due && cluster.idx.includes(due.stop_index) ? `${text.t.due} ${text.clock(due.at)}`
+    : isNext && !due && data.eta && cluster.idx.includes(data.eta.stop_index) ? text.clock(data.eta.arrival) : null;
 
   return (
     <Marker longitude={cluster.lng} latitude={cluster.lat} anchor="bottom" style={{ zIndex: open ? 25 : isNext ? 15 : 5 }}>

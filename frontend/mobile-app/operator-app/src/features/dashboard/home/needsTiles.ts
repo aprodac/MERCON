@@ -12,6 +12,7 @@ export const TILE_LABEL: Record<ActionKind, string> = {
   emergency: 'Emergency',
   delayed: 'Delayed',
   'late-start': 'Not started',
+  'not-recorded': 'Not recorded',
   unassigned: 'No driver or truck',
   'gps-quiet': 'No GPS',
   'partner-quiet': '3PL quiet',

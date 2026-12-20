@@ -190,6 +190,12 @@ export const loginBody = z.object({
 });
 
 /* ─── Trips ──────────────────────────────────────────────────────────────── */
+/** A monthly set day: a real YYYY-MM-DD date. */
+export const setDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a YYYY-MM-DD date')
+  .refine((d) => !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().startsWith(d), { message: 'Not a real date' });
+
+export const setTripSetDayBody = z.object({ set_day: setDaySchema.nullable() });
+
 export const createTripBody = z.object({
   customer_id: z.string().uuid('A valid customer is required'),
   driver_id: z.string().uuid('Invalid driver').optional(),
@@ -220,6 +226,8 @@ export const createTripBody = z.object({
   // "Monthly" commitment — see BILLING_TYPES in @mercon/shared-types.
   operation_type: z.string().trim().max(60).nullable().optional(),
   billing_type: z.string().trim().max(60).nullable().optional(),
+  // Monthly set day chosen by the office (YYYY-MM-DD); null/absent = automatic (06:00 rule).
+  set_day: setDaySchema.nullable().optional(),
   awb_number: z.string().trim().nullable().optional(),
   // Third-Party Logistics & Rental fields
   is_third_party: z.boolean().optional(),
@@ -398,6 +406,8 @@ export const bulkImportTripsBody = z.object({
     vehicle_plate: z.string().trim().nullable().optional(),
     planned_start: z.string().trim().nullable().optional(),
     planned_end: z.string().trim().nullable().optional(),
+    // Monthly set day chosen by the office (YYYY-MM-DD); absent = automatic.
+    set_day: setDaySchema.nullable().optional(),
     rate_category: z.string().trim().nullable().optional(),
     vehicle_type: z.string().trim().nullable().optional(),
     operation_type: z.string().trim().nullable().optional(),
@@ -610,6 +620,8 @@ export const createCustomerBody = z.object({
   tracking_show_deadline: z.boolean().optional(),
   tracking_show_delay_reason: z.boolean().optional(),
   tracking_show_photos: z.boolean().optional(),
+  /** Arrival times on the tracking pages; null = same as all companies. */
+  tracking_show_eta: z.boolean().nullable().optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -640,6 +652,8 @@ export const updateCustomerBody = z.object({
   tracking_show_deadline: z.boolean().optional(),
   tracking_show_delay_reason: z.boolean().optional(),
   tracking_show_photos: z.boolean().optional(),
+  /** Arrival times on the tracking pages; null = same as all companies. */
+  tracking_show_eta: z.boolean().nullable().optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -866,6 +880,8 @@ export const updateTripStopsRouteBody = z.object({
   })).optional(),
   planned_start: z.string().optional().nullable(),
   planned_end: z.string().optional().nullable(),
+  /** The trip's kind, when the edit changes it: a local duty edited into Riyadh → Makkah becomes SINGLE_TRIP / ROUND_TRIP. */
+  rate_category: z.enum(['SINGLE_TRIP', 'ROUND_TRIP', '10_HRS', '12_HRS']).optional(),
 });
 
 

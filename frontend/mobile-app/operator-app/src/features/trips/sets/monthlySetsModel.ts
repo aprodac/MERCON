@@ -5,7 +5,7 @@
  * @mercon/shared-types (monthlySetBoard), the same code the web "Daily sets" tab uses.
  */
 import {
-  busiestMonthlyCustomer, customerOfTrip, dayInZone, extraTripsOn, firstAfterMidnightIndex, fmtClock, loadingSpan, previousSetBanner, setCounts,
+  autoSetDayOf, busiestMonthlyCustomer, customerOfTrip, dayInZone, isSetMoved, extraTripsOn, firstAfterMidnightIndex, fmtClock, lateText, loadingSpan, previousSetBanner, setCounts,
   setHeadline, setKindCounts, setStatusChip, setStatusKind, shiftDay, tripsInSet,
   type MonthlyBoardCompany, type MonthlyBoardTrip, type SetChipTone, type SetStatusKind,
 } from '@mercon/shared-types';
@@ -18,10 +18,20 @@ export interface SetRow {
   time: string;
   /** Loads after midnight: still this day's set. */
   afterMidnight: boolean;
+  /** Loads the day before this set (the office moved it forward a day). */
+  dayBefore: boolean;
+  /** The office put this trip in this set by hand (not where it falls by itself). */
+  moved: boolean;
+  /** The set the trip falls in by itself (06:00 rule). */
+  autoDay: string;
   kind: SetStatusKind;
   chip: { label: string; tone: SetChipTone };
   /** Right-hand status line: "Done 18:40", "ETA 23:10", "+1 day · in 9h". */
   statusLine: string;
+  /** When the truck really started, "11:05" (TestFlight 19 Dec: "show trip started time"). */
+  startedAt: string | null;
+  /** Red pill: "Leg 1 late · 45 m" while running, "Delayed · 1 h 10 m over TT" once done (TestFlight 19 Dec). */
+  late: string | null;
   headline: string;
   driverName: string | null;
   driverPhone: string | null;
@@ -74,15 +84,23 @@ export function buildSetView(
   const split = extra ? -1 : firstAfterMidnightIndex(trips, day, tz);
   const owner = customerOfTrip(companies);
   const rows: SetRow[] = trips.map((t, i) => {
-    const afterMidnight = !extra && !!t.planned_start && dayInZone(t.planned_start, tz) !== day;
+    const loadDay = t.planned_start ? dayInZone(t.planned_start, tz) : null;
+    const afterMidnight = !extra && !!loadDay && loadDay > day;
     const kind = setStatusKind(t);
     return {
       trip: t,
       time: t.planned_start ? fmtClock(t.planned_start, tz) : '—',
       afterMidnight,
+      dayBefore: !extra && !!loadDay && loadDay < day,
+      moved: !extra && isSetMoved(t, tz),
+      autoDay: autoSetDayOf(t, tz),
       kind,
       chip: setStatusChip(t, tz),
       statusLine: statusLineOf(t, kind, afterMidnight, tz, now),
+      startedAt: t.actual_start ? fmtClock(t.actual_start, tz) : null,
+      late: t.transit?.finished_late_min
+        ? `Delayed · ${lateText(t.transit.finished_late_min)} over TT`
+        : t.transit?.late ? `Leg ${t.transit.late.leg + 1} late · ${lateText(t.transit.late.minutes)}` : null,
       headline: setHeadline(t),
       driverName: t.driver?.name ?? null,
       driverPhone: t.driver?.phone_primary ?? null,

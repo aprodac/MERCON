@@ -10,6 +10,7 @@ import {
   applyPastTripStatus,
   buildQuotationFromSlot,
   buildTripRows,
+  withSetDayOffset,
   countPastTrips,
   resolveSlotDriverPayout,
   sameDayCheckRows,
@@ -46,7 +47,9 @@ export function useTripSubmission(
   setDayAssignments: (assignments: any) => void,
   setParsedRows: (rows: any[]) => void,
   setImportedFile: (file: File | null) => void,
-  setParseError: (err: string | null) => void
+  setParseError: (err: string | null) => void,
+  /** Monthly set of the trips made, from each pickup day: null = automatic, -1 = day before, 0 = pickup day. */
+  setDayOffset: number | null = null,
 ) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -138,7 +141,7 @@ export function useTripSubmission(
 
   /** The rows the wizard will send — also what the review screen totals. */
   const buildContractRows = (quotationIds: Record<string, string> = {}): TripImportRow[] =>
-    buildTripRows({
+    withSetDayOffset(buildTripRows({
       customerId: contractCustomer,
       slots: scheduledSlots().map((s) => (quotationIds[s.id] ? { ...s, rateCardId: quotationIds[s.id] } : s)),
       vehicleType: contractVehicleType,
@@ -159,7 +162,7 @@ export function useTripSubmission(
       // Extra charges are entered once (price panel) and added to every trip.
       charges: contractSlots[0]?.chargeLines || [],
       toUtcIso,
-    });
+    }), contractBillingType?.toLowerCase() === 'monthly' ? setDayOffset : null, tz);
 
   /** Which fields are wrong right now — no side effects. */
   const collectFieldErrors = () => {

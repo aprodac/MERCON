@@ -7,6 +7,7 @@ import { resolveFileUrl } from '@/lib/documents';
 import { cn } from '@/lib/utils';
 import { formatDuration, formatKm, MOTION_LABEL, nextStop, phoneMissing, punctuality, stopLabel, timeAgo, trackerMissing, unitTitle, type EtaInfo } from '@/lib/fleetLive';
 import { fleetLiveService, type LiveGpsFix, type LiveMediaItem, type LiveUnit } from '@/services/fleetLiveService';
+import { liveStopDue } from '@mercon/shared-types';
 import { MediaViewer, StopMediaStrip } from './TripMedia';
 import { TONE, unitTone } from './liveMapStyle';
 
@@ -206,7 +207,12 @@ export function LiveUnitPanel({ unit, eta, formatTime, compact, onClose, onShare
                       <p className="text-[11px] text-muted-foreground">
                         {s.type}
                         {done && s.actual_arrival && ` · arrived ${formatTime(new Date(s.actual_arrival))}`}
-                        {!done && s.planned_arrival && ` · due ${formatTime(new Date(s.planned_arrival))}`}
+                        {/* Due by the TT: the leg's last stop at leaving the loading + the TT, a stop in between on pace (TestFlight 20 Dec). */}
+                        {!done && (() => {
+                          const d = unit.trip ? liveStopDue(unit.trip, s.id) : null;
+                          if (d) return ` · ${d.pace ? 'expected about' : 'due'} ${formatTime(d.due)}`;
+                          return s.planned_arrival ? ` · due ${formatTime(new Date(s.planned_arrival))}` : null;
+                        })()}
                       </p>
                       <StopMediaStrip stop={mediaByStop.get(s.id)} title={stopLabel(s)} onOpen={openViewer} />
                     </div>

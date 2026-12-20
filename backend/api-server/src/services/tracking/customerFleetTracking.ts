@@ -15,7 +15,7 @@ import { logger } from '../../utils/logger';
 import { newShareToken } from '../operatorInbox';
 import {
   CUSTOMER_TRACKING_SELECT, LINK_VIEW_SELECT, TRACKING_META_SELECT, buildTripTracking, ensureTrackingLink, lateMinutes, loadTrackingContext, teamWhatsApp,
-  optionsOf, placeName, routeLabel, type PublicTracking, type TrackingBrand, type TrackingCustomerSettings, type TrackingOptions, type TrackingTripMeta,
+  optionsOf, placeName, routeLabel, bookedRouteLabel, tripBilling, type TripBilling, type PublicTracking, type TrackingBrand, type TrackingCustomerSettings, type TrackingOptions, type TrackingTripMeta,
 } from './customerTracking';
 import { publicImage } from './publicImages';
 import { tripTransitVerdict, whatsAppGroupUrl } from '@mercon/shared-types';
@@ -39,6 +39,8 @@ export interface FleetTruck {
   phase: PublicTracking['trip']['phase'];
   /** "Khamis Mushayt ⇄ Muhayil" — what the customer recognises a trip by. */
   route_label: string | null;
+  /** Monthly contract trip or an extra one. */
+  billing: TripBilling;
   plate: string | null;
   type: string | null;
   vehicle_photo_url: string | null;
@@ -48,6 +50,8 @@ export interface FleetTruck {
   next_stop_name: string | null;
   last_stop_name: string | null;
   eta: { arrival: string; seconds: number } | null;
+  /** Due by the transit time at `name` (see PublicTracking.due); shown instead of the ETA. */
+  due: { name: string; at: string } | null;
   eta_gap: PublicTracking['eta_gap'];
   punctuality: PublicTracking['punctuality'];
   delay: PublicTracking['delay'];
@@ -78,7 +82,10 @@ export interface DeliveredTrip {
   plate: string | null;
   type: string | null;
   route_label: string | null;
+  billing: TripBilling;
   started_at: string | null;
+  /** Left the loading (else reached it, else the trip's start) — "Loaded 23:56 · Delivered 04:20" (TestFlight 19 Dec). */
+  loaded_at: string | null;
   finished_at: string | null;
   /** First delivery photo (POD), when the customer's settings show photos. */
   pod_url?: string | null;
@@ -135,6 +142,7 @@ export function toFleetTruck(token: string, t: PublicTracking): FleetTruck {
     ref: t.trip.ref,
     phase: t.trip.phase,
     route_label: t.trip.route_label,
+    billing: t.trip.billing,
     plate: t.vehicle.plate,
     type: t.vehicle.type,
     vehicle_photo_url: t.vehicle.photo_url,
@@ -144,6 +152,7 @@ export function toFleetTruck(token: string, t: PublicTracking): FleetTruck {
     next_stop_name: next?.name ?? null,
     last_stop_name: t.stops.length ? t.stops[t.stops.length - 1].name : null,
     eta: t.eta ? { arrival: t.eta.arrival, seconds: t.eta.seconds } : null,
+    due: t.due ? { name: t.stops[t.due.stop_index]?.name ?? '', at: t.due.at } : null,
     eta_gap: t.eta_gap,
     punctuality: t.punctuality,
     delay: t.delay,
@@ -157,7 +166,7 @@ export function toFleetTruck(token: string, t: PublicTracking): FleetTruck {
 
 export function toDeliveredTrip(
   token: string,
-  trip: TrackingTripMeta & { stops: Array<{ location_name: string | null; location_address: string | null }> },
+  trip: TrackingTripMeta & { stops: Array<{ location_name: string | null; location_address: string | null; stop_type?: string | null; actual_arrival?: Date | null; actual_departure?: Date | null }> },
   options?: Pick<TrackingOptions, 'show_plate'>,
 ): DeliveredTrip {
   const third = trip.is_third_party ? trip.subcontract : null;
@@ -170,8 +179,13 @@ export function toDeliveredTrip(
     ref: trip.ref_id,
     plate: options && !options.show_plate ? null : third ? third.vehiclePlate : trip.vehicle?.plate_number ?? null,
     type: (third ? third.vehicleType : null) || trip.vehicle_type || trip.vehicle?.asset_type || null,
-    route_label: routeLabel(names),
+    route_label: bookedRouteLabel(trip) ?? routeLabel(names),
+    billing: tripBilling(trip),
     started_at: trip.actual_start?.toISOString() ?? null,
+    loaded_at: (() => {
+      const load = trip.stops.find((s) => s.stop_type === 'Pickup');
+      return (load?.actual_departure ?? load?.actual_arrival ?? trip.actual_start)?.toISOString() ?? null;
+    })(),
     finished_at: trip.actual_end?.toISOString() ?? null,
   };
 }
@@ -302,12 +316,12 @@ export async function loadCustomerFleetTracking(
   }
 
   // Per link: two links of one customer can show different things.
-  const options = optionsOf(link.customer, link);
+  const ctx = await loadTrackingContext(db);
+  const options = optionsOf(link.customer, link, ctx.show_eta);
   const cached = fleetCache.get(link.id);
   if (cached && now.getTime() - cached.at < FLEET_TTL_MS) return { state: 'ok', data: cached.data };
 
-  const [ctx, trips, finished] = await Promise.all([
-    loadTrackingContext(db),
+  const [trips, finished] = await Promise.all([
     db.trip.findMany({
       where: fleetTripFilter(link.customer.id, now),
       select: { id: true, ...TRACKING_META_SELECT },
@@ -318,7 +332,7 @@ export async function loadCustomerFleetTracking(
       where: deliveredTripFilter(link.customer.id, now),
       select: {
         id: true, ...TRACKING_META_SELECT,
-        stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { location_name: true, location_address: true } },
+        stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { location_name: true, location_address: true, stop_type: true, actual_arrival: true, actual_departure: true } },
       },
       orderBy: { actual_end: 'desc' },
       take: MAX_DELIVERED,

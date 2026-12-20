@@ -10,7 +10,7 @@ import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
 import type { MonthlyBoardCompany, AssignmentPreview, DriverGroup, DriverReason, SameDayConflict, StopsAfterEnd } from '@mercon/shared-types';
 import { mergeMonthlyBoards } from '@mercon/shared-types';
-import { transitPlan } from '@mercon/shared-types';
+import { liveStopDue as sharedLiveStopDue } from '@mercon/shared-types';
 
 export interface Kpi { value: number; delta: number | null }
 
@@ -377,13 +377,8 @@ export interface ShareResult {
  * pace ("expected", never late on its own). Null with nothing planned.
  */
 export function liveStopDue(trip: NonNullable<LiveUnit['trip']>, stopId: string): { due: string; pace: boolean } | null {
-  const plan = transitPlan({
-    rate_category: trip.rate_category ?? null, planned_start: trip.planned_start, actual_start: trip.actual_start ?? null,
-    stops: trip.stops.map((s) => ({ id: s.id, stop_sequence: s.sequence, stop_type: s.type, leg_index: s.leg_index ?? null, planned_arrival: s.planned_arrival, actual_arrival: s.actual_arrival, actual_departure: s.actual_departure, location_lat: s.lat, location_lng: s.lng })),
-  });
-  const i = [...trip.stops].sort((a, b) => a.sequence - b.sequence).findIndex((s) => s.id === stopId);
-  const p = i >= 0 ? plan[i] : null;
-  return p?.due ? { due: p.due.toISOString(), pace: p.role === 'pace' } : null;
+  const d = sharedLiveStopDue(trip, stopId);
+  return d ? { due: d.due.toISOString(), pace: d.pace } : null;
 }
 
 export interface LiveUnit {
@@ -588,6 +583,8 @@ export interface UpdateTripRouteInput {
   planned_start?: string;
   planned_end?: string;
   isRound?: boolean;
+  /** The trip's kind when the edit changes it (a local duty made into a trip between two places). */
+  rate_category?: 'SINGLE_TRIP' | 'ROUND_TRIP' | '10_HRS' | '12_HRS';
 }
 
 /** A quotation as GET /quotations/:id returns it (the edit form's starting values). */
@@ -1797,6 +1794,18 @@ export const operatorService = {
     return (data?.data ?? []) as TimeToCheck[];
   },
 
+  /** Trips from past days the driver never recorded in the app (Not recorded), oldest first. */
+  async notRecordedTrips(): Promise<NotRecordedTrip[]> {
+    const { data } = await api.get('/trips/not-recorded');
+    return (data?.data ?? []) as NotRecordedTrip[];
+  },
+
+  /** Mark not-recorded trips completed at their planned times. Returns the ids completed. */
+  async completeNotRecorded(tripIds: string[]): Promise<{ completed: string[]; skipped: number }> {
+    const { data } = await api.post('/trips/not-recorded/complete', { trip_ids: tripIds });
+    return { completed: data?.data?.completed ?? [], skipped: Number(data?.data?.skipped ?? 0) };
+  },
+
   async tripDocumentsToReview(): Promise<(OperatorTripDocument & { entity_id?: string })[]> {
     const { data } = await api.get('/documents', { params: { entity_type: 'Trip', status: 'PendingReview', per_page: 100 } });
     return (data.data ?? []) as (OperatorTripDocument & { entity_id?: string })[];
@@ -1928,6 +1937,16 @@ export const operatorService = {
   },
 
   /** The truck class the trip runs with (PATCH /trips/:id/financials with only vehicle_type; the price is not touched). */
+  /** Put a monthly trip in another day's set (YYYY-MM-DD), or back to automatic (null). */
+  async setTripSetDay(id: string, setDay: string | null): Promise<void> {
+    await api.patch(`/trips/${id}/set-day`, { set_day: setDay });
+  },
+
+  /** Correct a leg's transit time (0 the way out, 1 the way back) — also on a delivered trip (PATCH /trips/:id/transit-time). */
+  async setTripTransitTime(id: string, minutes: number, leg: 0 | 1 = 0): Promise<void> {
+    await api.patch(`/trips/${id}/transit-time`, { minutes, leg });
+  },
+
   async updateTripVehicleClass(id: string, vehicleType: string): Promise<void> {
     await api.patch(`/trips/${id}/financials`, { vehicle_type: vehicleType });
   },
@@ -2016,6 +2035,20 @@ export interface OperatorInvoice {
   customerId?: string | null;
   customer?: { name: string } | null;
   trip?: { ref_id: string | null } | null;
+}
+
+/** A trip from a past day its driver never started in the app (GET /trips/not-recorded). */
+export interface NotRecordedTrip {
+  id: string;
+  ref_id: string | null;
+  status: string;
+  planned_start: string | null;
+  planned_end: string | null;
+  driver: { id: string; name: string; phone: string | null; avatar_url: string | null } | null;
+  plate: string | null;
+  customer: string | null;
+  from: string | null;
+  to: string | null;
 }
 
 export interface TimeToCheck {

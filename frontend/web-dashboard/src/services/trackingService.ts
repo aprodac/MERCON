@@ -3,6 +3,8 @@ import { api, ApiResponse } from '@/lib/api';
 /** Mirrors backend/api-server/src/services/tracking/customerTracking.ts. */
 export type TrackingPhase = 'planned' | 'active' | 'done' | 'cancelled';
 
+export type TripBilling = 'monthly' | 'extra' | null;
+
 export interface TrackingBrand {
   name: string;
   logo_url: string | null;
@@ -68,6 +70,8 @@ export interface PublicTracking {
   position: TrackingPosition | null;
   eta: { stop_index: number; arrival: string; seconds: number; distance_m: number } | null;
   eta_gap: 'no_position' | 'stale' | 'no_route' | null;
+  /** Due by the transit time (the office's "due 04:26"); shown instead of the ETA when set. */
+  due?: { stop_index: number; at: string } | null;
   punctuality: { late_min: number } | null;
   delay: { reason: string } | null;
   progress: { done_m: number; total_m: number; pct: number } | null;
@@ -85,6 +89,8 @@ export interface FleetTruck {
   ref: string | null;
   phase: TrackingPhase;
   route_label: string | null;
+  /** Monthly contract trip or an extra one. Absent from older servers. */
+  billing?: TripBilling;
   plate: string | null;
   type: string | null;
   vehicle_photo_url: string | null;
@@ -95,6 +101,7 @@ export interface FleetTruck {
   last_stop_name: string | null;
   eta: { arrival: string; seconds: number } | null;
   eta_gap: PublicTracking['eta_gap'];
+  due?: { name: string; at: string } | null;
   punctuality: PublicTracking['punctuality'];
   delay: PublicTracking['delay'];
   progress_pct: number | null;
@@ -134,7 +141,10 @@ export interface DeliveredTrip {
   plate: string | null;
   type: string | null;
   route_label: string | null;
+  billing?: TripBilling;
   started_at: string | null;
+  /** Left the loading — "Loaded 23:56 · Delivered 04:20". */
+  loaded_at?: string | null;
   finished_at: string | null;
   /** First delivery photo, when the customer's settings show photos. */
   pod_url?: string | null;

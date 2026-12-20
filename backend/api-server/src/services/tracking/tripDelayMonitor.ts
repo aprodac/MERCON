@@ -2,9 +2,9 @@ import { TripStatus, StopType, Role } from '@prisma/client';
 import { prisma } from '../../db';
 import { logger } from '../../utils/logger';
 import { DELAY_THRESHOLD_MINUTES } from '../tripLifecycle';
-import { nextStopVerdict } from '@mercon/shared-types';
+import { nextStopVerdict, tripDutyCategory } from '@mercon/shared-types';
 import { notifyOperatorsOfDelay, createNotification, createDriverNotification } from '../../controllers/notificationController';
-import { TRIP_LOG_STATE, isDutyCategory } from '@mercon/shared-types';
+import { TRIP_LOG_STATE } from '@mercon/shared-types';
 
 let monitorInterval: NodeJS.Timeout | null = null;
 /** Trips already marked Delayed still get the driver prompt only this long after the stop was due. */
@@ -203,7 +203,7 @@ export async function checkTripsForDelay(now: Date = new Date()): Promise<number
       // arrival and departure, so it is judged like any trip (owner 30 Oct). A 10 / 12 hours
       // duty on the road has no route to be late on: only its start is checked.
       // The line type is also kept on the trip's financials (a trip made without a quotation link).
-      const duty = isDutyCategory(trip.rate_category) || isDutyCategory(trip.quotation?.line_type) || isDutyCategory(trip.financials?.quotation_line_type);
+      const duty = !!tripDutyCategory(trip.rate_category, trip.quotation?.line_type, trip.financials?.quotation_line_type);
       if (trip.driver_workflow_state === TRIP_LOG_STATE && duty) {
         // Late to start, then started: it is on duty now, not "Starting late" any more. Left Delayed
         // it read "Not started · 3 h 58 min past start" in the list while its page said "Running"
