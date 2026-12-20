@@ -1,4 +1,4 @@
-import type { DeliveredTrip, FleetTruck } from '@/services/trackingService';
+import type { DeliveredTrip, FleetTruck, TripBilling } from '@/services/trackingService';
 
 /**
  * Search and route filter for the customer-wide tracking page. Pure, so the
@@ -22,6 +22,14 @@ export function matchesSearch(item: Pick<FleetTruck, 'plate' | 'ref' | 'route_la
   return [item.plate, item.ref, item.route_label].some((v) => v != null && fold(v).includes(q));
 }
 
-export function filterFleet<T extends FleetTruck | DeliveredTrip>(items: T[], query: string, route: string | null): T[] {
-  return items.filter((x) => (!route || x.route_label === route) && matchesSearch(x, query));
+/** Monthly contract trucks or extra ones; null = every truck. */
+export type BillingFilter = Exclude<TripBilling, null> | null;
+
+/** Whether the page has both monthly and extra trips — only then is the Monthly / Extra filter worth showing. */
+export function hasBothBillings(items: Array<Pick<FleetTruck, 'billing'>>): boolean {
+  return items.some((x) => x.billing === 'monthly') && items.some((x) => x.billing === 'extra');
+}
+
+export function filterFleet<T extends FleetTruck | DeliveredTrip>(items: T[], query: string, route: string | null, billing: BillingFilter = null): T[] {
+  return items.filter((x) => (!route || x.route_label === route) && (!billing || x.billing === billing) && matchesSearch(x, query));
 }

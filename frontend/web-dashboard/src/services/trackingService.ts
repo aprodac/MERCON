@@ -3,6 +3,8 @@ import { api, ApiResponse } from '@/lib/api';
 /** Mirrors backend/api-server/src/services/tracking/customerTracking.ts. */
 export type TrackingPhase = 'planned' | 'active' | 'done' | 'cancelled';
 
+export type TripBilling = 'monthly' | 'extra' | null;
+
 export interface TrackingBrand {
   name: string;
   logo_url: string | null;
@@ -85,6 +87,8 @@ export interface FleetTruck {
   ref: string | null;
   phase: TrackingPhase;
   route_label: string | null;
+  /** Monthly contract trip or an extra one. Absent from older servers. */
+  billing?: TripBilling;
   plate: string | null;
   type: string | null;
   vehicle_photo_url: string | null;
@@ -134,6 +138,7 @@ export interface DeliveredTrip {
   plate: string | null;
   type: string | null;
   route_label: string | null;
+  billing?: TripBilling;
   started_at: string | null;
   finished_at: string | null;
   /** First delivery photo, when the customer's settings show photos. */

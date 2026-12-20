@@ -124,6 +124,8 @@ export interface PublicTracking {
     route_label: string | null;
     /** 10 / 12 for a 10 / 12 hours duty (loads and offloads in one city, no fixed route); else null. */
     duty_hours: 10 | 12 | null;
+    /** Monthly contract trip or an extra one — the customer page filters by it. Null when not set. */
+    billing: TripBilling;
     started_at: string | null;
     finished_at: string | null;
     planned_start: string | null;
@@ -171,8 +173,17 @@ export interface TrackingTripMeta {
   vehicle_type: string | null;
   /** The line type: a 10 / 12 h duty has no transit time to judge stops by. */
   rate_category?: string | null;
-  /** The quotation's line type — says "10 / 12 hours" when the trip's own category is empty. */
-  quotation?: { line_type: string | null } | null;
+  /** "Monthly" / "Extra" — the trip's own, else its quotation's. */
+  operation_type?: string | null;
+  /**
+   * The quotation's line type — says "10 / 12 hours" when the trip's own category is empty — and its
+   * route as booked, which a duty trip is shown by (its stops are the driver's loads and offloads).
+   */
+  quotation?: {
+    line_type: string | null;
+    operation_type?: string | null;
+    stops?: Array<{ leg_index?: number | null; location: { name: string | null; city: string | null } | null }>;
+  } | null;
   planned_start: Date | null;
   actual_start: Date | null;
   actual_end: Date | null;
@@ -305,9 +316,33 @@ function stopName(s: LiveStop, i: number): string {
 export function routeLabel(names: string[]): string | null {
   const places = names.filter((n, i) => i === 0 || n !== names[i - 1]);
   if (places.length === 0) return null;
-  if (places.length === 1) return places[0];
+  // Loading and offloading in one city reads as the quotation does: "Riyadh → Riyadh".
+  if (places.length === 1) return names.length > 1 ? `${places[0]} → ${places[0]}` : places[0];
   if (places.length === 3 && places[0] === places[2]) return `${places[0]} ⇄ ${places[1]}`;
   return places.join(' → ');
+}
+
+export type TripBilling = 'monthly' | 'extra' | null;
+
+/** "Monthly" / "Extra" on the trip, else on its quotation (as the Monthly sets board reads it). */
+export function tripBilling(meta: Pick<TrackingTripMeta, 'operation_type' | 'quotation'>): TripBilling {
+  const v = (meta.operation_type ?? meta.quotation?.operation_type ?? '').trim().toLowerCase();
+  return v === 'monthly' ? 'monthly' : v === 'extra' ? 'extra' : null;
+}
+
+/**
+ * A 10 / 12 hours duty is shown by the route on its quotation ("Riyadh → Riyadh"), not by its
+ * stops: those are the driver's sends ("الرياض Load 1", "Riyadh offload 3") and made the customer
+ * page read as a list of loads (owner, 20 Dec). Null for any other trip, or a duty with no
+ * quotation route — the trip's own stops are its route then.
+ */
+export function bookedRouteLabel(meta: Pick<TrackingTripMeta, 'rate_category' | 'quotation'>): string | null {
+  if (!isDutyCategory(meta.rate_category) && !isDutyCategory(meta.quotation?.line_type)) return null;
+  const names = (meta.quotation?.stops ?? [])
+    .map((s) => s.location?.city?.trim() || s.location?.name?.trim() || '')
+    .filter(Boolean)
+    .map(placeName);
+  return names.length ? routeLabel(names) : null;
 }
 
 const pointOf = (s: LiveStop): GeoPoint | null => (s.lat != null && s.lng != null ? { lat: s.lat, lng: s.lng } : null);
@@ -435,8 +470,9 @@ export function buildPublicTracking(input: {
     trip: {
       ref: meta.ref_id,
       phase,
-      route_label: routeLabel(stops.map((s) => s.name)),
+      route_label: bookedRouteLabel(meta) ?? routeLabel(stops.map((s) => s.name)),
       duty_hours: dutyHours(meta.rate_category) ?? dutyHours(meta.quotation?.line_type),
+      billing: tripBilling(meta),
       started_at: meta.actual_start?.toISOString() ?? null,
       finished_at: meta.actual_end?.toISOString() ?? null,
       planned_start: meta.planned_start?.toISOString() ?? null,
@@ -555,7 +591,13 @@ export const CUSTOMER_TRACKING_SELECT = {
 
 const META_SELECT = {
   created_by: true,
-  ref_id: true, status: true, vehicle_type: true, rate_category: true, quotation: { select: { line_type: true } }, planned_start: true, actual_start: true, actual_end: true, updatedAt: true, is_third_party: true,
+  ref_id: true, status: true, vehicle_type: true, rate_category: true, operation_type: true,
+  quotation: {
+    select: {
+      line_type: true, operation_type: true,
+      stops: { orderBy: { sequence: 'asc' }, select: { leg_index: true, location: { select: { name: true, city: true } } } },
+    },
+  }, planned_start: true, actual_start: true, actual_end: true, updatedAt: true, is_third_party: true,
   vehicle: { select: { id: true, plate_number: true, asset_type: true, image_url: true } },
   driver: { select: { id: true, first_name: true, avatar_url: true } },
   subcontract: { select: { vehiclePlate: true, vehicleType: true, driverName: true } },
