@@ -288,7 +288,9 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                   <>
                     {/* Planned vs real, side by side. A stop in between shows when it was expected on pace. */}
                     <View style={s.timeGrid}>
-                      <TimeCell label={pace && due ? 'EXPECTED' : 'PLANNED'} f={f} iso={pace ? due ?? st.planned_arrival : st.planned_arrival} />
+                      {/* The leg's last stop is due by the TT from leaving the loading, not at its booked time
+                          (TestFlight 20 Dec, TRP-0608: "planned time should be calculated as TT .. 4:26"). */}
+                      <TimeCell label={pace && due ? 'EXPECTED' : role === 'deadline' && due ? 'DUE' : 'PLANNED'} f={f} iso={pace || role === 'deadline' ? due ?? st.planned_arrival : st.planned_arrival} />
                       <TimeCell label="ARRIVED" f={f} iso={st.actual_arrival} tone={(lateMin != null && lateMin > ON_TIME_GRACE_MIN) || delay ? 'red' : behindMin != null && behindMin > ON_TIME_GRACE_MIN ? undefined : lateMin != null || behindMin != null ? 'green' : undefined} />
                       {isDropoff(st) ? null : <TimeCell label="LEFT" f={f} iso={st.actual_departure} empty={phase === 'active' ? 'Still there' : '—'} />}
                     </View>
@@ -299,7 +301,7 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                         : lateMin > 0 && role === 'deadline' ? `${minutesText(lateMin)} over TT · within the ${ON_TIME_GRACE_MIN} min margin`
                         : lateMin < -ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} early` : 'On time'}
                       {dwell != null && !isDropoff(st) ? ` · ${minutesText(dwell)} at the stop` : ''}
-                      {!pace && movedDue ? ` · due ${f.time(movedDue)} ${byTT}` : ''}
+                      {!pace && movedDue ? (role === 'deadline' ? ` · due ${byTT}${st.planned_arrival ? `, booked ${f.time(st.planned_arrival)}` : ''}` : ` · due ${f.time(movedDue)} ${byTT}`) : ''}
                     </Text>
                   </>
                 );

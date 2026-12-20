@@ -17,7 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CalendarCheck, CalendarClock, Clock, GripVertical, Lock, MapPin, Plus, Route, Truck, Wallet, X } from 'lucide-react-native';
 import { DragReorder } from '@/components/DragReorder';
-import { TRUCK_CLASSES, dateInZone, extraStopNote, findExtraStopRule, isStopReached, isTripRouteEditable, stopsEditMode, zonedWallTimeToUtcIso } from '@mercon/shared-types';
+import { TRUCK_CLASSES, dateInZone, extraStopNote, findExtraStopRule, isStopReached, isTripRouteEditable, stopsEditMode, transitLegs, zonedWallTimeToUtcIso } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import {
@@ -31,7 +31,7 @@ import { TransitSheet, transitText } from '../create/components/TransitSheet';
 import { askOneWayForAll, askPriceForAll, deltaText, makeTripsOneWay, moveTrips, tripsMadeWith, tripsMadeWithForPrice } from './movePlan';
 import { ExtraStopSheet, type ExtraStopSheetValue } from './ExtraStopSheet';
 import { MovePlanSheet } from './MovePlanSheet';
-import { isMonthly, sortedStops, stopName } from '../details/tripDetailsModel';
+import { isMonthly, sortedStops, stopName, transitTripOf } from '../details/tripDetailsModel';
 import { SetDayPicker } from '../sets/SetDayPicker';
 
 interface StopDraft {
@@ -119,6 +119,12 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
   // The planned times stay open on a running trip too (TestFlight 23 Oct: a Saturday trip the
   // driver started on Friday couldn't be moved to Friday). The driver's real times aren't touched.
   const timesOpen = routeOpen || stopsOpen;
+  // Delivered / invoiced: only the TT can still be corrected, leg by leg, so on time / late and the
+  // reports are judged by the right TT (TestFlight 20 Dec, TRP-0608: "Delivered trip should be able to edit TT").
+  const ttFix = !timesOpen && status !== 'Cancelled';
+  const ttLegs = useMemo(() => (ttFix ? transitLegs(transitTripOf(trip)) : []), [ttFix, trip]);
+  const [ttLeg, setTtLeg] = useState<0 | 1 | null>(null);
+  const [ttSaving, setTtSaving] = useState(false);
   const monthly = isMonthly(trip);
   const hasCoDriver = Number(trip.co_driver_payout) > 0;
   // Same locks as the web: the customer's price until the truck is on the road, the payout until it is invoiced.
@@ -399,6 +405,19 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
     }
   };
 
+  const saveTT = async (leg: 0 | 1, minutes: number) => {
+    setTtSaving(true);
+    try {
+      await operatorService.setTripTransitTime(trip.id, minutes, leg);
+      refreshLists();
+      onDone();
+    } catch (err) {
+      Alert.alert('Transit time not saved', getApiErrorMessage(err));
+    } finally {
+      setTtSaving(false);
+    }
+  };
+
   const saveExtra = async (v: ExtraStopSheetValue) => {
     if (!extra) return;
     setExtraSaving(true);
@@ -420,7 +439,9 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
   const picked = stopPicker ? stops.find((st) => st.key === stopPicker) : undefined;
   const lockedNote = stopsOpen
     ? `This trip is ${statusWord(status)}. You can still change its planned pickup, delivery and transit time, and add or remove stops not reached yet; the stops the driver has reached keep their real times.`
-    : `This trip is ${statusWord(status)}, so its times and places can no longer be changed.`;
+    : ttFix
+      ? `This trip is ${statusWord(status)}, so its times and places can no longer be changed. Its transit time can still be corrected: tap it below.`
+      : `This trip is ${statusWord(status)}, so its times and places can no longer be changed.`;
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -446,13 +467,23 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
               error={!!errors.schedule}
               onPress={() => timesOpen && setWhen('end')}
             />
-            <ValueTile
-              style={(!timesOpen || startMs == null) && s.off}
-              caption="Transit time"
-              value={transitMin != null ? transitText(transitMin) : undefined}
-              placeholder={startMs == null ? 'Set the pickup first' : 'Not set'}
-              onPress={() => timesOpen && startMs != null && setTransitPicker(true)}
-            />
+            {ttFix && ttLegs.length ? ttLegs.map((L) => (
+              <ValueTile
+                key={L.leg}
+                caption={ttLegs.length > 1 ? `Transit time · ${L.leg ? 'way back' : 'way out'}` : 'Transit time'}
+                value={L.ttMin != null ? transitText(L.ttMin) : undefined}
+                placeholder="Not set"
+                onPress={() => !ttSaving && setTtLeg(L.leg)}
+              />
+            )) : (
+              <ValueTile
+                style={(!timesOpen || startMs == null) && s.off}
+                caption="Transit time"
+                value={transitMin != null ? transitText(transitMin) : undefined}
+                placeholder={startMs == null ? 'Set the pickup first' : 'Not set'}
+                onPress={() => timesOpen && startMs != null && setTransitPicker(true)}
+              />
+            )}
           </View>
           {errors.schedule ? <Text style={s.error}>{errors.schedule}</Text> : null}
           {endFollowed && !endTouched ? <Text style={s.hint}>Delivery moved with the pickup, so the trip keeps its length. Tap Delivery to change it.</Text> : null}
@@ -680,6 +711,14 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
           setTransitPicker(false);
         }}
         onClose={() => setTransitPicker(false)}
+      />
+      <TransitSheet
+        visible={ttLeg != null}
+        title={ttLegs.length > 1 ? `Transit time · ${ttLeg ? 'way back' : 'way out'}` : 'Transit time'}
+        value={ttLegs.find((L) => L.leg === ttLeg)?.ttMin ?? null}
+        arrivalText={() => 'The driver’s real times stay as they are; on time / late is judged again.'}
+        onDone={(m) => { const leg = ttLeg; setTtLeg(null); if (leg != null) void saveTT(leg, m); }}
+        onClose={() => setTtLeg(null)}
       />
       <PickerSheet
         visible={!!stopPicker}

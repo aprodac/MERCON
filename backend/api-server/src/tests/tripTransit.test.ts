@@ -173,3 +173,22 @@ test('TRP-0521: the customer\'s saved TT comes before the way out\'s', () => {
 test('planned times still win over a saved TT', () => {
   assert.equal(transitLegs(trp0521(999)).find((L) => L.leg === 0)!.ttFrom, 'planned');
 });
+
+// TRP-0608 (TestFlight 20 Dec 08:28): booked 23:30 → 09:00 (TT 9 h 30), loaded early and left 18:56,
+// reached Makkah 07:43. "Due should be 4:26, late by 3:17" — not on time against the booked 09:00.
+test('a leg that starts early is due early: left + TT, not the booked arrival', () => {
+  const t = {
+    rate_category: 'Single trip',
+    stops: [
+      { stop_sequence: 1, stop_type: 'Pickup', planned_arrival: R('2026-12-19T23:30'), actual_arrival: R('2026-12-19T18:55'), actual_departure: R('2026-12-19T18:56'), ...RUH },
+      { stop_sequence: 2, stop_type: 'Dropoff', planned_arrival: R('2026-12-20T09:00'), actual_arrival: R('2026-12-20T07:43'), ...MAK },
+    ],
+  };
+  assert.equal(plannedTTMin(t), 9 * 60 + 30);
+  assert.equal(transitPlan(t)[1].due!.toISOString(), R('2026-12-20T04:26'));
+  const v = stopVerdict(t, 1);
+  assert.equal(v.state, 'late');
+  assert.equal(v.minutes, 3 * 60 + 17);
+  // The stop and the trip's transit card now say the same thing.
+  assert.equal(tripTransitVerdict(t).overMin, 3 * 60 + 17);
+});

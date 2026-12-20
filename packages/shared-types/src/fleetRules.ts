@@ -175,13 +175,19 @@ export function computeEta(
   u: FleetUnitLike,
   route: { distanceMeters: number; durationSeconds: number } | null,
   now = Date.now(),
+  /**
+   * What "late" is judged against: the stop's due time by the TT (tripTransit liveStopDue), null for
+   * none (a stop in between is a pace, never late). Left out: the stop's booked time.
+   */
+  due?: Date | string | null,
 ): EtaInfo | null {
   const stop = nextStop(u);
   if (!stop || !u.position) return null;
   if (route) {
     const sec = truckDriveSeconds(route.distanceMeters, route.durationSeconds);
     const arrival = new Date(now + sec * 1000);
-    const lateByMin = stop.planned_arrival ? Math.round((arrival.getTime() - new Date(stop.planned_arrival).getTime()) / 60000) : null;
+    const against = due === undefined ? stop.planned_arrival : due;
+    const lateByMin = against ? Math.round((arrival.getTime() - new Date(against).getTime()) / 60000) : null;
     return { arrival, durationSeconds: sec, distanceKm: route.distanceMeters / 1000, distanceIsRoad: true, approx: false, stopLooksWrong: false, lateByMin };
   }
   const straight = stop.lat != null && stop.lng != null ? haversineKm(u.position, { lat: stop.lat, lng: stop.lng }) : null;
