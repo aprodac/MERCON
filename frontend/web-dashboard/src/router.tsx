@@ -30,6 +30,7 @@ import LoginPage         from '@/pages/auth/LoginPage';
 import ForgotPasswordPage from '@/pages/auth/ForgotPasswordPage';
 import SupportLoginPage from '@/pages/auth/SupportLoginPage';
 import InviteWelcomePage from '@/pages/auth/InviteWelcomePage';
+import NotRecordedGate from '@/components/trips/NotRecordedGate';
 
 /* ─── Protected pages (lazy with automatic chunk retry) ──────────────────── */
 const DashboardPage           = lazyWithRetry(() => import('@/pages/dashboard/DashboardPage'));
@@ -41,6 +42,7 @@ const TripListPage            = lazyWithRetry(() => import('@/pages/trips/TripLi
 const LiveMapPage             = lazyWithRetry(() => import('@/pages/live-map/LiveMapPage'));
 const MonthlyTripsPage        = lazyWithRetry(() => import('@/pages/trips/MonthlyTripsPage'));
 const CheckTimestampPage      = lazyWithRetry(() => import('@/pages/trips/CheckTimestampPage'));
+const NotRecordedTripsPage    = lazyWithRetry(() => import('@/pages/trips/NotRecordedTripsPage'));
 const TripDetailsPage         = lazyWithRetry(() => import('@/pages/trips/TripDetailsPage'));
 const CreateTripPage          = lazyWithRetry(() => import('@/pages/trips/CreateTripPage'));
 const EditTripPage            = lazyWithRetry(() => import('@/pages/trips/EditTripPage'));
@@ -314,11 +316,13 @@ export default function AppRouter() {
             path="/live-map"
             element={
               <ProtectedRoute>
-                <RequireModule moduleKey="trips">
-                  <Suspense fallback={<FullPageSpinner />}>
-                    <LiveMapPage />
-                  </Suspense>
-                </RequireModule>
+                <NotRecordedGate>
+                  <RequireModule moduleKey="trips">
+                    <Suspense fallback={<FullPageSpinner />}>
+                      <LiveMapPage />
+                    </Suspense>
+                  </RequireModule>
+                </NotRecordedGate>
               </ProtectedRoute>
             }
           />
@@ -332,7 +336,10 @@ export default function AppRouter() {
           <Route
             element={
               <ProtectedRoute>
-                <AppShell />
+                {/* Trips a driver never recorded come first: nothing else opens until they're settled. */}
+                <NotRecordedGate>
+                  <AppShell />
+                </NotRecordedGate>
               </ProtectedRoute>
             }
           >
@@ -347,6 +354,7 @@ export default function AppRouter() {
             {/* Literal path before /trips/:id, which would otherwise match it. */}
             <Route path="/trips/monthly"            element={<RequireModule moduleKey="trips"><MonthlyTripsPage /></RequireModule>} />
             <Route path="/trips/check-timestamp"    element={<RequireModule moduleKey="trips"><CheckTimestampPage /></RequireModule>} />
+            <Route path="/trips/not-recorded"       element={<RequireModule moduleKey="trips"><NotRecordedTripsPage /></RequireModule>} />
             {/* Job orders */}
             <Route path="/orders"                   element={<RequireModule moduleKey="job-orders"><OrderListPage /></RequireModule>} />
             <Route path="/orders/new"               element={<RequireModule moduleKey="job-orders"><CreateOrderPage /></RequireModule>} />

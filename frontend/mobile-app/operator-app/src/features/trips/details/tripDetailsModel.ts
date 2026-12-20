@@ -7,7 +7,7 @@
 import { stageTitle } from '../../dashboard/actions/actionModel';
 import { tone as uiTone, type Tone as UiTone } from '@/ui/tokens';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import { dutyEndsAt, dutyHours, dutyStopsShown, isDutyCategory, formatTripStatusMessage, haltActivityLabel, insertByTime, renumberDutyStops, TRANSIT_GRACE_MIN, projectLeg, routeStops, stopVerdict, transitLegs, transitPlan, tripTransitVerdict, tripLogEntries, silenceBeforeLast, type StatusTrip, type TripLogEntry } from '@mercon/shared-types';
+import { dutyEndsAt, dutyHours, dutyStopsShown, formatTripStatusMessage, haltActivityLabel, insertByTime, renumberDutyStops, TRANSIT_GRACE_MIN, projectLeg, routeStops, stopVerdict, transitLegs, transitPlan, tripTransitVerdict, tripLogEntries, silenceBeforeLast, type StatusTrip, type TripLogEntry, tripDutyCategory } from '@mercon/shared-types';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
 import { niceName } from '../create/components/ui';
 import { legLabel, liveLegOf, splitLegs } from '../tripLegs';
@@ -119,7 +119,7 @@ export const dutySentOn = (t: OperatorTripDetail): Set<string> =>
  * Riyadh → Riyadh once a real load / offload has a time (shared-types dutyStopsShown).
  */
 export const shownStops = (t: OperatorTripDetail): Stop[] =>
-  dutyStopsShown(sortedStops(t), [t.rate_category, t.quotation_line_type], dutySentOn(t));
+  dutyStopsShown(sortedStops(t), [tripDutyCategory(t.rate_category, t.quotation_line_type)], dutySentOn(t));
 
 /**
  * What the trip is doing, in one line under the trip map (owner, 1 Dec: "sometimes we don't know
@@ -275,7 +275,7 @@ export function ago(iso: string): string {
 
 /** 10 or 12 when the trip is a 10 / 12 hours duty ("local"), wherever its type is kept; else null. */
 export function dutyOf(trip: OperatorTripDetail): 10 | 12 | null {
-  const c = [trip.rate_category, trip.quotation_line_type, trip.rateCard?.rate_category].find((x) => isDutyCategory(x));
+  const c = tripDutyCategory(trip.rate_category, trip.quotation_line_type, trip.rateCard?.rate_category);
   return c ? dutyHours(c) ?? 12 : null;
 }
 

@@ -17,6 +17,7 @@ import {
   haversineKm,
   isDelayed,
   isFree,
+  liveStopDue,
   nextStop as sharedNextStop,
   onTrip,
   type EtaInfo,
@@ -79,8 +80,12 @@ export function timeAgo(iso: string | null | undefined, now = Date.now()): strin
 }
 
 /** ETA to the next stop — the shared rule; `now` should be the route's `computedAt`. */
-export const computeEta = (u: LiveUnit, route: { distanceMeters: number; durationSeconds: number } | null, now = Date.now()): EtaInfo | null =>
-  sharedComputeEta(u, route, now);
+/** The ETA; its on time / late is against the TT's due time (a stop in between is a pace: no verdict). */
+export function computeEta(u: LiveUnit, route: { distanceMeters: number; durationSeconds: number } | null, now = Date.now()): EtaInfo | null {
+  const stop = sharedNextStop(u);
+  const d = u.trip && stop ? liveStopDue(u.trip, stop.id) : null;
+  return sharedComputeEta(u, route, now, d && !d.pace ? d.due : null);
+}
 
 /** The WhatsApp ETA message, ending with the trip's customer tracking link when there is one. */
 export function buildEtaShareText(u: LiveUnit, eta: EtaInfo | null, formatTime: (d: Date) => string, trackingUrl?: string | null): string {

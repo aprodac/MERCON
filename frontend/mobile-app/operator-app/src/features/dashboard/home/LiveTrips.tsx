@@ -14,6 +14,7 @@ import { View, Text, TouchableOpacity, ScrollView, StyleSheet, Linking, useWindo
 import { Image } from 'expo-image';
 import { Map as MapIcon, MapPin, Maximize2, Navigation, Phone, Truck, UserX } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
+import { liveTripLateMin } from '@mercon/shared-types';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { isOnRoad, liveStopDue, type LiveUnit } from '../../../lib/operator';
 import { FleetMap } from '../../fleet/FleetMap';
@@ -62,11 +63,11 @@ const CHIPS: { kind: Kind; label: string; color: string }[] = [
 
 function statusOf(row: Row, now: number): { text: string; color: string; dot: string } {
   const { unit: u, trip: t, kind } = row;
-  const next = t.next_stop_index != null ? t.stops[t.next_stop_index] : null;
   if (kind === 'confirm') return { text: 'All stops done', color: AMBER, dot: '#F59E0B' };
   if (kind === 'late') {
-    const due = next?.planned_arrival ? new Date(next.planned_arrival).getTime() : null;
-    return { text: due && due < now ? `${short((now - due) / 60000)} late` : 'Delayed', color: RED, dot: RED };
+    // By the TT, like the server and the Delayed list (TestFlight 20 Dec, TRP-0600).
+    const late = liveTripLateMin(t, now);
+    return { text: late != null ? `${short(late)} late` : 'Delayed', color: RED, dot: RED };
   }
   if (kind === 'silent') {
     const seen = u.position?.recorded_at ? new Date(u.position.recorded_at).getTime() : null;

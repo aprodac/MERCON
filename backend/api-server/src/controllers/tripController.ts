@@ -2,7 +2,7 @@ import { logAuditEvent } from '../services/auditService';
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
-import { DISPATCH_RULES, TRIP_LOG_OPERATION, dutyStopsShown, monthlyBoardTransit, monthlyTripShare, normalizeAssistantConfig, planStopsEdit, tripEnds } from '@mercon/shared-types';
+import { DISPATCH_RULES, TRIP_LOG_OPERATION, dutyStopsShown, monthlyBoardTransit, monthlyTripShare, normalizeAssistantConfig, planStopsEdit, tripEnds, tripDutyCategory } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
@@ -2552,7 +2552,7 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
 
     const existingTrip = await prisma.trip.findFirst({
       where: { id: tripId, deletedAt: null },
-      select: { id: true, ref_id: true, status: true, customerId: true, planned_start: true, planned_end: true, driverId: true, co_driver_id: true, vehicleId: true },
+      select: { id: true, ref_id: true, status: true, customerId: true, planned_start: true, planned_end: true, driverId: true, co_driver_id: true, vehicleId: true, rate_category: true },
     });
     if (!existingTrip) {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
@@ -2585,6 +2585,7 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
       dropoffTime,
       planned_start,
       planned_end,
+      rate_category: newCategory,
     } = req.body;
 
     const createdBy = (req as any).user?.id ?? null;
@@ -2760,16 +2761,23 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
         }
       }
 
-      // 3. Update trip planned times
+      // 3. Update trip planned times — and its kind when the edit changed it: a local duty edited into
+      // Riyadh → Makkah is a trip now, so the driver's app shows load / offload, not the duty screen
+      // (voice note 20 Dec). The financials keep the same copy, which other screens also read.
       await tx.trip.update({
         where: { id: existingTrip.id },
         data: {
           ...(parsedPlannedStart ? { planned_start: parsedPlannedStart } : {}),
           ...(parsedPlannedEnd ? { planned_end: parsedPlannedEnd } : {}),
+          ...(newCategory ? { rate_category: newCategory } : {}),
           updated_by: createdBy,
         },
       });
+      if (newCategory) await tx.tripFinancials.updateMany({ where: { tripId: existingTrip.id }, data: { quotation_line_type: newCategory } });
     });
+    if (newCategory && newCategory !== existingTrip.rate_category) {
+      void logAuditEvent({ req, action: 'TRIP_KIND_CHANGED', entityType: 'Trip', entityId: existingTrip.id, metadata: { from: existingTrip.rate_category ?? null, to: newCategory } });
+    }
 
     // Tell the driver the route changed (running trip, stops actually different).
     const routeAfter = resolvedStops.map((s: any) => `${s.leg_index ?? 0}|${s.location_id ?? s.location_name}`).join('>');
@@ -3707,7 +3715,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         // A duty counts its real loads / offloads, not the Riyadh → Riyadh it was booked with
         // ("0/2 stops" on every duty card, owner 1 Dec) — shared-types dutyStopsShown.
         stops: (() => {
-          const shown = dutyStopsShown(trip.stops, [trip.rate_category, trip.quotation?.line_type]);
+          const shown = dutyStopsShown(trip.stops, [tripDutyCategory(trip.rate_category, trip.quotation?.line_type)]);
           return { done: shown.filter((s) => s.actual_arrival).length, total: shown.length };
         })(),
         to_check: toCheckByTrip.get(trip.id) ?? 0,

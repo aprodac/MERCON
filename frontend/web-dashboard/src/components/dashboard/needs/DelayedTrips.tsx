@@ -10,6 +10,7 @@ import { driverPhotoUrl } from '@/lib/documents';
 import { whatsAppLink } from '@/lib/share';
 import { formatInDeploymentTz, useDeploymentTimezone } from '@/lib/datetime';
 import { fleetLiveService, type LiveUnit } from '@/services/fleetLiveService';
+import { liveTripLateMin } from '@mercon/shared-types';
 import { Empty, SearchBox } from './parts';
 
 const mins = (ms: number) => Math.max(0, Math.round(ms / 60_000));
@@ -21,15 +22,13 @@ function span(m: number): string {
 }
 const initials = (name?: string | null) => (name ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 
-/** How late a trip is: against its next stop's planned arrival, else its planned end. */
+/**
+ * How late a trip is, by the TT — the rule the server marks it Delayed by (shared-types
+ * liveTripLateMin). Not the next stop's booked time: TRP-0600's way back read 7 h 45 late when it
+ * was 29 min over its TT (TestFlight 20 Dec).
+ */
 function lateness(u: LiveUnit, now: number): number | null {
-  const t = u.trip;
-  if (!t) return null;
-  const next = t.next_stop_index != null ? t.stops[t.next_stop_index] : null;
-  const due = next?.planned_arrival ?? t.planned_end;
-  if (!due) return null;
-  const late = now - new Date(due).getTime();
-  return late > 0 ? mins(late) : null;
+  return u.trip ? liveTripLateMin(u.trip, now) : null;
 }
 
 /**

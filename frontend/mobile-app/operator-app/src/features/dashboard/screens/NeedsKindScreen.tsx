@@ -19,6 +19,7 @@ import { ActionRow, worstFirst } from '../actions/NeedsAction';
 import type { ActionKind, Urgency } from '../actions/actionModel';
 import { TILE_LABEL } from '../home/needsTiles';
 import TimeChecksScreen from '../timeChecks/TimeChecksScreen';
+import NotRecordedScreen from '../notRecorded/NotRecordedScreen';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
 const SECTIONS: { urgency: Urgency; title: string }[] = [
@@ -32,6 +33,8 @@ export default function NeedsKindScreen() {
   const params = useLocalSearchParams<{ kind?: string }>();
   // Stop times to check have their own screen: trip cards, and the check opens right there.
   if (params.kind === 'time-check') return <TimeChecksScreen />;
+  // Trips a driver never recorded in the app: their own screen, to complete them in one go.
+  if (params.kind === 'not-recorded') return <NotRecordedScreen />;
   return <KindList kind={params.kind} />;
 }
 

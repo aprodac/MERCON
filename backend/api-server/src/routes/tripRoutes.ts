@@ -17,10 +17,12 @@ import { validate } from '../middlewares/validate';
 import { createTripBody, listQuery, logStopDelayBody, confirmEvidenceTimeBody, confirmTripTimesBody, bulkImportTripsBody, updateTripStopBody, updateTripStopsRouteBody, extraStopChargeBody, pinBody, reviewTripChargesBody, tripStepBackBody, dismissScreenshotsBulkBody, setTripSetDayBody } from '../schemas';
 import { repeatTrips, repeatTripsBody } from '../controllers/tripRepeatController';
 import { setTripSetDay } from '../controllers/tripSetDayController';
+import { setTripTransitTime, setTripTransitTimeBody } from '../controllers/tripTransitTimeController';
 import { getProgressSteps, restoreStepBackPhotosHandler, undoStepBackHandler, stepBack, stepForward } from '../controllers/tripStepBackController';
 
 import { getDriverRecommendations, getVehicleRecommendations } from '../controllers/fleetDispatchController';
 import { getTimesToCheck } from '../controllers/documentController';
+import { completeNotRecordedBody, completeNotRecordedTrips, getNotRecordedTrips } from '../controllers/notRecordedTripsController';
 
 import { getTripKanakkuHandler, offsetTripKanakkuHandler } from '../controllers/driverKanakkuController';
 
@@ -35,6 +37,9 @@ router.get('/unsettled', getUnsettledCompletedTrips);
 router.get('/times-to-check', getTimesToCheck);
 // Third-party trips on the road and when the partner was last heard from (operator to-do).
 router.get('/partner-watch', getPartnerWatch);
+// Trips from past days the driver never recorded in the app: the office completes them here.
+router.get('/not-recorded', getNotRecordedTrips);
+router.post('/not-recorded/complete', validate({ body: completeNotRecordedBody }), completeNotRecordedTrips);
 // Literal paths first — `/:id` would otherwise capture "monthly" as a trip id.
 // A whole month grouped company → day, for the monthly-commitment board.
 router.get('/monthly', getMonthlyTripBoard);
@@ -82,6 +87,8 @@ router.patch('/:id/photos/:docId', moveTripPhoto);
 router.patch('/:id/financials', updateTripFinancials);
 // Move a monthly trip to another day's set, or back to automatic (null).
 router.patch('/:id/set-day', validate({ body: setTripSetDayBody }), setTripSetDay);
+// Correct a leg's transit time, also on a delivered trip (TestFlight 20 Dec, TRP-0608).
+router.patch('/:id/transit-time', validate({ body: setTripTransitTimeBody }), setTripTransitTime);
 router.post('/:id/charge-review', validate({ body: reviewTripChargesBody }), reviewTripCharges);
 
 // Phase 1: Dispatch & Assignment

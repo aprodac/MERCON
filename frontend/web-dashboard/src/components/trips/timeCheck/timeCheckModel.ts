@@ -4,9 +4,8 @@
  * so a send checked on either screen reads the same on the other.
  */
 import {
-  TRIP_LOG_READ_SURE, dutyHours, isDutyCategory, isoToWall, readForStop, renumberDutyStops, suggestForEntry,
-  tripLogEntries, type TripLogEntry, type TripLogSuggestion,
-} from '@mercon/shared-types';
+  TRIP_LOG_READ_SURE, dutyHours, isoToWall, readForStop, renumberDutyStops, suggestForEntry,
+  tripLogEntries, type TripLogEntry, type TripLogSuggestion, tripDutyCategory } from '@mercon/shared-types';
 import type { Kind, TimeToCheck } from '@/services/timeCheckService';
 
 // ── The queue: sends to check, one group per trip ────────────────────────────
@@ -132,7 +131,7 @@ export const capital = (w: string) => w[0].toUpperCase() + w.slice(1);
 
 /** 10 / 12 hours duty: Load / Offload instead of a stop list. */
 export function dutyOf(trip: CheckTrip): 10 | 12 | null {
-  const c = [trip.rate_category, trip.quotation_line_type, trip.rateCard?.rate_category].find((x) => isDutyCategory(x));
+  const c = tripDutyCategory(trip.rate_category, trip.quotation_line_type, trip.rateCard?.rate_category);
   return c ? dutyHours(c) ?? 12 : null;
 }
 
