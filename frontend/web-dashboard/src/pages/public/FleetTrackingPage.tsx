@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, Check, ChevronRight, Loader2, MapPinOff, RefreshCw, Search, Timer, Truck, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronDown, ChevronRight, Loader2, MapPinOff, RefreshCw, Search, Timer, Truck, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { resolveFileUrl } from '@/lib/documents';
 import { trackingService, type DeliveredTrip, type FleetTruck, type MonthSummary } from '@/services/trackingService';
@@ -347,12 +347,6 @@ function FleetFilters({ text, routes, query, onQuery, route, onRoute, billing }:
   text: TrackingText; routes: string[]; query: string; onQuery: (q: string) => void; route: string | null; onRoute: (r: string | null) => void;
   billing: { value: BillingFilter; onChange: (b: BillingFilter) => void } | null;
 }) {
-  // A long route stays on one line, cut short, so it never makes the page wider than the
-  // phone (owner, 20 Dec: the page zoomed out); the whole name is in the tooltip.
-  const chip = (active: boolean) => cn(
-    'max-w-full shrink-0 truncate rounded-full border px-3 py-1 text-xs font-semibold whitespace-nowrap',
-    active ? 'border-[#3E3C3D] bg-[#3E3C3D] text-white' : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50',
-  );
   const billings: { key: BillingFilter; label: string }[] = [
     { key: null, label: text.t.billingAll },
     { key: 'monthly', label: text.t.billingMonthly },
@@ -391,13 +385,26 @@ function FleetFilters({ text, routes, query, onQuery, route, onRoute, billing }:
           <button type="button" onClick={() => onQuery('')} aria-label={text.t.close} className="text-slate-400"><X className="size-4" /></button>
         )}
       </label>
+      {/* Routes in a drop-down, not a wall of chips (owner, 20 Dec). The phone's own picker opens;
+          a long route is cut short on one line, so the page never gets wider than the phone. */}
       {routes.length > 1 && (
-        <div className="flex flex-wrap gap-1.5">
-          <button type="button" onClick={() => onRoute(null)} className={chip(route === null)}>{text.t.allRoutes}</button>
-          {routes.map((r) => (
-            <button key={r} type="button" title={r} onClick={() => onRoute(route === r ? null : r)} className={chip(route === r)}>{r}</button>
-          ))}
-        </div>
+        <label className={cn(
+          'relative flex h-10 min-w-0 items-center gap-2 rounded-xl border px-3 text-sm',
+          route ? 'border-[#3E3C3D] bg-[#3E3C3D] text-white' : 'border-slate-200 bg-white text-slate-700',
+        )}>
+          <span className={cn('shrink-0 text-xs font-medium', route ? 'text-white/70' : 'text-slate-400')}>{text.t.routeLabel}</span>
+          <span className="min-w-0 flex-1 truncate font-semibold">{route ?? text.t.allRoutes}</span>
+          <ChevronDown className="size-4 shrink-0 opacity-70" />
+          <select
+            value={route ?? ''}
+            onChange={(e) => onRoute(e.target.value || null)}
+            aria-label={text.t.routeLabel}
+            className="absolute inset-0 size-full cursor-pointer opacity-0"
+          >
+            <option value="">{text.t.allRoutes}</option>
+            {routes.map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+        </label>
       )}
     </div>
   );
