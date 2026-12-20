@@ -880,6 +880,8 @@ export const updateTripStopsRouteBody = z.object({
   })).optional(),
   planned_start: z.string().optional().nullable(),
   planned_end: z.string().optional().nullable(),
+  /** The trip's kind, when the edit changes it: a local duty edited into Riyadh → Makkah becomes SINGLE_TRIP / ROUND_TRIP. */
+  rate_category: z.enum(['SINGLE_TRIP', 'ROUND_TRIP', '10_HRS', '12_HRS']).optional(),
 });
 
 

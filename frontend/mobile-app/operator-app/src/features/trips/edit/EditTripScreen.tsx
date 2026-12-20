@@ -17,7 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { CalendarCheck, CalendarClock, Clock, GripVertical, Lock, MapPin, Plus, Route, Truck, Wallet, X } from 'lucide-react-native';
 import { DragReorder } from '@/components/DragReorder';
-import { TRUCK_CLASSES, dateInZone, extraStopNote, findExtraStopRule, isStopReached, isTripRouteEditable, stopsEditMode, transitLegs, zonedWallTimeToUtcIso } from '@mercon/shared-types';
+import { TRUCK_CLASSES, dateInZone, extraStopNote, findExtraStopRule, isStopReached, dutyHours, isTripRouteEditable, stopsEditMode, transitLegs, tripDutyCategory, zonedWallTimeToUtcIso } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import {
@@ -223,7 +223,13 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
   const routeChanged = stops.length !== initialStops.length || stops.some((st, i) => st.changed || st.timeSet || st.key !== initialStops[i]?.key);
   const billingChanged = billingOpen && billing !== initialBilling;
   const payoutChanged = payoutOpen && payout !== initialPayout;
-  const routeSave = routeOpen ? scheduleChanged || routeChanged : stopsOpen && (scheduleChanged || routeChanged);
+  // A duty whose route already goes between two places (edited before this build): offer to make it a trip.
+  const dutyCat = tripDutyCategory(trip.rate_category, (trip as { quotation_line_type?: string | null }).quotation_line_type);
+  const placeOf = (st?: StopDraft) => niceName(st?.name ?? '').trim().toLowerCase();
+  const wayOutNow = stops.filter((st) => st.leg_index === 0);
+  const dutyBetweenPlaces = !!dutyCat && wayOutNow.length >= 2 && placeOf(wayOutNow[0]) !== placeOf(wayOutNow[wayOutNow.length - 1]);
+  const [kindTo, setKindTo] = useState<UpdateTripRouteInput['rate_category']>(undefined);
+  const routeSave = routeOpen ? scheduleChanged || routeChanged || !!kindTo : stopsOpen && (scheduleChanged || routeChanged || !!kindTo);
   const dirty = routeSave || billingChanged || payoutChanged || classChanged || setDayChanged;
 
   const clear = (k: keyof Errors) => errors[k] && setErrors((prev) => ({ ...prev, [k]: undefined }));
@@ -301,6 +307,33 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
     queryClient.invalidateQueries({ queryKey: ['trip'] });
   };
 
+  /**
+   * A 10 / 12 hours duty (local, booked Riyadh → Riyadh) edited to go between two places: ask to make it
+   * a trip, so the driver's app shows load / offload instead of the duty screen (voice note 20 Dec:
+   * "edited it to Riyadh to Makkah but the driver's app still shows the Riyadh local method").
+   * Resolves with the new kind, or undefined to keep it as it is.
+   */
+  const askKind = (): Promise<UpdateTripRouteInput['rate_category']> => {
+    const duty = dutyCat;
+    if (!duty) return Promise.resolve(undefined);
+    const place = placeOf;
+    const wayOut = stops.filter((st) => st.leg_index === 0);
+    const from = wayOut[0], to = wayOut[wayOut.length - 1];
+    const before = initialStops.filter((st) => st.leg_index === 0);
+    const wasLocal = place(before[0]) === place(before[before.length - 1]);
+    if (!from || !to || place(from) === place(to) || !wasLocal) return Promise.resolve(undefined);
+    const kind = oneWay ? 'SINGLE_TRIP' : 'ROUND_TRIP';
+    return new Promise((resolve) => Alert.alert(
+      'Make it a trip?',
+      `This is a ${dutyHours(duty) ?? 10} hours duty (local). ${niceName(from.name)} → ${niceName(to.name)} goes between two places: as a ${oneWay ? 'one-way' : 'round'} trip, the driver's app shows load / offload instead of the duty screen. Check the price too.`,
+      [
+        { text: 'Keep as duty', style: 'cancel', onPress: () => resolve(undefined) },
+        { text: 'Make it a trip', onPress: () => resolve(kind) },
+      ],
+      { cancelable: false },
+    ));
+  };
+
   const handleSave = async () => {
     if (saving || !dirty) return;
     const e = validate();
@@ -317,7 +350,9 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
         // Stops in between keep their place in the plan: the way out moves with the pickup, the way back with the delivery.
         const startDelta = startIso && trip.planned_start ? Date.parse(startIso) - Date.parse(trip.planned_start) : 0;
         const endDelta = endIso && trip.planned_end ? Date.parse(endIso) - Date.parse(trip.planned_end) : startDelta;
+        const kind = kindTo ?? (routeChanged ? await askKind() : undefined);
         const payload: UpdateTripRouteInput = {
+          ...(kind ? { rate_category: kind } : {}),
           planned_start: startIso,
           // Made one way here: it ends when the way out does.
           planned_end: endIso ?? (oneWay && initialStops.some((st) => st.leg_index > 0) ? stops[stops.length - 1]?.planned_arrival ?? undefined : undefined),
@@ -490,6 +525,22 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
         </Section>
 
         <Section title="Route" Icon={Route} note={routeOpen ? 'Tap a stop to change its place, or its time to change when it happens.' : stopsOpen ? 'Stops the driver has reached are locked.' : undefined}>
+          {dutyBetweenPlaces && stopsOpen ? (
+            <View style={s.kindRow}>
+              <Text style={s.kindText}>
+                {kindTo
+                  ? `Will be saved as a ${kindTo === 'ROUND_TRIP' ? 'round' : 'one-way'} trip: the driver's app shows load / offload.`
+                  : `Still a ${dutyHours(dutyCat) ?? 10} hours duty (local), so the driver's app shows the duty screen.`}
+              </Text>
+              <TouchableOpacity
+                style={s.kindBtn}
+                onPress={() => { tap(); setKindTo(kindTo ? undefined : oneWay ? 'SINGLE_TRIP' : 'ROUND_TRIP'); }}
+                accessibilityRole="button"
+              >
+                <Text style={s.kindBtnText}>{kindTo ? 'Keep as duty' : 'Make it a trip'}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
           <DragReorder
             items={stops}
             keyOf={(st) => st.key}
@@ -781,6 +832,10 @@ const s = StyleSheet.create({
   stopTimeMissing: { backgroundColor: '#FEF0C7' },
   stopTimeText: { fontSize: 12, fontWeight: '600', color: Colors.gray600 },
   hint: { fontSize: 12, color: Colors.gray500 },
+  kindRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#EFF6FF', borderRadius: 12, padding: 10, marginBottom: 10 },
+  kindText: { flex: 1, fontSize: 12.5, color: '#1E3A8A' },
+  kindBtn: { backgroundColor: '#2563EB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
+  kindBtnText: { color: '#fff', fontWeight: '700', fontSize: 12.5 },
   lock: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#FFFBF2', borderWidth: 1, borderColor: '#FAC775', borderRadius: 14, padding: 12 },
   lockText: { flex: 1, fontSize: 13, color: '#854F0B', fontWeight: '500' },
   noteRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },

@@ -583,6 +583,8 @@ export interface UpdateTripRouteInput {
   planned_start?: string;
   planned_end?: string;
   isRound?: boolean;
+  /** The trip's kind when the edit changes it (a local duty made into a trip between two places). */
+  rate_category?: 'SINGLE_TRIP' | 'ROUND_TRIP' | '10_HRS' | '12_HRS';
 }
 
 /** A quotation as GET /quotations/:id returns it (the edit form's starting values). */

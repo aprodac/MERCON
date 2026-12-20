@@ -227,3 +227,14 @@ test('a delayed trip whose next stop has no time still says how late it is (TRP-
   };
   assert.equal(liveTripLateMin(t, Date.parse(R('2026-12-20T09:00'))), 100);
 });
+
+// Voice note 20 Dec: a Riyadh → Riyadh local (10 h duty) edited to Riyadh → Makkah and saved as a single
+// trip is a trip, though it was priced on a duty quotation; a trip with no kind of its own follows the quotation.
+test("a trip's own kind decides; the quotation's line type only when it has none", async () => {
+  const { tripDutyCategory } = await import('@mercon/shared-types');
+  assert.equal(tripDutyCategory('SINGLE_TRIP', '10 Hours Duty'), null);
+  assert.equal(tripDutyCategory('10_HRS', 'Single Trip'), '10_HRS');
+  assert.equal(tripDutyCategory(null, '12 Hours Duty'), '12 Hours Duty');
+  assert.equal(tripDutyCategory('', null, '10_HRS'), '10_HRS');
+  assert.equal(tripDutyCategory(null, 'Round Trip'), null);
+});
