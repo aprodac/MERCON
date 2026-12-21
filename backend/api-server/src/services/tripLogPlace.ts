@@ -6,7 +6,7 @@
  * unplanned stop the office didn't set).
  */
 import { DocStatus, Prisma, StopType } from '@prisma/client';
-import { renumberDutyStops, tripLogEntries } from '@mercon/shared-types';
+import { TRIP_LOG_OPERATION, isStopScreenshot, renumberDutyStops, tripLogEntries } from '@mercon/shared-types';
 import { prisma } from '../db';
 
 export class PlaceLogError extends Error {
@@ -46,6 +46,21 @@ export interface PlaceLogInput {
 
 type Tx = Prisma.TransactionClient;
 
+/**
+ * A stop screenshot checked as a send of its own (shared-types asCheckDocs: its id is the
+ * document's id) becomes a real send here, so Undo, Move and every later check treat it like one.
+ */
+export async function adoptStopScreenshot(tripId: string, entry: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(entry)) return;
+  const d = await prisma.document.findFirst({
+    where: { id: entry, entity_type: 'Trip', entity_id: tripId, deletedAt: null },
+    select: { id: true, file_url: true, mime_type: true, ai_extracted_json: true },
+  });
+  if (!d || !isStopScreenshot(d)) return;
+  const meta = (d.ai_extracted_json ?? {}) as Record<string, unknown>;
+  await prisma.document.update({ where: { id: d.id }, data: { ai_extracted_json: { ...meta, operation: TRIP_LOG_OPERATION, log_entry: d.id } as Prisma.InputJsonValue } });
+}
+
 /** "<place> load N" / "offload N" recounted in stop order after the stops changed (shared-types dutyStopNames). */
 async function renumberNamedStops(tx: Tx, tripId: string) {
   const rest = await tx.tripStop.findMany({ where: { tripId, deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { id: true, location_name: true } });
@@ -75,6 +90,7 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
     },
   });
   if (!trip) throw new PlaceLogError(404, 'NOT_FOUND', 'Trip not found');
+  await adoptStopScreenshot(tripId, entry);
 
   const docs = await prisma.document.findMany({
     where: { entity_type: 'Trip', entity_id: tripId, deletedAt: null, ai_extracted_json: { path: ['log_entry'], equals: entry } },
@@ -199,6 +215,7 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
  * a stop it was added to gets back its earlier times, as with Undo. The right screenshot can then go on it.
  */
 export async function unplaceLogEntry(tripId: string, entry: string, { keepStop = false }: { keepStop?: boolean } = {}): Promise<{ stop_removed: boolean }> {
+  await adoptStopScreenshot(tripId, entry);
   const docs = await prisma.document.findMany({
     where: { entity_type: 'Trip', entity_id: tripId, deletedAt: null, ai_extracted_json: { path: ['log_entry'], equals: entry } },
     select: { id: true, ai_extracted_json: true },

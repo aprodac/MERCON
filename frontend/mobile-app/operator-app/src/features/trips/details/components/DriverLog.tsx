@@ -14,7 +14,7 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, TextInput, Alert } from 'react-native';
 import { Image } from 'expo-image';
 import { Check, ChevronDown, ChevronUp, CircleCheck, Clock3, MapPin, ScanText, Sparkles } from 'lucide-react-native';
-import { isoToWall, tripLogEntries, suggestForEntry, type TripLogEntry, type TripLogSuggestion } from '@mercon/shared-types';
+import { asCheckDocs, isoToWall, tripLogEntries, suggestForEntry, type TripLogEntry, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
@@ -27,7 +27,8 @@ import { TimeWheel } from './TimeWheel';
 
 export type LogEntry = TripLogEntry<OperatorTripDocument>;
 
-export const driverLogOf = (trip: OperatorTripDetail): LogEntry[] => tripLogEntries(trip.documents ?? []);
+/** The driver's sends — and screenshots put straight on a stop, as sends of their own (shared-types asCheckDocs). */
+export const driverLogOf = (trip: OperatorTripDetail): LogEntry[] => tripLogEntries(asCheckDocs(trip.documents ?? []));
 
 /** What the screenshots say each open send is: a stop, LOAD / UNLOAD, arrived, left. Two sends never claim one stop. */
 export function logSuggestions(entries: LogEntry[], stops: ReturnType<typeof sortedStops>): Map<string, TripLogSuggestion> {

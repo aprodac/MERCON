@@ -580,6 +580,22 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
                           </Text>
                         </TouchableOpacity>
                       ) : null}
+                      {/* A stop in between is a Load or an Offload — the office says which, reached or not
+                          (TestFlight 20 Dec, TRP-0548: "option to make offload and load for the following stops"). */}
+                      {!legEdge(i) && stopsOpen ? (
+                        <View style={s.lofRow} accessibilityRole="radiogroup">
+                          {(['Pickup', 'Dropoff'] as const).map((k) => {
+                            const on = (st.stop_type === 'Pickup' ? 'Pickup' : 'Dropoff') === k;
+                            return (
+                              <TouchableOpacity key={k} style={[s.lofBtn, on && (k === 'Pickup' ? s.lofLoad : s.lofOff)]} activeOpacity={0.75}
+                                onPress={() => { if (!on) { tap(); setStop(st.key, { stop_type: k }); } }}
+                                accessibilityRole="radio" accessibilityState={{ selected: on }} accessibilityLabel={`${stopLabel(i)}: ${k === 'Pickup' ? 'Load' : 'Offload'}`}>
+                                <Text style={[s.lofText, on && { color: k === 'Pickup' ? '#1D4ED8' : '#7A2E0E' }]}>{k === 'Pickup' ? 'Load' : 'Offload'}</Text>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      ) : null}
                     </View>
                     {st.reached ? <Lock size={15} color={Colors.gray400} /> : !editable(i) ? null : legEdge(i) ? <MapPin size={16} color={Colors.gray400} /> : (
                       <TouchableOpacity onPress={() => removeStop(st.key)} hitSlop={10} accessibilityLabel={`Remove ${stopLabel(i)}`}>
@@ -831,6 +847,11 @@ const s = StyleSheet.create({
   stopTime: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', marginTop: 6, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8, backgroundColor: Colors.gray100 },
   stopTimeMissing: { backgroundColor: '#FEF0C7' },
   stopTimeText: { fontSize: 12, fontWeight: '600', color: Colors.gray600 },
+  lofRow: { flexDirection: 'row', gap: 6, marginTop: 6 },
+  lofBtn: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 8, borderWidth: 1, borderColor: Colors.gray200, backgroundColor: '#fff' },
+  lofLoad: { borderColor: '#1D4ED8', backgroundColor: '#EFF4FF' },
+  lofOff: { borderColor: '#7A2E0E', backgroundColor: '#FEF0E7' },
+  lofText: { fontSize: 12.5, fontWeight: '700', color: Colors.gray500 },
   hint: { fontSize: 12, color: Colors.gray500 },
   kindRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#EFF6FF', borderRadius: 12, padding: 10, marginBottom: 10 },
   kindText: { flex: 1, fontSize: 12.5, color: '#1E3A8A' },

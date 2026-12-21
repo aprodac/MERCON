@@ -51,6 +51,26 @@ export function tripLogEntryId(d: TripLogDoc): string | null {
   return m.operation === TRIP_LOG_OPERATION && typeof m.log_entry === 'string' && m.log_entry ? m.log_entry : null;
 }
 
+/**
+ * A customer-app screenshot the driver put straight on a stop (the stop screens, not a log send):
+ * it counts as a send of its own, id = the document's id, so the office checks and swipes it with
+ * the rest (TestFlight 20 Dec, TRP-0548: "Screenshot 1 of 1", the two Muhayil screenshots missing,
+ * "swiping … it was there first, now gone"). The server turns it into a real send the first time
+ * it is placed (tripLogPlace).
+ */
+export function isStopScreenshot(d: TripLogDoc): boolean {
+  const m = metaOf(d) as LogMeta & { source?: unknown };
+  return !tripLogEntryId(d) && m.source === 'external_app_screenshot' && typeof m.stop_id === 'string' && !!m.stop_id
+    && !/^video\//i.test(d.mime_type ?? '');
+}
+
+/** The documents to check as sends: log screenshots, and stop screenshots as one-screenshot sends. */
+export function asCheckDocs<D extends TripLogDoc>(docs: readonly D[] | null | undefined): D[] {
+  return (docs ?? []).map((d) => (isStopScreenshot(d)
+    ? { ...d, ai_extracted_json: { ...(metaOf(d) as object), operation: TRIP_LOG_OPERATION, log_entry: d.id } }
+    : d));
+}
+
 const isoOf = (v: unknown): string | null => {
   if (v instanceof Date) return v.toISOString();
   if (typeof v === 'string' && !Number.isNaN(Date.parse(v))) return new Date(v).toISOString();

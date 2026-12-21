@@ -367,7 +367,8 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
                     <Text style={s.linkText}>Add time</Text>
                   </TouchableOpacity>
                 ) : null}
-                {onAddMedia && (phase === 'active' || phase === 'done') ? (
+                {/* Every trip but a cancelled one: a started trip can still read "planned" (TestFlight 20 Dec, TRP-0618: "Add photo option"). */}
+                {onAddMedia && phase !== 'cancelled' ? (
                   <TouchableOpacity style={s.link} onPress={() => onAddMedia(st)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Add a photo, screenshot or video at ${stopName(st, i)}`}>
                     <Camera size={13} color="#2449A8" />
                     <Text style={s.linkText}>Add photo</Text>

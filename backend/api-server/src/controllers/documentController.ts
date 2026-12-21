@@ -1,3 +1,4 @@
+import { adoptStopScreenshot } from '../services/tripLogPlace';
 import { Request, Response } from 'express';
 import { TRIP_LOG_OPERATION, tripEnds, usesTripLog } from '@mercon/shared-types';
 import { randomUUID } from 'crypto';
@@ -262,6 +263,7 @@ export const uploadDocument = async (req: Request, res: Response) => {
         };
       } else {
         if (!/^[\w:.-]{1,120}$/.test(logEntry)) return reject('Unknown send');
+        await adoptStopScreenshot(entity_id, logEntry);
         const same = await prisma.document.findMany({
           where: { entity_type: 'Trip', entity_id, deletedAt: null, ai_extracted_json: { path: ['log_entry'], equals: logEntry } },
           select: { status: true, ai_extracted_json: true },

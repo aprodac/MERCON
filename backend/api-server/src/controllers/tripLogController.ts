@@ -14,7 +14,7 @@ import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { isUuid } from '../utils/uuid';
 import { resolveTripId } from './tripController';
-import { PlaceLogError, placeLogEntry, unplaceLogEntry, type PlaceLogInput } from '../services/tripLogPlace';
+import { PlaceLogError, adoptStopScreenshot, placeLogEntry, unplaceLogEntry, type PlaceLogInput } from '../services/tripLogPlace';
 import { trashDocuments } from './documentController';
 import { logAuditEvent } from '../services/auditService';
 
@@ -183,6 +183,7 @@ export const readTripLogEntry = async (req: Request, res: Response) => {
     const entry = req.params.entry as string;
     const tripId = isUuid(raw) ? raw : await resolveTripId(raw);
     if (!tripId) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
+    await adoptStopScreenshot(tripId, entry);
     const where = { entity_type: 'Trip', entity_id: tripId, deletedAt: null, ai_extracted_json: { path: ['log_entry'], equals: entry } };
     const docs = await prisma.document.findMany({ where, select: { id: true, mime_type: true } });
     if (!docs.length) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'That screenshot is not on this trip' } });
