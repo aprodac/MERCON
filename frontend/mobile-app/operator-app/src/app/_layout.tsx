@@ -19,7 +19,6 @@ import { ThemeProvider } from '@mercon/mobile-shared/lib/theme-context';
 import { OPERATOR_APP_ROLES, signInOperator } from '@/lib/auth';
 import { registerOperatorPush, unregisterOperatorPush } from '@/lib/push';
 import { OperatorPushManager } from '@/components/OperatorPushManager';
-import { useNotRecordedGate } from '@/features/dashboard/notRecorded/useNotRecordedGate';
 import { BRAND } from '@mercon/mobile-shared/lib/brand';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -42,7 +41,6 @@ function RootNavigator() {
   }, []);
 
   // Trips a driver never recorded in the app come first: nothing else opens until they're settled.
-  const gate = useNotRecordedGate(!isLoading && isLoggedIn);
 
   // Keep the native splash visible until the session is restored,
   // so the user never sees a flash of the wrong screen.
@@ -71,7 +69,7 @@ function RootNavigator() {
     );
   }
 
-  const showBottomNav = isLoggedIn && gate.count === 0 && TAB_ROUTES.some((r) => pathname === r || pathname.startsWith(r + '/'));
+  const showBottomNav = isLoggedIn && TAB_ROUTES.some((r) => pathname === r || pathname.startsWith(r + '/'));
 
   return (
     <View style={styles.container}>

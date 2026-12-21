@@ -170,7 +170,7 @@ export const getCurrentTrip = async (req: Request, res: Response) => {
             { driver_workflow_state: { not: 'COMPLETED' } }
           ]
         },
-        select: { id: true, status: true, actual_start: true, driver_workflow_state: true, planned_start: true, createdAt: true },
+        select: { id: true, status: true, actual_start: true, driver_workflow_state: true, planned_start: true, planned_end: true, createdAt: true },
         orderBy: [{ planned_start: 'asc' }, { createdAt: 'asc' }],
         // Room for old trips the office hasn't settled yet, which are filtered out below.
         take: 200,

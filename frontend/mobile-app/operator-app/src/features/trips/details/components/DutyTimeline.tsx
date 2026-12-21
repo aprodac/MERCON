@@ -354,7 +354,12 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   const [arrive, setArrive] = useState<string | null>(null);
   const [depart, setDepart] = useState<string | null>(null);
   // The wheel shows only after a time is tapped: most screenshots just need a look and Save.
-  const [editing, setEditing] = useState<'arrive' | 'depart' | null>(null);
+  const [editing, setEditing] = useState<'arrive' | 'depart' | 'off' | null>(null);
+  /**
+   * A duty's Load whose screenshot also shows the offload (one screenshot, two times — TRP-0593,
+   * voice note 21 Dec): the offload time. Saving makes an Offload stop right after the Load.
+   */
+  const [offAlso, setOffAlso] = useState<string | null>(null);
   const [pickStop, setPickStop] = useState(false);
   // ✨ Read: Gemini on this one screenshot, now (owner 4 Nov). Fills the fields; Correct saves.
   const [aiBusy, setAiBusy] = useState(false);
@@ -419,6 +424,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
     setRemoving(false);
     setDocIdx(0);
     setEditing(null);
+    setOffAlso(null);
     setAiNote(null);
     if (row) {
       // Load / offload: its stop's, else the read's, else the opposite of the one before it.
@@ -491,6 +497,10 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   const swapMakesNew = !!chosen && rows.some((r) => r.e.id !== row.e.id && r.stop?.id === chosen.id);
   // Minutes only: the wheel has no seconds, so 14:39:00 vs 14:39:25 is not "before" (TestFlight 12 Nov).
   const departBad = !!(loading && arrive && depart && Math.floor(Date.parse(depart) / 60_000) < Math.floor(Date.parse(arrive) / 60_000));
+  const offFrom = depart ?? arrive;
+  const withOff = duty && loading && !!offAlso;
+  const offBad = !!(withOff && offFrom && Math.floor(Date.parse(offAlso!) / 60_000) < Math.floor(Date.parse(offFrom) / 60_000));
+  const cantSave = departBad || offBad;
   const readArrive = rd?.arrive_at && clock(rd.arrive_at) !== clock(arrive) ? rd.arrive_at : null;
   const readDepart = loading && rd?.depart_at && clock(rd.depart_at) !== clock(depart) ? rd.depart_at : null;
   /** Where the times shown came from, so the office knows what it's confirming. */
@@ -592,7 +602,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   };
 
   const save = async (advance = true): Promise<boolean> => {
-    if (!arrive || departBad) return false;
+    if (!arrive || cantSave) return false;
     setSaving(true);
     try {
       const times = { arrive_at: arrive, ...(loading && depart ? { depart_at: depart } : {}), needs_check: false };
@@ -623,7 +633,11 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
         return true;
       }
       const changed = !row.stop || row.kind !== kind || clock(row.arrive) !== clock(arrive) || clock(row.depart) !== clock(loading ? depart : null);
-      if (!row.stop) {
+      if (withOff) {
+        // One screenshot, the load and the offload: the Load stop, and an Offload stop right after it.
+        if (row.stop) await operatorService.logEntryOffStop(trip.id, row.e.id);
+        await operatorService.logEntryToStop(trip.id, row.e.id, { action: 'new', name: newName(), stop_type: 'Pickup', ...times, offload_at: offAlso! });
+      } else if (!row.stop) {
         await operatorService.logEntryToStop(trip.id, row.e.id, { action: 'new', name: newName(), stop_type: kind, ...times });
       } else if (row.kind !== kind || (row.checked && changed)) {
         // Load ↔ offload, or a checked time corrected: the send comes off its stop and gets a new one.
@@ -636,7 +650,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
         }
       }
       onDone();
-      finish(`${kindWord(kind)} ${clock(arrive)}${loading && depart ? `–${clock(depart)}` : ''}`, { advance });
+      finish(`${kindWord(kind)} ${clock(arrive)}${loading && depart ? `–${clock(depart)}` : ''}${withOff ? ` · Offload ${clock(offAlso)}` : ''}`, { advance });
       return true;
     } catch (err) {
       Alert.alert('Could not save', getApiErrorMessage(err));
@@ -658,7 +672,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   const kc = effKind === 'Pickup' ? LOAD_C : OFF_C;
   /** "Sun 9 Nov": every time says its day (TestFlight 9 Nov: "arrived 9 Nov 23:00, left 10 Nov 01:00"). */
   const dayOf = (iso: string | null) => (iso ? f.dayMonth(iso) : '');
-  const timeBox = (which: 'arrive' | 'depart', label: string, value: string | null) => (
+  const timeBox = (which: 'arrive' | 'depart' | 'off', label: string, value: string | null) => (
     <TouchableOpacity style={[s.timeTab, editing === which && s.timeTabOn]} onPress={() => { tap(); if (which === 'depart' && !depart && arrive) setDepart(arrive); setEditing(editing === which ? null : which); }} accessibilityRole="button" accessibilityLabel={`${label} ${value ? `${dayOf(value)} ${clock(value)}` : 'not set'}, tap to change`}>
       <Text style={s.timeTabLabel}>{label}</Text>
       <Text style={[s.timeTabValue, !value && { color: MUTED }]}>{value ? clock(value) : 'Add'}</Text>
@@ -670,9 +684,10 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
     const move = (iso: string | null) => (iso ? new Date(Date.parse(iso) + days * 86_400_000).toISOString() : iso);
     if (editing === 'arrive') setArrive(move(arrive));
     else if (editing === 'depart') setDepart(move(depart));
+    else if (editing === 'off') setOffAlso(move(offAlso));
   };
   const longStay = loading ? longStayMin(arrive, depart) : null;
-  const editingValue = editing === 'arrive' ? arrive : editing === 'depart' ? depart : null;
+  const editingValue = editing === 'arrive' ? arrive : editing === 'depart' ? depart : editing === 'off' ? offAlso : null;
 
   return (
     <AppModal visible onClose={onClose} type="bottom-sheet" title={`${capital(noun)} ${pos} of ${rows.length}`} maxHeight="96%">
@@ -803,7 +818,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
               const on = kind === k;
               const c = k === 'Pickup' ? LOAD_C : OFF_C;
               return (
-                <TouchableOpacity key={k} style={[s.segBtn, on && { backgroundColor: c.bg, borderColor: c.fg }]} onPress={() => { tap(); setKind(k); if (k === 'Dropoff' && editing === 'depart') setEditing(null); }} accessibilityRole="radio" accessibilityState={{ selected: on }}>
+                <TouchableOpacity key={k} style={[s.segBtn, on && { backgroundColor: c.bg, borderColor: c.fg }]} onPress={() => { tap(); setKind(k); if (k === 'Dropoff') { setOffAlso(null); if (editing === 'depart' || editing === 'off') setEditing(null); } }} accessibilityRole="radio" accessibilityState={{ selected: on }}>
                   <Text style={[s.segText, on && { color: c.fg }]}>{kindWord(k)}</Text>
                 </TouchableOpacity>
               );
@@ -815,6 +830,22 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
           {timeBox('arrive', 'ARRIVED', arrive)}
           {loading ? timeBox('depart', 'LEFT', depart) : null}
         </View>
+        {/* One screenshot with the load and the offload (TRP-0593): both stops from it. */}
+        {duty && loading && arrive ? (
+          offAlso ? (
+            <View style={s.offRow}>
+              <View style={[s.kind, { backgroundColor: OFF_C.bg }]}><Text style={[s.kindText, { color: OFF_C.fg }]}>Offload</Text></View>
+              <View style={{ flex: 1 }}>{timeBox('off', 'OFFLOAD · SAME SCREENSHOT', offAlso)}</View>
+              <TouchableOpacity style={s.offX} onPress={() => { tap(); setOffAlso(null); if (editing === 'off') setEditing(null); }} accessibilityRole="button" accessibilityLabel="No offload on this screenshot">
+                <Text style={s.offXText}>✕</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <TouchableOpacity style={s.offAdd} onPress={() => { tap(); setOffAlso(offFrom); setEditing('off'); }} accessibilityRole="button">
+              <Text style={s.offAddText}>+ Offload on this screenshot too</Text>
+            </TouchableOpacity>
+          )
+        ) : null}
         {!editing ? <Text style={[s.source, aiNote ? { color: AI } : null]}>{aiNote ?? `${source === 'Read off the screenshot' ? '✓ Read off the screenshot' : source} · tap a time to change it`}</Text> : null}
         {read ? (
           <TouchableOpacity style={s.readChip} activeOpacity={0.75} onPress={() => (editing === 'arrive' ? setArrive(read) : setDepart(read))} accessibilityRole="button">
@@ -831,8 +862,8 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
           </View>
         ) : null}
         {editing ? (
-          <TimeWheel key={`${row.e.id}-${editing}`} value={clock(editing === 'arrive' ? arrive : depart) === '—' ? clock(row.e.at) : clock(editing === 'arrive' ? arrive : depart)}
-            onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c, arrive)) : setDepart(leftFromWheel(c)))} />
+          <TimeWheel key={`${row.e.id}-${editing}`} value={clock(editingValue) === '—' ? clock(row.e.at) : clock(editingValue)}
+            onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c, arrive)) : editing === 'off' ? setOffAlso(offFrom ? leftOnClock(offFrom, c, tz, offAlso) : withClock(c, offAlso)) : setDepart(leftFromWheel(c)))} />
         ) : null}
         {departBad ? (
           <View style={s.beforeBox}>
@@ -845,11 +876,21 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
             ) : null}
           </View>
         ) : null}
+        {offBad ? (
+          <View style={s.beforeBox}>
+            <Text style={s.error}>The offload is before the load — fix the offload time.</Text>
+            {leftNextDay(offFrom, offAlso) ? (
+              <TouchableOpacity style={s.nextDayBtn} onPress={() => { tap(); setOffAlso(leftNextDay(offFrom, offAlso)); }} accessibilityRole="button">
+                <Text style={s.nextDayText}>{`Offload after midnight? Move it to ${dayOf(leftNextDay(offFrom, offAlso)!)}`}</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
         {!departBad && longStay != null ? <Text style={s.warn}>Left is {stayText(longStay)} after arrived — check the day.</Text> : null}
       </ScrollView>
 
       <View style={s.footer}>
-        <TouchableOpacity style={[s.save, (saving || departBad || !!pending) && { opacity: 0.5 }]} disabled={saving || departBad || !!pending} onPress={() => { tap(); void save(); }} accessibilityRole="button"
+        <TouchableOpacity style={[s.save, (saving || cantSave || !!pending) && { opacity: 0.5 }]} disabled={saving || cantSave || !!pending} onPress={() => { tap(); void save(); }} accessibilityRole="button"
           accessibilityLabel={row.checked ? 'Save the corrected times' : 'The times are right: save them'}>
           <Check size={17} color="#fff" strokeWidth={3} />
           <Text style={s.saveText} numberOfLines={1}>{saving ? 'Saving…' : pending ? 'Opening the next one…' : row.checked ? 'Save changes' : 'Times are right · Save'}</Text>
@@ -857,7 +898,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
       </View>
       {/* Check and send in one go, so the office doesn't go to Notifications for it (Lazin, 11 Nov #9164). */}
       {onSend && upd ? (
-        <TouchableOpacity style={[s.saveSend, alreadySent && s.saveSendDone, (saving || departBad) && { opacity: 0.5 }]} disabled={saving || departBad}
+        <TouchableOpacity style={[s.saveSend, alreadySent && s.saveSendDone, (saving || cantSave) && { opacity: 0.5 }]} disabled={saving || cantSave}
           onPress={() => { tap(); void saveAndSend(); }} accessibilityRole="button"
           accessibilityLabel={`Save the times and send this ${noun} to ${customer} on WhatsApp`}>
           <MessageCircle size={17} color={alreadySent ? WA_INK : '#fff'} strokeWidth={2.4} />
@@ -907,6 +948,11 @@ const s = StyleSheet.create({
   moreText: { fontSize: 10.5, fontWeight: '800', color: '#fff' },
   kindRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   kind: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 },
+  offRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  offX: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F2F4F7' },
+  offXText: { fontSize: 15, fontWeight: '800', color: MUTED },
+  offAdd: { marginTop: 8, borderWidth: 1, borderStyle: 'dashed', borderColor: OFF_C.fg, borderRadius: 10, paddingVertical: 10, alignItems: 'center', backgroundColor: OFF_C.bg },
+  offAddText: { fontSize: 14, fontWeight: '800', color: OFF_C.fg },
   kindText: { fontSize: 12.5, fontWeight: '800' },
   times: { fontSize: 16, fontWeight: '800', color: INK, fontVariant: ['tabular-nums'] },
   dwell: { fontSize: 12.5, fontWeight: '600', color: MUTED },

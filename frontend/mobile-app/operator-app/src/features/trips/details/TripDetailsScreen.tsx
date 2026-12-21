@@ -522,17 +522,28 @@ export default function TripDetailsScreen() {
   // own customers' photos (Shipa, Horizon…) alike, with Save & send (Lazin #9344 / #9848, 17 Nov).
   const checkFlow = trip.driver_workflow === 'EXTERNAL_APP' || usesTripLog(trip);
   /** `docId`: the photo the time was asked from — its own send opens, not the stop's first (TestFlight 12 Nov). */
+  /**
+   * The one-by-one check only holds the driver's sends. A stop whose photos came another way (the
+   * stop's own photos, a moved photo) has nothing there: it opened the trip's first screenshot instead,
+   * so the stop could never be checked (TRP-0548, 21 Dec: "always shows the Khamis screenshot").
+   * Such a stop gets the stop-times sheet.
+   */
+  const inCheck = (stopId: string | null, docId: string | null = null) => {
+    const log = driverLogOf(trip);
+    if (docId) return log.some((e) => e.docs.some((d) => d.id === docId));
+    return !stopId || log.some((e) => e.stop_id === stopId);
+  };
   const openTimes = (stopId: string | null, docId: string | null = null) => {
     setViewer(null);
     setTimeout(() => {
-      if (checkFlow) { setTab('stops'); setReviewAsk({ stop: stopId, doc: docId, at: Date.now() }); return; }
+      if (checkFlow && inCheck(stopId, docId)) { setTab('stops'); setReviewAsk({ stop: stopId, doc: docId, at: Date.now() }); return; }
       setTimesStop(stopId);
       setCheckingTimes(true);
     }, 300);
   };
   const checkTimes = (stopId: string | null | undefined) => {
     // A stop's link → its screenshot in the one-by-one check; "Edit times" (no stop) → every stop's times, by hand.
-    if (checkFlow && stopId) { setReviewAsk({ stop: stopId, at: Date.now() }); return; }
+    if (checkFlow && stopId && inCheck(stopId)) { setReviewAsk({ stop: stopId, at: Date.now() }); return; }
     setTimesStop(stopId ?? null);
     setCheckingTimes(true);
   };
