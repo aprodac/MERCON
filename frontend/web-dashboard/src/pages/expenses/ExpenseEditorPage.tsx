@@ -596,7 +596,7 @@ export default function ExpenseEditorPage() {
                       <div className="max-w-sm space-y-1">
                         <Label className={label}>Advance</Label>
                         {driverAdvances.length === 0 ? (
-                          <p className="text-xs text-muted-foreground">This driver has no open advance. Give one from the trip's Driver kanakku, or choose "Driver's own money".</p>
+                          <p className="text-xs text-muted-foreground">This driver has no open advance. Give one from Advances, or choose "Driver's own money".</p>
                         ) : (
                           <Select value={form.advance_id || NONE} onValueChange={(v) => v && set('advance_id', v === NONE ? '' : v)}>
                             <SelectTrigger className="h-9 text-sm" aria-label="Advance"><SelectValue /></SelectTrigger>
@@ -613,7 +613,7 @@ export default function ExpenseEditorPage() {
                         <p className="text-[11px] text-muted-foreground">Counts as spent from the advance; the rest stays with the driver.</p>
                       </div>
                     ) : form.paid_by === 'own' ? (
-                      <p className="text-xs text-muted-foreground">Owed back to the driver. It shows in the trip's Driver kanakku, where it can be paid out of the advance.</p>
+                      <p className="text-xs text-muted-foreground">Owed back to the driver.</p>
                     ) : (
                     <>
                     <SegmentedControl

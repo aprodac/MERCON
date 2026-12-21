@@ -1,7 +1,7 @@
 import { dayInZone, monthlySetDay, shiftDay } from './monthlySet';
 import { customerPlaceName } from './updateHeadline';
 import { formatFleetStatusMessage, statusHeadline, type StatusTrip } from './statusMessage';
-import type { BoardTransit } from './tripTransit';
+import type { BoardProgress, BoardTransit } from './tripTransit';
 
 /**
  * Monthly "daily sets" — the grouping, counts, chips and WhatsApp text, shared
@@ -41,6 +41,8 @@ export interface MonthlyBoardTrip {
   loaded?: boolean;
   /** Late against the transit time (null/absent: not late, or no TT). */
   transit?: BoardTransit | null;
+  /** Last stop reached, next stop and its due time (GET /trips/monthly; absent on older servers). */
+  progress?: BoardProgress | null;
 }
 
 export interface MonthlyBoardCompany {
@@ -157,6 +159,31 @@ export function setStatusChip(t: MonthlyBoardTrip, tz: string): { label: string;
   if (k === 'leg2') return { label: 'Leg 2 · returning', tone: 'blue' };
   if (k === 'road') return { label: 'On the road', tone: 'blue' };
   return { label: 'Scheduled', tone: 'neutral' };
+}
+
+/**
+ * The card's detail line: "Loaded 23:41 · ✓ Hofuf left 03:10 · → Riyadh due 08:40" (owner 21 Dec:
+ * "which stop completed, which stop going, at what time loaded, due time"). Null when the trip
+ * has not started or is done (the chip says it).
+ */
+export function setProgressLine(t: MonthlyBoardTrip, tz: string): string | null {
+  const p = t.progress;
+  if (!p || DONE.has(t.status)) return null;
+  if (!p.last && !t.actual_start) return null;
+  const base = t.planned_start ? dayInZone(t.planned_start, tz) : null;
+  const clock = (iso: string) => {
+    const d = dayInZone(iso, tz);
+    const tag = base && d !== base ? ` (${new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'short' }).format(new Date(iso))})` : '';
+    return fmtClock(iso, tz) + tag;
+  };
+  const parts: string[] = [];
+  if (p.loaded_at) parts.push(`Loaded ${clock(p.loaded_at)}`);
+  if (p.last && !(p.loaded_at && p.last.at === p.loaded_at)) parts.push(`✓ ${p.last.name} ${p.last.left ? 'left' : 'arrived'} ${clock(p.last.at)}`);
+  if (p.next) {
+    const when = p.next.due ? ` due ${clock(p.next.due)}` : p.next.booked ? ` booked ${clock(p.next.booked)}` : '';
+    parts.push(`→ ${p.next.name}${when}`);
+  }
+  return parts.length ? parts.join(' · ') : null;
 }
 
 /** 45 → "45 m", 130 → "2 h 10 m". */

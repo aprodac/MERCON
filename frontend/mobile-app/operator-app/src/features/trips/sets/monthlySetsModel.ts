@@ -6,7 +6,7 @@
  */
 import {
   autoSetDayOf, busiestMonthlyCustomer, customerOfTrip, dayInZone, isSetMoved, extraTripsOn, firstAfterMidnightIndex, fmtClock, lateText, loadingSpan, previousSetBanner, setCounts,
-  setHeadline, setKindCounts, setStatusChip, setStatusKind, shiftDay, tripsInSet,
+  setHeadline, setKindCounts, setProgressLine, setStatusChip, setStatusKind, shiftDay, tripsInSet,
   type MonthlyBoardCompany, type MonthlyBoardTrip, type SetChipTone, type SetStatusKind,
 } from '@mercon/shared-types';
 
@@ -30,6 +30,8 @@ export interface SetRow {
   statusLine: string;
   /** When the truck really started, "11:05" (TestFlight 19 Dec: "show trip started time"). */
   startedAt: string | null;
+  /** "Loaded 23:41 · ✓ Hofuf left 03:10 · → Riyadh due 08:40" (owner 21 Dec), null before the start / when done. */
+  progress: string | null;
   /** Red pill: "Leg 1 late · 45 m" while running, "Delayed · 1 h 10 m over TT" once done (TestFlight 19 Dec). */
   late: string | null;
   headline: string;
@@ -98,6 +100,7 @@ export function buildSetView(
       chip: setStatusChip(t, tz),
       statusLine: statusLineOf(t, kind, afterMidnight, tz, now),
       startedAt: t.actual_start ? fmtClock(t.actual_start, tz) : null,
+      progress: setProgressLine(t, tz),
       late: t.transit?.finished_late_min
         ? `Delayed · ${lateText(t.transit.finished_late_min)} over TT`
         : t.transit?.late ? `Leg ${t.transit.late.leg + 1} late · ${lateText(t.transit.late.minutes)}` : null,

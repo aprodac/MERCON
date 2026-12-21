@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import { DriverMonthKanakku } from '@/components/drivers/DriverMonthKanakku';
+import { useKanakkuEnabled } from '@/hooks/useBranding';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -317,6 +318,7 @@ function RealDocumentPreviewMiddleBox({
 }
 
 export default function DriverDetailsPage() {
+  const kanakkuEnabled = useKanakkuEnabled();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -385,7 +387,10 @@ export default function DriverDetailsPage() {
     const onTimeCount = finished.filter((t: any) => (t.status || '').toLowerCase() !== 'delayed' && !t.is_delayed).length;
     // Only finished trips earn the driver charge — a cancelled trip pays nothing
     // (same rule as the Drivers list and GET /drivers/payouts).
-    const totalPayout = finished.reduce((acc: number, t: any) => acc + toNum(t.driver_payout ?? t.driver_charge), 0);
+    // A co-driver earns the co-driver payout; a trip handed over, or stops covered for
+    // another driver, pay the trip's driver, not this one.
+    const payoutOf = (t: any) => (!t.driver_role || t.driver_role === 'driver' ? toNum(t.driver_payout ?? t.driver_charge) : t.driver_role === 'co_driver' ? toNum(t.co_driver_payout) : 0);
+    const totalPayout = finished.reduce((acc: number, t: any) => acc + payoutOf(t), 0);
     const totalDist = trips.reduce((acc: number, t: any) => acc + toNum(t.planned_distance ?? t.distance), 0);
 
     return {
@@ -425,7 +430,9 @@ export default function DriverDetailsPage() {
       status: t.status as string,
       customerName: t.customer?.name || EMPTY,
       customerLogo: t.customer?.logo_url || null,
-      driverPayout: fmtSar(t.driver_payout ?? t.driver_charge),
+      driverPayout: !t.driver_role || t.driver_role === 'driver' ? fmtSar(t.driver_payout ?? t.driver_charge) : t.driver_role === 'co_driver' ? fmtSar(t.co_driver_payout) : EMPTY,
+      // Trips this driver drove without being the trip's driver (see GET /drivers/:id)
+      payoutLabel: t.driver_role === 'co_driver' ? 'Co-driver' : t.driver_role === 'handed_over' ? 'Handed over' : t.driver_role === 'stops' ? 'Covered stops' : 'Driver Payout',
     };
   }), [filteredTripsRaw, tz]);
 
@@ -713,7 +720,7 @@ export default function DriverDetailsPage() {
                     key={t.id}
                     refId={t.ref_id}
                     status={t.status}
-                    amountLabel="Driver Payout"
+                    amountLabel={t.payoutLabel}
                     amount={t.driverPayout}
                     origin={t.origin}
                     destination={t.destination}
@@ -838,9 +845,11 @@ export default function DriverDetailsPage() {
         </div>
 
         {/* The driver's month: trips, bata, advances and what is left to settle */}
-        <div className="mt-4">
-          <DriverMonthKanakku driverId={driver.id} />
-        </div>
+        {kanakkuEnabled && (
+          <div className="mt-4">
+            <DriverMonthKanakku driverId={driver.id} />
+          </div>
+        )}
 
         <DriverPhoneSheet driverId={driver.id} driverName={driverName} open={phoneSheetOpen} onOpenChange={setPhoneSheetOpen} />
 
