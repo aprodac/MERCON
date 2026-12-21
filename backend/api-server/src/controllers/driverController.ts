@@ -362,10 +362,40 @@ export const getDriverById = async (req: Request, res: Response) => {
       select: DOCUMENT_LIST_SELECT,
     });
 
+    // Trips the driver drove without being the trip's driver: as co-driver, a trip
+    // handed over to someone else, or stops they ran for another driver. Without
+    // these a driver who only covered or shared trips showed "No trips found".
+    let trips: any[] = (driver as any).trips ?? [];
+    if (req.query.mode !== 'lookup') {
+      const have = new Set(trips.map((t: any) => t.id));
+      const others = await prisma.trip.findMany({
+        where: {
+          deletedAt: null,
+          status: { notIn: ['Cancelled'] },
+          id: { notIn: [...have] },
+          OR: [
+            { co_driver_id: driver.id },
+            { original_driver_id: driver.id },
+            { stops: { some: { executorDriverId: driver.id, deletedAt: null } } },
+          ],
+        },
+        take: 100,
+        orderBy: { planned_start: 'desc' },
+        include: { vehicle: true, customer: true, stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' } } },
+      });
+      if (others.length) {
+        const role = (t: any) => (t.co_driver_id === driver.id ? 'co_driver' : t.original_driver_id === driver.id ? 'handed_over' : 'stops');
+        trips = [...trips.map((t: any) => ({ ...t, driver_role: 'driver' })), ...others.map((t: any) => ({ ...t, driver_role: role(t) }))]
+          .sort((x: any, y: any) => new Date(y.planned_start).getTime() - new Date(x.planned_start).getTime())
+          .slice(0, 100);
+      }
+    }
+
     res.json({
       success: true,
       data: {
         ...driver,
+        ...(req.query.mode !== 'lookup' ? { trips } : {}),
         user: withoutPasswordHash(driver.user),
         hasAccountPassword: Boolean(driver.user?.password_hash),
         documents,

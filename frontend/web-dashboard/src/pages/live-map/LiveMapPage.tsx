@@ -205,10 +205,27 @@ export default function LiveMapPage() {
     return { active, planned, attention, done, fleet };
   }, [openTrips, reasonsById, doneQ.data, units, fleetFilter, textQuery, dayKey, today]);
 
+  // Scheduled tab: pick a day to see only that day's trips (owner 21 Dec: "select date and see scheduled").
+  const [schedDay, setSchedDay] = useState<string | null>(null);
+  const schedDays = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const t of lists.planned) if (t.planned_start && t.status !== 'Draft') {
+      const k = dayKey(new Date(t.planned_start));
+      m.set(k, (m.get(k) ?? 0) + 1);
+    }
+    return [...m.entries()].sort(([a], [b]) => a.localeCompare(b));
+  }, [lists.planned, dayKey]);
   const scheduleGroups = useMemo(
-    () => groupSchedule(lists.planned, dayKey, (k) => formatInDeploymentTz(new Date(`${k}T12:00:00Z`), 'UTC', 'EEEE d MMM'), now),
-    [lists.planned, dayKey, now],
+    () => groupSchedule(
+      schedDay ? lists.planned.filter((t) => t.planned_start && t.status !== 'Draft' && dayKey(new Date(t.planned_start)) === schedDay) : lists.planned,
+      dayKey, (k) => formatInDeploymentTz(new Date(`${k}T12:00:00Z`), 'UTC', 'EEEE d MMM'), now,
+    ),
+    [lists.planned, dayKey, now, schedDay],
   );
+  const schedDayLabel = (k: string) => {
+    const tomorrow = dayKey(new Date(now + 86_400_000));
+    return k === today ? 'Today' : k === tomorrow ? 'Tomorrow' : formatInDeploymentTz(new Date(`${k}T12:00:00Z`), 'UTC', 'EEE d MMM');
+  };
 
   const placeResults = useMemo<{ data: PlaceResultsData; areas: MapArea[]; keys: Set<string> } | null>(() => {
     if (placeSearch.kind === 'near' && placeSearch.status === 'ready' && placeSearch.place) {
@@ -556,7 +573,31 @@ export default function LiveMapPage() {
     lists.attention.length ? <div className="space-y-2">{lists.attention.map(renderTrip)}</div>
       : <Empty title="All clear" hint="No delays, late starts, missing drivers or lost GPS right now." good />
   ) : tab === 'scheduled' ? (
-    scheduleGroups.length ? (
+    <div className="space-y-3">
+      {/* Day picker: all, or one day's trips (owner 21 Dec) */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {[null, ...schedDays.map(([k]) => k).slice(0, 6)].map((k) => (
+          <button
+            key={k ?? 'all'}
+            type="button"
+            onClick={() => setSchedDay(k)}
+            className={cn(
+              'rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors',
+              schedDay === k ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900' : 'border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800',
+            )}
+          >
+            {k ? `${schedDayLabel(k)} · ${schedDays.find(([d]) => d === k)?.[1] ?? 0}` : 'All days'}
+          </button>
+        ))}
+        <input
+          type="date"
+          aria-label="Pick a day"
+          value={schedDay ?? ''}
+          onChange={(e) => setSchedDay(e.target.value || null)}
+          className="h-7 rounded-full border border-slate-200 bg-transparent px-2.5 text-[11px] font-semibold text-slate-600 dark:border-slate-700 dark:text-slate-300"
+        />
+      </div>
+    {scheduleGroups.length ? (
       <div className="space-y-4">
         {scheduleGroups.map((g) => (
           <section key={g.key}>
@@ -571,7 +612,8 @@ export default function LiveMapPage() {
           </section>
         ))}
       </div>
-    ) : <Empty title={query ? 'No scheduled trips match' : 'Nothing scheduled'} hint="Create a trip to plan the next run." />
+    ) : <Empty title={query ? 'No scheduled trips match' : schedDay ? `Nothing scheduled ${schedDayLabel(schedDay) === 'Today' || schedDayLabel(schedDay) === 'Tomorrow' ? schedDayLabel(schedDay).toLowerCase() : `on ${schedDayLabel(schedDay)}`}` : 'Nothing scheduled'} hint="Create a trip to plan the next run." />}
+    </div>
   ) : tab === 'done' ? (
     lists.done.length ? <div className="space-y-2">{lists.done.map(renderTrip)}</div>
       : <Empty title="No trips completed today yet" />

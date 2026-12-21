@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { useKanakkuEnabled } from '@/hooks/useBranding';
 
 import { SettingsPage as SettingsShell, SettingsRow, SettingsSection } from '@/components/settings/SettingsKit';
 import Btn from '@/components/ui/Btn';
@@ -37,6 +38,7 @@ const VERSION_RE = /^[0-9]{1,4}([.][0-9]{1,4}){0,3}$/;
 const errorMessage = (err: any, fallback: string) => err?.response?.data?.error?.message || err?.message || fallback;
 
 export default function SettingsPage() {
+  const kanakkuEnabled = useKanakkuEnabled();
   const queryClient = useQueryClient();
 
   const { data: user } = useQuery({ queryKey: ['auth', 'me'], queryFn: authService.getMe });
@@ -309,6 +311,7 @@ export default function SettingsPage() {
         </SettingsRow>
       </SettingsSection>
 
+      {kanakkuEnabled && (
       <SettingsSection
         title="Driver bata"
         description={canEditTimezone
@@ -334,6 +337,7 @@ export default function SettingsPage() {
           />
         </SettingsRow>
       </SettingsSection>
+      )}
 
       <SettingsSection
         title="Driver app"
