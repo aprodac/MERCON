@@ -405,3 +405,44 @@ export function monthlyBoardTransit(trip: TransitTrip & { status?: string | null
   if (!late && done) late = { leg: done.leg, minutes: done.overMin };
   return late ? { late, finished_late_min: null } : null;
 }
+
+/** Where a trip is on its route, for a roster card (GET /trips/monthly `progress`). */
+export interface BoardProgress {
+  /** When the truck left its loading (or, with no Left, arrived there). */
+  loaded_at: string | null;
+  /** The last stop reached, and when (left if it has left, else arrived). */
+  last: { name: string; at: string; left: boolean } | null;
+  /** The stop it is going to now, its due time by the TT (null with no TT) and its booked time. */
+  next: { name: string; due: string | null; booked: string | null; load: boolean } | null;
+}
+
+const displayName = (s: TransitStop) => {
+  const loc = (s.location ?? null) as { name?: string | null } | null;
+  return (loc?.name || s.location_name || '').replace(/\[RETURN:.*?\]/gi, '').trim();
+};
+const iso = (d: When | Date | null | undefined) => (d ? new Date(d as string | Date).toISOString() : null);
+
+/**
+ * Which stop is done, which is next and when it is due (owner 21 Dec, Monthly trips:
+ * "give detail .. which stop completed, which stop going, at what time loaded, due time").
+ */
+export function boardProgress(trip: TransitTrip & { status?: string | null }, now: number = Date.now()): BoardProgress | null {
+  if (trip.status === 'Cancelled' || trip.status === 'Draft') return null;
+  const st = routeStops(trip.stops);
+  if (!st.length) return null;
+  const plan = transitPlan(trip);
+  const load = st.findIndex((s) => (s.stop_type ?? '').toLowerCase() === 'pickup');
+  const ls = load >= 0 ? st[load] : null;
+  let reached = -1;
+  st.forEach((s, i) => { if (s.actual_arrival || s.actual_departure) reached = i; });
+  const last = reached >= 0 ? st[reached] : null;
+  const ni = nextStopVerdict(trip, now)?.index ?? -1;
+  const next = ni >= 0 ? st[ni] : null;
+  return {
+    loaded_at: ls ? iso(ls.actual_departure ?? ls.actual_arrival) : null,
+    last: last ? { name: displayName(last), at: iso(last.actual_departure ?? last.actual_arrival)!, left: !!last.actual_departure } : null,
+    next: next
+      ? { name: displayName(next), due: iso(plan[ni]?.due), booked: iso(next.planned_arrival), load: (next.stop_type ?? '').toLowerCase() === 'pickup' }
+      : null,
+  };
+}

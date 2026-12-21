@@ -47,7 +47,7 @@ import StatusBadge from '@/components/ui/StatusBadge';
 import DriverImageUploader from '@/components/ui/DriverImageUploader';
 import { cn } from '@/lib/utils';
 import { driverIdFormats, isValidDriverLicence, isValidDriverPhone } from '@mercon/shared-types';
-import { useDeploymentCountry } from '@/hooks/useBranding';
+import { useDeploymentCountry, useKanakkuEnabled } from '@/hooks/useBranding';
 
 export interface DriverDocumentFile {
   id: string;
@@ -57,6 +57,7 @@ export interface DriverDocumentFile {
 }
 
 export default function EditDriverPage() {
+  const kanakkuEnabled = useKanakkuEnabled();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -483,7 +484,7 @@ export default function EditDriverPage() {
                       )}
                     </div>
 
-                    <div className="space-y-1">
+                    {kanakkuEnabled && <div className="space-y-1">
                       <Label htmlFor="bata_per_day" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                         Bata per day
                       </Label>
@@ -498,7 +499,7 @@ export default function EditDriverPage() {
                         className="h-8 text-xs font-medium"
                       />
                       <p className="text-[10px] text-slate-400">Daily allowance on the road. Empty uses the company rate.</p>
-                    </div>
+                    </div>}
                   </div>
                 </div>
 

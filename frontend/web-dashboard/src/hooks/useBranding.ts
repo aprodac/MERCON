@@ -51,3 +51,12 @@ export function useDeploymentCountry(): string {
   const { data } = useBranding();
   return (data?.defaultCountryCode || 'SA').toUpperCase();
 }
+
+/**
+ * Driver bata & kanakku (trip advance / bata / balance) was built for an Indian
+ * (Tamil Nadu) company on Linaul. It is not part of the Saudi deployments
+ * (Mercon): shown only where the deployment's country is India.
+ */
+export function useKanakkuEnabled(): boolean {
+  return useDeploymentCountry() === 'IN';
+}

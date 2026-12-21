@@ -101,3 +101,30 @@ describe('Daily sets — whole journey for JDL on 9 Nov', () => {
     expect(g.trips.find((t) => t.id === c.id)!.date).toBe('2026-11-10');
   });
 });
+
+// Owner 21 Dec, Monthly trips: "which stop completed, which stop going, at what time loaded, due time".
+import { boardProgress, setProgressLine } from '@mercon/shared-types';
+describe('progress line', () => {
+  const tz = 'Asia/Riyadh';
+  // TRP-0597: Riyadh → Hofuf → Riyadh, booked 23:30, TT 4 h each way; loaded 23:41, at Hofuf 03:20.
+  const stops = [
+    { stop_sequence: 1, stop_type: 'Pickup', location_name: 'Riyadh', planned_arrival: '2026-12-20T20:30:00Z', actual_arrival: '2026-12-20T20:30:00Z', actual_departure: '2026-12-20T20:41:00Z', leg_index: 0 },
+    { stop_sequence: 2, stop_type: 'Dropoff', location_name: 'Hofuf', planned_arrival: '2026-12-21T00:30:00Z', actual_arrival: '2026-12-21T00:20:00Z', actual_departure: '2026-12-21T00:50:00Z', leg_index: 0 },
+    { stop_sequence: 3, stop_type: 'Pickup', location_name: 'Hofuf', planned_arrival: '2026-12-21T01:00:00Z', actual_arrival: '2026-12-21T00:50:00Z', actual_departure: '2026-12-21T00:55:00Z', leg_index: 1 },
+    { stop_sequence: 4, stop_type: 'Dropoff', location_name: 'Riyadh', planned_arrival: '2026-12-21T05:00:00Z', leg_index: 1 },
+  ];
+  const base = { status: 'InTransit', rate_category: 'ROUND TRIP', planned_start: '2026-12-20T20:30:00Z', actual_start: '2026-12-20T20:10:00Z', stops };
+  it('says loaded, the last stop done and the next stop with its due time', () => {
+    const progress = boardProgress(base, Date.parse('2026-12-21T02:00:00Z'));
+    expect(progress?.next?.name).toBe('Riyadh');
+    const line = setProgressLine({ ...base, progress, actual_end: null } as unknown as MonthlyBoardTrip, tz);
+    expect(line).toContain('Loaded 23:41');
+    expect(line).toContain('✓ Hofuf left 03:55 (21 Dec)');
+    expect(line).toMatch(/→ Riyadh due \d\d:\d\d \(21 Dec\)/);
+  });
+  it('shows nothing before the start or once done', () => {
+    const fresh = { ...base, actual_start: null, stops: stops.map((s) => ({ ...s, actual_arrival: undefined, actual_departure: undefined })) };
+    expect(setProgressLine({ ...fresh, progress: boardProgress(fresh) } as unknown as MonthlyBoardTrip, tz)).toBeNull();
+    expect(setProgressLine({ ...base, status: 'Completed', progress: boardProgress(base) } as unknown as MonthlyBoardTrip, tz)).toBeNull();
+  });
+});

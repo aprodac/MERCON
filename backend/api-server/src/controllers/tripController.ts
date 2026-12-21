@@ -2,7 +2,7 @@ import { logAuditEvent } from '../services/auditService';
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
-import { DISPATCH_RULES, TRIP_LOG_OPERATION, dutyStopsShown, monthlyBoardTransit, monthlyTripShare, normalizeAssistantConfig, planStopsEdit, tripEnds, tripDutyCategory } from '@mercon/shared-types';
+import { DISPATCH_RULES, TRIP_LOG_OPERATION, dutyStopsShown, boardProgress, monthlyBoardTransit, monthlyTripShare, normalizeAssistantConfig, planStopsEdit, tripEnds, tripDutyCategory } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
@@ -3733,6 +3733,8 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         // Late against the transit time: a leg running late now, or a finished trip that went over
         // (TestFlight 19 Dec: "first leg is delayed .. show it", "trip was delayed, show it as completed (delayed)").
         transit: monthlyBoardTransit({ ...trip, rate_category: trip.rate_category ?? trip.quotation?.line_type ?? null }, boardNow),
+        // Last stop reached, next stop and its due time (owner 21 Dec: "which stop completed, which stop going, loaded, due time").
+        progress: boardProgress({ ...trip, rate_category: trip.rate_category ?? trip.quotation?.line_type ?? null }, boardNow),
         vehicle: trip.vehicle,
         vehicle_type: trip.vehicle_type ?? trip.quotation?.source_vehicle_label ?? trip.quotation?.vehicle_class ?? null,
         rate_category: trip.rate_category ?? trip.quotation?.line_type ?? null,

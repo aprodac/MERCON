@@ -13,7 +13,7 @@ import { useDeploymentTimezone } from '@/lib/datetime';
 import { tripService, type MonthlyBoardCompany } from '@/services/tripService';
 import { formatLocationClean } from './monthlyBoardUtils';
 import {
-  busiestMonthlyCustomer, loadingSpan, loadingTime, previousSetBanner, setCounts, setStatusChip,
+  busiestMonthlyCustomer, loadingSpan, loadingTime, previousSetBanner, setCounts, setProgressLine, setStatusChip,
   setWhatsAppMessage, tripsInSet, type SetChipTone,
 } from './monthlySets';
 
@@ -215,6 +215,7 @@ export default function DailySetsPanel() {
               const chip = setStatusChip(t, tz);
               const lt = loadingTime(t, day, tz);
               const k = KIND[setStatusKind(t)];
+              const progress = setProgressLine(t, tz);
               return (
                 <Fragment key={t.id}>
                   {i === midnight && i > 0 && (
@@ -242,6 +243,10 @@ export default function DailySetsPanel() {
                       <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
                         {statusHeadline({ from: formatLocationClean(t.origin), to: formatLocationClean(t.destination), vehicleClass: null, lineType: t.rate_category })}
                       </p>
+                      {/* Where it is: loaded at, last stop done, next stop and its due time by the TT */}
+                      {progress && (
+                        <p className="mt-1 truncate text-[11px] font-semibold text-slate-700 dark:text-slate-300" title={progress}>{progress}</p>
+                      )}
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1.5">
                       <span className="text-base font-extrabold tabular-nums text-slate-900 dark:text-slate-100">

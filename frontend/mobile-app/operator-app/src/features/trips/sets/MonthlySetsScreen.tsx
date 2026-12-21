@@ -139,6 +139,8 @@ function Card({ row, onOpen, onCheck, onActions, showCustomer, picked }: { row: 
           <MoreHorizontal size={18} color={MUTED} />
         </TouchableOpacity>}
       </View>
+      {/* Where it is now: loaded, last stop done, next stop and its due time by the TT (owner 21 Dec). */}
+      {row.progress ? <Text style={s.progress} numberOfLines={2}>{row.progress}</Text> : null}
       {started && (row.stopsTotal > 0 || phone) ? (
         <View style={s.cardBottom}>
           {row.stopsTotal > 0 ? (
@@ -463,6 +465,7 @@ const s = StyleSheet.create({
   faceRing: { width: 48, height: 48, borderRadius: 24, borderWidth: 2.5, alignItems: 'center', justifyContent: 'center' },
   name: { color: INK, fontWeight: '800', fontSize: 15 },
   route: { color: MUTED, fontSize: 12.5, fontWeight: '600', marginTop: 2, lineHeight: 17 },
+  progress: { color: INK, fontSize: 12.5, fontWeight: '700', marginTop: 8, lineHeight: 17 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, flexWrap: 'wrap' },
   plate: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#F1F1F4', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4 },
   plateText: { color: INK, fontSize: 12, fontWeight: '800', letterSpacing: 0.3, fontVariant: ['tabular-nums'] },
