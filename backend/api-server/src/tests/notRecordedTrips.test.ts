@@ -6,18 +6,23 @@ import { isNotRecorded, recordedTimes } from '../services/notRecordedTrips';
 const TZ = 'Asia/Riyadh';
 // 9 Dec 2026, 10:00 in Riyadh (UTC+3).
 const NOW = new Date('2026-12-09T07:00:00Z');
-const t = (start: string | null, extra: Partial<{ status: TripStatus; actual_start: Date | null; driver_workflow_state: string | null }> = {}) => ({
-  status: TripStatus.Scheduled, planned_start: start ? new Date(start) : null, actual_start: null, driver_workflow_state: null, ...extra,
+const t = (start: string | null, extra: Partial<{ status: TripStatus; actual_start: Date | null; driver_workflow_state: string | null; planned_end: Date | null }> = {}) => ({
+  status: TripStatus.Scheduled, planned_start: start ? new Date(start) : null, planned_end: null, actual_start: null, driver_workflow_state: null, ...extra,
 });
 
 describe('isNotRecorded', () => {
-  it('a never-started trip from an earlier day is not recorded', () => {
+  it('a never-started trip a day past its planned end is not recorded', () => {
     assert.equal(isNotRecorded(t('2026-12-06T05:00:00Z'), TZ, NOW), true);
-    assert.equal(isNotRecorded(t('2026-12-08T20:59:00Z'), TZ, NOW), true); // 23:59 on 8 Dec in Riyadh
+    assert.equal(isNotRecorded(t('2026-12-08T06:59:00Z'), TZ, NOW), true); // 24 h 01 ago
   });
-  it("today's trips are not, even if already late", () => {
-    assert.equal(isNotRecorded(t('2026-12-08T21:00:00Z'), TZ, NOW), false); // 00:00 on 9 Dec in Riyadh
+  it('a late-night trip stays the driver\'s past midnight (TRP-0597, 23:30 → 00:20)', () => {
+    const now = new Date('2026-12-20T21:20:00Z'); // 00:20 on 21 Dec in Riyadh
+    assert.equal(isNotRecorded(t('2026-12-20T20:30:00Z'), TZ, now), false); // 23:30 on 20 Dec
+    assert.equal(isNotRecorded(t('2026-12-08T20:59:00Z'), TZ, NOW), false); // 23:59 yesterday, 10 h ago
     assert.equal(isNotRecorded(t('2026-12-09T03:00:00Z'), TZ, NOW), false);
+  });
+  it('counts from the planned end when there is one', () => {
+    assert.equal(isNotRecorded(t('2026-12-07T05:00:00Z', { planned_end: new Date('2026-12-08T12:00:00Z') }), TZ, NOW), false);
   });
   it('a trip late to start (Delayed, never started) counts, a started one does not', () => {
     assert.equal(isNotRecorded(t('2026-12-06T05:00:00Z', { status: TripStatus.Delayed }), TZ, NOW), true);

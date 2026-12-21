@@ -33,6 +33,12 @@ export interface MonthlyBoardTrip {
   destination: string | null;
   /** Stops finished / total (for the stop dots). */
   stops?: { done: number; total: number } | null;
+  /**
+   * The truck has left its loading (the loading stop's Left is set, or a later stop was reached).
+   * Read from the stops, not the status: the status can lag (TestFlight 20 Dec, TRP-0618: started,
+   * loaded and left at 12:27, the set still said "Scheduled", then "Loading").
+   */
+  loaded?: boolean;
   /** Late against the transit time (null/absent: not late, or no TT). */
   transit?: BoardTransit | null;
 }
@@ -125,7 +131,7 @@ export function setCounts(trips: MonthlyBoardTrip[]): SetCounts {
     if (DONE.has(t.status)) c.done += 1;
     // Delayed but never started is late to start, not running (TestFlight 13 Nov: Safi Ullah's
     // 20:00 duty, "not started yet but showing in Running" — 6 running, 0 to start).
-    else if (RUNNING.has(t.status) && !(t.status === 'Delayed' && !t.actual_start)) c.running += 1;
+    else if ((RUNNING.has(t.status) || !!t.actual_start || !!t.loaded) && !(t.status === 'Delayed' && !t.actual_start)) c.running += 1;
     else c.scheduled += 1;
   }
   return c;
@@ -145,12 +151,11 @@ export function setStatusChip(t: MonthlyBoardTrip, tz: string): { label: string;
   }
   if (t.status === 'Delayed') return { label: 'Delayed', tone: 'red' };
   if (t.transit?.late) return { label: `Leg ${t.transit.late.leg + 1} late · ${lateText(t.transit.late.minutes)}`, tone: 'red' };
-  if (t.status === 'Loading') return { label: 'Loading', tone: 'amber' };
-  if (t.status === 'InTransit') {
-    return RETURN_STATES.has(t.driver_workflow_state ?? '')
-      ? { label: 'Leg 2 · returning', tone: 'blue' }
-      : { label: 'On the road', tone: 'blue' };
-  }
+  const k = setStatusKind(t);
+  // "Started the trip" keeps the status Scheduled (going to pickup): it says Started, not Scheduled.
+  if (k === 'loading') return { label: t.status === 'Loading' ? 'Loading' : 'Started', tone: 'amber' };
+  if (k === 'leg2') return { label: 'Leg 2 · returning', tone: 'blue' };
+  if (k === 'road') return { label: 'On the road', tone: 'blue' };
   return { label: 'Scheduled', tone: 'neutral' };
 }
 
@@ -240,16 +245,19 @@ export function busiestMonthlyCustomer(companies: MonthlyBoardCompany[]): string
 export type SetStatusKind = 'done' | 'leg2' | 'road' | 'loading' | 'delayed' | 'scheduled';
 
 /** Machine-readable twin of setStatusChip (drives colours and the ring segments). */
-export function setStatusKind(t: Pick<MonthlyBoardTrip, 'status' | 'driver_workflow_state'>): SetStatusKind {
+export function setStatusKind(t: Pick<MonthlyBoardTrip, 'status' | 'driver_workflow_state'> & Partial<Pick<MonthlyBoardTrip, 'actual_start' | 'loaded'>>): SetStatusKind {
   if (DONE.has(t.status)) return 'done';
   if (t.status === 'Delayed') return 'delayed';
-  if (t.status === 'Loading') return 'loading';
-  if (t.status === 'InTransit') return RETURN_STATES.has(t.driver_workflow_state ?? '') ? 'leg2' : 'road';
+  const back = RETURN_STATES.has(t.driver_workflow_state ?? '');
+  // Left the loading: on the road, whatever the status says (TRP-0618, 20 Dec).
+  if (t.status === 'InTransit' || t.loaded) return back ? 'leg2' : 'road';
+  // Started: at least loading, never "Scheduled".
+  if (t.status === 'Loading' || t.actual_start) return 'loading';
   return 'scheduled';
 }
 
 /** Ring segments: how many trips are in each state (done / leg 2 / on road / loading / scheduled). */
-export function setKindCounts(trips: Pick<MonthlyBoardTrip, 'status' | 'driver_workflow_state'>[]): Record<SetStatusKind, number> {
+export function setKindCounts(trips: (Pick<MonthlyBoardTrip, 'status' | 'driver_workflow_state'> & Partial<Pick<MonthlyBoardTrip, 'actual_start' | 'loaded'>>)[]): Record<SetStatusKind, number> {
   const c: Record<SetStatusKind, number> = { done: 0, leg2: 0, road: 0, loading: 0, delayed: 0, scheduled: 0 };
   for (const t of trips) c[setStatusKind(t)] += 1;
   return c;

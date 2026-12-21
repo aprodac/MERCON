@@ -77,6 +77,9 @@ describe('Daily sets — whole journey for JDL on 9 Nov', () => {
     expect(setStatusChip(a, TZ)).toEqual({ label: 'Done · 20:00', tone: 'green' });
     expect(setStatusChip({ ...b, driver_workflow_state: 'IN_TRANSIT_RETURN' }, TZ).label).toBe('Leg 2 · returning');
     expect(setStatusChip(c, TZ).label).toBe('Scheduled');
+    // TRP-0618 (TestFlight 20 Dec): the status lags; the stops say where the truck is.
+    expect(setStatusChip({ ...c, actual_start: '2026-12-20T09:27:00Z' }, TZ).label).toBe('Started');
+    expect(setStatusChip({ ...c, status: 'Loading', actual_start: '2026-12-20T09:27:00Z', loaded: true }, TZ).label).toBe('On the road');
   });
   it('Send set on WhatsApp = one message with exactly the set trips', () => {
     const set = tripsInSet(companies, 'jdl', '2026-11-09', TZ);

@@ -894,6 +894,8 @@ export const logEntryToStopBody = z.object({
   // Times read off the screenshots, saved when the operator taps Confirm.
   arrive_at: z.string().datetime({ offset: true }).optional(),
   depart_at: z.string().datetime({ offset: true }).optional(),
+  /** A Load whose screenshot also shows the offload: an Offload stop right after it, at this time. */
+  offload_at: z.string().datetime({ offset: true }).optional(),
   /** The read was not sure: the times are saved but still shown as "to confirm". */
   needs_check: z.boolean().optional(),
   /**

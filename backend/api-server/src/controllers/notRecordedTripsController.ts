@@ -4,7 +4,7 @@ import { StopType, TripStatus } from '@prisma/client';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { deploymentTimezone } from '../services/sameDayTrips';
-import { NOT_RECORDED_STATUSES, isNotRecorded, recordedTimes } from '../services/notRecordedTrips';
+import { NOT_RECORDED_AFTER_H, NOT_RECORDED_STATUSES, isNotRecorded, recordedTimes } from '../services/notRecordedTrips';
 import { completeTripAndInvoice } from '../services/tripLifecycle';
 import { logAuditEvent } from '../services/auditService';
 
@@ -52,14 +52,23 @@ async function findNotRecorded(where: Record<string, unknown> = {}) {
       is_third_party: false,
       status: { in: NOT_RECORDED_STATUSES },
       actual_start: null,
-      // Before the start of today in any zone; isNotRecorded makes the exact day check.
-      planned_start: { lt: now },
+      // isNotRecorded makes the exact check (a day past the planned end).
+      planned_start: { lt: new Date(now.getTime() - NOT_RECORDED_AFTER_H * 3_600_000) },
     },
     select: tripSelect,
     orderBy: [{ planned_start: 'asc' }, { createdAt: 'asc' }],
     take: 500,
   });
-  return rows.filter((t) => isNotRecorded(t, tz, now));
+  const late = rows.filter((t) => isNotRecorded(t, tz, now));
+  if (!late.length) return late;
+  // Anything from the driver on it (a screenshot, a photo) means it was recorded (owner, 21 Dec).
+  const sent = await prisma.document.findMany({
+    where: { entity_type: 'Trip', entity_id: { in: late.map((t) => t.id) }, deletedAt: null },
+    select: { entity_id: true },
+    distinct: ['entity_id'],
+  });
+  const withDocs = new Set(sent.map((d) => d.entity_id));
+  return late.filter((t) => !withDocs.has(t.id));
 }
 
 const shortPlace = (s?: string | null) => (s ? s.split(',')[0].trim() : null);

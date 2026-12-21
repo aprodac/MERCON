@@ -1,10 +1,15 @@
 import { TripStatus } from '@prisma/client';
-import { dateInZone } from '@mercon/shared-types';
-import { tripDay, tripHasStarted } from './sameDayTrips';
+import { tripHasStarted } from './sameDayTrips';
 
 /**
- * A trip is "not recorded" when its day (deployment time zone) has passed and
- * the driver never started it in the app. Usually the driver did the trip on
+ * A trip is "not recorded" when a full day has passed since it was due to end
+ * (its planned end, else its planned start) and the driver never started it in
+ * the app.
+ *
+ * Not "its calendar day has passed" (owner, 21 Dec: TRP-0597 at 23:30 and
+ * TRP-0601 at 23:55 became "not recorded" at midnight, half an hour later,
+ * while the drivers were on them; their apps jumped to the next trips and the
+ * screenshots landed on TRP-0598 / TRP-0602). Usually the driver did the trip on
  * the road and simply never opened the app; sometimes it never happened.
  *
  * Such a trip is no longer offered to the driver (the driver app shows today's
@@ -15,19 +20,24 @@ import { tripDay, tripHasStarted } from './sameDayTrips';
 /** Statuses a never-started trip can still have. */
 export const NOT_RECORDED_STATUSES: TripStatus[] = [TripStatus.Draft, TripStatus.Scheduled, TripStatus.Delayed];
 
+/** How long after its planned end a never-started trip stays the driver's. */
+export const NOT_RECORDED_AFTER_H = 24;
+
 type Candidate = {
   status: TripStatus;
   planned_start: Date | null;
+  planned_end?: Date | null;
   actual_start?: Date | null;
   driver_workflow_state?: string | null;
 };
 
-/** The trip's day is before today and it was never started. */
-export function isNotRecorded(t: Candidate, tz: string, now: Date = new Date()): boolean {
+/** A day has passed since the trip was due to end, and it was never started. */
+export function isNotRecorded(t: Candidate, _tz?: string, now: Date = new Date()): boolean {
   if (!NOT_RECORDED_STATUSES.includes(t.status)) return false;
   if (tripHasStarted(t)) return false;
-  const day = tripDay(t, tz);
-  return !!day && day < dateInZone(now.getTime(), tz);
+  const due = [t.planned_start, t.planned_end].filter((d): d is Date => !!d).map((d) => d.getTime());
+  if (!due.length) return false;
+  return now.getTime() - Math.max(...due) > NOT_RECORDED_AFTER_H * 3_600_000;
 }
 
 /**
