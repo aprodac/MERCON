@@ -69,7 +69,7 @@ function statusLineOf(t: MonthlyBoardTrip, kind: SetStatusKind, afterMidnight: b
     const eta = t.planned_end ? `ETA ${fmtClock(t.planned_end, tz)}` : '';
     return [kind === 'leg2' ? 'Leg 2' : '', eta || (kind === 'road' ? 'On the road' : '')].filter(Boolean).join(' · ');
   }
-  if (kind === 'loading') return 'Loading';
+  if (kind === 'loading') return t.status === 'Loading' ? 'Loading' : 'Started · going to load';
   if (kind === 'delayed') return 'Delayed';
   const when = t.planned_start && Date.parse(t.planned_start) > now ? `in ${hoursUntil(t.planned_start, now)}h` : 'Scheduled';
   return afterMidnight ? `+1 day · ${when}` : when;

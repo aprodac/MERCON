@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { prisma } from '../db';
 import { PlaceLogError, placeLogEntry, unplaceLogEntry } from '../services/tripLogPlace';
 import { logEntryToStopBody } from '../schemas';
+import { asCheckDocs, tripLogEntries } from '@mercon/shared-types';
 
 const tag = `tlp${Date.now()}`;
 const H = 3_600_000;
@@ -136,5 +137,23 @@ describe('trip log placement (database)', () => {
       (e: unknown) => e instanceof PlaceLogError && e.code === 'OFFLOAD_BEFORE_LOAD',
     );
     assert.ok(logEntryToStopBody.safeParse({ action: 'new', stop_type: 'Pickup', offload_at: at(6) }).success);
+  });
+  it('a screenshot the driver put straight on a stop is checked as a send of its own (TRP-0548)', async () => {
+    const t = await mkTrip([['Khamis', 'Pickup'], ['Muhayil', 'Dropoff'], ['Qunfudhah', 'Dropoff']]);
+    const d = await prisma.document.create({
+      data: { entity_type: 'Trip', entity_id: t.id, file_url: `/uploads/${tag}-stop.jpg`, mime_type: 'image/jpeg',
+        ai_extracted_json: { source: 'external_app_screenshot', stop_id: t.stops[1].id, gps: { captured_at: t0.toISOString() } } },
+    });
+    const view = asCheckDocs([{ id: d.id, file_url: d.file_url, mime_type: 'image/jpeg', ai_extracted_json: d.ai_extracted_json }]);
+    assert.equal(tripLogEntries(view)[0]?.id, d.id);
+    // Moved to the next stop from the check: the server adopts it as a send, then places it.
+    await placeLogEntry(t.id, d.id, { action: 'attach', stop_id: t.stops[2].id, arrive_at: new Date(t0.getTime() + 3 * H).toISOString() });
+    const meta = (await prisma.document.findUnique({ where: { id: d.id } }))!.ai_extracted_json as Record<string, unknown>;
+    assert.equal(meta.log_entry, d.id);
+    assert.equal(meta.stop_id, t.stops[2].id);
+    await unplaceLogEntry(t.id, d.id);
+    const after = (await prisma.document.findUnique({ where: { id: d.id } }))!.ai_extracted_json as Record<string, unknown>;
+    assert.equal(after.stop_id, undefined);
+    assert.equal(after.log_entry, d.id);
   });
 });

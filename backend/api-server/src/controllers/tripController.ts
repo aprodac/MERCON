@@ -2756,8 +2756,12 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
         const planned = i === 0 && parsedPlannedStart ? parsedPlannedStart
           : i === resolvedStops.length - 1 && parsedPlannedEnd ? parsedPlannedEnd
           : raw && !isNaN(Date.parse(raw)) ? new Date(raw) : null;
-        if (planned) {
-          await tx.tripStop.update({ where: { id: plan.frozenIds[i] }, data: { planned_arrival: planned } });
+        // A stop in between can be set Load or Offload after it was reached too (TestFlight 20 Dec,
+        // TRP-0548: "option to make offload and load for the following stops").
+        const ownType = i > 0 && i < resolvedStops.length - 1 && (resolvedStops[i]?.stop_type === 'Pickup' || resolvedStops[i]?.stop_type === 'Dropoff')
+          ? (resolvedStops[i].stop_type as StopType) : null;
+        if (planned || ownType) {
+          await tx.tripStop.update({ where: { id: plan.frozenIds[i] }, data: { ...(planned ? { planned_arrival: planned } : {}), ...(ownType ? { stop_type: ownType } : {}) } });
         }
       }
 
@@ -3717,6 +3721,13 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         stops: (() => {
           const shown = dutyStopsShown(trip.stops, [tripDutyCategory(trip.rate_category, trip.quotation?.line_type)]);
           return { done: shown.filter((s) => s.actual_arrival).length, total: shown.length };
+        })(),
+        // Left the loading (or reached a later stop): read from the stops, the status can lag (TRP-0618).
+        loaded: (() => {
+          if (tripDutyCategory(trip.rate_category, trip.quotation?.line_type)) return false;
+          const at = pickup ? trip.stops.indexOf(pickup) : -1;
+          if (at < 0) return false;
+          return !!pickup!.actual_departure || trip.stops.slice(at + 1).some((s) => s.actual_arrival);
         })(),
         to_check: toCheckByTrip.get(trip.id) ?? 0,
         // Late against the transit time: a leg running late now, or a finished trip that went over
