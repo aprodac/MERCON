@@ -30,7 +30,6 @@ import LoginPage         from '@/pages/auth/LoginPage';
 import ForgotPasswordPage from '@/pages/auth/ForgotPasswordPage';
 import SupportLoginPage from '@/pages/auth/SupportLoginPage';
 import InviteWelcomePage from '@/pages/auth/InviteWelcomePage';
-import NotRecordedGate from '@/components/trips/NotRecordedGate';
 
 /* ─── Protected pages (lazy with automatic chunk retry) ──────────────────── */
 const DashboardPage           = lazyWithRetry(() => import('@/pages/dashboard/DashboardPage'));
@@ -316,13 +315,11 @@ export default function AppRouter() {
             path="/live-map"
             element={
               <ProtectedRoute>
-                <NotRecordedGate>
-                  <RequireModule moduleKey="trips">
-                    <Suspense fallback={<FullPageSpinner />}>
-                      <LiveMapPage />
-                    </Suspense>
-                  </RequireModule>
-                </NotRecordedGate>
+                <RequireModule moduleKey="trips">
+                  <Suspense fallback={<FullPageSpinner />}>
+                    <LiveMapPage />
+                  </Suspense>
+                </RequireModule>
               </ProtectedRoute>
             }
           />
@@ -336,10 +333,7 @@ export default function AppRouter() {
           <Route
             element={
               <ProtectedRoute>
-                {/* Trips a driver never recorded come first: nothing else opens until they're settled. */}
-                <NotRecordedGate>
-                  <AppShell />
-                </NotRecordedGate>
+                <AppShell />
               </ProtectedRoute>
             }
           >

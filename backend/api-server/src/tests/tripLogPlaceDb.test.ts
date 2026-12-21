@@ -119,4 +119,22 @@ describe('trip log placement (database)', () => {
     );
     assert.deepEqual(await stopsOf(t.id), ['Khamis/Pickup', 'Najran/Dropoff']);
   });
+  it('one duty screenshot with the load and the offload makes both stops; Undo takes both back (TRP-0593)', async () => {
+    const t = await mkTrip([['Riyadh load 1', 'Pickup']]);
+    await send(t.id, 'e1', new Date(t0.getTime() + 1 * H));
+    await send(t.id, 'e2', new Date(t0.getTime() + 5 * H));
+    const at = (h: number) => new Date(t0.getTime() + h * H).toISOString();
+    await placeLogEntry(t.id, 'e1', { action: 'attach', stop_id: t.stops[0].id, stop_type: 'Pickup', arrive_at: at(1), depart_at: at(1.2) });
+    await placeLogEntry(t.id, 'e2', { action: 'new', name: 'Riyadh load 2', stop_type: 'Pickup', arrive_at: at(5), depart_at: at(5.1), offload_at: at(6) });
+    assert.deepEqual(await stopsOf(t.id), ['Riyadh load 1/Pickup', 'Riyadh load 2/Pickup', 'Riyadh offload 1/Dropoff']);
+    const off = await prisma.tripStop.findFirst({ where: { tripId: t.id, deletedAt: null, stop_type: 'Dropoff' } });
+    assert.equal(off?.actual_arrival?.toISOString(), at(6));
+    await unplaceLogEntry(t.id, 'e2');
+    assert.deepEqual(await stopsOf(t.id), ['Riyadh load 1/Pickup']);
+    await assert.rejects(
+      placeLogEntry(t.id, 'e2', { action: 'new', name: 'Riyadh load 2', stop_type: 'Pickup', arrive_at: at(5), depart_at: at(5.5), offload_at: at(5.2) }),
+      (e: unknown) => e instanceof PlaceLogError && e.code === 'OFFLOAD_BEFORE_LOAD',
+    );
+    assert.ok(logEntryToStopBody.safeParse({ action: 'new', stop_type: 'Pickup', offload_at: at(6) }).success);
+  });
 });

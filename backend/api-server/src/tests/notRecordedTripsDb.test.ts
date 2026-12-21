@@ -54,9 +54,9 @@ describe('not recorded trips (db)', () => {
     driverId = (await d('Ahmed')).id;
     otherDriverId = (await d('Salem')).id;
     vehicleId = (await prisma.vehicle.create({ data: { plate_number: `${tag}-1`, asset_type: 'Box', capacity_kg: 5000 } })).id;
-    await mk('day1', -3);
-    await mk('day2', -2, { status: TripStatus.Delayed }); // marked late to start by the monitor
-    await mk('day3', -1);
+    await mk('day1', -4);
+    await mk('day2', -3, { status: TripStatus.Delayed }); // marked late to start by the monitor
+    await mk('day3', -2); // a full day past its planned end (owner, 21 Dec)
     await mk('day4', 0);
     await mk('tomorrow', 1);
     // Another driver's trip from yesterday that WAS started: on the road, never "not recorded".
@@ -100,9 +100,9 @@ describe('not recorded trips (db)', () => {
     const t1 = await prisma.trip.findUniqueOrThrow({ where: { id: trip.day1 }, include: { stops: { orderBy: { stop_sequence: 'asc' } } } });
     assert.equal(t1.status, TripStatus.Completed);
     assert.equal(t1.driver_workflow_state, 'COMPLETED');
-    assert.equal(t1.actual_start?.toISOString(), noon(-3).toISOString());
-    assert.equal(t1.actual_end?.toISOString(), new Date(noon(-3).getTime() + 5 * 3_600_000).toISOString());
-    assert.equal(t1.stops[0].actual_departure?.toISOString(), noon(-3).toISOString());
+    assert.equal(t1.actual_start?.toISOString(), noon(-4).toISOString());
+    assert.equal(t1.actual_end?.toISOString(), new Date(noon(-4).getTime() + 5 * 3_600_000).toISOString());
+    assert.equal(t1.stops[0].actual_departure?.toISOString(), noon(-4).toISOString());
     assert.ok(t1.stops[1].actual_arrival, 'drop-off stamped');
     assert.equal((await prisma.trip.findUniqueOrThrow({ where: { id: trip.day2 } })).status, TripStatus.Completed);
     assert.equal((await prisma.trip.findUniqueOrThrow({ where: { id: trip.started } })).status, TripStatus.InTransit);
