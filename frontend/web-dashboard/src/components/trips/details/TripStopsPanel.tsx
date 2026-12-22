@@ -1,4 +1,4 @@
-import { TRANSIT_GRACE_MIN, tripLogEntryId } from '@mercon/shared-types';
+import { TRANSIT_GRACE_MIN, leftBeforeArrived, tripLogEntryId } from '@mercon/shared-types';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -18,7 +18,7 @@ import { tripService, type Trip, type TripStop } from '@/services/tripService';
 import PinChip, { isExactPin } from '@/components/locations/PinChip';
 import SetPinDialog from '@/components/locations/SetPinDialog';
 import { FileThumb } from './TripDetailsBits';
-import { STAGE_LABEL, stopTransitTiming, timeReviewOf, toLightboxItems } from './stopEvidence';
+import { STAGE_LABEL, stopTT, stopTransitTiming, timeReviewOf, type StopTT, toLightboxItems } from './stopEvidence';
 import TripTimesReviewDialog, { isAppScreenshot, isPendingScreenshot } from './TripTimesReviewDialog';
 
 /** Arrival within this many minutes of the plan counts as on time. */
@@ -205,7 +205,8 @@ export default function TripStopsPanel({ trip, phase, documents, tz, formatTime,
             const done = !!s.actual_arrival;
             const isNext = i === nextIndex;
             // By the transit time: a stop in between is only behind pace, never late on its own.
-            const late = stopTransitTiming(trip as any, s.id).late;
+            const timing = stopTransitTiming(trip as any, s.id);
+            const tt = phase === 'cancelled' ? null : stopTT(trip as any, s.id);
             const stopUpdates = updatesFor(s.id);
             const needsTimeCheck = stopUpdates.some((u) => u.items.some((m) => timeReviewOf(docsById.get(m.id), s)));
             const bubble =
@@ -230,27 +231,38 @@ export default function TripStopsPanel({ trip, phase, documents, tz, formatTime,
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {s.stop_type}
-                    {!s.actual_arrival && s.planned_arrival ? ` · due ${formatDateTime(s.planned_arrival)}` : ''}
+                    {!s.actual_arrival && !tt && s.planned_arrival ? ` · due ${formatDateTime(s.planned_arrival)}` : ''}
                   </p>
-                  {s.actual_arrival && (() => {
-                    const dwell = s.actual_departure ? Math.max(0, Math.round((new Date(s.actual_departure).getTime() - new Date(s.actual_arrival).getTime()) / 60000)) : null;
-                    const mins = (m: number) => (Math.abs(m) < 60 ? `${Math.abs(m)} min` : `${Math.floor(Math.abs(m) / 60)} h ${String(Math.abs(m) % 60).padStart(2, '0')} min`);
+                  {tt ? <TTBlock tt={tt} stop={s} active={phase === 'active'} formatTime={formatTime} formatDateTime={formatDateTime} /> : null}
+                  {s.actual_arrival && !tt && (() => {
                     const cell = 'rounded-md bg-slate-50 px-2 py-1 dark:bg-slate-800/60';
+                    const minutes = timing.late ?? timing.behind;
+                    const over = minutes != null && minutes > ON_TIME_GRACE_MIN;
+                    // A stop in between shows when it was expected on pace, not a booked time it isn't judged by.
+                    const planned = timing.pace && timing.due ? timing.due : s.planned_arrival;
                     return (
                       <>
                         {/* Planned vs real, side by side */}
                         <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-xs">
-                          <div className={cell}><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Planned</p><p className="font-medium tabular-nums">{s.planned_arrival ? formatDateTime(s.planned_arrival) : '—'}</p></div>
-                          <div className={cell}><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Arrived</p><p className={cn('font-medium tabular-nums', late != null && (late > ON_TIME_GRACE_MIN ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'))}>{formatDateTime(s.actual_arrival)}</p></div>
-                          <div className={cell}><p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Left</p><p className="font-medium tabular-nums">{s.actual_departure ? formatTime(s.actual_departure) : phase === 'active' ? 'Still there' : '—'}</p></div>
+                          <div className={cell}><p className={CELL_LABEL}>{timing.pace && timing.due ? 'Expected' : 'Planned'}</p><p className="font-medium tabular-nums">{planned ? formatDateTime(planned) : '—'}</p></div>
+                          <div className={cell}><p className={CELL_LABEL}>Arrived</p><p className={cn('font-medium tabular-nums', timing.late != null ? (over ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400') : over && 'text-amber-700 dark:text-amber-400')}>{formatDateTime(s.actual_arrival)}</p></div>
+                          <div className={cell}><p className={CELL_LABEL}>Left</p><p className="font-medium tabular-nums">{s.actual_departure ? formatTime(s.actual_departure) : phase === 'active' ? 'Still there' : '—'}</p></div>
                         </div>
                         <p className="mt-1 text-xs text-muted-foreground">
-                          {late == null ? 'No planned time' : late > ON_TIME_GRACE_MIN ? `${mins(late)} late` : late < -ON_TIME_GRACE_MIN ? `${mins(late)} early` : 'On time'}
-                          {dwell != null ? ` · ${mins(dwell)} at the stop` : ''}
+                          {minutes == null ? 'No planned time'
+                            : over ? `${minutesText(minutes)} ${timing.pace ? 'behind pace' : 'late'}`
+                            : minutes < -ON_TIME_GRACE_MIN ? `${minutesText(minutes)} ${timing.pace ? 'ahead of pace' : 'early'}`
+                            : timing.pace ? 'On pace' : 'On time'}
+                          {stayText(s)}
                         </p>
                       </>
                     );
                   })()}
+                  {leftBeforeArrived(s.actual_arrival, s.actual_departure) && (
+                    <p className="mt-1 flex items-start gap-1.5 rounded-lg bg-rose-500/8 px-2 py-1 text-xs font-medium text-rose-700 dark:text-rose-300">
+                      <TriangleAlert className="mt-0.5 size-3 shrink-0" /> Left is before arrived — correct it in Check times
+                    </p>
+                  )}
                   {canPin && done && !isExactPin(s.location_coordinate_precision, s.location_lat, s.location_lng) && photoPinsFor(s.id).length > 0 && (
                     <button type="button" onClick={() => setPinning(s)} className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-800 hover:bg-amber-500/20 dark:text-amber-300">
                       <Crosshair className="size-3" /> Pin is approximate · {photoPinsFor(s.id).length} photo{photoPinsFor(s.id).length === 1 ? ' has' : 's have'} GPS — check & use
@@ -326,6 +338,49 @@ export default function TripStopsPanel({ trip, phase, documents, tz, formatTime,
         customerPhone={trip.customer?.whatsapp_number || trip.customer?.contact_phone}
       />
     </div>
+  );
+}
+
+const CELL_LABEL = 'truncate text-[10px] font-semibold uppercase tracking-wide text-muted-foreground';
+const minutesText = (m: number) => (Math.abs(m) < 60 ? `${Math.abs(m)} min` : `${Math.floor(Math.abs(m) / 60)} h ${String(Math.abs(m) % 60).padStart(2, '0')} min`);
+
+/** " · 40 min at the stop"; nothing when Left is missing or can't be right. */
+function stayText(s: TripStop): string {
+  if (!s.actual_arrival || !s.actual_departure || leftBeforeArrived(s.actual_arrival, s.actual_departure)) return '';
+  return ` · ${minutesText(Math.max(0, Math.round((Date.parse(s.actual_departure) - Date.parse(s.actual_arrival)) / 60000)))} at the stop`;
+}
+
+/** A leg's last stop against its transit time, as the sum it is: TT · left · due · reached · late. */
+function TTBlock({ tt, stop, active, formatTime, formatDateTime }: { tt: StopTT; stop: TripStop; active: boolean; formatTime: (iso: string) => string; formatDateTime: (iso: string) => string }) {
+  const over = tt.late != null && tt.late > ON_TIME_GRACE_MIN;
+  const tone = tt.late == null ? undefined : over ? 'text-rose-600 dark:text-rose-400' : tt.late > 0 ? 'text-amber-700 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400';
+  const cells: { label: string; value: string; tone?: string; title?: string }[] = [
+    { label: 'TT', value: tt.ttMin % 60 === 0 ? `${tt.ttMin / 60} h` : minutesText(tt.ttMin), title: tt.ttFrom === 'saved' ? "The customer's saved transit time" : tt.ttFrom === 'way_out' ? "Same as the way out's transit time" : 'Transit time of this trip' },
+    { label: `Left ${tt.from}`, value: tt.leftAt ? formatDateTime(tt.leftAt) : 'Not yet', title: `Left ${tt.from}` },
+    { label: 'Due', value: formatDateTime(tt.due), title: tt.leftAt ? 'Left + TT' : 'Booked start + TT' },
+    { label: 'Reached', value: tt.reachedAt ? formatDateTime(tt.reachedAt) : 'Not yet', tone: tt.reachedAt ? tone : undefined },
+    {
+      label: tt.late != null && tt.late < 0 ? 'Early' : 'Late',
+      value: tt.late == null ? '—' : tt.late === 0 ? 'On time' : minutesText(tt.late),
+      tone,
+      title: tt.late != null && tt.late > 0 && !over ? `Within the ${ON_TIME_GRACE_MIN} min margin: counts as on time` : undefined,
+    },
+    ...(stop.actual_arrival ? [{ label: 'Left here', value: stop.actual_departure ? formatDateTime(stop.actual_departure) : active ? 'Still there' : '—' }] : []),
+  ];
+  const booked = stop.planned_arrival && Math.abs(Date.parse(stop.planned_arrival) - Date.parse(tt.due)) >= 60_000 ? `Booked for ${formatDateTime(stop.planned_arrival)}` : '';
+  const stay = stayText(stop);
+  return (
+    <>
+      <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-xs">
+        {cells.map((c) => (
+          <div key={c.label} title={c.title} className="min-w-0 rounded-md bg-slate-50 px-2 py-1 dark:bg-slate-800/60">
+            <p className={CELL_LABEL}>{c.label}</p>
+            <p className={cn('font-medium tabular-nums', c.tone)}>{c.value}</p>
+          </div>
+        ))}
+      </div>
+      {(booked || stay) && <p className="mt-1 text-xs text-muted-foreground">{booked ? `${booked}${stay}` : stay.replace(/^ · /, '')}</p>}
+    </>
   );
 }
 

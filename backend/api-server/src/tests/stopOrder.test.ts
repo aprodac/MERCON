@@ -1,7 +1,7 @@
 /** The day and the order of a checked stop (shared-types stopOrder; TestFlight 22 Dec "Order", TRP-0586). */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { arriveOnClock, dutyStopOrder, futureDays, isFuture, zonedWallTimeToUtcIso } from '@mercon/shared-types';
+import { checkedStopTimes, leftBeforeArrived, arriveOnClock, dutyStopOrder, futureDays, isFuture, zonedWallTimeToUtcIso } from '@mercon/shared-types';
 
 const TZ = 'Asia/Riyadh';
 const wall = (d: string, c: string) => zonedWallTimeToUtcIso(d, c, TZ);
@@ -44,4 +44,20 @@ describe('future times and order', () => {
       s('p', 'Riyadh', null), s('off', 'الرياض offload 3', wall('2026-12-22', '05:40')), s('load', 'Riyadh load 3', wall('2026-12-21', '22:36')), s('q', 'Riyadh', wall('2026-12-20', '01:00')),
     ]), ['p', 'load', 'off', 'q']);
   });
+});
+
+it('a Left before Arrived is never saved (owner 22 Dec: arrived 04:57, left 04:56)', () => {
+  const at = (hm: string) => new Date(`2026-12-22T${hm}+03:00`);
+  const none = { actual_arrival: null, actual_departure: null };
+  assert.equal(leftBeforeArrived(at('04:57:00'), at('04:56:59')), true);
+  assert.equal(leftBeforeArrived(at('04:57:40'), at('04:57:00')), false, 'same minute');
+  assert.equal(checkedStopTimes(none, { arrival: at('04:57:00'), departure: at('04:56:00') }).bad, true);
+  // Only Left given, against the saved Arrived.
+  assert.equal(checkedStopTimes({ actual_arrival: at('04:57:00'), actual_departure: null }, { arrival: null, departure: at('04:56:00') }).bad, true);
+  // An offload's check has no Left field: the old automatic Left moves with Arrived.
+  const r = checkedStopTimes({ actual_arrival: at('04:50:00'), actual_departure: at('04:56:00') }, { arrival: at('04:57:00'), departure: null });
+  assert.equal(r.bad, false);
+  assert.equal(+r.departure!, +at('04:57:00'));
+  // A later Left stays as it was.
+  assert.equal(checkedStopTimes({ actual_arrival: null, actual_departure: at('06:00:00') }, { arrival: at('04:57:00'), departure: null }).departure, null);
 });

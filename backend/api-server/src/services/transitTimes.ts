@@ -380,6 +380,29 @@ export async function loadCustomerSamples(customerId: string, days: number, now 
 export const loadSavedTransits = (customerId: string): Promise<SavedTransit[]> =>
   prisma.customerRouteTransit.findMany({ where: { customerId }, select: { origin_key: true, destination_key: true, leg: true, truck_class: true, planned_minutes: true } });
 
+/** The customer's saved TT for each leg of a trip, minutes (0 the way out, 1 the way back); null when none is saved. */
+export function givenTT(trip: Pick<TripFacts, 'vehicle_type' | 'vehicle'> & { stops: Pick<StopFacts, 'stop_sequence' | 'leg_index' | 'location_name' | 'location'>[] }, saved: SavedTransit[]): Partial<Record<0 | 1, number>> | null {
+  const byKey = savedMap(saved);
+  const stops = [...trip.stops].sort((a, b) => a.stop_sequence - b.stop_sequence);
+  const out: Partial<Record<0 | 1, number>> = {};
+  for (const leg of [0, 1] as const) {
+    const on = stops.filter((s) => (s.leg_index ?? 0) === leg);
+    if (on.length < 2) continue;
+    const min = savedFor(byKey, routeKeyOf(leg === 0 ? 'out' : 'return', placeKey(stopName(on[0] as StopFacts)), placeKey(stopName(on[on.length - 1] as StopFacts)), sizeOf(trip)));
+    if (min != null) out[leg] = min;
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** givenTT with the customer's saved times read here; a failure only means no saved TT. */
+export async function givenTTOf(trip: Parameters<typeof givenTT>[0] & { customerId: string }) {
+  try {
+    return givenTT(trip, await loadSavedTransits(trip.customerId));
+  } catch {
+    return null;
+  }
+}
+
 export async function transitSummary(customerId: string, opts: { days: number; size: string | null }) {
   const [{ samples, skipped }, saved] = await Promise.all([loadCustomerSamples(customerId, opts.days), loadSavedTransits(customerId)]);
   return summarize(samples, saved, { ...opts, skipped });

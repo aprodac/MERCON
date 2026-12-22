@@ -1,14 +1,11 @@
 import React from 'react';
 import { cn } from '@/lib/utils';
-import { DateFilterType } from '@/components/trips/TripDateFilterPicker';
 import KpiCard from '@/components/ui/KpiCard';
 import { Truck, MapPin, CheckCircle2, Calendar, AlertTriangle } from 'lucide-react';
 
 export interface TripKpiCardsProps {
+  /** The dates the list shows, e.g. "Yesterday · 21 Dec": every card counts the trips of those dates. */
   kpiTitle: string;
-  kpiPeriod: DateFilterType;
-  setKpiPeriod: (period: DateFilterType) => void;
-  setDateFilter: (filter: DateFilterType) => void;
   setCurrentPage: (page: number) => void;
   selectedStatus: string;
   setSelectedStatus: (status: string) => void;
@@ -58,9 +55,6 @@ export const RouteLineTruck3D: React.FC<{ className?: string; color?: string }> 
 
 export const TripKpiCards: React.FC<TripKpiCardsProps> = ({
   kpiTitle,
-  kpiPeriod,
-  setKpiPeriod,
-  setDateFilter,
   setCurrentPage,
   selectedStatus,
   setSelectedStatus,
@@ -97,40 +91,6 @@ export const TripKpiCards: React.FC<TripKpiCardsProps> = ({
           setSelectedStatus('All');
           setCurrentPage(1);
         }}
-        headerAction={
-          <div className="flex items-center bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg border border-slate-200/80 dark:border-slate-700 shadow-2xs">
-            {(
-              [
-                { label: '1D', value: 'Today', title: 'Today (1D)' },
-                { label: '1W', value: 'ThisWeek', title: 'This Week (1W)' },
-                { label: '1M', value: 'ThisMonth', title: 'This Month (1M)' },
-              ] as const
-            ).map((period) => {
-              const active = kpiPeriod === period.value;
-              return (
-                <button
-                  key={period.value}
-                  type="button"
-                  title={period.title}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setKpiPeriod(period.value);
-                    setDateFilter(period.value);
-                    setCurrentPage(1);
-                  }}
-                  className={cn(
-                    "text-[9px] font-extrabold h-4.5 px-1.5 rounded-md transition-all cursor-pointer",
-                    active
-                      ? "bg-[#FA634E] text-white shadow-xs font-black"
-                      : "text-slate-500 hover:text-slate-900"
-                  )}
-                >
-                  {period.label}
-                </button>
-              );
-            })}
-          </div>
-        }
         customFooter={
           <div className="relative h-9 mt-4 -mx-5 overflow-hidden rounded-b-2xl bg-orange-50/40 dark:bg-orange-950/20 border-t border-orange-200/60 dark:border-orange-900/40">
             <style>{`
@@ -364,9 +324,9 @@ export const TripKpiCards: React.FC<TripKpiCardsProps> = ({
         description="Planned and queued dispatch"
         icon={<Calendar className="w-5.5 h-5.5 text-[#64748B]" />}
         standaloneIcon={true}
-        isActive={selectedStatus === 'Draft'}
+        isActive={selectedStatus === 'Draft,Scheduled'}
         onClick={() => {
-          setSelectedStatus('Draft');
+          setSelectedStatus('Draft,Scheduled');
           setCurrentPage(1);
         }}
         customFooter={
@@ -434,9 +394,9 @@ export const TripKpiCards: React.FC<TripKpiCardsProps> = ({
         description="Active trips past scheduled timing"
         icon={<AlertTriangle className="w-5.5 h-5.5 text-[#DC2626]" />}
         standaloneIcon={true}
-        isActive={selectedStatus === 'Issues'}
+        isActive={selectedStatus === 'Delayed'}
         onClick={() => {
-          setSelectedStatus('Issues');
+          setSelectedStatus('Delayed');
           setCurrentPage(1);
         }}
         customFooter={

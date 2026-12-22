@@ -75,6 +75,8 @@ export interface DataTableProps<T> {
   onSelectionModeChange?: (active: boolean) => void;
   hideSelectButton?: boolean;
   rowClassName?: (row: T) => string;
+  /** A heading shown above a row that starts a new group (gets the row above it, if any). */
+  groupHeader?: (row: T, previous: T | undefined) => React.ReactNode | null;
 }
 
 export const DataTableContent = function DataTable<T>({
@@ -112,6 +114,7 @@ export const DataTableContent = function DataTable<T>({
   emptyTitle = 'No Records Found',
   emptyMessage = 'There are no entries matching your current filters or search query.',
   compact = true,
+  groupHeader,
   tableClassName,
   className,
   isSelectionMode: controlledSelectionMode,
@@ -444,9 +447,15 @@ export const DataTableContent = function DataTable<T>({
                 const actualIndex = isServerPaginated ? rowIndex : (activePage - 1) * activePageSize + rowIndex;
                 const rowKey = getRowKey(row, actualIndex);
                 const isSelected = selectedKeys.has(rowKey);
+                const heading = groupHeader?.(row, displayData[rowIndex - 1]);
                 return (
+                  <React.Fragment key={String(rowKey)}>
+                  {heading && (
+                    <TableRow className="border-b border-slate-200 bg-slate-50 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/50 dark:hover:bg-slate-800/50">
+                      <TableCell colSpan={columns.length + (enableSelection && isSelectionMode ? 1 : 0)} className="px-3 py-2">{heading}</TableCell>
+                    </TableRow>
+                  )}
                   <TableRow
-                    key={String(rowKey)}
                     className={cn(
                       "animate-fade-in transition-colors border-b border-slate-100 dark:border-slate-800/60 focus-visible:bg-slate-50 dark:focus-visible:bg-slate-800/80 outline-none",
                       isSelected 
@@ -512,6 +521,7 @@ export const DataTableContent = function DataTable<T>({
                       </TableCell>
                     ))}
                   </TableRow>
+                  </React.Fragment>
                 );
               })
             )}
@@ -559,9 +569,11 @@ export const DataTableContent = function DataTable<T>({
               ...metaColumns.filter(col => !titleColumns.includes(col)),
             ];
 
+            const heading = groupHeader?.(row, displayData[rowIndex - 1]);
             return (
+              <React.Fragment key={String(rowKey)}>
+              {heading && <div className="bg-slate-50 px-3 py-2 dark:bg-slate-800/50">{heading}</div>}
               <div
-                key={String(rowKey)}
                 role={(isSelectionMode || onRowClick) ? "button" : undefined}
                 tabIndex={(isSelectionMode || onRowClick) ? 0 : undefined}
                 className={cn(
@@ -637,6 +649,7 @@ export const DataTableContent = function DataTable<T>({
                   </dl>
                 )}
               </div>
+              </React.Fragment>
             );
           })
         )}

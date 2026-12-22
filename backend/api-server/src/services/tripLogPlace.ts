@@ -6,7 +6,7 @@
  * unplanned stop the office didn't set).
  */
 import { DocStatus, Prisma, StopType } from '@prisma/client';
-import { TRIP_LOG_OPERATION, futureDays, isFuture, isStopScreenshot, tripLogEntries } from '@mercon/shared-types';
+import { TRIP_LOG_OPERATION, checkedStopTimes, futureDays, isFuture, isStopScreenshot, leftBeforeArrived, tripLogEntries } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { settleStopOrder } from './stopOrder';
 
@@ -109,7 +109,7 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
   if (!e) throw new PlaceLogError(404, 'NOT_FOUND', 'That update is not on this trip');
   const at = new Date(e.at);
   const { arrival, departure, days } = pastTimes(arrive_at ? new Date(arrive_at) : null, depart_at ? new Date(depart_at) : null);
-  if (arrival && departure && departure < arrival) throw new PlaceLogError(400, 'DEPARTURE_BEFORE_ARRIVAL', 'Left is before arrived');
+  if (leftBeforeArrived(arrival, departure)) throw new PlaceLogError(400, 'DEPARTURE_BEFORE_ARRIVAL', 'Left is before arrived');
   const offload = offload_at ? new Date(Date.parse(offload_at) - days * 86_400_000) : null;
   if (offload && stop_type !== 'Pickup') throw new PlaceLogError(400, 'OFFLOAD_NEEDS_LOAD', 'Only a Load can have an offload on the same screenshot');
   if (offload && offload < (departure ?? arrival ?? at)) throw new PlaceLogError(400, 'OFFLOAD_BEFORE_LOAD', 'The offload is before the load');
@@ -118,7 +118,8 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
   // The driver sends a stop's images when the work there is done, so the send is when the truck
   // left it — what lateness by transit time is measured from (owner 30 Oct: one workflow for every
   // trip; a MERCON trip has no screenshot for the office to read the time off).
-  const driverLeft = byDriver && !departure ? new Date() : null;
+  // Never before the arrival: the phone's clock can be a little ahead of the server's.
+  const driverLeft = byDriver && !departure ? new Date(Math.max(Date.now(), placedAt.getTime())) : null;
 
   return prisma.$transaction(async (tx) => {
     let target: string;
@@ -142,7 +143,9 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
       }
       if (arrival || departure) {
         // The operator confirmed these times: they are what gets saved.
-        await tx.tripStop.update({ where: { id: stop.id }, data: { ...(arrival ? { actual_arrival: arrival } : {}), ...(departure ? { actual_departure: departure } : {}) } });
+        const t = checkedStopTimes(stop, { arrival, departure });
+        if (t.bad) throw new PlaceLogError(400, 'DEPARTURE_BEFORE_ARRIVAL', 'Left is before arrived');
+        await tx.tripStop.update({ where: { id: stop.id }, data: { ...(t.arrival ? { actual_arrival: t.arrival } : {}), ...(t.departure ? { actual_departure: t.departure } : {}) } });
       } else {
         // Only fills an empty arrival — a time already set (or corrected) wins.
         await tx.tripStop.updateMany({ where: { id: stop.id, actual_arrival: null }, data: { actual_arrival: at } });

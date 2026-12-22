@@ -34,11 +34,12 @@ import {
   Users,
   ChevronLeft,
   ChevronRight,
+  Clock,
 } from 'lucide-react';
 import { TruckMotion, CheckBadge, RouteLine, ClockIcon, RiskAlert } from '@/components/ui/kpi-icons';
 import { parseTripRouteNodes, getLegEndpoints, legLabel, liveLegOf, splitLegs, isLateToStart, delayedStatusLabel } from '@mercon/shared-types';
 
-import { format, subDays, addDays } from 'date-fns';
+import { format } from 'date-fns';
 import { DateRange } from 'react-day-picker';
 import { exportExcelTable, exportPDFTable } from '@/utils/exportUtils';
 import ExportModal, { ExportColumn, ExportFilter } from '@/components/ui/ExportModal';
@@ -49,8 +50,9 @@ import { vehicleService } from '@/services/vehicleService';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useTripWhatsAppShare } from '@/hooks/useTripWhatsAppShare';
 import { useTripBulkImport, findDriverCandidates, downloadImportTemplate } from '@/hooks/useTripBulkImport';
+import { dateFilterDays, dateFilterName, daysText } from '@/components/trips/tripDateLabel';
 import { TripDateFilterPicker, DateFilterType } from '@/components/trips/TripDateFilterPicker';
-import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
+import { useDeploymentTimezone, formatInDeploymentTz, toZonedDisplay } from '@/lib/datetime';
 import { TaxonomyBadge } from '@/components/common/TaxonomyBadge';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -60,6 +62,7 @@ import DeletedBadge from '@/components/ui/DeletedBadge';
 import Btn from '@/components/ui/Btn';
 import KpiCard from '@/components/ui/KpiCard';
 import TripKpiCards from '@/components/trips/TripKpiCards';
+import TripDayHeader from '@/components/trips/TripDayHeader';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
@@ -70,7 +73,7 @@ import PastDateTripConfirmModal from '@/components/trips/PastDateTripConfirmModa
 type TripSortOption = 'latest' | 'oldest' | 'price_desc' | 'price_asc' | 'ref_id_asc' | 'ref_id_desc' | 'customer_asc' | 'status';
 
 const TRIP_SORT_OPTIONS: SortOption<TripSortOption>[] = [
-  { value: 'latest', label: 'Newest Added', icon: <ArrowDown className="w-3.5 h-3.5 text-blue-600" /> },
+  { value: 'latest', label: 'By Date (Newest First)', icon: <ArrowDown className="w-3.5 h-3.5 text-blue-600" /> },
   { value: 'oldest', label: 'Oldest Added', icon: <ArrowUp className="w-3.5 h-3.5 text-amber-600" /> },
   { value: 'price_desc', label: 'Billing Price (High → Low)', icon: <ArrowDown className="w-3.5 h-3.5 text-emerald-600" /> },
   { value: 'price_asc', label: 'Billing Price (Low → High)', icon: <ArrowUp className="w-3.5 h-3.5 text-emerald-600" /> },
@@ -818,12 +821,12 @@ export default function TripListPage() {
   // ?status=X pre-selects the status filter
   // Run once on mount (searchParams is stable on initial render)
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [pageSize, setPageSize] = useState(50);
   const [totalTripsResetKey, setTotalTripsResetKey] = useState(0);
   const [selectedStatus, setSelectedStatus] = useState<TripStatusFilter>('All');
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('All');
   const [selectedDriverId, setSelectedDriverId] = useState<string>('All');
-  const [dateFilter, setDateFilter] = useState<DateFilterType>('3Days');
+  const [dateFilter, setDateFilter] = useState<DateFilterType>('Today');
   const activeFiltersCount = (selectedStatus !== 'All' ? 1 : 0) + (selectedCustomerId !== 'All' ? 1 : 0) + (selectedDriverId !== 'All' ? 1 : 0);
 
   useEffect(() => {
@@ -865,7 +868,8 @@ export default function TripListPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [kpiPeriod, setKpiPeriod] = useState<DateFilterType>('Today');
+  // The line above the list: unfinished trips from before the chosen dates, shown on their own.
+  const [showEarlier, setShowEarlier] = useState(false);
   const [customDateRange, setCustomDateRange] = useState<DateRange | undefined>(undefined);
   const [search, setSearch] = useState('');
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -968,32 +972,32 @@ export default function TripListPage() {
     handleWhatsappSend,
   } = useTripWhatsAppShare();
 
-  const startDateStr = dateFilter === '3Days'
-    ? format(subDays(new Date(), 1), 'yyyy-MM-dd')
-    : (dateFilter === 'Custom' && customDateRange?.from
-      ? format(customDateRange.from, 'yyyy-MM-dd')
-      : undefined);
-  const endDateStr = dateFilter === '3Days'
-    ? format(addDays(new Date(), 1), 'yyyy-MM-dd')
-    : (dateFilter === 'Custom' && customDateRange?.to
-      ? format(customDateRange.to, 'yyyy-MM-dd')
-      : (dateFilter === 'Custom' && customDateRange?.from ? format(customDateRange.from, 'yyyy-MM-dd') : undefined));
+  // Named filters (Today, Yesterday …) are worked out by the server in the office's timezone.
+  const startDateStr = dateFilter === 'Custom' && customDateRange?.from ? format(customDateRange.from, 'yyyy-MM-dd') : undefined;
+  const endDateStr = dateFilter === 'Custom' && customDateRange?.from ? format(customDateRange.to ?? customDateRange.from, 'yyyy-MM-dd') : undefined;
 
-  // Fetch trips using React Query with server-side pagination (10 trips default, 30s polling).
+  // The board has no pages, so it loads the chosen dates in one go.
+  const listPage = viewMode === 'kanban' ? 1 : currentPage;
+  const listSize = viewMode === 'kanban' ? 300 : pageSize;
+
+  // Fetch trips using React Query with server-side pagination (50 trips default, 30s polling).
   const { data: tripsRes, isLoading, isError, error, refetch } = useQuery({
-    queryKey: ['trips', selectedStatus, selectedCustomerId, selectedDriverId, dateFilter, startDateStr, endDateStr, currentPage, pageSize, debouncedSearch],
+    queryKey: ['trips', selectedStatus, selectedCustomerId, selectedDriverId, dateFilter, startDateStr, endDateStr, showEarlier, listPage, listSize, debouncedSearch],
     queryFn: () => tripService.getAll({
       status: getServerStatusFilter(selectedStatus) as any,
       customer_id: selectedCustomerId !== 'All' ? selectedCustomerId : undefined,
       driver_id: selectedDriverId !== 'All' ? selectedDriverId : undefined,
       date_filter: dateFilter === 'All' || dateFilter === 'Custom' ? undefined : dateFilter,
-      // "Last 3 days" etc. still lists unfinished trips from earlier — they need action.
-      include_open: dateFilter !== 'All' && dateFilter !== 'Custom' ? true : undefined,
+      // A date shows that date's trips only. Unfinished ones from earlier are counted apart
+      // (meta.earlier_open) and listed on tap; mixed in, they filled page 1 under every filter.
+      earlier_open: showEarlier ? true : undefined,
+      sort: 'day',
+      day_summary: true,
       start_date: startDateStr,
       end_date: endDateStr,
       search: debouncedSearch || undefined,
-      page: currentPage,
-      per_page: pageSize,
+      page: listPage,
+      per_page: listSize,
     }),
     // Keep the previous rows on screen while a new search/page loads.
     placeholderData: keepPreviousData,
@@ -1013,18 +1017,8 @@ export default function TripListPage() {
     enabled: isCustomExportOpen,
   });
 
-  // Dynamic title and description for the period KPI card
-  const kpiTitle = useMemo(() => {
-    if (kpiPeriod === 'ThisWeek') return "THIS WEEK'S TRIPS";
-    if (kpiPeriod === 'ThisMonth') return "THIS MONTH'S TRIPS";
-    return "TODAY'S TRIPS";
-  }, [kpiPeriod]);
-
-  const kpiDescription = useMemo(() => {
-    if (kpiPeriod === 'ThisWeek') return "Scheduled or created this week";
-    if (kpiPeriod === 'ThisMonth') return "Scheduled or created this month";
-    return "Scheduled or created today";
-  }, [kpiPeriod]);
+  const chosenDays = dateFilterDays(dateFilter, customDateRange, toZonedDisplay(new Date(), tz));
+  const kpiTitle = [dateFilterName(dateFilter), daysText(chosenDays)].filter(Boolean).join(' · ');
 
   // Surface a toast when the export ledger fails/times out instead of silently
   // handing the export sheet an empty "all trips" set — indistinguishable from
@@ -1229,9 +1223,9 @@ export default function TripListPage() {
       } else if (sortOption === 'status') {
         return (a.status || '').localeCompare(b.status || '');
       } else {
-        // default 'latest'
-        const timeA = new Date(a.createdAt || (a as any).created_at || a.planned_start || 0).getTime();
-        const timeB = new Date(b.createdAt || (b as any).created_at || b.planned_start || 0).getTime();
+        // default 'latest': by the trip's own date, as the server pages them (sort=day)
+        const timeA = new Date(a.planned_start || a.createdAt || 0).getTime();
+        const timeB = new Date(b.planned_start || b.createdAt || 0).getTime();
         if (timeA !== timeB) return timeB - timeA;
       }
 
@@ -1239,50 +1233,11 @@ export default function TripListPage() {
     });
   }, [rawTrips, selectedStatus, sortOption, debouncedSearch, selectedCustomerId]);
 
-  // Fixed fleet-wide totals for KPI cards (do NOT change when table is filtered or searched)
-  const kpiTrips = useMemo(() => {
-    return rawTrips;
-  }, [rawTrips]);
-  const totalCount = kpiTrips.length;
-
-  const inTransitTrips = kpiTrips.filter(t => t.status === 'InTransit');
-  const inTransitCount = inTransitTrips.length;
-
-  // Trucks at pickup point, loading goods
-  const atPickupTrips = kpiTrips.filter(t => t.status === 'Loading' || t.status === 'AtPickup');
-  const atPickupCount = atPickupTrips.length;
-
-  // Delayed trips: active trips whose planned_end has already passed or explicitly marked Delayed
-  const nowMs = Date.now();
-  const delayedTrips = kpiTrips.filter(t =>
-    t.status === 'Delayed' || (
-      ['Scheduled', 'Loading', 'InTransit', 'Dispatched', 'AtPickup', 'AtDelivery'].includes(t.status) &&
-      t.planned_end != null &&
-      new Date(t.planned_end).getTime() < nowMs
-    )
-  );
-  const delayedCount = delayedTrips.length;
-
-  const deliveredPendingInvoiceTrips = kpiTrips.filter(t => t.status === 'Completed');
-  const deliveredPendingInvoiceCount = deliveredPendingInvoiceTrips.length;
-
-  const invoicedTrips = kpiTrips.filter(t => t.status === 'Invoiced');
-  const invoicedCount = invoicedTrips.length;
-
-  const completedTrips = kpiTrips.filter(t => t.status === 'Completed' || t.status === 'Invoiced');
-  const completedCount = completedTrips.length;
-  const completedPercentage = totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-
-  const draftTrips = kpiTrips.filter(t => t.status === 'Draft' || t.status === 'Scheduled' || t.status === 'Dispatched');
-  const dispatchQueueCount = draftTrips.length;
-
-  const periodTrips = useMemo(() => {
-    return rawTrips;
-  }, [rawTrips]);
-  const periodCount = periodTrips.length;
-  const periodCompletedCount = periodTrips.filter(t => t.status === 'Completed' || t.status === 'Invoiced').length;
-  const periodInTransitCount = periodTrips.filter(t => t.status === 'InTransit').length;
-  const periodQueueCount = periodTrips.filter(t => t.status === 'Draft' || t.status === 'Scheduled' || t.status === 'Dispatched' || t.status === 'AtPickup' || t.status === 'Loading').length;
+  // The cards count every trip of the chosen dates (server), whatever page or status is showing.
+  const byStatus = tripsRes?.meta?.by_status ?? {};
+  const countOf = (...statuses: string[]) => statuses.reduce((n, st) => n + (byStatus[st] ?? 0), 0);
+  const earlierOpen = tripsRes?.meta?.earlier_open ?? 0;
+  const listTotal = tripsRes?.meta?.total ?? trips.length;
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -1423,6 +1378,17 @@ export default function TripListPage() {
     const l = driver.last_name?.[0] || '';
     return (f + l).toUpperCase() || 'DR';
   };
+
+  // One heading per day, with that whole day's counts (not only the rows on this page).
+  const groupByDay = sortOption === 'latest' && !debouncedSearch.trim();
+  const dayOf = (t: Trip) => formatInDeploymentTz((t.planned_start || t.createdAt)!, tz, 'yyyy-MM-dd');
+  const dayHeader = groupByDay
+    ? (row: Trip, previous: Trip | undefined) => {
+        const day = dayOf(row);
+        if (previous && dayOf(previous) === day) return null;
+        return <TripDayHeader day={day} today={formatInDeploymentTz(new Date().toISOString(), tz, 'yyyy-MM-dd')} counts={tripsRes?.meta?.days?.find((d) => d.day === day)} />;
+      }
+    : undefined;
 
   const columns = [
     {
@@ -1735,7 +1701,7 @@ export default function TripListPage() {
       mobilePriority: 'primary' as const,
       accessor: (row: Trip) => (
         // Delayed reads "Starting late" / "Late arriving", as in the operator app.
-        <StatusBadge status={row.status} label={delayedStatusLabel(row as any) ?? undefined} />
+        <StatusBadge status={row.status} label={row.status === 'Completed' ? 'Delivered' : delayedStatusLabel(row as any) ?? undefined} />
       ),
     },
     {
@@ -1957,20 +1923,18 @@ export default function TripListPage() {
         {viewMode === 'table' && (
           <TripKpiCards
             kpiTitle={kpiTitle}
-            kpiPeriod={kpiPeriod}
-            setKpiPeriod={setKpiPeriod}
-            setDateFilter={setDateFilter}
             setCurrentPage={setCurrentPage}
             selectedStatus={selectedStatus}
-            setSelectedStatus={setSelectedStatus}
-            periodCount={periodCount}
-            periodCompletedCount={periodCompletedCount}
-            periodInTransitCount={periodInTransitCount}
-            periodQueueCount={periodQueueCount}
-            inTransitCount={inTransitCount}
-            completedCount={completedCount}
-            scheduledCount={draftTrips.length}
-            delayedCount={delayedCount}
+            setSelectedStatus={(status) => { setShowEarlier(false); setSelectedStatus(status); }}
+            periodCount={countOf(...Object.keys(byStatus))}
+            periodCompletedCount={countOf('Completed', 'Invoiced')}
+            periodInTransitCount={countOf('InTransit')}
+            periodQueueCount={countOf('Draft', 'Scheduled', 'Loading')}
+            inTransitCount={countOf('InTransit')}
+            completedCount={countOf('Completed', 'Invoiced')}
+            scheduledCount={countOf('Draft', 'Scheduled')}
+            // Marked Delayed by the server, which judges by the transit time.
+            delayedCount={countOf('Delayed')}
           />
         )}
 
@@ -2146,6 +2110,7 @@ export default function TripListPage() {
                 setDateFilter={setDateFilter}
                 customDateRange={customDateRange}
                 setCustomDateRange={setCustomDateRange}
+                onFilterChange={() => { setShowEarlier(false); setCurrentPage(1); }}
               />
             </>
           );
@@ -2266,6 +2231,26 @@ export default function TripListPage() {
                 </div>
               )}
 
+              {(showEarlier || earlierOpen > 0) && (
+                <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-900/40 px-3.5 py-2 rounded-xl flex items-center justify-between gap-3 text-xs font-semibold text-amber-900 dark:text-amber-200 shrink-0">
+                  <div className="flex items-center gap-2">
+                    <Clock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                    <span>
+                      {showEarlier ? 'Showing ' : ''}
+                      <strong className="font-bold text-slate-900 dark:text-slate-100">{earlierOpen} unfinished trip{earlierOpen === 1 ? '' : 's'}</strong>
+                      {chosenDays ? ` from before ${format(chosenDays.from, 'd MMM')}` : ' from earlier days'}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setShowEarlier(!showEarlier); setSelectedStatus('All'); setCurrentPage(1); }}
+                    className="px-2.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800 text-[11px] font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950 transition-colors shadow-2xs cursor-pointer"
+                  >
+                    {showEarlier ? `Back to ${daysText(chosenDays)}` : 'Show them'}
+                  </button>
+                </div>
+              )}
+
               {/* ── 3. Main View Canvas (Kanban or Ledger Table) ───────────────────── */}
               {viewMode === 'kanban' ? (
                 <div className="flex-1 flex flex-col min-h-0 w-full gap-3 h-[calc(100vh-140px)] animate-fade-in">
@@ -2315,7 +2300,7 @@ export default function TripListPage() {
                       <div className="flex items-center gap-2">
                         <Filter className="h-3.5 w-3.5 text-brand shrink-0" />
                         <span>
-                          Filtered by status: <strong className="underline decoration-brand text-slate-900 dark:text-slate-100 font-bold">{statusFilterLabel(selectedStatus)}</strong> ({trips.length} trip{trips.length === 1 ? '' : 's'} matching)
+                          Filtered by status: <strong className="underline decoration-brand text-slate-900 dark:text-slate-100 font-bold">{statusFilterLabel(selectedStatus)}</strong> ({listTotal} trip{listTotal === 1 ? '' : 's'} matching)
                         </span>
                       </div>
                       <button
@@ -2335,7 +2320,7 @@ export default function TripListPage() {
                       <div className="flex items-center gap-2">
                         <Filter className="h-3.5 w-3.5 text-brand shrink-0" />
                         <span>
-                          Filtered by driver: <strong className="underline decoration-brand text-slate-900 dark:text-slate-100 font-bold">{driverFilterOptions.find(d => d.id === selectedDriverId)?.name || 'Driver'}</strong> ({trips.length} trip{trips.length === 1 ? '' : 's'} matching)
+                          Filtered by driver: <strong className="underline decoration-brand text-slate-900 dark:text-slate-100 font-bold">{driverFilterOptions.find(d => d.id === selectedDriverId)?.name || 'Driver'}</strong> ({listTotal} trip{listTotal === 1 ? '' : 's'} matching)
                         </span>
                       </div>
                       <button
@@ -2353,7 +2338,7 @@ export default function TripListPage() {
 
                   <div className="w-full flex flex-col">
                     <DataTable
-                      key={`${selectedStatus}_${selectedCustomerId}_${selectedDriverId}_${dateFilter}_${totalTripsResetKey}`}
+                      key={`${selectedStatus}_${selectedCustomerId}_${selectedDriverId}_${dateFilter}_${showEarlier}_${totalTripsResetKey}`}
                       title={
                         <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-0">
                           <div className="flex flex-col gap-1 shrink-0">
@@ -2362,7 +2347,7 @@ export default function TripListPage() {
                               <span className="font-extrabold text-sm text-slate-900 dark:text-slate-100 tracking-tight">Trip Ledger</span>
                             </div>
                             <Badge variant="outline" className="bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 text-[11px] font-mono font-bold px-2 py-0.5 w-fit">
-                              {trips.length} {trips.length === 1 ? 'record' : 'records'}
+                              {listTotal} {listTotal === 1 ? 'record' : 'records'}
                             </Badge>
                           </div>
                           {filterControls}
@@ -2371,6 +2356,7 @@ export default function TripListPage() {
                       hideRecordCount={true}
                       data={trips}
                       columns={columns}
+                      groupHeader={dayHeader}
                       enableSelection={true}
                       selectionResetKey={selectionResetKey}
                       compact={true}
@@ -2386,8 +2372,8 @@ export default function TripListPage() {
                         setPageSize(size);
                         setCurrentPage(1);
                       }}
-                      totalRecords={tripsRes?.meta?.total ?? trips.length}
-                      totalPages={tripsRes?.meta?.total_pages ?? Math.ceil((tripsRes?.meta?.total ?? trips.length) / pageSize)}
+                      totalRecords={listTotal}
+                      totalPages={tripsRes?.meta?.total_pages ?? Math.ceil(listTotal / pageSize)}
                       onRowClick={(row) => navigate(`/trips/${row.id}`)}
                     />
                   </div>

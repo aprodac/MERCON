@@ -10,7 +10,7 @@
  *    office, which sees them in the same one-by-one check as always.
  */
 import { DocStatus } from '@prisma/client';
-import { dutyHours, planAutoCheck, tripLogEntries, type AutoCheckStep, tripDutyCategory } from '@mercon/shared-types';
+import { checkedStopTimes, dutyHours, planAutoCheck, tripLogEntries, type AutoCheckStep, tripDutyCategory } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
@@ -98,7 +98,10 @@ export async function autoCheckTrip(tripId: string, userId: string | null): Prom
     try {
       if (step.action === 'confirm' && step.stop_id) {
         const e = entries.find((x) => x.id === step.entry)!;
-        const { arrival, departure } = pastTimes(new Date(step.arrive_at), step.depart_at ? new Date(step.depart_at) : null);
+        const read = pastTimes(new Date(step.arrive_at), step.depart_at ? new Date(step.depart_at) : null);
+        const saved = stops.find((s) => s.id === step.stop_id);
+        const { bad, arrival, departure } = checkedStopTimes(saved ?? { actual_arrival: null, actual_departure: null }, read);
+        if (bad) throw new Error('Left is before arrived');
         await prisma.$transaction(async (tx) => {
           await tx.tripStop.update({ where: { id: step.stop_id! }, data: { actual_arrival: arrival, ...(departure ? { actual_departure: departure } : {}) } });
           await tx.document.updateMany({ where: { id: { in: e.docs.map((d) => d.id) } }, data: { status: DocStatus.Verified, verified_by: userId } });
