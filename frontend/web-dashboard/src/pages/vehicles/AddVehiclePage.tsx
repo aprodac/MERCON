@@ -1,4 +1,6 @@
 import { normalizeSaudiPlate } from '@mercon/shared-types';
+import { isTruckYear } from '@mercon/shared-types';
+import TruckModelFields from '@/components/fleet/TruckModelFields';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -41,6 +43,8 @@ const EMPTY_FORM = {
   plate_number: '',
   asset_type: 'Flatbed' as AssetType,
   capacity_kg: '',
+  model_name: '',
+  model_year: '',
   trailer_number: '',
   trailer_type: 'Flatbed' as AssetType,
   trailer_capacity_kg: '',
@@ -161,6 +165,7 @@ export default function AddVehiclePage() {
 
     if (!formData.plate_number.trim()) return setError('Plate number is required');
     if (!isPlateValid) return setError((normalizeSaudiPlate(formData.plate_number) as { reason?: string }).reason || 'Check the plate number, like DRA-6484.');
+    if (formData.model_year && !isTruckYear(formData.model_year)) return setError('Enter the year as 4 digits, like 2019.');
     if (!formData.capacity_kg || tractorCap <= 0) return setError('Valid tractor capacity (kg) is required');
     if (tractorCap > 60000) return setError('Payload is in kilograms and can be at most 60,000 (e.g. 20000 for a 20-ton truck).');
     if (hasTrailer && !formData.trailer_number.trim()) return setError('Trailer plate number is required when a trailer is attached');
@@ -170,6 +175,8 @@ export default function AddVehiclePage() {
       plate_number: cleanSaudiPlate(formData.plate_number),
       asset_type: formData.asset_type,
       capacity_kg: tractorCap,
+      model_name: formData.model_name.trim() || null,
+      model_year: formData.model_year ? Number(formData.model_year) : null,
       icces_device_id: formData.icces_device_id || undefined,
       image_url: formData.image_url || undefined,
       trailer_number: hasTrailer && formData.trailer_number ? cleanSaudiPlate(formData.trailer_number) : undefined,
@@ -313,6 +320,13 @@ export default function AddVehiclePage() {
                         </SelectContent>
                       </Select>
                     </div>
+
+                    <TruckModelFields
+                      model={formData.model_name}
+                      year={formData.model_year}
+                      onModel={(v) => handleChange('model_name', v)}
+                      onYear={(v) => handleChange('model_year', v)}
+                    />
                   </div>
                 </div>
 

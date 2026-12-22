@@ -83,6 +83,7 @@ export function VehicleCard({ vehicle, onView, onTrackTrip }: VehicleCardProps) 
           </View>
           <View style={s.tags}>
             {vehicle.capacityKg ? <Tag icon={Weight} text={formatCapacityKg(vehicle.capacityKg)} /> : null}
+            {vehicle.model ? <Tag icon={Truck} text={vehicle.model} /> : null}
             {vehicle.currentOdometer ? <Tag icon={Gauge} text={formatOdometer(vehicle.currentOdometer)} mono /> : null}
             <Tag icon={UserRound} text={driverShort ?? 'No driver'} />
             {vehicle.trailerNumber ? <Tag text={`Trailer ${vehicle.trailerNumber}`} /> : null}

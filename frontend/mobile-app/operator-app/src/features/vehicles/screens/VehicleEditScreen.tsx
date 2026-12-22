@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, Check, Container, MapPin, Plus, Truck, UserRound } from 'lucide-react-native';
+import { TRUCK_MODELS, isTruckYear } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { FilterChip } from '@mercon/mobile-shared/components/Badge';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
@@ -32,7 +33,7 @@ type Status = NonNullable<UpdateVehicleInput['status']>;
 const ASSET_TYPES: AssetType[] = ['Flatbed', 'Reefer', 'Box', 'Tanker'];
 const STATUSES: Status[] = ['Available', 'OnTrip', 'Maintenance', 'Inactive'];
 const STATUS_LABELS: Record<Status, string> = { Available: 'Available', OnTrip: 'On Trip', Maintenance: 'Maintenance', Inactive: 'Inactive' };
-type Errors = Partial<Record<'plate' | 'capacity' | 'trailer', string>>;
+type Errors = Partial<Record<'plate' | 'capacity' | 'year' | 'trailer', string>>;
 
 export default function VehicleEditScreen() {
   const router = useRouter();
@@ -65,6 +66,9 @@ function VehicleForm({ vehicle, onDone }: { vehicle?: OperatorVehicle; onDone: (
   const [plate, setPlate] = useState(vehicle?.plate_number ?? '');
   const [assetType, setAssetType] = useState<AssetType>((vehicle?.asset_type as AssetType) ?? 'Flatbed');
   const [capacity, setCapacity] = useState(vehicle?.capacity_kg ? String(vehicle.capacity_kg) : '');
+  const [model, setModel] = useState(vehicle?.model_name ?? '');
+  const [otherModel, setOtherModel] = useState(!!vehicle?.model_name && !TRUCK_MODELS.includes(vehicle.model_name));
+  const [year, setYear] = useState(vehicle?.model_year ? String(vehicle.model_year) : '');
   const [status, setStatus] = useState<Status>((vehicle?.status as Status) ?? 'Available');
   const [gps, setGps] = useState(vehicle?.icces_device_id ?? '');
   const [hasTailgate, setHasTailgate] = useState(!!vehicle?.has_tailgate);
@@ -87,6 +91,7 @@ function VehicleForm({ vehicle, onDone }: { vehicle?: OperatorVehicle; onDone: (
     const e: Errors = {};
     if (!plate.trim()) e.plate = 'Enter the plate number';
     if (!(parseInt(capacity, 10) > 0)) e.capacity = 'Enter the load in kg';
+    if (year && !isTruckYear(year)) e.year = 'Enter the year as 4 digits, like 2019';
     if (hasTrailer && !trailerPlate.trim()) e.trailer = 'Enter the trailer plate, or switch the trailer off';
     return e;
   };
@@ -101,6 +106,8 @@ function VehicleForm({ vehicle, onDone }: { vehicle?: OperatorVehicle; onDone: (
       plate_number: plate.trim(),
       asset_type: assetType,
       capacity_kg: parseInt(capacity, 10),
+      model_name: model.trim() || null,
+      model_year: year ? Number(year) : null,
       icces_device_id: gps.trim() || null,
       trailer_number: hasTrailer ? trailerPlate.trim() : null,
       trailer_type: hasTrailer ? trailerType : null,
@@ -160,6 +167,24 @@ function VehicleForm({ vehicle, onDone }: { vehicle?: OperatorVehicle; onDone: (
             keyboardType="number-pad"
             placeholder="20000"
             error={errors.capacity}
+          />
+          <View>
+            <Text style={s.label}>Model</Text>
+            <View style={s.chips}>
+              {TRUCK_MODELS.map((m) => (
+                <FilterChip key={m} label={m} active={!otherModel && model === m} onPress={() => { setOtherModel(false); setModel(!otherModel && model === m ? '' : m); }} />
+              ))}
+              <FilterChip label="Other" active={otherModel} onPress={() => { setOtherModel(!otherModel); setModel(''); }} />
+            </View>
+          </View>
+          {otherModel ? <Field label="Model name" value={model} onChangeText={setModel} autoCorrect={false} maxLength={40} placeholder="Type the model" /> : null}
+          <Field
+            label="Year"
+            value={year}
+            onChangeText={(v) => { setYear(v.replace(/[^0-9]/g, '').slice(0, 4)); clear('year'); }}
+            keyboardType="number-pad"
+            placeholder="2019"
+            error={errors.year}
           />
         </Section>
 

@@ -182,8 +182,23 @@ export function setProgressLine(t: MonthlyBoardTrip, tz: string): string | null 
   if (p.next) {
     const when = p.next.due ? ` due ${clock(p.next.due)}` : p.next.booked ? ` booked ${clock(p.next.booked)}` : '';
     parts.push(`→ ${p.next.name}${when}`);
+  } else if (p.last) {
+    // Every stop is done but the trip is still open: say what is left to do.
+    parts.push('all stops done, confirm delivery');
   }
   return parts.length ? parts.join(' · ') : null;
+}
+
+/**
+ * A running trip's short status: when the next stop is due by the TT, not the end it was booked for
+ * (TestFlight 22 Dec: "Show due according to TT" — the card said ETA 06:00 while the TT gave 12:57).
+ */
+export function setDueText(t: Pick<MonthlyBoardTrip, 'progress' | 'planned_end'>, tz: string): string {
+  const p = t.progress;
+  // An older server sends no progress: the booked end is all there is.
+  if (!p) return t.planned_end ? `ETA ${fmtClock(t.planned_end, tz)}` : '';
+  if (p.next) return p.next.due ? `Due ${fmtClock(p.next.due, tz)}` : p.next.booked ? `Booked ${fmtClock(p.next.booked, tz)}` : '';
+  return p.last ? 'All stops done' : '';
 }
 
 /** 45 → "45 m", 130 → "2 h 10 m". */

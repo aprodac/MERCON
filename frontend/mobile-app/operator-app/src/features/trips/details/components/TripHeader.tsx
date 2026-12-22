@@ -54,8 +54,10 @@ export function TripHeader({ trip, phase, f, children, onEditEnd }: { trip: Oper
           <Text style={s.customer} numberOfLines={2}>{niceName(trip.customer?.name) || 'No customer'}</Text>
           <Text style={s.ref} selectable>{trip.ref_id ?? trip.id.slice(0, 8)}</Text>
         </View>
-        <Chip label={chip.label} tone={chip.tone} dot />
+        {overTT?.delayed ? null : <Chip label={chip.label} tone={chip.tone} dot />}
       </View>
+      {/* "Completed · 1 h 08 min over TT" is long: on its own line, or the trip number breaks in two. */}
+      {overTT?.delayed ? <View style={{ alignSelf: 'flex-start', marginTop: -4 }}><Chip label={chip.label} tone={chip.tone} dot /></View> : null}
 
       {from ? (
         <View style={s.routeWrap}>

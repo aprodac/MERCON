@@ -15,6 +15,7 @@ import { computeDocumentStatus } from '../services/documentStatusService';
 import { compressUploadedImage } from '../services/imageCompressor';
 import { logAuditEvent } from '../services/auditService';
 import { TRASHED_ACTION, TRASH_RETENTION_DAYS, TRIP_MEDIA_ENTITY_TYPES } from '../services/documentTrash';
+import { documentsWithoutFile, idsWithOlderCopies } from '../services/documentVersions';
 import { PENDING_SEND_WHERE, isScreenshot, recentTripWhere } from '../services/timesToCheck';
 
 /* ─── List documents ──────────────────────────────────────────────────────── */
@@ -92,6 +93,11 @@ export const getDocuments = async (req: Request, res: Response) => {
     // Trip media: which trip each one is on (ref, customer, truck, route, start), so a
     // to-do row reads "TRP-0048 · JDL · DRA-6487 · Khamis → Najran" (TestFlight 21 Oct).
     let data: unknown[] = documents;
+    // The library says which papers have lost their file, so they don't read "Valid" and open to an error.
+    if (scope === 'library') {
+      const gone = await documentsWithoutFile(documents);
+      data = documents.map((d) => ({ ...d, file_missing: gone.has(d.id) }));
+    }
     if (entity_type === 'Trip' && documents.length) {
       const ids = [...new Set(documents.map((d) => d.entity_id).filter((x): x is string => !!x))];
       const trips = await prisma.trip.findMany({
@@ -397,7 +403,7 @@ export async function trashDocuments(req: Request, ids: string[]): Promise<numbe
 
 export const deleteDocument = async (req: Request, res: Response) => {
   try {
-    const count = await trashDocuments(req, [req.params.id as string]);
+    const count = await trashDocuments(req, await idsWithOlderCopies([req.params.id as string]));
     if (!count) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Document not found' } });
     res.json({ success: true, data: { count, message: `Moved to Recently deleted for ${TRASH_RETENTION_DAYS} days` } });
   } catch (error) {
@@ -413,7 +419,7 @@ export const bulkDeleteDocuments = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'No IDs provided' } });
     }
 
-    const count = await trashDocuments(req, ids);
+    const count = await trashDocuments(req, await idsWithOlderCopies(ids));
     res.json({ success: true, data: { count, message: `Moved ${count} documents to Recently deleted` } });
   } catch (error) {
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: `Failed to bulk delete documents` } });
@@ -577,9 +583,10 @@ export const getOwnerFolder = async (req: Request, res: Response) => {
       }
     }
 
+    const gone = await documentsWithoutFile([...docByTypeId.values()]);
     const slots = documentTypes.map((dt) => {
       const document = docByTypeId.get(dt.id) || null;
-      const status = document
+      const status = document && !gone.has(document.id)
         ? computeDocumentStatus(document.expiry_date, dt.requiresExpiryDate)
         : 'MISSING';
       return { documentType: dt, document, status };
@@ -637,7 +644,7 @@ export const getOwnerFolders = async (req: Request, res: Response) => {
     const ownerIds = owners.map((o) => o.id);
     const documents = await prisma.document.findMany({
       where: { entity_type: ownerType as string, entity_id: { in: ownerIds }, deletedAt: null, documentTypeId: { not: null } },
-      select: { id: true, entity_id: true, documentTypeId: true, expiry_date: true, createdAt: true },
+      select: { id: true, entity_id: true, documentTypeId: true, expiry_date: true, createdAt: true, file_url: true, files: DOCUMENT_FILES_SELECT },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -650,6 +657,7 @@ export const getOwnerFolders = async (req: Request, res: Response) => {
     }
 
     const mandatoryTypes = documentTypes.filter((dt) => dt.requirementStatus === 'MANDATORY');
+    const gone = await documentsWithoutFile([...byOwner.values()].flatMap((m) => [...m.values()]));
 
     const data = owners.map((owner: any) => {
       const perType = byOwner.get(owner.id);
@@ -661,7 +669,7 @@ export const getOwnerFolders = async (req: Request, res: Response) => {
           name: dt.name,
           expiry_date: doc?.expiry_date ?? null,
           documentId: doc?.id ?? null,
-          status: doc ? computeDocumentStatus(doc.expiry_date, dt.requiresExpiryDate) : 'MISSING',
+          status: doc && !gone.has(doc.id) ? computeDocumentStatus(doc.expiry_date, dt.requiresExpiryDate) : 'MISSING',
         };
       });
       return {

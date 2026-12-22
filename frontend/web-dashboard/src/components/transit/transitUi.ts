@@ -1,5 +1,7 @@
-import type { OverviewRoute, TransitBand } from '@mercon/shared-types';
+import { wayBackOf, type OverviewRoute, type TransitBand } from '@mercon/shared-types';
 import type { UiTone } from '@/components/customers/customerUi';
+
+export { wayBackOf };
 
 /** 330 → "5 h 30 min", 300 → "5 h", 40 → "40 min" — as the trip's Stops panel writes a TT. */
 export function ttText(min: number | null | undefined): string {
@@ -21,17 +23,6 @@ export const BAND_TONE: Record<TransitBand, UiTone> = { green: 'emerald', amber:
 export const differsBySize = (r: Pick<OverviewRoute, 'sizes'>) => new Set(r.sizes.map((s) => s.savedMin)).size > 1;
 
 export interface RouteGroup { customerId: string; name: string; set: number; total: number; routes: OverviewRoute[] }
-
-const endsKey = (r: OverviewRoute) => r.id.split('|').slice(1, 3);
-
-/** The other direction of a round trip, among the same customer's routes. */
-export function wayBackOf(r: OverviewRoute, all: OverviewRoute[]): OverviewRoute | null {
-  const [a, b] = endsKey(r);
-  return all.find((x) => {
-    const [c, d] = endsKey(x);
-    return x.customerId === r.customerId && x.leg !== r.leg && x.source !== 'duty' && r.source !== 'duty' && c === b && d === a;
-  }) ?? null;
-}
 
 /** Customers in name order; each way back right under its way out. `all` gives the "5 of 8 set" of the whole customer. */
 export function groupRoutes(shown: OverviewRoute[], all: OverviewRoute[]): RouteGroup[] {

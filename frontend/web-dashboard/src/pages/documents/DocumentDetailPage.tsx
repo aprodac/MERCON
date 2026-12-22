@@ -553,7 +553,7 @@ export default function DocumentDetailPage() {
         isLoading={busy === 'delete'}
         isDestructive
         title="Delete this document?"
-        message="It'll move to Recently deleted. You can restore it for 30 days."
+        message={`${isCurrent && versions.length > 1 ? `It and its ${versions.length - 1} older ${versions.length === 2 ? 'copy' : 'copies'}` : 'It'} will move to Recently deleted. You can restore it for 30 days.`}
         confirmLabel="Delete"
       />
     </DashboardLayout>

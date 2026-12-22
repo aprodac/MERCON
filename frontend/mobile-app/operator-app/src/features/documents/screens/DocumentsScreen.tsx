@@ -91,6 +91,8 @@ interface FiledDocument {
   expiry_date: string | null;
   issue_date?: string | null;
   files?: { id: string; file_url: string }[];
+  /** Its file is gone from the server: it opens to an error, so it isn't "Valid". */
+  file_missing?: boolean;
 }
 
 interface Owner { id: string; kind: Kind; name: string; sub?: string; photo?: string | null }
@@ -102,6 +104,7 @@ const RANK: Record<State, number> = { expired: 0, missing: 1, expiring: 2, valid
 
 function slotOf(type: DocumentType, doc: FiledDocument | null, now: number): Slot {
   if (!doc) return { type, doc, state: type.requirementStatus === 'MANDATORY' ? 'missing' : 'optional', days: null };
+  if (doc.file_missing) return { type, doc, state: 'missing', days: null };
   if (!type.requiresExpiryDate || !doc.expiry_date) return { type, doc, state: 'valid', days: null };
   const days = Math.floor((new Date(doc.expiry_date).getTime() - now) / DAY);
   if (Number.isNaN(days)) return { type, doc, state: 'valid', days: null };
@@ -109,7 +112,7 @@ function slotOf(type: DocumentType, doc: FiledDocument | null, now: number): Slo
 }
 
 function slotText(s: Slot): string {
-  if (s.state === 'missing') return 'Missing';
+  if (s.state === 'missing') return s.doc ? 'File missing, upload it again' : 'Missing';
   if (s.state === 'optional') return 'Not added';
   if (s.days === null || !s.doc?.expiry_date) return 'On file';
   const date = new Date(s.doc.expiry_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -130,6 +133,7 @@ const TONE: Record<State, { fg: string; bg: string; edge: string; fold: string; 
 /** The second line on a document: the date that matters for its state. */
 function slotDate(s: Slot): string {
   if (!s.doc) return s.state === 'missing' ? 'Tap to upload' : 'Optional';
+  if (s.state === 'missing') return 'Upload it again';
   if (s.days === null || !s.doc.expiry_date) return 'No expiry date';
   if (s.state === 'expiring') return s.days === 0 ? 'Today' : s.days === 1 ? 'Tomorrow' : `In ${s.days} days`;
   return new Date(s.doc.expiry_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -140,7 +144,7 @@ function viewerDocs(owner: Owner, slots: Slot[]): { docs: ViewerDocument[]; slot
   const docs: ViewerDocument[] = [];
   const slotOfFile = new Map<string, Slot>();
   for (const x of slots) {
-    if (!x.doc) continue;
+    if (!x.doc || x.doc.file_missing) continue;
     const files = x.doc.files?.length ? x.doc.files : x.doc.file_url ? [{ id: x.doc.id, file_url: x.doc.file_url }] : [];
     files.forEach((f, i) => {
       docs.push({
@@ -241,7 +245,8 @@ export default function DocumentsScreen() {
   const [now, setNow] = useState(() => Date.now());
 
   const types = useQuery({ queryKey: ['documents', 'types'], queryFn: fetchTypes, staleTime: 5 * 60_000 });
-  const filed = useQuery({ queryKey: ['documents', 'filed'], queryFn: fetchFiled });
+  // Always read again when the page opens: a paper deleted on the web still showed "Valid" here.
+  const filed = useQuery({ queryKey: ['documents', 'filed'], queryFn: fetchFiled, refetchOnMount: 'always' });
   const owners = useQuery({ queryKey: ['documents', 'owner-list'], queryFn: fetchOwners, staleTime: 5 * 60_000 });
 
   const groups = useMemo(() => {
@@ -664,7 +669,7 @@ function SlotActions({ owner, slot, onClose, onChanged, onView }: { owner: Owner
     : null;
   const [picking, setPicking] = useState(false);
 
-  const fileUrl = resolveMediaUrl(slot.doc?.file_url || slot.doc?.files?.[0]?.file_url);
+  const fileUrl = slot.doc?.file_missing ? null : resolveMediaUrl(slot.doc?.file_url || slot.doc?.files?.[0]?.file_url);
   const needsExpiry = slot.type.requiresExpiryDate;
   const needsIssue = slot.type.requiresIssueDate;
   const ready = !!photo && (!needsExpiry || !!toIso(expiry)) && (!needsIssue || !!toIso(issue));
@@ -734,7 +739,7 @@ function SlotActions({ owner, slot, onClose, onChanged, onView }: { owner: Owner
   });
 
   const confirmDelete = () => {
-    Alert.alert(`Delete ${slot.type.name}?`, `It is removed from ${owner.name} and kept in Recently deleted on the web for 30 days.`, [
+    Alert.alert(`Delete ${slot.type.name}?`, `It is removed from ${owner.name}${owner.kind === 'Company' ? '' : ', with any older copies of it,'} and kept in Recently deleted on the web for 30 days.`, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete', style: 'destructive', onPress: () => remove.mutate() },
     ]);

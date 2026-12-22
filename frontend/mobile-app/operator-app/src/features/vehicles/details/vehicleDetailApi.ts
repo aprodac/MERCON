@@ -54,6 +54,8 @@ export interface VehicleDetail {
   asset_type: string;
   status: 'Available' | 'OnTrip' | 'Maintenance' | 'Inactive' | string;
   capacity_kg: number;
+  model_name?: string | null;
+  model_year?: number | null;
   current_odometer: number;
   odometer_updated_at?: string | null;
   image_url?: string | null;
@@ -98,6 +100,8 @@ export interface VehicleMaintenance {
 /** One document type the fleet tracks for a truck, with the current document filed under it (or none). Same data the web's vehicle documents page shows. */
 export interface VehicleDocSlot {
   documentType: { id: string; code: string; name: string; requirementStatus?: string; displayOrder?: number };
+  /** VALID / EXPIRING_SOON / EXPIRED / MISSING; missing also when the file is gone from the server. */
+  status?: string;
   document: { id: string; file_url: string | null; expiry_date: string | null; files?: { id: string; file_url: string }[] } | null;
 }
 

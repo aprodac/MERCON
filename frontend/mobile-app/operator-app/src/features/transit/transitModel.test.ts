@@ -1,7 +1,7 @@
 /**
  * Transit times helpers. Run: npx tsx src/features/transit/transitModel.test.ts
  */
-import { ANY_SIZE, TONE, anySizeKey, overviewRoutes, routeKm, routeTone, onTimeTone, overText, quotationRouteMatches, quotationRoutes, routeMatches, savedTransitMinutes, toneFor } from './transitModel';
+import { ANY_SIZE, TONE, anySizeKey, completeTrips, overviewRoutes, routeKm, routeTone, onTimeTone, overText, quotationRouteMatches, quotationRoutes, routeMatches, savedTransitMinutes, toneFor } from './transitModel';
 
 let failed = 0;
 function check(name: string, ok: boolean, detail?: unknown) {
@@ -74,6 +74,22 @@ check('the route keeps its map points', ov[0].points.length === 2 && ov[1].point
 check('late against the Given TT (700 vs 600) is red', routeTone(ov[0]) === TONE.red);
 check('no trips, no tone', routeTone(ov[1]) === null);
 check('Riyadh → Jeddah ~ 1040 km by the road factor', Math.abs((routeKm(pts) ?? 0) - 1040) < 40, routeKm(pts));
+
+// ── Complete trips: the way out and its way back on one card (TestFlight 22 Dec) ──
+{
+  const l = (key: string, savedMin: number | null, actualAvgMin: number | null, n: number) => {
+    const [leg, from, to] = key.split('|');
+    return { key, leg: leg as 'out' | 'return', from, to, via: 0, estimatedMin: 300, estimateSource: 'road' as const, savedMin, actualAvgMin, trips: n };
+  };
+  const t = completeTrips(overviewRoutes([{ customerId: 'jdl', name: 'JDL', quotations: [
+    { number: 3, name: '', legs: [l('out|jeddah|taif|5 TON', 390, 314, 32), l('return|taif|jeddah|5 TON', null, 332, 30)] },
+    { number: 6, name: '', legs: [l('out|khamis|najran|5 TON', 300, 349, 2)] },
+    { number: 8, name: '', legs: [l('out|khamis|qunfudhah|5 TON', 360, 375, 3), l('return|qunfudhah|khamis|5 TON', 360, 370, 3)] },
+  ] }]));
+  check('five legs are three trips', t.map((x) => x.legs.length).join() === '2,1,2', t);
+  check('total TT only once every leg has one', t.map((x) => x.givenMin).join() === ',300,720', t.map((x) => x.givenMin));
+  check('total time taken adds the legs', t[0].actualMin === 646 && t[0].round && !t[1].round);
+}
 
 if (failed) { console.error(`\n${failed} failed`); process.exit(1); }
 console.log('\nall passed');

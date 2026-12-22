@@ -62,6 +62,15 @@ check('ring segments: done 1, leg 2 = 1, on road 1, loading 1', v9.kinds.done ==
 check('status lines', v9.rows[0].statusLine === 'Done 18:40' && v9.rows[1].statusLine === 'ETA 23:10', v9.rows.map((r) => r.statusLine));
 check('chips: Done / On the road / Leg 2 / Loading / Scheduled', v9.rows.map((r) => r.chip.label.split(' ·')[0]).join() === 'Done,On the road,Leg 2,Loading,Scheduled', v9.rows.map((r) => r.chip.label));
 
+// The status line gives the TT's due time, not the booked end (TestFlight 22 Dec).
+const road = (progress: unknown) => ({ ...b, progress }) as typeof b;
+const line = (t: typeof b) => buildSetView([{ customer: { id: 'x', name: 'X' }, days: [{ date: '2026-11-09', trips: [t] }] }], 'x', '2026-11-09', TZ, NOW).rows[0];
+const nextStop = (due: string | null) => ({ loaded_at: at('2026-11-09', '14:00'), last: null, next: { name: 'Riyadh', due, booked: at('2026-11-09', '23:10'), load: false } });
+check('due by the TT, not the booked end', line(road(nextStop(at('2026-11-10', '01:57')))).statusLine === 'Due 01:57', line(road(nextStop(at('2026-11-10', '01:57')))).statusLine);
+check('no TT: the booked time, said as booked', line(road(nextStop(null))).statusLine === 'Booked 23:10');
+const all = line(road({ loaded_at: at('2026-11-09', '14:00'), last: { name: 'Madinah', at: at('2026-11-09', '20:23'), left: true }, next: null }));
+check('every stop done but still open: says so', all.statusLine === 'All stops done' && !!all.progress?.endsWith('confirm delivery'), [all.statusLine, all.progress]);
+
 // Previous-set banner on 10 Nov: the 9 Nov set is unfinished.
 check('previous-set banner when unfinished', v10.banner?.day === '2026-11-09' && v10.banner.unfinished.length === 4);
 check('no banner when nothing precedes', v9.banner === null);

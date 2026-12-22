@@ -6,7 +6,7 @@ import type { TransitTone } from '../../lib/operator';
 // The routes, their Given TT and what counts as late are shared with the web's Transit times page.
 export {
   TRANSIT_ANY_SIZE as ANY_SIZE, transitAnySizeKey as anySizeKey, transitPlaceKey as placeKey, transitRouteKm as routeKm,
-  overviewRoutes, quotationRoutes, runsLate, savedTransitMinutes, type OverviewRoute, type QuotationRoute,
+  completeTrips, overviewRoutes, quotationRoutes, runsLate, savedTransitMinutes, type CompleteTrip, type OverviewRoute, type QuotationRoute,
 } from '@mercon/shared-types';
 
 /** 225 → "3h 45"; 180 → "3h 00"; 40 → "40 min". */

@@ -55,6 +55,9 @@ export interface Vehicle {
   asset_type: AssetType;
   status: AssetStatus;
   capacity_kg: number;
+  /** FTR, FSR, Dyna or typed. */
+  model_name?: string | null;
+  model_year?: number | null;
   current_odometer: number;
   /** When current_odometer was last changed. Null means never recorded. */
   odometer_updated_at?: string | null;
@@ -85,6 +88,8 @@ export interface CreateVehiclePayload {
   plate_number: string;
   asset_type: AssetType;
   capacity_kg: number;
+  model_name?: string | null;
+  model_year?: number | null;
   trailer_number?: string;
   trailer_type?: AssetType;
   trailer_capacity_kg?: number;

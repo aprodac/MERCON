@@ -14,6 +14,7 @@ export function useVehicleStats() {
     available: query.data?.available ?? 0,
     onTrip: query.data?.onTrip ?? 0,
     maintenance: query.data?.maintenance ?? 0,
+    sizes: query.data?.sizes ?? [],
     loading: query.isLoading,
     error: query.isError ? 'Could not load vehicle stats.' : null,
     refresh: query.refetch,

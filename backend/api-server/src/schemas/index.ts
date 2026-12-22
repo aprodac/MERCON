@@ -660,9 +660,14 @@ export const updateCustomerBody = z.object({
 });
 
 /* ─── Vehicles ───────────────────────────────────────────────────────────── */
+const vehicleModelName = z.string().trim().max(40, 'The model can be at most 40 letters').nullable().optional().transform((v) => (v === '' ? null : v));
+const vehicleModelYear = z.coerce.number().int('Enter the year as 4 digits').min(1970, 'Enter the year as 4 digits, like 2019')
+  .refine((y) => y <= new Date().getFullYear() + 1, 'The year can’t be later than next year').nullable().optional();
 export const createVehicleBody = z.object({
   plate_number: strictSaudiPlateSchema,
   asset_type: z.enum(['Flatbed', 'Reefer', 'Box', 'Tanker']),
+  model_name: vehicleModelName,
+  model_year: vehicleModelYear,
   capacity_kg: z.coerce.number().int().positive('Capacity must be a whole number of kg').max(MAX_PAYLOAD_KG, MAX_PAYLOAD_MSG),
   trailer_number: saudiTrailerPlateSchema,
   trailer_type: z.enum(['Flatbed', 'Reefer', 'Box', 'Tanker']).optional().nullable(),
@@ -675,6 +680,8 @@ export const createVehicleBody = z.object({
 export const updateVehicleBody = z.object({
   plate_number: strictSaudiPlateSchema.optional(),
   asset_type: z.enum(['Flatbed', 'Reefer', 'Box', 'Tanker']).optional(),
+  model_name: vehicleModelName,
+  model_year: vehicleModelYear,
   capacity_kg: z.coerce.number().int().positive().max(MAX_PAYLOAD_KG, MAX_PAYLOAD_MSG).optional(),
   current_odometer: z.coerce.number().min(0).optional(),
   trailer_number: saudiTrailerPlateSchema,

@@ -114,6 +114,43 @@ export function overviewRoutes(customers: { customerId: string; name: string; qu
   return customers.flatMap((c) => quotationRoutes(c.quotations).map((r) => ({ ...r, customerId: c.customerId, customerName: c.name, uid: `${c.customerId}~${r.id}` })));
 }
 
+const endsKey = (r: OverviewRoute) => r.id.split('|').slice(1, 3);
+
+/** The other direction of a round trip, among the same customer's routes. */
+export function wayBackOf(r: OverviewRoute, all: OverviewRoute[]): OverviewRoute | null {
+  const [a, b] = endsKey(r);
+  return all.find((x) => {
+    const [c, d] = endsKey(x);
+    return x.customerId === r.customerId && x.leg !== r.leg && x.source !== 'duty' && r.source !== 'duty' && c === b && d === a;
+  }) ?? null;
+}
+
+/** A complete trip: the way out with its way back (none on a one-way route). */
+export interface CompleteTrip {
+  uid: string;
+  legs: OverviewRoute[];
+  round: boolean;
+  /** The TTs of all its legs together; null until every leg has one set. */
+  givenMin: number | null;
+  /** What the legs took on average, together; null until every leg has been driven. */
+  actualMin: number | null;
+}
+
+/** Routes as complete trips, not single legs (TestFlight 22 Dec: "Show complete trip not leg sets"). */
+export function completeTrips(routes: OverviewRoute[]): CompleteTrip[] {
+  const used = new Set<string>();
+  const outs = routes.filter((r) => r.leg === 'out');
+  // A way back with no way out of its own still shows, by itself, after the trips.
+  return [...outs, ...routes.filter((r) => r.leg === 'return')].flatMap((r) => {
+    if (used.has(r.uid)) return [];
+    const back = r.leg === 'out' ? wayBackOf(r, routes) : null;
+    const legs = back ? [r, back] : [r];
+    legs.forEach((l) => used.add(l.uid));
+    const total = (pick: (l: OverviewRoute) => number | null) => legs.reduce<number | null>((sum, l) => { const v = pick(l); return sum == null || v == null ? null : sum + v; }, 0);
+    return [{ uid: r.uid, legs, round: !!back, givenMin: total((l) => (l.saved ? l.givenMin : null)), actualMin: total((l) => (l.trips ? l.actualAvgMin : null)) }];
+  });
+}
+
 /** How the trips compare with the TT someone set; with none set there is nothing to be late against. */
 export const givenBand = (r: Pick<QuotationRoute, 'actualAvgMin' | 'givenMin' | 'trips' | 'saved'>): TransitBand | null =>
   (r.saved && r.trips ? transitBand(r.actualAvgMin, r.givenMin) : null);

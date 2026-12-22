@@ -80,6 +80,8 @@ function toCards(slots: FolderSlot[]): DocCard[] {
   const cards = slots.map((sl): DocCard => {
     const d = sl.document;
     const files = d ? (d.files?.length ? d.files.map((f) => ({ id: f.id, url: f.file_url, mime: f.mime_type })) : d.file_url ? [{ id: d.id, url: d.file_url, mime: d.mime_type }] : []) : [];
+    // Its file is gone from the server (it would open to an error): not valid, upload it again.
+    if (d && sl.status === 'MISSING') return { key: sl.documentType.id, name: sl.documentType.name, state: 'missing', when: 'Upload again', files: [] };
     if (!d) {
       const required = sl.documentType.requirementStatus === 'MANDATORY';
       return { key: sl.documentType.id, name: sl.documentType.name, state: required ? 'missing' : 'optional', when: required ? 'Tap to add' : 'Optional', files };

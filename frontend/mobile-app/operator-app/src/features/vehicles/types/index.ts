@@ -60,6 +60,8 @@ export interface VehicleListItem {
   assetType: AssetType;
   status: AssetStatus;
   capacityKg: number;
+  /** "FTR 2019", or null when neither is saved. */
+  model: string | null;
   currentOdometer: number;
   trailerNumber: string | null;
   trailerType: string | null;

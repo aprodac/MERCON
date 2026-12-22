@@ -7,3 +7,4 @@ export * from './VehiclesListHeader';
 export * from './VehiclePagination';
 export * from './LoadingSkeleton';
 export * from './VehicleStatusTabs';
+export { VehicleSizeTabs } from './VehicleSizeTabs';

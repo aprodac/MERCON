@@ -7,6 +7,7 @@ import { generateRefId } from '../utils/refId';
 import { buildSearchAnd } from '../utils/search';
 import { AssetStatus, AssetType } from '@prisma/client';
 import { dayToInstant } from './vehicleCostController';
+import { TRUCK_CLASS_RANGES, truckClassOfCapacity, truckClassRange } from '@mercon/shared-types';
 import { resolveVehicleLocation } from '../services/locationResolver';
 
 // Trip statuses that mean the trip is still in progress — mirrors the
@@ -29,7 +30,7 @@ const VEHICLE_SEARCH_FIELDS = [
 
 export const getVehicles = async (req: Request, res: Response) => {
   try {
-    const { status, search, page = '1', per_page = '20' } = req.query;
+    const { status, search, size, page = '1', per_page = '20' } = req.query;
     
     const pageNumber = parseInt(page as string);
     const limit = parseInt(per_page as string);
@@ -39,6 +40,9 @@ export const getVehicles = async (req: Request, res: Response) => {
     if (status) {
       whereClause.status = status as AssetStatus;
     }
+    // Truck size ("5 TON"), by the same capacity bands the trip pages use (TestFlight 22 Dec).
+    const band = typeof size === 'string' ? truckClassRange(size) : null;
+    if (band) whereClause.capacity_kg = { gt: band.over, ...(band.upTo != null ? { lte: band.upTo } : {}) };
     // Asset type is an enum column, so it can't be matched with `contains` —
     // the typed word is resolved to the matching enum values instead.
     const searchAnd = buildSearchAnd(search, VEHICLE_SEARCH_FIELDS, {
@@ -54,13 +58,13 @@ export const getVehicles = async (req: Request, res: Response) => {
     }
 
     if (req.query.mode === 'kpi') {
-      const groups = await prisma.vehicle.groupBy({
-        by: ['status'],
-        where: { deletedAt: null },
-        _count: {
-          id: true
-        }
-      });
+      const [groups, capacities] = await Promise.all([
+        prisma.vehicle.groupBy({ by: ['status'], where: { deletedAt: null }, _count: { id: true } }),
+        prisma.vehicle.groupBy({ by: ['capacity_kg'], where: { deletedAt: null } }),
+      ]);
+      // The truck sizes the fleet has, smallest first — the list's size filter.
+      const has = new Set(capacities.map((c) => truckClassOfCapacity(c.capacity_kg)));
+      const sizes = TRUCK_CLASS_RANGES.map((r) => r.truckClass).filter((c) => has.has(c));
 
       let total = 0;
       let available = 0;
@@ -80,7 +84,8 @@ export const getVehicles = async (req: Request, res: Response) => {
           total,
           available,
           onTrip,
-          maintenance
+          maintenance,
+          sizes
         }
       });
     }
@@ -605,7 +610,9 @@ export const createVehicle = async (req: Request, res: Response) => {
       trailer_capacity_kg,
       icces_device_id,
       image_url,
-      has_tailgate
+      has_tailgate,
+      model_name,
+      model_year
     } = req.body;
 
     const ref_id = await generateRefId('TRK', () =>
@@ -623,6 +630,8 @@ export const createVehicle = async (req: Request, res: Response) => {
         icces_device_id,
         image_url,
         has_tailgate: has_tailgate ?? false,
+        model_name: model_name ?? null,
+        model_year: model_year ?? null,
         odometer_updated_at: new Date(),
         created_by: (req as any).user?.id
       }

@@ -2071,6 +2071,8 @@ export interface OperatorVehicle {
   asset_type: string;
   status: string;
   capacity_kg: number;
+  model_name?: string | null;
+  model_year?: number | null;
   current_odometer: number;
   trailer_number?: string | null;
   trailer_type?: string | null;
@@ -2148,6 +2150,8 @@ export interface CreateVehicleInput {
   plate_number: string;
   asset_type: 'Flatbed' | 'Reefer' | 'Box' | 'Tanker';
   capacity_kg: number;
+  model_name?: string | null;
+  model_year?: number | null;
   icces_device_id?: string | null;
   trailer_number?: string | null;
   trailer_type?: 'Flatbed' | 'Reefer' | 'Box' | 'Tanker' | null;
