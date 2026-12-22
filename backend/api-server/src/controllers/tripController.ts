@@ -2,7 +2,7 @@ import { logAuditEvent } from '../services/auditService';
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
-import { DISPATCH_RULES, TRIP_LOG_OPERATION, checkedStopTimes, leftBeforeArrived, dutyStopsShown, stopsWithoutTime, boardProgress, monthlyBoardTransit, monthlyTripShare, normalizeAssistantConfig, planStopsEdit, tripEnds, tripDutyCategory } from '@mercon/shared-types';
+import { DISPATCH_RULES, kindAfterStopsEdit, TRIP_LOG_OPERATION, checkedStopTimes, leftBeforeArrived, dutyStopsShown, stopsWithoutTime, boardProgress, monthlyBoardTransit, monthlyTripShare, normalizeAssistantConfig, planStopsEdit, tripEnds, tripDutyCategory } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
@@ -2540,7 +2540,7 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
       dropoffTime,
       planned_start,
       planned_end,
-      rate_category: newCategory,
+      rate_category: askedCategory,
     } = req.body;
 
     const createdBy = (req as any).user?.id ?? null;
@@ -2657,6 +2657,8 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
       return res.status(409).json({ success: false, error: { code: plan.code, message: plan.message } });
     }
     const frozenCount = plan.frozenCount;
+    // "No return load": without its way back the trip is a single trip from now on (TestFlight 22 Dec, TRP-0637).
+    const newCategory = askedCategory ?? kindAfterStopsEdit(existingTrip.rate_category, existingStops, resolvedStops) ?? undefined;
     const routeBefore = existingStops.map((s) => `${s.leg_index}|${s.locationId ?? s.location_name}`).join('>');
 
     await prisma.$transaction(async (tx) => {

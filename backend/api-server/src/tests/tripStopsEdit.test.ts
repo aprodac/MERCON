@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { planStopsEdit, stopsEditMode, isStopReached } from '@mercon/shared-types';
+import { kindAfterStopsEdit, splitLegs, planStopsEdit, stopsEditMode, isStopReached } from '@mercon/shared-types';
 
 const T = new Date('2026-10-15T08:00:00Z');
 const stop = (id: string, seq: number, name: string, leg = 0, reached = false) => ({
@@ -156,5 +156,33 @@ describe('a trip that is only late to start', () => {
     assert.equal(isTripRouteEditable({ status: 'Scheduled' }), true);
     assert.equal(isTripRouteEditable({ status: 'InTransit', stops }), false);
     assert.equal(isTripRouteEditable({ status: 'Completed', stops }), false);
+  });
+});
+
+// TestFlight 22 Dec, TRP-0637: "edited to no return load, now showing leg 2 med > med".
+describe('no return load', () => {
+  const before = [stop('1', 1, 'Jeddah'), stop('2', 2, 'Yanbu'), stop('3', 3, 'Madinah'), stop('4', 4, 'Madinah', 1), stop('5', 5, 'Jeddah', 1)];
+  const after = [inc('Jeddah'), inc('Yanbu'), inc('Madinah')];
+
+  it('taking the way back off makes it a single trip', () => {
+    assert.equal(kindAfterStopsEdit('ROUND_TRIP', before, after), 'SINGLE_TRIP');
+  });
+  it('any other edit leaves the kind alone', () => {
+    assert.equal(kindAfterStopsEdit('ROUND_TRIP', before, [...after, inc('Madinah', 1), inc('Jeddah', 1)]), null);
+    assert.equal(kindAfterStopsEdit('SINGLE_TRIP', before.slice(0, 3), after), null);
+    assert.equal(kindAfterStopsEdit('ROUND_TRIP', before.slice(0, 3), after), null);
+    assert.equal(kindAfterStopsEdit('12_HRS', before, after), null);
+  });
+
+  const saved = (names: string[], types: string[]) => names.map((n, i) => ({ stop_sequence: i + 1, leg_index: 0, stop_type: types[i], location_name: n, locationId: `loc-${n}` }));
+  it('one saved before this fix, still marked round, shows no leg 2', () => {
+    const legs = splitLegs(saved(['Jeddah', 'Yanbu', 'Madinah'], ['Pickup', 'Dropoff', 'Dropoff']), 'ROUND_TRIP');
+    assert.equal(legs.round, false);
+    assert.equal(legs.outbound.length, 3);
+  });
+  it('an old round trip saved without legs still has its way back', () => {
+    assert.equal(splitLegs(saved(['Riyadh', 'Hofuf', 'Riyadh'], ['Pickup', 'Dropoff', 'Dropoff']), 'ROUND_TRIP').round, true);
+    assert.equal(splitLegs(saved(['Riyadh', 'Hofuf', 'Hofuf', 'Dammam'], ['Pickup', 'Dropoff', 'Pickup', 'Dropoff']), 'ROUND_TRIP').round, true);
+    assert.equal(splitLegs([{ stop_sequence: 1 }, { stop_sequence: 2 }, { stop_sequence: 3 }], 'ROUND_TRIP').round, true);
   });
 });

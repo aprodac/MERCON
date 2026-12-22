@@ -127,4 +127,14 @@ describe('progress line', () => {
     expect(setProgressLine({ ...fresh, progress: boardProgress(fresh) } as unknown as MonthlyBoardTrip, tz)).toBeNull();
     expect(setProgressLine({ ...base, status: 'Completed', progress: boardProgress(base) } as unknown as MonthlyBoardTrip, tz)).toBeNull();
   });
+  // TestFlight 22 Dec, TRP-0630: 4/4 stops, not finished yet, still blue as if on the road.
+  it('at the last stop it has arrived and waits for confirming, it is not on the road', () => {
+    const there = { ...base, stops: stops.map((s, i) => (i === 3 ? { ...s, actual_arrival: '2026-12-21T04:47:00Z', actual_departure: '2026-12-21T05:10:00Z' } : s)) };
+    const t = { ...there, progress: boardProgress(there), actual_end: null } as unknown as MonthlyBoardTrip;
+    expect(setStatusChip(t, tz).label).toBe('Arrived 07:47 · to confirm');
+    expect(setProgressLine(t, tz)).toContain('✓ Riyadh arrived 07:47');
+    expect(setStatusChip({ ...t, status: 'Completed' }, tz).label).toBe('Done');
+    // A duty has no last stop: the next load can always come.
+    expect(setStatusChip({ ...t, rate_category: '12_HRS' }, tz).label).toBe('On the road');
+  });
 });

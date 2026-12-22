@@ -78,7 +78,7 @@ const nextStop = (due: string | null) => ({ loaded_at: at('2026-11-09', '14:00')
 check('due by the TT, not the booked end', line(road(nextStop(at('2026-11-10', '01:57')))).statusLine === 'Due 01:57', line(road(nextStop(at('2026-11-10', '01:57')))).statusLine);
 check('no TT: the booked time, said as booked', line(road(nextStop(null))).statusLine === 'Booked 23:10');
 const all = line(road({ loaded_at: at('2026-11-09', '14:00'), last: { name: 'Madinah', at: at('2026-11-09', '20:23'), left: true }, next: null }));
-check('every stop done but still open: says so', all.statusLine === 'All stops done' && !!all.progress?.endsWith('confirm delivery'), [all.statusLine, all.progress]);
+check('every stop done but still open: arrived, to confirm, not on the road', all.arrived && all.statusLine === 'Arrived 20:23' && !!all.progress?.endsWith('confirm delivery'), [all.statusLine, all.progress]);
 
 // Previous-set banner on 10 Nov: the 9 Nov set is unfinished.
 check('previous-set banner when unfinished', v10.banner?.day === '2026-11-09' && v10.banner.unfinished.length === 4);

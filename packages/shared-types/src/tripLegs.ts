@@ -32,10 +32,29 @@ export interface TripLegs<S extends LegStop> {
 
 const seqOf = (s: LegStop, i: number) => s.stop_sequence ?? s.sequence ?? i;
 
+/**
+ * Whether a route saved without legs has a way back: it ends where it started, or loads again on
+ * the way. One edited to "No return load" is all way out (Jeddah → Yanbu → Madinah), whatever its
+ * type still says — it read "Leg 2 · Madinah → Madinah" (TestFlight 22 Dec, TRP-0637).
+ */
+function comesBack(st: LegStop[]): boolean {
+  const place = (s: LegStop | undefined) => {
+    const x = (s ?? {}) as { locationId?: string | null; location_id?: string | null; location_name?: string | null; name?: string | null; location?: { name?: string | null } | null };
+    return { id: x.locationId || x.location_id || '', name: (x.location_name || x.location?.name || x.name || '').trim().toLowerCase() };
+  };
+  const a = place(st[0]);
+  const b = place(st[st.length - 1]);
+  // Not known which places they are: go by the type, as before.
+  if (!(a.id && b.id) && !(a.name && b.name)) return true;
+  if ((!!a.id && a.id === b.id) || (!!a.name && a.name === b.name)) return true;
+  if (st.some((s) => /\[RETURN:/i.test(place(s).name))) return true;
+  return st.some((s, i) => i > 0 && /pick/i.test(s.stop_type || ''));
+}
+
 export function splitLegs<S extends LegStop>(stops: S[] | null | undefined, rateCategory?: string | null): TripLegs<S> {
   const st = (stops ?? []).map((s, i) => ({ s, k: seqOf(s, i) })).sort((a, b) => a.k - b.k).map((x) => x.s);
   const hasLegs = st.some((s) => (s.leg_index ?? 0) === 1);
-  const round = hasLegs || /round/i.test(rateCategory || '');
+  const round = hasLegs || (/round/i.test(rateCategory || '') && comesBack(st));
   if (!round || st.length < 3) return { round: false, outbound: st, ret: [], currentLeg: null };
 
   let outbound: S[];

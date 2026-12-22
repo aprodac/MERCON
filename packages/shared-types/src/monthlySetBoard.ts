@@ -1,4 +1,5 @@
 import { dayInZone, monthlySetDay, shiftDay } from './monthlySet';
+import { isDutyCategory } from './tripRoute';
 import { customerPlaceName } from './updateHeadline';
 import { formatFleetStatusMessage, statusHeadline, type StatusTrip } from './statusMessage';
 import type { BoardProgress, BoardTransit } from './tripTransit';
@@ -142,6 +143,17 @@ export function setCounts(trips: MonthlyBoardTrip[]): SetCounts {
 
 const RETURN_STATES = new Set(['RETURN_LOADING', 'IN_TRANSIT_RETURN', 'ARRIVED_AT_FINAL_DELIVERY']);
 
+/**
+ * When the truck reached its last stop on a trip nobody closed yet, else null. It is not on the road
+ * any more: it waits for "Confirm delivery" (TestFlight 22 Dec, TRP-0630: "it shows arrived .. blue
+ * means in transit?"). A 10 / 12 h duty has no last stop: the next load can always come.
+ */
+export function setArrivedAt(t: Pick<MonthlyBoardTrip, 'status' | 'progress' | 'rate_category'>): string | null {
+  const p = t.progress;
+  if (!p || p.next || !p.last || DONE.has(t.status) || isDutyCategory(t.rate_category)) return null;
+  return p.last.at;
+}
+
 export type SetChipTone = 'neutral' | 'blue' | 'amber' | 'green' | 'red';
 
 /** The status chip for a row, from trip status + driver workflow state. */
@@ -154,6 +166,8 @@ export function setStatusChip(t: MonthlyBoardTrip, tz: string): { label: string;
   }
   if (t.status === 'Delayed') return { label: 'Delayed', tone: 'red' };
   if (t.transit?.late) return { label: `Leg ${t.transit.late.leg + 1} late · ${lateText(t.transit.late.minutes)}`, tone: 'red' };
+  const arrived = setArrivedAt(t);
+  if (arrived) return { label: `Arrived ${fmtClock(arrived, tz)} · to confirm`, tone: 'amber' };
   const k = setStatusKind(t);
   // "Started the trip" keeps the status Scheduled (going to pickup): it says Started, not Scheduled.
   if (k === 'loading') return { label: t.status === 'Loading' ? 'Loading' : 'Started', tone: 'amber' };
@@ -183,7 +197,7 @@ export function setProgressLine(t: MonthlyBoardTrip, tz: string): string | null 
   if (p.next) {
     const when = p.next.due ? ` due ${clock(p.next.due)}` : p.next.booked ? ` booked ${clock(p.next.booked)}` : '';
     parts.push(`→ ${p.next.name}${when}`);
-  } else if (p.last) {
+  } else if (setArrivedAt(t)) {
     // Every stop is done but the trip is still open: say what is left to do.
     parts.push('all stops done, confirm delivery');
   }
@@ -194,12 +208,13 @@ export function setProgressLine(t: MonthlyBoardTrip, tz: string): string | null 
  * A running trip's short status: when the next stop is due by the TT, not the end it was booked for
  * (TestFlight 22 Dec: "Show due according to TT" — the card said ETA 06:00 while the TT gave 12:57).
  */
-export function setDueText(t: Pick<MonthlyBoardTrip, 'progress' | 'planned_end'>, tz: string): string {
+export function setDueText(t: Pick<MonthlyBoardTrip, 'progress' | 'planned_end' | 'status' | 'rate_category'>, tz: string): string {
   const p = t.progress;
   // An older server sends no progress: the booked end is all there is.
   if (!p) return t.planned_end ? `ETA ${fmtClock(t.planned_end, tz)}` : '';
   if (p.next) return p.next.due ? `Due ${fmtClock(p.next.due, tz)}` : p.next.booked ? `Booked ${fmtClock(p.next.booked, tz)}` : '';
-  return p.last ? 'All stops done' : '';
+  const arrived = setArrivedAt(t);
+  return arrived ? `Arrived ${fmtClock(arrived, tz)}` : '';
 }
 
 /** 45 → "45 m", 130 → "2 h 10 m". */

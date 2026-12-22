@@ -446,7 +446,10 @@ export function boardProgress(trip: TransitTrip & { status?: string | null }, no
   const next = ni >= 0 ? st[ni] : null;
   return {
     loaded_at: ls ? iso(ls.actual_departure ?? ls.actual_arrival) : null,
-    last: last ? { name: displayName(last), at: iso(last.actual_departure ?? last.actual_arrival)!, left: !!last.actual_departure } : null,
+    // At the last stop it arrived; "left" there is only the end of the trip.
+    last: !last ? null
+      : !next ? { name: displayName(last), at: iso(last.actual_arrival ?? last.actual_departure)!, left: false }
+      : { name: displayName(last), at: iso(last.actual_departure ?? last.actual_arrival)!, left: !!last.actual_departure },
     next: next
       ? { name: displayName(next), due: iso(plan[ni]?.due), booked: iso(next.planned_arrival), load: (next.stop_type ?? '').toLowerCase() === 'pickup' }
       : null,

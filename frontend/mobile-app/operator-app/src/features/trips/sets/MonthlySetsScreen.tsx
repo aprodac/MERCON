@@ -44,6 +44,8 @@ const KIND: Record<SetStatusKind, { color: string; label: string }> = {
   delayed: { color: '#D92D20', label: 'Delayed' },
   scheduled: { color: '#9898A4', label: 'Scheduled' },
 };
+const ARRIVED = { color: '#0E7C86' };
+
 /** The ring shows only what the numbers beside it say: Done and Running (purple "Leg 2" had no label — TestFlight 21 Dec "whats the purple thing"). */
 function Ring({ done, running, total, size = 64 }: { done: number; running: number; total: number; size?: number }) {
   const parts = [{ n: done, color: KIND.done.color }, { n: running, color: KIND.road.color }].filter((p) => p.n > 0);
@@ -84,7 +86,8 @@ const cleanRoute = (t: string) => t.replace(/\s*>{2,}\s*/g, ' → ').replace(/(\
 function Card({ row, onOpen, onCheck, onAddTime, onActions, showCustomer, picked }: { row: SetRow; onOpen: () => void; onCheck: () => void; onAddTime: () => void; onActions: () => void; showCustomer?: boolean; picked?: boolean | null }) {
   const started = row.kind !== 'scheduled';
   const phone = row.driverPhone;
-  const k = KIND[row.kind];
+  // Arrived but not closed is its own colour: blue is only for a truck on the road (TestFlight 22 Dec, TRP-0630).
+  const k = row.arrived && row.kind !== 'delayed' ? ARRIVED : KIND[row.kind];
   const name = titleCase(row.driverName) || 'No driver yet';
   return (
     <TouchableOpacity style={[s.card, picked && s.cardPicked]} onPress={() => { tap(); onOpen(); }} onLongPress={onActions} activeOpacity={0.85} accessibilityRole={picked == null ? 'button' : 'checkbox'}

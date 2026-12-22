@@ -215,6 +215,14 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
       { ...newStop('Dropoff', 1), locationId: first.locationId, name: first.name },
     ]);
   };
+  /** Take the way back off: the stops go and the trip type becomes Single trip, in one tap. */
+  const dropReturn = () => {
+    tap();
+    Alert.alert('Make it a single trip?', 'The return is taken off this quotation. Check the rate and driver payout below: a one-way price is usually less. Trips already created stay as they are.', [
+      { text: 'Keep round trip', style: 'cancel' },
+      { text: 'Make it single', style: 'destructive', onPress: () => { setLeg(1, []); setLineType('SINGLE_TRIP'); clear('route'); } },
+    ]);
+  };
   // The page holds still while a stop is dragged.
   const [dragging, setDragging] = useState(false);
 
@@ -530,6 +538,11 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
                   </TouchableOpacity>
                 </>
               )}
+              {/* A round trip priced one way now (TestFlight 22 Dec: "I set round trip, now I want single trip"). */}
+              <TouchableOpacity style={s.addStop} activeOpacity={0.75} onPress={dropReturn} accessibilityRole="button">
+                <X size={15} color={Colors.charcoal} strokeWidth={2.4} />
+                <Text style={s.addStopText}>No return · make it a single trip</Text>
+              </TouchableOpacity>
             </View>
           ) : null}
           {errors.route ? <Text style={s.error}>{errors.route}</Text> : null}

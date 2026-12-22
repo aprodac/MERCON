@@ -6,7 +6,7 @@
  */
 import {
   autoSetDayOf, busiestMonthlyCustomer, customerOfTrip, dayInZone, isSetMoved, extraTripsOn, firstAfterMidnightIndex, fmtClock, lateText, loadingSpan, previousSetBanner, setCounts,
-  setDueText, setHeadline, setKindCounts, setProgressLine, setStatusChip, setStatusKind, shiftDay, tripsInSet,
+  setArrivedAt, setDueText, setHeadline, setKindCounts, setProgressLine, setStatusChip, setStatusKind, shiftDay, tripsInSet,
   type MonthlyBoardCompany, type MonthlyBoardTrip, type SetChipTone, type SetStatusKind,
 } from '@mercon/shared-types';
 
@@ -25,6 +25,8 @@ export interface SetRow {
   /** The set the trip falls in by itself (06:00 rule). */
   autoDay: string;
   kind: SetStatusKind;
+  /** At its last stop, waiting for the office to confirm the delivery: not "on the road" any more. */
+  arrived: boolean;
   chip: { label: string; tone: SetChipTone };
   /** Right-hand status line: "Done 18:40", "Due 23:10" (by the TT), "+1 day · in 9h". */
   statusLine: string;
@@ -71,6 +73,7 @@ const hoursUntil = (iso: string, now: number) => Math.max(0, Math.round((Date.pa
 
 function statusLineOf(t: MonthlyBoardTrip, kind: SetStatusKind, afterMidnight: boolean, tz: string, now: number): string {
   if (kind === 'done') return t.actual_end ? `Done ${fmtClock(t.actual_end, tz)}` : 'Done';
+  if (kind !== 'delayed' && setArrivedAt(t)) return setDueText(t, tz);
   if (kind === 'road' || kind === 'leg2') {
     const due = setDueText(t, tz);
     return [kind === 'leg2' ? 'Leg 2' : '', due || (kind === 'road' ? 'On the road' : '')].filter(Boolean).join(' · ');
@@ -116,6 +119,7 @@ export function buildSetView(
       moved: !extra && isSetMoved(t, tz),
       autoDay: autoSetDayOf(t, tz),
       kind,
+      arrived: !!setArrivedAt(t),
       chip: setStatusChip(t, tz),
       statusLine: statusLineOf(t, kind, afterMidnight, tz, now),
       startedAt: t.actual_start ? fmtClock(t.actual_start, tz) : null,
