@@ -6,8 +6,9 @@
  * unplanned stop the office didn't set).
  */
 import { DocStatus, Prisma, StopType } from '@prisma/client';
-import { TRIP_LOG_OPERATION, isStopScreenshot, renumberDutyStops, tripLogEntries } from '@mercon/shared-types';
+import { TRIP_LOG_OPERATION, futureDays, isFuture, isStopScreenshot, tripLogEntries } from '@mercon/shared-types';
 import { prisma } from '../db';
+import { settleStopOrder } from './stopOrder';
 
 export class PlaceLogError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -61,10 +62,18 @@ export async function adoptStopScreenshot(tripId: string, entry: string) {
   await prisma.document.update({ where: { id: d.id }, data: { ai_extracted_json: { ...meta, operation: TRIP_LOG_OPERATION, log_entry: d.id } as Prisma.InputJsonValue } });
 }
 
-/** "<place> load N" / "offload N" recounted in stop order after the stops changed (shared-types dutyStopNames). */
-async function renumberNamedStops(tx: Tx, tripId: string) {
-  const rest = await tx.tripStop.findMany({ where: { tripId, deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { id: true, location_name: true } });
-  for (const [id, location_name] of renumberDutyStops(rest)) await tx.tripStop.update({ where: { id }, data: { location_name } });
+/**
+ * Checked times that have not happened yet were put on the wrong day: they go back whole days,
+ * Arrived and Left together (app builds up to 177 save a load just before midnight on the next day).
+ * A Left that still hasn't happened is refused.
+ */
+export function pastTimes(arrival: Date | null, departure: Date | null, now = Date.now()): { arrival: Date | null; departure: Date | null; days: number } {
+  const back = (d: Date | null, days: number) => (d && days ? new Date(d.getTime() - days * 86_400_000) : d);
+  const days = futureDays(arrival, now);
+  const a = back(arrival, days);
+  const d = back(departure, days);
+  if (isFuture(d, now)) throw new PlaceLogError(400, 'TIME_IN_FUTURE', 'Left is in the future — check the day');
+  return { arrival: a, departure: d, days };
 }
 
 /** How a send was put on a stop: a stop made for it, or an existing stop and the times it had before. */
@@ -99,12 +108,12 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
   const [e] = tripLogEntries(docs);
   if (!e) throw new PlaceLogError(404, 'NOT_FOUND', 'That update is not on this trip');
   const at = new Date(e.at);
-  const arrival = arrive_at ? new Date(arrive_at) : null;
-  const departure = depart_at ? new Date(depart_at) : null;
+  const { arrival, departure, days } = pastTimes(arrive_at ? new Date(arrive_at) : null, depart_at ? new Date(depart_at) : null);
   if (arrival && departure && departure < arrival) throw new PlaceLogError(400, 'DEPARTURE_BEFORE_ARRIVAL', 'Left is before arrived');
-  const offload = offload_at ? new Date(offload_at) : null;
+  const offload = offload_at ? new Date(Date.parse(offload_at) - days * 86_400_000) : null;
   if (offload && stop_type !== 'Pickup') throw new PlaceLogError(400, 'OFFLOAD_NEEDS_LOAD', 'Only a Load can have an offload on the same screenshot');
   if (offload && offload < (departure ?? arrival ?? at)) throw new PlaceLogError(400, 'OFFLOAD_BEFORE_LOAD', 'The offload is before the load');
+  if (isFuture(offload)) throw new PlaceLogError(400, 'TIME_IN_FUTURE', 'The offload is in the future — check the day');
   const placedAt = arrival ?? at;
   // The driver sends a stop's images when the work there is done, so the send is when the truck
   // left it — what lateness by transit time is measured from (owner 30 Oct: one workflow for every
@@ -169,10 +178,9 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
       }
       target = created.id;
       placed = { action: 'new', stop_id: created.id };
-      await renumberNamedStops(tx, tripId);
     }
     if (offload) {
-      // Right after the Load stop, at the same place; renumbering makes it "<place> offload N".
+      // Right after the Load stop, at the same place; settleStopOrder makes it "<place> offload N".
       const now = await tx.tripStop.findMany({ where: { tripId, deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { id: true, leg_index: true, location_name: true, location_lat: true, location_lng: true } });
       const at = now.findIndex((x) => x.id === target);
       const load = now[at];
@@ -187,7 +195,6 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
       });
       const order = [...now.slice(0, at + 1).map((x) => x.id), off.id, ...now.slice(at + 1).map((x) => x.id)];
       for (const [i, sid] of order.entries()) await tx.tripStop.update({ where: { id: sid }, data: { stop_sequence: i + 1 } });
-      await renumberNamedStops(tx, tripId);
       placed.also_stop_id = off.id;
     }
     for (const d of e.docs) {
@@ -201,6 +208,7 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
         },
       });
     }
+    await settleStopOrder(tx, tripId);
     return target;
   });
 }
@@ -242,7 +250,6 @@ export async function unplaceLogEntry(tripId: string, entry: string, { keepStop 
         await tx.tripStop.updateMany({ where: { id: placed.also_stop_id, deletedAt: null }, data: { deletedAt: new Date() } });
         const rest = await tx.tripStop.findMany({ where: { tripId, deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { id: true } });
         for (const [i, s] of rest.entries()) await tx.tripStop.update({ where: { id: s.id }, data: { stop_sequence: i + 1 } });
-        await renumberNamedStops(tx, tripId);
       }
     }
     if (placed?.action === 'new' && !keepStop) {
@@ -254,7 +261,6 @@ export async function unplaceLogEntry(tripId: string, entry: string, { keepStop 
         await tx.tripStop.update({ where: { id: stopId }, data: { deletedAt: new Date() } });
         const rest = await tx.tripStop.findMany({ where: { tripId, deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { id: true } });
         for (const [i, s] of rest.entries()) await tx.tripStop.update({ where: { id: s.id }, data: { stop_sequence: i + 1 } });
-        await renumberNamedStops(tx, tripId);
         stopRemoved = true;
       }
     } else if (placed?.action === 'attach') {
@@ -268,6 +274,7 @@ export async function unplaceLogEntry(tripId: string, entry: string, { keepStop 
         },
       });
     }
+    await settleStopOrder(tx, tripId);
     return { stop_removed: stopRemoved };
   });
 }

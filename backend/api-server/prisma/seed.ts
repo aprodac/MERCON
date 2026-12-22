@@ -1,6 +1,7 @@
 import { PrismaClient, Role, DocOwnerType, DocRequirement, DocType } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { DEFAULT_MODULE_KEYS, MODULE_KEYS, moduleDef } from '@mercon/shared-types';
+import { repairStopOrder } from '../src/services/stopOrder';
 
 const prisma = new PrismaClient();
 
@@ -183,6 +184,14 @@ async function main() {
   await seedDefaultServices();
   await seedDocumentTypesAndBackfill();
   await backfillVehicleIccesDeviceIds();
+
+  // Load / offload order on trips saved before 22 Dec (TRP-0586). A failure must not stop the start.
+  try {
+    const fixed = await repairStopOrder(prisma);
+    if (fixed.times || fixed.trips.length) console.log(`  ✓ Stop order: ${fixed.times} wrong-day time(s), re-ordered ${fixed.trips.join(', ') || 'no trips'}`);
+  } catch (e) {
+    console.warn('  ⚠ Stop order repair skipped:', e);
+  }
 
   console.log('✅ Default accounts seeded successfully!');
 }

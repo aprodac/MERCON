@@ -268,11 +268,6 @@ export function wallToIso(date: string, clock: string, tz: string): string {
   return new Date(ms).toISOString();
 }
 
-/** Same day, another clock. */
-export function withClock(iso: string, clock: string, tz: string): string {
-  return wallToIso(dateOf(iso, tz), clock, tz);
-}
-
 /**
  * Left, from a clock: the first time at or after Arrived that shows it — the same day, or the next
  * day when the clock is earlier than Arrived's (past midnight). Whole days already added stay.

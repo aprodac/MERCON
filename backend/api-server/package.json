@@ -93,7 +93,7 @@
     "test:repeat-trips": "node -r ts-node/register --test src/tests/repeatTrips.test.ts",
     "test:repeat-trips-db": "node -r ts-node/register --test src/tests/repeatTripsDb.test.ts",
     "test:quotation-payout-clear": "node -r ts-node/register --test src/tests/quotationPayoutClear.test.ts",
-    "test:duty-stop-names": "node -r ts-node/register --test src/tests/dutyStopNames.test.ts",
+    "test:duty-stop-names": "node -r ts-node/register --test src/tests/dutyStopNames.test.ts src/tests/stopOrder.test.ts",
     "test:trip-map-stops": "node -r ts-node/register --test src/tests/tripMapStops.test.ts",
     "test:merge-monthly-boards": "node -r ts-node/register --test src/tests/mergeMonthlyBoards.test.ts",
     "test:stop-kinds": "node -r ts-node/register --test src/tests/stopKinds.test.ts",

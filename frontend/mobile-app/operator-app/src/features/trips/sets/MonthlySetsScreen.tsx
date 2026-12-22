@@ -44,9 +44,9 @@ const KIND: Record<SetStatusKind, { color: string; label: string }> = {
   delayed: { color: '#D92D20', label: 'Delayed' },
   scheduled: { color: '#9898A4', label: 'Scheduled' },
 };
-const RING_ORDER: SetStatusKind[] = ['done', 'leg2', 'road', 'loading', 'delayed'];
-
-function Ring({ kinds, total, size = 64 }: { kinds: Record<SetStatusKind, number>; total: number; size?: number }) {
+/** The ring shows only what the numbers beside it say: Done and Running (purple "Leg 2" had no label — TestFlight 21 Dec "whats the purple thing"). */
+function Ring({ done, running, total, size = 64 }: { done: number; running: number; total: number; size?: number }) {
+  const parts = [{ n: done, color: KIND.done.color }, { n: running, color: KIND.road.color }].filter((p) => p.n > 0);
   const r = (size - 10) / 2;
   const c = 2 * Math.PI * r;
   let offset = 0;
@@ -54,15 +54,15 @@ function Ring({ kinds, total, size = 64 }: { kinds: Record<SetStatusKind, number
     <View style={{ width: size, height: size }}>
       <Svg width={size} height={size} style={{ transform: [{ rotate: '-90deg' }] }}>
         <Circle cx={size / 2} cy={size / 2} r={r} stroke="#EEF0F3" strokeWidth={7} fill="none" />
-        {total > 0 ? RING_ORDER.filter((k) => kinds[k] > 0).map((k) => {
-          const len = (kinds[k] / total) * c;
-          const el = <Circle key={k} cx={size / 2} cy={size / 2} r={r} stroke={KIND[k].color} strokeWidth={7} fill="none" strokeDasharray={`${len} ${c - len}`} strokeDashoffset={-offset} />;
+        {total > 0 ? parts.map((p) => {
+          const len = (p.n / total) * c;
+          const el = <Circle key={p.color} cx={size / 2} cy={size / 2} r={r} stroke={p.color} strokeWidth={7} fill="none" strokeDasharray={`${len} ${c - len}`} strokeDashoffset={-offset} />;
           offset += len;
           return el;
         }) : null}
       </Svg>
       <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-        <Text style={s.ringNum}>{kinds.done}/{total}</Text>
+        <Text style={s.ringNum}>{done}/{total}</Text>
       </View>
     </View>
   );
@@ -309,7 +309,7 @@ export default function MonthlySetsScreen() {
           {view && view.counts.total > 0 ? (
             <View style={s.summary}>
               <View style={s.summaryBox}>
-                <Ring kinds={view.kinds} total={view.counts.total} />
+                <Ring done={view.counts.done} running={view.counts.running} total={view.counts.total} />
                 <View style={s.stats}>
                   {([['Done', view.counts.done, KIND.done.color], ['Running', view.counts.running, KIND.road.color], ['To start', view.counts.scheduled, KIND.scheduled.color]] as const).map(([label, n, c]) => (
                     <View key={label} style={s.stat}>

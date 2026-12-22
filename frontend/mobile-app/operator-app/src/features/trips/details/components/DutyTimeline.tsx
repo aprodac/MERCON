@@ -25,7 +25,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert } from 'react-native';
 import { Check, ChevronRight, CircleCheck, Clock3, Copy, MessageCircle, ScanText, Sparkles, Trash2 } from 'lucide-react-native';
 import { leftNextDay, leftOnClock, longStayMin, stayText } from './leftTime';
-import { TRIP_LOG_READ_SURE, entryRead, isoToWall, readForStop, suggestForEntry, type TripLogSuggestion } from '@mercon/shared-types';
+import { TRIP_LOG_READ_SURE, arriveOnClock, entryRead, isFuture, isoToWall, readForStop, suggestForEntry, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
@@ -321,7 +321,6 @@ function sameRead(a: LogEntry, b: LogEntry): boolean {
   return !!ka && ka === key(b);
 }
 
-const secsOf = (c: string) => { const [h = 0, m = 0, sec = 0] = c.split(':').map((x) => Number(x) || 0); return h * 3600 + m * 60 + sec; };
 
 /**
  * One screenshot at a time, big: Load or Offload, the times, Save → the next one.
@@ -351,7 +350,11 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   const [kind, setKind] = useState<Kind>('Pickup');
   /** Normal trip: the stop this screenshot is for, or 'new' (a stop the plan didn't have). */
   const [target, setTarget] = useState<string>('new');
-  const [arrive, setArrive] = useState<string | null>(null);
+  const [arrive, setArriveAt] = useState<string | null>(null);
+  /** The Arrived the wheel turns from, and whether its day was picked with ‹ › (shared-types arriveOnClock). */
+  const [arriveFrom, setArriveFrom] = useState<{ iso: string | null; dayChosen: boolean }>({ iso: null, dayChosen: false });
+  /** Arrived set by anything but the wheel: the screenshot, the AI read, ‹ ›. */
+  const setArrive = (iso: string | null, dayChosen = false) => { setArriveAt(iso); setArriveFrom({ iso, dayChosen }); };
   const [depart, setDepart] = useState<string | null>(null);
   // The wheel shows only after a time is tapped: most screenshots just need a look and Save.
   const [editing, setEditing] = useState<'arrive' | 'depart' | 'off' | null>(null);
@@ -463,24 +466,14 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
     }, 140);
   };
   const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock.slice(0, 5) : '—');
-  /** The wheel turns the clock; the day is the send's (a clock well after the send is the day before). */
-  const withClock = (c: string, current?: string | null) => {
-    // A time that already has its day (set, or moved a day with ‹ ›) keeps that day.
-    if (current) {
-      const base = Date.parse(current);
-      return new Date(base + (secsOf(c) - secsOf(isoToWall(current, tz).clock)) * 1000).toISOString();
-    }
-    const sent = new Date(row.e.at).getTime();
-    let ms = sent + (secsOf(c) - secsOf(isoToWall(row.e.at, tz).clock)) * 1000;
-    if (ms - sent > 3 * 3600_000) ms -= 24 * 3600_000;
-    return new Date(ms).toISOString();
-  };
+  /** Arrived from the wheel: never on a day after the screenshot was sent (sent 01:08, 22:36 is the night before — TRP-0586). */
+  const arriveFromWheel = (c: string) => arriveOnClock(arriveFrom.iso ?? row.e.at, c, row.e.at, tz, arriveFrom.dayChosen);
   /**
    * Left set on the wheel earlier than Arrived means it is past midnight: it moves to the next day
    * (TestFlight 11 Nov). Worked out from Arrived on every wheel tick, so it no longer sticks on the
    * next day after the wheel spun past Arrived (TestFlight 16 Nov, leftTime.ts). ‹ › still moves it.
    */
-  const leftFromWheel = (c: string) => (arrive ? leftOnClock(arrive, c, tz, depart) : withClock(c, depart));
+  const leftFromWheel = (c: string) => leftOnClock(arrive ?? row.e.at, c, tz, depart);
   const chosen = !duty && target !== 'new' ? stops.find((st) => st.id === target) ?? null : null;
   // Load / Offload is the operator's to say on every trip (TestFlight 7 Nov: "in other trips there
   // should be an option to select offload or load by operator"). Saying the other one than the
@@ -500,7 +493,9 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   const offFrom = depart ?? arrive;
   const withOff = duty && loading && !!offAlso;
   const offBad = !!(withOff && offFrom && Math.floor(Date.parse(offAlso!) / 60_000) < Math.floor(Date.parse(offFrom) / 60_000));
-  const cantSave = departBad || offBad;
+  /** A time that hasn't happened yet is on the wrong day: it would push the stop out of order. */
+  const futureTime = isFuture(arrive) ? 'Arrived' : loading && isFuture(depart) ? 'Left' : withOff && isFuture(offAlso) ? 'The offload' : null;
+  const cantSave = departBad || offBad || !!futureTime;
   const readArrive = rd?.arrive_at && clock(rd.arrive_at) !== clock(arrive) ? rd.arrive_at : null;
   const readDepart = loading && rd?.depart_at && clock(rd.depart_at) !== clock(depart) ? rd.depart_at : null;
   /** Where the times shown came from, so the office knows what it's confirming. */
@@ -682,7 +677,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   /** Move the time being edited a day back or forward (a time past midnight). */
   const shiftDay = (days: number) => {
     const move = (iso: string | null) => (iso ? new Date(Date.parse(iso) + days * 86_400_000).toISOString() : iso);
-    if (editing === 'arrive') setArrive(move(arrive));
+    if (editing === 'arrive') setArrive(move(arrive), true);
     else if (editing === 'depart') setDepart(move(depart));
     else if (editing === 'off') setOffAlso(move(offAlso));
   };
@@ -861,10 +856,15 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
             <TouchableOpacity style={s.dayBtn} onPress={() => { tap(); shiftDay(1); }} accessibilityRole="button" accessibilityLabel="One day later"><Text style={s.dayBtnText}>›</Text></TouchableOpacity>
           </View>
         ) : null}
+        {/* The wheel put Arrived on the day before the send: say so, ‹ › changes it. */}
+        {editing === 'arrive' && arrive && !arriveFrom.dayChosen && dayOf(arrive) !== dayOf(row.e.at) ? (
+          <Text style={s.shotHint}>{`${dayOf(arrive)}, because the ${noun} was sent ${dayOf(row.e.at)} at ${clock(row.e.at)}. Use ‹ › for another day.`}</Text>
+        ) : null}
         {editing ? (
           <TimeWheel key={`${row.e.id}-${editing}`} value={clock(editingValue) === '—' ? clock(row.e.at) : clock(editingValue)}
-            onChange={(c) => (editing === 'arrive' ? setArrive(withClock(c, arrive)) : editing === 'off' ? setOffAlso(offFrom ? leftOnClock(offFrom, c, tz, offAlso) : withClock(c, offAlso)) : setDepart(leftFromWheel(c)))} />
+            onChange={(c) => (editing === 'arrive' ? setArriveAt(arriveFromWheel(c)) : editing === 'off' ? setOffAlso(leftOnClock(offFrom ?? row.e.at, c, tz, offAlso)) : setDepart(leftFromWheel(c)))} />
         ) : null}
+        {futureTime ? <Text style={s.error}>{futureTime} is in the future. Check the day.</Text> : null}
         {departBad ? (
           <View style={s.beforeBox}>
             <Text style={s.error}>Left is before arrived — fix one of the two.</Text>
