@@ -82,6 +82,7 @@ export async function buildStatusMessages(
         f,
         remaining: remaining[t.id] ?? null,
         trackingUrl: links[t.id] ? autoTrackingUrl(links[t.id]) : null,
+        position: opts.positions?.[t.id] ?? null,
       })),
       {
         tag: customer?.name ?? null,

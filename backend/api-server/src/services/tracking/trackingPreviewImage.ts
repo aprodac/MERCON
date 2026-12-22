@@ -20,6 +20,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import sharp from 'sharp';
 import { getUploadDir } from '../../middlewares/upload';
+import { truckStandingAt } from '@mercon/shared-types';
 import type { PublicTracking } from './customerTracking';
 import type { CustomerFleetTracking } from './customerFleetTracking';
 
@@ -160,6 +161,7 @@ function detailsPanel(t: PublicTracking, x: number, y: number, w: number, h: num
   const maxW = w - pad * 2;
   const next = t.next_stop_index != null ? t.stops[t.next_stop_index] : null;
   const doneStops = t.stops.filter((s) => s.state === 'done').length;
+  const standing = t.trip.phase === 'active' ? truckStandingAt(t.stops, t.eta ? t.eta.distance_m / 1000 : null) : null;
   let svg = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="28" fill="#f7f6f5"/>`;
   const label = (text: string, yy: number, color = MUTED) =>
     `<text x="${tx}" y="${yy}" font-family="${FONT}" font-weight="700" font-size="22" letter-spacing="1.5" fill="${color}">${esc(fit(text.toUpperCase(), 22, maxW))}</text>`;
@@ -203,6 +205,15 @@ function detailsPanel(t: PublicTracking, x: number, y: number, w: number, h: num
     const crew = [t.driver_first_name, t.vehicle.plate].filter(Boolean).join(' · ');
     if (crew) svg += line(crew, top + 172, MUTED, 500, 24);
     if (t.eta && next) svg += line(`Truck ${km(t.eta.distance_m)} from ${next.name}`, top + 210, MUTED, 500, 24);
+  } else if (standing) {
+    // Reached a stop and still there: say so, not "Arrives in 1 min" for the next stop at the same place.
+    svg += label(`Arrived ${standing.stop.name}`, top, '#1f7a45');
+    svg += big(clock(standing.at, tz), top + 82, '#1f7a45');
+    svg += line(dayWord(standing.at, tz, now), top + 126, INK, 600);
+    const late = standing.stop.late_min;
+    let yy = top + 180;
+    if (late != null) { svg += pill(late > 0 ? `${span(late * 60)} late` : 'On time', yy, late <= 0); yy += 54; }
+    svg += progress(Math.max(yy + 10, y + h - 118));
   } else if (t.eta && next) {
     const late = t.punctuality?.late_min ?? null;
     svg += label(`Arrives ${next.name}`, top);
@@ -243,6 +254,8 @@ function cardStatus(t: PublicTracking): { text: string; tone: 'good' | 'bad' | '
   if (t.trip.phase === 'done') return { text: 'Delivered', tone: 'good' };
   if (t.trip.phase === 'cancelled') return { text: 'Cancelled', tone: 'bad' };
   if (t.trip.phase === 'planned') return { text: 'Scheduled', tone: 'live' };
+  const standing = truckStandingAt(t.stops, t.eta ? t.eta.distance_m / 1000 : null);
+  if (standing) return { text: `Arrived ${standing.stop.name}`, tone: 'good' };
   if ((t.punctuality?.late_min ?? 0) > 0) return { text: 'Running late', tone: 'bad' };
   // Still going to (or at) the pickup.
   return { text: t.next_stop_index === 0 ? 'Loading' : 'On the way', tone: 'live' };

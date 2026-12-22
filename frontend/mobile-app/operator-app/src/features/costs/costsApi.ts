@@ -17,7 +17,7 @@ export interface FuelContext {
   trip: TripMatch | null;
 }
 export interface FuelEntry {
-  id: string; ref_id: string | null; at: string; amount: number; vat: number; litres: number | null; price_per_litre: number | null;
+  id: string; ref_id: string | null; at: string; period_start?: string | null; amount: number; vat: number; litres: number | null; price_per_litre: number | null;
   odometer_km: number | null; station: string | null; payment_method: string | null; note: string | null; receipt_url: string | null; entered_via: string;
   vehicle: { id: string; plate: string; image: string | null } | null;
   driver: { id: string; name: string; avatar: string | null } | null;
@@ -35,7 +35,7 @@ export interface FuelOverview {
   trucks: TruckFuel[];
 }
 export interface NewFill {
-  vehicle_id: string; trip_id?: string | null; match_trip?: boolean; at: string; litres: number; price_per_litre: number; amount?: number | null;
+  vehicle_id: string; trip_id?: string | null; match_trip?: boolean; at: string; period_start?: string | null; litres: number; price_per_litre: number; amount?: number | null;
   vat_amount?: number | null; odometer_km?: number | null; odometer_ok?: boolean; station?: string | null; payment_method?: string | null; note?: string | null; receipt_url?: string | null;
 }
 export interface CostRow {

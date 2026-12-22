@@ -1306,6 +1306,10 @@ model Expense {
   fuel_litres          Decimal? @db.Decimal(10, 2)
   fuel_price_per_litre Decimal? @db.Decimal(10, 3)
   odometer_km          Float?
+  // Set when one entry covers several days, copied from the petrol pump's statement
+  // (owner, 22 Dec: "1st to 10th, this truck took this much"). The period ends at
+  // expense_date. Null = a single fill at expense_date.
+  fuel_period_start    DateTime? @db.Timestamptz
   station              String?
   // Receipt photo (/uploads/…).
   receipt_url          String?

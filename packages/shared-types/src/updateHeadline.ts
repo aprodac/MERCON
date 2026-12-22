@@ -1,6 +1,6 @@
 /**
  * The first line of a driver update the office sends to the customer on WhatsApp.
- * Said in the customer's words: what happened and where ("Loaded at Riyadh"),
+ * Said in the customer's words: what happened and where ("Loaded at Riyadh", "Vehicle reached Riyadh"),
  * never the office's own names for things. Lazin (11 Nov, customer group #9164):
  * the customer doesn't need to see "Customer-app screenshots" in the message.
  * Used by the operator app's caption and the server's share message alike.
@@ -37,8 +37,11 @@ export function updateHeadline(u: UpdateHeadlineInput): string {
   if (u.stage === 'log') {
     if (!u.stop) return u.place ? `Trip update near ${u.place}` : 'Trip update';
     const type = u.stop.type ?? '';
-    if (/pick|load/i.test(type)) return `Loaded at ${where}`;
-    if (/drop|deliver|unload/i.test(type)) return `Offloaded at ${where}`;
+    // A screenshot shows the truck's arrive/depart times, not the work done there:
+    // at the offload stop the truck has only just reached it (owner, 22 Dec:
+    // "Offloaded at Riyadh" went out before anything was offloaded).
+    if (/pick|load/i.test(type) && !/unload|offload/i.test(type)) return `Vehicle departed from ${where}`;
+    if (/drop|deliver|unload|offload/i.test(type)) return `Vehicle reached ${where}`;
     return `Trip update at ${where}`;
   }
   if (where) return `${PHRASE[u.stage] ?? 'Update at'} ${where}`;
