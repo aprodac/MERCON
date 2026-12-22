@@ -27,7 +27,7 @@ const LINE = '#E7E3E1';
 const BIG_BILL = 500;
 
 type View_ = 'ask' | 'charges' | 'later';
-interface DraftLine { surchargeRuleId: string | null; charge_type: string; unit: string | null; rate: string; quantity: number }
+interface DraftLine { surchargeRuleId: string | null; charge_type: string; unit: string | null; rate: string; quantity: number; driver_share?: string }
 
 const sar = (n: number) => `SAR ${n.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
@@ -76,6 +76,9 @@ export function ChargeAssistant({ userName }: { userName?: string }) {
   const ruleTypes = new Set(rules.map((r) => r.charge_type.toLowerCase()));
   const suggested = SUGGESTED_CHARGE_TYPES.filter((t) => !ruleTypes.has(t.toLowerCase()));
   const total = lines.reduce((s, l) => s + (Number(l.rate) || 0) * l.quantity, 0);
+  // The driver's part of each charge (owner, 22 Dec): never more than the charge itself.
+  const shareOf = (l: DraftLine) => Math.min(Number(l.driver_share) || 0, (Number(l.rate) || 0) * l.quantity);
+  const driverTotal = lines.reduce((s, l) => s + shareOf(l), 0);
 
   // The floating tile's mood: restless when trips have waited a while.
   useEffect(() => {
@@ -152,7 +155,7 @@ export function ChargeAssistant({ userName }: { userName?: string }) {
     }
     const customer = trip.customer?.name || 'the customer';
     submit(
-      lines.map((l) => ({ surchargeRuleId: l.surchargeRuleId, charge_type: l.charge_type, unit: l.unit, rate: Number(l.rate), quantity: l.quantity })),
+      lines.map((l) => ({ surchargeRuleId: l.surchargeRuleId, charge_type: l.charge_type, unit: l.unit, rate: Number(l.rate), quantity: l.quantity, ...(shareOf(l) > 0 ? { driver_share: Math.round(shareOf(l) * 100) / 100 } : {}) })),
       `${total >= BIG_BILL ? 'Nice one.' : 'Done.'} ${sar(total)} added to ${tripRef(trip)} for ${customer}.`,
       total >= BIG_BILL ? 'thrilled' : 'happy'
     );
@@ -323,7 +326,8 @@ export function ChargeAssistant({ userName }: { userName?: string }) {
                       {lines.length > 0 ? (
                         <View style={s.lines}>
                           {lines.map((l, i) => (
-                            <View key={i} style={s.line}>
+                            <View key={i}>
+                            <View style={s.line}>
                               <View style={{ flex: 1 }}>
                                 <Text style={s.lineName}>{l.charge_type}</Text>
                                 {l.unit ? <Text style={s.lineUnit}>{l.unit}</Text> : null}
@@ -342,6 +346,21 @@ export function ChargeAssistant({ userName }: { userName?: string }) {
                               />
                               <TouchableOpacity onPress={() => setLines((p) => p.filter((_, k) => k !== i))} accessibilityLabel={`Remove ${l.charge_type}`} hitSlop={6}><X size={16} color="#A8A3A5" /></TouchableOpacity>
                             </View>
+                            {!trip.is_third_party ? (
+                              <View style={s.split}>
+                                <Text style={s.lineUnit}>Driver gets</Text>
+                                <TextInput
+                                  value={l.driver_share ?? ''}
+                                  onChangeText={(v) => updateLine(i, { driver_share: v.replace(/[^0-9.]/g, '') })}
+                                  placeholder="0"
+                                  keyboardType="decimal-pad"
+                                  style={[s.rate, s.share]}
+                                  accessibilityLabel={`Driver's part in SAR of ${l.charge_type}`}
+                                />
+                                <Text style={[s.lineUnit, { flex: 1, textAlign: 'right' }]}>{`Company keeps ${sar((Number(l.rate) || 0) * l.quantity - shareOf(l))}`}</Text>
+                              </View>
+                            ) : null}
+                            </View>
                           ))}
                         </View>
                       ) : (
@@ -352,6 +371,7 @@ export function ChargeAssistant({ userName }: { userName?: string }) {
                         <View>
                           <Text style={s.lineUnit}>Billed to {trip.customer?.name || 'the customer'}</Text>
                           <Text style={s.total}>{sar(total)}</Text>
+                          {driverTotal > 0 ? <Text style={s.lineUnit}>{`${sar(driverTotal)} to the driver's pay · ${sar(total - driverTotal)} to the company`}</Text> : null}
                         </View>
                         <View style={s.row}>
                           <TouchableOpacity style={s.btn} onPress={() => goTo('ask')}><Text style={s.ghostText}>Back</Text></TouchableOpacity>
@@ -460,6 +480,8 @@ const s = StyleSheet.create({
   lineUnit: { fontSize: 11.5, color: MUTED },
   step: { width: 28, height: 28, borderRadius: 8, backgroundColor: '#F1EFEE', alignItems: 'center', justifyContent: 'center' },
   rate: { width: 76, height: 36, borderWidth: 1, borderColor: '#D8D3D0', borderRadius: 9, paddingHorizontal: 8, textAlign: 'right', fontSize: 14, fontWeight: '600', color: INK },
+  split: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 10, paddingRight: 6, paddingBottom: 8 },
+  share: { width: 70, height: 32 },
   error: { fontSize: 13, color: '#C53030', fontWeight: '500' },
   total: { fontSize: 20, fontWeight: '700', color: INK, fontFamily: MONO },
   flash: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, paddingHorizontal: 10, backgroundColor: '#ECFDF3', borderRadius: 12 },
