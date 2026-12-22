@@ -277,12 +277,12 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
           onKeyDown={(e) => onKey(e, undo)}
           onPaste={(e) => onPaste(e, rowIndex, classIndex, field)}
           className={cn(
-            'w-24 rounded-md border bg-white px-2 text-right font-mono tabular-nums outline-none placeholder:font-sans placeholder:text-slate-300 focus:border-[#FA634E] focus:ring-2 focus:ring-[#FA634E]/20 dark:bg-slate-900 dark:placeholder:text-slate-600',
+            'w-20 rounded-md border bg-white px-2 text-right font-mono tabular-nums outline-none placeholder:font-sans placeholder:text-slate-300 focus:border-[#FA634E] focus:ring-2 focus:ring-[#FA634E]/20 dark:bg-slate-900 dark:placeholder:text-slate-600',
             field === 'rate' ? 'h-8 text-xs font-bold text-[#3E3C3D] dark:text-slate-100' : 'h-7 text-[11px] text-slate-600 dark:text-slate-300',
             error ? 'border-rose-400 bg-rose-50 dark:bg-rose-950/30' : changed ? 'border-emerald-500/70 bg-emerald-50 dark:bg-emerald-950/30' : 'border-slate-200 dark:border-slate-700',
           )}
         />
-        {error ? <span className="mt-0.5 max-w-24 text-right text-[10px] leading-tight text-rose-600">{error}</span>
+        {error ? <span className="mt-0.5 max-w-20 text-right text-[10px] leading-tight text-rose-600">{error}</span>
           : changed && saved !== undefined ? <span className="mt-0.5 text-[10px] tabular-nums text-slate-500">was {saved === null ? '—' : money(saved)}</span> : null}
       </div>
     );
