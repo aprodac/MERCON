@@ -39,7 +39,7 @@ export async function setFuelPrice(price: number, userId: string | null) {
 
 const fillSelect = {
   id: true, ref_id: true, amount: true, vat_amount: true, expense_date: true, payment_method: true, description: true,
-  fuel_litres: true, fuel_price_per_litre: true, odometer_km: true, station: true, receipt_url: true, entered_via: true, createdAt: true,
+  fuel_litres: true, fuel_price_per_litre: true, odometer_km: true, fuel_period_start: true, station: true, receipt_url: true, entered_via: true, createdAt: true,
   vehicle: { select: { id: true, plate_number: true, image_url: true } },
   driver: { select: { id: true, first_name: true, last_name: true, avatar_url: true } },
   trip: { select: { id: true, ref_id: true, customerId: true, customer: { select: { name: true, logo_url: true } }, driver: { select: { id: true, first_name: true, last_name: true, avatar_url: true } } } },
@@ -51,6 +51,8 @@ export interface FuelEntry {
   id: string;
   ref_id: string | null;
   at: string;
+  /** Set when the entry covers several days (petrol pump totals); the period ends at `at`. */
+  period_start: string | null;
   amount: number;
   vat: number;
   litres: number | null;
@@ -72,6 +74,7 @@ function toEntry(e: FillRow): FuelEntry {
     id: e.id,
     ref_id: e.ref_id,
     at: e.expense_date.toISOString(),
+    period_start: e.fuel_period_start?.toISOString() ?? null,
     amount: Number(e.amount),
     vat: Number(e.vat_amount),
     litres: num(e.fuel_litres),
@@ -267,6 +270,8 @@ export interface NewFill {
   /** 'auto' = match the trip from the truck and time. */
   match_trip?: boolean;
   at?: string;
+  /** A date range ending at `at`: the petrol pump's totals for those days, not one fill. */
+  period_start?: string | null;
   litres: number;
   price_per_litre: number;
   amount?: number | null;
@@ -284,12 +289,21 @@ export type FillCheck = { ok: true; data: Prisma.ExpenseUncheckedCreateInput } |
 
 /** Validates a fill and turns it into an Expense row (ref id is added by the caller). */
 export async function prepareFill(f: NewFill, userId: string | null, via: 'web' | 'operator_app'): Promise<FillCheck> {
-  if (!(f.litres > 0) || f.litres > 2000) return { ok: false, status: 400, code: 'VALIDATION_ERROR', message: 'Litres must be between 0 and 2000.' };
   if (!(f.price_per_litre > 0) || f.price_per_litre > 50) return { ok: false, status: 400, code: 'VALIDATION_ERROR', message: 'Price per litre looks wrong.' };
   const vehicle = await prisma.vehicle.findFirst({ where: { id: f.vehicle_id, deletedAt: null }, select: { id: true } });
   if (!vehicle) return { ok: false, status: 400, code: 'VALIDATION_ERROR', message: 'Pick the truck.' };
   const at = f.at && !isNaN(Date.parse(f.at)) ? new Date(f.at) : new Date();
   if (at.getTime() > Date.now() + 10 * 60_000) return { ok: false, status: 400, code: 'VALIDATION_ERROR', message: 'The fill time is in the future.' };
+  let periodStart: Date | null = null;
+  if (f.period_start) {
+    if (isNaN(Date.parse(f.period_start))) return { ok: false, status: 400, code: 'VALIDATION_ERROR', message: 'Pick the start of the period.' };
+    periodStart = new Date(f.period_start);
+    if (periodStart.getTime() > at.getTime()) return { ok: false, status: 400, code: 'VALIDATION_ERROR', message: 'The period starts after it ends.' };
+    if (at.getTime() - periodStart.getTime() > 62 * 86_400_000) return { ok: false, status: 400, code: 'VALIDATION_ERROR', message: 'The period is longer than two months.' };
+  }
+  // A period's litres are the sum of many fills.
+  const maxLitres = periodStart ? 50_000 : 2000;
+  if (!(f.litres > 0) || f.litres > maxLitres) return { ok: false, status: 400, code: 'VALIDATION_ERROR', message: `Litres must be between 0 and ${maxLitres.toLocaleString('en-US')}.` };
 
   if (f.odometer_km != null && f.odometer_km > 0 && !f.odometer_ok) {
     const before = await prisma.expense.findFirst({
@@ -309,7 +323,8 @@ export async function prepareFill(f: NewFill, userId: string | null, via: 'web' 
     const t = await prisma.trip.findFirst({ where: { id: f.trip_id, deletedAt: null }, select: { id: true } });
     if (!t) return { ok: false, status: 400, code: 'VALIDATION_ERROR', message: 'That trip was not found.' };
     tripId = t.id;
-  } else if (f.match_trip !== false) {
+  } else if (f.match_trip !== false && !periodStart) {
+    // A period spans many trips: it counts on the truck only.
     tripId = (await matchTrip(f.vehicle_id, at))?.id ?? null;
   }
 
@@ -335,6 +350,7 @@ export async function prepareFill(f: NewFill, userId: string | null, via: 'web' 
       fuel_litres: f.litres,
       fuel_price_per_litre: f.price_per_litre,
       odometer_km: f.odometer_km && f.odometer_km > 0 ? f.odometer_km : null,
+      fuel_period_start: periodStart,
       station: f.station?.trim() || null,
       receipt_url: f.receipt_url || null,
       entered_via: via,

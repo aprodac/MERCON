@@ -34,6 +34,9 @@ const dayLabel = (day: string) => {
   return new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' });
 };
 const timeOf = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Riyadh' });
+const dayOf = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Riyadh' });
+/** A pump-total entry shows its range ("1 Dec – 10 Dec"); a single fill its time. */
+const whenOf = (e: FuelEntry) => (e.period_start ? `${dayOf(e.period_start)} – ${dayOf(e.at)}` : timeOf(e.at));
 
 export default function FuelScreen() {
   const router = useRouter();
@@ -219,7 +222,7 @@ function FillRow({ e, companyPrice, last }: { e: FuelEntry; companyPrice: number
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
         <Text style={s.rowTitle} numberOfLines={1}>{[e.vehicle?.plate ?? 'Truck', e.station].filter(Boolean).join('  ·  ')}</Text>
         <View style={s.meta}>
-          <Text style={s.metaText}>{timeOf(e.at)}</Text>
+          <Text style={s.metaText}>{whenOf(e)}</Text>
           {e.litres != null ? <Text style={s.metaText}>{`${e.litres.toFixed(0)} L`}</Text> : null}
           {e.price_per_litre != null ? <Text style={[s.metaText, offPrice && { color: C.warn }]}>{`@ ${e.price_per_litre.toFixed(2)}`}</Text> : null}
           {e.driver ? <View style={s.chip}><Face kind="driver" name={e.driver.name} image={e.driver.avatar} size={14} /><Text style={s.chipText} numberOfLines={1}>{e.driver.name.split(' ')[0]}</Text></View> : null}

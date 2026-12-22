@@ -4,6 +4,10 @@
  * three short sections — the truck (a dropdown with its photo and driver, and the trip it was on),
  * the fill (when, litres × price, odometer and station) and payment — and the amount building up
  * in the bottom bar. The company price is prefilled; "Save & next" keeps the day, price and station.
+ *
+ * Date range (owner, 22 Dec): the office copies the petrol pump's totals for a period, e.g. the
+ * 1st to the 10th, as one entry per truck — they can't enter every fill daily. A range counts on
+ * the truck only (it spans many trips). "Save & next" keeps the range for the next truck.
  */
 import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity, KeyboardAvoidingView, Platform } from 'react-native';
@@ -17,7 +21,7 @@ import { Toast } from '@mercon/mobile-shared/components/Toast';
 import { niceName, tap } from '../trips/create/components/ui';
 import { Face } from '../reports/reportUi';
 import { ApiProblem, costsApi } from './costsApi';
-import { C, ConfirmSheet, FormHeader, NumField, PickField, ReceiptField, Row, SaveBar, Section, TextField, WhenField, f, iconOptions, sar } from './formUi';
+import { C, ConfirmSheet, DayField, FormHeader, NumField, PickField, Pills, ReceiptField, Row, SaveBar, Section, TextField, WhenField, f, fromRiyadh, iconOptions, riyadhParts, sar } from './formUi';
 import { TruckField, useTrucks } from './TruckField';
 
 const num = (s: string) => (s.trim() === '' ? NaN : Number(s));
@@ -29,6 +33,17 @@ const METHODS = [
 
 const METHOD_OPTIONS = iconOptions(METHODS);
 
+type Mode = 'range' | 'one';
+const MODES: { value: Mode; label: string }[] = [
+  { value: 'range', label: 'Date range' },
+  { value: 'one', label: 'One fill' },
+];
+const dayStart = (d: Date) => { const p = riyadhParts(d); return fromRiyadh(p.y, p.m, p.d, 0, 0); };
+/** End of that Riyadh day, or now if the day is today. */
+const dayEnd = (d: Date) => { const p = riyadhParts(d); return new Date(Math.min(fromRiyadh(p.y, p.m, p.d, 23, 59).getTime(), Date.now())); };
+const firstOfMonth = () => { const p = riyadhParts(new Date()); return fromRiyadh(p.y, p.m, 1, 12, 0); };
+const shortDay = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Riyadh' });
+
 export default function FuelAddScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -37,6 +52,10 @@ export default function FuelAddScreen() {
 
   const [vehicleId, setVehicleId] = useState(p.vehicle_id ?? '');
   const [at, setAt] = useState(() => new Date());
+  const [mode, setMode] = useState<Mode>('range');
+  const [from, setFrom] = useState(firstOfMonth);
+  const [to, setTo] = useState(() => new Date());
+  const range = mode === 'range';
   const [litres, setLitres] = useState('');
   const [price, setPrice] = useState('');
   const [amount, setAmount] = useState('');
@@ -55,7 +74,7 @@ export default function FuelAddScreen() {
 
   const trucks = useTrucks();
   const companyPrice = useQuery({ queryKey: ['fuel', 'price'], queryFn: () => costsApi.price() });
-  const atIso = at.toISOString();
+  const atIso = (range ? dayEnd(to) : at).toISOString();
   const ctx = useQuery({ queryKey: ['fuel', 'context', vehicleId, atIso.slice(0, 15)], queryFn: () => costsApi.context(vehicleId, atIso), enabled: !!vehicleId });
   const recent = useQuery({
     queryKey: ['fuel', 'recent'],
@@ -89,7 +108,7 @@ export default function FuelAddScreen() {
   const odoBack = odo > 0 && last != null && odo < last - 1;
   const sinceLast = odo > 0 && last != null && odo > last ? Math.round(odo - last) : null;
   const priceOff = P > 0 && companyPrice.data?.price && Math.abs(P - companyPrice.data.price) > 0.2;
-  const trip = noTrip ? null : ctx.data?.trip ?? null;
+  const trip = noTrip || range ? null : ctx.data?.trip ?? null;
 
   const problems = [
     !vehicleId && 'Pick the truck',
@@ -103,13 +122,14 @@ export default function FuelAddScreen() {
     try {
       const receipt = photo ? await costsApi.uploadReceipt(photo) : null;
       const r = await costsApi.addFill({
-        vehicle_id: vehicleId, at: at.toISOString(), litres: L, price_per_litre: P, amount: A > 0 ? A : null,
+        vehicle_id: vehicleId, at: range ? dayEnd(to).toISOString() : at.toISOString(),
+        period_start: range ? dayStart(from).toISOString() : null, litres: L, price_per_litre: P, amount: A > 0 ? A : null,
         odometer_km: odo > 0 ? odo : null, odometer_ok: odometerOk, station: station.trim() || null, payment_method: method,
-        note: note.trim() || null, receipt_url: receipt, match_trip: !noTrip,
+        note: note.trim() || null, receipt_url: receipt, match_trip: !noTrip && !range,
       });
       qc.invalidateQueries({ queryKey: ['fuel'] });
       setSaved((n) => n + 1);
-      setToast({ text: `Saved ${r.ref_id ?? ''} · ${truck?.plate_number ?? ''} · ${L} L` });
+      setToast({ text: `Saved ${r.ref_id ?? ''} · ${truck?.plate_number ?? ''} · ${L} L${range ? ` · ${shortDay(from)} – ${shortDay(to)}` : ''}` });
       if (another) { setLitres(''); setAmount(''); setOdometer(''); setNote(''); setShowNote(false); setPhoto(null); setNoTrip(false); setVehicleId(''); setShowCheck(false); }
       else router.back();
     } catch (e) {
@@ -132,7 +152,7 @@ export default function FuelAddScreen() {
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
-      <FormHeader title="Add fuel" sub={saved ? `${saved} saved · copy the next fill` : 'Copy a fill from the Petro app'} onBack={() => router.back()} />
+      <FormHeader title="Add fuel" sub={saved ? `${saved} saved · ${range ? 'next truck, same dates' : 'copy the next fill'}` : range ? 'Petrol pump totals for a date range' : 'Copy a fill from the Petro app'} onBack={() => router.back()} />
       <KeyboardAvoidingView style={s.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={[s.body, { paddingBottom: 190 + insets.bottom }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Section icon={Truck} tone="blue" title="Truck">
@@ -150,30 +170,36 @@ export default function FuelAddScreen() {
               ) : (
                 <View style={s.noTrip}>
                   <Route size={14} color={C.faint} />
-                  <Text style={s.noTripText} numberOfLines={2}>{noTrip ? 'Not linked to a trip — counts on the truck only.' : ctx.isLoading ? 'Looking for the trip…' : 'No trip at that time — counts on the truck only.'}</Text>
-                  {noTrip ? <TouchableOpacity onPress={() => { tap(); setNoTrip(false); }} style={s.relink}><Link2 size={13} color={C.brand} /><Text style={f.link}>Link</Text></TouchableOpacity> : null}
+                  <Text style={s.noTripText} numberOfLines={2}>{range ? 'A date range counts on the truck only — not linked to one trip.' : noTrip ? 'Not linked to a trip — counts on the truck only.' : ctx.isLoading ? 'Looking for the trip…' : 'No trip at that time — counts on the truck only.'}</Text>
+                  {noTrip && !range ? <TouchableOpacity onPress={() => { tap(); setNoTrip(false); }} style={s.relink}><Link2 size={13} color={C.brand} /><Text style={f.link}>Link</Text></TouchableOpacity> : null}
                 </View>
               )
             ) : null}
           </Section>
 
           <Section icon={Droplets} tone="coral" title="Fill">
-            <WhenField value={at} onChange={setAt} label="Filled at" compact />
+            <Pills value={mode} onChange={(m) => { tap(); setMode(m); }} options={MODES} />
+            {range ? (
+              <Row>
+                <DayField label="From" value={from} max={to} onChange={setFrom} />
+                <DayField label="To" value={to} min={from} max={new Date()} onChange={setTo} />
+              </Row>
+            ) : <WhenField value={at} onChange={setAt} label="Filled at" compact />}
             <Row>
-              <NumField label="Litres" value={litres} onChange={setLitres} unit="L" big />
+              <NumField label={range ? 'Total litres' : 'Litres'} value={litres} onChange={setLitres} unit="L" big />
               <NumField label="Price per litre" value={price} onChange={setPrice} prefix="SAR" big
                 hint={companyPrice.data?.price ? `Company ${companyPrice.data.price}` : 'No company price'}
                 warn={priceOff ? `Company price is ${companyPrice.data!.price}` : null} />
             </Row>
             {showCheck ? (
-              <NumField label="Amount in the Petro app" value={amount} onChange={setAmount} prefix="SAR" placeholder={computed != null ? sar(computed) : '0'}
+              <NumField label={range ? 'Total amount from the pump' : 'Amount in the Petro app'} value={amount} onChange={setAmount} prefix="SAR" placeholder={computed != null ? sar(computed) : '0'}
                 warn={mismatch ? `Doesn't match ${sar(computed)} — check the litres or price` : null}
                 hint={A > 0 && !mismatch ? 'Matches litres × price' : 'Saved as typed'} />
             ) : (
-              <TouchableOpacity onPress={() => { tap(); setShowCheck(true); }} style={{ alignSelf: 'flex-start' }}><Text style={f.link}>+ Check against the Petro app amount</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => { tap(); setShowCheck(true); }} style={{ alignSelf: 'flex-start' }}><Text style={f.link}>{range ? '+ Check against the pump total' : '+ Check against the Petro app amount'}</Text></TouchableOpacity>
             )}
             <Row>
-              <NumField label="Odometer" value={odometer} onChange={setOdometer} unit="km" decimals={false}
+              <NumField label={range ? 'Odometer at the end' : 'Odometer'} value={odometer} onChange={setOdometer} unit="km" decimals={false}
                 placeholder={last ? String(Math.round(last)) : 'e.g. 120950'}
                 warn={odoBack ? `Below last fill (${Math.round(last!).toLocaleString()})` : null}
                 hint={sinceLast != null ? `${sinceLast.toLocaleString()} km since last`
