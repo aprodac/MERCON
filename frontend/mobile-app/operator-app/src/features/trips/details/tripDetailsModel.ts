@@ -4,10 +4,11 @@
  * Mirrors the web's TripDetailsPage (tripStatus.ts, stopEvidence.ts,
  * utils/financialCalculations.ts) so both show the same thing.
  */
+import { projectStop, type LiveArrival, type StopProjection } from './stopProjection';
 import { stageTitle } from '../../dashboard/actions/actionModel';
 import { tone as uiTone, type Tone as UiTone } from '@/ui/tokens';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import { dutyEndsAt, dutyHours, dutyStopsShown, formatTripStatusMessage, haltActivityLabel, truckStandingAt, customerPlaceName, insertByTime, renumberDutyStops, TRANSIT_GRACE_MIN, projectLeg, routeStops, stopVerdict, transitLegs, transitPlan, tripTransitVerdict, tripLogEntries, silenceBeforeLast, type StatusTrip, type TripLogEntry, tripDutyCategory } from '@mercon/shared-types';
+import { dutyEndsAt, dutyHours, dutyStopsShown, formatTripStatusMessage, haltActivityLabel, truckStandingAt, customerPlaceName, insertByTime, renumberDutyStops, TRANSIT_GRACE_MIN, routeStops, stopVerdict, transitLegs, transitPlan, tripTransitVerdict, tripLogEntries, silenceBeforeLast, type StatusTrip, type TripLogEntry, tripDutyCategory } from '@mercon/shared-types';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
 import { niceName } from '../create/components/ui';
 import { legLabel, liveLegOf, splitLegs } from '../tripLegs';
@@ -838,22 +839,28 @@ export function stopTiming(trip: OperatorTripDetail, st: Stop) {
 }
 
 /**
- * For a leg's last stop not reached yet: where the truck ends up going on as it is — from the stop
- * in between it last reached (or the one it is now behind). Null when there is nothing to project.
+ * The arrival at the leg's last stop from the truck's position: when the GPS was taken + the drive
+ * left from there. Null without a recent GPS or a drive time.
  */
-export function stopProjection(trip: OperatorTripDetail, st: Stop): { projected: string; lateMin: number } | null {
-  const x = planFor(trip, st);
-  if (!x?.p || x.p.role !== 'deadline' || st.actual_arrival) return null;
-  const pr = projectLeg(x.t, x.p.leg, x.plan);
-  if (pr && pr.lastIndex === x.i) return { projected: pr.projected.toISOString(), lateMin: pr.lateMin };
-  // Not at a stop in between yet but already behind its pace: the last stop slips by as much.
-  const legIdx = transitLegs(x.t).find((L) => L.leg === x.p!.leg)?.indexes ?? [];
-  const routed = routeStops(x.t.stops);
-  const nextMid = legIdx.slice(1, -1).find((k) => !routed[k].actual_arrival);
-  if (nextMid == null) return null;
-  const v = stopVerdict(x.t, nextMid, Date.now(), x.plan);
-  if (v.state !== 'behind' || v.minutes == null || !x.p.due) return null;
-  return { projected: new Date(x.p.due.getTime() + v.minutes * 60_000).toISOString(), lateMin: v.minutes };
+export function liveArrivalOf(trip: OperatorTripDetail, gps: { fresh: boolean; recorded_at: string } | null | undefined, remaining: Remaining | null, now = Date.now()): LiveArrival | null {
+  const target = legDestinationStop(trip)?.stop;
+  const taken = gps?.fresh ? Date.parse(gps.recorded_at) : NaN;
+  // A spot nobody could place says nothing about the road left.
+  if (!target || target.actual_arrival || target.location_coordinate_precision === 'UNKNOWN' || !remaining || !Number.isFinite(taken)) return null;
+  // The stop on a guessed spot (city middle) is about right, never exact.
+  const approx = remaining.approx || target.location_coordinate_precision !== 'EXACT';
+  return { stopId: target.id, at: Math.max(now, taken + remaining.sec * 1000), approx };
+}
+
+/** Where the truck ends its leg, for the leg's last stop not reached yet — the rule is in `stopProjection.ts`. */
+export const stopProjection = (trip: OperatorTripDetail, st: Stop, live: LiveArrival | null = null, now = Date.now()): StopProjection | null =>
+  projectStop(transitTripOf(trip), st.id, live, now);
+
+/** The projection's line: "Projected ~19:05 · on time · live", or that its time is over. */
+export function projectionLine(p: StopProjection, f: Pick<Formatters, 'smart'>): { text: string; tone: 'good' | 'warn' | 'bad' } {
+  const late = p.lateMin > ON_TIME_GRACE_MIN;
+  if (p.passed) return { text: `Was projected ${f.smart(p.projected)} · not arrived yet`, tone: late ? 'bad' : 'warn' };
+  return { text: `Projected ${p.approx ? '~' : ''}${f.smart(p.projected)} · ${late ? `${minutesText(p.lateMin)} late` : 'on time'}${p.live ? ' · live' : ''}`, tone: late ? 'bad' : 'good' };
 }
 
 /** A finished trip against its TT: "Completed · 1 h over TT" (TestFlight 11 Nov, TRP-0214). */
