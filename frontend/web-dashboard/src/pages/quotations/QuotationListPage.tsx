@@ -859,7 +859,7 @@ export default function QuotationListPage() {
                       customerName={selectedGroup.name}
                     />
                   ) : pricing?.customerId === selectedGroup.id ? (
-                    <QuotationPriceEditor key={`${selectedGroup.id}:${pricing.addRoute ?? ''}`} startNew={!!pricing.addRoute}
+                    <QuotationPriceEditor key={`${selectedGroup.id}:${pricing.addRoute ?? ''}`} startNew={!!pricing.addRoute} others={companyGroups.filter((g) => g.id !== selectedGroup.id)}
                       onFullForm={() => navigate(`/quotations/new?customer_id=${selectedGroup.id}`)} customerId={selectedGroup.id} quotations={selectedGroup.quotations} sort={sortBy} focus={pricing.focus}
                       onDelete={(q) => { setSelectedQuotation(q); setIsDeleteModalOpen(true); }} onClose={() => setPricing(null)} />
                   ) : (

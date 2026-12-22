@@ -125,10 +125,13 @@ export function findSameRates(all: Quotation[], want: { going: Place[]; back?: P
 
 /* ── What was typed ─────────────────────────────────────────────────────── */
 
+/** A place taken over from another customer: saved for this one, pin included, when the prices are saved. */
+export interface PlaceCopy { lat: number | null; lng: number | null }
+
 export interface NewRoute {
   id: string;
   /** `text`: how a pasted place was written, shown until a saved place is picked. */
-  places: Array<{ id: string; name: string; text?: string }>;
+  places: Array<{ id: string; name: string; text?: string; copy?: PlaceCopy }>;
   lineType: string;
   monthly: boolean;
   /** Truck class → what was typed. */
@@ -147,6 +150,8 @@ export type Field = 'rate' | 'pay';
 export const editId = (f: Field, quotationId: string) => `${f}:${quotationId}`;
 /** An empty box: a truck class this route has no price for yet. */
 export const newId = (f: Field, rowKey: string, vc: string) => `${f}+${rowKey}+${vc}`;
+/** The trip type of an existing route (Single / Round trip…), for every price on it. */
+export const typeId = (rowKey: string) => `type:${rowKey}`;
 export const routeCellId = (f: Field, routeId: string, vc: string) => `${f}@${routeId}@${vc}`;
 
 /** "1,200" / "SAR 1200" / "١٢٠٠" → 1200; blank → null; anything else → NaN. */
@@ -172,6 +177,7 @@ export interface PlanItem {
   quotationId?: string;
   payload: Partial<CreateQuotationPayload>;
   routeId?: string;
+  rowKey?: string;
   vehicleClass: string;
   /** Creating would leave this truck with a second price on the route. */
   clash?: Quotation[];
@@ -194,10 +200,13 @@ function payloadLike(like: Quotation, customerId: string): Partial<CreateQuotati
     ...(like.valid_from && new Date(like.valid_from) > now ? { valid_from: like.valid_from } : {}),
     ...(like.valid_to && new Date(like.valid_to) > now ? { valid_to: like.valid_to } : {}),
     ...(stops.length
-      ? { stops: stops.map((s, i) => ({ sequence: i + 1, leg_index: s.leg_index ?? 0, locationId: s.locationId ?? null, source_label: s.location?.name || s.source_label || null, stop_type: s.stop_type })) }
+      ? { stops: stops.map(stopPayload) }
       : { origin_name: like.route_origin, destination_name: like.route_destination }),
   };
 }
+
+const stopPayload = (s: AnyStop, i: number) => ({ sequence: i + 1, leg_index: s.leg_index ?? 0, locationId: s.locationId ?? null, source_label: s.location?.name || s.source_label || null, stop_type: s.stop_type });
+const goingOnly = (q: Quotation) => stopsOf(q).filter((s) => (s.leg_index ?? 0) === 0).map(stopPayload);
 
 /** What saving the draft does, and which boxes stop it. */
 export function planSave({ rows, draft, all, customerId, currency }: {
@@ -208,6 +217,16 @@ export function planSave({ rows, draft, all, customerId, currency }: {
 
   for (const row of rows) {
     const quotes = [...row.cells.values()].flat();
+    // Another trip type moves the whole route: every price on it, and the ones typed now.
+    const tId = typeId(row.key);
+    const wantType = normalizeCode(draft.cells[tId]);
+    const newType = wantType && wantType !== lineCode(quotes[0]) ? wantType : null;
+    if (newType) {
+      const same = rows.find((r) => r !== row && r.monthly === row.monthly && r.lineType === lineTypeLabel(newType)
+        && r.names.length === row.names.length && r.names.every((n, i) => norm(n) === norm(row.names[i]))
+        && [...row.cells.keys()].some((vc) => r.cells.has(vc)));
+      if (same) errors[tId] = `This route already has ${lineTypeLabel(newType)} prices. Change them there.`;
+    }
     for (const q of quotes) {
       const rId = editId('rate', q.id);
       const pId = editId('pay', q.id);
@@ -227,7 +246,13 @@ export function planSave({ rows, draft, all, customerId, currency }: {
         // '' clears it: the API reads null as "not sent".
         else if (v !== payOf(q)) { payload.driver_payout = v ?? ('' as unknown as null); boxes.push(pId); }
       }
-      if (boxes.length) items.push({ kind: 'update', boxes, quotationId: q.id, vehicleClass: classOf(q), label: `${row.names.join(' → ')} · ${classOf(q)}`, payload });
+      if (newType && !errors[tId]) {
+        payload.line_type = newType;
+        boxes.push(tId);
+        // Only a round trip has a way back.
+        if (newType !== 'ROUND_TRIP' && stopsOf(q).some((s) => s.leg_index === 1)) payload.stops = goingOnly(q);
+      }
+      if (boxes.length) items.push({ kind: 'update', rowKey: row.key, boxes, quotationId: q.id, vehicleClass: classOf(q), label: `${row.names.join(' → ')} · ${classOf(q)}`, payload });
     }
 
     // Empty boxes typed into: same route and terms, another truck.
@@ -250,11 +275,15 @@ export function planSave({ rows, draft, all, customerId, currency }: {
       const place = (s: AnyStop): Place => ({ id: s.locationId, name: s.location?.name || s.source_label });
       const clash = findSameRates(all, {
         going: stops.length ? stops.filter((s) => (s.leg_index ?? 0) === 0).map(place) : row.names.map((name) => ({ name })),
-        back: stops.filter((s) => s.leg_index === 1).map(place), lineType: lineCode(like), monthly: row.monthly, vehicleClass: vc,
+        back: newType && newType !== 'ROUND_TRIP' ? [] : stops.filter((s) => s.leg_index === 1).map(place), lineType: newType ?? lineCode(like), monthly: row.monthly, vehicleClass: vc,
       });
       items.push({
-        kind: 'create', boxes: [rId, pId], vehicleClass: vc, label: `${row.names.join(' → ')} · ${vc}`,
-        payload: { ...payloadLike(like, customerId), vehicle_class: vc, source_vehicle_label: vc, rate, driver_payout: pay },
+        kind: 'create', rowKey: row.key, boxes: [rId, pId], vehicleClass: vc, label: `${row.names.join(' → ')} · ${vc}`,
+        payload: {
+          ...payloadLike(like, customerId),
+          ...(newType ? { line_type: newType, ...(newType !== 'ROUND_TRIP' && stops.length ? { stops: goingOnly(like) } : {}) } : {}),
+          vehicle_class: vc, source_vehicle_label: vc, rate, driver_payout: pay,
+        },
         ...(clash.length ? { clash } : {}),
       });
     }
@@ -263,9 +292,10 @@ export function planSave({ rows, draft, all, customerId, currency }: {
   const seen = new Set<string>();
   for (const r of draft.routes) {
     const typed = Object.entries(r.prices).filter(([, p]) => (p.rate ?? '').trim() || (p.pay ?? '').trim());
-    const touched = r.places.some((p) => p.id || p.text);
+    const touched = r.places.some((p) => p.id || p.text || p.copy);
     if (!touched && !typed.length) continue;
-    if (r.places.some((p) => !p.id)) errors[`places@${r.id}`] = r.places.some((p) => !p.id && p.text) ? 'Pick the saved place for the ones in red' : 'Pick every place on the route';
+    const missing = (p: NewRoute['places'][number]) => !p.id && !p.copy;
+    if (r.places.some(missing)) errors[`places@${r.id}`] = r.places.some((p) => missing(p) && p.text) ? 'Pick the saved place for the ones in red' : 'Pick every place on the route';
     if (!typed.length) { errors[`prices@${r.id}`] = 'Type at least one price'; continue; }
     const names = r.places.map((p) => p.name || p.text || '?');
     for (const [vc, p] of typed) {
@@ -278,7 +308,7 @@ export function planSave({ rows, draft, all, customerId, currency }: {
       if (badRate) errors[rId] = badRate;
       if (badPay) errors[pId] = badPay;
       if (badRate || badPay || errors[`places@${r.id}`]) continue;
-      const lane = `${r.places.map((x) => x.id).join('>')}|${normalizeCode(r.lineType)}|${r.monthly}|${vc}`;
+      const lane = `${r.places.map((x) => x.id || norm(x.name)).join('>')}|${normalizeCode(r.lineType)}|${r.monthly}|${vc}`;
       if (seen.has(lane)) { errors[rId] = `This route has ${vc} twice`; continue; }
       seen.add(lane);
       const clash = findSameRates(all, { going: r.places, lineType: r.lineType, monthly: r.monthly, vehicleClass: vc });
@@ -288,7 +318,7 @@ export function planSave({ rows, draft, all, customerId, currency }: {
           customerId, vehicle_class: vc, source_vehicle_label: vc, rate: rate!, driver_payout: pay, currency,
           line_type: r.lineType, operation_type: r.monthly ? 'MONTHLY' : 'EXTRA', billing_type: r.monthly ? 'MONTHLY' : 'EXTRA',
           pricing_basis: r.monthly ? 'PER_MONTH' : 'PER_TRIP',
-          stops: r.places.map((x, i) => ({ sequence: i + 1, leg_index: 0, locationId: x.id, source_label: x.name || null, stop_type: i === 0 ? 'Pickup' : 'Dropoff' })),
+          stops: r.places.map((x, i) => ({ sequence: i + 1, leg_index: 0, locationId: x.id || null, source_label: x.name || null, stop_type: i === 0 ? 'Pickup' : 'Dropoff' })),
         },
         ...(clash.length ? { clash } : {}),
       });
@@ -305,8 +335,10 @@ export function replaceInstead(item: PlanItem): PlanItem {
 }
 
 /** The draft without the boxes that were saved; a new route goes once all its prices are in. */
-export function dropSaved(draft: Draft, saved: PlanItem[]): Draft {
-  const gone = new Set(saved.flatMap((i) => i.boxes));
+export function dropSaved(draft: Draft, saved: PlanItem[], unsaved: PlanItem[] = []): Draft {
+  // A trip type belongs to every price on the route: it stays until all of them are saved.
+  const still = new Set(unsaved.flatMap((i) => i.boxes));
+  const gone = new Set(saved.flatMap((i) => i.boxes).filter((b) => !still.has(b)));
   return {
     cells: Object.fromEntries(Object.entries(draft.cells).filter(([k]) => !gone.has(k))),
     routes: draft.routes.flatMap((r) => {
@@ -320,7 +352,14 @@ export function dropSaved(draft: Draft, saved: PlanItem[]): Draft {
 
 /* ── Paste from Excel ───────────────────────────────────────────────────── */
 
-export interface PastedRoute { places: string[]; prices: Record<string, string> }
+export interface PastedRoute {
+  places: string[];
+  prices: Record<string, string>;
+  /** Copied from another customer: its trip type, billing and the places' pins. */
+  lineType?: string;
+  monthly?: boolean;
+  copies?: PlaceCopy[];
+}
 
 const squash = (v: string) => v.toLowerCase().replace(/[–—]/g, '-').replace(/tonnes?|tons|ton\b/g, 'ton').replace(/foot|feet|ft\b/g, 'feet').replace(/(\d)\s*t\b/g, '$1ton').replace(/[\s_.]/g, '').replace(/-(ton|feet)/, '$1');
 
@@ -376,9 +415,9 @@ export const blankRoute = (): NewRoute => ({ id: `new${Date.now().toString(36)}$
  * Pasted routes into the draft: a route the customer already has gets its prices changed in place,
  * the others become new rows. Per trip, single trip — the same as an empty new row.
  */
-export function mergePasted(draft: Draft, pasted: PastedRoute[], rows: PriceRow[], places: Array<{ id: string; name: string; code?: string | null }>) {
+export function mergePasted(draft: Draft, pasted: PastedRoute[], rows: PriceRow[], places: Array<{ id: string; name: string; code?: string | null }>, onlyMissing = false) {
   const cells = { ...draft.cells };
-  const routes = draft.routes.filter((r) => r.places.some((p) => p.id || p.text) || Object.keys(r.prices).length);
+  const routes = draft.routes.filter((r) => r.places.some((p) => p.id || p.text || p.copy) || Object.keys(r.prices).length);
   let changed = 0;
   let added = 0;
   let twoRates = 0;
@@ -386,10 +425,11 @@ export function mergePasted(draft: Draft, pasted: PastedRoute[], rows: PriceRow[
   for (const p of pasted) {
     const found = p.places.map((text) => ({ text, place: find(text) }));
     const names = found.map((f) => norm(f.place?.name ?? f.text));
-    const row = rows.find((r) => !r.monthly && r.lineType === lineTypeLabel('SINGLE_TRIP') && r.names.length === names.length && r.names.every((n, i) => norm(n) === names[i]));
+    const row = rows.find((r) => r.monthly === !!p.monthly && r.lineType === lineTypeLabel(p.lineType) && r.names.length === names.length && r.names.every((n, i) => norm(n) === names[i]));
     if (row) {
       for (const [vc, price] of Object.entries(p.prices)) {
         const list = row.cells.get(vc) ?? [];
+        if (list.length && onlyMissing) continue;
         if (list.length > 1) { twoRates++; continue; }
         if (list.length === 1 && rateOf(list[0]) === parseAmount(price)) continue;
         cells[list.length ? editId('rate', list[0].id) : newId('rate', row.key, vc)] = price;
@@ -399,10 +439,49 @@ export function mergePasted(draft: Draft, pasted: PastedRoute[], rows: PriceRow[
     }
     routes.push({
       ...blankRoute(),
-      places: found.map((f) => ({ id: f.place?.id ?? '', name: f.place?.name ?? '', ...(f.place ? {} : { text: f.text }) })),
+      ...(p.lineType ? { lineType: p.lineType } : {}),
+      monthly: !!p.monthly,
+      places: found.map((f, i) => (f.place ? { id: f.place.id, name: f.place.name } : p.copies ? { id: '', name: f.text, copy: p.copies[i] } : { id: '', name: '', text: f.text })),
       prices: Object.fromEntries(Object.entries(p.prices).map(([vc, rate]) => [vc, { rate }])),
     });
     added++;
   }
   return { draft: { cells, routes }, changed, added, twoRates };
+}
+
+/* ── Whole-customer helpers ─────────────────────────────────────────────── */
+
+const bookable = (q: Quotation) => !['Off', 'Expired'].includes(quotationOffLabel(q) ?? '');
+
+/** Every price up (or down) by a percentage, rounded, typed into the table to check before saving. */
+export function changeAllPrices(draft: Draft, rows: PriceRow[], percent: number, roundTo: number): { draft: Draft; changed: number } {
+  const cells = { ...draft.cells };
+  let changed = 0;
+  for (const q of rows.flatMap((r) => [...r.cells.values()].flat()).filter(bookable)) {
+    const next = Math.round((rateOf(q) * (1 + percent / 100)) / roundTo) * roundTo;
+    if (next <= 0 || next === rateOf(q)) continue;
+    cells[editId('rate', q.id)] = String(Math.round(next * 100) / 100);
+    changed++;
+  }
+  return { draft: { ...draft, cells }, changed };
+}
+
+/** Another customer's bookable prices as routes to put in this table. A return set stop by stop can't be shown here and is left out. */
+export function routesOf(quotations: Quotation[]): { routes: PastedRoute[]; skipped: number } {
+  const { rows } = buildPriceRows(quotations.filter(bookable));
+  const routes: PastedRoute[] = [];
+  let skipped = 0;
+  for (const r of rows) {
+    const q = [...r.cells.values()][0][0];
+    const going = stopsOf(q).filter((s) => (s.leg_index ?? 0) === 0);
+    if (going.length < 2 || quotationReturnNames(q).length) { skipped++; continue; }
+    routes.push({
+      places: going.map((s) => s.location?.name || s.source_label || ''),
+      copies: going.map((s) => ({ lat: s.location?.lat ?? null, lng: s.location?.lng ?? null })),
+      lineType: lineCode(q), monthly: r.monthly,
+      // The newest price where a truck has two.
+      prices: Object.fromEntries([...r.cells].filter(([vc]) => vc !== 'Other').map(([vc, list]) => [vc, String(rateOf([...list].sort((a, b) => addedAt(b) - addedAt(a))[0]))])),
+    });
+  }
+  return { routes, skipped };
 }

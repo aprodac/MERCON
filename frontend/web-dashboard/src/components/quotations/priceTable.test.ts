@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   blankRoute, buildPriceRows, dropSaved, editId, emptyDraft, findSameRates, mergePasted, newId, parseAmount, pastedAmounts, pastedRoutes,
-  planSave, replaceInstead, type Draft,
+  planSave, replaceInstead, changeAllPrices, routesOf, typeId, type Draft,
 } from './priceTable';
 
 const q = (id: string, places: string[], vc: string, rate: number, more: object = {}) => ({
@@ -120,5 +120,56 @@ describe('paste from Excel', () => {
   it('a block of only prices is told apart from a rate sheet', () => {
     expect(pastedAmounts('900\t1200\n800\t')).toEqual([['900', '1200'], ['800', '']]);
     expect(pastedAmounts(sheet)).toBeNull();
+  });
+});
+
+describe('trip type of a route', () => {
+  const back = ['Dammam', 'Riyadh'].map((n, i) => ({ sequence: i + 3, leg_index: 1, locationId: `loc-${n.toLowerCase()}`, source_label: n, stop_type: i ? 'Dropoff' : 'Pickup' }));
+  const going = q('x', ['Riyadh', 'Dammam'], '5 TON', 900).stops;
+
+  it('changes every price on the route, and a truck typed at the same time', () => {
+    const all = [q('a', ['Riyadh', 'Dammam'], '5 TON', 900), q('b', ['Riyadh', 'Dammam'], '10 TON', 1200)];
+    const key = buildPriceRows(all).rows[0].key;
+    const { items, errors } = plan(all, { routes: [], cells: { [typeId(key)]: 'ROUND_TRIP', [editId('rate', 'a')]: '1700', [newId('rate', key, '20 TON')]: '3000' } });
+    expect(errors).toEqual({});
+    expect(items.map((i) => [i.kind, i.payload.line_type, i.payload.rate])).toEqual([['update', 'ROUND_TRIP', 1700], ['update', 'ROUND_TRIP', undefined], ['create', 'ROUND_TRIP', 3000]]);
+    // One failed: the type stays typed for the retry.
+    expect(dropSaved({ routes: [], cells: { [typeId(key)]: 'ROUND_TRIP' } }, [items[0]], [items[1]]).cells).toHaveProperty([typeId(key)]);
+  });
+
+  it('round trip to single trip drops the way back', () => {
+    const all = [q('a', [], '5 TON', 900, { line_type: 'ROUND_TRIP', stops: [...going, ...back] })];
+    const { items } = plan(all, { routes: [], cells: { [typeId(buildPriceRows(all).rows[0].key)]: 'SINGLE_TRIP' } });
+    expect(items[0].payload.stops?.map((s) => [s.locationId, s.leg_index])).toEqual([['loc-riyadh', 0], ['loc-dammam', 0]]);
+  });
+
+  it('is refused when that truck already has a price for the other type', () => {
+    const all = [q('a', ['Riyadh', 'Dammam'], '5 TON', 900), q('b', ['Riyadh', 'Dammam'], '5 TON', 1700, { line_type: 'ROUND_TRIP' })];
+    const row = buildPriceRows(all).rows.find((r) => r.lineType === 'Single Trip')!;
+    const { items, errors } = plan(all, { routes: [], cells: { [typeId(row.key)]: 'ROUND_TRIP' } });
+    expect(items).toEqual([]);
+    expect(errors[typeId(row.key)]).toContain('already has Round Trip prices');
+  });
+});
+
+describe('whole-customer changes', () => {
+  it('raises every bookable price and rounds it', () => {
+    const all = [q('a', ['Riyadh', 'Dammam'], '5 TON', 905), q('b', ['Riyadh', 'Dammam'], '10 TON', 1200), q('old', ['Riyadh', 'Jeddah'], '5 TON', 500, { valid_to: '2020-01-01' })];
+    const r = changeAllPrices(emptyDraft(), buildPriceRows(all).rows, 5, 10);
+    expect(r.draft.cells).toEqual({ [editId('rate', 'a')]: '950', [editId('rate', 'b')]: '1260' });
+    expect(changeAllPrices(emptyDraft(), buildPriceRows(all).rows, 0.1, 100).draft.cells).toEqual({ [editId('rate', 'a')]: '900' });
+  });
+
+  it('copies another customer: missing routes and trucks only, new places with their pin', () => {
+    const pin = { id: 'z', name: 'Abha', lat: 18.2, lng: 42.5 };
+    const other = [q('o1', ['Riyadh', 'Dammam'], '5 TON', 100), q('o2', ['Riyadh', 'Dammam'], '10 TON', 200),
+      q('o3', [], '5 TON', 300, { line_type: 'ROUND_TRIP', stops: [{ sequence: 1, locationId: 'q', source_label: 'Riyadh', stop_type: 'Pickup' }, { sequence: 2, locationId: 'z', location: pin, stop_type: 'Dropoff' }] })];
+    const mine = [q('a', ['Riyadh', 'Dammam'], '5 TON', 900)];
+    const { rows } = buildPriceRows(mine);
+    const m = mergePasted(emptyDraft(), routesOf(other).routes, rows, places, true);
+    expect(m.draft.cells).toEqual({ [newId('rate', rows[0].key, '10 TON')]: '200' });
+    expect(m.draft.routes).toHaveLength(1);
+    expect(m.draft.routes[0]).toMatchObject({ lineType: 'ROUND_TRIP', places: [{ id: 'loc-riyadh' }, { id: '', name: 'Abha', copy: { lat: 18.2, lng: 42.5 } }] });
+    expect(plan(mine, m.draft).errors).toEqual({});
   });
 });
