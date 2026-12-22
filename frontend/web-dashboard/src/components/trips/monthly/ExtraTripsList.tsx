@@ -8,7 +8,8 @@ import type { MonthlyBoardTrip } from '@/services/tripService';
 import { formatDayHeading, formatLocationClean, formatMoney } from './monthlyBoardUtils';
 import { isDoubleBooked, isOverdue, type BookingIndex, type ExtraDay, type ExtraTrip } from './monthlyGrid';
 
-const COLUMNS = 'md:grid-cols-[56px_minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(0,1.3fr)_150px_92px_16px]';
+/** One line per trip from 1280px; below that a small card, so names and routes keep their room. */
+const COLUMNS = 'xl:grid-cols-[56px_minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(0,1.3fr)_150px_92px_16px]';
 
 function chipOf(trip: MonthlyBoardTrip, today: string, tz: string) {
   if (trip.status === 'Cancelled') return { label: 'Cancelled', tone: 'neutral' as const };
@@ -60,39 +61,39 @@ function Row({ trip, customer, today, tz, clash }: ExtraTrip & { today: string; 
     <button
       type="button"
       onClick={() => navigate(`/trips/${trip.id}`)}
-      className={cn('group grid w-full grid-cols-2 items-center gap-x-4 gap-y-1.5 px-4 py-2.5 text-left text-xs transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50', COLUMNS, off && 'opacity-60')}
+      className={cn('group grid w-full grid-cols-2 items-center gap-x-4 gap-y-2.5 px-4 py-3 xl:py-2.5 text-left text-xs transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50', COLUMNS, off && 'opacity-60')}
     >
-      <span className="text-sm font-bold tabular-nums text-slate-900 dark:text-slate-100">
+      <span className="order-1 text-sm font-bold tabular-nums text-slate-900 xl:order-none dark:text-slate-100">
         {trip.planned_start ? fmtClock(trip.planned_start, tz) : '—'}
       </span>
-      <span className="flex min-w-0 items-center gap-2">
+      <span className="order-4 col-span-2 flex min-w-0 items-center gap-2 sm:col-span-1 xl:order-none">
         <Logo name={customer.name} src={customer.logo_url} size="size-7" />
         <span className="min-w-0">
-          <span className="block truncate font-semibold text-slate-900 dark:text-slate-100">{niceName(customer.name)}</span>
-          <span className="block truncate text-[11px] text-slate-500">{trip.ref_id}</span>
+          <span className="block font-semibold break-words text-slate-900 dark:text-slate-100">{niceName(customer.name)}</span>
+          <span className="block text-[11px] break-words text-slate-500">{trip.ref_id}</span>
         </span>
       </span>
-      <span className="min-w-0">
-        <span className="block truncate font-semibold text-slate-900 dark:text-slate-100">
+      <span className="order-3 col-span-2 min-w-0 xl:order-none xl:col-span-1">
+        <span className="block font-semibold break-words text-slate-900 dark:text-slate-100">
           {formatLocationClean(trip.origin)} → {formatLocationClean(trip.destination)}
         </span>
-        <span className="block truncate text-[11px] text-slate-500">{[trip.vehicle_type, trip.rate_category].filter(Boolean).join(' · ')}</span>
+        <span className="block text-[11px] break-words text-slate-500">{[trip.vehicle_type, trip.rate_category].filter(Boolean).join(' · ')}</span>
       </span>
-      <span className="flex min-w-0 items-center gap-2">
+      <span className="order-5 col-span-2 flex min-w-0 items-center gap-2 sm:col-span-1 xl:order-none">
         <Face name={trip.driver?.name ?? '?'} src={trip.driver?.avatar_url} className="size-7 shrink-0" />
         <span className="min-w-0">
-          <span className="block truncate">{trip.driver?.name ?? missing('No driver')}</span>
-          <span className="block truncate text-[11px] text-slate-500">{trip.vehicle?.plate_number ?? missing('No truck')}</span>
+          <span className="block break-words">{trip.driver?.name ?? missing('No driver')}</span>
+          <span className="block text-[11px] break-words text-slate-500">{trip.vehicle?.plate_number ?? missing('No truck')}</span>
         </span>
       </span>
-      <span className="flex flex-col items-start gap-1">
-        <span className={cn('max-w-full truncate rounded-md px-2 py-0.5 text-[11px] font-bold', CHIP[chip.tone])}>{chip.label}</span>
+      <span className="order-6 col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 xl:order-none xl:col-span-1 xl:flex-col xl:items-start">
+        <span className={cn('max-w-full rounded-md px-2 py-0.5 text-[11px] font-bold', CHIP[chip.tone])}>{chip.label}</span>
         {clash && <span className="flex items-center gap-1 text-[11px] font-semibold text-rose-600"><span className="size-1.5 rounded-full bg-rose-600" />Double-booked</span>}
       </span>
-      <span className="text-right font-semibold tabular-nums text-slate-900 dark:text-slate-100">
+      <span className="order-2 text-right font-semibold xl:order-none tabular-nums text-slate-900 dark:text-slate-100">
         {trip.billing_amount != null ? formatMoney(trip.billing_amount, trip.currency) : '—'}
       </span>
-      <ChevronRight className="hidden size-4 text-slate-300 group-hover:text-slate-500 md:block" />
+      <ChevronRight className="hidden size-4 text-slate-300 group-hover:text-slate-500 xl:block" />
     </button>
   );
 }

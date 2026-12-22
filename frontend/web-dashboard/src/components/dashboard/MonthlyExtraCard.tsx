@@ -157,7 +157,7 @@ export default function MonthlyExtraCard() {
       </div>
 
       {loading ? (
-        <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
           {[0, 1, 2].map((i) => <Skeleton key={i} className="h-[132px] rounded-2xl" />)}
         </div>
       ) : failed ? (
@@ -173,7 +173,7 @@ export default function MonthlyExtraCard() {
           )}
           {sets.length === 0 && leftovers.length === 0 && <Empty>No monthly trucks in {dayTitle(setDay)}’s set.</Empty>}
 
-          <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
             {sets.map((st) => {
               const trips = tripsInSet(companies, st.customer.id, setDay, tz) as MonthlyBoardTrip[];
               const pct = st.counts.total ? Math.round((st.counts.done / st.counts.total) * 100) : 0;
@@ -233,7 +233,7 @@ export default function MonthlyExtraCard() {
       ) : (
         <>
           {extra.length === 0 ? <Empty>No extra trips today.</Empty> : (
-            <div className="grid gap-2 lg:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 lg:grid-cols-2">
               {extra.slice(0, EXTRA_ROWS).map((t) => (
                 <ExtraRow key={t.id} t={t} tz={tz} customer={customerOf.get(t.id) ?? null} onClick={() => navigate(`/trips/${t.id}`)} />
               ))}
