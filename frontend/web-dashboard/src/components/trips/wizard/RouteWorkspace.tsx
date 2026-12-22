@@ -12,8 +12,9 @@ import { getAllTaxonomyOptions, resolveTaxonomyOption } from '@/utils/taxonomyRe
 import { isDateTimeInPast } from '@/utils/pastDateTripUtils';
 import { useDeploymentTimezone } from '@/lib/datetime';
 import { dutyShiftMinutes } from '@/services/travelTimeService';
+import { transitService } from '@/services/transitService';
 import { cn, isUuid } from '@/lib/utils';
-import { addDaysToDateStr, daysBetween, dropoffDayOffset, formatQuotationRef, returnLegDayOffsets, STOP_ROLE_COLORS, stopKindAt, type StopKind } from '@mercon/shared-types';
+import { addDaysToDateStr, daysBetween, dropoffDayOffset, formatQuotationRef, normalizeTruckClass, returnLegDayOffsets, savedTransitMinutes, STOP_ROLE_COLORS, stopKindAt, type StopKind } from '@mercon/shared-types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { locationService, type Location } from '@/services/locationService';
 import PinChip, { isExactPin } from '@/components/locations/PinChip';
@@ -61,6 +62,8 @@ interface RouteWorkspaceProps {
   lastLaneTime?: { date: string; time: string; label: string } | null;
   /** Monthly: the first operating day picked on step 2 — the run's days are then shown as real dates. */
   firstOperatingDay?: string;
+  /** The truck size: a TT saved for one size only applies to it. */
+  vehicleType?: string;
 }
 
 /** Load or Offload at a stop in between; click to switch (WhatsApp 5 Nov #8135). */
@@ -149,6 +152,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
   highlightSchedule = false,
   lastLaneTime = null,
   firstOperatingDay,
+  vehicleType,
 }) => {
   const showRoute = part !== 'schedule';
   // A locked route (running trip) still takes stops the driver has not reached yet.
@@ -202,6 +206,13 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
 
   // Pin status on the folded route, from the same location list the pickers load (shared cache).
   const queryClient = useQueryClient();
+  // The TTs set on Transit times: the arrival is planned with them.
+  const { data: savedTT = [] } = useQuery({
+    queryKey: ['transit', contractCustomer, 'saved'],
+    queryFn: () => transitService.saved(contractCustomer),
+    enabled: showSchedule && !!contractCustomer,
+  });
+  const ttSize = normalizeTruckClass(vehicleType || slot.matchedRateCard?.vehicle_class);
   const { data: locationsRes } = useQuery({
     queryKey: ['locations', contractCustomer],
     queryFn: () => locationService.getAll({ customerId: contractCustomer, active_only: true }),
@@ -931,6 +942,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                     return { name, lat: loc?.lat ?? null, lng: loc?.lng ?? null };
                   })}
                   fixedDurationMinutes={dutyShiftMinutes(contractRateCategory)}
+                  givenMinutes={savedTransitMinutes(savedTT, 'out', slot.origin, slot.destination, ttSize)}
                   onAutoSetDropoffDateTime={(dDate, dTime, isOvernight, _estimate, stopOffsetsMinutes) => {
                     // Never overwrite an arrival the user set by hand, nor a saved trip's.
                     if (!autoFillArrival || slot.dropoffManual || isRouteLocked) return;
@@ -1082,6 +1094,7 @@ export const RouteWorkspace: React.FC<RouteWorkspaceProps> = ({
                     <TransitTimeBadge
                       origin={returnFrom}
                       destination={returnTo}
+                      givenMinutes={savedTransitMinutes(savedTT, 'return', returnFrom, returnTo, ttSize)}
                       // Monthly: no dates — time the drive from a fixed day and keep the day count.
                       pickupDate={isMonthly ? DAY_ANCHOR : slot.returnPickupDate || slot.dropoffDate || slot.date}
                       pickupTime={slot.returnPickupTime || ''}

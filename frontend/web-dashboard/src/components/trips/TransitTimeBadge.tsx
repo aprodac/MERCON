@@ -37,6 +37,8 @@ interface TransitTimeBadgeProps {
   intermediateStops?: Array<{ name: string; lat?: number | null; lng?: number | null }>;
   /** A duty shift (10 / 12 hours): arrival is pickup + this, not the drive time. */
   fixedDurationMinutes?: number | null;
+  /** The TT given to this route (Transit times): arrival is pickup + this, before the duty length and the map's time. */
+  givenMinutes?: number | null;
   className?: string;
   compact?: boolean;
 }
@@ -74,13 +76,16 @@ export default function TransitTimeBadge({
   onAutoSetDropoffTime,
   onAutoSetDropoffDateTime,
   intermediateStops = [],
-  fixedDurationMinutes = null,
+  fixedDurationMinutes: dutyMinutes = null,
+  givenMinutes = null,
   className,
   compact = false,
 }: TransitTimeBadgeProps) {
-  const [estimate, setEstimate] = useState<TravelTimeEstimate | null>(null);
-  const [stopOffsets, setStopOffsets] = useState<number[]>([]);
-  const [loading, setLoading] = useState(false);
+  const hasGiven = !!givenMinutes && givenMinutes > 0;
+  const fixedDurationMinutes = hasGiven ? null : dutyMinutes;
+  const [mapEstimate, setEstimate] = useState<TravelTimeEstimate | null>(null);
+  const [mapOffsets, setStopOffsets] = useState<number[]>([]);
+  const [mapLoading, setLoading] = useState(false);
   const namedStops = intermediateStops.filter((st) => st.name && st.name.trim() && !isUuid(st.name));
   const stopsKey = JSON.stringify(namedStops);
 
@@ -134,6 +139,15 @@ export default function TransitTimeBadge({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [origin, destination, originLat, originLng, destinationLat, destinationLng, stopsKey, fixedDurationMinutes]);
 
+  // With a given TT the map only tells how the stops in between share it out; if it can't, the TT still stands.
+  const loading = mapLoading && !(hasGiven && namedStops.length === 0);
+  const estimate: TravelTimeEstimate | null = hasGiven
+    ? { durationMinutes: givenMinutes!, durationText: formatDuration(givenMinutes!), distanceKm: mapEstimate?.distanceKm ?? 0, source: mapEstimate?.source ?? 'saudi_routes' }
+    : mapEstimate;
+  const stopOffsets = hasGiven && namedStops.length === 0 ? [] : hasGiven && mapEstimate
+    ? mapOffsets.map((m) => Math.round((m * givenMinutes!) / mapEstimate.durationMinutes))
+    : mapOffsets;
+
   // Callers pass inline callbacks (a new function every render). Keeping them in a ref
   // means the auto-fill below runs only when the estimate or the pickup actually
   // changes — not on every render, which looped and overwrote a hand-set drop-off.
@@ -177,8 +191,8 @@ export default function TransitTimeBadge({
     return (
       <span className={cn("inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-orange-50 dark:bg-orange-950/40 text-brand text-[10px] font-black border border-orange-200/80 dark:border-orange-900/60 shadow-2xs shrink-0", className)}>
         <Clock className="w-3 h-3 text-brand shrink-0" />
-        <span>{fixedDurationMinutes ? `Shift: ${estimate.durationText}` : `Transit: ${estimate.durationText}`}</span>
-        {!fixedDurationMinutes && (
+        <span>{hasGiven ? `Given TT: ${estimate.durationText}` : fixedDurationMinutes ? `Shift: ${estimate.durationText}` : `Transit: ${estimate.durationText}`}</span>
+        {!fixedDurationMinutes && estimate.distanceKm > 0 && (
           <span className="text-orange-700/80 dark:text-orange-300/80 font-bold ml-0.5">({estimate.distanceKm} km)</span>
         )}
       </span>

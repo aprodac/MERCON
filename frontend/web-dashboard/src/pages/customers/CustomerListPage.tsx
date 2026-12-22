@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Plus, Edit2, FileText, Download, Building2, Search, Eye, Trash2, ChevronDown, Filter, List, LayoutGrid, X,
   FileSpreadsheet, UploadCloud, MoreHorizontal, ChevronLeft, ChevronRight, Truck, MapPinned, ReceiptText,
-  Navigation, Wallet, CalendarClock, Check, ArrowUpDown, AlertCircle,
+  Navigation, Wallet, CalendarClock, Check, ArrowUpDown, AlertCircle, Timer,
 } from 'lucide-react';
 
 import { downloadCSV, exportExcelTable, exportPDFTable } from '@/utils/exportUtils';
@@ -179,6 +179,7 @@ export default function CustomerListPage() {
         <DropdownMenuItem onClick={() => newTrip(c)} className="text-[13px]"><Plus className="mr-2 size-4 text-slate-500" /> New trip</DropdownMenuItem>
         <DropdownMenuItem onClick={() => openCustomer(c, 'trips')} className="text-[13px]"><Truck className="mr-2 size-4 text-slate-500" /> Trips</DropdownMenuItem>
         <DropdownMenuItem onClick={() => openCustomer(c, 'tracking')} className="text-[13px]"><MapPinned className="mr-2 size-4 text-slate-500" /> Live tracking</DropdownMenuItem>
+        <DropdownMenuItem onClick={() => navigate(`/transit-times?customer=${c.id}`)} className="text-[13px]"><Timer className="mr-2 size-4 text-slate-500" /> Transit times</DropdownMenuItem>
         {exportsEnabled && (
           <DropdownMenuItem onClick={() => openCustomer(c, 'exports')} className="text-[13px]"><FileSpreadsheet className="mr-2 size-4 text-slate-500" /> Excel trip sheets</DropdownMenuItem>
         )}
