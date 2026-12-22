@@ -9,6 +9,7 @@ import {
   driverDayKey,
   isDoubleBooked,
   isOverdue,
+  monthlyCompanies,
   otherBookings,
   slotOf,
   totalsOf,
@@ -125,5 +126,25 @@ describe('monthly grid', () => {
     );
     expect(groups.map((g) => g.trips.length)).toEqual([2, 1]);
     expect(groups[0].origin).toBe('Riyadh');
+  });
+});
+
+describe('monthlyCompanies', () => {
+  it('leaves extra trips out of the grid, and a company that has only extra trips', () => {
+    const extra = trip({ id: 'x1', billing_type: 'Extra' });
+    const noBilling = trip({ id: 'x2', billing_type: null as any });
+    const out = monthlyCompanies([
+      company('horizon', [extra]),
+      company('mixed', [trip({ id: 'm1' }), extra, noBilling]),
+    ]);
+    expect(out.map((c) => c.customer.id)).toEqual(['mixed']);
+    expect(out[0].total_trips).toBe(1);
+    expect(out[0].days.flatMap((d) => d.trips.map((t) => t.id))).toEqual(['m1']);
+  });
+
+  it('an extra trip on the same day still counts as a double booking', () => {
+    const m = trip({ id: 'm1' });
+    const all = [company('a', [m]), company('b', [trip({ id: 'x1', billing_type: 'Extra' })])];
+    expect(isDoubleBooked(buildBookings(all), 'a', m)).toBe(true);
   });
 });

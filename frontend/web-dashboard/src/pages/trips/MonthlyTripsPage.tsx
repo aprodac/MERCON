@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { currentMonthKey, monthLabel, shiftMonth, formatMoney } from '@/components/trips/monthly/monthlyBoardUtils';
 import { computeMonthlyTripSearchRelevance } from '@/components/trips/monthly/monthlySearch';
-import { buildBookings, buildGroups, CELL_STYLES, OVERDUE_CELL, localDay, totalsOf, type CellState } from '@/components/trips/monthly/monthlyGrid';
+import { buildBookings, buildGroups, CELL_STYLES, OVERDUE_CELL, localDay, monthlyCompanies, totalsOf, type CellState } from '@/components/trips/monthly/monthlyGrid';
 import DailySetsPanel from '@/components/trips/monthly/DailySetsPanel';
 import { useAssignmentLookups } from '@/components/trips/monthly/useAssignmentLookups';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
@@ -126,7 +126,11 @@ export default function MonthlyTripsPage() {
     queryFn: () => tripService.getMonthlyBoard({ month }),
   });
 
-  const rawCompanies = useMemo(() => board?.companies ?? [], [board]);
+  /** Every trip of the month, extra ones too: only for the double-booking check. */
+  const allCompanies = useMemo(() => board?.companies ?? [], [board]);
+  // The grid is monthly work only, as the Daily sets tab and the operator app.
+  const rawCompanies = useMemo(() => monthlyCompanies(allCompanies), [allCompanies]);
+  const monthlyTotal = useMemo(() => rawCompanies.reduce((n, c) => n + c.total_trips, 0), [rawCompanies]);
   const summary = board?.summary;
 
   const today = localDay(0);
@@ -142,7 +146,7 @@ export default function MonthlyTripsPage() {
     () => [
       {
         value: 'All',
-        label: `All companies · ${summary?.total_trips ?? 0} trips`,
+        label: `All companies · ${monthlyTotal} trips`,
         selectedLabel: 'All companies',
         keywords: 'all',
       },
@@ -153,7 +157,7 @@ export default function MonthlyTripsPage() {
         keywords: c.customer.name,
       })),
     ],
-    [companyChips, summary?.total_trips],
+    [companyChips, monthlyTotal],
   );
 
   // Company + search narrow the trips; the grid groups what's left into routes.
@@ -188,8 +192,8 @@ export default function MonthlyTripsPage() {
       .sort((a, b) => b.totals.total - a.totals.total);
   }, [companies, focus, today, soonUntil]);
 
-  // Double-booking is checked against the whole month, whatever is filtered.
-  const bookings = useMemo(() => buildBookings(rawCompanies), [rawCompanies]);
+  // Double-booking is checked against the whole month, extra trips included, whatever is filtered.
+  const bookings = useMemo(() => buildBookings(allCompanies), [allCompanies]);
 
   const allTripsFlat = useMemo(
     () => companies.flatMap((c) => c.days.flatMap((d) => d.trips)),

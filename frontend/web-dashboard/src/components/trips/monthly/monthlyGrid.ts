@@ -1,3 +1,4 @@
+import { isMonthlyTrip } from '@mercon/shared-types';
 import type { MonthlyBoardCompany, MonthlyBoardTrip } from '@/services/tripService';
 import { formatLocationClean, formatMoney, isUnassigned } from './monthlyBoardUtils';
 import { appCurrency } from '@/lib/currency';
@@ -212,6 +213,22 @@ function clashes(a: Slot, b: Booking): boolean {
   if (a.tripId === b.tripId) return false;
   if (a.start && a.end && b.start && b.end) return a.start < b.end && b.start < a.end;
   return a.lineKey !== b.lineKey;
+}
+
+/**
+ * Only the monthly-billed trips, a company with none left out, its trip count to match.
+ * The board sends every trip of the month; an extra trip showed as a monthly route
+ * (Horizon Informatics, Riyadh → Hofuf, 22 Dec).
+ */
+export function monthlyCompanies(companies: MonthlyBoardCompany[]): MonthlyBoardCompany[] {
+  return companies
+    .map((c) => {
+      const days = c.days
+        .map((d) => ({ ...d, trips: d.trips.filter(isMonthlyTrip) }))
+        .filter((d) => d.trips.length > 0);
+      return { ...c, days, total_trips: days.reduce((n, d) => n + d.trips.length, 0) };
+    })
+    .filter((c) => c.days.length > 0);
 }
 
 /** Every non-cancelled trip in the month, indexed by driver-day and truck-day. */
