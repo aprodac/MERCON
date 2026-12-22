@@ -16,7 +16,7 @@ import { parseOptionalFloat, getValidUuid } from '../utils/uuid';
 import { buildSearchAnd } from '../utils/search';
 import { getCompanyLegalName } from './settingsController';
 import { completedOnCreateTimes, stampCompletedStops } from '../utils/completedOnCreate';
-import { computeTripChargesTotal, calculateBackendTripFinancials, resolveDriverPayout, resolveInitialTripStatus, splitCoDriverPayout } from '../utils/tripFinancials';
+import { computeTripChargesTotal, calculateBackendTripFinancials, resolveDriverPayout, resolveInitialTripStatus, chargeDriverShare, sumDriverShares, splitCoDriverPayout } from '../utils/tripFinancials';
 import { resolveMonth, toDayKey } from '../utils/tripBoard';
 import { validateTripDrivers, TripDriverInput, validateTripSchedule, validateTripStops } from '../services/tripValidationService';
 import { recordAssignmentEvent } from '../services/fleetDispatchService';
@@ -3302,7 +3302,7 @@ export const reviewTripCharges = async (req: Request, res: Response) => {
     if (!tripId) {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
     }
-    const charges = (req.body.charges || []) as { surchargeRuleId?: string | null; charge_type: string; unit?: string | null; rate: number; quantity: number }[];
+    const charges = (req.body.charges || []) as { surchargeRuleId?: string | null; charge_type: string; unit?: string | null; rate: number; quantity: number; driver_share?: number }[];
     const userId = (req as any).user?.id;
 
     const result = await prisma.$transaction(async (tx) => {
@@ -3316,7 +3316,13 @@ export const reviewTripCharges = async (req: Request, res: Response) => {
         if (!trip || trip.deletedAt) throw new Error('NOT_FOUND');
         throw new Error(trip.is_post_trip_settled ? 'ALREADY_REVIEWED' : 'NOT_COMPLETED');
       }
+      const own = await tx.trip.findUnique({ where: { id: tripId }, select: { driver_payout: true, is_third_party: true } });
+      let driverShares = 0;
       for (const c of charges) {
+        const amount = Math.round(c.rate * c.quantity * 100) / 100;
+        // Only our own drivers get a share; a hired truck is paid through its subcontract.
+        const driver_share = own?.is_third_party ? 0 : chargeDriverShare(amount, c.driver_share);
+        driverShares += driver_share;
         await tx.tripCharge.create({
           data: {
             tripId,
@@ -3325,12 +3331,20 @@ export const reviewTripCharges = async (req: Request, res: Response) => {
             unit: c.unit ? c.unit.trim() || null : null,
             rate: c.rate,
             quantity: c.quantity,
-            amount: Math.round(c.rate * c.quantity * 100) / 100,
+            amount,
+            driver_share,
             created_by: userId,
           },
         });
       }
-      return tx.trip.findUnique({ where: { id: tripId }, select: { id: true, ref_id: true, is_post_trip_settled: true, charges: true } });
+      // The driver's part of the extras goes into his pay for this trip.
+      if (driverShares > 0) {
+        await tx.trip.update({
+          where: { id: tripId },
+          data: { driver_payout: Math.round((Number(own?.driver_payout ?? 0) + driverShares) * 100) / 100 },
+        });
+      }
+      return tx.trip.findUnique({ where: { id: tripId }, select: { id: true, ref_id: true, is_post_trip_settled: true, driver_payout: true, charges: true } });
     });
 
     res.json({ success: true, data: result });
@@ -3387,9 +3401,21 @@ export const updateTripFinancials = async (req: Request, res: Response) => {
     const result = await prisma.$transaction(async (tx) => {
       const trip = await tx.trip.findUnique({
         where: { id: tripId, deletedAt: null },
+        include: { charges: { select: { charge_type: true, amount: true, driver_share: true } } },
       });
 
       if (!trip) throw new Error('NOT_FOUND');
+      const sharesBefore = sumDriverShares(trip.charges);
+      let sharesAfter = sharesBefore;
+      // A line sent without driver_share (a screen or app build that doesn't know the split)
+      // keeps the share its old line had, matched by charge type and amount, so resending the
+      // list never cuts the driver's pay by accident.
+      const oldShares = trip.charges.filter((c) => Number(c.driver_share) > 0)
+        .map((c) => ({ key: `${c.charge_type.trim().toLowerCase()}|${Number(c.amount).toFixed(2)}`, share: Number(c.driver_share) }));
+      const keptShare = (type: string, amount: number) => {
+        const i = oldShares.findIndex((o) => o.key === `${type.trim().toLowerCase()}|${amount.toFixed(2)}`);
+        return i < 0 ? 0 : oldShares.splice(i, 1)[0].share;
+      };
 
       // Auto-fill the driver payout only when the caller didn't send one —
       // see resolveDriverPayout() for the actual rule. Prisma accepts a
@@ -3403,6 +3429,7 @@ export const updateTripFinancials = async (req: Request, res: Response) => {
       });
 
       if (charges !== undefined) {
+        sharesAfter = 0;
         await tx.tripCharge.deleteMany({ where: { tripId: trip.id } });
         if (charges.length > 0) {
           for (const c of charges) {
@@ -3441,6 +3468,11 @@ export const updateTripFinancials = async (req: Request, res: Response) => {
               }
             }
 
+            const amount = parseOptionalFloat(c.amount) ?? quantity * rate;
+            // Only our own drivers get a share; a hired truck is paid through its subcontract.
+            const driver_share = trip.is_third_party ? 0
+              : chargeDriverShare(amount, c.driver_share !== undefined && c.driver_share !== null ? c.driver_share : keptShare(chargeType, amount));
+            sharesAfter += driver_share;
             await tx.tripCharge.create({
               data: {
                 tripId: trip.id,
@@ -3449,7 +3481,8 @@ export const updateTripFinancials = async (req: Request, res: Response) => {
                 unit: unitVal,
                 rate,
                 quantity,
-                amount: parseOptionalFloat(c.amount) ?? quantity * rate,
+                amount,
+                driver_share,
                 created_by: (req as any).user?.id,
               },
             });
@@ -3467,10 +3500,15 @@ export const updateTripFinancials = async (req: Request, res: Response) => {
         });
       }
 
+      // The pay sent (or kept) already holds the drivers' parts of the old charges, so only the
+      // change in those parts moves it: a share added raises the pay, a share removed lowers it.
+      const shareChange = trip.is_third_party ? 0 : Math.round((sharesAfter - sharesBefore) * 100) / 100;
+      const driverPayout = Math.max(0, Math.round((Number(nextTripCharges) + shareChange) * 100) / 100);
+
       const updatedTrip = await tx.trip.update({
         where: { id: tripId },
         data: {
-          driver_payout: nextTripCharges,
+          driver_payout: driverPayout,
           billing_amount: billing_amount !== undefined ? (parseOptionalFloat(billing_amount) ?? 0) : trip.billing_amount,
           carrier_name: carrier_name !== undefined ? carrier_name : trip.carrier_name,
           awb_number: awb_number !== undefined ? (awb_number ? String(awb_number).trim() : null) : trip.awb_number,

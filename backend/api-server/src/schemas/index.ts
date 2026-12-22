@@ -535,6 +535,8 @@ export const reviewTripChargesBody = z.object({
     unit: z.string().trim().max(40).nullish(),
     rate: z.number().positive().max(1_000_000),
     quantity: z.number().positive().max(10_000),
+    /** The driver's part of this charge (rest stays with the company); 0 or left out = none. */
+    driver_share: z.number().min(0).max(1_000_000).optional(),
   })).max(20),
 });
 

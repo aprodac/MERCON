@@ -14,6 +14,7 @@ export interface TripCharge {
   rate: number;
   quantity: number;
   amount: number;
+  driver_share?: number;
   createdAt: string;
 }
 
@@ -25,6 +26,8 @@ export interface TripChargeInput {
   rate: number;
   quantity: number;
   amount: number;
+  /** The driver's part of the charge (added to his trip pay); the rest stays with the company. */
+  driver_share?: number;
   save_as_rule?: boolean;
 }
 

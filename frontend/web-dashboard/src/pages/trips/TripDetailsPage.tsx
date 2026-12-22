@@ -86,6 +86,7 @@ const chargesToInputs = (charges: Trip['charges']): TripChargeInput[] =>
     rate: c.rate,
     quantity: c.quantity,
     amount: c.amount,
+    driver_share: Number(c.driver_share) || 0,
   }));
 
 function deriveTripType(trip: any): string {
@@ -1024,6 +1025,7 @@ export default function TripDetailsPage() {
                   rateCardId={trip.rateCardId}
                   value={chargeLines}
                   onChange={setChargeLines}
+                  showDriverShare={!trip.is_third_party}
                 />
               </div>
 

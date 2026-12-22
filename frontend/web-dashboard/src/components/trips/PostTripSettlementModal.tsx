@@ -20,6 +20,7 @@ const toChargeInput = (c: NonNullable<Trip['charges']>[number]): TripChargeInput
   rate: c.rate,
   quantity: c.quantity,
   amount: c.amount,
+  driver_share: Number(c.driver_share) || 0,
 });
 
 export default function PostTripSettlementModal({
@@ -183,6 +184,7 @@ export default function PostTripSettlementModal({
                   rateCardId={trip.rateCardId}
                   value={charges}
                   onChange={setCharges}
+                  showDriverShare={!trip.is_third_party}
                 />
               </div>
 

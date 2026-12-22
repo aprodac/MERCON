@@ -118,7 +118,7 @@ export function ActivitySheet({ visible, trip, f, onClose, halts }: { visible: b
 
 // ── Additional charges ────────────────────────────────────────────────────────
 
-interface Line { key: string; surchargeRuleId?: string | null; charge_type: string; unit: string | null; rate: string; quantity: string }
+interface Line { key: string; surchargeRuleId?: string | null; charge_type: string; unit: string | null; rate: string; quantity: string; driver_share: string }
 
 const toLines = (charges: OperatorTripCharge[] | undefined): Line[] =>
   (charges ?? []).map((c, i) => ({
@@ -128,9 +128,12 @@ const toLines = (charges: OperatorTripCharge[] | undefined): Line[] =>
     unit: c.unit,
     rate: String(Number(c.rate) || 0),
     quantity: String(Number(c.quantity) || 1),
+    driver_share: Number(c.driver_share) > 0 ? String(Number(c.driver_share)) : '',
   }));
 
 const amountOf = (l: Line) => (parseFloat(l.rate) || 0) * (parseFloat(l.quantity) || 0);
+/** The driver's part of a charge, never more than the charge (owner, 22 Dec). */
+const shareOf = (l: Line) => Math.min(parseFloat(l.driver_share) || 0, amountOf(l));
 
 export function ChargesSheet({ visible, trip, onClose, onSaved }: { visible: boolean; trip: OperatorTripDetail; onClose: () => void; onSaved: () => void }) {
   const [lines, setLines] = useState<Line[]>([]);
@@ -144,7 +147,7 @@ export function ChargesSheet({ visible, trip, onClose, onSaved }: { visible: boo
   }
 
   const add = (type: string) =>
-    setLines((ls) => [...ls, { key: `n${Date.now()}`, charge_type: type, unit: (SUGGESTED_UNIT_BY_CHARGE_TYPE as Record<string, string>)[type] ?? null, rate: '', quantity: '1' }]);
+    setLines((ls) => [...ls, { key: `n${Date.now()}`, charge_type: type, unit: (SUGGESTED_UNIT_BY_CHARGE_TYPE as Record<string, string>)[type] ?? null, rate: '', quantity: '1', driver_share: '' }]);
   const update = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const remove = (key: string) => setLines((ls) => ls.filter((l) => l.key !== key));
   const total = lines.reduce((sum, l) => sum + amountOf(l), 0);
@@ -164,6 +167,7 @@ export function ChargesSheet({ visible, trip, onClose, onSaved }: { visible: boo
         rate: parseFloat(l.rate),
         quantity: parseFloat(l.quantity),
         amount: amountOf(l),
+        driver_share: trip.is_third_party ? 0 : Math.round(shareOf(l) * 100) / 100,
       })));
       onSaved();
       onClose();
@@ -200,6 +204,18 @@ export function ChargesSheet({ visible, trip, onClose, onSaved }: { visible: boo
                 <Text style={s.amount}>{sar(amountOf(l))}</Text>
               </View>
             </View>
+            {!trip.is_third_party ? (
+              <View style={s.lineTop}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.cap}>Driver gets (SAR)</Text>
+                  <TextInput style={s.input} value={l.driver_share} onChangeText={(v) => update(l.key, { driver_share: v.replace(/[^0-9.]/g, '') })} keyboardType="decimal-pad" placeholder="0" placeholderTextColor="#9898A4" accessibilityLabel={`Driver's part of ${l.charge_type || 'this charge'}`} />
+                </View>
+                <View style={{ width: 96, alignItems: 'flex-end' }}>
+                  <Text style={s.cap}>Company keeps</Text>
+                  <Text style={s.amount}>{sar(amountOf(l) - shareOf(l))}</Text>
+                </View>
+              </View>
+            ) : null}
           </View>
         ))}
 

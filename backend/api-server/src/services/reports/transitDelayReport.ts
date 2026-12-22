@@ -1,5 +1,5 @@
 /**
- * Daily delay report — one row per trip leg: the transit time promised (TT) against the time
+ * Daily delay report — one row per trip (a round trip's two legs together): the transit time promised (TT) against the time
  * the truck really took, like the JDL daily delay report the customer sends us (requested in
  * the Mercon history group, #9514–20 / #9840–42).
  *
@@ -82,7 +82,41 @@ function imageLinker() {
   };
 }
 
-/** Every leg of the given trips as a row. `companyName` is the vendor for our own trucks. */
+/** One leg of a trip, measured against its TT. */
+interface LegRow {
+  leg: 0 | 1;
+  first: StopIn;
+  last: StopIn;
+  startedAt: When;
+  arrivedAt: When;
+  plan: number | null;
+  actual: number | null;
+  delay: number | null;
+  status: TransitStatus;
+}
+
+function legStatus(plan: number | null, actual: number | null, delay: number | null): TransitStatus {
+  return plan == null ? 'no_plan' : actual == null ? 'no_times' : delay! > TRANSIT_GRACE_MIN ? 'late' : 'on_time';
+}
+
+/**
+ * A trip's legs as one status: late if any leg was late; still running (no times) while a leg
+ * has not been reached; on time once every timed leg made its TT.
+ */
+export function tripStatus(legs: Array<{ status: TransitStatus }>): TransitStatus {
+  if (legs.some((l) => l.status === 'late')) return 'late';
+  if (legs.some((l) => l.status === 'no_times')) return 'no_times';
+  if (legs.every((l) => l.status === 'no_plan')) return 'no_plan';
+  return 'on_time';
+}
+
+const sumOf = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+/**
+ * One row per trip. A round trip's out and return legs are one trip, so they make one row: its
+ * TT and time taken are the two legs added together, and its delay is the time lost on the legs
+ * that were late. `companyName` is the vendor for our own trucks.
+ */
 export function buildTransitRows(trips: TripIn[], companyName: string): TransitRow[] {
   const rows: TransitRow[] = [];
   const link = imageLinker();
@@ -96,44 +130,77 @@ export function buildTransitRows(trips: TripIn[], companyName: string): TransitR
       : t.vehicle_type || (t.vehicle?.capacity_kg ? `${Math.round(t.vehicle.capacity_kg / 1000)} TON` : '');
     const vendor = t.carrier_name || sub?.provider?.name || companyName;
 
-    for (const L of transitLegs(t)) {
-      const first = st[L.indexes[0]];
-      const last = st[L.indexes[L.indexes.length - 1]];
+    const legs: LegRow[] = transitLegs(t).map((L) => {
       const plan = L.ttMin;
       const actual = L.actualMin;
       const delay = plan != null && actual != null ? actual - plan : null;
-      const status: TransitStatus = plan == null ? 'no_plan' : actual == null ? 'no_times' : delay! > TRANSIT_GRACE_MIN ? 'late' : 'on_time';
-      // The reason the operator logged sits on the stop that was late: the leg's last stop.
-      const reasonStop = [last, first].find((s) => s.delay_reason);
-      rows.push({
-        trip_id: t.id,
-        trip_ref: t.ref_id,
-        shipment_no: t.awb_number || null,
-        leg: L.leg === 1 ? 'return' : 'out',
-        date: iso(L.startedAt ?? first.planned_arrival ?? (L.leg === 0 ? t.actual_start ?? t.planned_start : null)),
-        route: `${placeName(first)} → ${placeName(last)}`,
-        customer_id: t.customer?.id ?? null,
-        customer: t.customer?.name ?? 'Unknown customer',
-        driver_id: sub ? null : t.driver?.id ?? null,
-        driver,
-        vehicle_id: sub ? null : t.vehicle?.id ?? null,
-        vehicle,
-        vehicle_type: vehicleType,
-        customer_logo: link('customer', t.customer?.id, t.customer?.logo_url),
-        driver_avatar: sub ? null : link('driver', t.driver?.id, t.driver?.avatar_url),
-        vehicle_image: sub ? null : link('vehicle', t.vehicle?.id, t.vehicle?.image_url),
-        vendor,
-        third_party: t.is_third_party,
-        departed_at: iso(L.startedAt),
-        arrived_at: iso(L.arrivedAt),
-        plan_min: plan,
-        actual_min: actual,
-        delay_min: delay,
-        status,
-        reason: reasonStop?.delay_reason ?? null,
-        reason_note: reasonStop?.delay_note ?? null,
-      });
-    }
+      return {
+        leg: L.leg === 1 ? 1 : 0,
+        first: st[L.indexes[0]],
+        last: st[L.indexes[L.indexes.length - 1]],
+        startedAt: L.startedAt,
+        arrivedAt: L.arrivedAt,
+        plan, actual, delay,
+        status: legStatus(plan, actual, delay),
+      };
+    });
+    if (!legs.length) continue;
+
+    const out = legs[0];
+    const end = legs[legs.length - 1];
+    const status = tripStatus(legs);
+    const late = legs.filter((l) => l.status === 'late');
+    const planned = legs.filter((l) => l.plan != null);
+    const allTimed = legs.every((l) => l.actual != null);
+    const plan = planned.length ? sumOf(planned.map((l) => l.plan!)) : null;
+    const actual = allTimed ? sumOf(legs.map((l) => l.actual!)) : null;
+    const delay = status === 'late'
+      ? sumOf(late.map((l) => l.delay!))
+      : plan != null && actual != null && planned.length === legs.length ? actual - plan : null;
+    // The reason the operator logged sits on the stop that was late: a late leg's last stop first.
+    const reasonStop = [...late, ...legs].flatMap((l) => [l.last, l.first]).find((s) => s.delay_reason);
+    const places = [placeName(out.first), ...legs.map((l) => placeName(l.last))];
+
+    rows.push({
+      trip_id: t.id,
+      trip_ref: t.ref_id,
+      shipment_no: t.awb_number || null,
+      leg: legs.length > 1 ? 'round' : out.leg === 1 ? 'return' : 'out',
+      legs_detail: legs.length > 1
+        ? legs.map((l) => ({
+            leg: l.leg === 1 ? 'return' : 'out',
+            route: `${placeName(l.first)} → ${placeName(l.last)}`,
+            departed_at: iso(l.startedAt),
+            arrived_at: iso(l.arrivedAt),
+            plan_min: l.plan,
+            actual_min: l.actual,
+            delay_min: l.delay,
+            status: l.status,
+          }))
+        : undefined,
+      date: iso(out.startedAt ?? out.first.planned_arrival ?? (out.leg === 0 ? t.actual_start ?? t.planned_start : null)),
+      route: places.join(' → '),
+      customer_id: t.customer?.id ?? null,
+      customer: t.customer?.name ?? 'Unknown customer',
+      driver_id: sub ? null : t.driver?.id ?? null,
+      driver,
+      vehicle_id: sub ? null : t.vehicle?.id ?? null,
+      vehicle,
+      vehicle_type: vehicleType,
+      customer_logo: link('customer', t.customer?.id, t.customer?.logo_url),
+      driver_avatar: sub ? null : link('driver', t.driver?.id, t.driver?.avatar_url),
+      vehicle_image: sub ? null : link('vehicle', t.vehicle?.id, t.vehicle?.image_url),
+      vendor,
+      third_party: t.is_third_party,
+      departed_at: iso(out.startedAt),
+      arrived_at: allTimed ? iso(end.arrivedAt) : null,
+      plan_min: plan,
+      actual_min: actual,
+      delay_min: delay,
+      status,
+      reason: reasonStop?.delay_reason ?? null,
+      reason_note: reasonStop?.delay_note ?? null,
+    });
   }
   return rows.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
 }

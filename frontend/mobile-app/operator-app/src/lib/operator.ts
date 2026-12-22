@@ -226,6 +226,8 @@ export interface OperatorTripCharge {
   rate: number;
   quantity: number;
   amount: number;
+  /** The driver's part of the charge, added to his trip pay; the rest stays with the company. */
+  driver_share?: number;
 }
 
 /** Same shape as the web's `fleetLiveService` types (backend services/fleetLiveMap.ts). */
@@ -1961,6 +1963,7 @@ export const operatorService = {
         rate: c.rate,
         quantity: c.quantity,
         amount: c.amount,
+        driver_share: c.driver_share ?? 0,
       })),
     });
     return data.data as OperatorTripDetail;
