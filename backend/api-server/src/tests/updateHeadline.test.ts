@@ -4,11 +4,11 @@ import { customerPlaceName, customerRoute, updateHeadline } from '@mercon/shared
 
 // Lazin, 11 Nov (#9164): the customer's message must not say "Customer-app screenshots".
 describe('customer update headline', () => {
-  it('a checked screenshot on a load stop reads "Loaded at <city>"', () => {
-    assert.equal(updateHeadline({ stage: 'log', stop: { name: 'Riyadh load 2', type: 'Pickup' } }), 'Loaded at Riyadh');
+  it('a checked screenshot on a load stop reads "Vehicle departed from <city>"', () => {
+    assert.equal(updateHeadline({ stage: 'log', stop: { name: 'Riyadh load 2', type: 'Pickup' } }), 'Vehicle departed from Riyadh');
   });
-  it('on an offload stop reads "Offloaded at <city>"', () => {
-    assert.equal(updateHeadline({ stage: 'log', stop: { name: 'Riyadh offload 1', type: 'Dropoff' } }), 'Offloaded at Riyadh');
+  it('on an offload stop reads "Vehicle reached <city>", never "Offloaded"', () => {
+    assert.equal(updateHeadline({ stage: 'log', stop: { name: 'Riyadh offload 1', type: 'Dropoff' } }), 'Vehicle reached Riyadh');
   });
   it('a send not on a stop yet says where the phone was', () => {
     assert.equal(updateHeadline({ stage: 'log', stop: null, place: 'Riyadh' }), 'Trip update near Riyadh');

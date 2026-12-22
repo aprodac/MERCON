@@ -1306,6 +1306,10 @@ model Expense {
   fuel_litres          Decimal? @db.Decimal(10, 2)
   fuel_price_per_litre Decimal? @db.Decimal(10, 3)
   odometer_km          Float?
+  // Set when one entry covers several days, copied from the petrol pump's statement
+  // (owner, 22 Dec: "1st to 10th, this truck took this much"). The period ends at
+  // expense_date. Null = a single fill at expense_date.
+  fuel_period_start    DateTime? @db.Timestamptz
   station              String?
   // Receipt photo (/uploads/…).
   receipt_url          String?
@@ -1536,6 +1540,11 @@ model TripCharge {
   // independently editable — settlement lets an operator override the final
   // number, the same way every other financial field on Trip can be.
   amount      Decimal @db.Decimal(12, 2)
+  // How much of `amount` goes to the driver (owner, 22 Dec: "split to company and to driver").
+  // The customer is billed the whole amount; the company keeps amount - driver_share. The
+  // share is also added to the trip's driver_payout when the charge is saved, so every pay
+  // screen picks it up without reading charges.
+  driver_share Decimal @default(0) @db.Decimal(12, 2)
 
   // No soft-delete fields, unlike the audited business records elsewhere in
   // this schema: a charge line is corrected by removing it and adding the

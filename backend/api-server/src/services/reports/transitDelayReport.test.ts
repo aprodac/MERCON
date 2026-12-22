@@ -83,3 +83,35 @@ test('the window is whole days in the deployment zone', () => {
   assert.equal(start.toISOString(), '2026-10-31T21:00:00.000Z');
   assert.equal(end.toISOString(), '2026-11-17T20:59:59.999Z');
 });
+
+test('a round trip is one row: both legs together, late if either leg was late', () => {
+  const rows = buildTransitRows([
+    trip({ id: 'rt-1', rate_category: 'ROUND_TRIP' }, [
+      { planH: 5, actualH: 6, from: 'Riyadh', to: 'Wadi Ad Dawasir', reason: 'Traffic' },
+      { planH: 5, actualH: 5, from: 'Wadi Ad Dawasir', to: 'Riyadh', leg: 1 },
+    ]),
+  ], 'M');
+  assert.equal(rows.length, 1);
+  const [r] = rows;
+  assert.equal(r.leg, 'round');
+  assert.equal(r.route, 'Riyadh → Wadi Ad Dawasir → Riyadh');
+  assert.equal(r.status, 'late');
+  assert.equal(r.plan_min, 600);
+  assert.equal(r.delay_min, 60);
+  assert.equal(r.reason, 'Traffic');
+  assert.equal(r.legs_detail?.length, 2);
+  assert.equal(summarize(rows).legs, 1);
+});
+
+test('a round trip with the return leg still running is on the road, not finished', () => {
+  const [r] = buildTransitRows([
+    trip({ id: 'rt-2', rate_category: 'ROUND_TRIP' }, [
+      { planH: 5, actualH: 5, from: 'Najran', to: 'Khamis Mushait' },
+      { planH: 5, actualH: null, from: 'Khamis Mushait', to: 'Najran', leg: 1 },
+    ]),
+  ], 'M');
+  assert.equal(r.status, 'no_times');
+  assert.ok(r.departed_at);
+  assert.equal(r.arrived_at, null);
+  assert.equal(summarize([r]).measured, 0);
+});

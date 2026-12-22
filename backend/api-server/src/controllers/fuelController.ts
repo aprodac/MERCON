@@ -52,6 +52,7 @@ const fillBody = z.object({
   trip_id: z.string().uuid().nullish(),
   match_trip: z.boolean().optional(),
   at: z.string().optional(),
+  period_start: z.string().nullish(),
   litres: numish,
   price_per_litre: numish,
   amount: numish.nullish(),

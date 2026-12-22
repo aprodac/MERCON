@@ -7,7 +7,7 @@
 import { stageTitle } from '../../dashboard/actions/actionModel';
 import { tone as uiTone, type Tone as UiTone } from '@/ui/tokens';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import { dutyEndsAt, dutyHours, dutyStopsShown, formatTripStatusMessage, haltActivityLabel, insertByTime, renumberDutyStops, TRANSIT_GRACE_MIN, projectLeg, routeStops, stopVerdict, transitLegs, transitPlan, tripTransitVerdict, tripLogEntries, silenceBeforeLast, type StatusTrip, type TripLogEntry, tripDutyCategory } from '@mercon/shared-types';
+import { dutyEndsAt, dutyHours, dutyStopsShown, formatTripStatusMessage, haltActivityLabel, truckStandingAt, customerPlaceName, insertByTime, renumberDutyStops, TRANSIT_GRACE_MIN, projectLeg, routeStops, stopVerdict, transitLegs, transitPlan, tripTransitVerdict, tripLogEntries, silenceBeforeLast, type StatusTrip, type TripLogEntry, tripDutyCategory } from '@mercon/shared-types';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
 import { niceName } from '../create/components/ui';
 import { legLabel, liveLegOf, splitLegs } from '../tripLegs';
@@ -590,7 +590,7 @@ export function vehicleClassOf(t: OperatorTripDetail): string | null {
  */
 export function statusTripOf(
   trip: OperatorTripDetail,
-  { phase, f, remaining, trackingUrl }: { phase: TripPhase; f: Formatters; remaining: Remaining | null; trackingUrl?: string | null },
+  { phase, f, remaining, trackingUrl, position }: { phase: TripPhase; f: Formatters; remaining: Remaining | null; trackingUrl?: string | null; position?: { lat: number; lng: number } | null },
   now = Date.now(),
 ): StatusTrip {
   const stops = sortedStops(trip);
@@ -601,7 +601,14 @@ export function statusTripOf(
   // Due time of where the truck is heading now (a round trip's way out ends at the turn-around point).
   const lastPlanned = legDestinationStop(trip)?.stop.planned_arrival || stops[last]?.planned_arrival || trip.planned_end || null;
   let eta: StatusTrip['eta'] = null;
-  if (phase === 'active' && remaining) {
+  // Reached a stop and still there → "Status: Arrived at JEDDAH · 09:36", no ETA (owner, 22 Dec, SHIPA).
+  const nextIdx = stops.findIndex((s) => !s.actual_arrival);
+  const nextStop = nextIdx >= 0 ? stops[nextIdx] : null;
+  const kmToNext = position && nextStop && nextStop.location_lat != null && nextStop.location_lng != null
+    ? haversineKm(position, { lat: nextStop.location_lat, lng: nextStop.location_lng }) : null;
+  const standing = phase === 'active' ? truckStandingAt(stops.map((s, i) => ({ ...s, name: stopName(s, i) })), kmToNext) : null;
+  const arrivedAt = standing ? { place: customerPlaceName(standing.stop.name), time: f.smart(standing.at) } : null;
+  if (phase === 'active' && remaining && !arrivedAt) {
     const arrival = new Date(now + remaining.sec * 1000);
     const lateMin = lastPlanned ? Math.round((arrival.getTime() - new Date(lastPlanned).getTime()) / 60000) : null;
     eta = {
@@ -628,6 +635,7 @@ export function statusTripOf(
     status: trip.status,
     startsAt: trip.planned_start ? f.dayTime(trip.planned_start) : null,
     eta,
+    arrivedAt,
     plannedArrival: lastPlanned ? f.smart(lastPlanned) : null,
     deliveredAt: trip.actual_end ? f.smart(trip.actual_end) : null,
     trackingUrl: trackingUrl ?? null,
@@ -635,7 +643,7 @@ export function statusTripOf(
 }
 
 /** The trip's status message for a customer: their name on top, the billing line while it hasn't started. */
-export function statusMessageOf(trip: OperatorTripDetail, ctx: { phase: TripPhase; f: Formatters; remaining: Remaining | null; trackingUrl?: string | null }): string {
+export function statusMessageOf(trip: OperatorTripDetail, ctx: { phase: TripPhase; f: Formatters; remaining: Remaining | null; trackingUrl?: string | null; position?: { lat: number; lng: number } | null }): string {
   return formatTripStatusMessage(statusTripOf(trip, ctx), {
     tag: trip.customer?.name,
     billing: ctx.phase === 'planned' ? (isMonthly(trip) ? 'MONTHLY' : 'EXTRA') : null,
@@ -678,7 +686,7 @@ export function quickMessage(kind: QuickKind, { trip, phase, f, position, remain
 
   if (kind === 'status' || kind === 'eta') {
     // One format everywhere (@mercon/shared-types statusMessage) — the live link carries the rest.
-    return statusMessageOf(trip, { phase, f, remaining, trackingUrl });
+    return statusMessageOf(trip, { phase, f, remaining, trackingUrl, position });
   } else if (kind === 'location') {
     lines.push(`*${ref} · Truck location*`);
     if (position) lines.push(mapsLink(position.lat, position.lng));

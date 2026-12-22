@@ -1,5 +1,5 @@
 /**
- * Daily delay report (per trip leg, transit time planned vs taken) — the shapes the API returns
+ * Daily delay report (one row per trip; a round trip's two legs make one row, transit time planned vs taken) — the shapes the API returns
  * (GET /reports/delays/transit) and the web dashboard and operator app read. Built in
  * backend services/reports/transitDelayReport.ts.
  */
@@ -11,8 +11,11 @@ export interface TransitRow {
   trip_id: string;
   trip_ref: string | null;
   shipment_no: string | null;
-  leg: 'out' | 'return';
-  /** Day the leg started (else its planned start), ISO. */
+  /** 'round' when the row is a round trip's two legs together (see legs_detail). */
+  leg: 'out' | 'return' | 'round';
+  /** A round trip's legs one by one; absent for a one-leg trip. */
+  legs_detail?: TransitLegPart[];
+  /** Day the trip started (else its planned start), ISO. */
   date: string | null;
   route: string;
   customer_id: string | null;
@@ -39,7 +42,19 @@ export interface TransitRow {
   reason_note: string | null;
 }
 
+export interface TransitLegPart {
+  leg: 'out' | 'return';
+  route: string;
+  departed_at: string | null;
+  arrived_at: string | null;
+  plan_min: number | null;
+  actual_min: number | null;
+  delay_min: number | null;
+  status: TransitStatus;
+}
+
 export interface TransitSummary {
+  /** Trips in the report (a round trip counts once). The name predates that. */
   legs: number;
   measured: number;
   late: number;

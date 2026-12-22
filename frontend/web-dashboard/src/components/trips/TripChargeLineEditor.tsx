@@ -13,6 +13,11 @@ interface TripChargeLineEditorProps {
   rateCardId?: string | null;
   value: TripChargeInput[];
   onChange: (charges: TripChargeInput[]) => void;
+  /**
+   * Show "Driver gets" on each line: the driver's part of the charge, added to his trip pay; the
+   * rest stays with the company. Only where the server applies it (trip settlement and charges).
+   */
+  showDriverShare?: boolean;
 }
 
 const emptyLine = (): TripChargeInput => ({
@@ -28,7 +33,7 @@ const emptyLine = (): TripChargeInput => ({
 const formatSar = (n: number) =>
   `${cur()} ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-export function TripChargeLineEditor({ customerId, rateCardId, value, onChange }: TripChargeLineEditorProps) {
+export function TripChargeLineEditor({ customerId, rateCardId, value, onChange, showDriverShare = false }: TripChargeLineEditorProps) {
   const { data: rules = [] } = useQuery({
     queryKey: ['surcharge-rules', customerId, rateCardId],
     queryFn: () => surchargeRuleService.list({ customerId, rateCardId: rateCardId || undefined, active_only: true }),
@@ -85,6 +90,8 @@ export function TripChargeLineEditor({ customerId, rateCardId, value, onChange }
   });
 
   const total = value.reduce((s, l) => s + (Number(l.amount) || 0), 0);
+  const shareOf = (l: TripChargeInput) => Math.min(Math.max(Number(l.driver_share) || 0, 0), Number(l.amount) || 0);
+  const driverTotal = value.reduce((s, l) => s + shareOf(l), 0);
 
   return (
     <div ref={containerRef} className="space-y-3">
@@ -168,6 +175,33 @@ export function TripChargeLineEditor({ customerId, rateCardId, value, onChange }
                 />
               </div>
             </div>
+
+            {showDriverShare && (
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                    Driver gets ({cur()})
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    max={line.amount || undefined}
+                    value={line.driver_share ?? 0}
+                    onChange={(e) => updateLine(index, { driver_share: Math.min(Math.max(parseFloat(e.target.value) || 0, 0), Number(line.amount) || 0) })}
+                    className="w-full h-9 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2.5 text-xs font-mono font-bold outline-none focus:border-brand transition-colors text-slate-900 dark:text-slate-100"
+                  />
+                </div>
+                <div>
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
+                    Company keeps
+                  </span>
+                  <div className="h-9 flex items-center px-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 text-xs font-mono font-bold text-slate-700 dark:text-slate-200">
+                    {formatSar((Number(line.amount) || 0) - shareOf(line))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       ))}
@@ -189,6 +223,11 @@ export function TripChargeLineEditor({ customerId, rateCardId, value, onChange }
             {formatSar(total)}
           </span>
         </div>
+      )}
+      {showDriverShare && value.length > 0 && driverTotal > 0 && (
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          Customer is billed {formatSar(total)} · Driver gets {formatSar(driverTotal)} (added to his trip pay) · Company keeps {formatSar(total - driverTotal)}
+        </p>
       )}
     </div>
   );

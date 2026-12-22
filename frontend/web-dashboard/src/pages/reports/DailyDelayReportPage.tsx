@@ -182,7 +182,7 @@ export default function DailyDelayReportPage() {
       accessor: (r) => (
         <div className="min-w-0">
           <p className="font-bold text-ink truncate max-w-[260px]">{r.route}</p>
-          <p className="text-[11px] text-faint">{r.trip_ref ?? '—'}{r.shipment_no ? ` · ${r.shipment_no}` : ''}{r.leg === 'return' ? ' · return' : ''}</p>
+          <p className="text-[11px] text-faint">{r.trip_ref ?? '—'}{r.shipment_no ? ` · ${r.shipment_no}` : ''}{r.leg === 'round' ? ' · round trip' : r.leg === 'return' ? ' · return' : ''}</p>
         </div>
       ),
     },

@@ -7,7 +7,7 @@
  * share and the dashboard share modal. The web has no live road ETA, so a
  * running trip shows its planned arrival — the live link carries the rest.
  */
-import { formatFleetStatusMessage, formatStatusEntry, formatTripStatusMessage, splitLegs, type StatusTrip } from '@mercon/shared-types';
+import { formatFleetStatusMessage, formatStatusEntry, formatTripStatusMessage, splitLegs, truckStandingAt, customerPlaceName, type StatusTrip } from '@mercon/shared-types';
 import type { Trip, TripStop } from '@/services/tripService';
 import { formatInDeploymentTz } from '@/lib/datetime';
 
@@ -55,7 +55,11 @@ export function statusTripOf(t: Trip, tz = DEFAULT_TZ, trackingUrl?: string | nu
   const sameDay = (iso: string) => formatInDeploymentTz(iso, tz, 'yyyy-MM-dd') === formatInDeploymentTz(new Date(), tz, 'yyyy-MM-dd');
   const smart = (iso: string | null | undefined) => (iso ? formatInDeploymentTz(iso, tz, sameDay(iso) ? 'HH:mm' : 'd MMM HH:mm') : null);
   const planned = legEnd?.planned_arrival || t.planned_end || null;
+  // Reached a stop and still there → "Status: Arrived at JEDDAH · 09:36" (same rule as the picture and the operator app).
+  const running = !['Draft', 'Scheduled', 'Completed', 'Invoiced', 'Cancelled'].includes(t.status);
+  const standing = running ? truckStandingAt(stops.map((s) => ({ ...s, name: s.location?.city || s.location?.name || s.location_name || null }))) : null;
   return {
+    arrivedAt: standing ? { place: customerPlaceName(standing.stop.name ?? ''), time: smart(standing.at) ?? '' } : null,
     from: placeOf(stops[0]),
     to: placeOf(last),
     // Both ends in one city → "RUH>>>RUH(LOCAL)" (same rule as the operator app).

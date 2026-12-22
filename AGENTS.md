@@ -1,9 +1,10 @@
 # MERCON — Project UI/UX & Engineering Guidelines
 
 ## 0. STRICT GIT BRANCHING & REMOTE PUSHING RULES
-- **NEVER PUSH DIRECTLY TO `origin/dev` OR `origin/main` SERVER BRANCHES.**
-- **ALL commits and pushes MUST be pushed ONLY to the `Adarsh` branch (`origin/Adarsh`) unless the USER explicitly specifies otherwise.**
-- **Never push to `dev` or `main` server environments without explicit, written instruction from the USER.**
+Owner, 22 Dec 2026: the only branches are **`ilan`**, **`dev`** and **`main`** (full rules: `BRANCH_POLICY.md`).
+- **ALL commits and pushes go to `ilan` (`git push origin ilan`).**
+- **`dev` is updated only from `ilan`, as a fast-forward (`git push origin ilan:dev`), when the USER asks. Never force-push it.**
+- **Never push to `main`; production releases go through a PR from `dev` into `main`.**
 
 ---
 
@@ -73,9 +74,9 @@ The core MERCON palette is:
 ---
 
 ## 4. Mandatory Pre-Push Verification Checklist
-Before pushing any commit to `origin/Adarsh`:
+Before pushing any commit to `origin/ilan`:
 1. `cd backend/api-server && npx tsc --noEmit` (Must pass with 0 errors)
 2. `cd frontend/web-dashboard && npx tsc -b` (Must pass with 0 errors)
 3. Check `git status` for new Prisma migration SQL files and verify they are committed.
 4. If modifying auto-increment sequence columns, ensure `SELECT setval(...)` is included.
-5. **DO NOT push to `origin/dev` or `origin/main`. Only push to `origin/Adarsh`.**
+5. **Push only to `origin/ilan`. `dev` only by fast-forward from `ilan` when the USER asks; never `main`.**

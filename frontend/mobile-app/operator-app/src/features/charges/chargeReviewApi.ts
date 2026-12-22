@@ -34,6 +34,8 @@ export interface NewSubCharge {
   unit: string | null;
   rate: number;
   quantity: number;
+  /** The driver's part of the charge, added to his trip pay; the rest stays with the company. */
+  driver_share?: number;
 }
 
 interface Queue { trips: ChargeReviewTrip[]; count: number; habits: Record<string, CustomerChargeHabit[]> }

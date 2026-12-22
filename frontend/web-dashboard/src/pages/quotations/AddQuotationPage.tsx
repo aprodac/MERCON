@@ -37,7 +37,9 @@ import { CustomerSelectionCard } from '@/components/quotations/CustomerSelection
 import { QuotationPrintModal } from '@/components/quotations/QuotationPrintModal';
 import { QuotationReviewDialog } from '@/components/quotations/QuotationReviewDialog';
 import { TaxonomySelect } from '@/components/common/TaxonomySelect';
-import { quotationService, surchargeRuleService, CreateQuotationPayload } from '@/services/quotationService';
+import { PriceClashDialog, type PriceClash } from '@/components/quotations/PriceClashDialog';
+import { findSameRates, rateOf } from '@/components/quotations/priceTable';
+import { quotationService, surchargeRuleService, CreateQuotationPayload, type Quotation } from '@/services/quotationService';
 import { customerService } from '@/services/customerService';
 import { locationService } from '@/services/locationService';
 
@@ -792,8 +794,13 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
   };
 
   // Batch Save Mutation
+  // Lines already saved when another one failed: saving again updates them instead of adding them twice.
+  const savedLines = useRef(new Map<string, any>());
+  const [clashing, setClashing] = useState<Array<{ lineId: string; oldId: string; clash: PriceClash }>>([]);
+
   const saveMutation = useMutation({
-    mutationFn: async () => {
+    // `replace`: line id → the customer's existing quotation that takes the new price.
+    mutationFn: async (replace: Map<string, string>) => {
       const parseSafeDecimal = (val?: string | number | null): number | null => {
         if (val === null || val === undefined || val === '' || val === 'NULL') return null;
         const num = typeof val === 'number' ? val : parseFloat(String(val));
@@ -845,15 +852,27 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
         };
       };
 
+      const saveLines = async (lines: QuotationLineItem[]) => {
+        const results = await Promise.allSettled(lines.map(async (line) => {
+          const oldId = savedLines.current.get(line.id)?.id ?? replace.get(line.id);
+          const q = oldId ? await quotationService.update(oldId, payloadOf(line)) : await quotationService.create(payloadOf(line));
+          savedLines.current.set(line.id, q);
+          return q;
+        }));
+        const bad = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+        if (bad) throw bad.reason;
+        return results.map((r) => (r as PromiseFulfilledResult<any>).value);
+      };
+
       if (allLines.length > 0) {
         if (isEdit && id) {
           // The quotation being edited is the first line; vehicle classes added to its route become new quotations.
           const [first, ...added] = allLines;
           const updated = await quotationService.update(id, payloadOf(first));
-          const created = await Promise.all(added.map((line) => quotationService.create(payloadOf(line))));
+          const created = await saveLines(added);
           createdQuotations = [updated, ...created];
         } else {
-          createdQuotations = await Promise.all(allLines.map((line) => quotationService.create(payloadOf(line))));
+          createdQuotations = await saveLines(allLines);
         }
       }
 
@@ -926,6 +945,31 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
       toast.error(msg);
     },
   });
+
+  /** Asks first when a truck already has a price on the same route (owner, 22 Dec: "two rates in one quote"). */
+  const saveOrAsk = async () => {
+    const future = !!validFrom && new Date(validFrom) > new Date(); // a price for later sits next to today's on purpose
+    let found: typeof clashing = [];
+    if (!future) {
+      const all = await quotationService.getAll({ customerId, per_page: 'all' }).then((r) => r.data ?? []).catch(() => [] as Quotation[]);
+      const mine = new Set([...(id ? [id] : []), ...[...savedLines.current.values()].map((q) => q.id)]);
+      const others = all.filter((q) => !mine.has(q.id));
+      const lines = (isEdit ? allLines.slice(1) : allLines).filter((l) => !savedLines.current.has(l.id));
+      found = lines.flatMap((line) => {
+        const end = (placeId: string, name?: string) => ({ id: placeId, name: name || locationNameMap.get(placeId) });
+        const going = [end(line.originLocationId, line.originName), ...line.viaStops.map((v) => end(v.locationId, v.locationName)), end(line.destinationLocationId, line.destinationName)];
+        const back = isRoundTrip(line) ? (line.returnStops ?? []).map((r) => end(r.locationId, r.locationName)) : [];
+        const same = findSameRates(others, { going, back, lineType: line.lineType, monthly: line.pricingBasis === 'PER_MONTH' || (line.pricingBasis === 'NULL' && operationType === 'MONTHLY'), vehicleClass: line.vehicleClass });
+        return same.length
+          ? [{ lineId: line.id, oldId: same[0].id, clash: { id: line.id, label: `${going.map((g) => g.name || '?').join(' → ')} · ${line.vehicleClass}`, oldRates: same.map(rateOf), newRate: Number(line.rate) } }]
+          : [];
+      });
+    }
+    if (!found.length) { saveMutation.mutate(new Map()); return; }
+    setIsPreviewOpen(false);
+    setClashing(found);
+  };
+  const clashes = useMemo(() => clashing.map((c) => c.clash), [clashing]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1557,8 +1601,10 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
         locationNames={locationNameMap}
         editingId={isEdit ? id : undefined}
         saving={saveMutation.isPending}
-        onSave={() => saveMutation.mutate()}
+        onSave={() => void saveOrAsk()}
       />
+      <PriceClashDialog clashes={clashes} onBack={() => setClashing([])}
+        onSave={(keep) => { setClashing([]); saveMutation.mutate(new Map(clashing.filter((c) => !keep.has(c.lineId)).map((c) => [c.lineId, c.oldId]))); }} />
 
       {/* Official MERCON Commercial Quotation Printable Document Modal */}
       <QuotationPrintModal

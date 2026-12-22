@@ -306,6 +306,31 @@ export function WhenField({ value, onChange, label = 'When', compact }: { value:
   );
 }
 
+/** A day only (no time), in Riyadh time — for a From / To range. */
+export function DayField({ value, onChange, label, min, max }: { value: Date; onChange: (d: Date) => void; label: string; min?: Date; max?: Date }) {
+  const [open, setOpen] = useState(false);
+  const p = riyadhParts(value);
+  return (
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <Label>{label}</Label>
+      <TouchableOpacity activeOpacity={0.75} onPress={() => { tap(); setOpen(true); }} style={[f.field, f.pick]} accessibilityRole="button" accessibilityLabel={`${label}: ${riyadhDay(value)}, change`}>
+        <CalendarDays size={17} color={C.sub} />
+        <Text style={[f.pickText, { flex: 1 }]} numberOfLines={1}>{riyadhDay(value)}</Text>
+        <ChevronDown size={16} color={C.faint} />
+      </TouchableOpacity>
+      <DatePickerModal visible={open} onClose={() => setOpen(false)} selectedDate={`${pad(p.d)}/${pad(p.m)}/${p.y}`} title={label}
+        onSelectDate={(t) => {
+          const [dd, mm, yy] = t.split('/').map(Number);
+          let d = fromRiyadh(yy, mm, dd, 12, 0);
+          if (min && d < min) d = min;
+          if (max && d > max) d = max;
+          onChange(d);
+          setOpen(false);
+        }} />
+    </View>
+  );
+}
+
 /** Receipt: a photo, or a screenshot of the Petro app transaction. */
 export function ReceiptField({ photo, onPick, onClear, uploading, label = 'Receipt', compact }: {
   photo: CapturedPhoto | null; onPick: (p: CapturedPhoto) => void; onClear: () => void; uploading?: boolean; label?: string; compact?: boolean;

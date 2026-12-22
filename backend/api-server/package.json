@@ -37,6 +37,7 @@
     "test:monthly-billing": "node -r ts-node/register --test src/tests/monthlyBilling.test.ts",
     "test:trip-window": "node -r ts-node/register --test src/tests/tripWindow.test.ts",
     "test:update-headline": "node -r ts-node/register --test src/tests/updateHeadline.test.ts",
+    "test:stop-arrival": "node -r ts-node/register --test src/tests/stopArrival.test.ts",
     "test:trip-board": "node -r ts-node/register --test src/services/tripBoard.test.ts",
     "test:invoice-query": "node -r ts-node/register --test src/tests/invoiceQuery.test.ts",
     "test:expense-summary": "node -r ts-node/register --test src/tests/expenseSummary.test.ts",
@@ -101,7 +102,8 @@
     "test:transit-delay-report": "node -r ts-node/register --test src/services/reports/transitDelayReport.test.ts",
     "test:fuel": "node -r ts-node/register --test src/services/fuel/fuel.test.ts",
     "test:shared-trip-sheet": "node -r ts-node/register --test src/tests/sharedTripSheet.test.ts",
-    "test:tax-invoice-pdf": "node -r ts-node/register --test src/services/taxInvoicePdf.test.ts src/utils/invoiceLineText.test.ts"
+    "test:tax-invoice-pdf": "node -r ts-node/register --test src/services/taxInvoicePdf.test.ts src/utils/invoiceLineText.test.ts",
+    "test:charge-driver-share": "node -r ts-node/register --test src/tests/chargeDriverShare.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

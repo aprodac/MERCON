@@ -349,3 +349,18 @@ export function calculateBackendTripFinancials(trip: BackendTripFinancialInputs)
     balanceDue,
   };
 }
+
+/**
+ * The driver's part of one extra charge, kept between 0 and the charge itself (owner, 22 Dec:
+ * extra charges split to the company and to the driver). Missing or bad input means none.
+ */
+export function chargeDriverShare(amount: number, share: unknown): number {
+  const n = Number(share);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.round(Math.min(n, Math.max(0, amount)) * 100) / 100;
+}
+
+/** The drivers' parts of a set of charges, added up. */
+export function sumDriverShares(charges: Array<{ driver_share?: unknown }>): number {
+  return Math.round(charges.reduce((a, c) => a + (Number(c.driver_share) || 0), 0) * 100) / 100;
+}
