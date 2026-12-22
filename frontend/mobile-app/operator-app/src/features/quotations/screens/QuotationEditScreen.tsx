@@ -1,15 +1,18 @@
 /**
  * Add / edit a quotation. `/quotation-edit` with no id creates one
  * (POST /quotations); with `?id=` it edits (PUT /quotations/:id); with
- * `?copyFrom=` it creates a new one pre-filled from that quotation (Duplicate) — the same
- * fields and payload as the web dashboard's Add / Edit Quotation page, one
- * rate line at a time.
+ * `?copyFrom=` it creates a new one pre-filled from that quotation (Duplicate; with
+ * `&addTruck=<sizes it has>` only its route, to price another truck) — the same
+ * fields and payload as the web dashboard's Add / Edit Quotation page.
+ *
+ * A new one can price several truck sizes at once: one quotation is saved per size. A price the
+ * customer already has for that truck and route is shown first (replace it, or keep both).
  *
  * The route is one ordered list per leg, as on the web: Going, and for a round trip a Return that
  * starts as the way out backwards and can be set stop by stop (leg_index 1). Every stop loads or
  * offloads. Monthly rates carry trucks and trips per truck per month (shared-types quotationPricing).
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StatusBar,
 } from 'react-native';
@@ -29,6 +32,8 @@ import {
 } from '../../../lib/operator';
 import { Field, FormHeader, SaveBar, Section, SwitchRow, formStyles } from '@/features/users/components/FormKit';
 import { PickerSheet, Segmented, niceName, tap } from '@/features/trips/create/components/ui';
+import { quotationsApi, type RawQuotation } from '../api/quotationsApi';
+import { findSameRates } from '../services/sameRate';
 import { lineMoney, pricingChecks, routeChecks, TRIP_FREQUENCY_PRESETS, type RouteBuilderStop } from '@mercon/shared-types';
 
 interface StopDraft {
@@ -39,9 +44,12 @@ interface StopDraft {
   leg_index: number;
 }
 
+/** Another truck size priced in the same go (new quotations only). */
+interface TruckPrice { truck: string; rate: string; payout: string }
+
 type Billing = 'EXTRA' | 'MONTHLY';
 type Basis = 'PER_TRIP' | 'PER_MONTH';
-type Errors = Partial<Record<'customer' | 'route' | 'rate' | 'payout' | 'validity' | 'trucks' | 'trips', string>>;
+type Errors = Partial<Record<'customer' | 'route' | 'rate' | 'payout' | 'validity' | 'trucks' | 'trips' | 'more', string>>;
 
 const newStop = (stop_type: string, leg_index = 0): StopDraft => ({
   key: `s${Date.now()}${Math.random().toString(36).slice(2, 6)}`, locationId: null, name: '', stop_type, leg_index,
@@ -64,7 +72,7 @@ const money = (v: string) => v.replace(/[^0-9.]/g, '');
 
 export default function QuotationEditScreen() {
   const router = useRouter();
-  const { id, copyFrom, customerId: forCustomer } = useLocalSearchParams<{ id?: string; copyFrom?: string; customerId?: string }>();
+  const { id, copyFrom, addTruck, customerId: forCustomer } = useLocalSearchParams<{ id?: string; copyFrom?: string; addTruck?: string; customerId?: string }>();
   const isNew = !id;
   const sourceId = id || copyFrom;
   const [quotation, setQuotation] = useState<OperatorQuotationDetail | null>(null);
@@ -84,7 +92,7 @@ export default function QuotationEditScreen() {
     if (loadError) return <Text style={formStyles.errorText}>{loadError}</Text>;
     if (!quotation) return <ActivityIndicator color={Colors.primary} style={{ marginTop: 48 }} />;
     // Duplicate: a new quotation starting from this one's route, truck and price.
-    if (isNew) return <QuotationForm key={`copy-${quotation.id}`} template={quotation} onDone={() => router.back()} />;
+    if (isNew) return <QuotationForm key={`copy-${quotation.id}`} template={quotation} hasTrucks={addTruck ? addTruck.split(',') : undefined} onDone={() => router.back()} />;
     return <QuotationForm key={quotation.id} quotation={quotation} onDone={() => router.back()} />;
   };
 
@@ -92,8 +100,8 @@ export default function QuotationEditScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: Colors.gray100 }} edges={['top']}>
       <StatusBar barStyle="dark-content" backgroundColor={Colors.white} />
       <FormHeader
-        title={copyFrom ? 'Duplicate quotation' : isNew ? 'New quotation' : 'Edit quotation'}
-        subtitle={copyFrom ? 'Change the truck, route or price, then save' : isNew ? 'Route, truck and price for one customer' : quotation?.name ?? undefined}
+        title={addTruck ? 'Add a truck price' : copyFrom ? 'Duplicate quotation' : isNew ? 'New quotation' : 'Edit quotation'}
+        subtitle={addTruck ? quotation?.name ?? undefined : copyFrom ? 'Change the truck, route or price, then save' : isNew ? 'One route, a price for each truck' : quotation?.name ?? undefined}
         onBack={() => router.back()}
       />
       {body()}
@@ -101,7 +109,7 @@ export default function QuotationEditScreen() {
   );
 }
 
-function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quotation?: OperatorQuotationDetail; template?: OperatorQuotationDetail; presetCustomerId?: string; onDone: () => void }) {
+function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDone }: { quotation?: OperatorQuotationDetail; template?: OperatorQuotationDetail; /** Add a truck price: the sizes this route already has. */ hasTrucks?: string[]; presetCustomerId?: string; onDone: () => void }) {
   /** Where the fields start from: the quotation being edited, or the one being duplicated. */
   const src = quotation ?? template;
   const queryClient = useQueryClient();
@@ -123,7 +131,8 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
     }
     return [newStop('Pickup'), newStop('Dropoff')];
   });
-  const [truckClass, setTruckClass] = useState(src?.vehicle_class || src?.source_vehicle_label || '10 TON');
+  const [truckClass, setTruckClass] = useState(() => (hasTrucks ? TRUCK_CLASSES.find((c) => !hasTrucks.includes(c)) : undefined) ?? (src?.vehicle_class || src?.source_vehicle_label || '10 TON'));
+  const [more, setMore] = useState<TruckPrice[]>([]);
   const [lineType, setLineType] = useState(src?.line_type || 'SINGLE_TRIP');
   const [billing, setBilling] = useState<Billing>(
     src ? (normalizeBillingTypeToken(src.operation_type) === 'Monthly' ? 'MONTHLY' : 'EXTRA') : 'EXTRA',
@@ -132,8 +141,8 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
     src?.pricing_basis === 'PER_MONTH' ? 'PER_MONTH' : src?.pricing_basis === 'PER_TRIP' ? 'PER_TRIP'
       : src && normalizeBillingTypeToken(src.operation_type) === 'Monthly' ? 'PER_MONTH' : 'PER_TRIP',
   );
-  const [rate, setRate] = useState(src ? String(Number(src.rate) || '') : '');
-  const [payout, setPayout] = useState(src?.driver_payout != null ? String(Number(src.driver_payout)) : '');
+  const [rate, setRate] = useState(src && !hasTrucks ? String(Number(src.rate) || '') : '');
+  const [payout, setPayout] = useState(src?.driver_payout != null && !hasTrucks ? String(Number(src.driver_payout)) : '');
   const [validFrom, setValidFrom] = useState(toDDMMYYYY(src?.valid_from));
   const [validTo, setValidTo] = useState(toDDMMYYYY(src?.valid_to));
   const [isActive, setIsActive] = useState(src?.is_active ?? true);
@@ -157,7 +166,7 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
 
   const customerName = (customerId === src?.customerId ? src?.customer?.name : undefined) ?? customers.find((c) => c.id === customerId)?.name ?? '';
   // Truck classes and line types saved on the web's taxonomy may not be in the default lists; keep them selectable.
-  const truckOptions = useMemo(() => Array.from(new Set<string>([...TRUCK_CLASSES, truckClass].filter(Boolean))), [truckClass]);
+  const truckOptions = useMemo(() => Array.from(new Set<string>([...TRUCK_CLASSES, truckClass, ...more.map((x) => x.truck)].filter(Boolean))), [truckClass, more]);
   // Older quotations store the trip type as words ("Single Trip"); that spelling is kept unless the operator picks another type.
   const lineOptions = useMemo(() => {
     const token = normalizeLineTypeToken(lineType);
@@ -221,7 +230,23 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
   const terms = { rate: rateNum, driver_payout: payout ? payoutNum : null, pricing_basis: basis, trucks_committed: monthly ? trucks : null, trips_per_truck_month: monthly ? tripsPerTruck : null };
   const m = lineMoney(terms);
   const margin = rateNum > 0 && payoutNum >= 0 && !Number.isNaN(payoutNum) ? m.marginPerTrip : null;
-  const warnings = pricingChecks(terms).filter((c) => c.level === 'warn');
+  /** Every truck being priced; the first is the one the fields above belong to. */
+  const priced: TruckPrice[] = [{ truck: truckClass, rate, payout }, ...more];
+  const several = priced.length > 1;
+  const warnings = priced.flatMap((x) => pricingChecks({ ...terms, rate: parseFloat(x.rate), driver_payout: x.payout ? parseFloat(x.payout) : null })
+    .filter((c) => c.level === 'warn').map((c) => (several ? `${x.truck}: ${c.text}` : c.text)));
+  const setPrice = (truck: string, patch: Partial<TruckPrice>) => setMore((list) => list.map((x) => (x.truck === truck ? { ...x, ...patch } : x)));
+  /** Edit: one truck. New: tap adds a size or takes it off (at least one stays). */
+  const pickTruck = (c: string) => {
+    if (!isNew) { if (c !== truckClass) tap(); setTruckClass(c); return; }
+    if (c === truckClass) {
+      if (!more.length) return;
+      const [next, ...rest] = more;
+      setTruckClass(next.truck); setRate(next.rate); setPayout(next.payout); setMore(rest);
+    } else setMore((list) => (list.some((x) => x.truck === c) ? list.filter((x) => x.truck !== c) : [...list, { truck: c, rate: '', payout: '' }]));
+    tap();
+    setErrors((prev) => ({ ...prev, rate: undefined, payout: undefined }));
+  };
 
   /** The stops as the shared checks read them; a round trip left as default checks its reverse. */
   const checkStops = (): RouteBuilderStop[] => {
@@ -242,6 +267,7 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
     if (monthly && !wholeNumber(tripsPerTruck)) e.trips = 'A whole number from 1 to 1000';
     if (!(rateNum > 0)) e.rate = 'Enter the rate';
     if (payout && !(payoutNum >= 0)) e.payout = 'Enter a valid amount';
+    if (more.some((x) => !(parseFloat(x.rate) > 0) || (x.payout && !(parseFloat(x.payout) >= 0)))) e.more = 'Enter a rate for every truck, or tap a truck above to take it off';
     const from = toIsoDay(validFrom);
     const to = toIsoDay(validTo);
     if (from && to && to < from) e.validity = 'The end date is before the start date';
@@ -292,17 +318,82 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
       }),
     };
 
+    if (!quotation) { await createAll(payload); return; }
     setSaving(true);
     try {
-      if (quotation) await operatorService.updateQuotation(quotation.id, { ...payload, is_active: isActive });
-      else await operatorService.createQuotationRaw(payload);
+      await operatorService.updateQuotation(quotation.id, { ...payload, is_active: isActive });
       await queryClient.invalidateQueries({ queryKey: ['quotations'] });
       onDone();
     } catch (err) {
-      Alert.alert(isNew ? 'Could not create the quotation' : 'Could not save the quotation', getApiErrorMessage(err));
+      Alert.alert('Could not save the quotation', getApiErrorMessage(err));
     } finally {
       setSaving(false);
     }
+  };
+
+  // What already went through, so a second try after a failure does not add it again.
+  const created = useRef(new Set<string>());
+
+  /** One quotation per truck size, asking first where the customer already has that price. */
+  const createAll = async (base: Record<string, unknown>) => {
+    const jobs = priced.map((x) => ({
+      truck: x.truck,
+      payload: {
+        ...base, vehicle_class: x.truck, source_vehicle_label: x.truck, rate: parseFloat(x.rate), driver_payout: x.payout ? parseFloat(x.payout) : null,
+        // The number of trucks belongs to the first size only.
+        ...(x.truck === truckClass ? {} : { trucks_committed: null }),
+      } as Record<string, unknown>,
+      old: [] as RawQuotation[],
+    })).filter((j) => !created.current.has(JSON.stringify(j.payload)));
+
+    setSaving(true);
+    const run = async (replace: boolean) => {
+      let saved = priced.length - jobs.length;
+      setSaving(true);
+      try {
+        for (const j of jobs) {
+          try {
+            if (replace && j.old.length === 1) {
+              const { rate: r, driver_payout, valid_from, valid_to } = j.payload;
+              // Only what was filled in: an empty driver payout or date leaves the old one.
+              await operatorService.updateQuotation(j.old[0].id, { rate: r, ...(driver_payout != null ? { driver_payout } : {}), ...(valid_from ? { valid_from } : {}), ...(valid_to ? { valid_to } : {}) });
+            } else await operatorService.createQuotationRaw(j.payload);
+          } catch (err) {
+            Alert.alert(several ? `Saved ${saved} of ${priced.length}` : 'Could not create the quotation', `${several ? `${j.truck}: ` : ''}${getApiErrorMessage(err)}${several ? '\n\nPress the button again to save the rest.' : ''}`);
+            return;
+          }
+          created.current.add(JSON.stringify(j.payload));
+          saved += 1;
+        }
+        onDone();
+      } finally {
+        await queryClient.invalidateQueries({ queryKey: ['quotations'] });
+        setSaving(false);
+      }
+    };
+
+    try {
+      const { data } = await quotationsApi.getQuotations({ customerId, per_page: 'all' });
+      const places = (rows: StopDraft[]) => rows.map((st) => ({ locationId: st.locationId, name: st.name }));
+      for (const j of jobs) j.old = findSameRates(data, { going: places(going), back: roundTrip ? places(returnSet) : [], lineType, monthly, vehicleClass: j.truck });
+    } catch (err) {
+      setSaving(false);
+      Alert.alert('Could not check the prices this customer has', getApiErrorMessage(err));
+      return;
+    }
+    const clash = jobs.filter((j) => j.old.length);
+    if (!clash.length) { await run(false); return; }
+    setSaving(false);
+    Alert.alert(
+      'There is already a price',
+      `${clash.map((j) => `${j.truck}: now SAR ${j.old.map((q) => fmt(Number(q.rate))).join(' and ')}, new SAR ${fmt(Number(j.payload.rate))}`).join('\n')}\n\nWith two prices for one truck and route, the wrong one can be picked for a trip.`,
+      [
+        // With two old prices it is not clear which one to replace.
+        ...(clash.every((j) => j.old.length === 1) ? [{ text: 'Replace old price', onPress: () => { run(true); } }] : []),
+        { text: 'Keep both', onPress: () => { run(false); } },
+        { text: 'Back', style: 'cancel' as const },
+      ],
+    );
   };
 
   const openStop = (key: string) => {
@@ -446,12 +537,13 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
 
         <Section title="Truck and trip type" Icon={Truck}>
           <View>
-            <Text style={s.label}>Truck class</Text>
+            <Text style={s.label}>{isNew ? 'Trucks' : 'Truck class'}</Text>
+            {isNew ? <Text style={s.trucksHint}>Tap every truck you have a price for.{hasTrucks ? ` This route already has ${hasTrucks.join(', ')}.` : ''}</Text> : null}
             <View style={s.chips}>
               {truckOptions.map((c) => {
-                const on = c === truckClass;
+                const on = priced.some((x) => x.truck === c);
                 return (
-                  <TouchableOpacity key={c} style={[s.chip, on && s.chipOn]} activeOpacity={0.8} onPress={() => { if (!on) tap(); setTruckClass(c); }}>
+                  <TouchableOpacity key={c} style={[s.chip, on && s.chipOn]} activeOpacity={0.8} onPress={() => pickTruck(c)} accessibilityRole="button" accessibilityState={{ selected: on }}>
                     <Text style={[s.chipText, on && s.chipTextOn]}>{c}</Text>
                   </TouchableOpacity>
                 );
@@ -486,6 +578,7 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
               onChange={setBasis}
             />
           </View>
+          {several ? <Text style={s.truckTitle}>{truckClass}</Text> : null}
           <View style={formStyles.row}>
             <View style={{ flex: 1 }}>
               <Field
@@ -511,8 +604,40 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
               />
             </View>
           </View>
+          {more.map((x) => (
+            <View key={x.truck} style={s.truckPrice}>
+              <Text style={s.truckTitle}>{x.truck}</Text>
+              <View style={formStyles.row}>
+                <View style={{ flex: 1 }}>
+                  <Field
+                    label={monthly ? 'Monthly rate' : 'Rate'}
+                    required
+                    prefix="SAR"
+                    value={x.rate}
+                    onChangeText={(v) => { setPrice(x.truck, { rate: money(v) }); clear('more'); }}
+                    keyboardType="decimal-pad"
+                    placeholder="0"
+                    accessibilityLabel={`Rate, ${x.truck}`}
+                    error={errors.more && !(parseFloat(x.rate) > 0) ? 'Enter the rate' : undefined}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Field
+                    label="Driver payout"
+                    prefix="SAR"
+                    value={x.payout}
+                    onChangeText={(v) => { setPrice(x.truck, { payout: money(v) }); clear('more'); }}
+                    keyboardType="decimal-pad"
+                    placeholder="0"
+                    accessibilityLabel={`Driver payout, ${x.truck}`}
+                  />
+                </View>
+              </View>
+            </View>
+          ))}
+          {errors.more ? <Text style={s.error}>{errors.more}</Text> : null}
           {/* Monthly result in one line, right under the rate (Mercon, 19 Dec: "no separate big section"). */}
-          {monthly && rateNum > 0 ? (
+          {monthly && rateNum > 0 && !several ? (
             <View style={s.resultLine}>
               <Text style={s.resultText}>
                 <Text style={s.resultStrong}>SAR {fmt(m.perTrip)}</Text> a trip · <Text style={s.resultStrong}>SAR {fmt(m.monthTotal ?? 0)}</Text> a month{m.trucks > 1 ? ` (${m.trucks} trucks)` : ''}
@@ -539,6 +664,7 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
               </TouchableOpacity>
               {termsOpen ? (
                 <View style={s.monthlyBox}>
+                  {several ? <Text style={s.trucksHint}>Trips a month is for every size. The number of trucks is for {truckClass}; the others are saved as 1 truck, and you can change it in each quotation.</Text> : null}
               <View style={formStyles.row}>
                 <View style={{ flex: 1 }}>
                   <Field
@@ -577,13 +703,13 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
               ) : null}
             </View>
           ) : null}
-          {!monthly && rateNum > 0 ? (
+          {!monthly && rateNum > 0 && !several ? (
             <View style={s.summary}>
               {margin != null ? <SummaryRow label="Left after driver payout" value={`SAR ${fmt(margin)}`} strong tone={margin < 0 ? Colors.error : undefined} /> : null}
               {margin == null ? <SummaryRow label="Customer pays per trip" value={`SAR ${fmt(rateNum)}`} strong /> : null}
             </View>
           ) : null}
-          {warnings.map((w) => <Text key={w.text} style={s.warn}>{w.text}</Text>)}
+          {warnings.map((w) => <Text key={w} style={s.warn}>{w}</Text>)}
         </Section>
 
         <Section title="Validity" Icon={CalendarRange} note="Leave empty for a quotation with no end date.">
@@ -615,7 +741,7 @@ function QuotationForm({ quotation, template, presetCustomerId, onDone }: { quot
         ) : null}
       </ScrollView>
 
-      <SaveBar label={isNew ? 'Create quotation' : 'Save changes'} onPress={handleSave} saving={saving} />
+      <SaveBar label={isNew ? (several ? `Save ${priced.length} prices` : 'Create quotation') : 'Save changes'} onPress={handleSave} saving={saving} />
 
       <PickerSheet
         visible={picker?.kind === 'customer'}
@@ -690,6 +816,9 @@ function SummaryRow({ label, value, strong, tone }: { label: string; value: stri
 const s = StyleSheet.create({
   label: { fontSize: 13, fontWeight: '600', color: Colors.gray700, marginBottom: 6 },
   error: { fontSize: 12, color: Colors.error, marginTop: -4 },
+  trucksHint: { fontSize: 12, color: Colors.gray500, marginBottom: 8 },
+  truckTitle: { fontSize: 13, fontWeight: '800', color: Colors.charcoal },
+  truckPrice: { gap: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: Colors.gray200 },
   stops: { gap: 8 },
   stopRow: { flexDirection: 'row', alignItems: 'stretch', gap: 10 },
   num: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center', alignSelf: 'center' },

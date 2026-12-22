@@ -446,7 +446,7 @@ export default function QuotationsScreen() {
             ItemSeparatorComponent={() => <View style={{ height: 8 }} />}
             refreshControl={refreshControl}
             ListHeaderComponent={header}
-            renderItem={({ item }) => <RoutePriceCard group={item} onOpen={open} />}
+            renderItem={({ item }) => <RoutePriceCard group={item} onOpen={open} onAddTruck={(g) => router.push({ pathname: '/quotation-edit', params: { copyFrom: g.quotations[0].id, addTruck: [...new Set(g.quotations.map((q) => q.vehicleClass))].join(',') } })} />}
             ListEmptyComponent={empty}
           />
         ) : (

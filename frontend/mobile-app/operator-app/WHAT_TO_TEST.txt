@@ -1,3 +1,9 @@
+NEW: QUOTATIONS — SEVERAL TRUCKS AT ONCE (22 Dec)
+1. Quotations > + : pick the customer and route, then tap every truck you have a price for (5 TON, 10 TON…). Each gets its own rate box. The button says "Save 3 prices" and saves one quotation per truck.
+2. Enter a price for a truck that already has one on the same route: "There is already a price" shows the old and new price. Replace old price changes it; Keep both adds a second; Back goes back.
+3. Open a customer > By route: each route has "Add truck". It opens with the route filled; only the truck and price are left.
+4. Open a quotation > Edit > Trip type: Single trip ↔ Round trip can be changed and saved.
+
 NEW: BILLS TO PAY + BANK & CASH (23 Nov) — Finance → Bills to pay / Bank & cash (side menu)
 1. Bills to pay: the dark card says what we owe, how much is late, what's due in 7 days, drafts to approve. "To pay" is grouped Late / Next 7 days / Later.
 2. Open a late bill > Pay this bill: amount (All of it / Half), Paid with, date, From account (shows each account's balance). Pay → the bill says Paid; Bank & cash shows the balance lower by that amount.
