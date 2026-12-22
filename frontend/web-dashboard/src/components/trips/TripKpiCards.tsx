@@ -7,7 +7,6 @@ import { Truck, MapPin, CheckCircle2, Calendar, AlertTriangle } from 'lucide-rea
 export interface TripKpiCardsProps {
   kpiTitle: string;
   kpiPeriod: DateFilterType;
-  setKpiPeriod: (period: DateFilterType) => void;
   setDateFilter: (filter: DateFilterType) => void;
   setCurrentPage: (page: number) => void;
   selectedStatus: string;
@@ -59,7 +58,6 @@ export const RouteLineTruck3D: React.FC<{ className?: string; color?: string }> 
 export const TripKpiCards: React.FC<TripKpiCardsProps> = ({
   kpiTitle,
   kpiPeriod,
-  setKpiPeriod,
   setDateFilter,
   setCurrentPage,
   selectedStatus,
@@ -114,7 +112,6 @@ export const TripKpiCards: React.FC<TripKpiCardsProps> = ({
                   title={period.title}
                   onClick={(e) => {
                     e.stopPropagation();
-                    setKpiPeriod(period.value);
                     setDateFilter(period.value);
                     setCurrentPage(1);
                   }}

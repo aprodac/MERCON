@@ -20,6 +20,9 @@
  *    mentioned, but it shows due … which will show delay".
  *  - Once the truck reaches a stop in between, the leg's last stop is projected from there:
  *    "Projected Jeddah 15:10 · 1 h 10 late" — the warning that matters while there is time to act.
+ *  - The way back starts when the truck really leaves the turning point: when the offload there has a
+ *    later "Left" than the return loading (its two stops at one place, saved the other way round),
+ *    the later one counts (owner 22 Dec: left Najran 07:57, + TT 5 h, due 12:57 — not from 04:56).
  *  - A leg with no planned times of its own takes its TT from `given_tt_min` (the customer's saved
  *    TT for that route), else, on the way back of a round trip between the same two places, from
  *    the way out's TT (TestFlight 16 Dec, TRP-0521: "TT was 3 hours .. it took 3.1 hour .. still
@@ -144,8 +147,11 @@ export function transitLegs(trip: TransitTrip): LegPlan[] {
     const backTT = out?.ttMin != null && sameEnds(st[out.indexes[out.indexes.length - 1]], first) && sameEnds(st[out.indexes[0]], last) ? out.ttMin : null;
     const ttMin = plannedTT ?? savedTT ?? backTT;
     const ttFrom = plannedTT != null ? 'planned' as const : savedTT != null ? 'saved' as const : backTT != null ? 'way_out' as const : null;
-    const startedAt = ms(first.actual_departure) ?? ms(first.actual_arrival) ?? (leg === 0 ? ms(trip.actual_start) : null);
+    let startedAt = ms(first.actual_departure) ?? ms(first.actual_arrival) ?? (leg === 0 ? ms(trip.actual_start) : null);
     const arrivedAt = ms(last.actual_arrival);
+    const outLast = out ? st[out.indexes[out.indexes.length - 1]] : undefined;
+    const outLeft = ms(outLast?.actual_departure);
+    if (startedAt != null && outLeft != null && outLeft > startedAt && (arrivedAt == null || outLeft <= arrivedAt) && sameEnds(outLast, first)) startedAt = outLeft;
     const actualMin = startedAt != null && arrivedAt != null && arrivedAt >= startedAt ? Math.round((arrivedAt - startedAt) / MIN) : null;
     legs.push({ leg, indexes, ttMin, ttFrom, startedAt: at(startedAt), arrivedAt: at(arrivedAt), actualMin });
   }

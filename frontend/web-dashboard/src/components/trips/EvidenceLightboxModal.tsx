@@ -1,3 +1,4 @@
+import { leftBeforeArrived } from '@mercon/shared-types';
 import React, { useState, useEffect } from 'react';
 import {
   X, ChevronLeft, ChevronRight, MapPin, Clock,
@@ -127,6 +128,10 @@ export const EvidenceLightboxModal: React.FC<EvidenceLightboxModalProps> = ({
 
   const handleConfirmTime = async () => {
     if (!tripId || !currentPhoto.timeReview?.stopId) return;
+    if (leftBeforeArrived(arrivalInput, departureInput)) {
+      toast.error('Left is before arrived — fix one of the two');
+      return;
+    }
     setConfirming(true);
     try {
       const payload: { document_id: string; actual_arrival?: string; actual_departure?: string } = {

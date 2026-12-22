@@ -2,7 +2,7 @@ import { logAuditEvent } from '../services/auditService';
 import { countStepBackRemoved } from '../services/tripStepBack';
 import { Request, Response } from 'express';
 import { linkInlineImage } from '../services/inlineImages';
-import { DISPATCH_RULES, TRIP_LOG_OPERATION, dutyStopsShown, boardProgress, monthlyBoardTransit, monthlyTripShare, normalizeAssistantConfig, planStopsEdit, tripEnds, tripDutyCategory } from '@mercon/shared-types';
+import { DISPATCH_RULES, TRIP_LOG_OPERATION, checkedStopTimes, leftBeforeArrived, dutyStopsShown, boardProgress, monthlyBoardTransit, monthlyTripShare, normalizeAssistantConfig, planStopsEdit, tripEnds, tripDutyCategory } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { createDriverNotification, notifyOperatorsOfDelay } from './notificationController';
@@ -35,6 +35,8 @@ import { blocksTripDelete, notifyCompletedTripsDeleted } from '../services/tripD
 import { PENDING_SEND_WHERE } from '../services/timesToCheck';
 import { PlaceLogError, pastTimes } from '../services/tripLogPlace';
 import { settleStopOrder } from '../services/stopOrder';
+import { givenTTOf } from '../services/transitTimes';
+import { deploymentTz, listWindow, tripDaySummary } from '../services/tripDays';
 
 /** Fields the trip ledger search bar looks at. */
 const TRIP_SEARCH_FIELDS = [
@@ -318,41 +320,11 @@ export const getTrips = async (req: Request, res: Response) => {
     if (rate_card_id || req.query.pricing_rule_id || req.query.quotation_id) whereClause.quotationId = ((req.query.quotation_id || req.query.pricing_rule_id || rate_card_id) as string);
     const searchAnd = buildSearchAnd(search, TRIP_SEARCH_FIELDS) as Prisma.TripWhereInput[];
 
-    let startDateObj: Date | undefined;
-    let endDateObj: Date | undefined;
-    const now = new Date();
-
-    if (date_filter === 'Today') {
-      startDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-      endDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    } else if (date_filter === '3Days' || date_filter === 'ThreeDays') {
-      startDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0);
-      endDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 23, 59, 59, 999);
-    } else if (date_filter === 'Yesterday') {
-      startDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0);
-      endDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
-    } else if (date_filter === 'ThisWeek') {
-      const day = now.getDay();
-      const diffToSun = now.getDate() - day;
-      startDateObj = new Date(now.getFullYear(), now.getMonth(), diffToSun, 0, 0, 0, 0);
-      endDateObj = new Date(now.getFullYear(), now.getMonth(), diffToSun + 6, 23, 59, 59, 999);
-    } else if (date_filter === 'ThisMonth') {
-      startDateObj = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-      endDateObj = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-    } else {
-      if (start_date) {
-        startDateObj = new Date(start_date as string);
-        if (typeof start_date === 'string' && start_date.length <= 10) {
-          startDateObj.setHours(0, 0, 0, 0);
-        }
-      }
-      if (end_date) {
-        endDateObj = new Date(end_date as string);
-        if (typeof end_date === 'string' && end_date.length <= 10) {
-          endDateObj.setHours(23, 59, 59, 999);
-        }
-      }
-    }
+    // Days are the office's days (Settings timezone), not the server's: on a UTC server "Today" ran
+    // 03:00 to 03:00, so a 01:00 trip was listed under the day before.
+    const tz = await deploymentTz();
+    const { start: startDateObj, end: endDateObj } = listWindow({ date_filter, start_date, end_date }, tz);
+    let windowWhere: Prisma.TripWhereInput[] | null = null;
 
     if (startDateObj || endDateObj) {
       const dateConditions: Prisma.TripWhereInput[] = [];
@@ -375,9 +347,14 @@ export const getTrips = async (req: Request, res: Response) => {
       if (dateConditions.length > 0) {
         // include_open: trips that aren't finished show whatever their date —
         // a "last 3 days" list hid trips stuck Delayed since last month.
-        whereClause.AND = req.query.include_open === 'true'
-          ? [{ OR: [{ AND: dateConditions }, { status: { in: ['Draft', 'Scheduled', 'Loading', 'InTransit', 'Delayed'] as TripStatus[] } }] }]
+        // include_open=earlier: only those from before the window's end — a day's list shows what is
+        // left over from earlier days, not next week's bookings (owner 22 Dec: "date wise").
+        const open: Prisma.TripWhereInput = { status: { in: ['Draft', 'Scheduled', 'Loading', 'InTransit', 'Delayed'] as TripStatus[] } };
+        const includeOpen = req.query.include_open;
+        whereClause.AND = includeOpen === 'true' ? [{ OR: [{ AND: dateConditions }, open] }]
+          : includeOpen === 'earlier' && endDateObj ? [{ OR: [{ AND: dateConditions }, { AND: [open, dateConditions[dateConditions.length - 1]] }] }]
           : dateConditions;
+        windowWhere = dateConditions;
       }
     }
 
@@ -397,6 +374,8 @@ export const getTrips = async (req: Request, res: Response) => {
       ];
     }
 
+    // The same list without the status filter: what the day headers and the cards count.
+    const allStatusesWhere: Prisma.TripWhereInput = { ...whereClause };
     if (statusWhere) {
       whereClause.AND = [
         ...(Array.isArray(whereClause.AND) ? whereClause.AND : whereClause.AND ? [whereClause.AND] : []),
@@ -426,7 +405,8 @@ export const getTrips = async (req: Request, res: Response) => {
         where: whereClause,
         skip,
         take: limit,
-        orderBy: [{ createdAt: 'desc' }],
+        // sort=day: by the trip's date, newest day first (the web list groups by day).
+        orderBy: req.query.sort === 'day' ? [{ planned_start: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'asc' }] : [{ createdAt: 'desc' }],
         include: {
           driver: {
             select: {
@@ -574,7 +554,8 @@ export const getTrips = async (req: Request, res: Response) => {
         page: pageNumber,
         per_page: limit,
         total,
-        total_pages: Math.ceil(total / limit)
+        total_pages: Math.ceil(total / limit),
+        ...(req.query.day_summary === 'true' ? await tripDaySummary(allStatusesWhere, windowWhere, trips, tz) : {}),
       }
     });
   } catch (error: any) {
@@ -782,6 +763,8 @@ export const getTripById = async (req: Request, res: Response) => {
       route_timeline: buildTripRouteTimeline(trip as any),
       // When the office took the trip back a step (services/tripStepBack): who, when, from → to.
       step_backs: await tripStepBacks(trip.id),
+      // The customer's saved TT per leg, for a leg whose stops have no planned times (shared-types tripTransit).
+      given_tt_min: await givenTTOf(trip as any),
     };
 
     res.json({ success: true, data: tripData });
@@ -2233,7 +2216,11 @@ export const confirmEvidenceTime = async (req: Request, res: Response) => {
       return res.status(409).json({ success: false, error: { code: 'ALREADY_REVIEWED', message: `This evidence is already ${document.status}` } });
     }
 
-    const { arrival, departure } = pastTimes(actual_arrival ? new Date(actual_arrival) : null, actual_departure ? new Date(actual_departure) : null);
+    const { bad, arrival, departure } = checkedStopTimes(stop, pastTimes(actual_arrival ? new Date(actual_arrival) : null, actual_departure ? new Date(actual_departure) : null));
+    if (bad) {
+      const tz = await deploymentTz();
+      throw new PlaceLogError(400, 'DEPARTURE_BEFORE_ARRIVAL', `Left ${stampForError(departure!, tz)} is before arrived ${stampForError((arrival ?? stop.actual_arrival)!, tz)}`);
+    }
     const updatedStop = await prisma.$transaction(async (tx) => {
       await tx.tripStop.update({
         where: { id: stopId },
@@ -2247,7 +2234,7 @@ export const confirmEvidenceTime = async (req: Request, res: Response) => {
       await settleStopOrder(tx, tripId);
       return tx.tripStop.findUnique({ where: { id: stopId } });
     });
-    if (actual_departure) await alignTripStartToFirstDeparture(prisma, tripId);
+    if (departure) await alignTripStartToFirstDeparture(prisma, tripId);
 
     res.json({ success: true, data: updatedStop });
   } catch (error) {
@@ -2346,7 +2333,7 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
       select: { id: true, location_name: true, actual_arrival: true, actual_departure: true },
     });
     const byId = new Map(stops.map((s) => [s.id, s]));
-    const tz = (await prisma.settings.findFirst({ select: { timezone: true } }))?.timezone || 'Asia/Riyadh';
+    const tz = await deploymentTz();
 
     const updates: { id: string; data: { actual_arrival?: Date | null; actual_departure?: Date | null } }[] = [];
     // Times taken away, for the audit log (TRP-0509: a stop the truck never went to).
@@ -2363,7 +2350,7 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
       else if (row.actual_departure === null) data.actual_departure = null;
       const arrival = data.actual_arrival !== undefined ? data.actual_arrival : stop.actual_arrival;
       const departure = data.actual_departure !== undefined ? data.actual_departure : stop.actual_departure;
-      if (arrival && departure && Math.floor(departure.getTime() / 60_000) < Math.floor(arrival.getTime() / 60_000)) {
+      if (arrival && departure && leftBeforeArrived(arrival, departure)) {
         return res.status(400).json({
           success: false,
           // Say both times with their day, so the operator sees what was compared (owner 15 Nov:

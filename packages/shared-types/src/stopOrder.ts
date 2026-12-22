@@ -76,3 +76,27 @@ export function dutyStopOrder(stops: readonly OrderedStop[]): string[] {
   let i = 0;
   return stops.map((s) => (moves(s) ? sorted[i++].id : s.id));
 }
+
+/** Left before Arrived, to the minute (times are set without seconds). */
+export function leftBeforeArrived(arrival: When, departure: When): boolean {
+  const a = msOf(arrival);
+  const d = msOf(departure);
+  return a != null && d != null && Math.floor(d / MIN) < Math.floor(a / MIN);
+}
+
+/**
+ * The times to save when the office checks a stop: a Left before Arrived is never saved.
+ *  - `bad`: a time the operator gave makes Left earlier than Arrived — refuse it.
+ *  - Only Arrived was given (an offload's check has no Left field) and the stop still has an earlier,
+ *    automatic Left: that Left can't be right, so it moves to Arrived — as the Check times sheet does
+ *    (owner 22 Dec: "Arrived 04:57, Left 04:56 .. don't let them save that way").
+ */
+export function checkedStopTimes(
+  saved: { actual_arrival: When; actual_departure: When },
+  given: { arrival: Date | null; departure: Date | null },
+): { bad: boolean; arrival: Date | null; departure: Date | null } {
+  const { arrival, departure } = given;
+  if (leftBeforeArrived(arrival ?? saved.actual_arrival, departure)) return { bad: true, arrival, departure };
+  if (arrival && !departure && leftBeforeArrived(arrival, saved.actual_departure)) return { bad: false, arrival, departure: arrival };
+  return { bad: false, arrival, departure };
+}

@@ -147,6 +147,8 @@ export interface Trip {
   planned_end: string | null;
   actual_end: string | null;
   planned_distance: number | null;
+  /** The customer's saved TT per leg, minutes (GET /trips/:id; shared-types tripTransit). */
+  given_tt_min?: Partial<Record<0 | 1, number>> | null;
   /** Photos/videos removed by the 60-day retention job (null when none). */
   media_purged?: { count: number; purged_at: string; retention_days: number } | null;
   /** Itemised customer-billable extras — waiting/labor, additional stops, etc. */
@@ -375,6 +377,29 @@ export interface LogStopDelayPayload {
   delay_note?: string;
 }
 
+/** GET /trips; `days`, `by_status` and `in_window` come with `day_summary`. */
+export type TripListResponse = Omit<ApiResponse<Trip[]>, 'meta'> & {
+  meta?: NonNullable<ApiResponse<Trip[]>['meta']> & {
+    days?: TripDayCount[];
+    /** The whole list by status, ignoring the status filter. */
+    by_status?: Record<string, number>;
+    /** Trips dated in the chosen window (without unfinished ones from earlier). */
+    in_window?: number;
+  };
+};
+
+/** One day of the trip list, counted in full (API services/tripDays). */
+export interface TripDayCount {
+  day: string;
+  total: number;
+  extra: number;
+  delivered: number;
+  late: number;
+  on_road: number;
+  scheduled: number;
+  cancelled: number;
+}
+
 export interface TripFilters {
   status?: TripStatus | string;
   driver_id?: string;
@@ -385,8 +410,12 @@ export interface TripFilters {
   rate_card_id?: string;
   search?: string;
   date_filter?: string;
-  /** With a date filter: also list unfinished trips from outside the window. */
-  include_open?: boolean;
+  /** With a date filter: also list unfinished trips from outside the window ('earlier': only from before its end). */
+  include_open?: boolean | 'earlier';
+  /** 'day': by the trip's date, newest first (default: newest added). */
+  sort?: 'day';
+  /** Adds `days`, `by_status` and `in_window` to the answer's meta (API services/tripDays). */
+  day_summary?: boolean;
   start_date?: string;
   end_date?: string;
   /** Finished (actual_end) on or after this ISO time — unlike start_date, which filters on the plan. */
@@ -504,8 +533,8 @@ export interface StepBackResult {
 }
 
 export const tripService = {
-  async getAll(filters: TripFilters = {}): Promise<ApiResponse<Trip[]>> {
-    const res = await api.get<ApiResponse<Trip[]>>('/trips', { params: filters });
+  async getAll(filters: TripFilters = {}): Promise<TripListResponse> {
+    const res = await api.get<TripListResponse>('/trips', { params: filters });
     return res.data;
   },
 
