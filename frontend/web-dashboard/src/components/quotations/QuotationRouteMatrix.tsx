@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { formatQuotationRef } from '@mercon/shared-types';
-import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -49,14 +49,37 @@ export function quotationOffLabel(q: Quotation): string | null {
   return null;
 }
 
-type Row = { key: string; names: string[]; lineType: string; monthly: boolean; cells: Map<string, Quotation[]> };
+type Row = { key: string; names: string[]; lineType: string; monthly: boolean; cells: Map<string, Quotation[]>; latest: number };
+
+/** How the route rows are ordered. */
+export type QuotationSort = 'route' | 'latest';
+
+/**
+ * One route as the customer knows it: its stops, line type and per trip / monthly — every
+ * truck class on it is the same route (owner, 22 Dec: AKS has 4 routes in 3 truck sizes,
+ * not "12 routes").
+ */
+export function quotationRouteKey(q: Quotation): string {
+  const stopKey = ((q.stops || []) as any[]).length
+    ? [...(q.stops as any[])].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)).map((s) => s.locationId || norm(s.source_label)).join('>')
+    : quotationStopNames(q).map(norm).join('>');
+  return `${stopKey}|${norm(q.line_type || q.rate_category || 'Single Trip')}|${isMonthlyQuotation(q) ? 'm' : 't'}`;
+}
+
+const addedAt = (q: Quotation) => Date.parse((q as any).createdAt || '') || 0;
 
 /**
  * A customer's quotations as one row per route (+ line type, per trip / monthly)
  * and one price column per truck class — AKS's 36 quotations fit in 12 rows and
  * the prices for each truck sit side by side. Each price opens its quotation.
  */
-export function QuotationRouteMatrix({ quotations, onOpen }: { quotations: Quotation[]; onOpen: (q: Quotation) => void }) {
+export function QuotationRouteMatrix({ quotations, onOpen, onDelete, sort = 'route' }: {
+  quotations: Quotation[];
+  onOpen: (q: Quotation) => void;
+  /** Shown when one truck class on a route has more than one rate, to remove the extra one. */
+  onDelete?: (q: Quotation) => void;
+  sort?: QuotationSort;
+}) {
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [quotations]);
 
@@ -65,17 +88,15 @@ export function QuotationRouteMatrix({ quotations, onOpen }: { quotations: Quota
     const classSet = new Set<string>();
     for (const q of quotations) {
       const names = quotationStopNames(q);
-      const stopKey = ((q.stops || []) as any[]).length
-        ? [...(q.stops as any[])].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0)).map((s) => s.locationId || norm(s.source_label)).join('>')
-        : names.map(norm).join('>');
       const lineType = q.line_type || q.rate_category || 'Single Trip';
       const monthly = isMonthlyQuotation(q);
-      const key = `${stopKey}|${norm(lineType)}|${monthly ? 'm' : 't'}`;
+      const key = quotationRouteKey(q);
       const vc = q.vehicle_class || 'Other';
       classSet.add(vc);
-      if (!byKey.has(key)) byKey.set(key, { key, names, lineType, monthly, cells: new Map() });
+      if (!byKey.has(key)) byKey.set(key, { key, names, lineType, monthly, cells: new Map(), latest: 0 });
       const row = byKey.get(key)!;
       row.cells.set(vc, [...(row.cells.get(vc) || []), q]);
+      row.latest = Math.max(row.latest, addedAt(q));
     }
     const classes = [...classSet].sort((a, b) => {
       const ia = CLASS_ORDER.indexOf(a.toUpperCase());
@@ -83,10 +104,12 @@ export function QuotationRouteMatrix({ quotations, onOpen }: { quotations: Quota
       return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
     });
     const rows = [...byKey.values()].sort((a, b) =>
-      Number(a.monthly) - Number(b.monthly) || a.names.join(' ').localeCompare(b.names.join(' ')) || a.lineType.localeCompare(b.lineType));
+      sort === 'latest'
+        ? b.latest - a.latest
+        : Number(a.monthly) - Number(b.monthly) || a.names.join(' ').localeCompare(b.names.join(' ')) || a.lineType.localeCompare(b.lineType));
     for (const r of rows) for (const list of r.cells.values()) list.sort((x, y) => Number(x.rate ?? 0) - Number(y.rate ?? 0));
     return { rows, classes };
-  }, [quotations]);
+  }, [quotations, sort]);
 
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   const shown = rows.slice((page - 1) * PAGE, page * PAGE);
@@ -128,12 +151,28 @@ export function QuotationRouteMatrix({ quotations, onOpen }: { quotations: Quota
                         <span className="text-slate-300 dark:text-slate-600">—</span>
                       ) : (
                         <div className="flex flex-col items-end gap-1">
+                          {list.length > 1 && (
+                            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300" title="This truck has more than one rate on this route — delete the one that's wrong">
+                              {list.length} rates
+                            </span>
+                          )}
                           {list.map((q) => {
                             const off = quotationOffLabel(q);
                             const pay = q.driver_payout != null && !isNaN(Number(q.driver_payout)) ? Number(q.driver_payout) : null;
                             return (
+                              <div key={q.id} className="group/rate flex items-center justify-end gap-1">
+                              {list.length > 1 && onDelete && (
+                                <button
+                                  type="button"
+                                  onClick={() => onDelete(q)}
+                                  title={`Delete ${quotationRef(q)} (${money(Number(q.rate ?? q.base_price ?? 0))})`}
+                                  aria-label={`Delete rate ${money(Number(q.rate ?? q.base_price ?? 0))}`}
+                                  className="rounded-md p-1 text-slate-400 transition-colors hover:bg-rose-50 hover:text-rose-600"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                               <button
-                                key={q.id}
                                 type="button"
                                 onClick={() => onOpen(q)}
                                 title={`${quotationRef(q)} · open`}
@@ -150,6 +189,7 @@ export function QuotationRouteMatrix({ quotations, onOpen }: { quotations: Quota
                                   {off ? `${off} · ` : ''}{pay != null ? `pay ${money(pay)}` : 'pay —'}
                                 </div>
                               </button>
+                              </div>
                             );
                           })}
                         </div>

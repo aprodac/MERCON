@@ -53,7 +53,7 @@ import QuotationFormDialog from '@/components/quotations/RateCardFormDialog';
 import { CustomerSurchargesSection } from '@/components/quotations/CustomerSurchargesSection';
 import ExcelImportDialog from '@/components/fleet/ExcelImportDialog';
 import { QuotationRouteDrawer } from './QuotationRouteDrawer';
-import { QuotationRouteMatrix, quotationRef, quotationStopNames, quotationReturnNames, quotationOffLabel, isMonthlyQuotation } from '@/components/quotations/QuotationRouteMatrix';
+import { QuotationRouteMatrix, quotationRouteKey, type QuotationSort, quotationRef, quotationStopNames, quotationReturnNames, quotationOffLabel, isMonthlyQuotation } from '@/components/quotations/QuotationRouteMatrix';
 import { RATE_CARD_COLUMNS } from '@/utils/importUtils';
 import { downloadQuotationWorkbook } from '@/utils/quotationWorkbook';
 
@@ -145,6 +145,8 @@ export default function QuotationListPage() {
 
   // 'list' = one row per quotation (always the default, owner 2026-10-04); 'routes' = one row per route with a price per truck.
   const [ledgerView, setLedgerView] = useState<'routes' | 'list'>('list');
+  // Owner, 22 Dec: "latest added first".
+  const [sortBy, setSortBy] = useState<QuotationSort>('route');
 
   const handleOpenCustomerSurcharges = (id: string, _name: string) => {
     setSelectedCustomerId(id);
@@ -213,7 +215,7 @@ export default function QuotationListPage() {
 
   // Group Quotations by Customer Company (Populating from sortedCustomers + rawQuotations)
   const companyGroups = useMemo(() => {
-    const map = new Map<string, { id: string; name: string; logoUrl?: string | null; quotations: Quotation[]; monthlyCount: number; extraCount: number }>();
+    const map = new Map<string, { id: string; name: string; logoUrl?: string | null; quotations: Quotation[]; monthlyCount: number; extraCount: number; routeCount: number }>();
 
     // 1. Populate all customer master records
     sortedCustomers.forEach((cust) => {
@@ -224,6 +226,7 @@ export default function QuotationListPage() {
         quotations: [],
         monthlyCount: 0,
         extraCount: 0,
+        routeCount: 0,
       });
     });
 
@@ -234,17 +237,24 @@ export default function QuotationListPage() {
       const logoUrl = (q.customer as any)?.logo_url || (q.customer as any)?.avatar_url || null;
 
       if (!map.has(custId)) {
-        map.set(custId, { id: custId, name: custName, logoUrl, quotations: [], monthlyCount: 0, extraCount: 0 });
+        map.set(custId, { id: custId, name: custName, logoUrl, quotations: [], monthlyCount: 0, extraCount: 0, routeCount: 0 });
       }
       const entry = map.get(custId)!;
       entry.quotations.push(q);
-      const opType = (q.operation_type || q.billing_type || '').toUpperCase();
-      if (opType === 'MONTHLY') {
-        entry.monthlyCount++;
-      } else {
-        entry.extraCount++;
-      }
     });
+
+    // Count routes, not prices: one route in three truck sizes is one route (owner, 22 Dec).
+    for (const g of map.values()) {
+      const monthly = new Set<string>();
+      const extra = new Set<string>();
+      for (const q of g.quotations) {
+        const opType = (q.operation_type || q.billing_type || '').toUpperCase();
+        (opType === 'MONTHLY' ? monthly : extra).add(quotationRouteKey(q));
+      }
+      g.monthlyCount = monthly.size;
+      g.extraCount = extra.size;
+      g.routeCount = new Set(g.quotations.map(quotationRouteKey)).size;
+    }
 
     const groups = Array.from(map.values());
     return groups.sort((a, b) => a.name.localeCompare(b.name));
@@ -280,7 +290,7 @@ export default function QuotationListPage() {
   const filteredWorkspaceRoutes = useMemo(() => {
     if (!selectedGroup) return [];
 
-    return selectedGroup.quotations.filter((q) => {
+    const list = selectedGroup.quotations.filter((q) => {
       // Route search filter
       if (search.trim()) {
         const term = search.toLowerCase();
@@ -325,7 +335,10 @@ export default function QuotationListPage() {
 
       return true;
     });
-  }, [selectedGroup, search, billingTypeFilter, vehicleClassFilter, lineTypeFilter, statusFilter]);
+    if (sortBy === 'latest') list.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+    else list.sort((a, b) => quotationStopNames(a).join(' ').localeCompare(quotationStopNames(b).join(' ')) || (a.vehicle_class || '').localeCompare(b.vehicle_class || ''));
+    return list;
+  }, [selectedGroup, search, billingTypeFilter, vehicleClassFilter, lineTypeFilter, statusFilter, sortBy]);
 
   // Paginated workspace routes
   const paginatedWorkspaceRoutes = useMemo(() => {
@@ -629,7 +642,7 @@ export default function QuotationListPage() {
                               {group.name}
                             </div>
                             <div className="text-[10px] text-slate-400 font-normal truncate mt-0.5">
-                              {group.quotations.length} {group.quotations.length === 1 ? 'route' : 'routes'} · {group.monthlyCount} Monthly · {group.extraCount} Extra
+                              {group.routeCount} {group.routeCount === 1 ? 'route' : 'routes'} · {group.monthlyCount} Monthly · {group.extraCount} Extra
                             </div>
                           </div>
                         </div>
@@ -754,6 +767,16 @@ export default function QuotationListPage() {
                           />
                         </div>
 
+                        <select
+                          value={sortBy}
+                          onChange={(e) => { setSortBy(e.target.value as QuotationSort); setWorkspacePage(1); }}
+                          aria-label="Sort"
+                          className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300"
+                        >
+                          <option value="route">Sort: Route A–Z</option>
+                          <option value="latest">Sort: Latest added first</option>
+                        </select>
+
                         <div className="flex items-center rounded-lg border border-slate-200 p-0.5 dark:border-slate-700" role="group" aria-label="Layout">
                           {([['list', 'List'], ['routes', 'By route']] as const).map(([v, label]) => (
                             <button
@@ -844,7 +867,8 @@ export default function QuotationListPage() {
                         )}
                       </div>
                     ) : ledgerView === 'routes' ? (
-                      <QuotationRouteMatrix quotations={filteredWorkspaceRoutes} onOpen={handleOpenDrawer} />
+                      <QuotationRouteMatrix quotations={filteredWorkspaceRoutes} onOpen={handleOpenDrawer} sort={sortBy}
+                        onDelete={(q) => { setSelectedQuotation(q); setIsDeleteModalOpen(true); }} />
                     ) : (
                       <table className="w-full text-left text-xs">
                         <thead>
