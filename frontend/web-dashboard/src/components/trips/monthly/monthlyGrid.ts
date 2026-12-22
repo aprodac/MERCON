@@ -1,3 +1,4 @@
+import { dayInZone, isMonthlyTrip } from '@mercon/shared-types';
 import type { MonthlyBoardCompany, MonthlyBoardTrip } from '@/services/tripService';
 import { formatLocationClean, formatMoney, isUnassigned } from './monthlyBoardUtils';
 import { appCurrency } from '@/lib/currency';
@@ -212,6 +213,44 @@ function clashes(a: Slot, b: Booking): boolean {
   if (a.tripId === b.tripId) return false;
   if (a.start && a.end && b.start && b.end) return a.start < b.end && b.start < a.end;
   return a.lineKey !== b.lineKey;
+}
+
+/**
+ * Only the monthly-billed trips, or only the extra ones; a company with none is left out and
+ * its trip count matches. The board sends every trip of the month; an extra trip showed as a
+ * monthly route (Horizon Informatics, Riyadh → Hofuf, 22 Dec).
+ */
+export function companiesOf(companies: MonthlyBoardCompany[], kind: 'monthly' | 'extra'): MonthlyBoardCompany[] {
+  return companies
+    .map((c) => {
+      const days = c.days
+        .map((d) => ({ ...d, trips: d.trips.filter((t) => isMonthlyTrip(t) === (kind === 'monthly')) }))
+        .filter((d) => d.trips.length > 0);
+      return { ...c, days, total_trips: days.reduce((n, d) => n + d.trips.length, 0) };
+    })
+    .filter((c) => c.days.length > 0);
+}
+
+export interface ExtraTrip { trip: MonthlyBoardTrip; customer: MonthlyBoardCompany['customer'] }
+export interface ExtraDay { day: string; trips: ExtraTrip[] }
+
+/**
+ * Extra trips by the calendar day they load (company time, as Home's Extra list): today and
+ * later first, soonest on top; then the days gone, newest on top. Within a day, by time.
+ */
+export function extraDays(companies: MonthlyBoardCompany[], today: string, tz: string): { upcoming: ExtraDay[]; earlier: ExtraDay[] } {
+  const byDay = new Map<string, ExtraTrip[]>();
+  for (const c of companies) {
+    for (const trip of c.days.flatMap((d) => d.trips)) {
+      const day = trip.planned_start ? dayInZone(trip.planned_start, tz) : trip.date;
+      byDay.set(day, [...(byDay.get(day) ?? []), { trip, customer: c.customer }]);
+    }
+  }
+  const days = [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([day, trips]) => ({
+    day,
+    trips: trips.sort((a, b) => (a.trip.planned_start ?? '').localeCompare(b.trip.planned_start ?? '')),
+  }));
+  return { upcoming: days.filter((d) => d.day >= today), earlier: days.filter((d) => d.day < today).reverse() };
 }
 
 /** Every non-cancelled trip in the month, indexed by driver-day and truck-day. */

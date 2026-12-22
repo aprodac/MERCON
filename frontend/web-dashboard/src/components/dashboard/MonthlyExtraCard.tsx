@@ -27,7 +27,7 @@ export const KINDS: { kind: SetStatusKind; label: string; bar: string; border: s
 ];
 export const KIND = Object.fromEntries(KINDS.map((k) => [k.kind, k])) as Record<SetStatusKind, (typeof KINDS)[number]>;
 
-const CHIP: Record<SetChipTone, string> = {
+export const CHIP: Record<SetChipTone, string> = {
   neutral: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
   blue: 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300',
   amber: 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300',
@@ -241,10 +241,10 @@ export default function MonthlyExtraCard() {
           )}
           <button
             type="button"
-            onClick={() => navigate('/trips')}
+            onClick={() => navigate('/trips/monthly?tab=extra')}
             className="flex items-center justify-center gap-1.5 self-center rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            {extra.length > EXTRA_ROWS ? `See all ${extra.length} extra trips` : 'Open all trips'} <ArrowRight className="size-4" />
+            {extra.length > EXTRA_ROWS ? `See all ${extra.length} extra trips` : 'Extra trips this month'} <ArrowRight className="size-4" />
           </button>
         </>
       )}

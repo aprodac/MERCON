@@ -17,7 +17,8 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { currentMonthKey, monthLabel, shiftMonth, formatMoney } from '@/components/trips/monthly/monthlyBoardUtils';
 import { computeMonthlyTripSearchRelevance } from '@/components/trips/monthly/monthlySearch';
-import { buildBookings, buildGroups, CELL_STYLES, OVERDUE_CELL, localDay, totalsOf, type CellState } from '@/components/trips/monthly/monthlyGrid';
+import { buildBookings, buildGroups, CELL_STYLES, OVERDUE_CELL, companiesOf, extraDays, isOverdue, localDay, totalsOf, tripCellState, type CellState } from '@/components/trips/monthly/monthlyGrid';
+import ExtraTripsList from '@/components/trips/monthly/ExtraTripsList';
 import DailySetsPanel from '@/components/trips/monthly/DailySetsPanel';
 import { useAssignmentLookups } from '@/components/trips/monthly/useAssignmentLookups';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
@@ -33,11 +34,15 @@ import {
 import { tripService, type MonthlyBoardCompany } from '@/services/tripService';
 import { exportExcelTable, exportPDFTable, downloadCSVTable } from '@/utils/exportUtils';
 import { appCurrency } from '@/lib/currency';
+import { useDeploymentTimezone } from '@/lib/datetime';
 
 /** The Prisma TripStatus enum — the only values the bulk endpoint accepts. */
 const STATUS_OPTIONS = [
   'Draft', 'Scheduled', 'Loading', 'InTransit', 'Delayed', 'Completed', 'Invoiced', 'Cancelled',
 ];
+
+const TABS = [['grid', 'Month grid'], ['sets', 'Daily sets'], ['extra', 'Extra trips']] as const;
+type Tab = (typeof TABS)[number][0];
 
 const LEGEND: CellState[] = ['done', 'active', 'planned', 'gap', 'cancelled'];
 
@@ -101,7 +106,9 @@ export default function MonthlyTripsPage() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Home's Monthly & Extra card opens a customer's set here: ?tab=sets&customer=…&day=…
-  const [tab, setTab] = useState<'grid' | 'sets'>(searchParams.get('tab') === 'sets' ? 'sets' : 'grid');
+  const [tab, setTab] = useState<Tab>(() => TABS.find(([key]) => key === searchParams.get('tab'))?.[0] ?? 'grid');
+  const tz = useDeploymentTimezone();
+  const isExtra = tab === 'extra';
   const [month, setMonth] = useState(currentMonthKey());
   const [search, setSearch] = useState('');
   const [companyId, setCompanyId] = useState('All');
@@ -126,11 +133,20 @@ export default function MonthlyTripsPage() {
     queryFn: () => tripService.getMonthlyBoard({ month }),
   });
 
-  const rawCompanies = useMemo(() => board?.companies ?? [], [board]);
-  const summary = board?.summary;
-
   const today = localDay(0);
   const soonUntil = localDay(2);
+
+  /** Every trip of the month, monthly and extra. */
+  const allCompanies = useMemo(() => board?.companies ?? [], [board]);
+  // Month grid: monthly work only, as Daily sets and the operator app. Extra trips have their own tab.
+  const rawCompanies = useMemo(() => companiesOf(allCompanies, isExtra ? 'extra' : 'monthly'), [allCompanies, isExtra]);
+  const extraCount = useMemo(
+    () => totalsOf(companiesOf(allCompanies, 'extra').flatMap((c) => c.days.flatMap((d) => d.trips)), today, soonUntil).total,
+    [allCompanies, today, soonUntil],
+  );
+  const tabTotal = useMemo(() => rawCompanies.reduce((n, c) => n + c.total_trips, 0), [rawCompanies]);
+  const summary = board?.summary;
+
 
   /** Companies with trips this month, busiest first. */
   const companyChips = useMemo(
@@ -142,7 +158,7 @@ export default function MonthlyTripsPage() {
     () => [
       {
         value: 'All',
-        label: `All companies · ${summary?.total_trips ?? 0} trips`,
+        label: `All companies · ${tabTotal} trips`,
         selectedLabel: 'All companies',
         keywords: 'all',
       },
@@ -153,7 +169,7 @@ export default function MonthlyTripsPage() {
         keywords: c.customer.name,
       })),
     ],
-    [companyChips, summary?.total_trips],
+    [companyChips, tabTotal],
   );
 
   // Company + search narrow the trips; the grid groups what's left into routes.
@@ -188,8 +204,32 @@ export default function MonthlyTripsPage() {
       .sort((a, b) => b.totals.total - a.totals.total);
   }, [companies, focus, today, soonUntil]);
 
-  // Double-booking is checked against the whole month, whatever is filtered.
-  const bookings = useMemo(() => buildBookings(rawCompanies), [rawCompanies]);
+  const extras = useMemo(() => {
+    if (!isExtra) return { upcoming: [], earlier: [] };
+    const list = !focus ? companies : companies.map((c) => ({
+      ...c,
+      days: c.days.map((d) => ({
+        ...d,
+        trips: d.trips.filter((t) => (focus === 'overdue'
+          ? isOverdue(t, today)
+          : tripCellState(t) === 'gap' && t.date >= today && t.date <= soonUntil)),
+      })),
+    }));
+    return extraDays(list, today, tz);
+  }, [isExtra, companies, focus, today, soonUntil, tz]);
+
+  /** The two kinds have their own companies and routes, so filters and ticks don't carry over. */
+  const openTab = (next: Tab) => {
+    if ((next === 'extra') !== isExtra) {
+      setCompanyId('All');
+      setFocus(null);
+      setSelectedTripIds([]);
+    }
+    setTab(next);
+  };
+
+  // Double-booking is checked against the whole month, extra trips included, whatever is filtered.
+  const bookings = useMemo(() => buildBookings(allCompanies), [allCompanies]);
 
   const allTripsFlat = useMemo(
     () => companies.flatMap((c) => c.days.flatMap((d) => d.trips)),
@@ -346,10 +386,11 @@ export default function MonthlyTripsPage() {
     [companies],
   );
 
+  const kindLabel = isExtra ? 'Extra' : 'Monthly';
   const handleExport = (format: 'excel' | 'pdf' | 'csv') => {
     if (exportRows.length === 0) return;
-    const title = `Monthly Trips — ${monthLabel(month)}`;
-    const baseName = `MERCON_Monthly_Trips_${month}`;
+    const title = `${kindLabel} Trips — ${monthLabel(month)}`;
+    const baseName = `MERCON_${kindLabel}_Trips_${month}`;
 
     const matrix = exportRows.map((r) => [
       r.company_name,
@@ -368,10 +409,10 @@ export default function MonthlyTripsPage() {
     ]);
 
     if (format === 'excel') {
-      exportExcelTable(title, EXPORT_HEADERS, matrix, `${baseName}.xlsx`, { sheetName: `Monthly ${month}` });
+      exportExcelTable(title, EXPORT_HEADERS, matrix, `${baseName}.xlsx`, { sheetName: `${kindLabel} ${month}` });
     } else if (format === 'pdf') {
       exportPDFTable(title, EXPORT_HEADERS, matrix, `${baseName}.pdf`, {
-        subtitle: `Monthly Trips Board for ${monthLabel(month)} · ${exportRows.length} trips`,
+        subtitle: `${kindLabel} trips for ${monthLabel(month)} · ${exportRows.length} trips`,
       });
     } else if (format === 'csv') {
       downloadCSVTable(EXPORT_HEADERS, matrix, `${baseName}.csv`);
@@ -382,25 +423,28 @@ export default function MonthlyTripsPage() {
     <DashboardLayout active="Trips" title="Monthly Trips">
       <div className="px-4 sm:px-6 pb-6 w-full flex flex-col animate-fade-in gap-3">
 
-        {/* ── Tabs: the month grid, or one day's set (loads after midnight stay with their day) ── */}
+        {/* ── Tabs: the month grid, one day's set (loads after midnight stay with their day), or the extra trips ── */}
         <div role="tablist" className="flex gap-1 border-b border-slate-200 dark:border-slate-800 shrink-0">
-          {([['grid', 'Month grid'], ['sets', 'Daily sets']] as const).map(([key, label]) => (
+          {TABS.map(([key, label]) => (
             <button
               key={key}
               type="button"
               role="tab"
               aria-selected={tab === key}
-              onClick={() => setTab(key)}
+              onClick={() => openTab(key)}
               className={`px-3 py-2 text-xs font-semibold border-b-2 -mb-px ${tab === key ? 'border-charcoal text-slate-900 dark:text-white' : 'border-transparent text-slate-500 hover:text-slate-800'}`}
             >
               {label}
+              {key === 'extra' && extraCount > 0 && (
+                <span className="ml-1.5 rounded-full bg-slate-100 px-1.5 py-px text-[11px] tabular-nums text-slate-600 dark:bg-slate-800 dark:text-slate-300">{extraCount}</span>
+              )}
             </button>
           ))}
         </div>
 
         {tab === 'sets' && <DailySetsPanel />}
 
-        <div className={tab === 'grid' ? 'contents' : 'hidden'}>
+        <div className={tab !== 'sets' ? 'contents' : 'hidden'}>
         {/* ── Toolbar: month, search, export, new trip ── */}
         <div className="flex flex-wrap items-center justify-between gap-3 shrink-0 py-1">
           <div className="flex items-center flex-wrap gap-2.5 min-w-0">
@@ -499,7 +543,7 @@ export default function MonthlyTripsPage() {
 
         {/* ── KPI strip ── */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <StatCard label="Trips this month">
+          <StatCard label={isExtra ? 'Extra trips this month' : 'Monthly trips this month'}>
             <div className="text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">{kpis.total}</div>
             <div className="text-[11px] text-slate-400">across {gridRows.length} {gridRows.length === 1 ? 'company' : 'companies'}</div>
           </StatCard>
@@ -522,7 +566,7 @@ export default function MonthlyTripsPage() {
                 <CheckCircle2 className="h-4 w-4" /> All clear
               </div>
             ) : (
-              <div className="flex gap-1 -mx-1.5">
+              <div className="flex flex-wrap gap-x-1 -mx-1.5">
                 <AttentionRow
                   count={kpis.gapsSoon}
                   label="no driver, next 3d"
@@ -582,7 +626,7 @@ export default function MonthlyTripsPage() {
           </div>
         )}
 
-        {/* ── Route × day grid ── */}
+        {/* ── Route × day grid, or the extra trips by day ── */}
         {isLoading ? (
           <div className="flex flex-col gap-2">
             {[0, 1, 2, 3, 4, 5].map((i) => (
@@ -612,12 +656,14 @@ export default function MonthlyTripsPage() {
             <h3 className="mt-4 text-sm font-bold text-slate-900">
               {appliedFiltersCount > 0
                 ? 'Nothing matches these filters'
-                : `No trips planned for ${monthLabel(month)}`}
+                : `No ${isExtra ? 'extra' : 'monthly'} trips in ${monthLabel(month)}`}
             </h3>
             <p className="mt-1.5 text-xs text-slate-500 max-w-sm mx-auto">
               {appliedFiltersCount > 0
                 ? 'Try clearing a filter, or step to another month.'
-                : 'Trips appear here as soon as they are created with a planned start in this month.'}
+                : isExtra
+                  ? 'A trip made with billing Extra (per trip) shows here on its day.'
+                  : 'Trips made on a monthly contract show here. Extra trips are in the Extra trips tab.'}
             </p>
             <div className="mt-5">
               {appliedFiltersCount > 0 ? (
@@ -632,14 +678,16 @@ export default function MonthlyTripsPage() {
               ) : (
                 <Button
                   className="h-9 rounded-lg text-xs font-semibold bg-charcoal hover:bg-charcoal-strong shadow-none text-white"
-                  onClick={() => navigate(`/trips/new?mode=monthly&month=${month}`)}
+                  onClick={() => navigate(isExtra ? '/trips/new' : `/trips/new?mode=monthly&month=${month}`)}
                 >
                   <Plus className="h-3.5 w-3.5 mr-1.5" />
-                  Add monthly trips
+                  {isExtra ? 'Add a trip' : 'Add monthly trips'}
                 </Button>
               )}
             </div>
           </div>
+        ) : isExtra ? (
+          <ExtraTripsList upcoming={extras.upcoming} earlier={extras.earlier} today={today} tz={tz} bookings={bookings} />
         ) : (
           <>
             <MonthlyRouteGrid
@@ -818,9 +866,9 @@ export default function MonthlyTripsPage() {
       <ExportModal
         isOpen={isExportOpen}
         onClose={() => setIsExportOpen(false)}
-        title="Monthly Trips Export"
-        fileNamePrefix={`monthly_trips_export_${month}`}
-        sheetName={`Monthly ${month}`}
+        title={`${kindLabel} Trips Export`}
+        fileNamePrefix={`${kindLabel.toLowerCase()}_trips_export_${month}`}
+        sheetName={`${kindLabel} ${month}`}
         filteredData={exportRows}
         allData={exportRows}
         selectedData={selectedMonthlyTripsForExport}
@@ -885,7 +933,7 @@ function AttentionRow({
       type="button"
       onClick={onClick}
       disabled={!hot && !active}
-      title={active ? 'Show all routes' : 'Show only these routes'}
+      title={active ? 'Show all' : 'Show only these'}
       className={`flex items-baseline gap-1.5 rounded-md px-1.5 py-0.5 text-left transition-colors ${
         active ? `${activeBg} ${color}` : hot ? `${hover} ${color}` : 'text-slate-400 cursor-default'
       }`}
