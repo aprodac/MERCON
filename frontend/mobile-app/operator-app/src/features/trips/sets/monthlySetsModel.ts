@@ -6,7 +6,7 @@
  */
 import {
   autoSetDayOf, busiestMonthlyCustomer, customerOfTrip, dayInZone, isSetMoved, extraTripsOn, firstAfterMidnightIndex, fmtClock, lateText, loadingSpan, previousSetBanner, setCounts,
-  setDueText, setHeadline, setKindCounts, setProgressLine, setStatusChip, setStatusKind, shiftDay, tripsInSet,
+  setArrivedAt, setDueText, setHeadline, setKindCounts, setProgressLine, setStatusChip, setStatusKind, shiftDay, tripsInSet,
   type MonthlyBoardCompany, type MonthlyBoardTrip, type SetChipTone, type SetStatusKind,
 } from '@mercon/shared-types';
 
@@ -25,6 +25,8 @@ export interface SetRow {
   /** The set the trip falls in by itself (06:00 rule). */
   autoDay: string;
   kind: SetStatusKind;
+  /** At its last stop, waiting for the office to confirm the delivery: not "on the road" any more. */
+  arrived: boolean;
   chip: { label: string; tone: SetChipTone };
   /** Right-hand status line: "Done 18:40", "Due 23:10" (by the TT), "+1 day · in 9h". */
   statusLine: string;
@@ -42,6 +44,10 @@ export interface SetRow {
   ton: string | null;
   stopsDone: number;
   stopsTotal: number;
+  /** One per stop, in order: timed, passed without a time, the one it is heading for, or still to come. */
+  stopMarks: Array<'done' | 'missing' | 'next' | 'todo'>;
+  /** "No time: Al Qunfudhah", null when every passed stop has its time. */
+  missingTime: string | null;
   /** Show the "After midnight · still <day>'s set" divider above this row. */
   dividerBefore: boolean;
   /** The trip's customer (shown on "All customers" lists). */
@@ -67,6 +73,7 @@ const hoursUntil = (iso: string, now: number) => Math.max(0, Math.round((Date.pa
 
 function statusLineOf(t: MonthlyBoardTrip, kind: SetStatusKind, afterMidnight: boolean, tz: string, now: number): string {
   if (kind === 'done') return t.actual_end ? `Done ${fmtClock(t.actual_end, tz)}` : 'Done';
+  if (kind !== 'delayed' && setArrivedAt(t)) return setDueText(t, tz);
   if (kind === 'road' || kind === 'leg2') {
     const due = setDueText(t, tz);
     return [kind === 'leg2' ? 'Leg 2' : '', due || (kind === 'road' ? 'On the road' : '')].filter(Boolean).join(' · ');
@@ -75,6 +82,20 @@ function statusLineOf(t: MonthlyBoardTrip, kind: SetStatusKind, afterMidnight: b
   if (kind === 'delayed') return 'Delayed';
   const when = t.planned_start && Date.parse(t.planned_start) > now ? `in ${hoursUntil(t.planned_start, now)}h` : 'Scheduled';
   return afterMidnight ? `+1 day · ${when}` : when;
+}
+
+/** The stop bar: a stop without a time keeps its own place, so a finished trip never looks one stop short. */
+export function stopMarksOf(stops: MonthlyBoardTrip['stops'], finished: boolean): SetRow['stopMarks'] {
+  if (!stops) return [];
+  const missing = new Set((stops.missing ?? []).map((m) => m.index));
+  let left = stops.done;
+  let nextGiven = finished;
+  return Array.from({ length: stops.total }, (_, i) => {
+    if (missing.has(i)) return 'missing';
+    if (left > 0) { left--; return 'done'; }
+    if (!nextGiven) { nextGiven = true; return 'next'; }
+    return 'todo';
+  });
 }
 
 export function buildSetView(
@@ -89,6 +110,7 @@ export function buildSetView(
     const loadDay = t.planned_start ? dayInZone(t.planned_start, tz) : null;
     const afterMidnight = !extra && !!loadDay && loadDay > day;
     const kind = setStatusKind(t);
+    const missing = t.stops?.missing ?? [];
     return {
       trip: t,
       time: t.planned_start ? fmtClock(t.planned_start, tz) : '—',
@@ -97,6 +119,7 @@ export function buildSetView(
       moved: !extra && isSetMoved(t, tz),
       autoDay: autoSetDayOf(t, tz),
       kind,
+      arrived: !!setArrivedAt(t),
       chip: setStatusChip(t, tz),
       statusLine: statusLineOf(t, kind, afterMidnight, tz, now),
       startedAt: t.actual_start ? fmtClock(t.actual_start, tz) : null,
@@ -112,6 +135,8 @@ export function buildSetView(
       ton: t.vehicle_type,
       stopsDone: t.stops?.done ?? 0,
       stopsTotal: t.stops?.total ?? 0,
+      stopMarks: stopMarksOf(t.stops, kind === 'done'),
+      missingTime: missing.length ? `No time: ${missing.length === 1 ? missing[0].name : `${missing.length} stops`}` : null,
       dividerBefore: split >= 0 && i === split,
       customerName: owner.get(t.id)?.name ?? null,
     };

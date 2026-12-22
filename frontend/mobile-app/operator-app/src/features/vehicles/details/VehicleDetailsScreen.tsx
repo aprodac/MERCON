@@ -492,6 +492,8 @@ export default function VehicleDetailsScreen() {
                     key={x.documentType.id}
                     slot={x}
                     first={i === 0}
+                    // The Documents page opens straight on this document's upload sheet (file or photo, dates).
+                    onAdd={() => { tap(); router.push({ pathname: '/documents', params: { kind: 'Vehicle', owner: vehicle.id, type: x.documentType.id } }); }}
                     onOpen={() => {
                       const filed = v.docSlots.filter((y) => fileOfSlot(y));
                       const docs: ViewerDocument[] = filed.map((y) => ({
@@ -688,7 +690,7 @@ function TripNow({ trip, upcoming, onOpen }: { trip: VehicleTrip; upcoming: bool
 /** One document type and the current document filed under it — the same rows the web's vehicle documents page shows. */
 const fileOfSlot = (slot: VehicleDocSlot) => slot.document?.file_url || slot.document?.files?.[0]?.file_url || null;
 
-function DocRow({ slot, first, onOpen }: { slot: VehicleDocSlot; first: boolean; onOpen: () => void }) {
+function DocRow({ slot, first, onOpen, onAdd }: { slot: VehicleDocSlot; first: boolean; onOpen: () => void; onAdd: () => void }) {
   const st = slotState(slot);
   const days = daysUntil(slot.document?.expiry_date);
   const tone: Tone = st === 'expired' || st === 'missing' ? 'red' : st === 'expiring' ? 'amber' : 'green';
@@ -705,13 +707,21 @@ function DocRow({ slot, first, onOpen }: { slot: VehicleDocSlot; first: boolean;
   const url = resolveMediaUrl(slot.document?.file_url || slot.document?.files?.[0]?.file_url);
   const quiet = st === 'missing';
   return (
-    <TouchableOpacity style={[s.line, !first && s.lineBorder]} disabled={!url} activeOpacity={0.6} onPress={onOpen}>
+    <TouchableOpacity style={[s.line, !first && s.lineBorder]} disabled={!url && !quiet} activeOpacity={0.6} onPress={quiet ? onAdd : onOpen}
+      accessibilityRole="button" accessibilityLabel={quiet ? `${slot.documentType.name}, missing, add it` : `${slot.documentType.name}, ${text}`}>
       <View style={[s.iconTile, { backgroundColor: quiet ? '#F4F4F5' : TONE[tone].bg }]}>
         <FileText size={16} color={quiet ? MUTED : TONE[tone].fg} strokeWidth={2.2} />
       </View>
       <Text style={[s.rowTitle, { flex: 1 }, quiet && { color: MUTED }]} numberOfLines={1}>{slot.documentType.name}</Text>
+      {/* A missing paper is added right here (owner, 22 Dec: "Add add option"). The whole row does the same. */}
+      {quiet ? (
+        <View style={s.addDoc}>
+          <Plus size={14} color={INK} strokeWidth={2.6} />
+          <Text style={s.addDocText}>Add</Text>
+        </View>
+      ) : null}
       <Text style={[s.when, { color: st === 'valid' || st === 'none' ? MUTED : TONE[tone].fg }]}>{text}</Text>
-      {url ? <ChevronRight size={16} color="#C4C4CC" /> : null}
+      {url && !quiet ? <ChevronRight size={16} color="#C4C4CC" /> : null}
     </TouchableOpacity>
   );
 }
@@ -786,6 +796,8 @@ const s = StyleSheet.create({
   lineBorder: { borderTopWidth: 1, borderTopColor: '#F1F1F3' },
   iconTile: { width: 36, height: 36, borderRadius: 11, backgroundColor: '#F4F4F5', alignItems: 'center', justifyContent: 'center' },
   gpsRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#F1F1F3' },
+  addDoc: { flexDirection: 'row', alignItems: 'center', gap: 4, height: 32, paddingHorizontal: 12, borderRadius: 10, backgroundColor: '#F4F4F5' },
+  addDocText: { fontSize: 13, fontWeight: '700', color: INK },
   when: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
   date: { width: 40, height: 44, borderRadius: 12, backgroundColor: '#F4F4F5', alignItems: 'center', justifyContent: 'center' },
   dateDay: { fontSize: 16, fontWeight: '700', color: INK, lineHeight: 18 },

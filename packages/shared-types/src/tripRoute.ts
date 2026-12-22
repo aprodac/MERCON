@@ -246,6 +246,15 @@ export function isRoundTripCategory(category: string): boolean {
 }
 
 /**
+ * The trip's new kind when an edit takes its way back off, else null (nothing to change). Left as a
+ * round trip, the app made a "leg 2" out of the way out's own stops (TestFlight 22 Dec, TRP-0637).
+ */
+export function kindAfterStopsEdit(category: string | null | undefined, before: StopIdentity[], after: StopIdentity[]): 'SINGLE_TRIP' | null {
+  const back = (list: StopIdentity[]) => list.some((s) => Number(s.leg_index ?? 0) > 0);
+  return back(before) && !back(after) && !isDutyCategory(category) ? 'SINGLE_TRIP' : null;
+}
+
+/**
  * A 10 / 12 hours duty ("10_HRS", "12 hours duty", "10 HRS"): the truck works
  * the hours in one city (Riyadh to Riyadh), loading and offloading as often as
  * the customer needs, so it has no fixed list of stops.

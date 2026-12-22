@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { compareVersions, computePhoneStatus, isBelowMinVersion, isRetryablePushError, type PhoneSnapshot } from './rules';
+import { compareVersions, computePhoneStatus, isBelowMinVersion, isRetryablePushError, newestApps, updateFor, type PhoneSnapshot } from './rules';
 
 const NOW = new Date('2026-10-01T10:00:00Z');
 const minsAgo = (m: number) => new Date(NOW.getTime() - m * 60_000);
@@ -70,9 +70,25 @@ describe('computePhoneStatus', () => {
   });
 
   it('flags "not the latest" as amber only', () => {
-    const st = computePhoneStatus([healthy({ app_version: '1.0.0' })], { now: NOW, latestVersion: '1.1.0' });
+    const st = computePhoneStatus([healthy({ app_version: '1.0.0' })], { now: NOW, newest: { ios: { version: '1.1.0', build: 5 } } });
     assert.equal(st.level, 'amber');
     assert.match(st.reasons[0], /not the latest/);
+  });
+
+  it('compares iPhones with iPhones and Android phones with Android phones', () => {
+    const android = healthy({ platform: 'android', app_version: '1.2.3', build_number: '17' });
+    const newest = newestApps([healthy({ app_version: '1.2.7', build_number: '127' }), android]);
+    assert.equal(updateFor(android, newest), null);
+    assert.equal(computePhoneStatus([android], { now: NOW, newest }).level, 'green');
+    assert.equal(updateFor(healthy({ app_version: '1.2.5' }), newest), '1.2.7');
+  });
+
+  it('a newer build of the same version is an update, not a phone problem', () => {
+    const old = healthy({ platform: 'android', app_version: '1.2.3', build_number: '9' });
+    const newest = newestApps([old, healthy({ platform: 'android', app_version: '1.2.3', build_number: '18' })]);
+    assert.equal(updateFor(old, newest), '1.2.3 (18)');
+    assert.equal(computePhoneStatus([old], { now: NOW, newest }).level, 'green');
+    assert.equal(updateFor(healthy({ platform: 'unknown' }), newest), null);
   });
 
   it('uses the most recently seen active device and ignores inactive ones', () => {

@@ -96,11 +96,11 @@ export default function DriverActivityScreen() {
         <>
           {active.length === 0 ? (
             <Card><Text style={[s.reason, { color: TONE.red.fg }]}>{brandText('No phone registered. The driver needs to log in to the MERCON Driver app.')}</Text></Card>
-          ) : active.map((d) => <DeviceCard key={d.id} d={d} minVersion={data.minVersion} latestVersion={data.latestVersion} />)}
+          ) : active.map((d) => <DeviceCard key={d.id} d={d} minVersion={data.minVersion} />)}
           {old.length ? (
             <>
               <Text style={s.group}>Previous phones</Text>
-              {old.map((d) => <DeviceCard key={d.id} d={d} minVersion={data.minVersion} latestVersion={data.latestVersion} />)}
+              {old.map((d) => <DeviceCard key={d.id} d={d} minVersion={data.minVersion} />)}
             </>
           ) : null}
         </>
@@ -183,12 +183,12 @@ function Fact({ icon: Icon, label, value, bad, warn }: { icon: LucideIcon; label
 
 const newer = isOlderVersion;
 
-function DeviceCard({ d, minVersion, latestVersion }: { d: DriverDevice; minVersion: string | null; latestVersion: string | null }) {
+function DeviceCard({ d, minVersion }: { d: DriverDevice; minVersion: string | null }) {
   const reports = d.health_reported_at != null;
   const battery = d.battery_level != null ? `${Math.round(d.battery_level * 100)}%` : '—';
   const network = d.network_type === 'wifi' ? 'Wi-Fi' : d.network_type === 'cellular' ? 'Mobile data' : d.network_type === 'none' ? 'Offline' : d.network_type ?? '—';
   const belowMin = !!minVersion && (!d.app_version || newer(d.app_version, minVersion));
-  const notLatest = !!latestVersion && !!d.app_version && newer(d.app_version, latestVersion);
+  const notLatest = !!d.update_to;
   const model = d.device_model ?? (d.platform === 'ios' ? 'iPhone' : d.platform === 'android' ? 'Android phone' : 'Phone');
   const os = `${d.os_name === 'ios' ? 'iOS' : d.os_name === 'android' ? 'Android' : d.platform} ${d.os_version ?? ''}`.trim();
 

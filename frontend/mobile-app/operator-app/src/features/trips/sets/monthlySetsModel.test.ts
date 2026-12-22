@@ -2,8 +2,8 @@
  * Monthly sets: JDL's whole journey on 9 Nov. Run: npx tsx src/features/trips/sets/monthlySetsModel.test.ts
  * (ACCEPTANCE test for [288]).
  */
-import { setWhatsAppMessage } from '@mercon/shared-types';
-import { buildSetView, closesLabel, defaultSetDay, monthsForDay, pickCustomer, type MonthlyBoardCompany, type MonthlyBoardTrip } from './monthlySetsModel';
+import { setWhatsAppMessage, stopsWithoutTime } from '@mercon/shared-types';
+import { stopMarksOf, buildSetView, closesLabel, defaultSetDay, monthsForDay, pickCustomer, type MonthlyBoardCompany, type MonthlyBoardTrip } from './monthlySetsModel';
 
 declare const require: (m: string) => any; // node's fs (this file runs under tsx)
 const { readFileSync } = require('node:fs');
@@ -56,6 +56,15 @@ const v10 = buildSetView(companies, 'jdl', '2026-11-10', TZ, NOW);
 check('06:00 on 10 Nov is in the 10 Nov set (and 02:00 is not)', v10.tripIds.join() === next.id, v10.tripIds);
 check('extra-billed and other customers\' trips are excluded', !v9.tripIds.includes(extra.id) && !v9.tripIds.includes(other.id));
 
+// TRP-0548: finished, the 5th of 7 stops has no time.
+const T = { actual_arrival: 'x' };
+const seven = [T, T, T, T, { location_name: 'Al Qunfudhah' }, T, T];
+const gap = stopsWithoutTime(seven, 'Completed');
+check('the stop without a time is named, in its place', gap.length === 1 && gap[0].index === 4 && gap[0].name === 'Al Qunfudhah', gap);
+check('the bar shows the gap where it is, not at the end', stopMarksOf({ done: 6, total: 7, missing: gap }, true).join() === 'done,done,done,done,missing,done,done');
+check('running: stops still to come are not missing', stopsWithoutTime([T, {}, {}], 'InTransit').length === 0 && stopMarksOf({ done: 1, total: 3 }, false).join() === 'done,next,todo');
+check('running: a stop passed without a time is', stopsWithoutTime([T, {}, T, {}], 'InTransit').map((m) => m.index).join() === '1');
+
 // Counts match the statuses.
 check('done / running / scheduled counts', v9.counts.total === 5 && v9.counts.done === 1 && v9.counts.running === 3 && v9.counts.scheduled === 1, v9.counts);
 check('ring segments: done 1, leg 2 = 1, on road 1, loading 1', v9.kinds.done === 1 && v9.kinds.leg2 === 1 && v9.kinds.road === 1 && v9.kinds.loading === 1 && v9.kinds.scheduled === 1, v9.kinds);
@@ -69,7 +78,7 @@ const nextStop = (due: string | null) => ({ loaded_at: at('2026-11-09', '14:00')
 check('due by the TT, not the booked end', line(road(nextStop(at('2026-11-10', '01:57')))).statusLine === 'Due 01:57', line(road(nextStop(at('2026-11-10', '01:57')))).statusLine);
 check('no TT: the booked time, said as booked', line(road(nextStop(null))).statusLine === 'Booked 23:10');
 const all = line(road({ loaded_at: at('2026-11-09', '14:00'), last: { name: 'Madinah', at: at('2026-11-09', '20:23'), left: true }, next: null }));
-check('every stop done but still open: says so', all.statusLine === 'All stops done' && !!all.progress?.endsWith('confirm delivery'), [all.statusLine, all.progress]);
+check('every stop done but still open: arrived, to confirm, not on the road', all.arrived && all.statusLine === 'Arrived 20:23' && !!all.progress?.endsWith('confirm delivery'), [all.statusLine, all.progress]);
 
 // Previous-set banner on 10 Nov: the 9 Nov set is unfinished.
 check('previous-set banner when unfinished', v10.banner?.day === '2026-11-09' && v10.banner.unfinished.length === 4);

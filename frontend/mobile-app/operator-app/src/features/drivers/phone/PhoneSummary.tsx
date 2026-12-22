@@ -29,11 +29,10 @@ export function phoneGroupOf(r: FleetPhoneRow): PhoneGroup {
 }
 
 export function phoneSummaryOf(rows: FleetPhoneRow[]) {
-  const c = { ready: 0, check: 0, notReady: 0, never: 0, updates: 0, latest: null as string | null };
+  const c = { ready: 0, check: 0, notReady: 0, never: 0, updates: 0 };
   for (const r of rows) {
     c[phoneGroupOf(r)]++;
     if (r.needs_update) c.updates++;
-    c.latest ??= r.latest_version ?? null;
   }
   return c;
 }
@@ -77,7 +76,7 @@ export function PhoneSummary({ shown, filtered, rows, group, onGroup }: {
         <View style={s.update}>
           <Download size={13} color="#B54708" />
           <Text style={s.updateText}>
-            {c.updates} {c.updates === 1 ? 'driver needs' : 'drivers need'} the app update{c.latest ? ` (latest ${c.latest})` : ''}
+            {c.updates} {c.updates === 1 ? 'driver needs' : 'drivers need'} the app update
           </Text>
         </View>
       ) : null}

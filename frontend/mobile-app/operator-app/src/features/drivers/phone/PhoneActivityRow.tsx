@@ -34,9 +34,9 @@ export function PhoneActivityRow({
     ? [`App ${device.app_version}${device.build_number ? ` (${device.build_number})` : ''}`, os].filter(Boolean).join(' · ')
     : data && !never ? (data.devices.length ? 'App version not reported yet' : 'App not installed') : null;
   // …and whether an update is still to install (TestFlight 22 Oct).
-  const update = appUpdateState(device?.app_version, data);
+  const update = appUpdateState(device, data);
   const updateText = update === 'required' ? `Update required (min ${data!.minVersion})`
-    : update === 'waiting' ? `Update to ${data!.latestVersion} waiting`
+    : update === 'waiting' ? `Update to ${device!.update_to} waiting`
     : update === 'latest' ? 'Latest version' : null;
   const updateColor = update === 'required' ? TONE.red.fg : update === 'waiting' ? TONE.amber.fg : TONE.green.fg;
 

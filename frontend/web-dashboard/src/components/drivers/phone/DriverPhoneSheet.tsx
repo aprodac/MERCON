@@ -44,13 +44,13 @@ function Fact({ icon: Icon, label, value, bad, warn }: { icon: ElementType; labe
 const NOTIF_TEXT: Record<string, string> = { granted: 'Allowed', denied: 'Turned off', undetermined: 'Not asked yet' };
 const LOC_TEXT: Record<string, string> = { always: 'Always', while_using: 'While using app', denied: 'Denied', undetermined: 'Not asked yet' };
 
-function DeviceCard({ d, tz, minVersion, latestVersion }: { d: DriverDevice; tz: string; minVersion: string | null; latestVersion: string | null }) {
+function DeviceCard({ d, tz, minVersion }: { d: DriverDevice; tz: string; minVersion: string | null }) {
   const reports = d.health_reported_at != null;
   const battery = d.battery_level != null ? `${Math.round(d.battery_level * 100)}%` : '—';
   const network = d.network_type === 'wifi' ? 'Wi-Fi' : d.network_type === 'cellular' ? 'Mobile data' : d.network_type === 'none' ? 'Offline' : d.network_type ?? '—';
   const NetIcon = d.network_type === 'wifi' ? Wifi : d.network_type === 'none' ? WifiOff : Signal;
   const belowMin = !!minVersion && (!d.app_version || d.app_version.localeCompare(minVersion, undefined, { numeric: true }) < 0);
-  const notLatest = !!latestVersion && !!d.app_version && d.app_version.localeCompare(latestVersion, undefined, { numeric: true }) < 0;
+  const notLatest = !!d.update_to;
 
   return (
     <div className={cn(dk.card, 'p-3 space-y-2.5', !d.isActive && 'opacity-60')}>
@@ -212,11 +212,11 @@ export default function DriverPhoneSheet({
                   No phone registered. The driver needs to log in to the MERCON Driver app.
                 </p>
               )}
-              {active.map((d) => <DeviceCard key={d.id} d={d} tz={tz} minVersion={data.minVersion} latestVersion={data.latestVersion} />)}
+              {active.map((d) => <DeviceCard key={d.id} d={d} tz={tz} minVersion={data.minVersion} />)}
               {inactive.length > 0 && (
                 <>
                   <p className={cn(dk.label, 'pt-2')}>Previous phones</p>
-                  {inactive.map((d) => <DeviceCard key={d.id} d={d} tz={tz} minVersion={data.minVersion} latestVersion={data.latestVersion} />)}
+                  {inactive.map((d) => <DeviceCard key={d.id} d={d} tz={tz} minVersion={data.minVersion} />)}
                 </>
               )}
             </TabsContent>

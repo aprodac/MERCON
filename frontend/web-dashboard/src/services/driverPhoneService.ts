@@ -36,6 +36,8 @@ export interface DriverDevice {
   low_power_mode: boolean | null;
   network_type: string | null;
   health_reported_at: string | null;
+  /** The app this phone can update to, null when up to date (iPhone and Android compared apart). */
+  update_to?: string | null;
 }
 
 export interface PushDeliveryRow {

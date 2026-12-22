@@ -44,6 +44,8 @@ const KIND: Record<SetStatusKind, { color: string; label: string }> = {
   delayed: { color: '#D92D20', label: 'Delayed' },
   scheduled: { color: '#9898A4', label: 'Scheduled' },
 };
+const ARRIVED = { color: '#0E7C86' };
+
 /** The ring shows only what the numbers beside it say: Done and Running (purple "Leg 2" had no label — TestFlight 21 Dec "whats the purple thing"). */
 function Ring({ done, running, total, size = 64 }: { done: number; running: number; total: number; size?: number }) {
   const parts = [{ n: done, color: KIND.done.color }, { n: running, color: KIND.road.color }].filter((p) => p.n > 0);
@@ -81,10 +83,11 @@ const cleanRoute = (t: string) => t.replace(/\s*>{2,}\s*/g, ' → ').replace(/(\
  * coloured side border; the loading time leads, the driver's face is ringed in the trip's status
  * colour, chips for truck / status / to confirm, then a stop bar with call and WhatsApp.
  */
-function Card({ row, onOpen, onCheck, onActions, showCustomer, picked }: { row: SetRow; onOpen: () => void; onCheck: () => void; onActions: () => void; showCustomer?: boolean; picked?: boolean | null }) {
+function Card({ row, onOpen, onCheck, onAddTime, onActions, showCustomer, picked }: { row: SetRow; onOpen: () => void; onCheck: () => void; onAddTime: () => void; onActions: () => void; showCustomer?: boolean; picked?: boolean | null }) {
   const started = row.kind !== 'scheduled';
   const phone = row.driverPhone;
-  const k = KIND[row.kind];
+  // Arrived but not closed is its own colour: blue is only for a truck on the road (TestFlight 22 Dec, TRP-0630).
+  const k = row.arrived && row.kind !== 'delayed' ? ARRIVED : KIND[row.kind];
   const name = titleCase(row.driverName) || 'No driver yet';
   return (
     <TouchableOpacity style={[s.card, picked && s.cardPicked]} onPress={() => { tap(); onOpen(); }} onLongPress={onActions} activeOpacity={0.85} accessibilityRole={picked == null ? 'button' : 'checkbox'}
@@ -134,6 +137,13 @@ function Card({ row, onOpen, onCheck, onActions, showCustomer, picked }: { row: 
             <Text style={[s.stateText, { color: '#9A5B05' }]} numberOfLines={1}>{row.trip.to_check} to confirm</Text>
           </TouchableOpacity>
         ) : null}
+        {/* Passed, but nobody timed it (voice note 22 Dec, TRP-0548 "6/7"): tap to fill it in. */}
+        {row.missingTime ? (
+          <TouchableOpacity style={[s.statePill, { backgroundColor: '#FDF0D5' }]} onPress={() => { tap(); onAddTime(); }} hitSlop={6} accessibilityRole="button" accessibilityLabel={`${row.missingTime}, add it`}>
+            <Clock3 size={12} color="#9A5B05" />
+            <Text style={[s.stateText, { color: '#9A5B05' }]} numberOfLines={1}>{row.missingTime}</Text>
+          </TouchableOpacity>
+        ) : null}
         <View style={{ flex: 1 }} />
         {picked != null ? null : <TouchableOpacity style={s.moreBtn} onPress={() => { tap(); onActions(); }} hitSlop={8} accessibilityRole="button" accessibilityLabel="More: move to another day's set, call, open">
           <MoreHorizontal size={18} color={MUTED} />
@@ -146,8 +156,8 @@ function Card({ row, onOpen, onCheck, onActions, showCustomer, picked }: { row: 
           {row.stopsTotal > 0 ? (
             <View style={s.stopsWrap}>
               <View style={s.stopBar}>
-                {Array.from({ length: row.stopsTotal }, (_, i) => (
-                  <View key={i} style={[s.stopSeg, { backgroundColor: i < row.stopsDone ? KIND.done.color : i === row.stopsDone && row.kind !== 'done' ? `${k.color}66` : '#E6E7EB' }]} />
+                {row.stopMarks.map((m, i) => (
+                  <View key={i} style={[s.stopSeg, { backgroundColor: m === 'done' ? KIND.done.color : m === 'missing' ? '#F0A020' : m === 'next' ? `${k.color}66` : '#E6E7EB' }]} />
                 ))}
               </View>
               <Text style={s.dotsText}>{row.stopsDone}/{row.stopsTotal} stops</Text>
@@ -352,7 +362,7 @@ export default function MonthlySetsScreen() {
               ) : null}
               <Card row={r} showCustomer={extra && !extraCustomer} picked={picked ? picked.has(r.trip.id) : null}
                 onOpen={() => (picked ? togglePick(r.trip.id) : router.push({ pathname: '/trip-details', params: { id: r.trip.id } }))}
-                onCheck={() => router.push({ pathname: '/trip-details', params: { id: r.trip.id, tab: 'stops', times: '1' } })} onActions={() => setActionsFor(r)} />
+                onCheck={() => router.push({ pathname: '/trip-details', params: { id: r.trip.id, tab: 'stops', times: '1' } })} onAddTime={() => router.push({ pathname: '/trip-details', params: { id: r.trip.id, tab: 'stops', times: 'missing' } })} onActions={() => setActionsFor(r)} />
             </React.Fragment>
           ))}
         </ScrollView>
