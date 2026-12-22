@@ -12,7 +12,7 @@ const NAMES: Partial<Record<DateFilterType, string>> = {
 };
 export const dateFilterName = (f: DateFilterType) => NAMES[f] ?? 'Chosen dates';
 
-/** The days a filter covers, `today` being the company's day. The server works out the same ones (tripListWindow). */
+/** The days a filter covers, `today` being the company's day. The server works out the same ones (tripDays listWindow). */
 export function dateFilterDays(f: DateFilterType, custom: DateRange | undefined, today: Date): { from: Date; to: Date } | null {
   switch (f) {
     case 'Today': return { from: today, to: today };

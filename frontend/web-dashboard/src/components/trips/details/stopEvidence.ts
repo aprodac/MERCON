@@ -1,5 +1,5 @@
 import { resolveFileUrl } from '@/lib/documents';
-import { routeStops, stopVerdict, transitPlan, type TransitTrip } from '@mercon/shared-types';
+import { routeStops, stopVerdict, transitLegs, transitPlan, type TransitTrip } from '@mercon/shared-types';
 import type { LiveMediaItem, LiveMediaStage } from '@/services/fleetLiveService';
 import type { LightboxPhotoItem } from '@/components/trips/EvidenceLightboxModal';
 
@@ -106,4 +106,44 @@ export function stopTransitTiming(trip: TransitTrip, stopId: string): { late: nu
   const pace = plan[i].role === 'pace';
   const minutes = all[i].actual_arrival && v.due ? v.minutes : null;
   return { late: pace ? null : minutes, behind: pace ? minutes : null, due: plan[i].due?.toISOString() ?? null, pace };
+}
+
+export interface StopTT {
+  /** The leg's transit time, minutes, and where it came from (shared-types tripTransit). */
+  ttMin: number;
+  ttFrom: 'planned' | 'saved' | 'way_out' | null;
+  /** The place the leg loaded at, and when the truck left it (null: not left yet). */
+  from: string;
+  leftAt: string | null;
+  /** Left + TT; before the truck leaves, its booked start + TT. */
+  due: string;
+  reachedAt: string | null;
+  /** Minutes past due (negative = early): at arrival, or now once overdue; null while there is still time. */
+  late: number | null;
+}
+
+/**
+ * The sum behind a leg's last stop: TT, left, due, reached, late (owner 22 Dec: "Show TT .. TT 5 hours,
+ * left 19:56, due 00:56, reached 1:14, late 18 mins"). Null at any other stop, or with no TT.
+ */
+export function stopTT(trip: TransitTrip, stopId: string, now: number = Date.now()): StopTT | null {
+  const all = routeStops(trip.stops);
+  const i = all.findIndex((x) => x.id === stopId);
+  const leg = i < 0 ? undefined : transitLegs(trip).find((L) => L.indexes[L.indexes.length - 1] === i);
+  if (!leg || leg.ttMin == null) return null;
+  const plan = transitPlan(trip);
+  const due = plan[i].due;
+  if (!due) return null;
+  const load = all[leg.indexes[0]];
+  const place = (load.location as { name?: string | null } | null | undefined)?.name || load.location_name || 'loading';
+  // Only a real "Left" (or the arrival / start the rule falls back to) counts as left.
+  return {
+    ttMin: leg.ttMin,
+    ttFrom: leg.ttFrom,
+    from: place.replace(/\[RETURN:.*?\]/gi, '').trim(),
+    leftAt: load.actual_departure ? leg.startedAt?.toISOString() ?? null : null,
+    due: due.toISOString(),
+    reachedAt: all[i].actual_arrival ? new Date(all[i].actual_arrival!).toISOString() : null,
+    late: stopVerdict(trip, i, now, plan).minutes,
+  };
 }

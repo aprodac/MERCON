@@ -238,3 +238,27 @@ test("a trip's own kind decides; the quotation's line type only when it has none
   assert.equal(tripDutyCategory('', null, '10_HRS'), '10_HRS');
   assert.equal(tripDutyCategory(null, 'Round Trip'), null);
 });
+
+// Owner 22 Dec: "TT 5 hours, left 19:56, due 00:56, reached 1:14, late 18 mins".
+const KHAMIS = { location_lat: 18.3, location_lng: 42.73, location_name: 'Khamis Mushait' };
+const NAJRAN = { location_lat: 17.56, location_lng: 44.23, location_name: 'najran' };
+const najranTrip = (returnLeft = R('2026-12-22T04:57')) => ({
+  rate_category: 'Round Trip',
+  stops: [
+    { stop_sequence: 1, leg_index: 0, stop_type: 'Pickup', planned_arrival: R('2026-12-21T17:30'), actual_arrival: R('2026-12-21T19:56'), actual_departure: R('2026-12-21T19:56'), ...KHAMIS },
+    { stop_sequence: 2, leg_index: 0, stop_type: 'Pickup', planned_arrival: R('2026-12-21T22:30'), actual_arrival: R('2026-12-22T01:14'), actual_departure: R('2026-12-22T07:57'), ...NAJRAN },
+    { stop_sequence: 3, leg_index: 1, stop_type: 'Dropoff', actual_arrival: R('2026-12-22T04:57'), actual_departure: returnLeft, ...NAJRAN },
+    { stop_sequence: 4, leg_index: 1, stop_type: 'Dropoff', ...KHAMIS },
+  ],
+});
+
+test('due is left + TT, not the booked time; the way back counts from when the truck really left', () => {
+  const t = najranTrip();
+  const plan = transitPlan(t);
+  assert.equal(plan[1].due!.toISOString(), R('2026-12-22T00:56'));
+  assert.equal(stopVerdict(t, 1).minutes, 18);
+  // Still at Najran until 07:57 (the offload stop's Left), so Khamis is due 12:57, not 09:57.
+  assert.equal(plan[3].due!.toISOString(), R('2026-12-22T12:57'));
+  // The return loading left last (the usual order): its own Left counts.
+  assert.equal(transitPlan(najranTrip(R('2026-12-22T08:30')))[3].due!.toISOString(), R('2026-12-22T13:30'));
+});

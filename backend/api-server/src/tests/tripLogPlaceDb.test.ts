@@ -200,4 +200,18 @@ describe('trip log placement (database)', () => {
     assert.equal(after.stop_id, undefined);
     assert.equal(after.log_entry, d.id);
   });
+
+  it('a Left before Arrived is refused; an offload checked without a Left takes its old one along', async () => {
+    const t = await mkTrip([['Khamis', 'Pickup'], ['Najran', 'Dropoff']]);
+    const arrived = new Date(t0.getTime() + 5 * H);
+    const early = new Date(arrived.getTime() - 60_000);
+    await send(t.id, 'lb1', arrived);
+    const stop = t.stops[1].id;
+    await assert.rejects(placeLogEntry(t.id, 'lb1', { action: 'attach', stop_id: stop, arrive_at: arrived.toISOString(), depart_at: early.toISOString() }), PlaceLogError);
+    await prisma.tripStop.update({ where: { id: stop }, data: { actual_departure: early } });
+    await placeLogEntry(t.id, 'lb1', { action: 'attach', stop_id: stop, arrive_at: arrived.toISOString() });
+    const saved = await prisma.tripStop.findUniqueOrThrow({ where: { id: stop } });
+    assert.equal(+saved.actual_arrival!, +arrived);
+    assert.equal(+saved.actual_departure!, +arrived);
+  });
 });

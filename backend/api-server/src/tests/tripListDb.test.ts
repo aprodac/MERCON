@@ -15,7 +15,7 @@ let customerId = '';
 const list = async (query: object) => {
   let out: any;
   const res: any = { json: (p: any) => { out = p; return res; }, status: () => res };
-  await getTrips({ query: { customer_id: customerId, with_counts: 'true', per_page: '10', ...query } } as any, res);
+  await getTrips({ query: { customer_id: customerId, day_summary: 'true', sort: 'day', per_page: '10', ...query } } as any, res);
   assert.equal(out.success, true);
   return { refs: out.data.map((t: any) => t.ref_id.split('-')[1]).sort(), meta: out.meta };
 };
@@ -49,26 +49,27 @@ describe('Trips list by date (db)', () => {
   it('yesterday is yesterday only, with its own numbers', async () => {
     const { refs, meta } = await list({ date_filter: 'Yesterday' });
     assert.deepEqual(refs, ['ydDone', 'ydEarly', 'ydRoad']);
-    assert.deepEqual(meta.counts, { total: 3, in_transit: 2, completed: 1, scheduled: 0, delayed: 1 });
+    assert.deepEqual(meta.by_status, { InTransit: 2, Completed: 1 });
     assert.equal(meta.earlier_open, 1);
   });
   it('the numbers count every trip, not the 10 on the page', async () => {
     const { refs, meta } = await list({ date_filter: 'Today' });
     assert.equal(refs.length, 10);
-    assert.deepEqual(meta.counts, { total: 13, in_transit: 1, completed: 0, scheduled: 12, delayed: 0 });
+    assert.deepEqual(meta.by_status, { InTransit: 1, Scheduled: 12 });
     assert.equal(meta.earlier_open, 3);
   });
   it('picking a status filters the list and leaves the numbers', async () => {
-    const { refs, meta } = await list({ date_filter: 'Yesterday', status: 'Overdue' });
-    assert.deepEqual(refs, ['ydEarly']);
-    assert.equal(meta.total, meta.counts.delayed);
-    assert.equal(meta.counts.total, 3);
+    const { refs, meta } = await list({ date_filter: 'Yesterday', status: 'InTransit' });
+    assert.deepEqual(refs, ['ydEarly', 'ydRoad']);
+    assert.equal(meta.total, meta.by_status.InTransit);
+    assert.equal(meta.by_status.Completed, 1);
   });
   it('earlier unfinished trips are listed on their own', async () => {
     const { refs, meta } = await list({ date_filter: 'Yesterday', earlier_open: 'true' });
     assert.deepEqual(refs, ['old']);
     assert.equal(meta.total, meta.earlier_open);
-    assert.equal(meta.counts.total, 3);
+    assert.deepEqual(meta.by_status, { InTransit: 2, Completed: 1 });
+    assert.deepEqual(meta.days.map((d: any) => [d.total, d.on_road, d.delivered]), [[2, 1, 1]]); // that whole day
   });
   it('all dates lists everything; include_open still works for the operator app', async () => {
     const all = await list({});

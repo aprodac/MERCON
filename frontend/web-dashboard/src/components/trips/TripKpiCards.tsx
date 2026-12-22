@@ -394,9 +394,9 @@ export const TripKpiCards: React.FC<TripKpiCardsProps> = ({
         description="Active trips past scheduled timing"
         icon={<AlertTriangle className="w-5.5 h-5.5 text-[#DC2626]" />}
         standaloneIcon={true}
-        isActive={selectedStatus === 'Overdue'}
+        isActive={selectedStatus === 'Delayed'}
         onClick={() => {
-          setSelectedStatus('Overdue');
+          setSelectedStatus('Delayed');
           setCurrentPage(1);
         }}
         customFooter={
