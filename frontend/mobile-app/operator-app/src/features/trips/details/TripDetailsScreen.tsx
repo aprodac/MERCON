@@ -28,7 +28,7 @@ import {
 import { PickerSheet, niceName, type PickerOption } from '../create/components/ui';
 import { fmtClash } from '../create/assignModel';
 import { useTripDetails } from './useTripDetails';
-import { ago, digits, distanceFromStop, makeFormatters, mapsLink, metersText, minutesText, finishedBar, nextActionFor, photoPinsForStop, sendStatus, shownStops, sortedStops, stopName, updateForLogEntry, mapStatusOf, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
+import { ago, digits, distanceFromStop, makeFormatters, mapsLink, metersText, minutesText, finishedBar, nextActionFor, photoPinsForStop, sendStatus, shownStops, sortedStops, stopName, updateForLogEntry, liveArrivalOf, mapStatusOf, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
 import { needsPin } from './components/StopsTab';
 import { TripMap } from './components/TripMap';
 import { TripHeader } from './components/TripHeader';
@@ -311,6 +311,7 @@ export default function TripDetailsScreen() {
   const position = overview?.unit?.position ? { lat: overview.unit.position.lat, lng: overview.unit.position.lng } : null;
   const mapStatus = mapStatusOf(trip, overview?.unit?.position ?? null, phase, remaining, f);
   const gps = overview?.unit?.position;
+  const liveArrival = phase === 'active' ? liveArrivalOf(trip, gps, remaining) : null;
   const liveView = phase === 'active' && !!gps;
   // The driver has progress the office can take back (not before Start, not once invoiced / cancelled).
   const canStepBack = !!trip && (
@@ -823,6 +824,7 @@ export default function TripDetailsScreen() {
               <StopsTab
                 embedded
                 trip={trip}
+                live={liveArrival}
                 phase={phase}
                 updates={updates}
                 f={f}
@@ -866,6 +868,7 @@ export default function TripDetailsScreen() {
             />
             <StopsTab
               trip={trip}
+              live={liveArrival}
               phase={phase}
               updates={updates}
               f={f}

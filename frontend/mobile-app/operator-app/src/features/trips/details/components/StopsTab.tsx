@@ -6,7 +6,8 @@ import { Camera, Check, CheckCheck, Clock3, Image as ImageIcon, ImageOff, MapPin
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import type { DriverUpdate, LiveMediaItem, OperatorTripDetail, TripPhase } from '../../../../lib/operator';
-import { ON_TIME_GRACE_MIN, TONE, delayText, mapsLink, minutesText, photoPinsForStop, sendStatus, shownStops, sortedStops, stopDueIso, stopName, stopProjection, stopTiming, tripStopProgress, tripLegsOf, updateTitle, type Formatters, type Stop } from '../tripDetailsModel';
+import { ON_TIME_GRACE_MIN, TONE, delayText, mapsLink, minutesText, photoPinsForStop, sendStatus, shownStops, sortedStops, stopDueIso, stopName, projectionLine, stopProjection, stopTiming, tripStopProgress, tripLegsOf, updateTitle, type Formatters, type Stop } from '../tripDetailsModel';
+import type { LiveArrival } from '../stopProjection';
 import { extraStopNote, isDutyCategory } from '@mercon/shared-types';
 import { liveLegOf } from '../../tripLegs';
 import { Card, Chip, INK, MUTED, WA, WA_INK, WA_LIGHT, tap } from './parts';
@@ -18,6 +19,8 @@ interface Props {
   phase: TripPhase;
   updates: DriverUpdate[];
   f: Formatters;
+  /** When the truck gets to the end of its leg, by its GPS now. */
+  live?: LiveArrival | null;
   /** Open the viewer on one photo set, at `index`. */
   onOpenPhotos: (u: DriverUpdate, index: number) => void;
   /** Open the share sheet on one photo set. */
@@ -65,7 +68,7 @@ const shortDuration = (min: number) => (min < 60 ? `${Math.round(min)}m` : `${(m
 export const needsPin = (st: Stop) =>
   st.location_coordinate_precision !== 'EXACT' || !Number.isFinite(st.location_lat) || !(st.location_lat || st.location_lng);
 
-export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, onCheckTimes, onSetPin, onEditStops, focusStopId, onStopLayout, onStepBack, onRestorePhotos, onUndoStepBack, onAddMedia, onSetStopTime, onDelayReason, embedded }: Props) {
+export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, onSendUpdate, onCheckTimes, onSetPin, onEditStops, focusStopId, onStopLayout, onStepBack, onRestorePhotos, onUndoStepBack, onAddMedia, onSetStopTime, onDelayReason, embedded }: Props) {
   const Wrap = embedded ? View : Card;
   const allStops = sortedStops(trip);
   // A 10 / 12 h duty: the stops booked at Create ("riyadh" Load) are replaced by the driver's sends
@@ -195,7 +198,8 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
         const timing = stopTiming(trip, st);
         const late = timing.late;
         const behind = timing.behind;
-        const projection = stopProjection(trip, st);
+        const pr = phase === 'done' ? null : stopProjection(trip, st, live);
+        const projection = pr ? projectionLine(pr, f) : null;
         const delay = delayText(st);
         const sets = updates.filter((u) => u.stop?.id === st.id);
         const check = docs.find((d) => pendingTimeCheck(d) && d.ai_extracted_json?.stop_id === st.id);
@@ -276,8 +280,8 @@ export function StopsTab({ trip, phase, updates, f, onOpenPhotos, onSendUpdate, 
               </Text>
               {/* The leg's last stop, going on as it is (owner, 15 Nov): the warning while there is time to act. */}
               {projection ? (
-                <Text style={[s.timeNote, { color: projection.lateMin > ON_TIME_GRACE_MIN ? '#B42318' : '#15803D', fontWeight: '700' }]}>
-                  {`Projected ${f.smart(projection.projected)} · ${projection.lateMin > ON_TIME_GRACE_MIN ? `${minutesText(projection.lateMin)} late` : 'on time'}`}
+                <Text style={[s.timeNote, { color: projection.tone === 'bad' ? '#B42318' : projection.tone === 'warn' ? '#B45309' : '#15803D', fontWeight: '700' }]}>
+                  {projection.text}
                 </Text>
               ) : null}
               {st.actual_arrival ? (() => {
