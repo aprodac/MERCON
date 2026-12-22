@@ -66,6 +66,8 @@ export interface StatusTrip {
     /** "40 min late" — shown when it runs late against the plan. */
     late?: string | null;
   } | null;
+  /** The truck reached a stop and is still there (shared-types truckStandingAt): no ETA, "Arrived at …". */
+  arrivedAt?: { place: string; time: string } | null;
   /** The planned arrival, when there is no live ETA ("14:20"). */
   plannedArrival?: string | null;
   /** When it was delivered, for a finished trip ("13:52"). */
@@ -150,6 +152,10 @@ function updateLines(t: StatusTrip): string[] {
   lines.push(`Route: ${routeText(t)}`);
 
   const done = t.status === 'Completed' || t.status === 'Invoiced';
+  if (!done && t.status !== 'Cancelled' && t.arrivedAt) {
+    lines.push(`Status: Arrived at ${up(t.arrivedAt.place)} · ${t.arrivedAt.time}`);
+    return [...lines, ...noteLines(t)];
+  }
   if (!done && t.status !== 'Cancelled') {
     if (t.eta) {
       if (t.eta.kmLeft != null) lines.push(`Distance left: ${Math.round(t.eta.kmLeft)} KM${t.eta.to ? ` TO ${up(t.eta.to)}` : ''}`);
