@@ -18,6 +18,7 @@ import {
   VehiclePagination,
   VehiclesHeader,
   VehiclesListHeader,
+  VehicleSizeTabs,
   VehicleStatusTabs,
 } from '../components';
 import { useVehicleFilters, useVehicleSearch, useVehicles } from '../hooks';
@@ -28,12 +29,12 @@ export default function VehiclesScreen() {
   const [page, setPage] = useState(1);
 
   const { query, debouncedQuery, setQuery } = useVehicleSearch();
-  const { status, setStatus } = useVehicleFilters();
+  const { status, setStatus, size, setSize } = useVehicleFilters();
 
-  // Reset to page 1 whenever search query or status filter changes
+  // Reset to page 1 whenever search query, status or size filter changes
   useEffect(() => {
     setPage(1);
-  }, [debouncedQuery, status]);
+  }, [debouncedQuery, status, size]);
 
   const {
     vehicles,
@@ -47,9 +48,9 @@ export default function VehiclesScreen() {
     isFetching,
     hasNextPage,
     hasPrevPage,
-  } = useVehicles({ search: debouncedQuery, status, page });
+  } = useVehicles({ search: debouncedQuery, status, size, page });
 
-  const isFiltered = Boolean(debouncedQuery || status);
+  const isFiltered = Boolean(debouncedQuery || status || size);
 
   const openVehicle = (vehicle: VehicleListItem) => {
     router.push({ pathname: '/vehicle-details', params: { id: vehicle.id } });
@@ -76,6 +77,7 @@ export default function VehiclesScreen() {
           ListHeaderComponent={
             <View style={listPage.header}>
               <VehicleStatusTabs value={status} onChange={setStatus} />
+              <VehicleSizeTabs value={size} onChange={setSize} />
               <ListSearch
                 value={query}
                 onChangeText={setQuery}
@@ -102,7 +104,7 @@ export default function VehiclesScreen() {
             ) : isFiltered ? (
               <EmptyState
                 title={debouncedQuery ? `No vehicles match "${debouncedQuery}"` : 'No matching vehicles'}
-                subtitle="Try adjusting your search query or status filter."
+                subtitle="Try adjusting your search, status or size filter."
                 Icon={Truck}
                 className="mt-8"
               />

@@ -4,6 +4,7 @@ import AssistantToggle from '@/components/assistant/AssistantToggle';
 import { 
   Bell, 
   Truck, 
+  Timer,
   Users, 
   Menu, 
   ArrowLeft, 
@@ -59,6 +60,8 @@ interface RouteIconInfo {
 function getRouteIcon(pathname: string, title?: string): RouteIconInfo | null {
   const path = pathname.toLowerCase();
   const t = (title || '').toLowerCase();
+
+  if (path.startsWith('/transit-times')) return { icon: Timer, colorClass: 'text-orange-500 dark:text-orange-400' };
 
   // 1. Trips
   if (path.includes('/trips/monthly') || t.includes('monthly trip')) {

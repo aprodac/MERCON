@@ -39,6 +39,8 @@ export interface RawVehicle {
   asset_type: AssetType;
   status: AssetStatus;
   capacity_kg: number;
+  model_name?: string | null;
+  model_year?: number | null;
   current_odometer: number;
   trailer_number: string | null;
   trailer_type: string | null;
@@ -65,6 +67,8 @@ export interface VehicleKpiResponse {
   available: number;
   onTrip: number;
   maintenance: number;
+  /** The truck sizes in the fleet ("5 TON", "10 TON"), smallest first. */
+  sizes: string[];
 }
 
 export const vehiclesApi = {
@@ -73,6 +77,7 @@ export const vehiclesApi = {
     per_page?: number;
     search?: string;
     status?: AssetStatus | null;
+    size?: string | null;
   }): Promise<RawVehicleListResponse> {
     const response = await api.get('/vehicles', {
       params: {
@@ -80,6 +85,7 @@ export const vehiclesApi = {
         per_page: params.per_page ?? 10,
         search: params.search || undefined,
         status: params.status || undefined,
+        size: params.size || undefined,
       },
     });
     return { data: response.data.data, meta: response.data.meta };
@@ -93,6 +99,7 @@ export const vehiclesApi = {
       available: res.available ?? 0,
       onTrip: res.onTrip ?? 0,
       maintenance: res.maintenance ?? 0,
+      sizes: res.sizes ?? [],
     };
   },
 };

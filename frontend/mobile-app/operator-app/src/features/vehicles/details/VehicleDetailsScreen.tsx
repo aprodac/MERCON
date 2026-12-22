@@ -28,6 +28,7 @@ import { VehicleLocationMap, mapsUrl } from './VehicleLocationMap';
 import { daysUntil, slotState, useVehicleDetail } from './useVehicleDetail';
 import { vehicleDetailApi, type VehicleDocSlot, type VehicleMonth, type VehicleTrip } from './vehicleDetailApi';
 import { WorkshopSheet } from './WorkshopSheet';
+import { truckModelText } from '../services/vehiclesService';
 import { costsApi } from '../../costs/costsApi';
 import { periodRange } from '../../reports/reportModel';
 
@@ -420,6 +421,7 @@ export default function VehicleDetailsScreen() {
                   </TouchableOpacity>
                 ) : null}
                 <FactRow label="Capacity" value={`${cls}  ·  ${(vehicle.capacity_kg || 0).toLocaleString('en-US')} kg`} />
+                {truckModelText(vehicle) ? <FactRow label="Model" value={truckModelText(vehicle)!} /> : null}
                 <FactRow label="Tailgate" value={vehicle.has_tailgate ? 'Yes' : 'No'} />
                 {vehicle.trailer_number ? (
                   <FactRow

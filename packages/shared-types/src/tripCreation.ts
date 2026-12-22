@@ -50,20 +50,27 @@ export function normalizeTruckClass(val?: string | null): string {
   return '10 TON';
 }
 
+/** The truck classes by capacity: over `over` kg, up to `upTo` (null = no limit). An 8-ton truck is its own class. */
+export const TRUCK_CLASS_RANGES: { truckClass: string; over: number; upTo: number | null }[] = [
+  { truckClass: '3-4 TON', over: 0, upTo: 4000 },
+  { truckClass: '5 TON', over: 4000, upTo: 5000 },
+  { truckClass: '8 TON', over: 5000, upTo: 8000 },
+  { truckClass: '10 TON', over: 8000, upTo: 10000 },
+  { truckClass: '20 TON', over: 10000, upTo: 20000 },
+  { truckClass: '40 FEET', over: 20000, upTo: null },
+];
+export const truckClassRange = (truckClass: string) => TRUCK_CLASS_RANGES.find((r) => r.truckClass === truckClass) ?? null;
+export const truckClassOfCapacity = (kg: number | null | undefined): string | null =>
+  (kg != null && kg > 0 ? TRUCK_CLASS_RANGES.find((r) => kg > r.over && (r.upTo == null || kg <= r.upTo))!.truckClass : null);
+
+/** The truck models offered on the truck form; any other name can be typed (TestFlight 22 Dec). */
+export const TRUCK_MODELS = ['FTR', 'FSR', 'Dyna'];
+/** A truck's model year: 4 digits, 1970 to next year (the API checks the same). */
+export const isTruckYear = (v: string | number) => /^\d{4}$/.test(String(v)) && Number(v) >= 1970 && Number(v) <= new Date().getFullYear() + 1;
+
 /** A vehicle's class from its capacity, falling back to its asset type text. */
 export function truckClassOfVehicle(v: { capacity_kg?: number | null; asset_type?: string | null }): string {
-  const kg = v.capacity_kg;
-  if (kg != null && kg > 0) {
-    const tons = kg / 1000;
-    if (tons <= 4) return '3-4 TON';
-    if (tons <= 5) return '5 TON';
-    // An 8-ton truck is its own class — it used to round up to "10 TON" and look like a fit.
-    if (tons <= 8) return '8 TON';
-    if (tons <= 10) return '10 TON';
-    if (tons <= 20) return '20 TON';
-    return '40 FEET';
-  }
-  return normalizeTruckClass(v.asset_type);
+  return truckClassOfCapacity(v.capacity_kg) ?? normalizeTruckClass(v.asset_type);
 }
 
 /* ─── Route ─────────────────────────────────────────────────────────────── */

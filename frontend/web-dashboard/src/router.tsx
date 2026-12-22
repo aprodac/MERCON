@@ -86,6 +86,7 @@ const MaintenanceEditorPage   = lazyWithRetry(() => import('@/pages/maintenance/
 const CustomerListPage        = lazyWithRetry(() => import('@/pages/customers/CustomerListPage'));
 const CustomerDetailsPage     = lazyWithRetry(() => import('@/pages/customers/CustomerDetailsPage'));
 const AddCustomerPage         = lazyWithRetry(() => import('@/pages/customers/AddCustomerPage'));
+const TransitTimesPage        = lazyWithRetry(() => import('@/pages/transit/TransitTimesPage'));
 const EditCustomerPage        = lazyWithRetry(() => import('@/pages/customers/EditCustomerPage'));
 
 const LocationListPage        = lazyWithRetry(() => import('@/pages/locations/LocationListPage'));
@@ -387,6 +388,7 @@ export default function AppRouter() {
 
             {/* Customers */}
             <Route path="/customers"                          element={<RequireModule moduleKey="customers"><CustomerListPage /></RequireModule>} />
+            <Route path="/transit-times"                      element={<RequireModule moduleKey="customers"><TransitTimesPage /></RequireModule>} />
             <Route path="/customers/new"                      element={<RequireModule moduleKey="customers"><AddCustomerPage /></RequireModule>} />
             <Route path="/customers/:id"                      element={<RequireModule moduleKey="customers"><WithIdKey Page={CustomerDetailsPage} /></RequireModule>} />
             <Route path="/customers/:id/edit"                 element={<RequireModule moduleKey="customers"><EditCustomerPage /></RequireModule>} />

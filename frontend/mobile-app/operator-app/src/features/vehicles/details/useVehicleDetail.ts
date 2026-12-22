@@ -22,7 +22,8 @@ export function daysUntil(iso?: string | null): number | null {
 export type SlotState = DocState | 'missing';
 /** A slot's state — the web's getSlotStatusFromDoc: no document = missing, otherwise by expiry (≤30 days = expiring). */
 export function slotState(x: VehicleDocSlot): SlotState {
-  if (!x.document) return 'missing';
+  // MISSING also when the paper's file is gone from the server: it can't be opened, so it isn't valid.
+  if (!x.document || x.status === 'MISSING') return 'missing';
   const days = daysUntil(x.document.expiry_date);
   if (days === null) return 'none';
   if (days <= 0) return 'expired';

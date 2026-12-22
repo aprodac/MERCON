@@ -396,6 +396,9 @@ model Vehicle {
   asset_type          AssetType
   status              AssetStatus @default(Available)
   capacity_kg         Int
+  /// The truck's model as the office calls it (FTR, FSR, Dyna…) and its model year.
+  model_name          String?
+  model_year          Int?
   current_odometer    Float       @default(0.0)
   // When current_odometer was last changed — drives the "reading is stale,
   // ask the operator to update it" prompt. Null means never recorded.

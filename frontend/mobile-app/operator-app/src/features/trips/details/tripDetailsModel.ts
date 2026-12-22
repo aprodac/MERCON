@@ -77,6 +77,22 @@ export function nextActionFor(status: TripStatus | string): NextAction | null {
   }
 }
 
+/**
+ * What the bottom bar of a finished trip says, where a running one has "Confirm delivery"
+ * (TestFlight 22 Dec, TRP-0548: "farmans trip not showing complete trip option" — it was closed the
+ * day before, and nothing said so). Stops with no time are named, and can be filled in.
+ */
+export function finishedBar(t: OperatorTripDetail, f: Formatters): { title: string; note: string; stopId: string | null } | null {
+  if (t.status !== 'Completed' && t.status !== 'Invoiced') return null;
+  const title = `Completed${t.actual_end ? ` ${f.dateTime(t.actual_end)}` : ''}`;
+  if (t.status === 'Invoiced') return { title, note: 'Invoiced', stopId: null };
+  const stops = sortedStops(t);
+  const untimed = dutyOf(t) || t.is_third_party ? [] : stops.filter((st) => !st.actual_arrival && !st.actual_departure);
+  if (!untimed.length) return { title, note: 'Nothing left to confirm', stopId: null };
+  const name = stopName(untimed[0], stops.indexOf(untimed[0]));
+  return { title, note: untimed.length === 1 ? `No time saved at ${name}` : `No time saved at ${untimed.length} stops`, stopId: untimed[0].id };
+}
+
 /** Driver and truck can still be changed (the server refuses it on a finished trip). */
 export const canChangeAssignment = (t: OperatorTripDetail) =>
   !t.is_third_party && !['Completed', 'Invoiced', 'Cancelled'].includes(t.status);

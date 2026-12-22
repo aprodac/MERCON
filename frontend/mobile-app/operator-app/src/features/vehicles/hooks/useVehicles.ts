@@ -9,15 +9,16 @@ const PAGE_SIZE = 10;
 interface UseVehiclesParams {
   search?: string;
   status?: AssetStatus | null;
+  size?: string | null;
   sort?: VehicleSortOption;
   page?: number;
 }
 
 /** Paginated vehicle list (10 per page) — search/status/page reload from backend. */
-export function useVehicles({ search = '', status = null, sort = 'plate', page = 1 }: UseVehiclesParams) {
+export function useVehicles({ search = '', status = null, size = null, sort = 'plate', page = 1 }: UseVehiclesParams) {
   const query = useQuery({
-    queryKey: ['vehicles', 'list', search, status, page],
-    queryFn: () => vehiclesApi.getVehicles({ page, per_page: PAGE_SIZE, search, status }),
+    queryKey: ['vehicles', 'list', search, status, size, page],
+    queryFn: () => vehiclesApi.getVehicles({ page, per_page: PAGE_SIZE, search, status, size }),
   });
 
   const rawVehicles = query.data?.data ?? [];

@@ -22,7 +22,7 @@ import { ComboboxOption } from '@/components/ui/combobox';
 import { useTripBatchGridState } from '@/hooks/useTripBatchGridState';
 import { useTripFileImportState } from '@/hooks/useTripFileImportState';
 import { useTripRateLookup } from '@/hooks/useTripRateLookup';
-import { useTripSlotsState } from '@/hooks/useTripSlotsState';
+import { applySlotChanges, useTripSlotsState } from '@/hooks/useTripSlotsState';
 import { useTripDraftStorage } from '@/hooks/useTripDraftStorage';
 import { useTripSubmission } from '@/hooks/useTripSubmission';
 import { useTripAccelerators } from '@/hooks/useTripAccelerators';
@@ -583,9 +583,9 @@ export function useCreateTripForm() {
             })
           );
 
-          if (JSON.stringify(updatedSlots) !== JSON.stringify(contractSlotsRef.current)) {
-            setContractSlots(updatedSlots);
-          }
+          // Only what the lookup changed: the slot may have moved on meanwhile (its arrival filled in,
+          // another time picked), and writing the old copy back undid that.
+          setContractSlots((prev) => applySlotChanges(prev, currentSlots, updatedSlots));
         })
         .catch((err) => console.error('Quotation service import error:', err));
     },

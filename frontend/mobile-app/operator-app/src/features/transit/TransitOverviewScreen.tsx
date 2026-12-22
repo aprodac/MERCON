@@ -1,8 +1,9 @@
 /**
  * Route: /transit — Transit times (side menu). Every customer's quotation
- * routes on one page, each route once (with a small drawing of it) and its Given TT — what Create trip
- * plans for new trips, in every truck size — the actual average of the last
- * 90 days and how it compares. Admin / Operator set the Given TT, use the
+ * routes on one page, one card per complete trip: the way out and its way back together, not a
+ * card per leg (TestFlight 22 Dec: "Show complete trip not leg sets"). Each leg keeps its own Given
+ * TT — what Create trip plans for new trips, in every truck size — next to the actual average of
+ * the last 90 days and how it compares. Admin / Operator set the Given TT, use the
  * actual average or reset it right here; a customer's own Transit times page
  * keeps the per-trip detail.
  */
@@ -22,10 +23,10 @@ import { Card, INK, MUTED, PAGE, tap } from '../trips/details/components/parts';
 import { niceName } from '../trips/create/components/ui';
 import { TransitSheet } from '../trips/create/components/TransitSheet';
 import { RouteSketch } from './RouteSketch';
-import { TONE, hm, overText, overviewRoutes, quotationRouteMatches, routeKm, routeTone, type OverviewRoute } from './transitModel';
+import { TONE, completeTrips, hm, overText, overviewRoutes, quotationRouteMatches, routeKm, routeTone, runsLate, type CompleteTrip, type OverviewRoute } from './transitModel';
 
 type Filter = 'all' | 'set' | 'unset' | 'late';
-const FILTERS: [Filter, string][] = [['all', 'All'], ['set', 'Given TT set'], ['unset', 'Not set'], ['late', 'Running late']];
+const FILTERS: [Filter, string][] = [['all', 'All'], ['set', 'TT set'], ['unset', 'Not set'], ['late', 'Running late']];
 export default function TransitOverviewScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -41,14 +42,16 @@ export default function TransitOverviewScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
 
-  const late = (r: OverviewRoute) => { const t = routeTone(r); return t === TONE.amber || t === TONE.red; };
-  const routes = useMemo(() => all.filter((r) =>
-    (!customer || r.customerId === customer)
-    && (filter === 'all' || (filter === 'set' ? r.saved : filter === 'unset' ? !r.saved : late(r)))
-    && (quotationRouteMatches(r, search) || r.customerName.toLowerCase().includes(search.trim().toLowerCase()))), [all, customer, filter, search]);
-  const picked = routes.find((r) => r.uid === pickedId) ?? null;
-  const customers = useMemo(() => (q.data ?? []).map((c) => ({ id: c.customerId, name: c.name, n: all.filter((r) => r.customerId === c.customerId).length })), [q.data, all]);
-  const kpi = { routes: all.length, set: all.filter((r) => r.saved).length, late: all.filter(late).length };
+  // A trip counts as set once every leg has its TT, and late when any leg runs late.
+  const isSet = (t: CompleteTrip) => t.legs.every((l) => l.saved);
+  const isLate = (t: CompleteTrip) => t.legs.some(runsLate);
+  const allTrips = useMemo(() => completeTrips(all), [all]);
+  const trips = useMemo(() => allTrips.filter((t) =>
+    (!customer || t.legs[0].customerId === customer)
+    && (filter === 'all' || (filter === 'set' ? isSet(t) : filter === 'unset' ? !isSet(t) : isLate(t)))
+    && t.legs.some((r) => quotationRouteMatches(r, search) || r.customerName.toLowerCase().includes(search.trim().toLowerCase()))), [allTrips, customer, filter, search]);
+  const customers = useMemo(() => (q.data ?? []).map((c) => ({ id: c.customerId, name: c.name, n: allTrips.filter((t) => t.legs[0].customerId === c.customerId).length })), [q.data, allTrips]);
+  const kpi = { routes: allTrips.length, set: allTrips.filter(isSet).length, late: allTrips.filter(isLate).length };
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['transit'] });
   const run = async (r: OverviewRoute, work: () => Promise<void>, ok: string, fail: string) => {
@@ -85,11 +88,11 @@ export default function TransitOverviewScreen() {
       >
         <View style={s.kpis}>
           <Kpi value={q.data ? String(kpi.routes) : '—'} label="Routes" />
-          <Kpi value={q.data ? String(kpi.set) : '—'} label="Given TT set" tone="#1F4FD1" />
+          <Kpi value={q.data ? String(kpi.set) : '—'} label="TT set" tone="#1F4FD1" />
           <Kpi value={q.data ? String(kpi.late) : '—'} label="Running late" tone={kpi.late ? TONE.red.fg : undefined} />
         </View>
 
-        <Text style={s.hint}>Tap a route to set its Given TT.</Text>
+        <Text style={s.hint}>Each card is the complete trip. Tap the way out or the way back to set its TT.</Text>
 
         <View style={s.search}>
           <Search size={16} color={MUTED} />
@@ -107,7 +110,7 @@ export default function TransitOverviewScreen() {
 
         {customers.length > 1 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>
-            <Pill label={`All customers · ${all.length}`} on={!customer} onPress={() => setCustomer(null)} />
+            <Pill label={`All customers · ${allTrips.length}`} on={!customer} onPress={() => setCustomer(null)} />
             {customers.map((c) => <Pill key={c.id} label={`${niceName(c.name)} · ${c.n}`} on={customer === c.id} onPress={() => setCustomer(customer === c.id ? null : c.id)} />)}
           </ScrollView>
         ) : null}
@@ -124,90 +127,50 @@ export default function TransitOverviewScreen() {
           </View>
         ) : !all.length ? (
           <EmptyState title="No routes yet" subtitle="A customer's quotation with a pickup and drop-off adds its route here." Icon={RouteIcon} />
-        ) : !routes.length ? (
+        ) : !trips.length ? (
           <EmptyState title="No route matches" subtitle="Change the search or the filters." />
         ) : (
-          routes.map((r) => {
-            const tone = r.saved ? routeTone(r) : null;
-            const on = r.uid === picked?.uid;
-            const km = routeKm(r.points);
-            const actual5 = r.actualAvgMin != null ? Math.round(r.actualAvgMin / 5) * 5 : null;
-            const offerActual = actual5 != null && r.trips >= 3 && actual5 !== r.givenMin && r.source !== 'duty';
-            return (
-              <TouchableOpacity key={r.uid} activeOpacity={0.85} onPress={() => pick(r)} accessibilityRole="button" accessibilityLabel={`${r.from} to ${r.to}, ${r.customerName}`}>
-                <Card style={[s.card, on && s.cardOn, tone && !on ? { borderLeftWidth: 4, borderLeftColor: tone.fg } : null]}>
-                  <View style={s.top}>
-                    <RouteSketch points={r.points} selected={on} />
-                    <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                      <Text style={s.route} numberOfLines={2}>{`${niceName(r.from)} → ${niceName(r.to)}`}</Text>
-                      <Text style={s.customer} numberOfLines={1}>{niceName(r.customerName)}</Text>
-                      <View style={s.tags}>
-                        {r.leg === 'return' ? <Tag text="Way back" /> : null}
-                        {r.source === 'duty' ? <Tag text="Duty line" /> : null}
-                        {r.via ? <Tag text={`${r.via} stop${r.via === 1 ? '' : 's'} between`} /> : null}
-                        {km ? <Tag text={`~${km} km`} /> : null}
-                      </View>
-                    </View>
-                    <View style={s.given}>
-                      <Text style={s.givenLabel}>Given TT</Text>
-                      <Text style={[s.givenValue, !r.saved && { color: MUTED, fontSize: 15 }]}>{r.saved ? hm(r.givenMin) : 'No TT set'}</Text>
-                      {r.saved ? <Text style={s.givenSub}>set by you</Text> : null}
-                    </View>
-                  </View>
-
-                  <View style={s.stats}>
-                    <View style={s.stat}>
-                      <Text style={s.statLabel}>Actual avg</Text>
-                      <View style={[s.pill, tone && { backgroundColor: tone.bg }]}><Text style={[s.statValue, tone && { color: tone.fg }]}>{hm(r.actualAvgMin)}</Text></View>
-                    </View>
-                    <View style={s.stat}>
-                      <Text style={s.statLabel}>Against TT</Text>
-                      <Text style={[s.statValue, tone && { color: tone.fg }]}>{r.trips && r.saved ? overText(r.actualAvgMin, r.givenMin) || '—' : '—'}</Text>
-                    </View>
-                    <View style={[s.stat, { flex: 0.8 }]}>
-                      <Text style={s.statLabel}>Trips · 90 d</Text>
-                      <Text style={s.statValue}>{r.trips}</Text>
-                    </View>
-                  </View>
-                  <Text style={s.quotes} numberOfLines={1}>{`Quotations ${r.quotes.join(' · ')}`}</Text>
-
-                  {on ? (
-                    <View style={[s.actions, busy === r.uid && { opacity: 0.5 }]} pointerEvents={busy ? 'none' : 'auto'}>
-                      {canSet ? (
-                        <>
-                          <TouchableOpacity style={[s.btn, s.btnMain]} onPress={() => { tap(); setEditing(r); }} accessibilityRole="button">
-                            <SquarePen size={14} color={Colors.white} strokeWidth={2.4} />
-                            <Text style={[s.btnText, { color: Colors.white }]}>Set TT</Text>
+          trips.map((t) => (
+            <TripCard key={t.uid} trip={t} pickedId={pickedId} onPick={pick}>
+              {(r) => {
+                const actual5 = r.actualAvgMin != null ? Math.round(r.actualAvgMin / 5) * 5 : null;
+                const offerActual = actual5 != null && r.trips >= 3 && actual5 !== r.givenMin && r.source !== 'duty';
+                return (
+                  <View style={[s.actions, busy === r.uid && { opacity: 0.5 }]} pointerEvents={busy ? 'none' : 'auto'}>
+                    {canSet ? (
+                      <>
+                        <TouchableOpacity style={[s.btn, s.btnMain]} onPress={() => { tap(); setEditing(r); }} accessibilityRole="button">
+                          <SquarePen size={14} color={Colors.white} strokeWidth={2.4} />
+                          <Text style={[s.btnText, { color: Colors.white }]}>{r.saved ? 'Change TT' : 'Set TT'}</Text>
+                        </TouchableOpacity>
+                        {offerActual ? (
+                          <TouchableOpacity style={s.btn} onPress={() => { tap(); save(r, actual5!); }} accessibilityRole="button">
+                            <Text style={s.btnText}>Use actual {hm(actual5)}</Text>
                           </TouchableOpacity>
-                          {offerActual ? (
-                            <TouchableOpacity style={s.btn} onPress={() => { tap(); save(r, actual5!); }} accessibilityRole="button">
-                              <Text style={s.btnText}>Use actual {hm(actual5)}</Text>
-                            </TouchableOpacity>
-                          ) : null}
-                          {r.saved ? (
-                            <TouchableOpacity style={s.btn} onPress={() => { tap(); reset(r); }} accessibilityRole="button">
-                              <RotateCcw size={14} color={INK} strokeWidth={2.4} />
-                              <Text style={s.btnText}>Reset</Text>
-                            </TouchableOpacity>
-                          ) : null}
-                        </>
-                      ) : null}
-                      <TouchableOpacity
-                        style={s.btn}
-                        onPress={() => { tap(); router.push({ pathname: '/transit-times', params: { customerId: r.customerId, customerName: r.customerName } }); }}
-                        accessibilityRole="button"
-                      >
-                        <Text style={s.btnText}>Trips & detail</Text>
-                        <ChevronRight size={14} color={INK} />
-                      </TouchableOpacity>
-                    </View>
-                  ) : null}
-                </Card>
-              </TouchableOpacity>
-            );
-          })
+                        ) : null}
+                        {r.saved ? (
+                          <TouchableOpacity style={s.btn} onPress={() => { tap(); reset(r); }} accessibilityRole="button">
+                            <RotateCcw size={14} color={INK} strokeWidth={2.4} />
+                            <Text style={s.btnText}>Reset</Text>
+                          </TouchableOpacity>
+                        ) : null}
+                      </>
+                    ) : null}
+                    <TouchableOpacity
+                      style={s.btn}
+                      onPress={() => { tap(); router.push({ pathname: '/transit-times', params: { customerId: r.customerId, customerName: r.customerName } }); }}
+                      accessibilityRole="button"
+                    >
+                      <Text style={s.btnText}>Trips & detail</Text>
+                      <ChevronRight size={14} color={INK} />
+                    </TouchableOpacity>
+                  </View>
+                );
+              }}
+            </TripCard>
+          ))
         )}
-        {routes.length ? (
+        {trips.length ? (
           <View style={s.legend}>
             {([['green', '≤ 15 min over'], ['amber', '≤ 1 h over'], ['red', 'later']] as const).map(([t, l]) => (
               <View key={t} style={s.legendItem}><View style={[s.legendDot, { backgroundColor: TONE[t].fg }]} /><Text style={s.legendText}>{l}</Text></View>
@@ -226,6 +189,66 @@ export default function TransitOverviewScreen() {
       />
       <Toast visible={Boolean(toast)} message={toast?.text ?? ''} type={toast?.error ? 'error' : 'success'} onDismiss={() => setToast(null)} />
     </SafeAreaView>
+  );
+}
+
+/** One complete trip: the route with its whole TT on top, then a row for each leg; the tapped leg opens its actions. */
+function TripCard({ trip, pickedId, onPick, children }: { trip: CompleteTrip; pickedId: string | null; onPick: (r: OverviewRoute) => void; children: (r: OverviewRoute) => React.ReactNode }) {
+  const out = trip.legs[0];
+  const kms = trip.legs.map((l) => routeKm(l.points));
+  const km = kms.every((k) => k != null) ? kms.reduce<number>((a, k) => a + k!, 0) : null;
+  const via = trip.legs.reduce((a, l) => a + l.via, 0);
+  const setLegs = trip.legs.filter((l) => l.saved).length;
+  const quotes = [...new Set(trip.legs.flatMap((l) => l.quotes))];
+  return (
+    <Card style={s.card}>
+      <View style={s.top}>
+        <RouteSketch points={out.points} />
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+          <Text style={s.route} numberOfLines={2}>{`${niceName(out.from)} ${trip.round ? '⇄' : '→'} ${niceName(out.to)}`}</Text>
+          <Text style={s.customer} numberOfLines={1}>{niceName(out.customerName)}</Text>
+          <View style={s.tags}>
+            <Tag text={out.source === 'duty' ? 'Duty line' : trip.round ? 'Round trip' : out.leg === 'return' ? 'Way back only' : 'One way'} />
+            {via ? <Tag text={`${via} stop${via === 1 ? '' : 's'} between`} /> : null}
+            {km ? <Tag text={`~${km} km`} /> : null}
+          </View>
+        </View>
+        <View style={s.given}>
+          <Text style={s.givenLabel}>{trip.round ? 'Total TT' : 'Given TT'}</Text>
+          <Text style={[s.givenValue, trip.givenMin == null && { color: MUTED, fontSize: 15 }]}>{trip.givenMin != null ? hm(trip.givenMin) : setLegs ? `${setLegs} of ${trip.legs.length} set` : 'No TT set'}</Text>
+          {trip.actualMin != null ? <Text style={s.givenSub}>{`took ${hm(trip.actualMin)}`}</Text> : null}
+        </View>
+      </View>
+
+      <View style={s.legs}>
+        <View style={s.legRow}>
+          <Text style={[s.statLabel, s.legCol]}>Leg</Text>
+          <Text style={[s.statLabel, s.num]}>Given TT</Text>
+          <Text style={[s.statLabel, s.num]}>Actual avg</Text>
+          <Text style={[s.statLabel, s.num]}>Against TT</Text>
+        </View>
+        {trip.legs.map((r) => {
+          const tone = r.saved ? routeTone(r) : null;
+          const on = r.uid === pickedId;
+          return (
+            <View key={r.uid} style={[s.leg, on && s.legOn]}>
+              <TouchableOpacity activeOpacity={0.7} onPress={() => onPick(r)} style={s.legRow} accessibilityRole="button" accessibilityState={{ expanded: on }}
+                accessibilityLabel={`${r.leg === 'return' ? 'Way back' : 'Way out'}, ${r.from} to ${r.to}, ${r.customerName}`}>
+                <View style={s.legCol}>
+                  <Text style={s.legName} numberOfLines={1}>{r.leg === 'return' ? 'Way back' : 'Way out'}</Text>
+                  <Text style={s.legTrips} numberOfLines={1}>{`${r.trips} trip${r.trips === 1 ? '' : 's'} · 90 d`}</Text>
+                </View>
+                <Text style={[s.legValue, s.num, r.saved ? { color: '#1F4FD1' } : s.legUnset]} numberOfLines={1}>{r.saved ? hm(r.givenMin) : 'Not set'}</Text>
+                <Text style={[s.legValue, s.num]} numberOfLines={1}>{hm(r.actualAvgMin)}</Text>
+                <Text style={[s.legValue, s.num, tone && { color: tone.fg }]} numberOfLines={1}>{r.trips && r.saved ? overText(r.actualAvgMin, r.givenMin) || '—' : '—'}</Text>
+              </TouchableOpacity>
+              {on ? children(r) : null}
+            </View>
+          );
+        })}
+      </View>
+      <Text style={s.quotes} numberOfLines={1}>{`Quotations ${quotes.join(' · ')}`}</Text>
+    </Card>
   );
 }
 
@@ -274,7 +297,6 @@ const s = StyleSheet.create({
   retry: { backgroundColor: INK, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 10 },
   retryText: { color: Colors.white, fontWeight: '800' },
   card: { padding: 12, gap: 10 },
-  cardOn: { borderWidth: 2, borderColor: '#1F4FD1' },
   top: { flexDirection: 'row', gap: 12, alignItems: 'center' },
   route: { fontSize: 15, fontWeight: '800', color: INK },
   customer: { fontSize: 12.5, fontWeight: '700', color: MUTED },
@@ -285,13 +307,19 @@ const s = StyleSheet.create({
   givenLabel: { fontSize: 10.5, fontWeight: '800', color: MUTED, textTransform: 'uppercase', letterSpacing: 0.4 },
   givenValue: { fontSize: 20, fontWeight: '800', color: '#1F4FD1' },
   givenSub: { fontSize: 10.5, fontWeight: '600', color: MUTED },
-  stats: { flexDirection: 'row', gap: 10, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F0F0F2' },
-  stat: { flex: 1, gap: 3 },
-  statLabel: { fontSize: 10.5, fontWeight: '700', color: MUTED, textTransform: 'uppercase', letterSpacing: 0.4 },
-  statValue: { fontSize: 15, fontWeight: '800', color: INK },
-  pill: { alignSelf: 'flex-start', paddingHorizontal: 7, paddingVertical: 1, borderRadius: 7, marginLeft: -7 },
+  legs: { gap: 6, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#F0F0F2' },
+  leg: { borderRadius: 12, backgroundColor: '#F7F7F9', borderWidth: 1.5, borderColor: '#F7F7F9', paddingVertical: 9, gap: 10 },
+  legOn: { borderColor: '#1F4FD1', backgroundColor: '#F5F8FF' },
+  legRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10 },
+  legCol: { flex: 1.25, minWidth: 0 },
+  num: { flex: 1, textAlign: 'right' },
+  legName: { fontSize: 14, fontWeight: '700', color: INK },
+  legTrips: { fontSize: 11.5, color: MUTED, marginTop: 1 },
+  legValue: { fontSize: 14.5, fontWeight: '800', color: INK },
+  legUnset: { color: MUTED, fontSize: 13, fontWeight: '700' },
+  statLabel: { fontSize: 10, fontWeight: '700', color: MUTED, textTransform: 'uppercase', letterSpacing: 0.2 },
   quotes: { fontSize: 11.5, fontWeight: '600', color: MUTED },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 10 },
   btn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, backgroundColor: '#F1F1F3' },
   btnMain: { backgroundColor: INK },
   btnText: { fontSize: 13, fontWeight: '800', color: INK },

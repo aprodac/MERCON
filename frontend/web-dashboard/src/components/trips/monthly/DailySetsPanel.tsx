@@ -176,7 +176,7 @@ export default function DailySetsPanel() {
             <div className="flex flex-wrap items-center gap-4">
               <Logo name={customerName} src={chosenCustomer?.logo} size="size-14" />
               <div className="min-w-0 flex-1">
-                <h2 className="truncate text-xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">{niceName(customerName)}</h2>
+                <h2 className="text-lg break-words sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">{niceName(customerName)}</h2>
                 <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
                   <span>{heading(day)} · set of {counts.total}</span>
                   {span && (
@@ -210,7 +210,7 @@ export default function DailySetsPanel() {
           </section>
 
           {/* One card per truck, in loading order; a line marks the loads after midnight. */}
-          <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
             {trips.map((t, i) => {
               const chip = setStatusChip(t, tz);
               const lt = loadingTime(t, day, tz);
@@ -234,18 +234,18 @@ export default function DailySetsPanel() {
                       <Face name={t.driver?.name ?? '?'} src={t.driver?.avatar_url} className="size-11 text-xs" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className={cn('truncate text-sm font-extrabold', t.driver ? 'text-slate-900 dark:text-slate-100' : 'text-amber-700')}>{t.driver?.name ?? 'No driver yet'}</p>
-                      <p className="mt-0.5 flex items-center gap-1.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                      <p className={cn('text-sm font-extrabold break-words', t.driver ? 'text-slate-900 dark:text-slate-100' : 'text-amber-700')}>{t.driver?.name ?? 'No driver yet'}</p>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                         <Truck className="size-3.5 shrink-0" />
                         <span className={cn('font-mono', !t.vehicle && 'text-amber-700')}>{t.vehicle?.plate_number ?? 'No truck'}</span>
                         {t.vehicle_type && <span className="rounded bg-slate-100 px-1.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{t.vehicle_type}</span>}
                       </p>
-                      <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                      <p className="mt-0.5 text-xs break-words text-slate-500 dark:text-slate-400">
                         {statusHeadline({ from: formatLocationClean(t.origin), to: formatLocationClean(t.destination), vehicleClass: null, lineType: t.rate_category })}
                       </p>
                       {/* Where it is: loaded at, last stop done, next stop and its due time by the TT */}
                       {progress && (
-                        <p className="mt-1 truncate text-[11px] font-semibold text-slate-700 dark:text-slate-300" title={progress}>{progress}</p>
+                        <p className="mt-1 text-[11px] break-words font-semibold text-slate-700 dark:text-slate-300" title={progress}>{progress}</p>
                       )}
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -253,7 +253,7 @@ export default function DailySetsPanel() {
                         {lt ? lt.time : '—'}
                         {lt?.nextDay && <span className="ml-1 align-middle text-[10px] font-bold text-indigo-600">+1</span>}
                       </span>
-                      <span className={cn('max-w-[130px] truncate rounded-md px-2 py-0.5 text-[11px] font-bold', TONE[chip.tone])}>{chip.label}</span>
+                      <span className={cn('max-w-[130px] text-right rounded-md px-2 py-0.5 text-[11px] font-bold', TONE[chip.tone])}>{chip.label}</span>
                     </div>
                   </button>
                 </Fragment>

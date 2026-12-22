@@ -13,7 +13,8 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import type { OperatorTripDetail, TripPhase } from '../../../../lib/operator';
 import { transitLegs } from '@mercon/shared-types';
-import { formatDuration, transitTripOf, type Formatters } from '../tripDetailsModel';
+import { formatDuration, sortedStops, stopName, transitTripOf, type Formatters } from '../tripDetailsModel';
+import { niceName } from '../../create/components/ui';
 import { Card, INK, MUTED } from './parts';
 
 const GREEN = '#15803D';
@@ -34,7 +35,10 @@ function legClock(trip: OperatorTripDetail, phase: TripPhase, now: number) {
   const arrived = L.arrivedAt?.getTime() ?? NaN;
   const ended = Number.isFinite(arrived) || finished;
   const end = Number.isFinite(arrived) ? arrived : finished ? ms(trip.actual_end) : now;
+  const first = sortedStops(trip)[L.indexes[0]];
   return {
+    // A finished trip whose leg can't be timed: the stop that has no time (TestFlight 22 Dec, TRP-0548).
+    untimedFrom: finished && !Number.isFinite(start) && first ? niceName(stopName(first, L.indexes[0])) : null,
     label: legs.length > 1 ? (L.leg === 1 ? 'Way back' : 'Way out') : null,
     planned: L.ttMin,
     startIso: Number.isFinite(start) ? new Date(start).toISOString() : null,
@@ -80,7 +84,7 @@ export function TransitMeter({ trip, phase, f }: { trip: OperatorTripDetail; pha
           </Text>
         </>
       ) : (
-        <Text style={s.sub}>Not started yet · planned {formatDuration(c.planned * 60)}</Text>
+        <Text style={s.sub}>{c.untimedFrom ? `Can’t be worked out: ${c.untimedFrom} has no time` : phase === 'done' ? 'No times saved' : 'Not started yet'} · planned {formatDuration(c.planned * 60)}</Text>
       )}
     </Card>
   );

@@ -68,6 +68,7 @@ export function toVehicleListItem(raw: RawVehicle): VehicleListItem {
     assetType: raw.asset_type,
     status: raw.status,
     capacityKg: raw.capacity_kg ?? 0,
+    model: truckModelText(raw),
     currentOdometer: raw.current_odometer ?? 0,
     trailerNumber: raw.trailer_number ?? null,
     trailerType: raw.trailer_type ?? null,
@@ -80,6 +81,10 @@ export function toVehicleListItem(raw: RawVehicle): VehicleListItem {
     location,
   };
 }
+
+/** "FTR 2019", "FTR", "2019", or null. */
+export const truckModelText = (v: { model_name?: string | null; model_year?: number | null }): string | null =>
+  [v.model_name, v.model_year].filter(Boolean).join(' ') || null;
 
 export function formatOdometer(km: number | null | undefined): string {
   if (km === null || km === undefined || isNaN(km)) return '—';

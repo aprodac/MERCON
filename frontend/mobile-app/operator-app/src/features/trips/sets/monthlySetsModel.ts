@@ -6,7 +6,7 @@
  */
 import {
   autoSetDayOf, busiestMonthlyCustomer, customerOfTrip, dayInZone, isSetMoved, extraTripsOn, firstAfterMidnightIndex, fmtClock, lateText, loadingSpan, previousSetBanner, setCounts,
-  setHeadline, setKindCounts, setProgressLine, setStatusChip, setStatusKind, shiftDay, tripsInSet,
+  setDueText, setHeadline, setKindCounts, setProgressLine, setStatusChip, setStatusKind, shiftDay, tripsInSet,
   type MonthlyBoardCompany, type MonthlyBoardTrip, type SetChipTone, type SetStatusKind,
 } from '@mercon/shared-types';
 
@@ -26,7 +26,7 @@ export interface SetRow {
   autoDay: string;
   kind: SetStatusKind;
   chip: { label: string; tone: SetChipTone };
-  /** Right-hand status line: "Done 18:40", "ETA 23:10", "+1 day · in 9h". */
+  /** Right-hand status line: "Done 18:40", "Due 23:10" (by the TT), "+1 day · in 9h". */
   statusLine: string;
   /** When the truck really started, "11:05" (TestFlight 19 Dec: "show trip started time"). */
   startedAt: string | null;
@@ -68,8 +68,8 @@ const hoursUntil = (iso: string, now: number) => Math.max(0, Math.round((Date.pa
 function statusLineOf(t: MonthlyBoardTrip, kind: SetStatusKind, afterMidnight: boolean, tz: string, now: number): string {
   if (kind === 'done') return t.actual_end ? `Done ${fmtClock(t.actual_end, tz)}` : 'Done';
   if (kind === 'road' || kind === 'leg2') {
-    const eta = t.planned_end ? `ETA ${fmtClock(t.planned_end, tz)}` : '';
-    return [kind === 'leg2' ? 'Leg 2' : '', eta || (kind === 'road' ? 'On the road' : '')].filter(Boolean).join(' · ');
+    const due = setDueText(t, tz);
+    return [kind === 'leg2' ? 'Leg 2' : '', due || (kind === 'road' ? 'On the road' : '')].filter(Boolean).join(' · ');
   }
   if (kind === 'loading') return t.status === 'Loading' ? 'Loading' : 'Started · going to load';
   if (kind === 'delayed') return 'Delayed';

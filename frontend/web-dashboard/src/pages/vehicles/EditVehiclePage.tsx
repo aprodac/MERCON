@@ -1,4 +1,6 @@
 import { normalizeSaudiPlate } from '@mercon/shared-types';
+import { isTruckYear } from '@mercon/shared-types';
+import TruckModelFields from '@/components/fleet/TruckModelFields';
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -79,6 +81,8 @@ export default function EditVehiclePage() {
     plate_number: '',
     asset_type: 'Flatbed' as AssetType,
     capacity_kg: '20000',
+    model_name: '',
+    model_year: '',
     trailer_number: '',
     trailer_type: 'Flatbed' as AssetType,
     trailer_capacity_kg: '',
@@ -94,6 +98,8 @@ export default function EditVehiclePage() {
         plate_number: vehicle.plate_number || '',
         asset_type: vehicle.asset_type || 'Flatbed',
         capacity_kg: vehicle.capacity_kg ? vehicle.capacity_kg.toString() : '20000',
+        model_name: vehicle.model_name ?? '',
+        model_year: vehicle.model_year ? String(vehicle.model_year) : '',
         trailer_number: vehicle.trailer_number || '',
         trailer_type: vehicle.trailer_type || 'Flatbed',
         trailer_capacity_kg: vehicle.trailer_capacity_kg ? vehicle.trailer_capacity_kg.toString() : '',
@@ -133,6 +139,8 @@ export default function EditVehiclePage() {
         plate_number: vehicle.plate_number || '',
         asset_type: vehicle.asset_type || 'Flatbed',
         capacity_kg: vehicle.capacity_kg ? vehicle.capacity_kg.toString() : '20000',
+        model_name: vehicle.model_name ?? '',
+        model_year: vehicle.model_year ? String(vehicle.model_year) : '',
         trailer_number: vehicle.trailer_number || '',
         trailer_type: vehicle.trailer_type || 'Flatbed',
         trailer_capacity_kg: vehicle.trailer_capacity_kg ? vehicle.trailer_capacity_kg.toString() : '',
@@ -201,6 +209,7 @@ export default function EditVehiclePage() {
 
     if (!formData.plate_number.trim()) return setError('Plate number is required');
     if (!isPlateValid) return setError((normalizeSaudiPlate(formData.plate_number) as { reason?: string }).reason || 'Check the plate number, like DRA-6484.');
+    if (formData.model_year && !isTruckYear(formData.model_year)) return setError('Enter the year as 4 digits, like 2019.');
     if (!formData.capacity_kg || tractorCap <= 0) return setError('Valid tractor capacity (kg) is required');
     if (tractorCap > 60000) return setError('Payload is in kilograms and can be at most 60,000 (e.g. 20000 for a 20-ton truck).');
     if (hasTrailer && !formData.trailer_number.trim()) return setError('Trailer plate number is required when trailer is attached');
@@ -210,6 +219,8 @@ export default function EditVehiclePage() {
       plate_number: cleanSaudiPlate(formData.plate_number),
       asset_type: formData.asset_type,
       capacity_kg: tractorCap,
+      model_name: formData.model_name.trim() || null,
+      model_year: formData.model_year ? Number(formData.model_year) : null,
       // Only send a status when "in service" was switched; otherwise trips / service orders own it.
       ...(formData.status !== originalStatus ? { status: formData.status } : {}),
       icces_device_id: formData.icces_device_id || null,
@@ -376,6 +387,13 @@ export default function EditVehiclePage() {
                         </SelectContent>
                       </Select>
                     </div>
+
+                    <TruckModelFields
+                      model={formData.model_name}
+                      year={formData.model_year}
+                      onModel={(v) => handleChange('model_name', v)}
+                      onYear={(v) => handleChange('model_year', v)}
+                    />
 
                     <div className="space-y-1">
                       <Label htmlFor="status" className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">

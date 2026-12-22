@@ -28,7 +28,7 @@ import {
 import { PickerSheet, niceName, type PickerOption } from '../create/components/ui';
 import { fmtClash } from '../create/assignModel';
 import { useTripDetails } from './useTripDetails';
-import { ago, digits, distanceFromStop, makeFormatters, mapsLink, metersText, minutesText, nextActionFor, photoPinsForStop, sendStatus, shownStops, sortedStops, stopName, updateForLogEntry, mapStatusOf, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
+import { ago, digits, distanceFromStop, makeFormatters, mapsLink, metersText, minutesText, finishedBar, nextActionFor, photoPinsForStop, sendStatus, shownStops, sortedStops, stopName, updateForLogEntry, mapStatusOf, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
 import { needsPin } from './components/StopsTab';
 import { TripMap } from './components/TripMap';
 import { TripHeader } from './components/TripHeader';
@@ -301,6 +301,7 @@ export default function TripDetailsScreen() {
   // A duty's map leaves out its booked Riyadh → Riyadh pins once real stops exist (shownStops).
   const mapStops = shownStops(trip);
   const next = nextActionFor(trip.status);
+  const finished = finishedBar(trip, f);
   // Not started yet and planned for a later day: the status buttons wait for that day
   // (a trip booked for the 28th must not be marked loaded today by mistake).
   const startDay = trip.planned_start ? f.dayKey(trip.planned_start) : null;
@@ -745,7 +746,7 @@ export default function TripDetailsScreen() {
         ref={scrollRef}
         onScroll={(e) => { const v = e.nativeEvent.contentOffset.y > MAP_H - insets.top - 70; if (v !== pastMap) setPastMap(v); }}
         scrollEventThrottle={16}
-        contentContainerStyle={{ paddingBottom: (next ? (notYet ? 150 : 110) : 32) + insets.bottom }}
+        contentContainerStyle={{ paddingBottom: (next ? (notYet ? 150 : 110) : finished ? 100 : 32) + insets.bottom }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={Colors.primary} progressViewOffset={insets.top} />}
       >
         {/* 0 · map + header */}
@@ -940,6 +941,19 @@ export default function TripDetailsScreen() {
             )}
           </TouchableOpacity>
         </View>
+      ) : finished ? (
+        <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4, alignItems: 'center' }]}>
+          <View style={s.doneIcon}><Check size={18} color="#15803D" strokeWidth={2.8} /></View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={s.doneTitle} numberOfLines={1}>{finished.title}</Text>
+            <Text style={s.doneNote} numberOfLines={1}>{finished.note}</Text>
+          </View>
+          {finished.stopId ? (
+            <TouchableOpacity style={s.doneBtn} onPress={() => { tap(); setTimesStop(finished.stopId!); setCheckingTimes(true); }} activeOpacity={0.85} accessibilityRole="button">
+              <Text style={s.doneBtnText}>Add time</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
       ) : null}
 
       {/* Sheets */}
@@ -1085,6 +1099,11 @@ const s = StyleSheet.create({
   primary: { flex: 1, height: 52, borderRadius: 16, backgroundColor: ACTION, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 16, minWidth: 0 },
   primaryText: { color: Colors.white, fontSize: 16, fontWeight: '700', flexShrink: 1 },
   primaryQuiet: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', alignSelf: 'stretch', backgroundColor: '#F1F1F3' },
+  doneIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#E3F4EA', alignItems: 'center', justifyContent: 'center' },
+  doneTitle: { fontSize: 15, fontWeight: '700', color: INK },
+  doneNote: { fontSize: 13, color: MUTED, marginTop: 1 },
+  doneBtn: { height: 42, borderRadius: 13, backgroundColor: ACTION, paddingHorizontal: 16, justifyContent: 'center' },
+  doneBtnText: { color: Colors.white, fontSize: 14.5, fontWeight: '700' },
   waitRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
   waitText: { flex: 1, fontSize: 13, fontWeight: '600', color: MUTED },
 });

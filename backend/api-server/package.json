@@ -17,6 +17,7 @@
     "backfill:trip-charges:verify": "ts-node scripts/backfill-trip-charges.ts --verify",
     "backfill:driver-photos": "ts-node scripts/backfill-driver-photos.ts",
     "test:unit": "node scripts/run-unit-tests.js",
+    "test:document-versions": "node -r ts-node/register --test src/tests/documentVersions.test.ts",
     "test:trip-ops": "node -r ts-node/register --test src/tests/tripOps.test.ts",
     "test:quotation-number": "node -r ts-node/register --test src/tests/quotationNumber.test.ts",
     "test:icces": "node -r ts-node/register --test src/services/icces/trackParser.test.ts src/services/icces/iccesSession.test.ts src/services/icces/fleetPoller.test.ts",
