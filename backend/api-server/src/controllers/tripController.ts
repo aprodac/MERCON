@@ -28,13 +28,14 @@ import { writeTripStops } from '../services/tripStopWriter';
 import { pinTripStop, PinError } from '../services/locationPin';
 import { whatsappService } from '../services/whatsappService';
 import { getTripMediaPurge } from '../services/media/tripMediaRetention';
-import { findSameDayTrips } from '../services/sameDayTrips';
+import { deploymentTimezone, findSameDayTrips } from '../services/sameDayTrips';
 import { findLeaveClash } from '../services/driverLeave';
 import { isFeatureEnabled } from './settingsController';
 import { blocksTripDelete, notifyCompletedTripsDeleted } from '../services/tripDeleteNotice';
 import { PENDING_SEND_WHERE } from '../services/timesToCheck';
 import { PlaceLogError, pastTimes } from '../services/tripLogPlace';
 import { settleStopOrder } from '../services/stopOrder';
+import { earlierOpenWhere, inWindowWhere, OPEN_TRIP_STATUSES, overdueWhere, tripListCounts, tripWindow } from '../services/tripListWindow';
 
 /** Fields the trip ledger search bar looks at. */
 const TRIP_SEARCH_FIELDS = [
@@ -280,6 +281,8 @@ const lateToStartWhere: Prisma.TripWhereInput = {
  */
 function tripStatusWhere(raw: unknown): Prisma.TripWhereInput {
   const parts = (Array.isArray(raw) ? raw : [raw]).flatMap((v) => String(v ?? '').split(',')).map((v) => v.trim());
+  // The "Delayed trips" card: late by status or by the clock, the same rule as its number.
+  if (parts.length === 1 && parts[0] === 'Overdue') return overdueWhere();
   const statuses = tripStatusesOf(parts.join(','));
   const startingLate = parts.includes('StartingLate') && !statuses.includes(TripStatus.Delayed);
   const lateOnRoad = parts.includes('LateOnRoad') && !statuses.includes(TripStatus.Delayed);
@@ -318,68 +321,14 @@ export const getTrips = async (req: Request, res: Response) => {
     if (rate_card_id || req.query.pricing_rule_id || req.query.quotation_id) whereClause.quotationId = ((req.query.quotation_id || req.query.pricing_rule_id || rate_card_id) as string);
     const searchAnd = buildSearchAnd(search, TRIP_SEARCH_FIELDS) as Prisma.TripWhereInput[];
 
-    let startDateObj: Date | undefined;
-    let endDateObj: Date | undefined;
-    const now = new Date();
-
-    if (date_filter === 'Today') {
-      startDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-      endDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    } else if (date_filter === '3Days' || date_filter === 'ThreeDays') {
-      startDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0);
-      endDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 23, 59, 59, 999);
-    } else if (date_filter === 'Yesterday') {
-      startDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0);
-      endDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
-    } else if (date_filter === 'ThisWeek') {
-      const day = now.getDay();
-      const diffToSun = now.getDate() - day;
-      startDateObj = new Date(now.getFullYear(), now.getMonth(), diffToSun, 0, 0, 0, 0);
-      endDateObj = new Date(now.getFullYear(), now.getMonth(), diffToSun + 6, 23, 59, 59, 999);
-    } else if (date_filter === 'ThisMonth') {
-      startDateObj = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-      endDateObj = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-    } else {
-      if (start_date) {
-        startDateObj = new Date(start_date as string);
-        if (typeof start_date === 'string' && start_date.length <= 10) {
-          startDateObj.setHours(0, 0, 0, 0);
-        }
-      }
-      if (end_date) {
-        endDateObj = new Date(end_date as string);
-        if (typeof end_date === 'string' && end_date.length <= 10) {
-          endDateObj.setHours(23, 59, 59, 999);
-        }
-      }
-    }
-
-    if (startDateObj || endDateObj) {
-      const dateConditions: Prisma.TripWhereInput[] = [];
-      if (startDateObj) {
-        dateConditions.push({
-          OR: [
-            { planned_start: { gte: startDateObj } },
-            { AND: [{ planned_start: null }, { createdAt: { gte: startDateObj } }] }
-          ]
-        });
-      }
-      if (endDateObj) {
-        dateConditions.push({
-          OR: [
-            { planned_start: { lte: endDateObj } },
-            { AND: [{ planned_start: null }, { createdAt: { lte: endDateObj } }] }
-          ]
-        });
-      }
-      if (dateConditions.length > 0) {
-        // include_open: trips that aren't finished show whatever their date —
-        // a "last 3 days" list hid trips stuck Delayed since last month.
-        whereClause.AND = req.query.include_open === 'true'
-          ? [{ OR: [{ AND: dateConditions }, { status: { in: ['Draft', 'Scheduled', 'Loading', 'InTransit', 'Delayed'] as TripStatus[] } }] }]
-          : dateConditions;
-      }
-    }
+    const window = tripWindow({ date_filter, start_date, end_date }, await deploymentTimezone());
+    const windowWhere = inWindowWhere(window);
+    // `earlier_open=true`: the unfinished trips from before the window instead of the window's own.
+    const listEarlier = req.query.earlier_open === 'true' && !!window.start;
+    let dateWhere: Prisma.TripWhereInput | null = windowWhere;
+    if (listEarlier) dateWhere = earlierOpenWhere(window.start!);
+    // include_open: trips that aren't finished, whatever their date (operator app's fleet counts).
+    else if (windowWhere && req.query.include_open === 'true') dateWhere = { OR: [windowWhere, { status: { in: OPEN_TRIP_STATUSES } }] };
 
     // Finished on or after this time — a late trip completed today counts as
     // done today, whatever day it was planned for (start_date filters on the plan).
@@ -390,19 +339,9 @@ export const getTrips = async (req: Request, res: Response) => {
 
     // Search conditions live in AND alongside the date window — one entry per
     // typed word, so every word has to match something on the trip.
-    if (searchAnd.length > 0) {
-      whereClause.AND = [
-        ...(Array.isArray(whereClause.AND) ? whereClause.AND : whereClause.AND ? [whereClause.AND] : []),
-        ...searchAnd,
-      ];
-    }
-
-    if (statusWhere) {
-      whereClause.AND = [
-        ...(Array.isArray(whereClause.AND) ? whereClause.AND : whereClause.AND ? [whereClause.AND] : []),
-        statusWhere,
-      ];
-    }
+    // Everything but the dates and the status: what the cards above the list count within.
+    const scopeWhere: Prisma.TripWhereInput = { ...whereClause, AND: searchAnd };
+    whereClause.AND = [...(dateWhere ? [dateWhere] : []), ...searchAnd, ...(statusWhere ? [statusWhere] : [])];
 
     // `unbilled=true`: only trips not on an invoice yet — the rule of /invoices/unbilled-trips —
     // plus, with `invoice_id`, the ones already on that draft. The operator app's New invoice
@@ -421,7 +360,8 @@ export const getTrips = async (req: Request, res: Response) => {
       ];
     }
 
-    const [trips, total] = await Promise.all([
+    const withCounts = req.query.with_counts === 'true';
+    const [trips, total, counts, earlierOpen] = await Promise.all([
       prisma.trip.findMany({
         where: whereClause,
         skip,
@@ -533,7 +473,9 @@ export const getTrips = async (req: Request, res: Response) => {
           charges: true,
         }
       }),
-      prisma.trip.count({ where: whereClause })
+      prisma.trip.count({ where: whereClause }),
+      withCounts ? tripListCounts(prisma, { AND: [scopeWhere, ...(windowWhere ? [windowWhere] : [])] }) : undefined,
+      withCounts && window.start ? prisma.trip.count({ where: { AND: [scopeWhere, earlierOpenWhere(window.start)] } }) : undefined,
     ]);
 
     // Map quotation to rateCard for backward compatibility with frontend, and attach resolved_location for vehicle
@@ -574,7 +516,8 @@ export const getTrips = async (req: Request, res: Response) => {
         page: pageNumber,
         per_page: limit,
         total,
-        total_pages: Math.ceil(total / limit)
+        total_pages: Math.ceil(total / limit),
+        ...(counts && { counts, earlier_open: earlierOpen ?? 0 }),
       }
     });
   } catch (error: any) {

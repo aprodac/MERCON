@@ -103,7 +103,9 @@
     "test:fuel": "node -r ts-node/register --test src/services/fuel/fuel.test.ts",
     "test:shared-trip-sheet": "node -r ts-node/register --test src/tests/sharedTripSheet.test.ts",
     "test:tax-invoice-pdf": "node -r ts-node/register --test src/services/taxInvoicePdf.test.ts src/utils/invoiceLineText.test.ts",
-    "test:charge-driver-share": "node -r ts-node/register --test src/tests/chargeDriverShare.test.ts"
+    "test:charge-driver-share": "node -r ts-node/register --test src/tests/chargeDriverShare.test.ts",
+    "test:trip-list": "node -r ts-node/register --test src/tests/tripListWindow.test.ts",
+    "test:trip-list-db": "node -r ts-node/register --test src/tests/tripListDb.test.ts"
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"

@@ -375,6 +375,12 @@ export interface LogStopDelayPayload {
   delay_note?: string;
 }
 
+/** What GET /trips adds with `with_counts`. */
+export interface TripListCounts { total: number; in_transit: number; completed: number; scheduled: number; delayed: number }
+export type TripListResponse = Omit<ApiResponse<Trip[]>, 'meta'> & {
+  meta?: NonNullable<ApiResponse<Trip[]>['meta']> & { counts?: TripListCounts; earlier_open?: number };
+};
+
 export interface TripFilters {
   status?: TripStatus | string;
   driver_id?: string;
@@ -387,6 +393,10 @@ export interface TripFilters {
   date_filter?: string;
   /** With a date filter: also list unfinished trips from outside the window. */
   include_open?: boolean;
+  /** Adds `meta.counts` and `meta.earlier_open`: numbers over all the trips, whatever the page or status. */
+  with_counts?: boolean;
+  /** The unfinished trips from before the date window, instead of the window's own. */
+  earlier_open?: boolean;
   start_date?: string;
   end_date?: string;
   /** Finished (actual_end) on or after this ISO time — unlike start_date, which filters on the plan. */
@@ -504,8 +514,8 @@ export interface StepBackResult {
 }
 
 export const tripService = {
-  async getAll(filters: TripFilters = {}): Promise<ApiResponse<Trip[]>> {
-    const res = await api.get<ApiResponse<Trip[]>>('/trips', { params: filters });
+  async getAll(filters: TripFilters = {}): Promise<TripListResponse> {
+    const res = await api.get<TripListResponse>('/trips', { params: filters });
     return res.data;
   },
 
