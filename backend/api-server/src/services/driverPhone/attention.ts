@@ -10,7 +10,7 @@
  */
 import { TripStatus } from '@prisma/client';
 import { prisma } from '../../db';
-import { compareVersions, computePhoneStatus, isRetryablePushError, WATCH_TIMINGS, type PhoneLevel, type PhoneSnapshot } from './rules';
+import { computePhoneStatus, isRetryablePushError, newestApps, WATCH_TIMINGS, type NewestApps, type PhoneLevel, type PhoneSnapshot } from './rules';
 
 export type AttentionKind = 'NotReady' | 'NotAcknowledged' | 'Silent' | 'PushFailed';
 
@@ -35,6 +35,8 @@ const PHONE_SELECT = {
   platform: true,
   lastSeenAt: true,
   app_version: true,
+  build_number: true,
+  os_name: true,
   notif_permission: true,
   location_permission: true,
   location_services_on: true,
@@ -63,14 +65,14 @@ export async function getDriverAppMinVersion(): Promise<string | null> {
   return s?.driverAppMinVersion ?? null;
 }
 
-/** Newest app version any driver is running — what "not the latest" compares against. */
-export async function getLatestDriverAppVersion(): Promise<string | null> {
+/** The newest app drivers run on iPhone and on Android — what "not the latest" compares against. */
+export async function getNewestDriverApps(): Promise<NewestApps> {
   const rows = await prisma.driverDevice.findMany({
     where: { isActive: true, app_version: { not: null } },
-    select: { app_version: true },
-    distinct: ['app_version'],
+    select: { platform: true, os_name: true, app_version: true, build_number: true },
+    distinct: ['platform', 'os_name', 'app_version', 'build_number'],
   });
-  return rows.map((r) => r.app_version as string).sort(compareVersions).pop() ?? null;
+  return newestApps(rows);
 }
 
 /** True once the driver runs a build that reports health (and so can acknowledge / heartbeat). */
@@ -88,7 +90,7 @@ const name = (d: { first_name: string; last_name: string }) => `${d.first_name} 
 export async function computeAttention(now: Date = new Date()): Promise<AttentionItem[]> {
   const t = now.getTime();
   const items: AttentionItem[] = [];
-  const [minVersion, latestVersion] = await Promise.all([getDriverAppMinVersion(), getLatestDriverAppVersion()]);
+  const [minVersion, newest] = await Promise.all([getDriverAppMinVersion(), getNewestDriverApps()]);
 
   const driverSel = { select: { id: true, first_name: true, last_name: true, phone_primary: true } } as const;
 
@@ -131,7 +133,7 @@ export async function computeAttention(now: Date = new Date()): Promise<Attentio
   active.forEach((tr) => tr.driver && driverIds.add(tr.driver.id));
   assigned.forEach((n) => n.driverId && driverIds.add(n.driverId));
   const devices = await loadDevicesByDriver([...driverIds]);
-  const statusOf = (driverId: string) => computePhoneStatus(devices.get(driverId) ?? [], { now, minVersion, latestVersion });
+  const statusOf = (driverId: string) => computePhoneStatus(devices.get(driverId) ?? [], { now, minVersion, newest });
 
   for (const tr of upcoming) {
     if (!tr.driver) continue;

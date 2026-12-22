@@ -49,6 +49,8 @@ export interface PhoneSnapshot {
   platform: string;
   lastSeenAt: Date;
   app_version: string | null;
+  build_number?: string | null;
+  os_name?: string | null;
   notif_permission: string | null;
   location_permission: string | null;
   location_services_on: boolean | null;
@@ -83,6 +85,46 @@ export function isBelowMinVersion(version: string | null, minVersion: string | n
   return compareVersions(version, minVersion) < 0;
 }
 
+export interface AppBuild { version: string; build: number | null }
+/** The newest app build drivers run, for each kind of phone. */
+export type NewestApps = Partial<Record<'ios' | 'android', AppBuild>>;
+type PhoneApp = Pick<PhoneSnapshot, 'platform' | 'app_version' | 'build_number' | 'os_name'>;
+
+const kindOf = (d: PhoneApp): 'ios' | 'android' | null =>
+  [d.platform, d.os_name].map((x) => x?.toLowerCase()).find((x): x is 'ios' | 'android' => x === 'ios' || x === 'android') ?? null;
+const buildOf = (d: PhoneApp) => (/^\d+$/.test(d.build_number ?? '') ? Number(d.build_number) : null);
+
+/**
+ * iPhone and Android versions are numbered apart: an Android phone on the newest Play Store app was
+ * told "Update to 1.2.7 waiting", a number only iPhones have (voice note, 22 Dec).
+ */
+export function newestApps(devices: PhoneApp[]): NewestApps {
+  const newest: NewestApps = {};
+  for (const d of devices) {
+    const kind = kindOf(d);
+    if (!kind || !d.app_version) continue;
+    const top = newest[kind];
+    const diff = top ? compareVersions(d.app_version, top.version) : 1;
+    if (diff > 0 || (diff === 0 && (buildOf(d) ?? -1) > (top!.build ?? -1))) newest[kind] = { version: d.app_version, build: buildOf(d) };
+  }
+  return newest;
+}
+
+export const newestFor = (d: PhoneApp | null | undefined, newest: NewestApps | undefined): AppBuild | null => {
+  const kind = d ? kindOf(d) : null;
+  return (kind && newest?.[kind]) || null;
+};
+
+/** What this phone can update to ("1.2.4", or "1.2.3 (18)" when only the build is newer); null when it is up to date. */
+export function updateFor(d: PhoneApp | null | undefined, newest: NewestApps | undefined): string | null {
+  const top = newestFor(d, newest);
+  if (!top || !d?.app_version) return null;
+  const diff = compareVersions(d.app_version, top.version);
+  if (diff < 0) return top.version;
+  const build = buildOf(d);
+  return diff === 0 && build != null && top.build != null && build < top.build ? `${top.version} (${top.build})` : null;
+}
+
 function ago(ms: number): string {
   const m = Math.round(ms / MIN);
   if (m < 60) return `${m} min`;
@@ -98,7 +140,7 @@ function ago(ms: number): string {
  */
 export function computePhoneStatus(
   devices: PhoneSnapshot[],
-  opts: { now?: Date; minVersion?: string | null; latestVersion?: string | null } = {},
+  opts: { now?: Date; minVersion?: string | null; newest?: NewestApps } = {},
 ): PhoneStatus {
   const now = (opts.now ?? new Date()).getTime();
   const active = devices
@@ -130,7 +172,8 @@ export function computePhoneStatus(
     red.push(device.app_version ? `App ${device.app_version} is too old — update required` : 'Old app version — update required');
   } else if (!reportsHealth) {
     amber.push('Old app version — phone health not reported');
-  } else if (opts.latestVersion && device.app_version && compareVersions(device.app_version, opts.latestVersion) < 0) {
+  } else if (device.app_version && compareVersions(device.app_version, newestFor(device, opts.newest)?.version ?? device.app_version) < 0) {
+    // A newer build of the same version is shown as an update, but is no reason to check the phone.
     amber.push(`App ${device.app_version} is not the latest`);
   }
 

@@ -14,11 +14,11 @@ import { logger } from '../utils/logger';
 import { createDriverNotification } from './notificationController';
 import { visibleNotificationMessage } from '../services/pushNotificationService';
 import { logAuditEvent } from '../services/auditService';
-import { compareVersions, computePhoneStatus, isBelowMinVersion } from '../services/driverPhone/rules';
+import { computePhoneStatus, isBelowMinVersion, newestFor, updateFor } from '../services/driverPhone/rules';
 import {
   computeAttention,
   getDriverAppMinVersion,
-  getLatestDriverAppVersion,
+  getNewestDriverApps,
   loadDevicesByDriver,
   pushFailureText,
 } from '../services/driverPhone/attention';
@@ -127,15 +127,15 @@ const TRAIL_SELECT = {
 export const getDriversPhoneStatus = async (_req: Request, res: Response) => {
   try {
     const drivers = await prisma.driver.findMany({ where: { deletedAt: null }, select: { id: true } });
-    const [devices, minVersion, latestVersion] = await Promise.all([
+    const [devices, minVersion, newest] = await Promise.all([
       loadDevicesByDriver(drivers.map((d) => d.id)),
       getDriverAppMinVersion(),
-      getLatestDriverAppVersion(),
+      getNewestDriverApps(),
     ]);
     const now = new Date();
     const data = drivers.map((d) => {
       const all = devices.get(d.id) ?? [];
-      const st = computePhoneStatus(all, { now, minVersion, latestVersion });
+      const st = computePhoneStatus(all, { now, minVersion, newest });
       const version = st.device?.app_version ?? null;
       return {
         driverId: d.id,
@@ -146,9 +146,9 @@ export const getDriversPhoneStatus = async (_req: Request, res: Response) => {
         app_version: version,
         // No phone has ever registered for this driver: the app was never installed / logged in to.
         never_installed: all.length === 0,
-        // Behind the newest version any driver runs (or below the minimum) — an update is waiting.
-        needs_update: !!version && ((!!latestVersion && compareVersions(version, latestVersion) < 0) || isBelowMinVersion(version, minVersion)),
-        latest_version: latestVersion,
+        // Behind the newest app on the same kind of phone (or below the minimum) — an update is waiting.
+        needs_update: !!version && (!!updateFor(st.device, newest) || isBelowMinVersion(version, minVersion)),
+        latest_version: newestFor(st.device, newest)?.version ?? null,
       };
     });
     res.json({ success: true, data });
@@ -163,10 +163,10 @@ export const getDriverPhone = async (req: Request, res: Response) => {
     const driver = await prisma.driver.findFirst({ where: { id: driverId, deletedAt: null }, select: { id: true } });
     if (!driver) return res.status(404).json({ success: false, error: { message: 'Driver not found' } });
 
-    const [devices, minVersion, latestVersion, notifications, activity] = await Promise.all([
+    const [devices, minVersion, newest, notifications, activity] = await Promise.all([
       prisma.driverDevice.findMany({ where: { driverId }, select: DEVICE_SELECT, orderBy: { lastSeenAt: 'desc' } }),
       getDriverAppMinVersion(),
-      getLatestDriverAppVersion(),
+      getNewestDriverApps(),
       prisma.notification.findMany({ where: { driverId }, select: TRAIL_SELECT, orderBy: { createdAt: 'desc' }, take: 30 }),
       prisma.driverActivityEvent.findMany({
         where: { driverId },
@@ -175,16 +175,17 @@ export const getDriverPhone = async (req: Request, res: Response) => {
         include: { trip: { select: { ref_id: true } } },
       }),
     ]);
-    const status = computePhoneStatus(devices, { minVersion, latestVersion });
+    const status = computePhoneStatus(devices, { minVersion, newest });
 
     res.json({
       success: true,
       data: {
         status: { level: status.level, reasons: status.reasons, lastSeenAt: status.lastSeenAt },
         minVersion,
-        latestVersion,
+        // For the phone in use: iPhone and Android have their own version numbers.
+        latestVersion: newestFor(status.device, newest)?.version ?? null,
         // Never send push tokens to the browser — just whether there is one.
-        devices: devices.map(({ token, ...d }) => ({ ...d, hasPushToken: !!token })),
+        devices: devices.map(({ token, ...d }) => ({ ...d, hasPushToken: !!token, update_to: updateFor(d, newest) })),
         notifications: notifications.map(trailRow),
         activity: activity.map(({ trip, ...a }) => ({ ...a, tripRef: trip?.ref_id ?? null })),
       },

@@ -29,6 +29,8 @@ export interface DriverDevice {
   low_power_mode: boolean | null;
   network_type: string | null;
   health_reported_at: string | null;
+  /** The app this phone can update to ("1.2.4", "1.2.3 (18)"), null when up to date. */
+  update_to?: string | null;
 }
 
 export interface PushDeliveryRow {
@@ -116,13 +118,13 @@ export const isOlderVersion = (a: string, b: string) => a.localeCompare(b, undef
 
 /**
  * Is the driver's app up to date? `required` below the minimum version,
- * `waiting` behind the newest version drivers run, `latest` otherwise; null
+ * `waiting` behind the newest app on the same kind of phone, `latest` otherwise; null
  * when the phone hasn't said which version it runs.
  */
-export function appUpdateState(version: string | null | undefined, p: Pick<DriverPhone, 'minVersion' | 'latestVersion'> | null | undefined): 'required' | 'waiting' | 'latest' | null {
-  if (!version || !p) return null;
-  if (p.minVersion && isOlderVersion(version, p.minVersion)) return 'required';
-  if (p.latestVersion && isOlderVersion(version, p.latestVersion)) return 'waiting';
+export function appUpdateState(d: Pick<DriverDevice, 'app_version' | 'update_to'> | null | undefined, p: Pick<DriverPhone, 'minVersion'> | null | undefined): 'required' | 'waiting' | 'latest' | null {
+  if (!d?.app_version || !p) return null;
+  if (p.minVersion && isOlderVersion(d.app_version, p.minVersion)) return 'required';
+  if (d.update_to) return 'waiting';
   return 'latest';
 }
 
