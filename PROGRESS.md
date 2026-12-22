@@ -755,6 +755,7 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 - ✅ **Left before Arrived is never saved**: `checkedStopTimes` in confirm-time, trip-log placement and auto-check (confirm-times and the partner link already refused it). An offload's check has no Left field, so an older automatic Left moves with Arrived. Stops already saved that way show a red note; nothing is changed by itself.
 - ✅ **Trips list by day** (web): a heading per day with all its trips, extra ones, Delivered / Late / On the road / Scheduled (`services/tripDays.ts`, `sort=day`, `day_summary=true`); opens on Today, 50 a page, `include_open=earlier`. The cards count the whole list, not the page (always read "10 Trips"). `GET /trips` days are in the Settings timezone (they ran 03:00–03:00 on a UTC server).
 - Tests: `test:trip-days`, `test:trip-transit`, `test:duty-stop-names`, `test:trip-log-place-db`, web `stopEvidence.test.ts`; run in a browser against a local API.
+- Before / after images: `docs/screenshots/2026-12-22-tt-left-trips-by-day/`.
 - ⬜ Release (PR `dev` → `main`). The operator app shows TT already; it needs no build for the save rule.
 
 ### 🔄 Owner 22 Dec: delay report counts trips + extra charges split company / driver — built 2026-12-22, on `ilan`/`dev`, not yet released
