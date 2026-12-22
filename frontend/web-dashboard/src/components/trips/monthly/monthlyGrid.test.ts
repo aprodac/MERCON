@@ -4,12 +4,13 @@ import type { MonthlyBoardCompany, MonthlyBoardTrip } from '@/services/tripServi
 import {
   buildBookings,
   buildGroups,
+  companiesOf,
   dayCellState,
   displayPlace,
   driverDayKey,
+  extraDays,
   isDoubleBooked,
   isOverdue,
-  monthlyCompanies,
   otherBookings,
   slotOf,
   totalsOf,
@@ -129,22 +130,42 @@ describe('monthly grid', () => {
   });
 });
 
-describe('monthlyCompanies', () => {
+describe('companiesOf', () => {
   it('leaves extra trips out of the grid, and a company that has only extra trips', () => {
     const extra = trip({ id: 'x1', billing_type: 'Extra' });
     const noBilling = trip({ id: 'x2', billing_type: null as any });
-    const out = monthlyCompanies([
+    const all = [
       company('horizon', [extra]),
       company('mixed', [trip({ id: 'm1' }), extra, noBilling]),
-    ]);
+    ];
+    const out = companiesOf(all, 'monthly');
     expect(out.map((c) => c.customer.id)).toEqual(['mixed']);
     expect(out[0].total_trips).toBe(1);
     expect(out[0].days.flatMap((d) => d.trips.map((t) => t.id))).toEqual(['m1']);
+    // The other half of the same month: nothing is lost between the two tabs.
+    expect(companiesOf(all, 'extra').map((c) => [c.customer.id, c.total_trips])).toEqual([['horizon', 1], ['mixed', 2]]);
   });
 
   it('an extra trip on the same day still counts as a double booking', () => {
     const m = trip({ id: 'm1' });
     const all = [company('a', [m]), company('b', [trip({ id: 'x1', billing_type: 'Extra' })])];
     expect(isDoubleBooked(buildBookings(all), 'a', m)).toBe(true);
+  });
+});
+
+describe('extraDays', () => {
+  it('puts today and later first, then the days gone, newest on top, in company time', () => {
+    const at = (id: string, planned_start: string) => trip({ id, billing_type: 'Extra', planned_start, date: planned_start.slice(0, 10) });
+    const { upcoming, earlier } = extraDays(
+      [company('a', [
+        at('past', '2026-12-03T08:00:00Z'), at('yesterday', '2026-12-20T08:00:00Z'),
+        at('late', '2026-12-22T12:00:00Z'), at('soon', '2026-12-25T08:00:00Z'),
+        // 01:30 on the 22nd in Riyadh is still the 21st in UTC.
+        at('night', '2026-12-21T22:30:00Z'),
+      ])],
+      '2026-12-22', 'Asia/Riyadh',
+    );
+    expect(upcoming.map((d) => [d.day, d.trips.map((t) => t.trip.id)])).toEqual([['2026-12-22', ['night', 'late']], ['2026-12-25', ['soon']]]);
+    expect(earlier.map((d) => d.day)).toEqual(['2026-12-20', '2026-12-03']);
   });
 });
