@@ -1,6 +1,5 @@
 /**
- * Keeps a trip's saved stop order right (rules: shared-types stopOrder). No import of ../db: the
- * seed runs the repair too, with its own client.
+ * Keeps a trip's saved stop order right (rules: shared-types stopOrder).
  */
 import { DocStatus, type Prisma, type PrismaClient } from '@prisma/client';
 import { dutyStopName, dutyStopOrder, futureDays, renumberDutyStops } from '@mercon/shared-types';
@@ -35,7 +34,7 @@ const DAY = 86_400_000;
 const REPAIR_DAYS = 60;
 
 /**
- * Runs at every start (seed). Two leftovers of the same bug on trips already saved:
+ * Runs every time the API starts (index.ts). Two leftovers of the same bug on trips already saved:
  *  - a stop whose checked time was still in the future when the row was last written: it can't have
  *    happened, only the day is wrong, so Arrived and Left go back whole days together;
  *  - a duty whose stops are not in the order they happened: re-ordered and recounted.
