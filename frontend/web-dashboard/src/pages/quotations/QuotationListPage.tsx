@@ -149,7 +149,7 @@ export default function QuotationListPage() {
   // Owner, 22 Dec: "latest added first".
   const [sortBy, setSortBy] = useState<QuotationSort>('route');
   // The price table is open for typing (owner, 22 Dec: adding quotations was too complicated); `focus` = the empty box clicked.
-  const [pricing, setPricing] = useState<{ customerId: string; focus?: { rowKey: string; vehicleClass: string } } | null>(null);
+  const [pricing, setPricing] = useState<{ customerId: string; focus?: { rowKey: string; vehicleClass: string }; /** "New quotation" was pressed: start with an empty route (a new number each press). */ addRoute?: number } | null>(null);
 
   const handleOpenCustomerSurcharges = (id: string, _name: string) => {
     setSelectedCustomerId(id);
@@ -576,7 +576,12 @@ export default function QuotationListPage() {
             <Button
               size="sm"
               className="h-9 gap-1.5 text-xs font-bold bg-[#FA634E] hover:bg-[#DF4834] text-white shadow-xs rounded-lg px-4 cursor-pointer transition-all border-0"
-              onClick={() => navigate(selectedGroup ? `/quotations/new?customer_id=${selectedGroup.id}` : '/quotations/new')}
+              onClick={() => {
+                if (!selectedGroup) { navigate('/quotations/new'); return; }
+                setCustomerWorkspaceTab('routes');
+                setSelectedIds(new Set());
+                setPricing({ customerId: selectedGroup.id, addRoute: Date.now() });
+              }}
             >
               <Plus className="h-4 w-4 stroke-[2.5]" />
               <span>New quotation</span>
@@ -854,7 +859,8 @@ export default function QuotationListPage() {
                       customerName={selectedGroup.name}
                     />
                   ) : pricing?.customerId === selectedGroup.id ? (
-                    <QuotationPriceEditor key={selectedGroup.id} customerId={selectedGroup.id} quotations={selectedGroup.quotations} sort={sortBy} focus={pricing.focus}
+                    <QuotationPriceEditor key={`${selectedGroup.id}:${pricing.addRoute ?? ''}`} startNew={!!pricing.addRoute}
+                      onFullForm={() => navigate(`/quotations/new?customer_id=${selectedGroup.id}`)} customerId={selectedGroup.id} quotations={selectedGroup.quotations} sort={sortBy} focus={pricing.focus}
                       onDelete={(q) => { setSelectedQuotation(q); setIsDeleteModalOpen(true); }} onClose={() => setPricing(null)} />
                   ) : (
                     <>

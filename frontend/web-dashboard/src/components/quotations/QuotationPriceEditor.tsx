@@ -42,20 +42,24 @@ export const hasPriceDraft = (customerId: string) => readDraft(customerId) !== n
  * The price table of one customer: every price is a box to type in, an empty box adds that truck to
  * the route, "Add route" adds a row, a block copied from Excel fills it — and one Save does it all.
  */
-export function QuotationPriceEditor({ customerId, quotations, sort, focus, onDelete, onClose }: {
+export function QuotationPriceEditor({ customerId, quotations, sort, focus, startNew, onFullForm, onDelete, onClose }: {
   customerId: string;
   /** All of the customer's quotations — not the filtered ones, so an empty box really is empty. */
   quotations: Quotation[];
   sort: QuotationSort;
   /** The empty box that was clicked to get here. */
   focus?: { rowKey: string; vehicleClass: string } | null;
+  /** Opened by "New quotation": an empty route is waiting. */
+  startNew?: boolean;
+  /** The form with validity dates, extra charges and return stops. */
+  onFullForm: () => void;
   onDelete: (q: Quotation) => void;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Draft>(() => {
     const d = readDraft(customerId) ?? emptyDraft();
-    return !quotations.length && !d.routes.length ? { ...d, routes: [blankRoute()] } : d;
+    return startNew || (!quotations.length && !d.routes.length) ? { ...d, routes: [...d.routes, blankRoute()] } : d;
   });
   const [extraClasses, setExtraClasses] = useState<string[]>([]);
   const [showPay, setShowPay] = useState(() => Object.keys(draft.cells).some((k) => k.startsWith('pay')) || draft.routes.some((r) => Object.values(r.prices).some((p) => p.pay)));
@@ -102,6 +106,7 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, onDe
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
   useEffect(() => {
+    if (startNew) [...(tableRef.current?.querySelectorAll('[data-testid="new-route"]') ?? [])].pop()?.scrollIntoView?.({ block: 'center' });
     if (!focus) return;
     const el = [...(tableRef.current?.querySelectorAll<HTMLInputElement>('input[data-box]') ?? [])].find((i) => i.dataset.box === newId('rate', focus.rowKey, focus.vehicleClass));
     el?.focus();
@@ -301,6 +306,9 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, onDe
         <label className="flex h-8 cursor-pointer items-center gap-1.5 px-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
           <input type="checkbox" checked={showPay} onChange={(e) => setShowPay(e.target.checked)} className="accent-[#FA634E]" /> Driver pay
         </label>
+        <button type="button" disabled={saving} onClick={onFullForm} className="px-1 text-xs font-semibold text-slate-500 underline-offset-2 hover:text-[#C43D29] hover:underline">
+          Dates or extra charges? Full form
+        </button>
         {rows.length > 8 && (
           <div className="relative ml-auto">
             <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
