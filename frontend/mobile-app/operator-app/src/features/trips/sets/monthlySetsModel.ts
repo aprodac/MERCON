@@ -42,6 +42,10 @@ export interface SetRow {
   ton: string | null;
   stopsDone: number;
   stopsTotal: number;
+  /** One per stop, in order: timed, passed without a time, the one it is heading for, or still to come. */
+  stopMarks: Array<'done' | 'missing' | 'next' | 'todo'>;
+  /** "No time: Al Qunfudhah", null when every passed stop has its time. */
+  missingTime: string | null;
   /** Show the "After midnight · still <day>'s set" divider above this row. */
   dividerBefore: boolean;
   /** The trip's customer (shown on "All customers" lists). */
@@ -77,6 +81,20 @@ function statusLineOf(t: MonthlyBoardTrip, kind: SetStatusKind, afterMidnight: b
   return afterMidnight ? `+1 day · ${when}` : when;
 }
 
+/** The stop bar: a stop without a time keeps its own place, so a finished trip never looks one stop short. */
+export function stopMarksOf(stops: MonthlyBoardTrip['stops'], finished: boolean): SetRow['stopMarks'] {
+  if (!stops) return [];
+  const missing = new Set((stops.missing ?? []).map((m) => m.index));
+  let left = stops.done;
+  let nextGiven = finished;
+  return Array.from({ length: stops.total }, (_, i) => {
+    if (missing.has(i)) return 'missing';
+    if (left > 0) { left--; return 'done'; }
+    if (!nextGiven) { nextGiven = true; return 'next'; }
+    return 'todo';
+  });
+}
+
 export function buildSetView(
   companies: MonthlyBoardCompany[], customerId: string | null, day: string, tz: string, now: number, mode: SetMode = 'monthly',
 ): SetView {
@@ -89,6 +107,7 @@ export function buildSetView(
     const loadDay = t.planned_start ? dayInZone(t.planned_start, tz) : null;
     const afterMidnight = !extra && !!loadDay && loadDay > day;
     const kind = setStatusKind(t);
+    const missing = t.stops?.missing ?? [];
     return {
       trip: t,
       time: t.planned_start ? fmtClock(t.planned_start, tz) : '—',
@@ -112,6 +131,8 @@ export function buildSetView(
       ton: t.vehicle_type,
       stopsDone: t.stops?.done ?? 0,
       stopsTotal: t.stops?.total ?? 0,
+      stopMarks: stopMarksOf(t.stops, kind === 'done'),
+      missingTime: missing.length ? `No time: ${missing.length === 1 ? missing[0].name : `${missing.length} stops`}` : null,
       dividerBefore: split >= 0 && i === split,
       customerName: owner.get(t.id)?.name ?? null,
     };

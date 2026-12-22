@@ -192,6 +192,8 @@ export default function TripDetailsScreen() {
       setDelayStop(lateStop);
     } else if (params.share === 'delay' || params.share === 'status' || params.share === 'assignment') setShare({ type: 'quick', kind: params.share });
     // Customer-app trips (duty or not) check their screenshots one by one (DutyTimeline), owner 4 Nov.
+    // From a set card's "No time: <stop>": the stop times, to fill the gap in.
+    if (params.times === 'missing') setCheckingTimes(true);
     if (params.times === '1') {
       // A screenshot to check that isn't one of the driver's sends (an older build's step photos)
       // has no place in the one-by-one flow — it opened on nothing (TestFlight 8 Nov: "showing as

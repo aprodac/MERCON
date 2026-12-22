@@ -2,8 +2,8 @@
  * Monthly sets: JDL's whole journey on 9 Nov. Run: npx tsx src/features/trips/sets/monthlySetsModel.test.ts
  * (ACCEPTANCE test for [288]).
  */
-import { setWhatsAppMessage } from '@mercon/shared-types';
-import { buildSetView, closesLabel, defaultSetDay, monthsForDay, pickCustomer, type MonthlyBoardCompany, type MonthlyBoardTrip } from './monthlySetsModel';
+import { setWhatsAppMessage, stopsWithoutTime } from '@mercon/shared-types';
+import { stopMarksOf, buildSetView, closesLabel, defaultSetDay, monthsForDay, pickCustomer, type MonthlyBoardCompany, type MonthlyBoardTrip } from './monthlySetsModel';
 
 declare const require: (m: string) => any; // node's fs (this file runs under tsx)
 const { readFileSync } = require('node:fs');
@@ -55,6 +55,15 @@ check('06:00 on 10 Nov is NOT in the 9 Nov set', !v9.tripIds.includes(next.id));
 const v10 = buildSetView(companies, 'jdl', '2026-11-10', TZ, NOW);
 check('06:00 on 10 Nov is in the 10 Nov set (and 02:00 is not)', v10.tripIds.join() === next.id, v10.tripIds);
 check('extra-billed and other customers\' trips are excluded', !v9.tripIds.includes(extra.id) && !v9.tripIds.includes(other.id));
+
+// TRP-0548: finished, the 5th of 7 stops has no time.
+const T = { actual_arrival: 'x' };
+const seven = [T, T, T, T, { location_name: 'Al Qunfudhah' }, T, T];
+const gap = stopsWithoutTime(seven, 'Completed');
+check('the stop without a time is named, in its place', gap.length === 1 && gap[0].index === 4 && gap[0].name === 'Al Qunfudhah', gap);
+check('the bar shows the gap where it is, not at the end', stopMarksOf({ done: 6, total: 7, missing: gap }, true).join() === 'done,done,done,done,missing,done,done');
+check('running: stops still to come are not missing', stopsWithoutTime([T, {}, {}], 'InTransit').length === 0 && stopMarksOf({ done: 1, total: 3 }, false).join() === 'done,next,todo');
+check('running: a stop passed without a time is', stopsWithoutTime([T, {}, T, {}], 'InTransit').map((m) => m.index).join() === '1');
 
 // Counts match the statuses.
 check('done / running / scheduled counts', v9.counts.total === 5 && v9.counts.done === 1 && v9.counts.running === 3 && v9.counts.scheduled === 1, v9.counts);

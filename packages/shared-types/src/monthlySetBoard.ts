@@ -32,7 +32,8 @@ export interface MonthlyBoardTrip {
   origin: string | null;
   destination: string | null;
   /** Stops finished / total (for the stop dots). */
-  stops?: { done: number; total: number } | null;
+  /** `missing`: stops the truck passed but nobody timed (index in the shown stops); see `stopsWithoutTime`. */
+  stops?: { done: number; total: number; missing?: Array<{ index: number; name: string }> } | null;
   /**
    * The truck has left its loading (the loading stop's Left is set, or a later stop was reached).
    * Read from the stops, not the status: the status can lag (TestFlight 20 Dec, TRP-0618: started,
@@ -364,4 +365,20 @@ export function monthlySetSummaries(companies: MonthlyBoardCompany[], day: strin
     })
     .filter((s) => s.counts.total > 0)
     .sort((a, b) => b.counts.total - a.counts.total || a.customer.name.localeCompare(b.customer.name));
+}
+
+/**
+ * Stops the truck has passed with no time saved: every untimed stop of a finished trip, or one with
+ * a later stop already timed. TRP-0548 was completed but its bar read 6 of 7 with the LAST block
+ * empty, as if it never finished; the untimed one was the way-back loading (voice note, 22 Dec).
+ */
+export function stopsWithoutTime(
+  stops: Array<{ location_name?: string | null; actual_arrival?: unknown }>, status: string,
+): Array<{ index: number; name: string }> {
+  if (status === 'Cancelled') return [];
+  // By arrival, as the "6/7" counts.
+  const timed = stops.map((s) => !!s.actual_arrival);
+  const until = status === 'Completed' || status === 'Invoiced' ? stops.length : timed.lastIndexOf(true);
+  return stops.flatMap((s, index) => (index < until && !timed[index]
+    ? [{ index, name: (s.location_name ?? '').replace(/\[RETURN:.*?\]/gi, '').replace(/🔁\s*/g, '').trim() || `stop ${index + 1}` }] : []));
 }

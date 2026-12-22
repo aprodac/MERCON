@@ -177,7 +177,7 @@ function VehicleForm({ vehicle, onDone }: { vehicle?: OperatorVehicle; onDone: (
               <FilterChip label="Other" active={otherModel} onPress={() => { setOtherModel(!otherModel); setModel(''); }} />
             </View>
           </View>
-          {otherModel ? <Field label="Model name" value={model} onChangeText={setModel} autoCorrect={false} maxLength={40} placeholder="Type the model" /> : null}
+          {otherModel ? <Field label="Other" value={model} onChangeText={setModel} autoCorrect={false} maxLength={40} placeholder="Type it here" /> : null}
           <Field
             label="Year"
             value={year}
