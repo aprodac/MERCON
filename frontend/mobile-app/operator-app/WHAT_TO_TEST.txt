@@ -1,3 +1,10 @@
+FIX: LOAD / OFFLOAD ORDER (22 Dec)
+1. A 12 hours duty with a screenshot sent just after midnight (e.g. 01:08): open its check, turn Arrived to 22:36. The date changes to the day before and a line says why. ‹ › still changes the day.
+2. Save: the load is above the offload that came after it, and the numbers follow (load 3, offload 3).
+3. Recheck a stop and change its time: the list re-orders itself.
+4. Move a time to a future day: it says "is in the future. Check the day." and Save is off.
+5. Monthly sets: the ring is green (done) and blue (running) only, same as the numbers beside it.
+
 NEW: QUOTATIONS — SEVERAL TRUCKS AT ONCE (22 Dec)
 1. Quotations > + : pick the customer and route, then tap every truck you have a price for (5 TON, 10 TON…). Each gets its own rate box. The button says "Save 3 prices" and saves one quotation per truck.
 2. Enter a price for a truck that already has one on the same route: "There is already a price" shows the old and new price. Replace old price changes it; Keep both adds a second; Back goes back.

@@ -7,6 +7,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { prisma } from '../db';
 import { PlaceLogError, placeLogEntry, unplaceLogEntry } from '../services/tripLogPlace';
+import { repairStopOrder } from '../services/stopOrder';
 import { logEntryToStopBody } from '../schemas';
 import { asCheckDocs, tripLogEntries } from '@mercon/shared-types';
 
@@ -92,6 +93,49 @@ describe('trip log placement (database)', () => {
     await unplaceLogEntry(t.id, 'e1');
     assert.deepEqual(await stopsOf(t.id), ['Riyadh offload 1/Dropoff', 'Riyadh load 1/Pickup', 'Riyadh offload 2/Dropoff']);
   });
+  it('a corrected time re-orders and recounts the duty (TRP-0586)', async () => {
+    const t = await mkTrip([]);
+    const at = (h: number) => new Date(t0.getTime() + h * H).toISOString();
+    for (const [e, kind, name, h] of [['c1', 'Pickup', 'Riyadh load 1', 1], ['c2', 'Dropoff', 'الرياض offload 1', 2], ['c3', 'Pickup', 'Riyadh load 2', 9]] as const) {
+      await send(t.id, e, new Date(at(h)));
+      await placeLogEntry(t.id, e, { action: 'new', name, stop_type: kind, arrive_at: at(h) });
+    }
+    const wrong = (await prisma.tripStop.findFirst({ where: { tripId: t.id, stop_sequence: 3, deletedAt: null } }))!;
+    await placeLogEntry(t.id, 'c3', { action: 'attach', stop_id: wrong.id, arrive_at: at(1.5) });
+    assert.deepEqual(await stopsOf(t.id), ['Riyadh load 1/Pickup', 'Riyadh load 2/Pickup', 'الرياض offload 1/Dropoff']);
+  });
+
+  it('a load saved on the wrong day (in the future) goes back to the day before, Left with it', async () => {
+    const t = await mkTrip([]);
+    const ago = (h: number) => new Date(Date.now() - h * H);
+    await send(t.id, 'd2', ago(2));
+    await placeLogEntry(t.id, 'd2', { action: 'new', name: 'الرياض offload 1', stop_type: 'Dropoff', arrive_at: ago(5).toISOString() });
+    await send(t.id, 'd1', ago(9.5));
+    // Really 12 h ago → 9.5 h ago; the app sent both a day later.
+    await placeLogEntry(t.id, 'd1', { action: 'new', name: 'Riyadh load 1', stop_type: 'Pickup', arrive_at: ago(12 - 24).toISOString(), depart_at: ago(9.5 - 24).toISOString() });
+    assert.deepEqual(await stopsOf(t.id), ['Riyadh load 1/Pickup', 'الرياض offload 1/Dropoff']);
+    const load = (await prisma.tripStop.findFirst({ where: { tripId: t.id, stop_sequence: 1, deletedAt: null } }))!;
+    assert.ok(load.actual_arrival! < ago(11.9) && load.actual_departure! < ago(9.4) && load.actual_departure! > load.actual_arrival!);
+  });
+
+  it('the start-up repair fixes a trip already saved wrong, once; a planned route is left alone', async () => {
+    const h = (n: number) => new Date(Date.now() + n * H);
+    const t = await mkTrip([['الرياض offload 1', 'Dropoff'], ['Riyadh load 1', 'Pickup']]);
+    await prisma.tripStop.update({ where: { id: t.stops[0].id }, data: { actual_arrival: h(-5) } });
+    await prisma.tripStop.update({ where: { id: t.stops[1].id }, data: { actual_arrival: h(12), actual_departure: h(14.5) } });
+    const plan = await mkTrip([['Khamis', 'Pickup'], ['Najran', 'Dropoff'], ['Muhayil', 'Dropoff']]);
+    await prisma.tripStop.update({ where: { id: plan.stops[1].id }, data: { actual_arrival: h(-1) } });
+    await prisma.tripStop.update({ where: { id: plan.stops[2].id }, data: { actual_arrival: h(-3) } });
+    const ref = (await prisma.trip.findUnique({ where: { id: t.id } }))!.ref_id ?? t.id;
+    const r = await repairStopOrder(prisma);
+    assert.ok(r.trips.includes(ref));
+    assert.deepEqual(await stopsOf(t.id), ['Riyadh load 1/Pickup', 'الرياض offload 1/Dropoff']);
+    const load = (await prisma.tripStop.findUnique({ where: { id: t.stops[1].id } }))!;
+    assert.ok(load.actual_arrival! < h(-11.9) && load.actual_departure! < h(-9.4));
+    assert.deepEqual(await stopsOf(plan.id), ['Khamis/Pickup', 'Najran/Dropoff', 'Muhayil/Dropoff']);
+    assert.deepEqual(await repairStopOrder(prisma), { times: 0, trips: [] });
+  });
+
   it('the API body keeps after_stop_id (it was stripped, so new stops landed last — #9778)', () => {
     const id = '7b0f6a3e-4c5d-4e6f-8a9b-0c1d2e3f4a5b';
     const body = logEntryToStopBody.parse({ action: 'new', name: 'Muhayil', stop_type: 'Pickup', after_stop_id: id });

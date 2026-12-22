@@ -15,7 +15,8 @@ import { prisma } from '../db';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
 import { readTripLogDocument } from './tripLogRead';
-import { placeLogEntry } from './tripLogPlace';
+import { pastTimes, placeLogEntry } from './tripLogPlace';
+import { settleStopOrder } from './stopOrder';
 
 /** Most screenshots one tap reads with Gemini (each is one small image request). */
 export const AUTO_CHECK_MAX_READS = 30;
@@ -97,13 +98,12 @@ export async function autoCheckTrip(tripId: string, userId: string | null): Prom
     try {
       if (step.action === 'confirm' && step.stop_id) {
         const e = entries.find((x) => x.id === step.entry)!;
-        await prisma.$transaction([
-          prisma.tripStop.update({
-            where: { id: step.stop_id },
-            data: { actual_arrival: new Date(step.arrive_at), ...(step.depart_at ? { actual_departure: new Date(step.depart_at) } : {}) },
-          }),
-          prisma.document.updateMany({ where: { id: { in: e.docs.map((d) => d.id) } }, data: { status: DocStatus.Verified, verified_by: userId } }),
-        ]);
+        const { arrival, departure } = pastTimes(new Date(step.arrive_at), step.depart_at ? new Date(step.depart_at) : null);
+        await prisma.$transaction(async (tx) => {
+          await tx.tripStop.update({ where: { id: step.stop_id! }, data: { actual_arrival: arrival, ...(departure ? { actual_departure: departure } : {}) } });
+          await tx.document.updateMany({ where: { id: { in: e.docs.map((d) => d.id) } }, data: { status: DocStatus.Verified, verified_by: userId } });
+          await settleStopOrder(tx, tripId);
+        });
       } else {
         await placeLogEntry(tripId, step.entry, {
           action: step.action === 'attach' ? 'attach' : 'new',

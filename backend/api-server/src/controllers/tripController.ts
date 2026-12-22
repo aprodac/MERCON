@@ -33,6 +33,8 @@ import { findLeaveClash } from '../services/driverLeave';
 import { isFeatureEnabled } from './settingsController';
 import { blocksTripDelete, notifyCompletedTripsDeleted } from '../services/tripDeleteNotice';
 import { PENDING_SEND_WHERE } from '../services/timesToCheck';
+import { PlaceLogError, pastTimes } from '../services/tripLogPlace';
+import { settleStopOrder } from '../services/stopOrder';
 
 /** Fields the trip ledger search bar looks at. */
 const TRIP_SEARCH_FIELDS = [
@@ -2231,23 +2233,27 @@ export const confirmEvidenceTime = async (req: Request, res: Response) => {
       return res.status(409).json({ success: false, error: { code: 'ALREADY_REVIEWED', message: `This evidence is already ${document.status}` } });
     }
 
-    const [updatedStop] = await prisma.$transaction([
-      prisma.tripStop.update({
+    const { arrival, departure } = pastTimes(actual_arrival ? new Date(actual_arrival) : null, actual_departure ? new Date(actual_departure) : null);
+    const updatedStop = await prisma.$transaction(async (tx) => {
+      await tx.tripStop.update({
         where: { id: stopId },
-        data: {
-          ...(actual_arrival ? { actual_arrival: new Date(actual_arrival) } : {}),
-          ...(actual_departure ? { actual_departure: new Date(actual_departure) } : {}),
-        },
-      }),
-      prisma.document.update({
+        data: { ...(arrival ? { actual_arrival: arrival } : {}), ...(departure ? { actual_departure: departure } : {}) },
+      });
+      await tx.document.update({
         where: { id: document.id },
         data: { status: DocStatus.Verified, verified_by: (req as any).user?.id ?? null },
-      }),
-    ]);
+      });
+      // A corrected time can move a duty's stop before or after another one.
+      await settleStopOrder(tx, tripId);
+      return tx.tripStop.findUnique({ where: { id: stopId } });
+    });
     if (actual_departure) await alignTripStartToFirstDeparture(prisma, tripId);
 
     res.json({ success: true, data: updatedStop });
   } catch (error) {
+    if (error instanceof PlaceLogError) {
+      return res.status(error.status).json({ success: false, error: { code: error.code, message: error.message } });
+    }
     logger.error({ err: error }, 'Failed to confirm evidence time');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to confirm evidence time' } });
   }

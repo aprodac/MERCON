@@ -1357,6 +1357,7 @@ export * from './fuel';
 export * from './updateHeadline';
 export * from './stopArrival';
 export * from './dutyStopNames';
+export * from './stopOrder';
 export * from './modules';
 export * from './plans';
 export * from './tripEndTimes';

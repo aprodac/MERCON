@@ -35,6 +35,7 @@ export const io = new Server(httpServer, {
 
 const port = env.PORT;
 import { prisma } from './db';
+import { repairStopOrder } from './services/stopOrder';
 export { prisma };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -390,6 +391,11 @@ async function startServer() {
   checkDataEncryptionKey();
   httpServer.listen(port, '0.0.0.0', () => {
     logger.info(`🚀 MERCON API Server (with WebSockets) is running on port ${port}`);
+    // Load / offload order on trips saved wrong before 22 Dec (TRP-0586). Here, not in the seed:
+    // a deploy only starts this server. In the background, and a failure never stops the API.
+    repairStopOrder(prisma)
+      .then(({ times, trips }) => { if (times || trips.length) logger.info({ times, trips }, 'Repaired load / offload order'); })
+      .catch((err) => logger.error({ err }, 'Load / offload order repair failed'));
   });
 }
 
