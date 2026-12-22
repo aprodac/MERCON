@@ -22,7 +22,7 @@ import { Card, INK, MUTED, PAGE, tap } from '../trips/details/components/parts';
 import { niceName } from '../trips/create/components/ui';
 import { TransitSheet } from '../trips/create/components/TransitSheet';
 import { RouteSketch } from './RouteSketch';
-import { TONE, hm, overText, overviewRoutes, quotationRouteMatches, routeKm, routeTone, type OverviewRoute } from './transitModel';
+import { TONE, hm, overText, overviewRoutes, quotationRouteMatches, routeKm, routeTone, runsLate, type OverviewRoute } from './transitModel';
 
 type Filter = 'all' | 'set' | 'unset' | 'late';
 const FILTERS: [Filter, string][] = [['all', 'All'], ['set', 'Given TT set'], ['unset', 'Not set'], ['late', 'Running late']];
@@ -41,14 +41,13 @@ export default function TransitOverviewScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
 
-  const late = (r: OverviewRoute) => { const t = routeTone(r); return t === TONE.amber || t === TONE.red; };
   const routes = useMemo(() => all.filter((r) =>
     (!customer || r.customerId === customer)
-    && (filter === 'all' || (filter === 'set' ? r.saved : filter === 'unset' ? !r.saved : late(r)))
+    && (filter === 'all' || (filter === 'set' ? r.saved : filter === 'unset' ? !r.saved : runsLate(r)))
     && (quotationRouteMatches(r, search) || r.customerName.toLowerCase().includes(search.trim().toLowerCase()))), [all, customer, filter, search]);
   const picked = routes.find((r) => r.uid === pickedId) ?? null;
   const customers = useMemo(() => (q.data ?? []).map((c) => ({ id: c.customerId, name: c.name, n: all.filter((r) => r.customerId === c.customerId).length })), [q.data, all]);
-  const kpi = { routes: all.length, set: all.filter((r) => r.saved).length, late: all.filter(late).length };
+  const kpi = { routes: all.length, set: all.filter((r) => r.saved).length, late: all.filter(runsLate).length };
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['transit'] });
   const run = async (r: OverviewRoute, work: () => Promise<void>, ok: string, fail: string) => {

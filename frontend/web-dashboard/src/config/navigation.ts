@@ -6,7 +6,7 @@ import {
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
   ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, FileMinus2, ClipboardList, ListChecks, ClipboardCheck, ClipboardX,
-  CalendarOff, LifeBuoy,
+  CalendarOff, LifeBuoy, Timer,
 } from 'lucide-react';
 import { OPT_IN_MODULE_KEYS, type ModuleKey } from '@mercon/shared-types';
 
@@ -170,6 +170,7 @@ export const NAV_PAGES: NavPage[] = [
     match: (p) => p === '/quotations' || p.startsWith('/quotations/') || p === '/rate-cards' || p.startsWith('/rate-cards/'),
   },
   { id: 'customers', label: 'Customers', path: '/customers', icon: Building2, section: 'operations', moduleKey: 'customers', keywords: ['clients'] },
+  { id: 'transit-times', label: 'Transit times', path: '/transit-times', icon: Timer, section: 'operations', moduleKey: 'customers', keywords: ['tt', 'given tt', 'transit time', 'route time', 'how long'] },
 
   // Fleet
   {

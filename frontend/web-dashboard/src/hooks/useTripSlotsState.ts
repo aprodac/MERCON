@@ -82,6 +82,21 @@ export interface TripSlot {
   chargeLines?: any[];
 }
 
+/** Puts what changed between `before` and `after` onto the current slots; the same array back when nothing did. */
+export function applySlotChanges(current: TripSlot[], before: TripSlot[], after: TripSlot[]): TripSlot[] {
+  let touched = false;
+  const next = current.map((slot) => {
+    const was: any = before.find((s) => s.id === slot.id);
+    const now: any = after.find((s) => s.id === slot.id);
+    if (!was || !now) return slot;
+    const changed = Object.keys(now).filter((k) => JSON.stringify(now[k]) !== JSON.stringify(was[k]));
+    if (!changed.length) return slot;
+    touched = true;
+    return { ...slot, ...Object.fromEntries(changed.map((k) => [k, now[k]])) };
+  });
+  return touched ? next : current;
+}
+
 export function useTripSlotsState() {
   const [contractSlots, setContractSlots] = useState<TripSlot[]>([
     {
