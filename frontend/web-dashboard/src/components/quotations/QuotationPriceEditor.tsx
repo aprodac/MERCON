@@ -1,0 +1,471 @@
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowRight, ClipboardPaste, Loader2, Plus, Search, Trash2, X } from 'lucide-react';
+import { toast } from 'sonner';
+
+import { TaxonomySelect } from '@/components/common/TaxonomySelect';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { appCurrency } from '@/lib/currency';
+import { cn } from '@/lib/utils';
+import { locationService } from '@/services/locationService';
+import { quotationService, type CreateQuotationPayload, type Quotation } from '@/services/quotationService';
+import { getAllTaxonomyOptions, normalizeCode } from '@/utils/taxonomyRegistry';
+import LocationCombobox from './LocationCombobox';
+import { PriceClashDialog } from './PriceClashDialog';
+import {
+  blankRoute, buildPriceRows, dropSaved, editId, emptyDraft, mergePasted, newId, parseAmount, pastedAmounts, pastedRoutes,
+  payOf, planSave, quotationOffLabel, rateOf, replaceInstead, routeCellId, sortClasses,
+  type Draft, type Field, type NewRoute, type PlanItem, type QuotationSort,
+} from './priceTable';
+
+const money = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+/* What was typed survives leaving the page (sidebar, back, refresh) until it is saved or discarded. */
+const storeKey = (customerId: string) => `mercon-price-draft:${customerId}`;
+const readDraft = (customerId: string): Draft | null => {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(storeKey(customerId)) || 'null');
+    return d && typeof d.cells === 'object' && Array.isArray(d.routes) ? d : null;
+  } catch { return null; }
+};
+const writeDraft = (customerId: string, d: Draft) => {
+  try {
+    if (Object.keys(d.cells).length || d.routes.length) sessionStorage.setItem(storeKey(customerId), JSON.stringify(d));
+    else sessionStorage.removeItem(storeKey(customerId));
+  } catch { /* private window: the draft just isn't kept */ }
+};
+export const hasPriceDraft = (customerId: string) => readDraft(customerId) !== null;
+
+/**
+ * The price table of one customer: every price is a box to type in, an empty box adds that truck to
+ * the route, "Add route" adds a row, a block copied from Excel fills it — and one Save does it all.
+ */
+export function QuotationPriceEditor({ customerId, quotations, sort, focus, onDelete, onClose }: {
+  customerId: string;
+  /** All of the customer's quotations — not the filtered ones, so an empty box really is empty. */
+  quotations: Quotation[];
+  sort: QuotationSort;
+  /** The empty box that was clicked to get here. */
+  focus?: { rowKey: string; vehicleClass: string } | null;
+  onDelete: (q: Quotation) => void;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [draft, setDraft] = useState<Draft>(() => {
+    const d = readDraft(customerId) ?? emptyDraft();
+    return !quotations.length && !d.routes.length ? { ...d, routes: [blankRoute()] } : d;
+  });
+  const [extraClasses, setExtraClasses] = useState<string[]>([]);
+  const [showPay, setShowPay] = useState(() => Object.keys(draft.cells).some((k) => k.startsWith('pay')) || draft.routes.some((r) => Object.values(r.prices).some((p) => p.pay)));
+  const [search, setSearch] = useState('');
+  const [checked, setChecked] = useState(false);
+  const [failed, setFailed] = useState<Record<string, string>>({});
+  const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
+  const [clashing, setClashing] = useState<PlanItem[]>([]);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteError, setPasteError] = useState('');
+  const tableRef = useRef<HTMLTableElement>(null);
+  const saving = progress !== null;
+
+  const { data: placesRes } = useQuery({
+    queryKey: ['locations', customerId],
+    queryFn: () => locationService.getAll({ customerId, active_only: true }),
+  });
+  const places = placesRes?.data ?? [];
+
+  const { rows, classes: usedClasses } = useMemo(() => buildPriceRows(quotations, sort), [quotations, sort]);
+  const known = useMemo(() => getAllTaxonomyOptions('VEHICLE_CLASS').filter((o) => o.isActive).map((o) => normalizeCode(o.code)), []);
+  const classes = useMemo(() => sortClasses([
+    ...(usedClasses.length ? usedClasses : known),
+    ...extraClasses,
+    ...draft.routes.flatMap((r) => Object.keys(r.prices)),
+    ...Object.keys(draft.cells).flatMap((k) => { const m = k.match(/^(?:rate|pay)\+.*\+([^+]+)$/); return m ? [m[1]] : []; }),
+  ]), [usedClasses, known, extraClasses, draft]);
+  const shown = useMemo(() => {
+    const t = search.trim().toLowerCase();
+    return t ? rows.filter((r) => `${r.names.join(' ')} ${r.lineType}`.toLowerCase().includes(t)) : rows;
+  }, [rows, search]);
+
+  const plan = useMemo(() => planSave({ rows, draft, all: quotations, customerId, currency: appCurrency() }), [rows, draft, quotations, customerId]);
+  const errorCount = Object.keys(plan.errors).length;
+  const dirty = plan.items.length > 0 || errorCount > 0;
+  const errorOf = (id: string) => failed[id] ?? (checked ? plan.errors[id] : undefined);
+
+  useEffect(() => writeDraft(customerId, dirty ? draft : emptyDraft()), [customerId, draft, dirty]);
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+  useEffect(() => {
+    if (!focus) return;
+    const el = [...(tableRef.current?.querySelectorAll<HTMLInputElement>('input[data-box]') ?? [])].find((i) => i.dataset.box === newId('rate', focus.rowKey, focus.vehicleClass));
+    el?.focus();
+    el?.scrollIntoView?.({ block: 'center' });
+  }, []);
+
+  const touch = (id: string) => setFailed((p) => { if (!(id in p)) return p; const { [id]: _, ...rest } = p; return rest; });
+  /** `saved`: the stored amount; typing it back (or emptying a new box) is no change. */
+  const setCell = (id: string, value: string, saved?: number | null) => {
+    touch(id);
+    setDraft((d) => {
+      const { [id]: _, ...rest } = d.cells;
+      const same = saved === undefined ? !value.trim() : parseAmount(value) === saved && !(saved === null && value);
+      return { ...d, cells: same ? rest : { ...rest, [id]: value } };
+    });
+  };
+  const patchRoute = (id: string, patch: Partial<NewRoute> | ((r: NewRoute) => Partial<NewRoute>)) =>
+    setDraft((d) => ({ ...d, routes: d.routes.map((r) => (r.id === id ? { ...r, ...(typeof patch === 'function' ? patch(r) : patch) } : r)) }));
+  const setRoutePrice = (id: string, vc: string, f: Field, value: string) => {
+    touch(routeCellId(f, id, vc));
+    patchRoute(id, (r) => ({ prices: { ...r.prices, [vc]: { ...r.prices[vc], [f]: value } } }));
+  };
+  const pickPlace = (routeId: string, index: number, id: string, name: string) => setDraft((d) => {
+    const text = d.routes.find((r) => r.id === routeId)?.places[index]?.text;
+    return {
+      ...d,
+      routes: d.routes.map((r) => ({
+        ...r,
+        // The same unrecognised name on other pasted rows is the same place.
+        places: r.places.map((p, i) => ((r.id === routeId && i === index) || (text && !p.id && p.text === text) ? { id, name } : p)),
+      })),
+    };
+  });
+
+  /** Enter / ↑ ↓ move within the column, like a spreadsheet. */
+  const onKey = (e: KeyboardEvent<HTMLInputElement>, undo: () => void) => {
+    if (e.key === 'Escape') { undo(); return; }
+    const step = e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey) ? -1 : e.key === 'Enter' || e.key === 'ArrowDown' ? 1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const col = e.currentTarget.dataset.col;
+    const list = [...(tableRef.current?.querySelectorAll<HTMLInputElement>('input[data-box]') ?? [])].filter((i) => i.dataset.col === col);
+    const next = list[list.indexOf(e.currentTarget) + step];
+    next?.focus();
+    next?.select();
+  };
+
+  const readRoutes = (text: string): boolean => {
+    const read = pastedRoutes(text, known);
+    if ('error' in read) { setPasteError(read.error); return false; }
+    const merged = mergePasted(draft, read.routes, rows, places);
+    setDraft(merged.draft);
+    setExtraClasses((p) => [...new Set([...p, ...read.classes])]);
+    setSearch('');
+    const parts = [
+      merged.added ? `${plural(merged.added, 'new route')}` : '',
+      merged.changed ? `${plural(merged.changed, 'price')} filled in on routes you have` : '',
+      merged.twoRates ? `${merged.twoRates} left alone (that truck has two rates — delete one first)` : '',
+      read.skipped ? `${plural(read.skipped, 'row')} without a route or price skipped` : '',
+    ].filter(Boolean);
+    toast.success(parts.length ? `${parts.join(' · ')}. Check, then Save.` : 'Nothing new: these prices are already there');
+    return true;
+  };
+
+  /** Copied price cells fill right and down from the box; a whole rate sheet adds its routes. */
+  const onPaste = (e: ClipboardEvent<HTMLInputElement>, rowIndex: number, classIndex: number, field: Field) => {
+    const text = e.clipboardData.getData('text/plain').replace(/[\r\n]+$/, '');
+    if (!/[\t\n]/.test(text)) return;
+    e.preventDefault();
+    const amounts = pastedAmounts(text);
+    if (!amounts) {
+      if (!readRoutes(text)) { setPasteText(text); setPasteOpen(true); }
+      return;
+    }
+    let left = 0;
+    setDraft((d) => {
+      left = 0;
+      const cells = { ...d.cells };
+      const routes = d.routes.map((r) => ({ ...r, prices: { ...r.prices } }));
+      amounts.forEach((line, dy) => line.forEach((value, dx) => {
+        if (parseAmount(value) == null) return;
+        const vc = classes[classIndex + dx];
+        const row = shown[rowIndex + dy];
+        const route = routes[rowIndex + dy - shown.length];
+        if (!vc || vc === 'Other' || (!row && !route)) { left++; return; }
+        if (!row) { route.prices[vc] = { ...route.prices[vc], [field]: value }; return; }
+        const list = row.cells.get(vc) ?? [];
+        if (list.length > 1) { left++; return; }
+        const id = list.length ? editId(field, list[0].id) : newId(field, row.key, vc);
+        if (list.length && parseAmount(value) === (field === 'rate' ? rateOf(list[0]) : payOf(list[0]))) delete cells[id];
+        else cells[id] = value;
+      }));
+      if (left) queueMicrotask(() => toast.warning(`${plural(left, 'pasted price')} had no box to go in`));
+      return { cells, routes };
+    });
+  };
+
+  const run = async (items: PlanItem[]) => {
+    setClashing([]);
+    setFailed({});
+    const saved: PlanItem[] = [];
+    const errors: Record<string, string> = {};
+    // One at a time: a dropped connection leaves the rest typed in, not half-known.
+    for (const [i, item] of items.entries()) {
+      setProgress({ done: i, of: items.length });
+      try {
+        if (item.kind === 'update') await quotationService.update(item.quotationId!, item.payload);
+        else await quotationService.create(item.payload as CreateQuotationPayload);
+        saved.push(item);
+      } catch (err: any) {
+        errors[item.boxes[0]] = err?.response?.data?.error?.message || 'Not saved — check the connection and save again';
+      }
+    }
+    // Fresh prices first, so a saved box shows its new price and never the old one.
+    await queryClient.invalidateQueries({ queryKey: ['quotations'], refetchType: 'all' });
+    for (const key of ['rate-cards', 'quotations-select', 'quotations-select-all', 'quotations-all', 'quotation-lookup', 'quotation']) {
+      queryClient.invalidateQueries({ queryKey: [key], refetchType: 'all' });
+    }
+    setDraft((d) => dropSaved(d, saved));
+    setFailed(errors);
+    setProgress(null);
+    const bad = Object.keys(errors).length;
+    if (bad) toast.error(`${saved.length} saved · ${bad} not saved. The ones in red are still here — save again.`);
+    else {
+      setChecked(false);
+      toast.success(`${plural(saved.length, 'price')} saved`);
+    }
+  };
+
+  const save = () => {
+    if (saving) return;
+    if (errorCount) {
+      setChecked(true);
+      setSearch('');
+      toast.error(errorCount === 1 ? Object.values(plan.errors)[0] : `Fix the ${errorCount} boxes in red first`);
+      return;
+    }
+    if (!plan.items.length) return;
+    const clash = plan.items.filter((i) => i.clash?.length);
+    if (clash.length) setClashing(clash);
+    else void run(plan.items);
+  };
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    const onDown = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveRef.current(); }
+    };
+    window.addEventListener('keydown', onDown);
+    return () => window.removeEventListener('keydown', onDown);
+  }, []);
+  const clashes = useMemo(() => clashing.map((i) => ({ id: i.boxes[0], label: i.label, oldRates: i.clash!.map(rateOf), newRate: Number(i.payload.rate) })), [clashing]);
+
+  const box = ({ id, field, value, saved, label, rowIndex, classIndex, onChange, undo, placeholder }: {
+    id: string; field: Field; value: string; saved?: number | null; label: string; rowIndex: number; classIndex: number;
+    onChange: (v: string) => void; undo: () => void; placeholder?: string;
+  }) => {
+    const error = errorOf(id);
+    const changed = id in draft.cells || (id.includes('@') && !!value.trim());
+    return (
+      <div key={id} className="flex flex-col items-end">
+        <input
+          data-box={id} data-col={`${field}:${classes[classIndex]}`} inputMode="decimal" autoComplete="off" disabled={saving}
+          aria-label={label} aria-invalid={!!error} title={error} placeholder={placeholder}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onFocus={(e) => e.currentTarget.select()}
+          onKeyDown={(e) => onKey(e, undo)}
+          onPaste={(e) => onPaste(e, rowIndex, classIndex, field)}
+          className={cn(
+            'w-24 rounded-md border bg-white px-2 text-right font-mono tabular-nums outline-none placeholder:font-sans placeholder:text-slate-300 focus:border-[#FA634E] focus:ring-2 focus:ring-[#FA634E]/20 dark:bg-slate-900 dark:placeholder:text-slate-600',
+            field === 'rate' ? 'h-8 text-xs font-bold text-[#3E3C3D] dark:text-slate-100' : 'h-7 text-[11px] text-slate-600 dark:text-slate-300',
+            error ? 'border-rose-400 bg-rose-50 dark:bg-rose-950/30' : changed ? 'border-emerald-500/70 bg-emerald-50 dark:bg-emerald-950/30' : 'border-slate-200 dark:border-slate-700',
+          )}
+        />
+        {error ? <span className="mt-0.5 max-w-24 text-right text-[10px] leading-tight text-rose-600">{error}</span>
+          : changed && saved !== undefined ? <span className="mt-0.5 text-[10px] tabular-nums text-slate-500">was {saved === null ? '—' : money(saved)}</span> : null}
+      </div>
+    );
+  };
+
+  return (
+    <div className="flex flex-1 flex-col">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
+        <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs font-semibold" disabled={saving}
+          onClick={() => { setDraft((d) => ({ ...d, routes: [...d.routes, blankRoute()] })); setSearch(''); }}>
+          <Plus className="h-3.5 w-3.5" /> Add route
+        </Button>
+        <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs font-semibold" disabled={saving}
+          onClick={() => { setPasteText(''); setPasteError(''); setPasteOpen(true); }}>
+          <ClipboardPaste className="h-3.5 w-3.5" /> Paste from Excel
+        </Button>
+        <div className="w-40">
+          <TaxonomySelect category="VEHICLE_CLASS" value="" allowClear={false} placeholder="+ Truck size" size="sm" disabled={saving}
+            onValueChange={(v) => { const vc = normalizeCode(v); if (vc) setExtraClasses((p) => [...new Set([...p, vc])]); }} />
+        </div>
+        <label className="flex h-8 cursor-pointer items-center gap-1.5 px-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+          <input type="checkbox" checked={showPay} onChange={(e) => setShowPay(e.target.checked)} className="accent-[#FA634E]" /> Driver pay
+        </label>
+        {rows.length > 8 && (
+          <div className="relative ml-auto">
+            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a route" aria-label="Find a route"
+              className="h-8 w-44 rounded-lg border border-slate-200 bg-white pl-8 pr-2 text-xs outline-none focus:border-[#FA634E] dark:border-slate-700 dark:bg-slate-900" />
+          </div>
+        )}
+      </div>
+
+      <div className="flex-1 overflow-x-auto">
+        <table ref={tableRef} className="w-full text-left text-xs">
+          <thead>
+            <tr className="border-b border-slate-200 bg-slate-50/50 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/20">
+              <th className="min-w-56 px-4 py-2.5">Route</th>
+              {classes.map((c) => <th key={c} className="whitespace-nowrap px-2 py-2.5 text-right">{c}</th>)}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+            {shown.map((r, rowIndex) => (
+              <tr key={r.key} className="align-top">
+                <td className="px-4 py-2.5">
+                  <div className="flex flex-wrap items-center gap-1 font-semibold text-[#3E3C3D] dark:text-slate-100">
+                    {r.names.map((n, i) => (
+                      <span key={i} className="inline-flex items-center gap-1">{i > 0 && <ArrowRight className="h-3 w-3 text-slate-400" />}{n}</span>
+                    ))}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-500">{r.monthly ? 'Monthly' : 'Per trip'} · {r.lineType}</div>
+                </td>
+                {classes.map((vc, classIndex) => {
+                  const list = r.cells.get(vc) ?? [];
+                  const where = `${r.names.join(' to ')}, ${vc}`;
+                  return (
+                    <td key={vc} className="px-2 py-2">
+                      <div className="flex flex-col items-end gap-1.5">
+                        {list.length > 1 && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">{list.length} rates</span>}
+                        {list.map((q) => {
+                          const off = quotationOffLabel(q);
+                          const rId = editId('rate', q.id);
+                          const pId = editId('pay', q.id);
+                          const pay = payOf(q);
+                          return (
+                            <div key={q.id} className="flex items-start gap-1">
+                              {list.length > 1 && (
+                                <button type="button" onClick={() => onDelete(q)} disabled={saving} aria-label={`Delete rate ${money(rateOf(q))}`} title={`Delete ${money(rateOf(q))}`}
+                                  className="mt-1.5 rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-3.5 w-3.5" /></button>
+                              )}
+                              <div className="flex flex-col items-end gap-1">
+                                {box({ id: rId, field: 'rate', value: draft.cells[rId] ?? String(rateOf(q)), saved: rateOf(q), label: `Price, ${where}`, rowIndex, classIndex, onChange: (v) => setCell(rId, v, rateOf(q)), undo: () => setCell(rId, String(rateOf(q)), rateOf(q)) })}
+                                {showPay && box({ id: pId, field: 'pay', value: draft.cells[pId] ?? (pay === null ? '' : String(pay)), saved: pay, label: `Driver pay, ${where}`, placeholder: 'pay', rowIndex, classIndex, onChange: (v) => setCell(pId, v, pay), undo: () => setCell(pId, pay === null ? '' : String(pay), pay) })}
+                                {off && <span className="text-[10px] font-semibold text-slate-500">{off}</span>}
+                              </div>
+                            </div>
+                          );
+                        })}
+                        {!list.length && vc !== 'Other' && (['rate', ...(showPay ? ['pay'] : [])] as Field[]).map((f) => {
+                          const id = newId(f, r.key, vc);
+                          return box({ id, field: f, value: draft.cells[id] ?? '', label: `${f === 'rate' ? 'New price' : 'Driver pay'}, ${where}`, placeholder: f === 'rate' ? '+' : 'pay', rowIndex, classIndex, onChange: (v) => setCell(id, v), undo: () => setCell(id, '') });
+                        })}
+                      </div>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+
+            {draft.routes.map((r, i) => (
+              <tr key={r.id} className="bg-slate-50/60 align-top dark:bg-slate-800/20" data-testid="new-route">
+                <td className="px-4 py-2.5">
+                  <div className="flex items-start gap-1.5">
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      {r.places.map((p, pi) => (
+                        <div key={pi} className="flex items-center gap-1">
+                          <span className="w-8 shrink-0 text-[10px] font-semibold text-slate-500">{pi === 0 ? 'From' : pi === r.places.length - 1 ? 'To' : 'Stop'}</span>
+                          <div className="min-w-0 flex-1">
+                            <LocationCombobox customerId={customerId} value={p.id} disabled={saving}
+                              placeholder={p.text ? `“${p.text}” — pick the place` : 'Pick a place'}
+                              hasError={!p.id && (!!p.text || !!errorOf(`places@${r.id}`))}
+                              onChange={(id, loc) => pickPlace(r.id, pi, id, loc?.name ?? '')} />
+                          </div>
+                          {r.places.length > 2 && pi > 0 && pi < r.places.length - 1 && (
+                            <button type="button" aria-label="Remove stop" disabled={saving} onClick={() => patchRoute(r.id, { places: r.places.filter((_, x) => x !== pi) })} className="p-1 text-slate-400 hover:text-rose-600"><X className="h-3.5 w-3.5" /></button>
+                          )}
+                        </div>
+                      ))}
+                      <div className="flex flex-wrap items-center gap-1.5 pl-9">
+                        <select value={r.monthly ? 'm' : 't'} disabled={saving} onChange={(e) => patchRoute(r.id, { monthly: e.target.value === 'm' })} aria-label="Per trip or monthly"
+                          className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300">
+                          <option value="t">Per trip</option>
+                          <option value="m">Monthly</option>
+                        </select>
+                        <div className="w-32"><TaxonomySelect category="LINE_TYPE" value={r.lineType} allowClear={false} size="sm" disabled={saving} onValueChange={(v) => patchRoute(r.id, { lineType: v })} /></div>
+                        <button type="button" disabled={saving} onClick={() => patchRoute(r.id, { places: [...r.places.slice(0, -1), { id: '', name: '' }, r.places[r.places.length - 1]] })} className="text-[11px] font-semibold text-slate-500 hover:text-[#C43D29]">+ Stop</button>
+                      </div>
+                      {(errorOf(`places@${r.id}`) || errorOf(`prices@${r.id}`)) && (
+                        <p className="pl-9 text-[11px] text-rose-600">{errorOf(`places@${r.id}`) || errorOf(`prices@${r.id}`)}</p>
+                      )}
+                    </div>
+                    <button type="button" disabled={saving} aria-label="Remove this new route" title="Remove this row" onClick={() => setDraft((d) => ({ ...d, routes: d.routes.filter((x) => x.id !== r.id) }))}
+                      className="mt-1 rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><Trash2 className="h-3.5 w-3.5" /></button>
+                  </div>
+                </td>
+                {classes.map((vc, classIndex) => (
+                  <td key={vc} className="px-2 py-2.5">
+                    <div className="flex flex-col items-end gap-1.5">
+                      {vc !== 'Other' && (['rate', ...(showPay ? ['pay'] : [])] as Field[]).map((f) => box({
+                        id: routeCellId(f, r.id, vc), field: f, value: r.prices[vc]?.[f] ?? '', label: `${f === 'rate' ? 'Price' : 'Driver pay'}, new route ${i + 1}, ${vc}`, placeholder: f === 'rate' ? '+' : 'pay',
+                        rowIndex: shown.length + i, classIndex, onChange: (v) => setRoutePrice(r.id, vc, f, v), undo: () => setRoutePrice(r.id, vc, f, ''),
+                      }))}
+                    </div>
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {!shown.length && !draft.routes.length && (
+              <tr><td colSpan={classes.length + 1} className="p-8 text-center text-slate-500">{search ? 'No route matches.' : 'Add a route or paste from Excel.'}</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Buttons on the left: messages and the helper sit bottom right. */}
+      <div className="sticky bottom-0 z-10 flex flex-row-reverse flex-wrap items-center justify-end gap-3 border-t border-slate-200 bg-white p-3 text-xs dark:border-slate-800 dark:bg-slate-900">
+        <span className="text-slate-500" aria-live="polite">
+          {progress ? `Saving ${progress.done + 1} of ${progress.of}…`
+            : dirty ? <span className="font-semibold text-[#3E3C3D] dark:text-slate-100">{plural(plan.items.length, 'price')} to save{errorCount ? ` · ${errorCount} to finish` : ''}</span>
+            : 'Click a price to change it, or an empty box to add one. Enter goes down, Esc undoes.'}
+        </span>
+        <div className="flex flex-row-reverse items-center gap-2">
+          {dirty ? (
+            <Button size="sm" variant="outline" className="h-8 text-xs" disabled={saving} onClick={() => {
+              const before = draft;
+              setDraft(emptyDraft()); setFailed({}); setChecked(false);
+              toast('Changes discarded', { action: { label: 'Undo', onClick: () => setDraft(before) } });
+            }}>Discard</Button>
+          ) : (
+            <Button size="sm" variant="outline" className="h-8 text-xs" disabled={saving} onClick={onClose}>Done</Button>
+          )}
+          <Button size="sm" className="h-8 min-w-28 gap-1.5 border-0 bg-[#FA634E] text-xs font-bold text-white hover:bg-[#DF4834]" disabled={!dirty || saving} onClick={save}>
+            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{saving ? 'Saving…' : 'Save'}
+          </Button>
+        </div>
+      </div>
+
+      <PriceClashDialog clashes={clashes} onBack={() => setClashing([])}
+        onSave={(keep) => void run(plan.items.map((i) => (i.clash?.length && !keep.has(i.boxes[0]) ? replaceInstead(i) : i)))} />
+
+      <Dialog open={pasteOpen} onOpenChange={setPasteOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold text-[#3E3C3D] dark:text-slate-100">Paste from Excel</DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              In Excel, select the routes and prices together with the heading row (5 TON, 10 TON…), copy, and paste here. Nothing is saved until you press Save.
+            </DialogDescription>
+          </DialogHeader>
+          <textarea autoFocus value={pasteText} onChange={(e) => { setPasteText(e.target.value); setPasteError(''); }} rows={9} aria-label="Paste here"
+            placeholder={'Route\t5 TON\t10 TON\nRiyadh → Dammam\t900\t1200\nRiyadh → Jeddah\t1800\t2400'}
+            className="w-full rounded-lg border border-slate-200 bg-white p-3 font-mono text-xs outline-none focus:border-[#FA634E] dark:border-slate-700 dark:bg-slate-900" />
+          {pasteError && <p className="text-xs text-rose-600">{pasteError}</p>}
+          <DialogFooter className="gap-2">
+            <Button variant="outline" size="sm" onClick={() => setPasteOpen(false)}>Cancel</Button>
+            <Button size="sm" disabled={!pasteText.trim()} className="border-0 bg-[#FA634E] font-bold text-white hover:bg-[#DF4834]"
+              onClick={() => { if (readRoutes(pasteText)) setPasteOpen(false); }}>Put in the table</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

@@ -54,6 +54,7 @@ import { CustomerSurchargesSection } from '@/components/quotations/CustomerSurch
 import ExcelImportDialog from '@/components/fleet/ExcelImportDialog';
 import { QuotationRouteDrawer } from './QuotationRouteDrawer';
 import { QuotationRouteMatrix, quotationRouteKey, type QuotationSort, quotationRef, quotationStopNames, quotationReturnNames, quotationOffLabel, isMonthlyQuotation } from '@/components/quotations/QuotationRouteMatrix';
+import { QuotationPriceEditor, hasPriceDraft } from '@/components/quotations/QuotationPriceEditor';
 import { RATE_CARD_COLUMNS } from '@/utils/importUtils';
 import { downloadQuotationWorkbook } from '@/utils/quotationWorkbook';
 
@@ -147,6 +148,8 @@ export default function QuotationListPage() {
   const [ledgerView, setLedgerView] = useState<'routes' | 'list'>('list');
   // Owner, 22 Dec: "latest added first".
   const [sortBy, setSortBy] = useState<QuotationSort>('route');
+  // The price table is open for typing (owner, 22 Dec: adding quotations was too complicated); `focus` = the empty box clicked.
+  const [pricing, setPricing] = useState<{ customerId: string; focus?: { rowKey: string; vehicleClass: string } } | null>(null);
 
   const handleOpenCustomerSurcharges = (id: string, _name: string) => {
     setSelectedCustomerId(id);
@@ -657,7 +660,7 @@ export default function QuotationListPage() {
             {/* RIGHT PANEL: SELECTED CUSTOMER ROUTE WORKSPACE */}
             <div className="lg:col-span-9 space-y-3">
               {selectedGroup ? (
-                <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden flex flex-col min-h-[540px]">
+                <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-clip flex flex-col min-h-[540px]">
                   
                   {/* Selected Customer Workspace Header */}
                   <div className="p-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 space-y-3">
@@ -719,7 +722,7 @@ export default function QuotationListPage() {
                     </div>
 
                     {/* Integrated Filter Bar (Visible when in Routes view) */}
-                    {customerWorkspaceTab === 'routes' && (
+                    {customerWorkspaceTab === 'routes' && pricing?.customerId !== selectedGroup.id && (
                       <div className="flex items-center gap-2 flex-wrap pt-1">
                         <div className="relative flex-1 min-w-[200px]">
                           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
@@ -793,6 +796,16 @@ export default function QuotationListPage() {
                           ))}
                         </div>
 
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => { setPricing({ customerId: selectedGroup.id }); setSelectedIds(new Set()); }}
+                          className="h-8 gap-1.5 rounded-lg border-[#FA634E]/50 text-xs font-bold text-[#C43D29] hover:bg-[#FA634E]/10"
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
+                          {hasPriceDraft(selectedGroup.id) ? 'Edit prices · unsaved' : 'Edit prices'}
+                        </Button>
+
                         {isFiltersActive && (
                           <Button
                             variant="ghost"
@@ -840,6 +853,9 @@ export default function QuotationListPage() {
                       customerId={selectedGroup.id}
                       customerName={selectedGroup.name}
                     />
+                  ) : pricing?.customerId === selectedGroup.id ? (
+                    <QuotationPriceEditor key={selectedGroup.id} customerId={selectedGroup.id} quotations={selectedGroup.quotations} sort={sortBy} focus={pricing.focus}
+                      onDelete={(q) => { setSelectedQuotation(q); setIsDeleteModalOpen(true); }} onClose={() => setPricing(null)} />
                   ) : (
                     <>
                       {/* Dense Route Ledger Table */}
@@ -859,15 +875,16 @@ export default function QuotationListPage() {
                         ) : (
                           <Button
                             size="sm"
-                            onClick={() => navigate(`/quotations/new?customer_id=${selectedGroup.id}`)}
+                            onClick={() => setPricing({ customerId: selectedGroup.id })}
                             className="mt-2 h-8 px-3 text-xs font-semibold bg-[#FA634E] hover:bg-[#DF4834] text-white rounded-lg border-0"
                           >
-                            <Plus size={13} className="mr-1" /> New quotation
+                            <Plus size={13} className="mr-1" /> Add prices
                           </Button>
                         )}
                       </div>
                     ) : ledgerView === 'routes' ? (
                       <QuotationRouteMatrix quotations={filteredWorkspaceRoutes} onOpen={handleOpenDrawer} sort={sortBy}
+                        onFill={(rowKey, vehicleClass) => setPricing({ customerId: selectedGroup.id, focus: { rowKey, vehicleClass } })}
                         onDelete={(q) => { setSelectedQuotation(q); setIsDeleteModalOpen(true); }} />
                     ) : (
                       <table className="w-full text-left text-xs">
@@ -1068,11 +1085,11 @@ export default function QuotationListPage() {
         isOpen={isDeleteModalOpen}
         onClose={closeSingleDelete}
         onConfirm={handleDelete}
-        title={singleBlocked ? 'Used by trips' : 'Delete quotation'}
+        title={singleBlocked ? 'Used by trips' : 'Delete this price?'}
         message={singleBlocked
           ? `This quotation is used by ${singleBlocked.trips} trip${singleBlocked.trips === 1 ? '' : 's'}. Delete it anyway? The trips keep their price; only their link to this quotation is removed. Or set it inactive instead to stop offering it.`
-          : 'Are you sure you want to delete this commercial route quotation? Historical trips billed with this quotation will retain their commercial snapshot.'}
-        confirmLabel={singleBlocked ? 'Delete anyway' : 'Delete Route'}
+          : `${selectedQuotation ? `${quotationStopNames(selectedQuotation).join(' → ')} · ${selectedQuotation.vehicle_class || 'Any truck'} · ${Number(selectedQuotation.rate).toLocaleString()}. ` : ''}Only this price is deleted. Trips already made keep their price.`}
+        confirmLabel={singleBlocked ? 'Delete anyway' : 'Delete price'}
         isDestructive
       />
 
