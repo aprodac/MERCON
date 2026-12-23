@@ -49,3 +49,18 @@ export function stateAfterStep(
   // Starting a trip log puts the trip on the road at once (beginTripLog), before any stop.
   return { status: target.status === TripStatus.Scheduled ? TripStatus.InTransit : target.status, workflow: TRIP_LOG_STATE };
 }
+
+/**
+ * What the driver's app gets for a trip log: a stop's photo that isn't a send (the office added it, or
+ * the old step screens did) counts as one, so that stop is done and the app goes on to the next.
+ * Without it the app kept asking for the Al Qunfudhah screenshot the office had already added, and
+ * never reached the return (TRP-0550, 22 Dec). Only in the answer: nothing is saved.
+ */
+export function stopPhotosAsSends<D extends { id: string; mime_type?: string | null; ai_extracted_json?: unknown }>(docs: D[]): D[] {
+  return docs.map((d) => {
+    const m = (d.ai_extracted_json ?? {}) as { log_entry?: unknown; operation?: unknown; stop_id?: unknown };
+    if (m.log_entry || typeof m.stop_id !== 'string' || !m.stop_id) return d;
+    if (/delay/i.test(String(m.operation ?? '')) || /^video\/|pdf/i.test(d.mime_type ?? '')) return d;
+    return { ...d, ai_extracted_json: { ...m, operation: TRIP_LOG_OPERATION, log_entry: d.id } };
+  });
+}

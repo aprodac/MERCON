@@ -109,7 +109,8 @@ function useExternalTrip() {
         name: stopLabel(st) ?? t('label_stop', 'Stop'),
         kind: `${drop ? t('ext_dropoff', 'Offload') : t('ext_loading', 'Load')}${(st.leg_index ?? 0) === 1 ? ` · ${t('ext_return', 'return')}` : ''}`,
         drop,
-        done: mine.length > 0,
+        // Left: the office marked the stop done without a photo — don't keep asking for one (TRP-0550, 22 Dec).
+        done: mine.length > 0 || !!st.actual_departure,
         arrivedAt: st.actual_arrival ?? null,
         doneAt: st.actual_arrival ?? mine[0]?.at ?? null,
         shots,
