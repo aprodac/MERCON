@@ -84,6 +84,17 @@ describe('new rows', () => {
     expect(plan([], { cells: {}, routes: [half] }).errors).toEqual({ [`places@${half.id}`]: 'Pick every place on the route' });
   });
 
+  it('a TT that cannot be read stops the save; the way back only counts on a round trip', () => {
+    const r = { ...blankRoute(), places: [{ id: 'a', name: 'Riyadh' }, { id: 'b', name: 'Tabuk' }], prices: { '5 TON': { rate: '900' } } };
+    const errs = (patch: object) => Object.values(plan([], { cells: {}, routes: [{ ...r, ...patch }] }).errors);
+    expect(errs({ tt: '14:30' })).toEqual([]);
+    expect(errs({ tt: 'x' })).toHaveLength(1);
+    expect(errs({ backTt: 'x' })).toEqual([]);
+    expect(errs({ backTt: 'x', lineType: 'ROUND_TRIP' })).toHaveLength(1);
+    // A TT alone is a route someone started.
+    expect(plan([], { cells: {}, routes: [{ ...blankRoute(), tt: '5' }] }).errors).not.toEqual({});
+  });
+
   it('after a partial save only the unsaved prices stay', () => {
     const r = { ...blankRoute(), places: [places[0], places[1]], prices: { '5 TON': { rate: '900' }, '10 TON': { rate: '1200' } } };
     const draft = { cells: {}, routes: [r] };

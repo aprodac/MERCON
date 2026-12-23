@@ -8,7 +8,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { cn } from '@/lib/utils';
 import { quotationService } from '@/services/quotationService';
 import { resolveTaxonomyOption } from '@/utils/taxonomyRegistry';
-import type { QuotationLineItem, QuotationSurchargeRule } from '@/pages/quotations/AddQuotationPage';
+import { linePlaces, type QuotationLineItem, type QuotationSurchargeRule } from '@/pages/quotations/AddQuotationPage';
+import { savedTTOf, useSavedTT } from '@/components/transit/RouteTTBoxes';
+import { parseTT, ttText } from '@/components/transit/transitUi';
 import { cur } from '@/lib/currency';
 
 const money = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
@@ -59,6 +61,16 @@ export function QuotationReviewDialog({
     enabled: open && !!customerId,
     staleTime: 60_000,
   });
+
+  const savedTT = useSavedTT(customerId);
+  /** "TT 11 h · back 12 h", as it will be after saving. */
+  const ttOf = (line: QuotationLineItem) => {
+    const p = linePlaces(line, locationNames);
+    const min = (text: string | undefined, saved: number | null) => (text === undefined ? saved : parseTT(text));
+    const there = min(line.tt, savedTTOf(savedTT ?? [], 'out', p.from, p.to));
+    const back = p.back ? min(line.backTt, savedTTOf(savedTT ?? [], 'return', p.back.from, p.back.to)) : null;
+    return there || back ? `TT ${ttText(there)}${p.back ? ` · back ${ttText(back)}` : ''}` : 'no TT yet';
+  };
 
   const rows = useMemo(() => {
     const existing = (existingRes?.data || []).filter((q) => q.customerId === customerId && q.id !== editingId && q.is_active !== false);
@@ -131,6 +143,7 @@ export function QuotationReviewDialog({
                         {names.length > 2 && ` · ${names.length} stops`}
                         {' · '}
                         {pay != null && !isNaN(pay) ? `driver pay ${cur()} ${money(pay)}` : 'driver pay set at booking'}
+                        {' · '}{ttOf(line)}
                       </div>
                     </div>
                     <div className="shrink-0 text-right font-mono text-sm font-bold text-[#3E3C3D] dark:text-slate-100">

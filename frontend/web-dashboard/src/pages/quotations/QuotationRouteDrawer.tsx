@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, type ReactNode } from 'react';
 import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -35,6 +35,8 @@ interface QuotationRouteDrawerProps {
   onOpenChange: (open: boolean) => void;
   customerName?: string;
   onOpenCustomerSurcharges?: () => void;
+  /** The route's transit time, to see and change. */
+  tt?: ReactNode;
 }
 
 export function QuotationRouteDrawer({
@@ -43,6 +45,7 @@ export function QuotationRouteDrawer({
   onOpenChange,
   customerName,
   onOpenCustomerSurcharges,
+  tt,
 }: QuotationRouteDrawerProps) {
   const navigate = useNavigate();
 
@@ -449,11 +452,18 @@ export function QuotationRouteDrawer({
                   </div>
 
                   <div className="p-2.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800 space-y-1">
-                    <div className="text-[10px] font-bold text-slate-400 uppercase">Driver Charge</div>
+                    <div className="text-[10px] font-bold text-slate-400 uppercase">Driver pay</div>
                     <div className="font-mono font-bold text-slate-700 dark:text-slate-300">
                       {driverPayoutText} {driverPayoutText !== '—' ? '/ trip' : ''}
                     </div>
                   </div>
+
+                  {tt && (
+                    <div className="p-2.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800 space-y-1 col-span-2">
+                      <div className="text-[10px] font-bold text-slate-400 uppercase">Transit time (TT)</div>
+                      {tt}
+                    </div>
+                  )}
 
                   <div className="p-2.5 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800 space-y-1 col-span-2">
                     <div className="text-[10px] font-bold text-slate-400 uppercase">Validity Period</div>

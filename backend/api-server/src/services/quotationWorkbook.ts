@@ -6,7 +6,7 @@
  * more than one company — an "All companies" sheet first whose names link to
  * each company's sheet. Extra charges sit under each company's rates.
  *
- * `driverPay: false` makes a customer-facing file: no driver pay column and
+ * `driverPay: false` makes a customer-facing file: no driver pay or TT columns and
  * only rates, nothing internal.
  */
 import ExcelJS from 'exceljs';
@@ -43,6 +43,9 @@ export interface WbQuotation {
   valid_from: Date | null;
   valid_to: Date | null;
   is_active: boolean;
+  /** Saved transit times: undefined = no such leg, null = not set. Only in the team's own file. */
+  tt_min?: number | null;
+  back_tt_min?: number | null;
   stops: { sequence: number; source_label: string | null; location: { name: string } | null }[];
 }
 
@@ -111,7 +114,12 @@ function sortQuotations(list: WbQuotation[]) {
   });
 }
 
-type Col = { key: string; header: string; width: number; money?: boolean; date?: boolean; center?: boolean };
+const NOT_SET = 'Not set';
+const TT_FORMAT = '[h]" h "mm" min"';
+/** As an Excel time, so it sorts and adds up. */
+const ttCell = (min?: number | null) => (min === undefined ? null : min === null ? NOT_SET : min / 1440);
+
+type Col = { key: string; header: string; width: number; money?: boolean; date?: boolean; time?: boolean; center?: boolean };
 
 function columns(driverPay: boolean): Col[] {
   return [
@@ -124,7 +132,11 @@ function columns(driverPay: boolean): Col[] {
     { key: 'op', header: 'Billing', width: 11, center: true },
     { key: 'rate', header: 'Rate', width: 13, money: true },
     { key: 'per', header: 'Per', width: 8, center: true },
-    ...(driverPay ? [{ key: 'pay', header: 'Driver pay', width: 13, money: true }] : []),
+    ...(driverPay ? [
+      { key: 'pay', header: 'Driver pay', width: 13, money: true },
+      { key: 'tt', header: 'TT', width: 13, time: true, center: true },
+      { key: 'back_tt', header: 'Back TT', width: 13, time: true, center: true },
+    ] : []),
     { key: 'from_d', header: 'Valid from', width: 13, date: true },
     { key: 'to_d', header: 'Valid to', width: 13, date: true },
     { key: 'status', header: 'Status', width: 12, center: true },
@@ -188,6 +200,8 @@ function companySheet(wb: ExcelJS.Workbook, sheetName: string, c: WbCompany, o: 
       rate: Number(q.rate ?? 0),
       per: m ? 'month' : 'trip',
       pay,
+      tt: ttCell(q.tt_min),
+      back_tt: ttCell(q.back_tt_min),
       from_d: q.valid_from,
       to_d: q.valid_to,
       status: off || 'Active',
@@ -201,6 +215,8 @@ function companySheet(wb: ExcelJS.Workbook, sheetName: string, c: WbCompany, o: 
       cell.alignment = { vertical: 'middle', horizontal: col.money ? 'right' : col.center ? 'center' : 'left' };
       if (col.money) cell.numFmt = `"${q.currency || 'SAR'}" #,##0.00`;
       if (col.date) cell.numFmt = 'dd mmm yyyy';
+      if (col.time) cell.numFmt = TT_FORMAT;
+      if (col.time && cell.value === NOT_SET) cell.font = font({ size: 9, italic: true, color: { argb: C.subtle } });
       if (idx % 2 === 1) cell.fill = fill(C.zebra);
     });
     const at = (key: string) => row.getCell(cols.findIndex((col) => col.key === key) + 1);
