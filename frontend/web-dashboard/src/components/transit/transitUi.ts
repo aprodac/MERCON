@@ -12,20 +12,21 @@ export function ttText(min: number | null | undefined): string {
 }
 
 /**
- * A typed TT in minutes: "11" and "11 h" are hours, "11:30", "11.30", "11h30" and "11 h 30 min" are
- * 11½ hours, "45 min" is minutes. Blank → null; anything else, or outside 5 min – 7 days → NaN.
+ * A typed TT in minutes: "11" and "11 h" are hours, "11:30", "11h30" and "11 h 30 min" are 11½ hours,
+ * "45 min" is minutes. A dot is part of an hour, as on a calculator (owner, 23 Dec): "1.75" is
+ * 1 h 45 min, "1.33" is 1 h 20 min. Blank → null; anything else, or outside 5 min – 7 days → NaN.
  */
 export function parseTT(raw: string | null | undefined): number | null {
-  const s = String(raw ?? '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).trim().toLowerCase();
+  const s = String(raw ?? '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace('٫', '.').trim().toLowerCase();
   if (!s) return null;
   const ok = (min: number) => (min >= 5 && min <= 7 * 1440 ? min : NaN);
   let m = s.match(/^(\d{1,3})\s*(?:h|hr|hrs|hour|hours)?$/);
   if (m) return ok(Number(m[1]) * 60);
   m = s.match(/^(\d{1,5})\s*(?:m|min|mins|minutes)$/);
   if (m) return ok(Number(m[1]));
-  m = s.match(/^(\d{1,3})\.(\d)\s*(?:h|hr|hrs|hour|hours)?$/); // 11.5 = eleven and a half
-  if (m) return ok(Number(m[1]) * 60 + Number(m[2]) * 6);
-  m = s.match(/^(\d{1,3})\s*(?:[:.]|h|hr|hrs|hours?)\s*(\d{1,2})\s*(?:m|min|mins|minutes)?$/);
+  m = s.match(/^(\d{0,3}\.\d{1,4})\s*(?:h|hr|hrs|hour|hours)?$/);
+  if (m) return ok(Math.round(Number(m[1]) * 60));
+  m = s.match(/^(\d{1,3})\s*(?::|h|hr|hrs|hours?)\s*(\d{1,2})\s*(?:m|min|mins|minutes)?$/);
   return m && Number(m[2]) < 60 ? ok(Number(m[1]) * 60 + Number(m[2])) : NaN;
 }
 

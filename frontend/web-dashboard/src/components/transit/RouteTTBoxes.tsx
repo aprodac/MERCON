@@ -20,17 +20,30 @@ export function savedTTOf(saved: SavedTransitTime[], leg: TransitLeg, from?: str
     ?? saved.find((r) => r.leg === leg && r.origin_key === transitPlaceKey(from) && r.destination_key === transitPlaceKey(to))?.planned_minutes ?? null;
 }
 
-/** Saves what was typed, for every truck size; emptying a box that had a TT removes it. */
+/**
+ * The way back's TT while nobody typed one: the same as the way there (owner, 23 Dec: "it should come
+ * by itself, we edit it if it differs"). A saved one that differs stays, and so does a way back
+ * between other places than the way there. NaN while the TT can't be read.
+ */
+export function backTTDefault(saved: SavedTransitTime[], places: TTPlaces, tt?: string): number | null {
+  if (!places.back) return null;
+  const there = savedTTOf(saved, 'out', places.from, places.to);
+  const back = savedTTOf(saved, 'return', places.back.from, places.back.to);
+  const reversed = transitPlaceKey(places.back.from) === transitPlaceKey(places.to) && transitPlaceKey(places.back.to) === transitPlaceKey(places.from);
+  if (!reversed || (back != null && back !== there)) return back;
+  return tt === undefined ? there : parseTT(tt);
+}
+
+/** Saves what the boxes show, for every truck size; emptying a box that had a TT removes it. */
 export async function saveTypedTT(customerId: string, saved: SavedTransitTime[], places: TTPlaces, typed: TypedTT): Promise<void> {
   const legs = [
-    { leg: 'out' as const, from: places.from, to: places.to, text: typed.tt },
-    ...(places.back ? [{ leg: 'return' as const, ...places.back, text: typed.backTt }] : []),
+    ...(typed.tt === undefined ? [] : [{ leg: 'out' as const, from: places.from, to: places.to, min: parseTT(typed.tt) }]),
+    ...(places.back ? [{ leg: 'return' as const, ...places.back, min: typed.backTt === undefined ? backTTDefault(saved, places, typed.tt) : parseTT(typed.backTt) }] : []),
   ];
-  for (const { leg, from, to, text } of legs) {
-    if (text === undefined || !transitPlaceKey(from) || !transitPlaceKey(to)) continue;
+  for (const { leg, from, to, min } of legs) {
+    if (!transitPlaceKey(from) || !transitPlaceKey(to)) continue;
     const key = [leg, transitPlaceKey(from), transitPlaceKey(to), TRANSIT_ANY_SIZE].join('|');
     const now = savedTTOf(saved, leg, from, to);
-    const min = parseTT(text);
     if (min === now || Number.isNaN(min)) continue;
     if (min == null) await transitService.clear(customerId, key);
     else await transitService.set(customerId, key, min);
@@ -44,7 +57,7 @@ function Box({ label, value, saved, disabled, onChange }: { label: string; value
     <label className="flex flex-col gap-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
       <span className="flex items-center gap-1.5">{label}
         <input
-          value={value ?? (saved == null ? '' : ttText(saved))} placeholder="e.g. 11:30" disabled={disabled} autoComplete="off"
+          value={value ?? (saved == null ? '' : ttText(saved))} placeholder="e.g. 1.75" disabled={disabled} autoComplete="off"
           aria-label={label === 'TT' ? 'TT, transit time' : 'Back TT, transit time of the way back'} aria-invalid={bad}
           onFocus={(e) => { setTyping(true); e.currentTarget.select(); }}
           onBlur={() => { setTyping(false); const min = parseTT(value); if (min) onChange(ttText(min)); }}
@@ -53,30 +66,25 @@ function Box({ label, value, saved, disabled, onChange }: { label: string; value
             bad ? 'border-rose-400' : 'border-slate-200 dark:border-slate-700')}
         />
       </span>
-      {bad && <span className="font-medium text-rose-600">Type hours: 11 or 11:30</span>}
+      {bad && <span className="font-medium text-rose-600">Type hours: 1.75 or 1:45</span>}
     </label>
   );
 }
 
 /**
  * TT boxes for a route being typed. One per direction, for every truck size. A route the customer
- * already has a TT for shows it.
+ * already has a TT for shows it; the way back fills in with the same time until one is typed.
  */
 export function RouteTTBoxes({ customerId, places, typed, disabled, onChange }: {
   customerId: string; places: TTPlaces; typed: TypedTT; disabled?: boolean; onChange: (patch: TypedTT) => void;
 }) {
   const saved = useSavedTT(customerId) ?? [];
   const there = savedTTOf(saved, 'out', places.from, places.to);
-  const back = places.back ? savedTTOf(saved, 'return', places.back.from, places.back.to) : null;
-  const min = typed.tt === undefined ? there : parseTT(typed.tt);
-  const backEmpty = typed.backTt === undefined ? back == null : !typed.backTt.trim();
+  const back = backTTDefault(saved, places, typed.tt);
   return (
     <div className="flex flex-wrap items-start gap-x-3 gap-y-1.5" title="Transit time, for every truck size">
       <Box label="TT" value={typed.tt} saved={there} disabled={disabled} onChange={(tt) => onChange({ tt })} />
-      {places.back && <Box label="Back TT" value={typed.backTt} saved={back} disabled={disabled} onChange={(backTt) => onChange({ backTt })} />}
-      {places.back && !!min && backEmpty && (
-        <button type="button" disabled={disabled} onClick={() => onChange({ backTt: ttText(min) })} className="h-8 text-[11px] font-semibold text-[#C43D29] hover:underline dark:text-[#FA634E]">Same back</button>
-      )}
+      {places.back && <Box label="Back TT" value={typed.backTt} saved={Number.isNaN(back) ? null : back} disabled={disabled} onChange={(backTt) => onChange({ backTt })} />}
     </div>
   );
 }

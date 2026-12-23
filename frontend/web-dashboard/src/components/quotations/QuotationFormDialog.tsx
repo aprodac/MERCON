@@ -215,7 +215,7 @@ export default function QuotationFormDialog({
     if (!effectiveCustomerId) return setError('Choose which customer this quotation is for.');
     if (!originId || !destinationId) return setError('Pick both an origin and a destination.');
     if (isNaN(numericPrice) || numericPrice <= 0) return setError('Enter a rate greater than 0.');
-    if (Number.isNaN(parseTT(tt.tt)) || (ttPlaces.back && Number.isNaN(parseTT(tt.backTt)))) return setError('Type the TT as hours, like 11 or 11:30.');
+    if (Number.isNaN(parseTT(tt.tt)) || (ttPlaces.back && Number.isNaN(parseTT(tt.backTt)))) return setError('Type the TT as hours, like 1.75 or 1:45.');
     saveMutation.mutate();
   };
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, ClipboardPaste, Copy, Loader2, Percent, Plus, Search, Trash2, X } from 'lucide-react';
+import { ArrowRight, ClipboardPaste, Copy, Loader2, Percent, Plus, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { TaxonomySelect } from '@/components/common/TaxonomySelect';
@@ -15,9 +15,9 @@ import { RouteTTBoxes, saveTypedTT, useSavedTT } from '@/components/transit/Rout
 import LocationCombobox from './LocationCombobox';
 import { PriceClashDialog } from './PriceClashDialog';
 import {
-  blankRoute, buildPriceRows, changeAllPrices, dropSaved, editId, emptyDraft, mergePasted, newId, parseAmount, pastedAmounts, pastedRoutes,
-  payOf, planSave, quotationOffLabel, rateOf, replaceInstead, routeCellId, routesOf, sortClasses, ttPlaces, typeId,
-  type Draft, type Field, type NewRoute, type PlanItem, type QuotationSort,
+  blankRoute, buildPriceRows, changeAllPrices, classOf, dropSaved, editId, emptyDraft, mergePasted, newId, parseAmount, pastedAmounts, pastedRoutes,
+  payOf, planSave, quotationOffLabel, rateOf, replaceInstead, routeCellId, routesOf, routeTouched, rowInDraft, sortClasses, ttPlaces, typeId,
+  type Draft, type Field, type NewRoute, type PlanItem, type QuotationSort, type RouteStart,
 } from './priceTable';
 
 const money = (v: number) => v.toLocaleString(undefined, { maximumFractionDigits: 2 });
@@ -43,10 +43,16 @@ export const hasPriceDraft = (customerId: string) => readDraft(customerId) !== n
  * The price table of one customer: every price is a box to type in, an empty box adds that truck to
  * the route, "Add route" adds a row, a block copied from Excel fills it — and one Save does it all.
  */
-export function QuotationPriceEditor({ customerId, quotations, sort, focus, startNew, others, renderTT, onFullForm, onDelete, onClose }: {
+export function QuotationPriceEditor({ customerId, quotations, visible, vehicleClass, routeStart, sort, focus, startNew, others, renderTT, onFullForm, onDelete, onClose }: {
   customerId: string;
   /** All of the customer's quotations — not the filtered ones, so an empty box really is empty. */
   quotations: Quotation[];
+  /** The ones the page's filters leave; null = no filter. Routes with something typed stay in view. */
+  visible?: Quotation[] | null;
+  /** The truck size picked in the filters: the only price column. */
+  vehicleClass?: string | null;
+  /** What a new route starts as, from the filters: Monthly picked = everything added is monthly. */
+  routeStart: RouteStart;
   sort: QuotationSort;
   /** The empty box that was clicked to get here. */
   focus?: { rowKey: string; vehicleClass: string } | null;
@@ -64,12 +70,11 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Draft>(() => {
     const d = readDraft(customerId) ?? emptyDraft();
-    return startNew || (!quotations.length && !d.routes.length) ? { ...d, routes: [...d.routes, blankRoute()] } : d;
+    return startNew || (!quotations.length && !d.routes.length) ? { ...d, routes: [...d.routes, blankRoute(routeStart)] } : d;
   });
   const [extraClasses, setExtraClasses] = useState<string[]>([]);
   // On from the start: hidden behind the tick, nobody found it (owner, 23 Dec: "where is driver pay").
   const [showPay, setShowPay] = useState(true);
-  const [search, setSearch] = useState('');
   const [checked, setChecked] = useState(false);
   const [failed, setFailed] = useState<Record<string, string>>({});
   const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
@@ -95,16 +100,31 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
   const { rows, classes: usedClasses } = useMemo(() => buildPriceRows(quotations, sort), [quotations, sort]);
   const lineTypes = useMemo(() => getAllTaxonomyOptions('LINE_TYPE').filter((o) => o.isActive), []);
   const known = useMemo(() => getAllTaxonomyOptions('VEHICLE_CLASS').filter((o) => o.isActive).map((o) => normalizeCode(o.code)), []);
+  const onlyClass = vehicleClass ? normalizeCode(vehicleClass) : '';
   const classes = useMemo(() => sortClasses([
-    ...(usedClasses.length ? usedClasses : known),
+    ...(onlyClass ? [onlyClass] : usedClasses.length ? usedClasses : known),
+    // A price being changed keeps its column, whatever the filter.
+    ...quotations.filter((q) => editId('rate', q.id) in draft.cells || editId('pay', q.id) in draft.cells).map(classOf),
     ...extraClasses,
     ...draft.routes.flatMap((r) => Object.keys(r.prices)),
     ...Object.keys(draft.cells).flatMap((k) => { const m = k.match(/^(?:rate|pay)\+.*\+([^+]+)$/); return m ? [m[1]] : []; }),
-  ]), [usedClasses, known, extraClasses, draft]);
+  ]), [onlyClass, usedClasses, known, extraClasses, draft, quotations]);
   const shown = useMemo(() => {
-    const t = search.trim().toLowerCase();
-    return t ? rows.filter((r) => `${r.names.join(' ')} ${r.lineType}`.toLowerCase().includes(t)) : rows;
-  }, [rows, search]);
+    if (!visible) return rows;
+    const ids = new Set(visible.map((q) => q.id));
+    return rows.filter((r) => [...r.cells.values()].some((list) => list.some((q) => ids.has(q.id))) || rowInDraft(r, draft.cells));
+  }, [rows, visible, draft.cells]);
+  const filtered = !!visible;
+  /** The prices "Change all" goes over: only the ones the filters leave. */
+  const raiseRows = useMemo(() => (visible ? buildPriceRows(visible, sort).rows : rows), [visible, rows, sort]);
+
+  // The filter picked after "New quotation": rows still empty follow it, typed ones stay as they are.
+  const { lineType: startType, monthly: startMonthly } = routeStart;
+  const firstStart = useRef(true);
+  useEffect(() => {
+    if (firstStart.current) { firstStart.current = false; return; }
+    setDraft((d) => ({ ...d, routes: d.routes.map((r) => (routeTouched(r) ? r : { ...r, lineType: startType, monthly: startMonthly })) }));
+  }, [startType, startMonthly]);
 
   const plan = useMemo(() => planSave({ rows, draft, all: quotations, customerId, currency: appCurrency() }), [rows, draft, quotations, customerId]);
   const errorCount = Object.keys(plan.errors).length;
@@ -175,10 +195,9 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
   const readRoutes = (text: string): boolean => {
     const read = pastedRoutes(text, known);
     if ('error' in read) { setPasteError(read.error); return false; }
-    const merged = mergePasted(draft, read.routes, rows, places);
+    const merged = mergePasted(draft, read.routes.map((r) => ({ ...routeStart, ...r })), rows, places);
     setDraft(merged.draft);
     setExtraClasses((p) => [...new Set([...p, ...read.classes])]);
-    setSearch('');
     const parts = [
       merged.added ? `${plural(merged.added, 'new route')}` : '',
       merged.changed ? `${plural(merged.changed, 'price')} filled in on routes you have` : '',
@@ -285,7 +304,6 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
     if (saving) return;
     if (errorCount) {
       setChecked(true);
-      setSearch('');
       toast.error(errorCount === 1 ? Object.values(plan.errors)[0] : `Fix the ${errorCount} boxes in red first`);
       return;
     }
@@ -339,7 +357,7 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
     <div className="flex flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
         <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs font-semibold" disabled={saving}
-          onClick={() => { setDraft((d) => ({ ...d, routes: [...d.routes, blankRoute()] })); setSearch(''); }}>
+          onClick={() => setDraft((d) => ({ ...d, routes: [...d.routes, blankRoute(routeStart)] }))}>
           <Plus className="h-3.5 w-3.5" /> Add route
         </Button>
         <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs font-semibold" disabled={saving}
@@ -350,9 +368,9 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
           <TaxonomySelect category="VEHICLE_CLASS" value="" allowClear={false} placeholder="+ Truck size" size="sm" disabled={saving}
             onValueChange={(v) => { const vc = normalizeCode(v); if (vc) setExtraClasses((p) => [...new Set([...p, vc])]); }} />
         </div>
-        {rows.length > 0 && (
+        {raiseRows.length > 0 && (
           <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs font-semibold" disabled={saving} onClick={() => setRaiseOpen(true)}>
-            <Percent className="h-3.5 w-3.5" /> Change all
+            <Percent className="h-3.5 w-3.5" /> {filtered ? 'Change shown' : 'Change all'}
           </Button>
         )}
         {others.some((o) => o.quotations.length) && (
@@ -366,13 +384,6 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
         <button type="button" disabled={saving} onClick={onFullForm} className="px-1 text-xs font-semibold text-slate-500 underline-offset-2 hover:text-[#C43D29] hover:underline">
           Dates or extra charges? Full form
         </button>
-        {rows.length > 8 && (
-          <div className="relative ml-auto">
-            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Find a route" aria-label="Find a route"
-              className="h-8 w-44 rounded-lg border border-slate-200 bg-white pl-8 pr-2 text-xs outline-none focus:border-[#FA634E] dark:border-slate-700 dark:bg-slate-900" />
-          </div>
-        )}
       </div>
 
       <div className="flex-1 overflow-x-auto">
@@ -495,7 +506,7 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
               </tr>
             ))}
             {!shown.length && !draft.routes.length && (
-              <tr><td colSpan={classes.length + 1} className="p-8 text-center text-slate-500">{search ? 'No route matches.' : 'Add a route or paste from Excel.'}</td></tr>
+              <tr><td colSpan={classes.length + 1} className="p-8 text-center text-slate-500">{filtered && rows.length ? 'No route matches the filters.' : 'Add a route or paste from Excel.'}</td></tr>
             )}
           </tbody>
         </table>
@@ -530,8 +541,8 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
       <Dialog open={raiseOpen} onOpenChange={setRaiseOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle className="text-base font-bold text-[#3E3C3D] dark:text-slate-100">Change all prices</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">The new prices go into the table so you can check them. Nothing is saved until you press Save.</DialogDescription>
+            <DialogTitle className="text-base font-bold text-[#3E3C3D] dark:text-slate-100">{filtered ? 'Change the prices shown' : 'Change all prices'}</DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">{filtered && 'Only the prices your filters show. '}The new prices go into the table so you can check them. Nothing is saved until you press Save.</DialogDescription>
           </DialogHeader>
           <div className="flex items-end gap-3">
             <label className="flex-1 text-xs font-semibold text-slate-600 dark:text-slate-300">Percent (− to lower)
@@ -547,8 +558,8 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
           <DialogFooter className="gap-2">
             <Button variant="outline" size="sm" onClick={() => setRaiseOpen(false)}>Cancel</Button>
             <Button size="sm" disabled={!raiseOk} className="border-0 bg-[#FA634E] font-bold text-white hover:bg-[#DF4834]" onClick={() => {
-              const r = changeAllPrices(draft, rows, Number(percent), roundTo);
-              setDraft(r.draft); setSearch(''); setRaiseOpen(false);
+              const r = changeAllPrices(draft, raiseRows, Number(percent), roundTo);
+              setDraft(r.draft); setRaiseOpen(false);
               toast.success(r.changed ? `${plural(r.changed, 'price')} changed in the table. Check, then Save.` : 'No price changes with that rounding');
             }}>Put in the table</Button>
           </DialogFooter>
@@ -571,7 +582,7 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
             <Button size="sm" disabled={!copyFrom} className="border-0 bg-[#FA634E] font-bold text-white hover:bg-[#DF4834]" onClick={() => {
               const { routes, skipped } = routesOf(others.find((o) => o.id === copyFrom)?.quotations ?? []);
               const m = mergePasted(draft, routes, rows, places, true);
-              setDraft(m.draft); setSearch(''); setCopyOpen(false);
+              setDraft(m.draft); setCopyOpen(false);
               const parts = [m.added ? plural(m.added, 'new route') : '', m.changed ? `${plural(m.changed, 'price')} added on routes you have` : '', skipped ? `${plural(skipped, 'route')} with its own return stops left out` : ''].filter(Boolean);
               toast.success(m.added || m.changed ? `${parts.join(' · ')}. Check, then Save.` : ['Nothing new to copy', ...parts].join(' · '));
             }}>Put in the table</Button>
