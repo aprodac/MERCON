@@ -759,7 +759,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
         }
       }
       if (Number.isNaN(parseTT(item.tt)) || (isRoundTrip(item) && Number.isNaN(parseTT(item.backTt)))) {
-        setFormError(`Route #${i + 1}: type the TT as hours, like 11 or 11:30.`);
+        setFormError(`Route #${i + 1}: type the TT as hours, like 1.75 or 1:45.`);
         return false;
       }
       const numRate = parseFloat(item.rate);

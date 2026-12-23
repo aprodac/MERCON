@@ -303,11 +303,10 @@ export function planSave({ rows, draft, all, customerId, currency }: {
   const seen = new Set<string>();
   for (const r of draft.routes) {
     const typed = Object.entries(r.prices).filter(([, p]) => (p.rate ?? '').trim() || (p.pay ?? '').trim());
-    const touched = r.places.some((p) => p.id || p.text || p.copy) || !!(r.tt ?? '').trim();
-    if (!touched && !typed.length) continue;
+    if (!routeTouched(r)) continue;
     const missing = (p: NewRoute['places'][number]) => !p.id && !p.copy;
     if (r.places.some(missing)) errors[`places@${r.id}`] = r.places.some((p) => missing(p) && p.text) ? 'Pick the saved place for the ones in red' : 'Pick every place on the route';
-    if (Number.isNaN(parseTT(r.tt)) || (ttPlaces(r).back && Number.isNaN(parseTT(r.backTt)))) errors[`tt@${r.id}`] = 'Type the TT as hours: 11 or 11:30';
+    if (Number.isNaN(parseTT(r.tt)) || (ttPlaces(r).back && Number.isNaN(parseTT(r.backTt)))) errors[`tt@${r.id}`] = 'Type the TT as hours: 1.75 or 1:45';
     if (!typed.length) { errors[`prices@${r.id}`] = 'Type at least one price'; continue; }
     const names = r.places.map((p) => p.name || p.text || '?');
     for (const [vc, p] of typed) {
@@ -421,11 +420,16 @@ export function pastedRoutes(text: string, known: string[]): { routes: PastedRou
 }
 
 let routeSeq = 0;
-export const blankRoute = (): NewRoute => ({ id: `new${Date.now().toString(36)}${++routeSeq}`, places: [{ id: '', name: '' }, { id: '', name: '' }], lineType: 'SINGLE_TRIP', monthly: false, prices: {} });
+/** What a new route starts as: the operation and trip type picked in the filters above the table. */
+export type RouteStart = Pick<NewRoute, 'lineType' | 'monthly'>;
+export const routeTouched = (r: NewRoute) => r.places.some((p) => p.id || p.text || p.copy) || !!(r.tt ?? '').trim()
+  || Object.values(r.prices).some((p) => (p.rate ?? '').trim() || (p.pay ?? '').trim());
+
+export const blankRoute = (start?: RouteStart): NewRoute => ({ id: `new${Date.now().toString(36)}${++routeSeq}`, places: [{ id: '', name: '' }, { id: '', name: '' }], lineType: 'SINGLE_TRIP', monthly: false, prices: {}, ...start });
 
 /**
  * Pasted routes into the draft: a route the customer already has gets its prices changed in place,
- * the others become new rows. Per trip, single trip — the same as an empty new row.
+ * the others become new rows. Per trip, single trip unless the pasted route says otherwise.
  */
 export function mergePasted(draft: Draft, pasted: PastedRoute[], rows: PriceRow[], places: Array<{ id: string; name: string; code?: string | null }>, onlyMissing = false) {
   const cells = { ...draft.cells };
@@ -460,6 +464,12 @@ export function mergePasted(draft: Draft, pasted: PastedRoute[], rows: PriceRow[
   }
   return { draft: { cells, routes }, changed, added, twoRates };
 }
+
+/** Something is typed in this route's boxes and not saved yet. */
+export const rowInDraft = (row: PriceRow, cells: Draft['cells']) => {
+  const own = new Set([typeId(row.key), ...[...row.cells.values()].flat().flatMap((q) => [editId('rate', q.id), editId('pay', q.id)])]);
+  return Object.keys(cells).some((k) => own.has(k) || k.startsWith(`rate+${row.key}+`) || k.startsWith(`pay+${row.key}+`));
+};
 
 /* ── Whole-customer helpers ─────────────────────────────────────────────── */
 

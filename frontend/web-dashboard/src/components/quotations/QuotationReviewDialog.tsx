@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils';
 import { quotationService } from '@/services/quotationService';
 import { resolveTaxonomyOption } from '@/utils/taxonomyRegistry';
 import { linePlaces, type QuotationLineItem, type QuotationSurchargeRule } from '@/pages/quotations/AddQuotationPage';
-import { savedTTOf, useSavedTT } from '@/components/transit/RouteTTBoxes';
+import { backTTDefault, savedTTOf, useSavedTT } from '@/components/transit/RouteTTBoxes';
 import { parseTT, ttText } from '@/components/transit/transitUi';
 import { cur } from '@/lib/currency';
 
@@ -68,7 +68,7 @@ export function QuotationReviewDialog({
     const p = linePlaces(line, locationNames);
     const min = (text: string | undefined, saved: number | null) => (text === undefined ? saved : parseTT(text));
     const there = min(line.tt, savedTTOf(savedTT ?? [], 'out', p.from, p.to));
-    const back = p.back ? min(line.backTt, savedTTOf(savedTT ?? [], 'return', p.back.from, p.back.to)) : null;
+    const back = p.back ? min(line.backTt, backTTDefault(savedTT ?? [], p, line.tt)) : null;
     return there || back ? `TT ${ttText(there)}${p.back ? ` · back ${ttText(back)}` : ''}` : 'no TT yet';
   };
 

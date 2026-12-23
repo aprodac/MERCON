@@ -755,7 +755,7 @@ export default function QuotationListPage() {
                     </div>
 
                     {/* Integrated Filter Bar (Visible when in Routes view) */}
-                    {customerWorkspaceTab === 'routes' && pricing?.customerId !== selectedGroup.id && (
+                    {customerWorkspaceTab === 'routes' && (
                       <div className="flex items-center gap-2 flex-wrap pt-1">
                         <div className="relative flex-1 min-w-[200px]">
                           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
@@ -827,6 +827,8 @@ export default function QuotationListPage() {
                           <option value="latest">Sort: Latest added first</option>
                         </select>
 
+                        {/* The filters stay while prices are typed (owner, 23 Dec); the layout is the table's own. */}
+                        {pricing?.customerId !== selectedGroup.id && <>
                         <div className="flex items-center rounded-lg border border-slate-200 p-0.5 dark:border-slate-700" role="group" aria-label="Layout">
                           {([['list', 'List'], ['routes', 'By route']] as const).map(([v, label]) => (
                             <button
@@ -852,6 +854,7 @@ export default function QuotationListPage() {
                           <Edit2 className="h-3.5 w-3.5" />
                           {hasPriceDraft(selectedGroup.id) ? 'Edit prices · unsaved' : 'Edit prices'}
                         </Button>
+                        </>}
 
                         {isFiltersActive && (
                           <Button
@@ -902,7 +905,9 @@ export default function QuotationListPage() {
                     />
                   ) : pricing?.customerId === selectedGroup.id ? (
                     <QuotationPriceEditor key={`${selectedGroup.id}:${pricing.addRoute ?? ''}`} startNew={!!pricing.addRoute} others={companyGroups.filter((g) => g.id !== selectedGroup.id)}
-                      onFullForm={() => navigate(`/quotations/new?customer_id=${selectedGroup.id}`)} customerId={selectedGroup.id} quotations={selectedGroup.quotations} sort={sortBy} focus={pricing.focus} renderTT={renderTT}
+                      onFullForm={() => navigate(`/quotations/new?customer_id=${selectedGroup.id}`)} customerId={selectedGroup.id} quotations={selectedGroup.quotations} visible={isFiltersActive ? filteredWorkspaceRoutes : null}
+                      vehicleClass={vehicleClassFilter === 'ALL' ? null : vehicleClassFilter} routeStart={{ monthly: billingTypeFilter.toUpperCase().includes('MONTHLY'), lineType: lineTypeFilter === 'ALL' ? 'SINGLE_TRIP' : lineTypeFilter }}
+                      sort={sortBy} focus={pricing.focus} renderTT={renderTT}
                       onDelete={(q) => { setSelectedQuotation(q); setIsDeleteModalOpen(true); }} onClose={() => setPricing(null)} />
                   ) : (
                     <>

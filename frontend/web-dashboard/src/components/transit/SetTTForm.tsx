@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { OverviewRoute } from '@mercon/shared-types';
 import { cn } from '@/lib/utils';
 import { ui } from '@/components/customers/customerUi';
-import { ttText } from './transitUi';
+import { differsBySize, ttText } from './transitUi';
 
 const MIN_TT = 5;
 const MAX_TT = 7 * 1440;
@@ -20,9 +20,10 @@ export default function SetTTForm({ route, wayBack, hasNext, onSave, onRemove }:
   const start = route.saved ? route.givenMin : null;
   const [h, setH] = useState(start == null ? '' : String(Math.floor(start / 60)));
   const [m, setM] = useState(start == null ? '' : String(start % 60));
-  const [both, setBoth] = useState(false);
+  // The way back takes the same time unless it has its own (owner, 23 Dec); setting the way back alone leaves the way there.
+  const [both, setBoth] = useState(!!wayBack && (!wayBack.saved || (route.leg === 'out' && wayBack.givenMin === start && !differsBySize(wayBack))));
 
-  const minutes = (Number(h) || 0) * 60 + (Number(m) || 0);
+  const minutes = Math.round((Number(h) || 0) * 60) + (Number(m) || 0);
   const ok = minutes >= MIN_TT && minutes <= MAX_TT && Number(m || 0) < 60;
   const pick = (min: number) => { setH(String(Math.floor(min / 60))); setM(String(min % 60)); };
   const round5 = (min: number) => Math.round(min / 5) * 5;
@@ -32,6 +33,8 @@ export default function SetTTForm({ route, wayBack, hasNext, onSave, onRemove }:
   ].filter((x): x is { label: string; min: number; note: string } => !!x && x.min >= MIN_TT);
 
   const box = 'h-11 w-16 rounded-lg border border-slate-200 bg-white text-center text-lg font-semibold tabular-nums text-slate-900 outline-none focus:border-[#FA634E] focus:ring-2 focus:ring-[#FA634E]/15 dark:border-slate-700 dark:bg-slate-900 dark:text-white';
+  /** "1.75" hours becomes 1 h 45 min on leaving the box. */
+  const splitHours = () => { if (h.includes('.')) pick(minutes); };
   const digits = (v: string, max: number) => v.replace(/\D/g, '').slice(0, max);
 
   return (
@@ -45,7 +48,8 @@ export default function SetTTForm({ route, wayBack, hasNext, onSave, onRemove }:
       </div>
 
       <div className="flex items-center gap-2">
-        <input autoFocus onFocus={(e) => e.target.select()} inputMode="numeric" aria-label="Hours" placeholder="0" value={h} onChange={(e) => setH(digits(e.target.value, 3))} className={box} />
+        <input autoFocus onFocus={(e) => e.target.select()} inputMode="decimal" aria-label="Hours" placeholder="0" value={h} onBlur={splitHours}
+          onChange={(e) => setH(e.target.value.replace(/[^\d.]/g, '').match(/^\d{0,3}(?:\.\d{0,4})?/)?.[0] ?? '')} className={box} />
         <span className="text-sm text-slate-500">h</span>
         <input onFocus={(e) => e.target.select()} inputMode="numeric" aria-label="Minutes" placeholder="00" value={m} onChange={(e) => setM(digits(e.target.value, 2))} className={box} />
         <span className="text-sm text-slate-500">min</span>
