@@ -146,6 +146,13 @@ export function QuotationPriceEditor({ customerId, quotations, visible, vehicleC
     el?.scrollIntoView?.({ block: 'center' });
   }, []);
 
+  /** The new row goes under the last one and comes into view, from either Add route button. */
+  const [added, setAdded] = useState(0);
+  const addRoute = () => { setDraft((d) => ({ ...d, routes: [...d.routes, blankRoute(routeStart)] })); setAdded((n) => n + 1); };
+  useEffect(() => {
+    if (added) [...(tableRef.current?.querySelectorAll('[data-testid="new-route"]') ?? [])].pop()?.scrollIntoView?.({ block: 'center' });
+  }, [added]);
+
   const touch = (id: string) => setFailed((p) => { if (!(id in p)) return p; const { [id]: _, ...rest } = p; return rest; });
   /** `saved`: the stored amount; typing it back (or emptying a new box) is no change. */
   const setCell = (id: string, value: string, saved?: number | null) => {
@@ -357,7 +364,7 @@ export function QuotationPriceEditor({ customerId, quotations, visible, vehicleC
     <div className="flex flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
         <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs font-semibold" disabled={saving}
-          onClick={() => setDraft((d) => ({ ...d, routes: [...d.routes, blankRoute(routeStart)] }))}>
+          onClick={addRoute}>
           <Plus className="h-3.5 w-3.5" /> Add route
         </Button>
         <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs font-semibold" disabled={saving}
@@ -508,6 +515,14 @@ export function QuotationPriceEditor({ customerId, quotations, visible, vehicleC
             {!shown.length && !draft.routes.length && (
               <tr><td colSpan={classes.length + 1} className="p-8 text-center text-slate-500">{filtered && rows.length ? 'No route matches the filters.' : 'Add a route or paste from Excel.'}</td></tr>
             )}
+            {/* Also at the end: with 20 routes the one on top is a long scroll away (customer, 23 Dec). */}
+            <tr>
+              <td colSpan={classes.length + 1} className="px-4 py-2.5">
+                <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs font-semibold" disabled={saving} onClick={addRoute}>
+                  <Plus className="h-3.5 w-3.5" /> Add route
+                </Button>
+              </td>
+            </tr>
           </tbody>
         </table>
       </div>
