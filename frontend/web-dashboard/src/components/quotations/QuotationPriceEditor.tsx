@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, ClipboardPaste, Copy, Loader2, Percent, Plus, Search, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -11,11 +11,12 @@ import { cn } from '@/lib/utils';
 import { locationService } from '@/services/locationService';
 import { quotationService, type CreateQuotationPayload, type Quotation } from '@/services/quotationService';
 import { getAllTaxonomyOptions, normalizeCode } from '@/utils/taxonomyRegistry';
+import { RouteTTBoxes, saveTypedTT, useSavedTT } from '@/components/transit/RouteTTBoxes';
 import LocationCombobox from './LocationCombobox';
 import { PriceClashDialog } from './PriceClashDialog';
 import {
   blankRoute, buildPriceRows, changeAllPrices, dropSaved, editId, emptyDraft, mergePasted, newId, parseAmount, pastedAmounts, pastedRoutes,
-  payOf, planSave, quotationOffLabel, rateOf, replaceInstead, routeCellId, routesOf, sortClasses, typeId,
+  payOf, planSave, quotationOffLabel, rateOf, replaceInstead, routeCellId, routesOf, sortClasses, ttPlaces, typeId,
   type Draft, type Field, type NewRoute, type PlanItem, type QuotationSort,
 } from './priceTable';
 
@@ -42,7 +43,7 @@ export const hasPriceDraft = (customerId: string) => readDraft(customerId) !== n
  * The price table of one customer: every price is a box to type in, an empty box adds that truck to
  * the route, "Add route" adds a row, a block copied from Excel fills it — and one Save does it all.
  */
-export function QuotationPriceEditor({ customerId, quotations, sort, focus, startNew, others, onFullForm, onDelete, onClose }: {
+export function QuotationPriceEditor({ customerId, quotations, sort, focus, startNew, others, renderTT, onFullForm, onDelete, onClose }: {
   customerId: string;
   /** All of the customer's quotations — not the filtered ones, so an empty box really is empty. */
   quotations: Quotation[];
@@ -53,6 +54,8 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
   startNew?: boolean;
   /** The other customers, to copy prices from. */
   others: Array<{ id: string; name: string; quotations: Quotation[] }>;
+  /** The route's transit time, set there and then (it is not one of the prices Save writes). */
+  renderTT?: (quotations: Quotation[]) => ReactNode;
   /** The form with validity dates, extra charges and return stops. */
   onFullForm: () => void;
   onDelete: (q: Quotation) => void;
@@ -64,7 +67,8 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
     return startNew || (!quotations.length && !d.routes.length) ? { ...d, routes: [...d.routes, blankRoute()] } : d;
   });
   const [extraClasses, setExtraClasses] = useState<string[]>([]);
-  const [showPay, setShowPay] = useState(() => Object.keys(draft.cells).some((k) => k.startsWith('pay')) || draft.routes.some((r) => Object.values(r.prices).some((p) => p.pay)));
+  // On from the start: hidden behind the tick, nobody found it (owner, 23 Dec: "where is driver pay").
+  const [showPay, setShowPay] = useState(true);
   const [search, setSearch] = useState('');
   const [checked, setChecked] = useState(false);
   const [failed, setFailed] = useState<Record<string, string>>({});
@@ -86,6 +90,7 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
     queryFn: () => locationService.getAll({ customerId, active_only: true }),
   });
   const places = placesRes?.data ?? [];
+  const savedTT = useSavedTT(customerId);
 
   const { rows, classes: usedClasses } = useMemo(() => buildPriceRows(quotations, sort), [quotations, sort]);
   const lineTypes = useMemo(() => getAllTaxonomyOptions('LINE_TYPE').filter((o) => o.isActive), []);
@@ -148,6 +153,9 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
       })),
     };
   });
+
+  /** Driver pay belongs to a price: a truck without one shows a single empty box, so six truck sizes stay readable. */
+  const fieldsOf = (rate?: string, pay?: string): Field[] => (showPay && ((rate ?? '').trim() || (pay ?? '').trim()) ? ['rate', 'pay'] : ['rate']);
 
   /** Enter / ↑ ↓ move within the column, like a spreadsheet. */
   const onKey = (e: KeyboardEvent<HTMLInputElement>, undo: () => void) => {
@@ -250,9 +258,16 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
         fail(item, err?.response?.data?.error?.message || 'Not saved — check the connection and save again');
       }
     }
+    // The TT of each new route that got a price; it stays typed with the prices that didn't save.
+    const noTT: string[] = [];
+    for (const route of draft.routes.filter((r) => saved.some((i) => i.routeId === r.id))) {
+      const lane = ttPlaces(route);
+      try { await saveTypedTT(customerId, savedTT ?? [], lane, route); } catch { noTT.push(`${lane.from} → ${lane.to}`); }
+    }
+    if (noTT.length) toast.error(`TT not saved for ${noTT.join(', ')}. Set it with + TT under the route.`);
     // Fresh prices first, so a saved box shows its new price and never the old one.
     await queryClient.invalidateQueries({ queryKey: ['quotations'], refetchType: 'all' });
-    for (const key of ['locations', 'rate-cards', 'quotations-select', 'quotations-select-all', 'quotations-all', 'quotation-lookup', 'quotation']) {
+    for (const key of ['transit', 'locations', 'rate-cards', 'quotations-select', 'quotations-select-all', 'quotations-all', 'quotation-lookup', 'quotation']) {
       queryClient.invalidateQueries({ queryKey: [key], refetchType: 'all' });
     }
     setDraft((d) => dropSaved(d, saved, unsaved));
@@ -298,7 +313,8 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
     const error = errorOf(id);
     const changed = id in draft.cells || (id.includes('@') && !!value.trim());
     return (
-      <div key={id} className="flex flex-col items-end">
+      <div key={id} className="relative flex flex-col items-end">
+        {field === 'pay' && <span aria-hidden className="pointer-events-none absolute left-2 top-0 text-[10px] font-semibold leading-7 text-slate-500">Pay</span>}
         <input
           data-box={id} data-col={`${field}:${classes[classIndex]}`} inputMode="decimal" autoComplete="off" disabled={saving}
           aria-label={label} aria-invalid={!!error} title={error} placeholder={placeholder}
@@ -308,8 +324,8 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
           onKeyDown={(e) => onKey(e, undo)}
           onPaste={(e) => onPaste(e, rowIndex, classIndex, field)}
           className={cn(
-            'w-20 rounded-md border bg-white px-2 text-right font-mono tabular-nums outline-none placeholder:font-sans placeholder:text-slate-300 focus:border-[#FA634E] focus:ring-2 focus:ring-[#FA634E]/20 dark:bg-slate-900 dark:placeholder:text-slate-600',
-            field === 'rate' ? 'h-8 text-xs font-bold text-[#3E3C3D] dark:text-slate-100' : 'h-7 text-[11px] text-slate-600 dark:text-slate-300',
+            'w-20 rounded-md border bg-white pr-2 text-right font-mono tabular-nums outline-none placeholder:font-sans placeholder:text-slate-300 focus:border-[#FA634E] focus:ring-2 focus:ring-[#FA634E]/20 dark:bg-slate-900 dark:placeholder:text-slate-600',
+            field === 'rate' ? 'h-8 pl-2 text-xs font-bold text-[#3E3C3D] dark:text-slate-100' : 'h-7 pl-8 text-[11px] font-semibold text-slate-700 dark:text-slate-300',
             error ? 'border-rose-400 bg-rose-50 dark:bg-rose-950/30' : changed ? 'border-emerald-500/70 bg-emerald-50 dark:bg-emerald-950/30' : 'border-slate-200 dark:border-slate-700',
           )}
         />
@@ -387,6 +403,7 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
                       {lineTypes.map((o) => <option key={o.code} value={normalizeCode(o.code)}>{o.label}</option>)}
                     </select>
                   </div>
+                  {renderTT?.([...r.cells.values()].flat())}
                   {errorOf(typeId(r.key)) && <p className="mt-0.5 text-[11px] text-rose-600">{errorOf(typeId(r.key))}</p>}
                 </td>
                 {classes.map((vc, classIndex) => {
@@ -409,15 +426,15 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
                               )}
                               <div className="flex flex-col items-end gap-1">
                                 {box({ id: rId, field: 'rate', value: draft.cells[rId] ?? String(rateOf(q)), saved: rateOf(q), label: `Price, ${where}`, rowIndex, classIndex, onChange: (v) => setCell(rId, v, rateOf(q)), undo: () => setCell(rId, String(rateOf(q)), rateOf(q)) })}
-                                {showPay && box({ id: pId, field: 'pay', value: draft.cells[pId] ?? (pay === null ? '' : String(pay)), saved: pay, label: `Driver pay, ${where}`, placeholder: 'pay', rowIndex, classIndex, onChange: (v) => setCell(pId, v, pay), undo: () => setCell(pId, pay === null ? '' : String(pay), pay) })}
+                                {showPay && box({ id: pId, field: 'pay', value: draft.cells[pId] ?? (pay === null ? '' : String(pay)), saved: pay, label: `Driver pay, ${where}`, placeholder: '—', rowIndex, classIndex, onChange: (v) => setCell(pId, v, pay), undo: () => setCell(pId, pay === null ? '' : String(pay), pay) })}
                                 {off && <span className="text-[10px] font-semibold text-slate-500">{off}</span>}
                               </div>
                             </div>
                           );
                         })}
-                        {!list.length && vc !== 'Other' && (['rate', ...(showPay ? ['pay'] : [])] as Field[]).map((f) => {
+                        {!list.length && vc !== 'Other' && fieldsOf(draft.cells[newId('rate', r.key, vc)], draft.cells[newId('pay', r.key, vc)]).map((f) => {
                           const id = newId(f, r.key, vc);
-                          return box({ id, field: f, value: draft.cells[id] ?? '', label: `${f === 'rate' ? 'New price' : 'Driver pay'}, ${where}`, placeholder: f === 'rate' ? '+' : 'pay', rowIndex, classIndex, onChange: (v) => setCell(id, v), undo: () => setCell(id, '') });
+                          return box({ id, field: f, value: draft.cells[id] ?? '', label: `${f === 'rate' ? 'New price' : 'Driver pay'}, ${where}`, placeholder: f === 'rate' ? '+' : '—', rowIndex, classIndex, onChange: (v) => setCell(id, v), undo: () => setCell(id, '') });
                         })}
                       </div>
                     </td>
@@ -454,6 +471,9 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
                         <div className="w-32"><TaxonomySelect category="LINE_TYPE" value={r.lineType} allowClear={false} size="sm" disabled={saving} onValueChange={(v) => patchRoute(r.id, { lineType: v })} /></div>
                         <button type="button" disabled={saving} onClick={() => patchRoute(r.id, { places: [...r.places.slice(0, -1), { id: '', name: '' }, r.places[r.places.length - 1]] })} className="text-[11px] font-semibold text-slate-500 hover:text-[#C43D29]">+ Stop</button>
                       </div>
+                      <div className="pl-9">
+                        <RouteTTBoxes customerId={customerId} places={ttPlaces(r)} typed={r} disabled={saving} onChange={(patch) => patchRoute(r.id, patch)} />
+                      </div>
                       {(errorOf(`places@${r.id}`) || errorOf(`prices@${r.id}`)) && (
                         <p className="pl-9 text-[11px] text-rose-600">{errorOf(`places@${r.id}`) || errorOf(`prices@${r.id}`)}</p>
                       )}
@@ -465,8 +485,8 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
                 {classes.map((vc, classIndex) => (
                   <td key={vc} className="px-2 py-2.5">
                     <div className="flex flex-col items-end gap-1.5">
-                      {vc !== 'Other' && (['rate', ...(showPay ? ['pay'] : [])] as Field[]).map((f) => box({
-                        id: routeCellId(f, r.id, vc), field: f, value: r.prices[vc]?.[f] ?? '', label: `${f === 'rate' ? 'Price' : 'Driver pay'}, new route ${i + 1}, ${vc}`, placeholder: f === 'rate' ? '+' : 'pay',
+                      {vc !== 'Other' && fieldsOf(r.prices[vc]?.rate, r.prices[vc]?.pay).map((f) => box({
+                        id: routeCellId(f, r.id, vc), field: f, value: r.prices[vc]?.[f] ?? '', label: `${f === 'rate' ? 'Price' : 'Driver pay'}, new route ${i + 1}, ${vc}`, placeholder: f === 'rate' ? '+' : '—',
                         rowIndex: shown.length + i, classIndex, onChange: (v) => setRoutePrice(r.id, vc, f, v), undo: () => setRoutePrice(r.id, vc, f, ''),
                       }))}
                     </div>
@@ -539,7 +559,7 @@ export function QuotationPriceEditor({ customerId, quotations, sort, focus, star
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-[#3E3C3D] dark:text-slate-100">Copy prices from a customer</DialogTitle>
-            <DialogDescription className="text-xs text-slate-500">Adds the routes and trucks missing here. Prices already here stay as they are. Driver pay is not copied.</DialogDescription>
+            <DialogDescription className="text-xs text-slate-500">Adds the routes and trucks missing here. Prices already here stay as they are. Driver pay and TT are not copied.</DialogDescription>
           </DialogHeader>
           <select autoFocus value={copyFrom} onChange={(e) => setCopyFrom(e.target.value)} aria-label="Customer to copy from"
             className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-sm dark:border-slate-700 dark:bg-slate-900">

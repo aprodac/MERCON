@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { formatQuotationRef } from '@mercon/shared-types';
+import { formatQuotationRef, type QuotationTransitLeg } from '@mercon/shared-types';
 import type { Quotation, SurchargeRule } from '@/services/quotationService';
 import { isMonthlyQuotation, quotationOffLabel, quotationStopNames } from '@/components/quotations/QuotationRouteMatrix';
 import { cur } from '@/lib/currency';
@@ -32,6 +32,8 @@ export interface CustomerQuotations {
   name: string;
   quotations: Quotation[];
   charges: SurchargeRule[];
+  /** Quotation id → its legs, for the TT columns. */
+  tt?: Map<string, Array<Pick<QuotationTransitLeg, 'leg' | 'savedMin'>>>;
 }
 
 /** Excel sheet names: ≤31 chars, none of \ / ? * [ ] :, unique in the workbook. */
@@ -43,7 +45,7 @@ function sheetNameFor(name: string, used: Set<string>) {
   return candidate;
 }
 
-const COLUMNS: Array<{ header: string; width: number; money?: boolean; date?: boolean; center?: boolean }> = [
+const COLUMNS: Array<{ header: string; width: number; money?: boolean; date?: boolean; time?: boolean; center?: boolean }> = [
   { header: 'QT No.', width: 10, center: true },
   { header: 'From', width: 18 },
   { header: 'Via', width: 22 },
@@ -55,11 +57,24 @@ const COLUMNS: Array<{ header: string; width: number; money?: boolean; date?: bo
   { header: `Price (${cur()})`, width: 13, money: true },
   { header: 'Per', width: 7, center: true },
   { header: `Driver pay (${cur()})`, width: 15, money: true },
+  { header: 'TT', width: 13, time: true, center: true },
+  { header: 'Back TT', width: 13, time: true, center: true },
   { header: 'Valid from', width: 12, date: true },
   { header: 'Valid to', width: 12, date: true },
   { header: 'Status', width: 10, center: true },
   { header: 'Quotation name', width: 34 },
 ];
+
+const NOT_SET = 'not set';
+const TT_FORMAT = '[h]" h "mm" min"';
+/** TT and Back TT as Excel times (they sort and add up); a route without a way back leaves the second blank. */
+const ttCells = (legs?: Array<Pick<QuotationTransitLeg, 'leg' | 'savedMin'>>): [number | string | null, number | string | null] => {
+  const cell = (leg: 'out' | 'return') => {
+    const l = legs?.find((x) => x.leg === leg);
+    return !l ? null : l.savedMin == null ? NOT_SET : l.savedMin / 1440;
+  };
+  return [cell('out'), cell('return')];
+};
 
 function sortQuotations(list: Quotation[]) {
   return [...list].sort((a, b) => {
@@ -124,6 +139,7 @@ function addCustomerSheet(wb: ExcelJS.Workbook, sheetName: string, c: CustomerQu
       Number(q.rate ?? q.base_price ?? 0),
       isMonthly ? 'month' : 'trip',
       pay,
+      ...ttCells(c.tt?.get(q.id)),
       dateOnly(q.valid_from),
       dateOnly(q.valid_to),
       off || 'Active',
@@ -139,12 +155,16 @@ function addCustomerSheet(wb: ExcelJS.Workbook, sheetName: string, c: CustomerQu
       cell.alignment = { vertical: 'middle', horizontal: col.money ? 'right' : col.center ? 'center' : 'left' };
       if (col.money) cell.numFmt = '#,##0.00';
       if (col.date) cell.numFmt = 'dd mmm yyyy';
+      if (col.time) {
+        cell.numFmt = TT_FORMAT;
+        if (v === NOT_SET) cell.font = { name: 'Calibri', size: 9, italic: true, color: { argb: C.subtle } };
+      }
       if (idx % 2 === 1) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C.zebra } };
     });
     if (isMonthly) row.getCell(8).font = { name: 'Calibri', size: 10, bold: true, color: { argb: C.monthly } };
     row.getCell(9).font = { name: 'Calibri', size: 10, bold: true, color: { argb: C.ink } };
     if (pay == null) Object.assign(row.getCell(11), { value: 'at booking', font: { name: 'Calibri', size: 9, italic: true, color: { argb: C.subtle } }, alignment: { horizontal: 'right', vertical: 'middle' } });
-    const status = row.getCell(14);
+    const status = row.getCell(COLUMNS.findIndex((col) => col.header === 'Status') + 1);
     const [fg, bg] = off == null ? [C.good, C.goodBg] : off === 'Expired' ? [C.bad, C.badBg] : [C.warn, C.warnBg];
     status.font = { name: 'Calibri', size: 10, bold: true, color: { argb: fg } };
     status.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bg } };

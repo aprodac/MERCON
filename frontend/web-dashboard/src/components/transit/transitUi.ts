@@ -11,6 +11,24 @@ export function ttText(min: number | null | undefined): string {
   return [h ? `${h} h` : '', m % 60 || !h ? `${m % 60} min` : ''].filter(Boolean).join(' ');
 }
 
+/**
+ * A typed TT in minutes: "11" and "11 h" are hours, "11:30", "11.30", "11h30" and "11 h 30 min" are
+ * 11½ hours, "45 min" is minutes. Blank → null; anything else, or outside 5 min – 7 days → NaN.
+ */
+export function parseTT(raw: string | null | undefined): number | null {
+  const s = String(raw ?? '').replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).trim().toLowerCase();
+  if (!s) return null;
+  const ok = (min: number) => (min >= 5 && min <= 7 * 1440 ? min : NaN);
+  let m = s.match(/^(\d{1,3})\s*(?:h|hr|hrs|hour|hours)?$/);
+  if (m) return ok(Number(m[1]) * 60);
+  m = s.match(/^(\d{1,5})\s*(?:m|min|mins|minutes)$/);
+  if (m) return ok(Number(m[1]));
+  m = s.match(/^(\d{1,3})\.(\d)\s*(?:h|hr|hrs|hour|hours)?$/); // 11.5 = eleven and a half
+  if (m) return ok(Number(m[1]) * 60 + Number(m[2]) * 6);
+  m = s.match(/^(\d{1,3})\s*(?:[:.]|h|hr|hrs|hours?)\s*(\d{1,2})\s*(?:m|min|mins|minutes)?$/);
+  return m && Number(m[2]) < 60 ? ok(Number(m[1]) * 60 + Number(m[2])) : NaN;
+}
+
 /** "+18 min", "−1 h 5 min", "same as TT". */
 export function againstText(actual: number, given: number): string {
   const d = Math.round(actual - given);

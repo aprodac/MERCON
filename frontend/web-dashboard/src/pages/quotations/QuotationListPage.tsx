@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
-import { formatQuotationRef } from '@mercon/shared-types';
+import { formatQuotationRef, overviewRoutes } from '@mercon/shared-types';
+import { payOf } from '@/components/quotations/priceTable';
 import { toast } from 'sonner';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
@@ -54,6 +55,8 @@ import { CustomerSurchargesSection } from '@/components/quotations/CustomerSurch
 import ExcelImportDialog from '@/components/fleet/ExcelImportDialog';
 import { QuotationRouteDrawer } from './QuotationRouteDrawer';
 import { QuotationRouteMatrix, quotationRouteKey, type QuotationSort, quotationRef, quotationStopNames, quotationReturnNames, quotationOffLabel, isMonthlyQuotation } from '@/components/quotations/QuotationRouteMatrix';
+import { QuotationTT, routesOfQuotations } from '@/components/transit/QuotationTT';
+import { useTransitTT } from '@/components/transit/useTransitTT';
 import { QuotationPriceEditor, hasPriceDraft } from '@/components/quotations/QuotationPriceEditor';
 import { RATE_CARD_COLUMNS } from '@/utils/importUtils';
 import { downloadQuotationWorkbook } from '@/utils/quotationWorkbook';
@@ -138,6 +141,12 @@ export default function QuotationListPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const transit = useTransitTT();
+  const [missing, setMissing] = useState<'ALL' | 'tt' | 'pay'>('ALL');
+  const ttRoutes = (qs: { id: string }[]) => routesOfQuotations(transit.query.data ?? [], transit.all, qs.map((q) => q.id));
+  const renderTT = (qs: { id: string }[]) => (
+    <QuotationTT routes={ttRoutes(qs)} all={transit.all} onChange={(r, min) => void transit.change(r, min)} />
+  );
 
   const urlCustomerId = searchParams.get('customer_id');
 
@@ -289,6 +298,16 @@ export default function QuotationListPage() {
     return companyGroups.find((g) => g.id === selectedCustomerId) || companyGroups[0] || null;
   }, [companyGroups, selectedCustomerId]);
 
+  // What is still to fill in for this customer: routes without a TT, quotations without driver pay.
+  const noTT = useMemo(() => {
+    const routes = transit.all.filter((r) => r.customerId === selectedGroup?.id && !r.saved);
+    const uids = new Set(routes.map((r) => r.uid));
+    const mine = (transit.query.data ?? []).filter((c) => c.customerId === selectedGroup?.id);
+    const ids = new Set(mine.flatMap((c) => c.quotations.filter((q) => overviewRoutes([{ ...c, quotations: [q] }]).some((r) => uids.has(r.uid))).map((q) => q.quotationId)));
+    return { count: routes.length, ids };
+  }, [transit.all, transit.query.data, selectedGroup?.id]);
+  const noPay = selectedGroup?.quotations.filter((q) => q.is_active && payOf(q) == null).length ?? 0;
+
   // Filtered route ledger for selected customer
   const filteredWorkspaceRoutes = useMemo(() => {
     if (!selectedGroup) return [];
@@ -324,6 +343,9 @@ export default function QuotationListPage() {
         if ((q.line_type || q.rate_category || '').toUpperCase() !== lineTypeFilter.toUpperCase()) return false;
       }
 
+      if (missing === 'tt' && !noTT.ids.has(q.id)) return false;
+      if (missing === 'pay' && (payOf(q) != null || !q.is_active)) return false;
+
       // Status Filter
       if (statusFilter !== 'ALL') {
         const now = new Date();
@@ -341,7 +363,7 @@ export default function QuotationListPage() {
     if (sortBy === 'latest') list.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
     else list.sort((a, b) => quotationStopNames(a).join(' ').localeCompare(quotationStopNames(b).join(' ')) || (a.vehicle_class || '').localeCompare(b.vehicle_class || ''));
     return list;
-  }, [selectedGroup, search, billingTypeFilter, vehicleClassFilter, lineTypeFilter, statusFilter, sortBy]);
+  }, [selectedGroup, search, billingTypeFilter, vehicleClassFilter, lineTypeFilter, statusFilter, sortBy, missing, noTT]);
 
   // Paginated workspace routes
   const paginatedWorkspaceRoutes = useMemo(() => {
@@ -358,6 +380,7 @@ export default function QuotationListPage() {
     setVehicleClassFilter('ALL');
     setLineTypeFilter('ALL');
     setStatusFilter('ALL');
+    setMissing('ALL');
     setWorkspacePage(1);
   }, [selectedCustomerId]);
 
@@ -471,6 +494,7 @@ export default function QuotationListPage() {
     setVehicleClassFilter('ALL');
     setLineTypeFilter('ALL');
     setStatusFilter('ALL');
+    setMissing('ALL');
     setWorkspacePage(1);
   };
 
@@ -479,7 +503,8 @@ export default function QuotationListPage() {
     billingTypeFilter !== 'ALL' ||
     vehicleClassFilter !== 'ALL' ||
     lineTypeFilter !== 'ALL' ||
-    statusFilter !== 'ALL';
+    statusFilter !== 'ALL' ||
+    missing !== 'ALL';
 
   // Styled workbook: one sheet per customer (+ an "All customers" summary when exporting everyone).
   const handleExportExcel = async (scope: 'customer' | 'all') => {
@@ -488,10 +513,13 @@ export default function QuotationListPage() {
     const toastId = toast.loading('Preparing the Excel file…');
     try {
       const rules = await surchargeRuleService.list().catch(() => []);
+      const overview = transit.query.data ?? (await transit.query.refetch()).data ?? [];
+      const tt = new Map(overview.flatMap((c) => c.quotations.map((q) => [q.quotationId, q.legs] as const)));
       const customers = groups.map((g) => ({
         name: g.name,
         quotations: g.quotations,
         charges: rules.filter((r) => r.customerId === g.id && r.is_active !== false),
+        tt,
       }));
       const day = new Date().toISOString().slice(0, 10);
       const who = scope === 'customer' && selectedGroup ? selectedGroup.name.replace(/[^\w]+/g, '_').replace(/^_|_$/g, '') : 'All_customers';
@@ -775,6 +803,20 @@ export default function QuotationListPage() {
                           />
                         </div>
 
+                        {(noTT.count > 0 || noPay > 0 || missing !== 'ALL') && (
+                          <select
+                            value={missing}
+                            onChange={(e) => { setMissing(e.target.value as typeof missing); setWorkspacePage(1); }}
+                            aria-label="Still to fill in"
+                            className={cn('h-8 rounded-lg border bg-white px-2 text-xs font-semibold dark:bg-slate-900',
+                              missing === 'ALL' ? 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300' : 'border-[#FA634E] text-[#C43D29] dark:text-[#FA634E]')}
+                          >
+                            <option value="ALL">TT and driver pay: all</option>
+                            <option value="tt">No TT yet ({noTT.count})</option>
+                            <option value="pay">No driver pay ({noPay})</option>
+                          </select>
+                        )}
+
                         <select
                           value={sortBy}
                           onChange={(e) => { setSortBy(e.target.value as QuotationSort); setWorkspacePage(1); }}
@@ -860,7 +902,7 @@ export default function QuotationListPage() {
                     />
                   ) : pricing?.customerId === selectedGroup.id ? (
                     <QuotationPriceEditor key={`${selectedGroup.id}:${pricing.addRoute ?? ''}`} startNew={!!pricing.addRoute} others={companyGroups.filter((g) => g.id !== selectedGroup.id)}
-                      onFullForm={() => navigate(`/quotations/new?customer_id=${selectedGroup.id}`)} customerId={selectedGroup.id} quotations={selectedGroup.quotations} sort={sortBy} focus={pricing.focus}
+                      onFullForm={() => navigate(`/quotations/new?customer_id=${selectedGroup.id}`)} customerId={selectedGroup.id} quotations={selectedGroup.quotations} sort={sortBy} focus={pricing.focus} renderTT={renderTT}
                       onDelete={(q) => { setSelectedQuotation(q); setIsDeleteModalOpen(true); }} onClose={() => setPricing(null)} />
                   ) : (
                     <>
@@ -889,7 +931,7 @@ export default function QuotationListPage() {
                         )}
                       </div>
                     ) : ledgerView === 'routes' ? (
-                      <QuotationRouteMatrix quotations={filteredWorkspaceRoutes} onOpen={handleOpenDrawer} sort={sortBy}
+                      <QuotationRouteMatrix quotations={filteredWorkspaceRoutes} onOpen={handleOpenDrawer} sort={sortBy} renderTT={renderTT}
                         onFill={(rowKey, vehicleClass) => setPricing({ customerId: selectedGroup.id, focus: { rowKey, vehicleClass } })}
                         onDelete={(q) => { setSelectedQuotation(q); setIsDeleteModalOpen(true); }} />
                     ) : (
@@ -955,6 +997,7 @@ export default function QuotationListPage() {
 
                                 <td className="py-2.5 px-3.5">
                                   <RouteStopsCell quotation={row} />
+                                  {renderTT([row])}
                                 </td>
 
                                 <td className="py-2.5 px-3.5">
@@ -1143,6 +1186,7 @@ export default function QuotationListPage() {
       <QuotationRouteDrawer
         quotation={drawerQuotation}
         open={isDrawerOpen}
+        tt={drawerQuotation && ttRoutes([drawerQuotation]).length ? renderTT([drawerQuotation]) : null}
         onOpenChange={setIsDrawerOpen}
         customerName={selectedGroup?.name}
         onOpenCustomerSurcharges={() => {

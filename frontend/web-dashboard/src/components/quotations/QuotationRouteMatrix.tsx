@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { formatQuotationRef } from '@mercon/shared-types';
 import { ArrowRight, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 
@@ -23,13 +23,15 @@ export const quotationRef = (q: Quotation) => {
  * and one price column per truck class — AKS's 36 quotations fit in 12 rows and
  * the prices for each truck sit side by side. Each price opens its quotation.
  */
-export function QuotationRouteMatrix({ quotations, onOpen, onDelete, onFill, sort = 'route' }: {
+export function QuotationRouteMatrix({ quotations, onOpen, onDelete, onFill, renderTT, sort = 'route' }: {
   quotations: Quotation[];
   onOpen: (q: Quotation) => void;
   /** Shown when one truck class on a route has more than one rate, to remove the extra one. */
   onDelete?: (q: Quotation) => void;
   /** An empty box was clicked: start typing a price for that truck on that route. */
   onFill?: (rowKey: string, vehicleClass: string) => void;
+  /** The route's transit time, under its name. */
+  renderTT?: (quotations: Quotation[]) => ReactNode;
   sort?: QuotationSort;
 }) {
   const [page, setPage] = useState(1);
@@ -68,6 +70,7 @@ export function QuotationRouteMatrix({ quotations, onOpen, onDelete, onFill, sor
                     {r.monthly && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />}
                     <span>{r.monthly ? 'Monthly' : 'Per trip'} · {r.lineType}{r.names.length > 2 ? ` · ${r.names.length} stops` : ''}</span>
                   </div>
+                  {renderTT?.([...r.cells.values()].flat())}
                 </td>
                 {classes.map((c) => {
                   const list = r.cells.get(c) || [];
@@ -116,8 +119,8 @@ export function QuotationRouteMatrix({ quotations, onOpen, onDelete, onFill, sor
                                   {money(rateOf(q))}
                                   {r.monthly && <span className="ml-0.5 text-[10px] font-medium text-slate-500">/mo</span>}
                                 </div>
-                                <div className="whitespace-nowrap text-[10px] text-slate-500">
-                                  {off ? `${off} · ` : ''}{pay != null ? `pay ${money(pay)}` : 'pay —'}
+                                <div className={cn('whitespace-nowrap text-[11px]', pay != null ? 'font-semibold text-slate-700 dark:text-slate-300' : 'text-slate-500')}>
+                                  {off ? `${off} · ` : ''}{pay != null ? `Driver pay ${money(pay)}` : 'Driver pay —'}
                                 </div>
                               </button>
                               </div>
@@ -136,7 +139,7 @@ export function QuotationRouteMatrix({ quotations, onOpen, onDelete, onFill, sor
 
       <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/50 p-3 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-800/20">
         <span>
-          {quotations.length} quotation{quotations.length === 1 ? '' : 's'} on {rows.length} route{rows.length === 1 ? '' : 's'} · "pay" is the driver pay; "—" means it's asked when the trip is booked
+          {quotations.length} quotation{quotations.length === 1 ? '' : 's'} on {rows.length} route{rows.length === 1 ? '' : 's'} · Driver pay "—" means it's asked when the trip is booked{renderTT && ' · "TT" is the transit time, for every truck size'}
         </span>
         {pages > 1 && (
           <div className="flex items-center gap-1">

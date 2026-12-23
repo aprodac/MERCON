@@ -4,6 +4,7 @@
  * creates or updates. Pure — the screen is QuotationPriceEditor.tsx.
  */
 import type { CreateQuotationPayload, Quotation } from '@/services/quotationService';
+import { parseTT } from '@/components/transit/transitUi';
 import { normalizeCode, resolveTaxonomyOption } from '@/utils/taxonomyRegistry';
 
 /** Usual truck order; classes not listed here follow alphabetically. */
@@ -136,7 +137,17 @@ export interface NewRoute {
   monthly: boolean;
   /** Truck class → what was typed. */
   prices: Record<string, { rate?: string; pay?: string }>;
+  /** Transit time typed for the route (and the way back of a round trip), one for every truck size. */
+  tt?: string;
+  backTt?: string;
 }
+
+/** The names a new route's TT is kept under. */
+export const ttPlaces = (r: NewRoute) => {
+  const from = r.places[0]?.name;
+  const to = r.places[r.places.length - 1]?.name;
+  return { from, to, back: normalizeCode(r.lineType) === 'ROUND_TRIP' ? { from: to, to: from } : null };
+};
 
 export interface Draft {
   /** `cellId` → what was typed. */
@@ -292,10 +303,11 @@ export function planSave({ rows, draft, all, customerId, currency }: {
   const seen = new Set<string>();
   for (const r of draft.routes) {
     const typed = Object.entries(r.prices).filter(([, p]) => (p.rate ?? '').trim() || (p.pay ?? '').trim());
-    const touched = r.places.some((p) => p.id || p.text || p.copy);
+    const touched = r.places.some((p) => p.id || p.text || p.copy) || !!(r.tt ?? '').trim();
     if (!touched && !typed.length) continue;
     const missing = (p: NewRoute['places'][number]) => !p.id && !p.copy;
     if (r.places.some(missing)) errors[`places@${r.id}`] = r.places.some((p) => missing(p) && p.text) ? 'Pick the saved place for the ones in red' : 'Pick every place on the route';
+    if (Number.isNaN(parseTT(r.tt)) || (ttPlaces(r).back && Number.isNaN(parseTT(r.backTt)))) errors[`tt@${r.id}`] = 'Type the TT as hours: 11 or 11:30';
     if (!typed.length) { errors[`prices@${r.id}`] = 'Type at least one price'; continue; }
     const names = r.places.map((p) => p.name || p.text || '?');
     for (const [vc, p] of typed) {

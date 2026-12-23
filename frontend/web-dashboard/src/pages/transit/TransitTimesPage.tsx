@@ -1,10 +1,8 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CheckCircle2, ChevronRight, CircleDashed, Pencil, Plus, Route as RouteIcon } from 'lucide-react';
-import { toast } from 'sonner';
 import {
-  actualToOffer, givenBand, overviewRoutes, runsLate, transitAnySizeKey, transitRouteKm, transitRouteMatches, type OverviewRoute,
+  actualToOffer, givenBand, runsLate, transitRouteKm, transitRouteMatches, type OverviewRoute,
 } from '@mercon/shared-types';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Badge, EmptyBlock, SearchField, Segmented, SkeletonRows, Stat, ui } from '@/components/customers/customerUi';
@@ -13,24 +11,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import RouteTripsSheet from '@/components/transit/RouteTripsSheet';
 import SetTTForm from '@/components/transit/SetTTForm';
 import { BAND_TONE, againstText, differsBySize, groupRoutes, ttText, wayBackOf } from '@/components/transit/transitUi';
-import { transitService, type CustomerRouteTransits } from '@/services/transitService';
+import { useTransitTT } from '@/components/transit/useTransitTT';
 import { cn } from '@/lib/utils';
 
 type View = 'all' | 'unset' | 'set' | 'late';
 const VIEWS: Record<View, (r: OverviewRoute) => boolean> = { all: () => true, unset: (r) => !r.saved, set: (r) => r.saved, late: runsLate };
-
-const OVERVIEW = ['transit', 'overview'];
-const errorText = (err: any) => err?.response?.data?.error?.message || 'Couldn’t save. Check the connection and try again.';
 
 /**
  * Transit times: every customer's quotation routes with the TT given to each, what the last 90 days'
  * trips really took, and the difference. The TT is set right in the row; new trips plan with it.
  */
 export default function TransitTimesPage() {
-  const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const q = useQuery({ queryKey: OVERVIEW, queryFn: transitService.overview });
-  const all = useMemo(() => overviewRoutes(q.data ?? []), [q.data]);
+  const { query: q, all, change } = useTransitTT();
 
   const view = (params.get('show') ?? 'all') in VIEWS ? ((params.get('show') ?? 'all') as View) : 'all';
   const customer = params.get('customer') ?? '';
@@ -47,43 +40,6 @@ export default function TransitTimesPage() {
   const groups = useMemo(() => groupRoutes(scope.filter((r) => VIEWS[view](r) && transitRouteMatches(r, search)), all), [scope, all, view, search]);
   const listed = groups.flatMap((g) => g.routes);
   const nextUnset = (r: OverviewRoute, skip?: string) => listed.slice(listed.findIndex((x) => x.uid === r.uid) + 1).find((x) => !x.saved && x.uid !== skip) ?? null;
-
-  /** Writes the new TT (null = removed) into the list at once, then to the server. */
-  const write = async (changes: { route: OverviewRoute; minutes: number | null }[]) => {
-    queryClient.setQueryData<CustomerRouteTransits[]>(OVERVIEW, (old) => old?.map((c) => ({
-      ...c,
-      quotations: c.quotations.map((quote) => ({
-        ...quote,
-        legs: quote.legs.map((l) => {
-          const change = changes.find((x) => x.route.customerId === c.customerId && x.route.key === transitAnySizeKey(l.key));
-          return change ? { ...l, savedMin: change.minutes } : l;
-        }),
-      })),
-    })));
-    try {
-      for (const { route, minutes } of changes) {
-        if (minutes == null) await transitService.clear(route.customerId, route.key);
-        else await transitService.set(route.customerId, route.key, minutes);
-      }
-      return true;
-    } catch (err) {
-      toast.error(errorText(err));
-      return false;
-    } finally {
-      queryClient.invalidateQueries({ queryKey: ['transit'] });
-    }
-  };
-
-  const change = async (routes: OverviewRoute[], minutes: number | null) => {
-    const before = routes.map((route) => ({ route, minutes: route.saved ? route.givenMin : null }));
-    if (!(await write(routes.map((route) => ({ route, minutes }))))) return;
-    const name = `${routes[0].from} → ${routes[0].to}${routes.length > 1 ? ' and back' : ''}`;
-    toast.success(minutes == null ? `${name}: TT removed` : `${name}: TT ${ttText(minutes)}`, {
-      description: minutes == null ? 'New trips use the map’s time again.' : 'New trips plan with it. Trips already made keep their times.',
-      // Times that differed by truck size can't be put back with one value.
-      action: routes.some(differsBySize) ? undefined : { label: 'Undo', onClick: () => { void write(before); } },
-    });
-  };
 
   const save = (r: OverviewRoute, minutes: number, opts: { wayBack: boolean; next: boolean }) => {
     const back = opts.wayBack ? wayBackOf(r, all) : null;

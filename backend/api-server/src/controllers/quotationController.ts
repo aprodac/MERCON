@@ -8,6 +8,7 @@ import { billingTypeVariants, lineTypeVariants } from '@mercon/shared-types';
 import { getValidUuid } from '../utils/uuid';
 import { logger } from '../utils/logger';
 import { renderQuotationPdf } from '../services/quotationPdf';
+import { savedQuotationTT } from '../services/transitQuotations';
 import { buildQuotationWorkbook, type WbCompany } from '../services/quotationWorkbook';
 import { vehicleTypeField, rateCategoryField, billingTypeField } from '../schemas';
 import { clearQuotationDriverPayouts } from '../services/quotationPayoutClear';
@@ -1129,13 +1130,16 @@ export const exportQuotationsExcel = async (req: Request, res: Response) => {
       where: { customerId: { in: customerIds }, deletedAt: null, is_active: true },
       select: { customerId: true, charge_type: true, unit: true, vehicle_type: true, rate: true, quotation: { select: { quotation_number: true } } },
     });
+    // TT is for the team's file only, like driver pay.
+    const transits = driverPay ? await prisma.customerRouteTransit.findMany({ where: { customerId: { in: customerIds } } }) : [];
     const settings = await prisma.settings.findFirst();
     const base = settings?.baseCurrency || 'SAR';
 
     const byCompany = new Map<string, WbCompany>();
     for (const q of quotations) {
       const c = byCompany.get(q.customerId) ?? { name: q.customer.name, quotations: [], charges: charges.filter((r) => r.customerId === q.customerId) };
-      c.quotations.push({ ...q, currency: q.currency || base });
+      const tt = driverPay ? savedQuotationTT(q, transits.filter((r) => r.customerId === q.customerId)) : {};
+      c.quotations.push({ ...q, currency: q.currency || base, tt_min: tt.out, back_tt_min: tt.return });
       byCompany.set(q.customerId, c);
     }
     const companies = [...byCompany.values()];

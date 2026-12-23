@@ -79,14 +79,33 @@ async function driveMinutes(points: GeoPoint[]): Promise<{ min: number; source: 
 }
 
 /** The legs of a quotation, in order: way there, and the way back of a round trip. */
-export function quotationLegs(stops: QStop[]) {
+export function quotationLegs(stops: QStop[], lineType?: string | null) {
   const sorted = [...stops].sort((a, b) => a.sequence - b.sequence);
   const legs: Array<{ leg: Leg; stops: QStop[] }> = [];
   for (const i of [0, 1]) {
     const s = sorted.filter((x) => (x.leg_index ?? 0) === i);
     if (s.length >= 2) legs.push({ leg: i === 0 ? 'out' : 'return', stops: s });
   }
+  // A round trip saved without its own return stops drives the way out backwards: it has a Back TT too.
+  const out = legs.length === 1 && legs[0].leg === 'out' ? legs[0].stops : [];
+  const first = out[0], last = out[out.length - 1];
+  if (first && normalizeLineTypeToken(lineType ?? '') === 'ROUND_TRIP' && placeKey(nameOf(first)) !== placeKey(nameOf(last))) {
+    legs.push({ leg: 'return', stops: [last, first] });
+  }
   return legs;
+}
+
+type QuoteSize = { vehicle_class: string | null; source_vehicle_label: string | null };
+
+/** The saved TT of each leg of a quotation: undefined = no such leg, null = none saved. */
+export function savedQuotationTT(q: QuoteSize & { line_type: string | null; stops: Array<Omit<QStop, 'location'> & { location: { name: string } | null }> }, saved: SavedTransit[]) {
+  const by = new Map(saved.map((r) => [routeKeyOf(r.leg === 'return' ? 'return' : 'out', r.origin_key, r.destination_key, r.truck_class), r.planned_minutes]));
+  const size = normalizeTruckClass(q.vehicle_class || q.source_vehicle_label);
+  const tt: { out?: number | null; return?: number | null } = {};
+  for (const l of quotationLegs(q.stops as QStop[], q.line_type)) {
+    tt[l.leg] = savedFor(by, routeKeyOf(l.leg, placeKey(nameOf(l.stops[0])), placeKey(nameOf(l.stops[l.stops.length - 1])), size)) ?? null;
+  }
+  return tt;
 }
 
 const nameOf = (s: QStop) => (s.location?.name || s.source_label || '').trim();
@@ -124,7 +143,7 @@ export async function buildQuotationTransits(quotes: QuoteRow[], saved: SavedTra
     const size = normalizeTruckClass(q.vehicle_class || q.source_vehicle_label);
     const duty = dutyMinutesOf(q.line_type);
     const legs: QuotationLegRow[] = [];
-    for (const l of quotationLegs(q.stops as QStop[])) {
+    for (const l of quotationLegs(q.stops as QStop[], q.line_type)) {
       const from = nameOf(l.stops[0]);
       const to = nameOf(l.stops[l.stops.length - 1]);
       if (!from || !to) continue;

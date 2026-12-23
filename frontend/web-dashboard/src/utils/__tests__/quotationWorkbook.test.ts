@@ -42,6 +42,16 @@ describe('quotation workbook', () => {
     expect(ws.getCell('J7').value).toBe('month');
   });
 
+  it('puts TT and Back TT next to driver pay, as times', () => {
+    const tt = new Map([['q688', [{ leg: 'out' as const, savedMin: 330 }]], ['q15', [{ leg: 'out' as const, savedMin: 720 }, { leg: 'return' as const, savedMin: null }]]]);
+    const ws = buildQuotationWorkbook([{ ...customers[0], tt }]).getWorksheet('AKS GLOBAL LOGISTICS')!;
+    expect([ws.getCell('L4').value, ws.getCell('M4').value, ws.getCell('P4').value]).toEqual(['TT', 'Back TT', 'Status']);
+    expect([ws.getCell('L6').value, ws.getCell('M6').value]).toEqual([330 / 1440, null]);
+    expect(ws.getCell('L6').numFmt).toBe('[h]" h "mm" min"');
+    expect([ws.getCell('L7').value, ws.getCell('M7').value]).toEqual([0.5, 'not set']);
+    expect(ws.getCell('P6').value).toBe('Active');
+  });
+
   it('writes a sample file for a visual check when asked', async () => {
     const out = process.env.QUOTATION_WORKBOOK_SAMPLE;
     if (!out) return;

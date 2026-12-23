@@ -15,6 +15,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { RouteTTBoxes, saveTypedTT, useSavedTT, type TTPlaces, type TypedTT } from '@/components/transit/RouteTTBoxes';
+import { parseTT } from '@/components/transit/transitUi';
+import { normalizeCode } from '@/utils/taxonomyRegistry';
+import { quotationReturnNames, quotationStopNames } from './priceTable';
+import { toast } from 'sonner';
 import LocationCombobox from '@/components/quotations/LocationCombobox';
 import { TaxonomySelect } from '@/components/common/TaxonomySelect';
 import { quotationService, Quotation } from '@/services/quotationService';
@@ -87,6 +92,17 @@ export default function QuotationFormDialog({
 
   const effectiveCustomerId = lockedCustomerId || customerId;
 
+  // Transit time of the route, one for every truck size.
+  const [tt, setTT] = useState<TypedTT>({});
+  const [placeNames, setPlaceNames] = useState<{ from?: string; to?: string }>({});
+  const savedTT = useSavedTT(isOpen ? effectiveCustomerId : '');
+  const ownReturn = quotation ? quotationReturnNames(quotation) : [];
+  const ttPlaces: TTPlaces = {
+    ...placeNames,
+    back: normalizeCode(lineType) !== 'ROUND_TRIP' ? null
+      : ownReturn.length > 1 ? { from: ownReturn[0], to: ownReturn[ownReturn.length - 1] } : { from: placeNames.to, to: placeNames.from },
+  };
+
   const { data: customersRes } = useQuery({
     queryKey: ['customers-select'],
     queryFn: () => customerService.getAll({ per_page: 100, mode: 'lookup' }),
@@ -98,7 +114,10 @@ export default function QuotationFormDialog({
     if (!isOpen) return;
     setError(null);
     setChangeReason('');
+    setTT({});
     if (quotation) {
+      const stops = quotationStopNames(quotation);
+      setPlaceNames({ from: stops[0], to: stops[stops.length - 1] });
       setCustomerId(quotation.customerId || '');
       setOriginId(quotation.originLocationId || '');
       setDestinationId(quotation.destinationLocationId || '');
@@ -115,6 +134,7 @@ export default function QuotationFormDialog({
       setValidFrom(quotation.valid_from ? quotation.valid_from.substring(0, 10) : '');
       setValidTo(quotation.valid_to ? quotation.valid_to.substring(0, 10) : '');
     } else {
+      setPlaceNames({});
       setCustomerId(lockedCustomerId || '');
       setOriginId(defaultOriginLocationId || '');
       setDestinationId(defaultDestinationLocationId || '');
@@ -172,14 +192,16 @@ export default function QuotationFormDialog({
         source_type: 'MANUAL',
         reason: changeReason.trim() || undefined,
       };
-      return quotation
-        ? quotationService.update(quotation.id, payload)
-        : quotationService.create(payload);
+      const saved = await (quotation ? quotationService.update(quotation.id, payload) : quotationService.create(payload));
+      // The quotation is saved by now: a TT that didn't make it is only told.
+      try { await saveTypedTT(effectiveCustomerId, savedTT ?? [], ttPlaces, tt); } catch { toast.error('TT not saved. Set it with + TT on the Quotations page.'); }
+      return saved;
     },
     onSuccess: (saved) => {
       queryClient.invalidateQueries({ queryKey: ['quotations'], refetchType: 'all' });
       queryClient.invalidateQueries({ queryKey: ['rate-cards'], refetchType: 'all' });
       queryClient.invalidateQueries({ queryKey: ['quotation-lookup'], refetchType: 'all' });
+      queryClient.invalidateQueries({ queryKey: ['transit'], refetchType: 'all' });
       onSaved?.(saved);
       onClose();
     },
@@ -193,6 +215,7 @@ export default function QuotationFormDialog({
     if (!effectiveCustomerId) return setError('Choose which customer this quotation is for.');
     if (!originId || !destinationId) return setError('Pick both an origin and a destination.');
     if (isNaN(numericPrice) || numericPrice <= 0) return setError('Enter a rate greater than 0.');
+    if (Number.isNaN(parseTT(tt.tt)) || (ttPlaces.back && Number.isNaN(parseTT(tt.backTt)))) return setError('Type the TT as hours, like 11 or 11:30.');
     saveMutation.mutate();
   };
 
@@ -273,7 +296,7 @@ export default function QuotationFormDialog({
                 </Label>
                 <LocationCombobox
                   value={originId}
-                  onChange={setOriginId}
+                  onChange={(id, loc) => { setOriginId(id); setPlaceNames((p) => ({ ...p, from: loc?.name })); }}
                   placeholder="Search origin..."
                 />
               </div>
@@ -284,7 +307,7 @@ export default function QuotationFormDialog({
                 </Label>
                 <LocationCombobox
                   value={destinationId}
-                  onChange={setDestinationId}
+                  onChange={(id, loc) => { setDestinationId(id); setPlaceNames((p) => ({ ...p, to: loc?.name })); }}
                   placeholder="Search destination..."
                 />
               </div>
@@ -348,7 +371,7 @@ export default function QuotationFormDialog({
               {/* Driver Charge */}
               <div className="space-y-1">
                 <Label className="text-xs font-bold text-[#3E3C3D] flex items-center gap-1.5">
-                  <Banknote className="h-3.5 w-3.5 text-rose-600" /> Driver Charge / Trip
+                  <Banknote className="h-3.5 w-3.5 text-rose-600" /> Driver pay / Trip
                 </Label>
                 <Input
                   type="number"
@@ -375,6 +398,11 @@ export default function QuotationFormDialog({
                   </SelectContent>
                 </Select>
               </div>
+            </div>
+
+            <div className="space-y-1">
+              <p className="text-xs font-bold text-[#3E3C3D] dark:text-slate-100">Transit time <span className="font-medium text-slate-500">· same for every truck size</span></p>
+              <RouteTTBoxes customerId={effectiveCustomerId} places={ttPlaces} typed={tt} onChange={(patch) => setTT((p) => ({ ...p, ...patch }))} />
             </div>
 
             {(pricingBasis === 'PER_MONTH' || billingType?.toLowerCase().includes('monthly')) && parseFloat(price || '0') > 0 && (

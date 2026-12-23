@@ -57,6 +57,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { RouteTTBoxes, saveTypedTT, useSavedTT, type TTPlaces } from '@/components/transit/RouteTTBoxes';
+import { parseTT } from '@/components/transit/transitUi';
 import { cn } from '@/lib/utils';
 import { appCurrency, cur } from '@/lib/currency';
 
@@ -86,6 +88,9 @@ export interface QuotationLineItem {
    * stops, line type — is the route's. Each one is saved as its own quotation, like a route line.
    */
   extraClasses?: ClassRate[];
+  /** Transit time typed for the route, one for every truck size; undefined = left as it is saved. */
+  tt?: string;
+  backTt?: string;
 }
 
 /** One more vehicle class on a route: its own class, rate and driver payout. */
@@ -168,6 +173,17 @@ function fromGoingRows(rows: RouteRow[]): Pick<QuotationLineItem, 'originLocatio
 }
 
 const isRoundTrip = (line: QuotationLineItem) => line.lineType === 'ROUND_TRIP';
+
+/** The saved place names a line's TT is kept under. */
+export function linePlaces(line: QuotationLineItem, names: Map<string, string>): TTPlaces {
+  const name = (r?: { locationId: string; locationName?: string }) => (r ? names.get(r.locationId) || r.locationName : undefined);
+  const going = goingRows(line);
+  const back = isRoundTrip(line) ? line.returnStops ?? reverseOf(going) : null;
+  return {
+    from: name(going[0]), to: name(going[going.length - 1]),
+    back: back && back.length > 1 ? { from: name(back[0]), to: name(back[back.length - 1]) } : null,
+  };
+}
 
 /** The line's stops as the shared checks read them. */
 function builderStops(line: QuotationLineItem): RouteBuilderStop[] {
@@ -443,6 +459,8 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
     return map;
   }, [locationsRes?.data]);
 
+  const savedTT = useSavedTT(customerId);
+
   const locationMap = useMemo(() => {
     const map = new Map<string, string>();
     (locationsRes?.data || []).forEach((l) => {
@@ -601,6 +619,9 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
     const lineToCopy = lineItems[index];
     const duplicatedLine = createEmptyLine({
       ...lineToCopy,
+      // The copy usually goes to another place, which has its own TT.
+      tt: undefined,
+      backTt: undefined,
       id: `line-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       viaStops: lineToCopy.viaStops.map((v) => ({ ...v, id: `via-${Date.now()}-${Math.random()}` })),
       returnStops: lineToCopy.returnStops ? lineToCopy.returnStops.map((r) => ({ ...r, id: `ret-${Date.now()}-${Math.random()}` })) : null,
@@ -736,6 +757,10 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
           setFormError(`Route #${i + 1}: ${word} must be a whole number from 1 to 1000.`);
           return false;
         }
+      }
+      if (Number.isNaN(parseTT(item.tt)) || (isRoundTrip(item) && Number.isNaN(parseTT(item.backTt)))) {
+        setFormError(`Route #${i + 1}: type the TT as hours, like 11 or 11:30.`);
+        return false;
       }
       const numRate = parseFloat(item.rate);
       if (isNaN(numRate) || !isFinite(numRate) || numRate <= 0 || numRate > 999999999.99) {
@@ -876,6 +901,13 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
         }
       }
 
+      // One TT per route, whatever the trucks on it. The prices are saved by now, so a miss here is only told.
+      const noTT: string[] = [];
+      for (const line of lineItems) {
+        const lane = linePlaces(line, locationNameMap);
+        try { await saveTypedTT(customerId, savedTT ?? [], lane, line); } catch { noTT.push(`${lane.from} → ${lane.to}`); }
+      }
+
       if (surchargeRules.length > 0) {
         const targetQuotationId = createdQuotations.length === 1 ? createdQuotations[0].id : undefined;
         const surchargeRequests = surchargeRules.map((rule) => {
@@ -892,7 +924,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
         await Promise.all(surchargeRequests);
       }
 
-      return { createdQuotationsCount: createdQuotations.length, surchargesCount: surchargeRules.length };
+      return { createdQuotationsCount: createdQuotations.length, surchargesCount: surchargeRules.length, noTT };
     },
     onSuccess: (data) => {
       // Invalidate and reset all quotation queries so unmounted list pages fetch fresh data on navigate
@@ -904,6 +936,8 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
       queryClient.invalidateQueries({ queryKey: ['quotations-all'], refetchType: 'all' });
       queryClient.invalidateQueries({ queryKey: ['quotation-lookup'], refetchType: 'all' });
       queryClient.invalidateQueries({ queryKey: ['surcharge-rules'], refetchType: 'all' });
+      queryClient.invalidateQueries({ queryKey: ['transit'], refetchType: 'all' });
+      if (data.noTT.length) toast.error(`TT not saved for ${data.noTT.join(', ')}. Set it with + TT on the Quotations page.`);
       setIsPreviewOpen(false);
 
       if (isReturnToTrip) {
@@ -1322,6 +1356,11 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                         placeholder="Select Line Type"
                       />
                     </div>
+                    <div className="space-y-1 xl:col-span-8">
+                      <Label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">Transit time <span className="font-medium text-slate-500">· same for every truck size, new trips plan with it</span></Label>
+                      <RouteTTBoxes customerId={customerId} places={linePlaces(line, locationNameMap)} typed={line}
+                        onChange={(patch) => setLineItems((prev) => prev.map((l, i) => (i === index ? { ...l, ...patch } : l)))} />
+                    </div>
                   </div>
 
                   {/* The route: one ordered list per leg, each stop a load or an offload. */}
@@ -1347,7 +1386,7 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                     <div className="hidden xl:grid grid-cols-12 gap-2.5 px-3 pt-2 text-[10px] font-bold uppercase tracking-wide text-slate-400">
                       <span className="col-span-3">Vehicle class *</span>
                       <span className="col-span-5 flex justify-between"><span>Agreed rate *</span><span>{cur()}</span></span>
-                      <span className="col-span-3 flex justify-between"><span>Driver payout</span><span>{cur()}</span></span>
+                      <span className="col-span-3 flex justify-between"><span>Driver pay</span><span>{cur()}</span></span>
                     </div>
                     <div className="divide-y divide-slate-100 dark:divide-slate-800">
                       {[
@@ -1396,14 +1435,14 @@ export default function AddQuotationPage({ isEdit = false }: { isEdit?: boolean 
                               </div>
                             </div>
                             <div className="xl:col-span-3 space-y-1">
-                              <Label className="xl:hidden text-[11px] font-bold text-slate-800 dark:text-slate-200">Driver Payout ({cur()})</Label>
+                              <Label className="xl:hidden text-[11px] font-bold text-slate-800 dark:text-slate-200">Driver pay ({cur()})</Label>
                               <Input
                                 type="number"
                                 step="0.01"
                                 value={row.driverPayout}
                                 onChange={(e) => set('driverPayout', e.target.value)}
-                                placeholder="Payout..."
-                                aria-label={`Driver payout for ${row.vehicleClass || 'vehicle class'}`}
+                                placeholder="Driver pay..."
+                                aria-label={`Driver pay for ${row.vehicleClass || 'vehicle class'}`}
                                 className="h-8.5 text-xs bg-white dark:bg-[#2D2B2C] font-extrabold rounded-xl border-slate-200 dark:border-slate-800"
                               />
                             </div>
