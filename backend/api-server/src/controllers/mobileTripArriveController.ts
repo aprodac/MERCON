@@ -9,7 +9,7 @@ import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { ArriveError, arriveAtStop, type ArriveDb } from '../services/tripLogArrive';
 import { recordDriverActivity } from '../services/driverPhone/activity';
-import { attachTripDocuments, tripInclude } from './mobileTripController';
+import { attachTripDocuments, resumeTripLog, tripInclude } from './mobileTripController';
 
 const body = z.object({
   stop_id: z.string().uuid(),
@@ -26,6 +26,8 @@ export const driverArriveAtStop = async (req: Request, res: Response) => {
 
   try {
     const { stop_id, lat, lng } = parsed.data;
+    const refused = await resumeTripLog(id, driverId);
+    if (refused) return res.status(refused.status).json({ success: false, error: refused.error });
     const r = await arriveAtStop(prisma as unknown as ArriveDb, id, driverId, stop_id);
     if (r.stamped) {
       void recordDriverActivity(driverId, 'StopArrived', { tripId: id, lat, lng, metadata: { stopId: stop_id, arrivedAt: r.arrivedAt.toISOString() } });

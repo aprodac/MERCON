@@ -11,7 +11,7 @@ import { TRIP_LOG_STATE } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { PlaceLogError, placeLogEntry } from '../services/tripLogPlace';
-import { attachTripDocuments, tripInclude } from './mobileTripController';
+import { attachTripDocuments, resumeTripLog, tripInclude } from './mobileTripController';
 
 const body = z.union([
   z.object({ stop_id: z.string().uuid() }),
@@ -32,6 +32,8 @@ export const driverPlaceLogEntry = async (req: Request, res: Response) => {
   if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: 'Pick a stop, or say what the new stop is (loading or drop-off)' } });
 
   try {
+    const refused = await resumeTripLog(id, driverId);
+    if (refused) return res.status(refused.status).json({ success: false, error: refused.error });
     const trip = await prisma.trip.findFirst({ where: { id, driverId, deletedAt: null }, select: { id: true, driver_workflow_state: true } });
     if (!trip) return res.status(404).json({ success: false, error: { message: 'Trip not found or not assigned to you' } });
     if (trip.driver_workflow_state !== TRIP_LOG_STATE) {

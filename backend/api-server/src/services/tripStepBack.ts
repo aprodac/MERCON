@@ -26,6 +26,7 @@
 import { DocStatus, DocType, TripStatus, type Prisma, type TripStop } from '@prisma/client';
 import { getLegEndpoints, isRoundTrip } from '@mercon/shared-types';
 import { prisma } from '../db';
+import { runsAsTripLog, stateAfterStep } from './tripLogState';
 import { markOnTrip, releaseDriversIfFree, releaseVehiclesIfFree } from './tripLifecycle';
 
 type StopField = 'actual_arrival' | 'actual_departure';
@@ -313,7 +314,10 @@ export async function stepBackTrip(tripId: string, toIndex: number, photoChoice:
 
     // 2. Trip status + driver-app state as they were right after the target step.
     const target = toIndex >= 0 ? steps[toIndex] : null;
-    let status: TripStatus = target ? target.status : TripStatus.Scheduled;
+    // The driver stays on the trip log they were on (services/tripLogState).
+    const tripLog = await runsAsTripLog(tx, trip);
+    const after = stateAfterStep(target, tripLog);
+    let status: TripStatus = after.status;
     // Delayed is the office's flag on a running trip — keep it while still on the road.
     if (trip.status === TripStatus.Delayed && (status === TripStatus.Loading || status === TripStatus.InTransit)) status = TripStatus.Delayed;
     const leftPickup = toIndex >= 2; // "Loaded and left" sets actual_start
@@ -321,8 +325,8 @@ export async function stepBackTrip(tripId: string, toIndex: number, photoChoice:
       where: { id: tripId },
       data: {
         status,
-        driver_workflow_state: target ? target.workflow : null,
-        actual_start: leftPickup ? trip.actual_start : null,
+        driver_workflow_state: after.workflow,
+        actual_start: leftPickup || (target && tripLog) ? trip.actual_start : null,
         // Reopened: the end time and "extra charges answered" are asked again on completion.
         ...(trip.status === TripStatus.Completed ? { actual_end: null, is_post_trip_settled: false } : {}),
         updated_by: userId ?? undefined,
@@ -510,16 +514,18 @@ export async function stepForwardTrip(tripId: string, userId: string | null, toI
         await tx.tripStop.updateMany({ where: { id: m.stopId, tripId, [m.field]: null }, data: { [m.field]: now } });
       }
     }
-    let status: TripStatus = next.status;
+    const tripLog = await runsAsTripLog(tx, trip);
+    const after = stateAfterStep(next, tripLog);
+    let status: TripStatus = after.status;
     // Delayed is the office's flag on a running trip — keep it while still on the road.
     if (trip.status === TripStatus.Delayed && (status === TripStatus.Loading || status === TripStatus.InTransit)) status = TripStatus.Delayed;
     await tx.trip.update({
       where: { id: tripId },
       data: {
         status,
-        driver_workflow_state: next.workflow,
-        // "Loaded and left" is when the trip started moving.
-        ...(steps.slice(current + 1, to + 1).some((st) => st.key === 'pickup_left') && !trip.actual_start ? { actual_start: now } : {}),
+        driver_workflow_state: after.workflow,
+        // "Loaded and left" is when the trip started moving; a trip log starts with its first step.
+        ...((tripLog || steps.slice(current + 1, to + 1).some((st) => st.key === 'pickup_left')) && !trip.actual_start ? { actual_start: now } : {}),
         updated_by: userId ?? undefined,
       },
     });
