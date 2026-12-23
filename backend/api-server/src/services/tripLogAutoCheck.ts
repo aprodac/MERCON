@@ -10,7 +10,7 @@
  *    office, which sees them in the same one-by-one check as always.
  */
 import { DocStatus } from '@prisma/client';
-import { checkedStopTimes, dutyHours, planAutoCheck, tripLogEntries, type AutoCheckStep, tripDutyCategory } from '@mercon/shared-types';
+import { checkedStopTimes, dutyHours, onLiveStops, planAutoCheck, tripLogEntries, type AutoCheckStep, tripDutyCategory } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
@@ -81,7 +81,7 @@ export async function autoCheckTrip(tripId: string, userId: string | null): Prom
     orderBy: { stop_sequence: 'asc' },
     select: { id: true, stop_type: true, location_name: true, actual_arrival: true, actual_departure: true },
   });
-  const entries = tripLogEntries(docs.map((d) => ({ ...d, createdAt: d.createdAt.toISOString() })))
+  const entries = onLiveStops(tripLogEntries(docs.map((d) => ({ ...d, createdAt: d.createdAt.toISOString() }))), stops)
     .map((e) => ({ ...e, checked: !!e.stop_id && e.docs.every((d) => (d as { status?: string }).status === DocStatus.Verified) }));
   const category = tripDutyCategory(trip.rate_category, trip.financials?.quotation_line_type);
   const duty = !!category && dutyHours(category) !== null;

@@ -98,7 +98,7 @@ function dutyClock(trip: OperatorTripDetail, stops: Stop[], rows: Row[], phase: 
   return { start, end, ended, minutes: (end - start) / 60_000 };
 }
 
-export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, onEditEnd, reviewAsk, updates = [], onSendEntry, children, onTimelineLayout, onSaved }: {
+export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, onEditEnd, reviewAsk, onStopTimes, updates = [], onSendEntry, children, onTimelineLayout, onSaved }: {
   trip: OperatorTripDetail;
   /** One was saved in the check (the page's bottom bar says so too). */
   onSaved?: (info: { n: number; what: string; removed?: boolean }) => void;
@@ -123,6 +123,8 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
   onEditEnd?: () => void;
   /** "Check times" asked from elsewhere (a stop, a photo): open on that stop's first send. */
   reviewAsk?: { stop: string | null; doc?: string | null; at: number } | null;
+  /** The times of the reached stops with no screenshot (nothing to check them on here). */
+  onStopTimes?: () => void;
 }) {
   const noun = nounOf(trip);
   const shots = noun === 'screenshot';
@@ -299,6 +301,7 @@ export function DutyTimeline({ trip, phase, f, tz, onDone, openReview = false, o
 
       <DutyReview trip={trip} rows={rows} stops={stops} queue={queue} f={f} tz={tz} duty={!!duty} updates={updates}
         onSend={onSendEntry ? (e) => { setQueue(null); onSendEntry(e); } : undefined}
+        onStopTimes={onStopTimes ? () => { setQueue(null); setTimeout(onStopTimes, 300); } : undefined}
         onClose={() => setQueue(null)} onDone={onDone}
         onSaved={(info) => { setJustSaved({ ...info, at: Date.now() }); onSaved?.(info); }}
         onJump={(jid) => {
@@ -327,7 +330,7 @@ function sameRead(a: LogEntry, b: LogEntry): boolean {
  * Pre-filled from the screenshot read when there is one, else from the order
  * (a load is followed by an offload) and the time it was sent.
  */
-export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, onClose, onDone, onJump, onSaved, header }: {
+export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onSend, onStopTimes, onClose, onDone, onJump, onSaved, header }: {
   trip: OperatorTripDetail; rows: Row[]; stops: Stop[]; queue: string[] | null; f: Formatters; tz: string;
   /** Shown above the screenshot — the trip, when the check is opened away from the trip page. */
   header?: React.ReactNode;
@@ -336,6 +339,8 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   onSaved?: (info: { n: number; what: string; removed?: boolean }) => void;
   /** Save, then send this screenshot to the customer (closes the check). */
   onSend?: (entry: LogEntry) => void;
+  /** Closes the check and opens the times of the stops that have no screenshot. */
+  onStopTimes?: () => void;
   /** A 10 / 12 hours duty: Load / Offload. Otherwise: which of the trip's stops. */
   duty: boolean;
   onClose: () => void; onDone: () => void;
@@ -495,6 +500,8 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   const offBad = !!(withOff && offFrom && Math.floor(Date.parse(offAlso!) / 60_000) < Math.floor(Date.parse(offFrom) / 60_000));
   /** A time that hasn't happened yet is on the wrong day: it would push the stop out of order. */
   const futureTime = isFuture(arrive) ? 'Arrived' : loading && isFuture(depart) ? 'Left' : withOff && isFuture(offAlso) ? 'The offload' : null;
+  /** Reached stops no screenshot is on: they are not in this check, so their times open from its foot. */
+  const bareStops = stops.filter((st) => st.actual_arrival && !rows.some((r) => r.stop?.id === st.id)).length;
   const cantSave = departBad || offBad || !!futureTime;
   const readArrive = rd?.arrive_at && clock(rd.arrive_at) !== clock(arrive) ? rd.arrive_at : null;
   const readDepart = loading && rd?.depart_at && clock(rd.depart_at) !== clock(depart) ? rd.depart_at : null;
@@ -887,6 +894,12 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
           </View>
         ) : null}
         {!departBad && longStay != null ? <Text style={s.warn}>Left is {stayText(longStay)} after arrived — check the day.</Text> : null}
+        {onStopTimes && bareStops ? (
+          <TouchableOpacity style={s.bareStops} onPress={() => { tap(); onStopTimes(); }} accessibilityRole="button">
+            <Text style={s.bareStopsText}>{`${bareStops} stop${bareStops === 1 ? '' : 's'} without a ${noun} · Edit ${bareStops === 1 ? 'its' : 'their'} times`}</Text>
+            <ChevronRight size={15} color="#2563EB" />
+          </TouchableOpacity>
+        ) : null}
       </ScrollView>
 
       <View style={s.footer}>
@@ -1001,6 +1014,8 @@ const s = StyleSheet.create({
   toolAi: { borderColor: '#C7D2FE', backgroundColor: '#EEF2FF' },
   toolDanger: { backgroundColor: RED, borderColor: RED },
   seg: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  bareStops: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, minHeight: 44, marginTop: 8 },
+  bareStopsText: { fontSize: 13.5, fontWeight: '700', color: '#2563EB' },
   swapNote: { fontSize: 12, fontWeight: '700', color: '#B54708', marginBottom: 6, marginTop: -4 },
   segBtn: { flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 12, borderWidth: 1.5, borderColor: '#E4E4E7' },
   segText: { fontSize: 16, fontWeight: '800', color: MUTED },

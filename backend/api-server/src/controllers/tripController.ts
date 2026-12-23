@@ -35,6 +35,7 @@ import { blocksTripDelete, notifyCompletedTripsDeleted } from '../services/tripD
 import { PENDING_SEND_WHERE } from '../services/timesToCheck';
 import { PlaceLogError, pastTimes } from '../services/tripLogPlace';
 import { settleStopOrder } from '../services/stopOrder';
+import { rehomeStopPhotos } from '../services/stopPhotos';
 import { givenTTOf } from '../services/transitTimes';
 import { setNumbersOf } from '../services/setNumbers';
 import { deploymentTz, earlierOpenWhere, inWindowWhere, listWindow, OPEN_TRIP_STATUSES, tripDaySummary } from '../services/tripDays';
@@ -2710,6 +2711,9 @@ export const updateTripStopsRoute = async (req: Request, res: Response) => {
           };
         }).slice(frozenCount),
       });
+
+      // 2a. The driver's screenshots go with their stop: it was just made again with a new id (TRP-0661).
+      await rehomeStopPhotos(tx, existingTrip.id);
 
       // 2b. Stops the driver already reached keep their real arrival/departure,
       // but their planned time follows the new plan: a Saturday trip the driver

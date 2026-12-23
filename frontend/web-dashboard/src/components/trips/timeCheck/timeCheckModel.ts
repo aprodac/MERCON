@@ -5,7 +5,7 @@
  */
 import {
   TRIP_LOG_READ_SURE, dutyHours, isoToWall, readForStop, renumberDutyStops, suggestForEntry,
-  asCheckDocs, tripLogEntries, type TripLogEntry, type TripLogSuggestion, tripDutyCategory } from '@mercon/shared-types';
+  asCheckDocs, onLiveStops, tripLogEntries, type TripLogEntry, type TripLogSuggestion, tripDutyCategory } from '@mercon/shared-types';
 import type { Kind, TimeToCheck } from '@/services/timeCheckService';
 
 // ── The queue: sends to check, one group per trip ────────────────────────────
@@ -156,7 +156,7 @@ const isChecked = (e: LogEntry) => !!e.stop_id && e.docs.every((d) => d.status =
 
 export function rowsOf(trip: CheckTrip, stops: CheckStop[]): Row[] {
   const firstOnStop = new Map<string, number>();
-  return tripLogEntries(asCheckDocs(trip.documents ?? [])).map((e, i) => {
+  return onLiveStops(tripLogEntries(asCheckDocs(trip.documents ?? [])), stops).map((e, i) => {
     const stop = e.stop_id ? stops.find((s) => s.id === e.stop_id) ?? null : null;
     const earlier = stop ? firstOnStop.get(stop.id) ?? null : null;
     if (stop && earlier == null) firstOnStop.set(stop.id, i + 1);

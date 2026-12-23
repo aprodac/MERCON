@@ -36,6 +36,7 @@ export const io = new Server(httpServer, {
 const port = env.PORT;
 import { prisma } from './db';
 import { repairStopOrder } from './services/stopOrder';
+import { repairStopPhotos } from './services/stopPhotos';
 export { prisma };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -396,6 +397,10 @@ async function startServer() {
     repairStopOrder(prisma)
       .then(({ times, trips }) => { if (times || trips.length) logger.info({ times, trips }, 'Repaired load / offload order'); })
       .catch((err) => logger.error({ err }, 'Load / offload order repair failed'));
+    // Photos left on a stop that "Edit stops" had replaced (TRP-0661), on trips still on the road.
+    repairStopPhotos(prisma)
+      .then((trips) => { if (trips.length) logger.info({ trips }, 'Repaired photos left on replaced stops'); })
+      .catch((err) => logger.error({ err }, 'Stop photo repair failed'));
   });
 }
 

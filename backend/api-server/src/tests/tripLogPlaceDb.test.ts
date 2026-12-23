@@ -8,8 +8,10 @@ import assert from 'node:assert/strict';
 import { prisma } from '../db';
 import { PlaceLogError, placeLogEntry, unplaceLogEntry } from '../services/tripLogPlace';
 import { repairStopOrder } from '../services/stopOrder';
+import { rehomeStopPhotos, repairStopPhotos } from '../services/stopPhotos';
+import { updateTripStopsRoute } from '../controllers/tripController';
 import { logEntryToStopBody } from '../schemas';
-import { asCheckDocs, tripLogEntries } from '@mercon/shared-types';
+import { asCheckDocs, onLiveStops, tripLogEntries } from '@mercon/shared-types';
 
 const tag = `tlp${Date.now()}`;
 const H = 3_600_000;
@@ -50,6 +52,7 @@ describe('trip log placement (database)', () => {
     await prisma.document.deleteMany({ where: { entity_id: { in: trips } } });
     await prisma.tripStop.deleteMany({ where: { tripId: { in: trips } } });
     await prisma.trip.deleteMany({ where: { id: { in: trips } } });
+    await prisma.location.deleteMany({ where: { customerId } });
     await prisma.customer.deleteMany({ where: { id: customerId } });
     await prisma.$disconnect();
   });
@@ -213,5 +216,86 @@ describe('trip log placement (database)', () => {
     const saved = await prisma.tripStop.findUniqueOrThrow({ where: { id: stop } });
     assert.equal(+saved.actual_arrival!, +arrived);
     assert.equal(+saved.actual_departure!, +arrived);
+  });
+
+  const metaOf = async (tripId: string, entry: string) => {
+    const d = await prisma.document.findFirstOrThrow({ where: { entity_id: tripId, OR: [{ ai_extracted_json: { path: ['log_entry'], equals: entry } }, ...(entry.length === 36 ? [{ id: entry }] : [])] } });
+    return { status: d.status, meta: d.ai_extracted_json as Record<string, any> };
+  };
+  const stopNow = (id: string) => prisma.tripStop.findUniqueOrThrow({ where: { id } });
+  const at = (h: number) => new Date(t0.getTime() + h * H).toISOString();
+
+  it('taking a second screenshot off a stop keeps the times of the first one saved there since (TRP-0661)', async () => {
+    const t = await mkTrip([['Riyadh', 'Pickup'], ['Al Bahah', 'Dropoff']]);
+    const [riyadh, bahah] = t.stops;
+    await send(t.id, 'q1', new Date(at(1)));
+    await send(t.id, 'q2', new Date(at(10)));
+    // The driver's Al Bahah screenshot landed on Riyadh; the office saves the load there, then moves the other one.
+    await placeLogEntry(t.id, 'q2', { action: 'attach', stop_id: riyadh.id, byDriver: true });
+    await placeLogEntry(t.id, 'q1', { action: 'attach', stop_id: riyadh.id, arrive_at: at(1), depart_at: at(2) });
+    await unplaceLogEntry(t.id, 'q2');
+    await placeLogEntry(t.id, 'q2', { action: 'attach', stop_id: bahah.id, arrive_at: at(10) });
+    const r = await stopNow(riyadh.id);
+    assert.equal(r.actual_arrival?.toISOString(), at(1), 'the load just saved is still there');
+    assert.equal(r.actual_departure?.toISOString(), at(2));
+    assert.equal((await stopNow(bahah.id)).actual_arrival?.toISOString(), at(10));
+    // Its own Undo now gives back what the stop had before either of them: nothing.
+    await unplaceLogEntry(t.id, 'q1');
+    assert.equal((await stopNow(riyadh.id)).actual_arrival, null);
+  });
+
+  it('undoing the LAST one placed still gives the stop the earlier one\'s times', async () => {
+    const t = await mkTrip([['Riyadh', 'Pickup'], ['Al Bahah', 'Dropoff']]);
+    await send(t.id, 'r1', new Date(at(1)));
+    await send(t.id, 'r2', new Date(at(3)));
+    await placeLogEntry(t.id, 'r1', { action: 'attach', stop_id: t.stops[0].id, arrive_at: at(1) });
+    await placeLogEntry(t.id, 'r2', { action: 'attach', stop_id: t.stops[0].id, arrive_at: at(3) });
+    await unplaceLogEntry(t.id, 'r2');
+    assert.equal((await stopNow(t.stops[0].id)).actual_arrival?.toISOString(), at(1));
+  });
+
+  it('"Edit stops" takes the screenshots along to the stops it makes again (TRP-0661)', async () => {
+    const t = await mkTrip([['Riyadh', 'Pickup'], ['Al Bahah', 'Dropoff']]);
+    await send(t.id, 's1', new Date(at(1)));
+    await send(t.id, 's2', new Date(at(9)));
+    await placeLogEntry(t.id, 's1', { action: 'attach', stop_id: t.stops[0].id, arrive_at: at(1) });
+    await placeLogEntry(t.id, 's2', { action: 'attach', stop_id: t.stops[1].id, arrive_at: at(9) });
+    // After a "Go back" no stop is reached any more, so the edit replaces them all.
+    await prisma.tripStop.updateMany({ where: { tripId: t.id }, data: { actual_arrival: null, actual_departure: null } });
+    let status = 200; let answer: any;
+    const res: any = { status: (c: number) => { status = c; return res; }, json: (b: unknown) => { answer = b; return res; } };
+    await updateTripStopsRoute({ params: { id: t.id }, headers: {}, body: { stops: [
+      { stop_type: 'Pickup', location_name: 'Riyadh', leg_index: 0 },
+      { stop_type: 'Dropoff', location_name: 'Taif', leg_index: 0 },
+    ] } } as any, res);
+    assert.equal(status, 200, JSON.stringify(answer));
+    const live = await prisma.tripStop.findMany({ where: { tripId: t.id, deletedAt: null }, orderBy: { stop_sequence: 'asc' } });
+    assert.notEqual(live[0].id, t.stops[0].id, 'the stop was made again');
+    const one = await metaOf(t.id, 's1');
+    assert.equal(one.meta.stop_id, live[0].id);
+    assert.equal(one.meta.log_placed.stop_id, live[0].id);
+    assert.equal(one.status, 'Verified');
+    const two = await metaOf(t.id, 's2');
+    assert.equal(two.meta.stop_id, undefined, 'its stop is gone from the trip: to check again');
+    assert.equal(two.status, 'PendingReview');
+  });
+
+  it('start-up repair: a screenshot a "Go back" moved onto a stop since replaced goes back to its own stop, once', async () => {
+    const t = await mkTrip([['Riyadh', 'Pickup'], ['Al Bahah', 'Dropoff'], ['Al Bahah', 'Dropoff']]);
+    const [riyadh, bahah, old] = t.stops;
+    await prisma.tripStop.update({ where: { id: old.id }, data: { deletedAt: new Date() } });
+    await send(t.id, 'u2', new Date(at(10)));
+    await placeLogEntry(t.id, 'u2', { action: 'attach', stop_id: bahah.id, arrive_at: at(10) });
+    const d = await prisma.document.create({ data: {
+      entity_type: 'Trip', entity_id: t.id, file_url: `/uploads/${tag}-u1.jpg`, mime_type: 'image/jpeg', status: 'Verified', createdAt: new Date(at(1)),
+      ai_extracted_json: { source: 'external_app_screenshot', operation: 'delivery', stop_id: old.id, moved_by_step_back: { from_stop_id: riyadh.id, at: at(2) } },
+    } });
+    const seen = async () => onLiveStops(tripLogEntries(asCheckDocs(await prisma.document.findMany({ where: { entity_id: t.id }, orderBy: { createdAt: 'asc' } }))),
+      await prisma.tripStop.findMany({ where: { tripId: t.id, deletedAt: null } })).map((e) => e.stop_id);
+    assert.deepEqual(await seen(), [null, bahah.id], 'before the repair it reads as on no stop, not as checked');
+    assert.ok((await repairStopPhotos(prisma)).includes(t.ref_id ?? t.id));
+    assert.deepEqual(await seen(), [riyadh.id, bahah.id]);
+    assert.equal((await metaOf(t.id, d.id)).status, 'PendingReview');
+    assert.equal(await rehomeStopPhotos(prisma, t.id), 0, 'nothing left to do');
   });
 });
