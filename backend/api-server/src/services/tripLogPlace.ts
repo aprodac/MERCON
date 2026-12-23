@@ -78,8 +78,8 @@ export function pastTimes(arrival: Date | null, departure: Date | null, now = Da
 
 /** How a send was put on a stop: a stop made for it, or an existing stop and the times it had before. */
 type LogPlaced =
-  | { action: 'new'; stop_id: string; also_stop_id?: string }
-  | { action: 'attach'; stop_id: string; prev_arrival: string | null; prev_departure: string | null; prev_type?: 'Pickup' | 'Dropoff'; also_stop_id?: string };
+  | { action: 'new'; stop_id: string; placed_at?: string; also_stop_id?: string }
+  | { action: 'attach'; stop_id: string; placed_at?: string; prev_arrival: string | null; prev_departure: string | null; prev_type?: 'Pickup' | 'Dropoff'; also_stop_id?: string };
 
 /** Where a stop sits in time: when it was reached, else when it was planned. */
 const whenOf = (s: { actual_arrival: Date | null; planned_arrival: Date | null }) =>
@@ -205,7 +205,7 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
       await tx.document.update({
         where: { id: d.id },
         data: {
-          ai_extracted_json: { ...meta, stop_id: target, log_placed: placed, ...(byDriver ? { placed_by: 'driver', ...(action === 'new' ? { added_by_driver: true } : {}) } : {}) } as Prisma.InputJsonValue,
+          ai_extracted_json: { ...meta, stop_id: target, log_placed: { ...placed, placed_at: new Date().toISOString() }, ...(byDriver ? { placed_by: 'driver', ...(action === 'new' ? { added_by_driver: true } : {}) } : {}) } as Prisma.InputJsonValue,
           // A sure read, confirmed by the operator, is a checked time; an unsure one stays "to confirm".
           ...((arrival || departure) && !needs_check && !byDriver ? { status: DocStatus.Verified, verified_by: verifiedBy } : {}),
         },
@@ -229,7 +229,7 @@ export async function unplaceLogEntry(tripId: string, entry: string, { keepStop 
   await adoptStopScreenshot(tripId, entry);
   const docs = await prisma.document.findMany({
     where: { entity_type: 'Trip', entity_id: tripId, deletedAt: null, ai_extracted_json: { path: ['log_entry'], equals: entry } },
-    select: { id: true, ai_extracted_json: true },
+    select: { id: true, updatedAt: true, ai_extracted_json: true },
   });
   if (!docs.length) throw new PlaceLogError(404, 'NOT_FOUND', 'That update is not on this trip');
   const metaOf = (d: { ai_extracted_json: unknown }) => (d.ai_extracted_json ?? {}) as Record<string, unknown>;
@@ -267,6 +267,31 @@ export async function unplaceLogEntry(tripId: string, entry: string, { keepStop 
         stopRemoved = true;
       }
     } else if (placed?.action === 'attach') {
+      // Another send put on this stop after this one: the times are that one's now, so they stay.
+      // Giving the earlier ones back here wiped a load that had just been saved — "make the second
+      // one ready and the first one is gone" (TRP-0661, 23 Dec). That send takes over what the stop
+      // had before, for its own Undo.
+      const others = await tx.document.findMany({
+        where: { deletedAt: null, entity_type: 'Trip', entity_id: tripId, id: { notIn: docs.map((d) => d.id) }, ai_extracted_json: { path: ['stop_id'], equals: stopId } },
+        select: { id: true, updatedAt: true, ai_extracted_json: true },
+      });
+      const mine = Math.max(...docs.map((d) => d.updatedAt.getTime()));
+      const placedAt = (p: LogPlaced | undefined, fallback: number) => (p?.placed_at ? Date.parse(p.placed_at) : fallback);
+      const later = others
+        .map((d) => ({ id: d.id, meta: metaOf(d), placed: metaOf(d).log_placed as LogPlaced | undefined, touched: d.updatedAt.getTime() }))
+        .filter((o) => o.placed?.action === 'attach' && o.placed.stop_id === stopId && placedAt(o.placed, o.touched) > placedAt(placed, mine))
+        .sort((a, b) => placedAt(a.placed, a.touched) - placedAt(b.placed, b.touched));
+      if (later.length) {
+        const heir = (later[0].meta.log_entry ?? later[0].id) as string;
+        for (const o of later.filter((x) => (x.meta.log_entry ?? x.id) === heir)) {
+          await tx.document.update({
+            where: { id: o.id },
+            data: { ai_extracted_json: { ...o.meta, log_placed: { ...o.placed, prev_arrival: placed.prev_arrival, prev_departure: placed.prev_departure, ...(placed.prev_type ? { prev_type: placed.prev_type } : {}) } } as Prisma.InputJsonValue },
+          });
+        }
+        await settleStopOrder(tx, tripId);
+        return { stop_removed: stopRemoved };
+      }
       await tx.tripStop.update({
         where: { id: stopId },
         data: {

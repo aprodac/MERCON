@@ -71,6 +71,15 @@ export function asCheckDocs<D extends TripLogDoc>(docs: readonly D[] | null | un
     : d));
 }
 
+/**
+ * Sends with a stop the trip no longer has read as on no stop: "to check" again, with a stop suggested.
+ * Left as they were they counted as checked, on nothing, and could not be fixed (TRP-0661).
+ */
+export function onLiveStops<E extends { stop_id: string | null }>(entries: readonly E[], stops: readonly { id: string }[]): E[] {
+  const ids = new Set(stops.map((s) => s.id));
+  return entries.map((e) => (e.stop_id && !ids.has(e.stop_id) ? { ...e, stop_id: null } : e));
+}
+
 const isoOf = (v: unknown): string | null => {
   if (v instanceof Date) return v.toISOString();
   if (typeof v === 'string' && !Number.isNaN(Date.parse(v))) return new Date(v).toISOString();

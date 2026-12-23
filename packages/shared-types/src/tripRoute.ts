@@ -194,7 +194,7 @@ function stopName(stop: StopIdentity): string {
  * Same place on the same leg: by location id when both sides have one, else by
  * name (a stop saved by name only gets a location id when the server resolves it).
  */
-function sameStop(a: StopIdentity, b: StopIdentity): boolean {
+export function sameStop(a: StopIdentity, b: StopIdentity): boolean {
   if ((a.leg_index ?? 0) !== (b.leg_index ?? 0)) return false;
   const ia = a.location_id || a.locationId;
   const ib = b.location_id || b.locationId;

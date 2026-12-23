@@ -24,8 +24,9 @@
  * photos that went in as delivery POD), be removed from the trip, or stay.
  */
 import { DocStatus, DocType, TripStatus, type Prisma, type TripStop } from '@prisma/client';
-import { getLegEndpoints, isRoundTrip } from '@mercon/shared-types';
+import { getLegEndpoints, isRoundTrip, isStopScreenshot } from '@mercon/shared-types';
 import { prisma } from '../db';
+import { rehomeStopPhotos } from './stopPhotos';
 import { runsAsTripLog, stateAfterStep } from './tripLogState';
 import { markOnTrip, releaseDriversIfFree, releaseVehiclesIfFree } from './tripLifecycle';
 
@@ -364,7 +365,7 @@ export async function stepBackTrip(tripId: string, toIndex: number, photoChoice:
           where: { id: p.id },
           data: {
             doc_type: isLog ? p.doc_type ?? docType : docType,
-            ...(isLog ? { status: DocStatus.PendingReview } : {}),
+            ...(isLog || isStopScreenshot({ ...p, file_url: '' }) ? { status: DocStatus.PendingReview } : {}),
             ai_extracted_json: { ...meta, stop_id: redo.stopId, leg_index: redo.leg, operation: isLog ? 'log' : operation, moved_by_step_back: { from_stop_id: meta.stop_id ?? null, at: new Date().toISOString() } } as Prisma.InputJsonValue,
             updated_by: userId ?? undefined,
           },
@@ -463,6 +464,9 @@ export async function undoStepBack(tripId: string, undo: StepBackUndo, toIndex: 
         await tx.document.update({ where: { id: d.id }, data: { deletedAt: null, deleted_by: null, updated_by: userId ?? undefined, ai_extracted_json: meta as Prisma.InputJsonValue } });
       }
     }
+
+    // The stops may have been edited since: their photos go to the stops there are now.
+    await rehomeStopPhotos(tx, tripId);
 
     let now = -1;
     stepState(await loadTrip(tx, tripId), steps).forEach((s, i) => { if (s.done) now = i; });

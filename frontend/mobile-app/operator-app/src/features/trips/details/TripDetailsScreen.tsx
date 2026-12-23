@@ -546,8 +546,9 @@ export default function TripDetailsScreen() {
     }, 300);
   };
   const checkTimes = (stopId: string | null | undefined) => {
-    // A stop's link → its screenshot in the one-by-one check; "Edit times" (no stop) → every stop's times, by hand.
-    if (checkFlow && stopId && inCheck(stopId)) { setReviewAsk({ stop: stopId, at: Date.now() }); return; }
+    // "Edit times" and "Check timestamp" open the same one-by-one check (voice note 23 Dec, TRP-0661: "both should
+    // come the same way"). The stop-times sheet is only for a stop, or a trip, with no screenshot in the check.
+    if (checkFlow && driverLogOf(trip).length > 0 && inCheck(stopId ?? null)) { setReviewAsk({ stop: stopId ?? null, at: Date.now() }); return; }
     setTimesStop(stopId ?? null);
     setCheckingTimes(true);
   };
@@ -820,7 +821,7 @@ export default function TripDetailsScreen() {
                 screenshots, times, Send and Recheck — no separate "Stop details" list. */}
             {dutyOf(trip) ? null : <TransitMeter trip={trip} phase={phase} f={f} />}
             <DutyTimeline trip={trip} phase={phase} f={f} tz={tz} onDone={reload} openReview={dutyReview} onEditEnd={dutyOf(trip) ? () => setEndSheet('edit') : undefined}
-              reviewAsk={reviewAsk} updates={updates} onSendEntry={sendLogEntry} onSaved={(info) => setLastSaved(info)} onTimelineLayout={(y) => { stopsBaseY.current = y; }}>
+              reviewAsk={reviewAsk} onStopTimes={() => { setTimesStop(null); setCheckingTimes(true); }} updates={updates} onSendEntry={sendLogEntry} onSaved={(info) => setLastSaved(info)} onTimelineLayout={(y) => { stopsBaseY.current = y; }}>
               <StopsTab
                 embedded
                 trip={trip}
