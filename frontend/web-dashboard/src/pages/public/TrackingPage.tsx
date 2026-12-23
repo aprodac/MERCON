@@ -279,6 +279,24 @@ function Headline({ data, text }: { data: PublicTracking; text: TrackingText }) 
   } else if (phase === 'cancelled') {
     big = t.cancelled;
     bigIsTime = false;
+  } else if (duty.hours) {
+    // A 10 / 12 h duty: its hours, never "arrives for loading 12:06" — it has no one place to
+    // arrive at (owner, 23 Dec).
+    const start = data.trip.started_at ?? data.trip.planned_start;
+    const end = data.trip.duty_ends_at;
+    label = t.dutyTime;
+    if (start && end) {
+      big = `${text.time(start)} → ${text.time(end)}`;
+      details.push(text.day(start));
+    } else {
+      big = t.hoursN(duty.hours);
+      bigIsTime = false;
+    }
+    if (phase === 'active' && data.trip.started_at) {
+      const used = Math.max(0, (Date.now() - Date.parse(data.trip.started_at)) / 1000);
+      details.push(t.dutyUsed(duration(used), duty.hours));
+      dutyBar = { pct: Math.min(100, (used / (duty.hours * 3600)) * 100), over: used > duty.hours * 3600 };
+    }
   } else if (phase === 'active' && data.due) {
     // The due time by the transit time — the same "due 04:26" the office sees, not the live ETA
     // (TestFlight 19 Dec). A truck behind it is not called late here.
@@ -372,8 +390,9 @@ function TripSummary({ data, text }: { data: PublicTracking; text: TrackingText 
   const facts = [
     duty.hours && data.stops.length > 0 && t.stopCounts(duty.loads, duty.offloads),
     data.vehicle.type,
-    data.trip.planned_start && !data.trip.started_at && `${t.scheduledFor} ${clock(data.trip.planned_start)}`,
-    data.trip.started_at && `${t.startedAt} ${clock(data.trip.started_at)}`,
+    // A duty's start is in the panel right below ("Duty time 22:00 → 08:00").
+    !duty.hours && data.trip.planned_start && !data.trip.started_at && `${t.scheduledFor} ${clock(data.trip.planned_start)}`,
+    !duty.hours && data.trip.started_at && `${t.startedAt} ${clock(data.trip.started_at)}`,
   ].filter(Boolean);
   if (!title && facts.length === 0 && !data.customer) return null;
   return (
@@ -401,7 +420,8 @@ function Timeline({ data, text, onPhoto, onShowOnMap, highlight }: {
     <section className="mt-5 border-t border-slate-100 pt-4">
       <div className="mb-2 flex items-baseline justify-between">
         <h3 className="text-sm font-semibold text-slate-900">{text.t.stopsTitle}</h3>
-        <span className="text-xs text-slate-500">{text.t.stopsDoneShort(done, data.stops.length)}</span>
+        {/* A duty lists only the stops reached so far, so "2 of 2 done" would read as finished. */}
+        {!duty.hours && <span className="text-xs text-slate-500">{text.t.stopsDoneShort(done, data.stops.length)}</span>}
       </div>
       <ol>
         {data.stops.map((s, i) => {

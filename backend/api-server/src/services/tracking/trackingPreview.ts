@@ -18,6 +18,13 @@ export interface PreviewTags {
 const clock = (iso: string, tz: string) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
 
+/** "10 h duty · 22:00 → 08:00" — a duty is told by its hours, never by an arrival time (owner, 23 Dec). */
+export function dutyLine(t: PublicTracking): string {
+  const start = t.trip.started_at ?? t.trip.planned_start;
+  const hours = `${t.trip.duty_hours} h duty`;
+  return start && t.trip.duty_ends_at ? `${hours} · ${clock(start, t.timezone)} → ${clock(t.trip.duty_ends_at, t.timezone)}` : hours;
+}
+
 export function tripPreview(t: PublicTracking): PreviewTags {
   const truck = [t.vehicle.plate, t.vehicle.type].filter(Boolean).join(' · ');
   const title = truck ? `Track ${truck}` : 'Track your shipment';
@@ -26,6 +33,8 @@ export function tripPreview(t: PublicTracking): PreviewTags {
   if (t.trip.phase === 'done') {
     const last = t.stops[t.stops.length - 1];
     description = t.trip.finished_at ? `Delivered at ${clock(t.trip.finished_at, t.timezone)}${last ? ` · ${last.name}` : ''}` : 'Delivered';
+  } else if (t.trip.duty_hours && (t.trip.phase === 'planned' || t.trip.phase === 'active')) {
+    description = `${dutyLine(t)} · ${t.trip.phase === 'planned' ? 'Scheduled' : 'Started'}`;
   } else if (t.eta && next) {
     description = t.trip.phase === 'planned'
       ? `Truck arrives for loading at ${next.name} around ${clock(t.eta.arrival, t.timezone)}`

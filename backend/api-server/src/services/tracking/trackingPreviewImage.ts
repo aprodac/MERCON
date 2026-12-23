@@ -198,6 +198,14 @@ function detailsPanel(t: PublicTracking, x: number, y: number, w: number, h: num
     svg += line(`All ${t.stops.length} stops done`, top + 172, MUTED, 500, 24);
     const photos = t.stops.reduce((n, s) => n + (s.photos?.length ?? 0), 0);
     if (photos) svg += line(`${photos} delivery photo${photos === 1 ? '' : 's'} on the link`, top + 210, MUTED, 500, 24);
+  } else if (t.trip.duty_hours && (t.trip.phase === 'planned' || t.trip.phase === 'active')) {
+    const start = t.trip.started_at ?? t.trip.planned_start;
+    svg += label('Duty time', top);
+    svg += start && t.trip.duty_ends_at
+      ? big(`${clock(start, tz)} → ${clock(t.trip.duty_ends_at, tz)}`, top + 72, INK, 46)
+      : big(`${t.trip.duty_hours} hours`, top + 72, INK, 46);
+    if (start) svg += line(dayWord(start, tz, now), top + 126, INK, 600);
+    if (t.stops.length) svg += line(`${t.stops.length} stop${t.stops.length === 1 ? '' : 's'} done so far`, top + 172, MUTED, 500, 24);
   } else if (t.trip.phase === 'planned') {
     svg += label('Starts', top);
     svg += big(t.trip.planned_start ? clock(t.trip.planned_start, tz) : '—', top + 82);
@@ -254,6 +262,7 @@ function cardStatus(t: PublicTracking): { text: string; tone: 'good' | 'bad' | '
   if (t.trip.phase === 'done') return { text: 'Delivered', tone: 'good' };
   if (t.trip.phase === 'cancelled') return { text: 'Cancelled', tone: 'bad' };
   if (t.trip.phase === 'planned') return { text: 'Scheduled', tone: 'live' };
+  if (t.trip.duty_hours) return { text: 'On the way', tone: 'live' };
   const standing = truckStandingAt(t.stops, t.eta ? t.eta.distance_m / 1000 : null);
   if (standing) return { text: `Arrived ${standing.stop.name}`, tone: 'good' };
   if ((t.punctuality?.late_min ?? 0) > 0) return { text: 'Running late', tone: 'bad' };
@@ -281,11 +290,16 @@ export async function tripPreviewImage(t: PublicTracking, baseUrl: string | null
 
   // From → To as a small timeline
   const ry = 232;
+  if (t.trip.duty_hours) {
+    // A duty has no From → To: its hours are what was booked.
+    body += `<text x="${PAD}" y="${ry + 62}" font-family="${FONT}" font-weight="700" font-size="60" fill="${INK}">${t.trip.duty_hours} h duty</text>`;
+  } else {
   body += `<circle cx="${PAD + 12}" cy="${ry}" r="10" fill="${INK}"/>`;
   body += `<line x1="${PAD + 12}" y1="${ry + 16}" x2="${PAD + 12}" y2="${ry + 72}" stroke="${LINE}" stroke-width="4" stroke-dasharray="2 8" stroke-linecap="round"/>`;
   body += `<circle cx="${PAD + 12}" cy="${ry + 88}" r="10" fill="${BRAND}"/>`;
   body += `<text x="${PAD + 40}" y="${ry + 15}" font-family="${FONT}" font-weight="700" font-size="44" fill="${INK}">${esc(fit(first || '—', 44, left - 60))}</text>`;
   body += `<text x="${PAD + 40}" y="${ry + 103}" font-family="${FONT}" font-weight="700" font-size="44" fill="${INK}">${esc(fit(to || '—', 44, left - 60))}${roundTrip ? `<tspan dx="16" font-weight="400" font-size="26" fill="${MUTED}">and back</tspan>` : ''}</text>`;
+  }
 
   // Status pill
   const status = fit(stage.text, 24, left - 40);

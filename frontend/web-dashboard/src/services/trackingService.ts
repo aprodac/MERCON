@@ -61,6 +61,8 @@ export interface PublicTracking {
     ref: string | null; phase: TrackingPhase; route_label: string | null;
     /** 10 / 12 for a 10 / 12 hours duty (loads and offloads in one city); null otherwise. Absent from older servers. */
     duty_hours?: 10 | 12 | null;
+    /** When the duty's hours are up: its start (the booked one until it starts) + 10 / 12 h. */
+    duty_ends_at?: string | null;
     started_at: string | null; finished_at: string | null; planned_start: string | null;
   };
   customer: { name: string; logo_url: string | null } | null;
@@ -108,7 +110,11 @@ export interface FleetTruck {
   stops_done: number;
   stops_total: number;
   planned_start: string | null;
+  started_at?: string | null;
   finished_at: string | null;
+  /** A 10 / 12 h duty shows its hours instead of an arrival time. */
+  duty_hours?: 10 | 12 | null;
+  duty_ends_at?: string | null;
 }
 
 export interface CustomerFleetTracking {

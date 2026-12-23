@@ -289,6 +289,43 @@ test('customer tracking', async (t) => {
     assert.equal(toFleetTruck('tok', out).route_label, 'iMile CDC Riyadh → Al Baha');
   });
 
+  await t.test('a 10 h duty: only its hours while scheduled, then each stop as it is reached (owner, 23 Dec)', () => {
+    const stop = (id: string, name: string, type: string, arrived: string | null) => ({ ...overview().stops[0], id, name, type, planned_arrival: null, actual_arrival: arrived, actual_departure: null });
+    const dutyMeta: TrackingTripMeta = { ...meta, rate_category: '10_HRS', planned_start: new Date('2026-10-02T19:00:00Z'), actual_start: null };
+    const plan = [stop('a', 'Riyadh', 'Pickup', null), stop('b', 'Riyadh', 'Dropoff', null)];
+    const opts = { ...DEFAULTS, show_deadline: true };
+
+    const planned = build(overview({ phase: 'planned', stops: plan, next_stop_index: 0 }), route(5_000, 600), undefined, dutyMeta, opts);
+    assert.deepEqual([planned.stops, planned.eta, planned.next_stop_index, planned.due, planned.route, planned.ahead], [[], null, null, null, null, null]);
+    assert.equal(planned.trip.duty_hours, 10);
+    assert.equal(planned.trip.duty_ends_at, '2026-10-03T05:00:00.000Z');
+    assert.equal(planned.trip.route_label, 'Riyadh → Riyadh');
+    assert.ok(planned.position, 'the truck still shows on the map');
+    assert.equal(tripPreview(planned).description, '10 h duty · 22:00 → 08:00 · Scheduled');
+
+    const started = { ...dutyMeta, actual_start: new Date('2026-10-02T07:00:00Z') };
+    const none = build(overview({ stops: plan, next_stop_index: 0 }), route(5_000, 600), undefined, started, opts);
+    assert.equal(none.stops.length, 0, 'started, nothing reached yet');
+    assert.equal(none.trip.duty_ends_at, '2026-10-02T17:00:00.000Z', 'hours run from the real start');
+
+    const running = build(overview({ stops: [stop('c', 'Riyadh load 1', 'Pickup', '2026-10-02T08:00:00Z'), stop('d', 'Riyadh offload 1', 'Dropoff', null)], next_stop_index: 1 }), route(5_000, 600), undefined, started, opts);
+    assert.deepEqual(running.stops.map((s) => [s.name, s.state]), [['Riyadh load 1', 'done']]);
+    assert.equal(running.eta, null);
+    assert.equal(running.trip.route_label, 'Riyadh → Riyadh', 'named by the city, not a list of loads');
+    const card = toFleetTruck('tok', running);
+    assert.deepEqual([card.duty_hours, card.eta, card.next_stop_name], [10, null, null]);
+    assert.equal(tripPreview(running).description, '10 h duty · 10:00 → 20:00 · Started');
+
+    // Finished: every real stop stays, also one with no time; an untouched plan does not.
+    const done = overview({ phase: 'done', next_stop_index: null });
+    assert.equal(build({ ...done, stops: [stop('c', 'Riyadh load 1', 'Pickup', '2026-10-02T08:00:00Z'), stop('d', 'Riyadh offload 1', 'Dropoff', null)] }, null, undefined, started).stops.length, 2);
+    assert.equal(build({ ...done, stops: plan }, null, undefined, started).stops.length, 0);
+    // An old location is still said for a duty.
+    assert.equal(build(overview({ stops: plan }, ETA_STALE_MS + 60_000), null, undefined, started).eta_gap, 'stale');
+    // Any other trip is unchanged.
+    assert.equal(build(overview(), route(300_000, 9_000)).trip.duty_ends_at, null);
+  });
+
   await t.test('a delivered trip: route, truck and times only', () => {
     const d = toDeliveredTrip('tok', {
       ...meta, status: 'Completed', actual_end: new Date('2026-10-01T20:00:00Z'),

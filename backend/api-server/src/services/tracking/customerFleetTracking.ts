@@ -14,11 +14,11 @@ import type { PrismaClient } from '@prisma/client';
 import { logger } from '../../utils/logger';
 import { newShareToken } from '../operatorInbox';
 import {
-  CUSTOMER_TRACKING_SELECT, LINK_VIEW_SELECT, TRACKING_META_SELECT, buildTripTracking, ensureTrackingLink, lateMinutes, loadTrackingContext, teamWhatsApp,
+  CUSTOMER_TRACKING_SELECT, LINK_VIEW_SELECT, TRACKING_META_SELECT, buildTripTracking, dutyPlace, ensureTrackingLink, lateMinutes, loadTrackingContext, teamWhatsApp,
   optionsOf, placeName, routeLabel, bookedRouteLabel, tripBilling, type TripBilling, type PublicTracking, type TrackingBrand, type TrackingCustomerSettings, type TrackingOptions, type TrackingTripMeta,
 } from './customerTracking';
 import { publicImage } from './publicImages';
-import { tripTransitVerdict, whatsAppGroupUrl } from '@mercon/shared-types';
+import { tripDutyCategory, tripTransitVerdict, whatsAppGroupUrl } from '@mercon/shared-types';
 import { localDateToUtc } from '../../controllers/financeReportsController';
 import { logLinkOpen } from './linkOpens';
 
@@ -59,7 +59,11 @@ export interface FleetTruck {
   stops_done: number;
   stops_total: number;
   planned_start: string | null;
+  started_at: string | null;
   finished_at: string | null;
+  /** A 10 / 12 h duty shows its hours instead of an arrival time (see PublicTracking.trip). */
+  duty_hours: 10 | 12 | null;
+  duty_ends_at: string | null;
 }
 
 export interface CustomerFleetTracking {
@@ -160,7 +164,10 @@ export function toFleetTruck(token: string, t: PublicTracking): FleetTruck {
     stops_done: t.stops.filter((s) => s.state === 'done').length,
     stops_total: t.stops.length,
     planned_start: t.trip.planned_start,
+    started_at: t.trip.started_at,
     finished_at: t.trip.finished_at,
+    duty_hours: t.trip.duty_hours,
+    duty_ends_at: t.trip.duty_ends_at,
   };
 }
 
@@ -179,7 +186,7 @@ export function toDeliveredTrip(
     ref: trip.ref_id,
     plate: options && !options.show_plate ? null : third ? third.vehiclePlate : trip.vehicle?.plate_number ?? null,
     type: (third ? third.vehicleType : null) || trip.vehicle_type || trip.vehicle?.asset_type || null,
-    route_label: bookedRouteLabel(trip) ?? routeLabel(names),
+    route_label: bookedRouteLabel(trip) ?? routeLabel(tripDutyCategory(trip.rate_category, trip.quotation?.line_type) ? names.map(dutyPlace) : names),
     billing: tripBilling(trip),
     started_at: trip.actual_start?.toISOString() ?? null,
     loaded_at: (() => {
