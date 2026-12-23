@@ -109,6 +109,8 @@ export interface OperatorTripDetail {
   driver_workflow_state?: string | null;
   /** Times the office took the trip back a step, newest first. */
   step_backs?: TripStepBackEntry[];
+  /** A monthly trip's number in its customer's set of the day (absent on older servers). */
+  set_no?: number | null;
   planned_distance: number | null;
   planned_start: string | null;
   actual_start: string | null;

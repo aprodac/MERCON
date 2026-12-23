@@ -210,9 +210,9 @@ function detailsPanel(t: PublicTracking, x: number, y: number, w: number, h: num
     svg += label('Starts', top);
     svg += big(t.trip.planned_start ? clock(t.trip.planned_start, tz) : '—', top + 82);
     if (t.trip.planned_start) svg += line(dayWord(t.trip.planned_start, tz, now), top + 126, INK, 600);
-    const crew = [t.driver_first_name, t.vehicle.plate].filter(Boolean).join(' · ');
-    if (crew) svg += line(crew, top + 172, MUTED, 500, 24);
-    if (t.eta && next) svg += line(`Truck ${km(t.eta.distance_m)} from ${next.name}`, top + 210, MUTED, 500, 24);
+    // Only the time and the place (owner 23 Dec: no "Truck 940 km from Riyadh"); the driver and truck are on the left.
+    const at = t.stops[0]?.name;
+    if (at) svg += line(`Loading at ${at}`, top + 172, MUTED, 500, 24);
   } else if (standing) {
     // Reached a stop and still there: say so, not "Arrives in 1 min" for the next stop at the same place.
     svg += label(`Arrived ${standing.stop.name}`, top, '#1f7a45');

@@ -73,6 +73,8 @@ export interface StatusTrip {
   /** When it was delivered, for a finished trip ("13:52"). */
   deliveredAt?: string | null;
   trackingUrl?: string | null;
+  /** A monthly trip's number in its customer's set of the day: the message says "3." for the third truck. */
+  setNo?: number | null;
   /** Extra lines the operator adds, e.g. "WITH TAILGATE". */
   notes?: string[] | null;
 }
@@ -193,7 +195,7 @@ function header(o: StatusMessageOptions): string[] {
 /** One trip's message. */
 export function formatTripStatusMessage(t: StatusTrip, o: StatusMessageOptions = {}): string {
   const lines = isDispatch(t, o.brief)
-    ? [...header(o), `1. ${statusHeadline(t)}`, ...dispatchLines(t)]
+    ? [...header(o), `${t.setNo ?? 1}. ${statusHeadline(t)}`, ...dispatchLines(t)]
     : [...header({ tag: o.tag }), STATUS_UPDATE_TITLE, ...updateLines(t)];
   if (t.trackingUrl) lines.push('', `Track live: ${t.trackingUrl}`);
   return lines.join('\n');
@@ -209,6 +211,15 @@ export function formatStatusEntry(t: StatusTrip, index: number, brief = false): 
 /** The customer's all-trucks page line — same words wherever it goes. */
 export const allTrucksLine = (url: string) => `All your trucks: ${url}`;
 
+/**
+ * The numbers for trips sent together or one after the other: their set numbers when each has its
+ * own, else 1, 2, 3 (extra trips, or one truck over several days: number 1 of every day's set).
+ */
+export function messageNumbers(setNos: (number | null | undefined)[]): number[] {
+  const own = setNos.every((n) => n != null) && new Set(setNos).size === setNos.length;
+  return setNos.map((n, i) => (own ? n! : i + 1));
+}
+
 /** Several trips of one customer in one message (one trip → the single format). */
 export function formatFleetStatusMessage(trips: StatusTrip[], o: StatusMessageOptions = {}): string {
   if (trips.length === 0) return '';
@@ -217,6 +228,7 @@ export function formatFleetStatusMessage(trips: StatusTrip[], o: StatusMessageOp
   const head = header(anyUpdate ? { tag: o.tag } : o);
   if (anyUpdate) head.push(STATUS_UPDATE_TITLE);
   if (o.fleetUrl) head.push(allTrucksLine(o.fleetUrl));
-  const blocks = trips.map((t, i) => formatStatusEntry(t, i + 1, o.brief));
+  const numbers = messageNumbers(trips.map((t) => t.setNo));
+  const blocks = trips.map((t, i) => ({ t, n: numbers[i] })).sort((a, b) => a.n - b.n).map(({ t, n }) => formatStatusEntry(t, n, o.brief));
   return [head.join('\n'), ...blocks].filter(Boolean).join('\n\n');
 }

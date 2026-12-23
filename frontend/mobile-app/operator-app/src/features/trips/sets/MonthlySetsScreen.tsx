@@ -92,7 +92,7 @@ function Card({ row, onOpen, onCheck, onAddTime, onActions, showCustomer, picked
   return (
     <TouchableOpacity style={[s.card, picked && s.cardPicked]} onPress={() => { tap(); onOpen(); }} onLongPress={onActions} activeOpacity={0.85} accessibilityRole={picked == null ? 'button' : 'checkbox'}
       accessibilityState={picked == null ? undefined : { checked: picked }}
-      accessibilityLabel={`${row.time}, ${name}, ${row.headline}, ${row.chip.label}`}>
+      accessibilityLabel={`${row.setNo != null ? `Number ${row.setNo}, ` : ''}${row.time}, ${name}, ${row.headline}, ${row.chip.label}`}>
       <View style={s.cardTop}>
         {/* Picking several to move at once (a roster of 10–16 trucks, voice note 19 Dec). */}
         {picked != null ? (picked ? <CheckCircle2 size={22} color="#7651D6" /> : <CircleIcon size={22} color="#B9BBC4" />) : null}
@@ -101,7 +101,7 @@ function Card({ row, onOpen, onCheck, onAddTime, onActions, showCustomer, picked
           <DriverAvatar initials={initialsOf(row.driverName)} avatarUrl={row.avatarUrl} size={40} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Text style={s.name} numberOfLines={1}>{name}</Text>
+          <Text style={s.name} numberOfLines={1}>{row.setNo != null ? `${row.setNo}. ` : ''}{name}</Text>
           <Text style={s.route} numberOfLines={2}>{showCustomer && row.customerName ? `${niceName(row.customerName)} · ` : ''}{cleanRoute(row.headline)}</Text>
         </View>
         <View style={s.timeCol}>
