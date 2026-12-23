@@ -1,3 +1,4 @@
+import { countLogSends, knockedOffTripLog, runsAsTripLog } from '../services/tripLogState';
 import { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -116,12 +117,14 @@ export const attachTripDocuments = async (trip: any) => {
   } catch (e) {
     logger.warn({ err: e }, 'Failed to attach trip documents:');
   }
+  // Knocked off the trip log by the office: the app still opens it there (services/tripLogState).
+  const driver_workflow_state = knockedOffTripLog(trip, tripLogEntries(docs).length) ? TRIP_LOG_STATE : trip.driver_workflow_state;
   const authoritative_active_stop = resolveAuthoritativeActiveStop(
     trip.stops,
-    trip.driver_workflow_state,
+    driver_workflow_state,
     trip.status,
   );
-  return formatMobileTrip({ ...trip, documents: docs, authoritative_active_stop });
+  return formatMobileTrip({ ...trip, driver_workflow_state, documents: docs, authoritative_active_stop });
 };
 
 export const getCurrentTrip = async (req: Request, res: Response) => {
@@ -342,8 +345,8 @@ export const updateTripStatus = async (req: Request, res: Response) => {
     // A customer-app trip that never got its Start but already has the driver's screenshots
     // (sent by an app build before the send started it): those sends say it ran.
     const closedForLog: TripStatus[] = [TripStatus.Completed, TripStatus.Invoiced, TripStatus.Cancelled];
-    const logSends = status === TripStatus.Completed && usesTripLog(trip) && trip.driver_workflow_state !== TRIP_LOG_STATE && !closedForLog.includes(trip.status)
-      ? await prisma.document.count({ where: { entity_type: 'Trip', entity_id: id, deletedAt: null, ai_extracted_json: { path: ['operation'], equals: TRIP_LOG_OPERATION } } })
+    const logSends = status === TripStatus.Completed && trip.driver_workflow_state !== TRIP_LOG_STATE && !closedForLog.includes(trip.status)
+      ? await countLogSends(prisma, id)
       : 0;
     const logFinish = status === TripStatus.Completed && (tripLogFinishAllowed(trip) || logSends > 0);
     if (!isValidTransition(trip.status, status) && !logFinish) {
@@ -381,7 +384,7 @@ export const updateTripStatus = async (req: Request, res: Response) => {
     }
 
     // Finish on a trip-log trip must be for the trip the driver is on.
-    if (status === TripStatus.Completed && usesTripLog(trip) && trip.status !== TripStatus.Completed) {
+    if (status === TripStatus.Completed && (usesTripLog(trip) || logSends > 0) && trip.status !== TripStatus.Completed) {
       const problem = tripLogFinishProblem(logSends > 0 ? { ...trip, driver_workflow_state: TRIP_LOG_STATE } : trip, claimedTripId);
       if (problem) {
         logger.warn({ driverId, tripId: id, claimedTripId, problem }, 'trip-log Finish refused');
@@ -594,7 +597,7 @@ export const uploadTripPhoto = async (req: Request, res: Response) => {
     if (logEntry) {
       const full = await prisma.trip.findFirst({ where: { id, driverId, deletedAt: null } });
       const closed: TripStatus[] = [TripStatus.Completed, TripStatus.Invoiced, TripStatus.Cancelled];
-      if (full && usesTripLog(full) && full.driver_workflow_state !== TRIP_LOG_STATE && !closed.includes(full.status)) {
+      if (full && full.driver_workflow_state !== TRIP_LOG_STATE && !closed.includes(full.status)) {
         const begun = await beginTripLog(full, driverId);
         if ('refused' in begun) {
           fs.promises.unlink(req.file.path).catch(() => undefined);
@@ -913,6 +916,23 @@ async function beginTripLog(
   return { updated };
 }
 
+/**
+ * Before the driver's Arrived or a screenshot is put on its stop: a trip that already has their
+ * sends but lost its trip-log state (the office took it back, or an older "Go back" / "Next step")
+ * is put back on the trip log. Refused, with the reason, while another trip is still on the road.
+ * Null: nothing in the way (whether it can go on is the caller's own check).
+ */
+export async function resumeTripLog(tripId: string, driverId: string): Promise<{ status: number; error: { code?: string; message: string } } | null> {
+  const trip = await prisma.trip.findFirst({ where: { id: tripId, driverId, deletedAt: null } });
+  if (!trip || trip.driver_workflow_state === TRIP_LOG_STATE) return null;
+  const closed: TripStatus[] = [TripStatus.Completed, TripStatus.Invoiced, TripStatus.Cancelled];
+  if (closed.includes(trip.status) || (await countLogSends(prisma, trip.id)) === 0) return null;
+  const begun = await beginTripLog(trip, driverId);
+  if ('refused' in begun) return begun.refused;
+  logger.info({ driverId, tripId, from: trip.driver_workflow_state }, 'trip put back on the trip log');
+  return null;
+}
+
 export const startTripLog = async (req: Request, res: Response) => {
   const driverId = (req as any).user?.driver_id;
   const id = req.params.id as string;
@@ -925,7 +945,7 @@ export const startTripLog = async (req: Request, res: Response) => {
       const full = await prisma.trip.findUnique({ where: { id }, include: tripInclude });
       return res.json({ success: true, data: await attachTripDocuments(full) });
     }
-    if (!usesTripLog(trip)) {
+    if (!(await runsAsTripLog(prisma, trip))) {
       return res.status(409).json({ success: false, error: { code: 'NOT_TRIP_LOG', message: 'This trip uses the step-by-step screens' } });
     }
     const finished: TripStatus[] = [TripStatus.Completed, TripStatus.Invoiced, TripStatus.Cancelled];
