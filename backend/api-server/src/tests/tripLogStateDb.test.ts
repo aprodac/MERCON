@@ -5,6 +5,7 @@
  */
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { tripLogEntries } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { stepBackTrip, stepForwardTrip, undoStepBack } from '../services/tripStepBack';
 import { driverArriveAtStop } from '../controllers/mobileTripArriveController';
@@ -132,6 +133,20 @@ describe('the driver stays on their trip (database)', () => {
     await prisma.auditLog.create({ data: { action: 'TRIP_STEPPED_FORWARD', entityType: 'Trip', entityId: v.id } });
     assert.equal((await call(getCurrentTrip, v.driver, {})).body.data.driver_workflow_state, 'TRIP_LOG');
     assert.equal((await call(driverArriveAtStop, v.driver, { id: v.id }, { stop_id: v.stops[3].id })).status, 200);
+  });
+
+  it('a stop the office added the photo to is done for the driver: the app goes on to the return', async () => {
+    const t = await running('ARRIVED_AT_DELIVERY');
+    await prisma.tripStop.update({ where: { id: t.stops[3].id }, data: { actual_arrival: at(6), actual_departure: at(6) } });
+    // As saved on TRP-0550: the office's photo, not a send.
+    const photo = await prisma.document.create({ data: { entity_type: 'Trip', entity_id: t.id, doc_type: 'POD', file_url: `/uploads/${tag}-office.jpg`, mime_type: 'image/jpeg', ai_extracted_json: { source: 'office', operation: 'delivery', stop_id: t.stops[3].id } } });
+    const home = await call(getCurrentTrip, t.driver, {});
+    const sends = tripLogEntries(home.body.data.documents as any[]);
+    assert.ok(sends.some((e) => e.id === photo.id && e.stop_id === t.stops[3].id));
+    assert.equal(sends.length, 4);
+    assert.equal((await call(driverArriveAtStop, t.driver, { id: t.id }, { stop_id: t.stops[4].id })).status, 200);
+    const saved = await prisma.document.findUniqueOrThrow({ where: { id: photo.id } });
+    assert.equal((saved.ai_extracted_json as any).log_entry, undefined);
   });
 
   it('a finished trip taken back by the office is the driver\'s again', async () => {

@@ -19,7 +19,7 @@ import { calculateBackendTripFinancials } from '../utils/tripFinancials';
 import { splitDelayReason } from '../utils/delayReason';
 import { isUuid } from '../utils/uuid';
 import { deliveryPunctuality, historyFinishedAt } from '../services/driverPerformance';
-import { canResumeTripLog, countLogSends, knockedOffTripLog, runsAsTripLog } from '../services/tripLogState';
+import { canResumeTripLog, countLogSends, knockedOffTripLog, runsAsTripLog, stopPhotosAsSends } from '../services/tripLogState';
 import { TRIP_LOG_OPERATION, TRIP_LOG_STATE, TRIP_LOG_UNDO_MINUTES, canUndoTripLogEntry, tripLogEntries, usesTripLog } from '@mercon/shared-types';
 import { DAY_QUEUE_STATUSES, deploymentTimezone, findTripAhead, findTripOnTheRoad, isOnTheRoad, isWaitingToStart, orderDriverQueue, tripAheadIn, tripLogFinishAllowed, tripLogFinishProblem, tripWaitingError } from '../services/sameDayTrips';
 
@@ -119,6 +119,7 @@ export const attachTripDocuments = async (trip: any) => {
   }
   // Knocked off the trip log by the office: the app still opens it there (services/tripLogState).
   const driver_workflow_state = (await knockedOffTripLog(prisma, trip).catch(() => false)) ? TRIP_LOG_STATE : trip.driver_workflow_state;
+  if (driver_workflow_state === TRIP_LOG_STATE) docs = stopPhotosAsSends(docs);
   const authoritative_active_stop = resolveAuthoritativeActiveStop(
     trip.stops,
     driver_workflow_state,
