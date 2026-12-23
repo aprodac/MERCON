@@ -54,6 +54,8 @@ import { CustomerSurchargesSection } from '@/components/quotations/CustomerSurch
 import ExcelImportDialog from '@/components/fleet/ExcelImportDialog';
 import { QuotationRouteDrawer } from './QuotationRouteDrawer';
 import { QuotationRouteMatrix, quotationRouteKey, type QuotationSort, quotationRef, quotationStopNames, quotationReturnNames, quotationOffLabel, isMonthlyQuotation } from '@/components/quotations/QuotationRouteMatrix';
+import { QuotationTT, routesOfQuotations } from '@/components/transit/QuotationTT';
+import { useTransitTT } from '@/components/transit/useTransitTT';
 import { QuotationPriceEditor, hasPriceDraft } from '@/components/quotations/QuotationPriceEditor';
 import { RATE_CARD_COLUMNS } from '@/utils/importUtils';
 import { downloadQuotationWorkbook } from '@/utils/quotationWorkbook';
@@ -138,6 +140,10 @@ export default function QuotationListPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const transit = useTransitTT();
+  const renderTT = (qs: { id: string }[]) => (
+    <QuotationTT routes={routesOfQuotations(transit.query.data ?? [], transit.all, qs.map((q) => q.id))} all={transit.all} onChange={(r, min) => void transit.change(r, min)} />
+  );
 
   const urlCustomerId = searchParams.get('customer_id');
 
@@ -860,7 +866,7 @@ export default function QuotationListPage() {
                     />
                   ) : pricing?.customerId === selectedGroup.id ? (
                     <QuotationPriceEditor key={`${selectedGroup.id}:${pricing.addRoute ?? ''}`} startNew={!!pricing.addRoute} others={companyGroups.filter((g) => g.id !== selectedGroup.id)}
-                      onFullForm={() => navigate(`/quotations/new?customer_id=${selectedGroup.id}`)} customerId={selectedGroup.id} quotations={selectedGroup.quotations} sort={sortBy} focus={pricing.focus}
+                      onFullForm={() => navigate(`/quotations/new?customer_id=${selectedGroup.id}`)} customerId={selectedGroup.id} quotations={selectedGroup.quotations} sort={sortBy} focus={pricing.focus} renderTT={renderTT}
                       onDelete={(q) => { setSelectedQuotation(q); setIsDeleteModalOpen(true); }} onClose={() => setPricing(null)} />
                   ) : (
                     <>
@@ -889,7 +895,7 @@ export default function QuotationListPage() {
                         )}
                       </div>
                     ) : ledgerView === 'routes' ? (
-                      <QuotationRouteMatrix quotations={filteredWorkspaceRoutes} onOpen={handleOpenDrawer} sort={sortBy}
+                      <QuotationRouteMatrix quotations={filteredWorkspaceRoutes} onOpen={handleOpenDrawer} sort={sortBy} renderTT={renderTT}
                         onFill={(rowKey, vehicleClass) => setPricing({ customerId: selectedGroup.id, focus: { rowKey, vehicleClass } })}
                         onDelete={(q) => { setSelectedQuotation(q); setIsDeleteModalOpen(true); }} />
                     ) : (
@@ -955,6 +961,7 @@ export default function QuotationListPage() {
 
                                 <td className="py-2.5 px-3.5">
                                   <RouteStopsCell quotation={row} />
+                                  {renderTT([row])}
                                 </td>
 
                                 <td className="py-2.5 px-3.5">
