@@ -1,6 +1,7 @@
 import { adoptStopScreenshot } from '../services/tripLogPlace';
 import { Request, Response } from 'express';
-import { TRIP_LOG_OPERATION, tripEnds, usesTripLog } from '@mercon/shared-types';
+import { runsAsTripLog } from '../services/tripLogState';
+import { TRIP_LOG_OPERATION, tripEnds } from '@mercon/shared-types';
 import { randomUUID } from 'crypto';
 import { env } from '../config/env';
 import { prisma } from '../db';
@@ -294,8 +295,8 @@ export const uploadDocument = async (req: Request, res: Response) => {
       // A trip run as a trip log: the office's photo at a stop is one of its sends, already on that
       // stop, so it shows in Check stop times with its own time to check — not the driver's
       // (TestFlight 12 Nov: "the photo I added isn't in Check timestamp; Edit time opens the driver's").
-      const trip = stop ? await prisma.trip.findFirst({ where: { id: entity_id, deletedAt: null }, select: { driver_workflow: true, driver_workflow_state: true } }) : null;
-      if (stop && trip && usesTripLog(trip)) {
+      const trip = stop ? await prisma.trip.findFirst({ where: { id: entity_id, deletedAt: null }, select: { id: true, driver_workflow: true, driver_workflow_state: true } }) : null;
+      if (stop && trip && (await runsAsTripLog(prisma, trip))) {
         Object.assign(tripMeta, {
           operation: TRIP_LOG_OPERATION,
           log_entry: `office-${randomUUID()}`,

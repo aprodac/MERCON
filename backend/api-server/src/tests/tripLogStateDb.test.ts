@@ -64,6 +64,7 @@ describe('the driver stays on their trip (database)', () => {
     await new Promise((r) => setTimeout(r, 500)); // activity rows written in the background
     await prisma.document.deleteMany({ where: { entity_id: { in: trips } } });
     await prisma.driverActivityEvent.deleteMany({ where: { driverId: { in: drivers } } }).catch(() => undefined);
+    await prisma.auditLog.deleteMany({ where: { entityId: { in: trips } } });
     await prisma.tripStop.deleteMany({ where: { tripId: { in: trips } } });
     await prisma.trip.deleteMany({ where: { id: { in: trips } } });
     await prisma.driver.deleteMany({ where: { id: { in: drivers } } }).catch(() => undefined);
@@ -113,6 +114,32 @@ describe('the driver stays on their trip (database)', () => {
     assert.equal((await tripOf(t.id)).driver_workflow_state, 'TRIP_LOG');
     const f = await call(updateTripStatus, t.driver, { id: t.id }, { status: 'Completed', driver_workflow_state: 'COMPLETED', trip_id: t.id });
     assert.equal(f.status, 200, JSON.stringify(f.body?.error));
+  });
+
+  it('stuck with every screenshot removed, or moved on by the office before any was sent: recovers too', async () => {
+    const t = await running('ARRIVED_AT_DELIVERY');
+    await prisma.document.updateMany({ where: { entity_id: t.id }, data: { deletedAt: new Date() } });
+    const r = await call(driverArriveAtStop, t.driver, { id: t.id }, { stop_id: t.stops[3].id });
+    assert.equal(r.status, 200, JSON.stringify(r.body?.error));
+
+    const u = await running('GOING_TO_STOP');
+    await prisma.document.deleteMany({ where: { entity_id: u.id } });
+    await prisma.auditLog.create({ data: { action: 'TRIP_STEPPED_FORWARD', entityType: 'Trip', entityId: u.id } });
+    const f = await call(updateTripStatus, u.driver, { id: u.id }, { status: 'Completed', driver_workflow_state: 'COMPLETED', trip_id: u.id });
+    assert.equal(f.status, 200, JSON.stringify(f.body?.error));
+    const v = await running('GOING_TO_STOP');
+    await prisma.document.deleteMany({ where: { entity_id: v.id } });
+    await prisma.auditLog.create({ data: { action: 'TRIP_STEPPED_FORWARD', entityType: 'Trip', entityId: v.id } });
+    assert.equal((await call(getCurrentTrip, v.driver, {})).body.data.driver_workflow_state, 'TRIP_LOG');
+    assert.equal((await call(driverArriveAtStop, v.driver, { id: v.id }, { stop_id: v.stops[3].id })).status, 200);
+  });
+
+  it('a finished trip taken back by the office is the driver\'s again', async () => {
+    const t = await running();
+    await prisma.trip.update({ where: { id: t.id }, data: { status: 'Completed', driver_workflow_state: 'COMPLETED', actual_end: new Date() } });
+    await stepBackTrip(t.id, 3, 'keep', null);
+    assert.equal((await tripOf(t.id)).driver_workflow_state, 'TRIP_LOG');
+    assert.equal((await call(driverArriveAtStop, t.driver, { id: t.id }, { stop_id: t.stops[3].id })).status, 200);
   });
 
   it('still refused: another trip on the road, a finished trip, a trip never started', async () => {

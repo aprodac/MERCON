@@ -13,19 +13,31 @@ import { TRIP_LOG_OPERATION, TRIP_LOG_STATE, usesTripLog } from '@mercon/shared-
 type Db = Prisma.TransactionClient | PrismaClient;
 const CLOSED: TripStatus[] = [TripStatus.Completed, TripStatus.Invoiced, TripStatus.Cancelled];
 
-export const countLogSends = (db: Db, tripId: string): Promise<number> =>
-  db.document.count({ where: { entity_type: 'Trip', entity_id: tripId, deletedAt: null, ai_extracted_json: { path: ['operation'], equals: TRIP_LOG_OPERATION } } });
+const SENDS = { path: ['operation'], equals: TRIP_LOG_OPERATION };
 
-/** The driver runs this trip as a trip log: its state says so, or it already has their sends (a finished one reopened). */
-export const runsAsTripLog = async (db: Db, trip: { id: string; driver_workflow_state: string | null }): Promise<boolean> =>
-  usesTripLog(trip) || (await countLogSends(db, trip.id)) > 0;
+export const countLogSends = (db: Db, tripId: string): Promise<number> =>
+  db.document.count({ where: { entity_type: 'Trip', entity_id: tripId, deletedAt: null, ai_extracted_json: SENDS } });
 
 /**
- * An open trip with the driver's sends whose state is one of the old step screens': knocked off the
- * trip log by the office. Not a finished state, nor a trip simply not started.
+ * The trip was run as a trip log whatever its state says now: it has the driver's sends (also ones
+ * the office removed on the way back), or the office itself moved its steps.
  */
-export const knockedOffTripLog = (trip: { status: string; driver_workflow_state: string | null }, logSends: number): boolean =>
-  logSends > 0 && !usesTripLog(trip) && trip.driver_workflow_state !== 'COMPLETED' && !CLOSED.includes(trip.status as TripStatus);
+async function ranAsTripLog(db: Db, tripId: string): Promise<boolean> {
+  if (await db.document.count({ where: { entity_type: 'Trip', entity_id: tripId, ai_extracted_json: SENDS } })) return true;
+  return (await db.auditLog.count({ where: { entityType: 'Trip', entityId: tripId, action: { in: ['TRIP_STEPPED_BACK', 'TRIP_STEPPED_FORWARD'] } } })) > 0;
+}
+
+/** The driver runs this trip as a trip log: its state says so, or it ran as one before (a finished one reopened). */
+export const runsAsTripLog = async (db: Db, trip: { id: string; driver_workflow_state: string | null }): Promise<boolean> =>
+  usesTripLog(trip) || ranAsTripLog(db, trip.id);
+
+/** An open trip the driver ran as a trip log, whose state isn't that any more: to be put back on it. */
+export const canResumeTripLog = async (db: Db, trip: { id: string; status: string; driver_workflow_state: string | null }): Promise<boolean> =>
+  trip.driver_workflow_state !== TRIP_LOG_STATE && !CLOSED.includes(trip.status as TripStatus) && ranAsTripLog(db, trip.id);
+
+/** Only its state is one of the old step screens' (not finished, not simply waiting to start): knocked off by the office. */
+export const knockedOffTripLog = async (db: Db, trip: { id: string; status: string; driver_workflow_state: string | null }): Promise<boolean> =>
+  !usesTripLog(trip) && trip.driver_workflow_state !== 'COMPLETED' && canResumeTripLog(db, trip);
 
 /** What the trip's status, driver state and start are after the office moves it to a step (null: not started). */
 export function stateAfterStep(

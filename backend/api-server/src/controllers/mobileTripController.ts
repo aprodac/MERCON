@@ -1,4 +1,3 @@
-import { countLogSends, knockedOffTripLog, runsAsTripLog } from '../services/tripLogState';
 import { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
@@ -20,6 +19,7 @@ import { calculateBackendTripFinancials } from '../utils/tripFinancials';
 import { splitDelayReason } from '../utils/delayReason';
 import { isUuid } from '../utils/uuid';
 import { deliveryPunctuality, historyFinishedAt } from '../services/driverPerformance';
+import { canResumeTripLog, countLogSends, knockedOffTripLog, runsAsTripLog } from '../services/tripLogState';
 import { TRIP_LOG_OPERATION, TRIP_LOG_STATE, TRIP_LOG_UNDO_MINUTES, canUndoTripLogEntry, tripLogEntries, usesTripLog } from '@mercon/shared-types';
 import { DAY_QUEUE_STATUSES, deploymentTimezone, findTripAhead, findTripOnTheRoad, isOnTheRoad, isWaitingToStart, orderDriverQueue, tripAheadIn, tripLogFinishAllowed, tripLogFinishProblem, tripWaitingError } from '../services/sameDayTrips';
 
@@ -118,7 +118,7 @@ export const attachTripDocuments = async (trip: any) => {
     logger.warn({ err: e }, 'Failed to attach trip documents:');
   }
   // Knocked off the trip log by the office: the app still opens it there (services/tripLogState).
-  const driver_workflow_state = knockedOffTripLog(trip, tripLogEntries(docs).length) ? TRIP_LOG_STATE : trip.driver_workflow_state;
+  const driver_workflow_state = (await knockedOffTripLog(prisma, trip).catch(() => false)) ? TRIP_LOG_STATE : trip.driver_workflow_state;
   const authoritative_active_stop = resolveAuthoritativeActiveStop(
     trip.stops,
     driver_workflow_state,
@@ -346,7 +346,7 @@ export const updateTripStatus = async (req: Request, res: Response) => {
     // (sent by an app build before the send started it): those sends say it ran.
     const closedForLog: TripStatus[] = [TripStatus.Completed, TripStatus.Invoiced, TripStatus.Cancelled];
     const logSends = status === TripStatus.Completed && trip.driver_workflow_state !== TRIP_LOG_STATE && !closedForLog.includes(trip.status)
-      ? await countLogSends(prisma, id)
+      ? (await countLogSends(prisma, id)) || ((await knockedOffTripLog(prisma, trip)) ? 1 : 0)
       : 0;
     const logFinish = status === TripStatus.Completed && (tripLogFinishAllowed(trip) || logSends > 0);
     if (!isValidTransition(trip.status, status) && !logFinish) {
@@ -917,16 +917,14 @@ async function beginTripLog(
 }
 
 /**
- * Before the driver's Arrived or a screenshot is put on its stop: a trip that already has their
- * sends but lost its trip-log state (the office took it back, or an older "Go back" / "Next step")
+ * Before the driver's Arrived or a screenshot is put on its stop: a trip they ran
+ * as a trip log that lost that state (the office took it back, or an older "Go back" / "Next step")
  * is put back on the trip log. Refused, with the reason, while another trip is still on the road.
  * Null: nothing in the way (whether it can go on is the caller's own check).
  */
 export async function resumeTripLog(tripId: string, driverId: string): Promise<{ status: number; error: { code?: string; message: string } } | null> {
   const trip = await prisma.trip.findFirst({ where: { id: tripId, driverId, deletedAt: null } });
-  if (!trip || trip.driver_workflow_state === TRIP_LOG_STATE) return null;
-  const closed: TripStatus[] = [TripStatus.Completed, TripStatus.Invoiced, TripStatus.Cancelled];
-  if (closed.includes(trip.status) || (await countLogSends(prisma, trip.id)) === 0) return null;
+  if (!trip || !(await canResumeTripLog(prisma, trip))) return null;
   const begun = await beginTripLog(trip, driverId);
   if ('refused' in begun) return begun.refused;
   logger.info({ driverId, tripId, from: trip.driver_workflow_state }, 'trip put back on the trip log');
