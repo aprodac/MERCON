@@ -26,7 +26,7 @@ import { SHARE_LINK_TTL_DAYS, newShareToken } from '../operatorInbox';
 import { loadTripOverview, thinPath, type TripOverview, type TripPhase } from '../tripOverview';
 import { loadTripMedia, type LiveStop, type LiveTripMedia } from '../fleetLiveMap';
 import { publicImage } from './publicImages';
-import { whatsAppGroupUrl, TRUCK_MAX_KPH, truckDriveSeconds, transitPlan, isDutyCategory, dutyHours, TRANSIT_GRACE_MIN, tripDutyCategory } from '@mercon/shared-types';
+import { whatsAppGroupUrl, TRUCK_MAX_KPH, truckDriveSeconds, transitPlan, isDutyCategory, dutyEndsAt, dutyHours, TRANSIT_GRACE_MIN, tripDutyCategory } from '@mercon/shared-types';
 import { logLinkOpen } from './linkOpens';
 import { namesFor, placeKey } from '../geo/placeNames';
 
@@ -130,6 +130,8 @@ export interface PublicTracking {
     route_label: string | null;
     /** 10 / 12 for a 10 / 12 hours duty (loads and offloads in one city, no fixed route); else null. */
     duty_hours: 10 | 12 | null;
+    /** When the duty's hours are up: its start (the booked one until it starts) + 10 / 12 h. Null for any other trip. */
+    duty_ends_at: string | null;
     /** Monthly contract trip or an extra one — the customer page filters by it. Null when not set. */
     billing: TripBilling;
     started_at: string | null;
@@ -361,6 +363,20 @@ export function bookedRouteLabel(meta: Pick<TrackingTripMeta, 'rate_category' | 
   return names.length ? routeLabel(names) : null;
 }
 
+/** "Riyadh load 3" → "Riyadh": a duty with no quotation route is named by its city, not by a list of its loads. */
+export const dutyPlace = (name: string): string => name.replace(/\s+(load|offload)\s+\d+$/i, '');
+
+/**
+ * The stops a customer sees on a 10 / 12 hours duty (owner, 23 Dec: "while it's scheduled just show
+ * 10 hours duty; once started show each stop as it is reached"). The booked Riyadh → Riyadh stops
+ * are only a placeholder, so nothing shows before the truck reaches the first real one. A finished
+ * duty keeps every real stop, also one whose time was never filled in.
+ */
+export function dutyStopsReached<S extends { actual_arrival: string | null; actual_departure: string | null }>(stops: S[], phase: TripPhase): S[] {
+  const reached = stops.filter((s) => s.actual_arrival || s.actual_departure);
+  return phase === 'done' && reached.length ? stops : reached;
+}
+
 const pointOf = (s: LiveStop): GeoPoint | null => (s.lat != null && s.lng != null ? { lat: s.lat, lng: s.lng } : null);
 
 /**
@@ -395,17 +411,27 @@ export function buildPublicTracking(input: {
   place?: string | null;
   now: Date;
 }): PublicTracking {
-  const { overview, meta, ahead, all, now, options } = input;
+  const { meta, now, options } = input;
+  // A 10 / 12 h duty has no next stop to arrive at: the customer sees its hours and the stops reached so far.
+  const duty = dutyHours(tripDutyCategory(meta.rate_category, meta.quotation?.line_type));
+  const overview: TripOverview = duty
+    ? { ...input.overview, stops: dutyStopsReached(input.overview.stops, input.overview.phase), next_stop_index: null }
+    : input.overview;
+  const ahead = duty ? null : input.ahead;
+  const all = duty && overview.phase !== 'done' ? null : input.all;
   const media = input.media ?? null;
   const phase = overview.phase;
   const live = phase === 'active' || phase === 'planned';
   const pos = live ? overview.unit?.position ?? null : null;
-  const nextIdx = phase === 'planned' ? (overview.stops.length ? 0 : null) : overview.next_stop_index;
+  const nextIdx = duty ? null : phase === 'planned' ? (overview.stops.length ? 0 : null) : overview.next_stop_index;
 
   let eta: PublicTracking['eta'] = null;
   let eta_gap: TrackingEtaGap = null;
   // ETA switched off: no arrival time and no "location is old" note either — the page shows status and stops.
-  if (live && nextIdx != null && options.show_eta) {
+  if (duty) {
+    // Still says when the location is missing or old (the page drops its Ask button then).
+    if (live && options.show_eta) eta_gap = !pos ? 'no_position' : now.getTime() - new Date(pos.recorded_at).getTime() > ETA_STALE_MS ? 'stale' : null;
+  } else if (live && nextIdx != null && options.show_eta) {
     if (!pos) eta_gap = 'no_position';
     else if (now.getTime() - new Date(pos.recorded_at).getTime() > ETA_STALE_MS) eta_gap = 'stale';
     else if (!ahead || !ahead.legs.length) eta_gap = 'no_route';
@@ -496,8 +522,9 @@ export function buildPublicTracking(input: {
     trip: {
       ref: meta.ref_id,
       phase,
-      route_label: bookedRouteLabel(meta) ?? routeLabel(stops.map((s) => s.name)),
-      duty_hours: dutyHours(tripDutyCategory(meta.rate_category, meta.quotation?.line_type)),
+      route_label: bookedRouteLabel(meta) ?? routeLabel(input.overview.stops.map((s, i) => (duty ? dutyPlace(stopName(s, i)) : stopName(s, i)))),
+      duty_hours: duty,
+      duty_ends_at: duty && (meta.actual_start || meta.planned_start) ? dutyEndsAt(meta, duty) : null,
       billing: tripBilling(meta),
       started_at: meta.actual_start?.toISOString() ?? null,
       finished_at: meta.actual_end?.toISOString() ?? null,
@@ -687,7 +714,9 @@ export async function buildTripTracking(
 
   let ahead: RouteResult | null = null;
   const pos = overview.unit?.position;
-  if (pos && (overview.phase === 'active' || overview.phase === 'planned')) {
+  const duty = dutyHours(tripDutyCategory(meta.rate_category, meta.quotation?.line_type));
+  // A duty shows no arrival time, so there is no road ahead to look up.
+  if (!duty && pos && (overview.phase === 'active' || overview.phase === 'planned')) {
     const from = overview.phase === 'planned' ? 0 : overview.next_stop_index;
     ahead = from == null ? null : await roadAhead(tripId, pos, overview.stops.slice(from), now);
   }

@@ -9,7 +9,7 @@
  */
 import { operatorService, type OperatorTripDetail } from '../../../lib/operator';
 import { customerDetailApi } from '../../customers/details/customerDetailApi';
-import { allTrucksLine } from '@mercon/shared-types';
+import { allTrucksLine, messageNumbers } from '@mercon/shared-types';
 import { quickMessage, withTag, type Formatters, type TagPerson } from './tripDetailsModel';
 
 export interface BatchItem {
@@ -36,6 +36,9 @@ export async function loadBatch(ids: string[]): Promise<Batch> {
       return { trip, trackingUrl: l?.enabled && l.auto_link ? l.url : null };
     })
     .sort((a, b) => order(a.trip) - order(b.trip));
+  // A set goes out in its own order, 1, 2, 3 (voice note 23 Dec); other trips stay by time.
+  const numbers = new Map(messageNumbers(items.map((i) => i.trip.set_no)).map((n, at) => [items[at].trip.id, n]));
+  items.sort((a, b) => numbers.get(a.trip.id)! - numbers.get(b.trip.id)!);
   const customerId = items[0]?.trip.customer?.id;
   const customerUrl = customerId && items.some((i) => i.trackingUrl)
     ? await customerDetailApi.trackingLink(customerId).then((l) => (l.enabled ? l.url : null)).catch(() => null)
@@ -59,20 +62,23 @@ export function batchBlock(item: BatchItem, n: number, f: Formatters, withDate: 
     position: null,
     remaining: null,
   }).split('\n');
-  lines[0] = lines[0].replace(/^1\./, `${n}.`);
+  lines[0] = lines[0].replace(/^\d+\./, `${n}.`);
   if (withDate && item.trip.planned_start) lines.splice(1, 0, `Date # ${f.dayTime(item.trip.planned_start)}`);
   return lines.join('\n');
 }
+
+/** The trip's set number, else its place in this batch. */
+const numberAt = (items: BatchItem[], i: number) => messageNumbers(items.map((x) => x.trip.set_no))[i];
 
 const allTrucks = (url: string | null) => (url ? `${allTrucksLine(url)}\n\n` : '');
 
 /** Every trip in one message, numbered 1, 2, 3 under the @tag, the all-trucks page on top. */
 export function batchMessage({ items, customerUrl }: Batch, f: Formatters, tag: TagPerson | null): string {
   const withDate = spansDays(items, f);
-  return withTag(allTrucks(customerUrl) + items.map((it, i) => batchBlock(it, i + 1, f, withDate)).join('\n\n'), tag);
+  return withTag(allTrucks(customerUrl) + items.map((it, i) => batchBlock(it, numberAt(items, i), f, withDate)).join('\n\n'), tag);
 }
 
 /** One trip of the batch as its own message (sent one by one); the first one carries the all-trucks page. */
 export function batchSingle({ items, customerUrl }: Batch, index: number, f: Formatters, tag: TagPerson | null): string {
-  return withTag(allTrucks(index === 0 ? customerUrl : null) + batchBlock(items[index], 1, f, spansDays(items, f)), tag);
+  return withTag(allTrucks(index === 0 ? customerUrl : null) + batchBlock(items[index], numberAt(items, index), f, spansDays(items, f)), tag);
 }

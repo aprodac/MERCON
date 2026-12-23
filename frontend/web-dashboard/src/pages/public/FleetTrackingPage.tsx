@@ -236,8 +236,11 @@ function TruckCard({ group, text, fleetToken }: { group: TruckGroup; text: Track
     : <Chip tone="blue">{t.onTheWay}</Chip>;
 
   let when: string;
+  const dutyStart = x.started_at ?? x.planned_start;
+  // A 10 / 12 h duty is told by its hours, not by an arrival time (owner, 23 Dec).
+  if (x.duty_hours) when = dutyStart && x.duty_ends_at ? `${t.dutyTime} ${clock(dutyStart)} → ${text.time(x.duty_ends_at)}` : t.dutyTitle(x.duty_hours, null);
   // Due by the transit time, as the office sees it (TestFlight 19 Dec) — before the live ETA.
-  if (x.phase === 'active' && x.due) when = `${t.dueAt} ${x.due.name} · ${clock(x.due.at)}`;
+  else if (x.phase === 'active' && x.due) when = `${t.dueAt} ${x.due.name} · ${clock(x.due.at)}`;
   else if (x.eta) when = `${x.phase === 'planned' ? t.arrivesForLoading : t.arrivesAt} ${x.next_stop_name ?? ''} · ${clock(x.eta.arrival)}`;
   else if (x.phase === 'planned') when = x.planned_start ? `${t.startsAt} ${clock(x.planned_start)}` : t.soon;
   else if (quiet(x)) when = x.next_stop_name ? `${t.nextStopLabel} ${x.next_stop_name}` : t.onTheWay;
@@ -260,7 +263,7 @@ function TruckCard({ group, text, fleetToken }: { group: TruckGroup; text: Track
         </div>
         <p className="mt-2 truncate text-sm text-slate-700">{when}</p>
         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-          <span>{t.stopsDone(x.stops_done, x.stops_total)}</span>
+          <span>{x.duty_hours ? t.dutyTitle(x.duty_hours, null) : t.stopsDone(x.stops_done, x.stops_total)}</span>
           {x.driver_first_name && <span>· {t.driver} {x.driver_first_name}</span>}
           {/* Every truck on the road says when it last updated — old or fresh, the same line. */}
           {x.phase === 'active' && x.position && (

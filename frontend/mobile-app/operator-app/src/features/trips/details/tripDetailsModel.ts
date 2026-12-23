@@ -650,6 +650,7 @@ export function statusTripOf(
     driverPhone: trip.is_third_party ? trip.third_party_driver_phone : trip.driver?.phone_primary,
     plate: trip.is_third_party ? trip.third_party_vehicle_plate : trip.vehicle?.plate_number,
     status: trip.status,
+    setNo: trip.set_no ?? null,
     startsAt: trip.planned_start ? f.dayTime(trip.planned_start) : null,
     eta,
     arrivedAt,

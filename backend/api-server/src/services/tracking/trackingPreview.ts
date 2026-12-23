@@ -18,6 +18,13 @@ export interface PreviewTags {
 const clock = (iso: string, tz: string) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
 
+/** "10 h duty · 22:00 → 08:00" — a duty is told by its hours, never by an arrival time (owner, 23 Dec). */
+export function dutyLine(t: PublicTracking): string {
+  const start = t.trip.started_at ?? t.trip.planned_start;
+  const hours = `${t.trip.duty_hours} h duty`;
+  return start && t.trip.duty_ends_at ? `${hours} · ${clock(start, t.timezone)} → ${clock(t.trip.duty_ends_at, t.timezone)}` : hours;
+}
+
 export function tripPreview(t: PublicTracking): PreviewTags {
   const truck = [t.vehicle.plate, t.vehicle.type].filter(Boolean).join(' · ');
   const title = truck ? `Track ${truck}` : 'Track your shipment';
@@ -26,12 +33,15 @@ export function tripPreview(t: PublicTracking): PreviewTags {
   if (t.trip.phase === 'done') {
     const last = t.stops[t.stops.length - 1];
     description = t.trip.finished_at ? `Delivered at ${clock(t.trip.finished_at, t.timezone)}${last ? ` · ${last.name}` : ''}` : 'Delivered';
-  } else if (t.eta && next) {
-    description = t.trip.phase === 'planned'
-      ? `Truck arrives for loading at ${next.name} around ${clock(t.eta.arrival, t.timezone)}`
-      : `On the way to ${next.name} · arrives around ${clock(t.eta.arrival, t.timezone)}`;
+  } else if (t.trip.duty_hours && (t.trip.phase === 'planned' || t.trip.phase === 'active')) {
+    description = `${dutyLine(t)} · ${t.trip.phase === 'planned' ? 'Scheduled' : 'Started'}`;
+  } else if (t.eta && next && t.trip.phase !== 'planned') {
+    description = `On the way to ${next.name} · arrives around ${clock(t.eta.arrival, t.timezone)}`;
   } else if (t.trip.phase === 'planned') {
-    description = 'Scheduled · tap to see where the truck is';
+    // Only when and where it loads (owner 23 Dec); how far the truck is now says nothing days ahead.
+    const at = t.trip.planned_start;
+    const day = at && new Intl.DateTimeFormat('en-GB', { timeZone: t.timezone, weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(at)).replace(',', '');
+    description = ['Scheduled', at ? `${day} ${clock(at, t.timezone)}` : null, t.stops[0]?.name].filter(Boolean).join(' · ');
   } else {
     description = next ? `On the way to ${next.name} · tap to see where the truck is` : 'On the way · tap to see where the truck is';
   }

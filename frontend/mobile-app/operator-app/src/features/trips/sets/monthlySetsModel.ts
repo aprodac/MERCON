@@ -14,6 +14,8 @@ export type { MonthlyBoardCompany, MonthlyBoardTrip, SetStatusKind };
 
 export interface SetRow {
   trip: MonthlyBoardTrip;
+  /** Its number in the set, the one its WhatsApp message carries; null for extra trips. */
+  setNo: number | null;
   /** HH:MM loading time, or '—'. */
   time: string;
   /** Loads after midnight: still this day's set. */
@@ -113,6 +115,7 @@ export function buildSetView(
     const missing = t.stops?.missing ?? [];
     return {
       trip: t,
+      setNo: extra ? null : t.set_no ?? null,
       time: t.planned_start ? fmtClock(t.planned_start, tz) : '—',
       afterMidnight,
       dayBefore: !extra && !!loadDay && loadDay < day,

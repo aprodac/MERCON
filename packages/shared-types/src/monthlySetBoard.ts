@@ -19,6 +19,8 @@ export interface MonthlyBoardTrip {
   planned_end: string | null;
   /** Monthly set day the office chose (YYYY-MM-DD); null/absent = automatic (06:00 rule). */
   set_day?: string | null;
+  /** Its number in the customer's set of the day (setNumbers; absent on older servers). */
+  set_no?: number | null;
   actual_start: string | null;
   actual_end: string | null;
   driver_workflow_state?: string | null;
@@ -103,6 +105,34 @@ export function setDayOf(t: Pick<MonthlyBoardTrip, 'planned_start' | 'date' | 's
 export const isSetMoved = (t: Pick<MonthlyBoardTrip, 'planned_start' | 'date' | 'set_day'>, tz: string): boolean =>
   !!t.set_day && setDayOf(t, tz) !== autoSetDayOf(t, tz);
 
+
+export interface SetNumberTrip {
+  id: string;
+  ref_id: string | null;
+  customerId: string | null;
+  planned_start: string;
+  set_day: string | null;
+  createdAt: string;
+}
+
+/**
+ * 1, 2, 3… for each monthly trip in its customer's set of the day, in the order the trips were made
+ * (voice note 23 Dec: sets shared one by one all went out as "1."). Made, not loading, order: a truck
+ * added later never takes a number already sent. Pass cancelled trips too, for the same reason.
+ */
+export function setNumbers(trips: SetNumberTrip[], tz: string): Map<string, number> {
+  const next = new Map<string, number>();
+  const out = new Map<string, number>();
+  const made = (t: SetNumberTrip) => Date.parse(t.createdAt);
+  // Trips of one Create Trip can share the same moment: then by trip number.
+  for (const t of [...trips].sort((a, b) => made(a) - made(b) || (a.ref_id ?? '').localeCompare(b.ref_id ?? '', 'en', { numeric: true }) || a.id.localeCompare(b.id))) {
+    const set = `${t.customerId}|${setDayOf({ ...t, date: '' }, tz)}`;
+    const n = (next.get(set) ?? 0) + 1;
+    next.set(set, n);
+    out.set(t.id, n);
+  }
+  return out;
+}
 
 /** Monthly, non-cancelled trips of one customer in one day's set, by loading time. */
 export function tripsInSet(
@@ -274,6 +304,7 @@ export function setHeadline(t: MonthlyBoardTrip): string {
 /** The shared dispatch/status message for exactly these trips. */
 export function setWhatsAppMessage(trips: MonthlyBoardTrip[], customerName: string, tz: string): string {
   const entries: StatusTrip[] = trips.map((t) => ({
+    setNo: t.set_no ?? null,
     from: placeCode(t.origin),
     to: placeCode(t.destination),
     local: !!t.origin && t.origin === t.destination,

@@ -229,7 +229,7 @@ export default function DailySetsPanel() {
                     onClick={() => navigate(`/trips/${t.id}`)}
                     className="group flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 text-left transition-all hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
                   >
-                    <span className="w-5 shrink-0 text-center text-xs font-bold tabular-nums text-slate-400">{i + 1}</span>
+                    <span className="w-5 shrink-0 text-center text-xs font-bold tabular-nums text-slate-400">{t.set_no ?? i + 1}</span>
                     <span className={cn('shrink-0 rounded-full border-2 p-px', k.border)}>
                       <Face name={t.driver?.name ?? '?'} src={t.driver?.avatar_url} className="size-11 text-xs" />
                     </span>

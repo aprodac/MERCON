@@ -36,6 +36,7 @@ import { PENDING_SEND_WHERE } from '../services/timesToCheck';
 import { PlaceLogError, pastTimes } from '../services/tripLogPlace';
 import { settleStopOrder } from '../services/stopOrder';
 import { givenTTOf } from '../services/transitTimes';
+import { setNumbersOf } from '../services/setNumbers';
 import { deploymentTz, earlierOpenWhere, inWindowWhere, listWindow, OPEN_TRIP_STATUSES, tripDaySummary } from '../services/tripDays';
 
 /** Fields the trip ledger search bar looks at. */
@@ -486,6 +487,9 @@ export const getTrips = async (req: Request, res: Response) => {
       logger.warn({ err: e }, 'Failed to batch resolve vehicle locations for trips');
     }
 
+    // The number each monthly trip's WhatsApp message carries (web share from the trips list).
+    const setNos = isLite ? new Map<string, number>() : await setNumbersOf(trips.map((t) => t.id));
+
     const mappedTrips = trips.map((t) => {
       const resolvedLocation = t.vehicle ? (vehicleLocationsMap.get(t.id) || null) : null;
       // Inline logos / driver photos (up to MBs each) go out as cacheable links.
@@ -493,6 +497,7 @@ export const getTrips = async (req: Request, res: Response) => {
       linkInlineImage(t.driver as any, 'driver');
       return {
         ...t,
+        set_no: setNos.get(t.id) ?? null,
         vehicle: t.vehicle
           ? {
               ...t.vehicle,
@@ -697,6 +702,7 @@ export const getTripById = async (req: Request, res: Response) => {
 
     const tripData = {
       ...trip,
+      set_no: (await setNumbersOf([trip.id])).get(trip.id) ?? null,
       documents: tripDocuments,
       media_purged: mediaPurged,
       paid_amount: fin.paidAmount,
@@ -3666,6 +3672,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
       },
     });
     const boardNow = Date.now();
+    const setNos = await setNumbersOf(trips.map((t) => t.id));
 
     // Screenshots still to check, per trip — shown on each Monthly sets card (TestFlight 14 Nov:
     // "show if any time stamp should be confirmed").
@@ -3699,6 +3706,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         planned_end: trip.planned_end,
         // The monthly set the office put this trip in (null = automatic, 06:00 rule).
         set_day: trip.set_day ? trip.set_day.toISOString().slice(0, 10) : null,
+        set_no: setNos.get(trip.id) ?? null,
         actual_start: trip.actual_start,
         actual_end: trip.actual_end,
         driver_workflow_state: trip.driver_workflow_state ?? null,

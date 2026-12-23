@@ -34,6 +34,10 @@ module.exports = function createMetroConfig(projectRoot) {
 // the package's `exports` map, so resolve them straight to the file.
 const { DEEP_PREFIX: LUCIDE_DEEP_PREFIX, lucideRoot } = require('./babel-plugin-lucide-icons');
 const lucideDir = lucideRoot();
+const ANDROID_TEXT_FROM = [
+  [path.join('react-native', 'index.js'), './Libraries/Text/Text'],
+  [path.join('react-native', 'Libraries', 'Animated', 'components', 'AnimatedText.js'), '../../Text/Text'],
+];
 const defaultResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (moduleName.startsWith(LUCIDE_DEEP_PREFIX)) {
@@ -41,6 +45,11 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       type: 'sourceFile',
       filePath: path.join(lucideDir, 'dist/esm', moduleName.slice(LUCIDE_DEEP_PREFIX.length)),
     };
+  }
+  // Android: 'react-native' and Animated hand out our <Text> (see android-text.js). Only these two:
+  // TextInput and React Native's own tools keep the original.
+  if (platform === 'android' && ANDROID_TEXT_FROM.some(([from, name]) => moduleName === name && context.originModulePath.endsWith(from))) {
+    return { type: 'sourceFile', filePath: path.join(__dirname, 'android-text.js') };
   }
   // Web only (Expo web, used for local screenshots): Metro picks tslib's ESM build, whose default
   // export is undefined, and pdf-lib then fails with "Cannot destructure '__extends' of tslib.default".

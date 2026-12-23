@@ -142,6 +142,8 @@ export interface Trip {
   driver_workflow_state?: string | null;
   /** EXTERNAL_APP: the driver works in the customer's app and sends screenshots as proof. */
   driver_workflow?: 'NATIVE' | 'EXTERNAL_APP';
+  /** A monthly trip's number in its customer's set of the day. */
+  set_no?: number | null;
   planned_start: string | null;
   actual_start: string | null;
   planned_end: string | null;

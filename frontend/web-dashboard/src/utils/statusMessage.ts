@@ -73,6 +73,7 @@ export function statusTripOf(t: Trip, tz = DEFAULT_TZ, trackingUrl?: string | nu
     plate: t.is_third_party ? t.third_party_vehicle_plate || null : t.vehicle?.plate_number || null,
     carrier: t.is_third_party ? t.thirdPartyProvider?.name || null : null,
     status: t.status,
+    setNo: t.set_no ?? null,
     startsAt: t.planned_start ? formatInDeploymentTz(t.planned_start, tz, 'EEE d MMM HH:mm') : null,
     plannedArrival: smart(planned),
     deliveredAt: smart(t.actual_end),
