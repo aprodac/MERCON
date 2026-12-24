@@ -191,8 +191,8 @@ export const createNotification = async (
   type: string, 
   entity_type?: string, 
   entity_id?: string,
-  /** How the phone push differs from the in-app row (e.g. a driver's update as a message from them). */
-  push?: StaffPushOptions,
+  /** How the phone push differs from the in-app row (e.g. a driver's update as a message from them); false = no push. */
+  push?: StaffPushOptions | false,
   target?: NotificationTarget,
 ) => {
   try {
@@ -213,7 +213,7 @@ export const createNotification = async (
 
     // And to their phone(s) via the operator app. 'system' is the user's own
     // confirmation of something they just did on screen — no push for that.
-    if (type !== 'system') {
+    if (type !== 'system' && push !== false) {
       sendUserPushNotification(
         userId,
         title,
