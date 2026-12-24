@@ -1,3 +1,8 @@
+NEW ON ANDROID: ZOOM A PHOTO (24 Dec)
+1. Trip > Stops > Edit times: pinch the screenshot with two fingers. It zooms, one finger moves it, a double tap zooms in / out.
+2. At normal size: swiping goes to the next screenshot, and the sheet scrolls, as before.
+3. Same in the photo viewer and in Documents.
+
 FIX: YOUR NOTES OF 22-23 DEC (24 Dec)
 1. Running trip > Stops: a stop with no photo (added twice) has "Remove stop". It asks first. A stop with a photo: move or delete the photo first.
 2. Edit times > the stop-times list: a booked stop not reached has "Remove stop" too.

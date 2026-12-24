@@ -3,6 +3,7 @@ import {
   Modal, View, Text, TouchableOpacity, StyleSheet,
   TouchableWithoutFeedback, KeyboardAvoidingView, Platform,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { X } from 'lucide-react-native';
 import { Colors, Spacing, Radius, Typography, Shadows } from '../../theme/tokens';
 
@@ -34,6 +35,8 @@ export function AppModal({
       animationType={isBottomSheet ? 'slide' : 'fade'}
       onRequestClose={onClose}
     >
+      {/* A modal is its own window: pinch and swipe inside it need their own root (Android). */}
+      <GestureHandlerRootView style={{ flex: 1 }}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.container}
@@ -69,6 +72,7 @@ export function AppModal({
           {children}
         </View>
       </KeyboardAvoidingView>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

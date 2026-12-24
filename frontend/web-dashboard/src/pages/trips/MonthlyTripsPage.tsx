@@ -19,6 +19,7 @@ import { currentMonthKey, monthLabel, shiftMonth, formatMoney } from '@/componen
 import { computeMonthlyTripSearchRelevance } from '@/components/trips/monthly/monthlySearch';
 import { buildBookings, buildGroups, CELL_STYLES, OVERDUE_CELL, companiesOf, extraDays, isOverdue, localDay, totalsOf, tripCellState, type CellState } from '@/components/trips/monthly/monthlyGrid';
 import ExtraTripsList from '@/components/trips/monthly/ExtraTripsList';
+import { LIVE_BOARD } from '@/components/trips/monthly/monthlySets';
 import DailySetsPanel from '@/components/trips/monthly/DailySetsPanel';
 import { useAssignmentLookups } from '@/components/trips/monthly/useAssignmentLookups';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
@@ -131,6 +132,7 @@ export default function MonthlyTripsPage() {
   const { data: board, isLoading, isError, refetch } = useQuery({
     queryKey: ['trips', 'monthly-board', { month }],
     queryFn: () => tripService.getMonthlyBoard({ month }),
+    ...LIVE_BOARD,
   });
 
   const today = localDay(0);

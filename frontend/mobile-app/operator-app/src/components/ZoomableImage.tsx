@@ -1,7 +1,7 @@
 /**
  * A photo that pinches to zoom (up to 5×) and pans while zoomed — the native
- * scroll-view zoom, so it also works inside a sideways-paging list. iOS only;
- * Android shows the photo as is.
+ * scroll-view zoom on iPhone, so it also works inside a sideways-paging list. Android has
+ * no such zoom: PinchZoom below does it (24 Dec: "check time stamp photo zooming").
  *
  * A picture that fails to load says so, with the reason the phone gave (e.g. "HTTP 404")
  * and the file name, plus Try again — instead of an empty grey box (Android 30 Nov:
@@ -15,6 +15,7 @@
 import React, { useState } from 'react';
 import { Platform, ScrollView, Text, TouchableOpacity, View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
+import { PinchZoom } from './PinchZoom';
 import { ImageOff, RotateCw } from 'lucide-react-native';
 
 /** The phone's image error in a few words: the HTTP code when there is one, else its first line. */
@@ -48,6 +49,18 @@ export function ZoomableImage({ uri, style }: { uri: string | null | undefined; 
             <Text style={s.retryText}>Try again</Text>
           </TouchableOpacity>
         </View>
+      ) : size && uri && Platform.OS !== 'ios' ? (
+        // As below: a new size or photo starts again at 1×.
+        <PinchZoom
+          key={`${uri}|${Math.round(size.w)}x${Math.round(size.h)}|${attempt}`}
+          uri={uri}
+          w={size.w}
+          h={size.h}
+          onError={(raw) => {
+            console.warn('[image] could not load', uri, raw);
+            setFailed({ uri, reason: imageErrorReason(raw) });
+          }}
+        />
       ) : size && uri ? (
         <ScrollView
           // A new size (the strip grows / shrinks, a time starts editing) or a new photo starts
@@ -67,7 +80,7 @@ export function ZoomableImage({ uri, style }: { uri: string | null | undefined; 
             source={{ uri }}
             style={{ width: size.w, height: size.h }}
             contentFit="contain"
-            allowDownscaling={Platform.OS !== 'ios'}
+            allowDownscaling={false}
             onError={(e) => {
               const reason = imageErrorReason(e.error);
               console.warn('[image] could not load', uri, e.error);
