@@ -1,5 +1,5 @@
 /**
- * Route: /report-sheets?period=…&kind=trips|statement&customer=<id> — the trip sheet (one day or
+ * Route: /report-sheets?period=…&day=YYYY-MM-DD&kind=trips|statement&customer=<id> — the trip sheet (one day or
  * a month) or a customer's statement, as Excel.
  *
  * Laid out like Create trip, with dropdowns (owner, 18 Nov): customer (All customers by default),
@@ -25,7 +25,8 @@ import { useSheetChoices, type SheetKind } from './tripSheets';
 import { ColumnsField } from './ColumnsField';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
 
-type Period = 'today' | 'yesterday' | 'day' | 'week' | 'month' | 'last_month';
+/** 'YYYY-MM' is that whole month. */
+type Period = 'today' | 'yesterday' | 'day' | 'week' | 'month' | 'last_month' | `${number}-${number}`;
 const PERIODS = iconOptions([
   { value: 'today', label: 'Today' },
   { value: 'yesterday', label: 'Yesterday' },
@@ -34,6 +35,19 @@ const PERIODS = iconOptions([
   { value: 'month', label: 'This month' },
   { value: 'last_month', label: 'Last month' },
 ]);
+const isMonth = (p: Period): p is `${number}-${number}` => /^\d{4}-\d{2}$/.test(p);
+const monthRange = (m: string) => {
+  const [y, mo] = m.split('-').map(Number);
+  return { start: `${m}-01`, end: `${m}-${pad(new Date(Date.UTC(y, mo, 0)).getUTCDate())}` };
+};
+/** The ten months before last month, by name. */
+const olderMonths = () => {
+  const [y, m] = todayIn().split('-').map(Number);
+  return iconOptions(Array.from({ length: 10 }, (_, i) => {
+    const d = new Date(Date.UTC(y, m - 3 - i, 1));
+    return { value: d.toISOString().slice(0, 7), label: d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }) };
+  }));
+};
 const KINDS = iconOptions([
   { value: 'trips', label: 'Trip sheet' },
   { value: 'statement', label: 'Statement' },
@@ -43,11 +57,12 @@ const pad = (n: number) => String(n).padStart(2, '0');
 
 export default function CustomerSheetScreen() {
   const router = useRouter();
-  const p = useLocalSearchParams<{ period?: string; kind?: string; customer?: string }>();
+  const p = useLocalSearchParams<{ period?: string; day?: string; kind?: string; customer?: string }>();
   const initial = (PERIODS.find((o) => o.value === p.period)?.value ?? 'yesterday') as Period;
   const [period, setPeriod] = useState<Period>(initial);
   const [kind, setKind] = useState<SheetKind>(p.kind === 'statement' ? 'statement' : 'trips');
-  const [day, setDay] = useState(() => addDays(todayIn(), -1));
+  const [day, setDay] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(p.day ?? '') ? p.day! : addDays(todayIn(), -1)));
+  const periodOpts = useMemo(() => [...PERIODS, ...olderMonths()], []);
   const [dayOpen, setDayOpen] = useState(false);
   const [customerId, setCustomerId] = useState(p.customer ?? ALL);
   const [layoutKey, setLayoutKey] = useState('');
@@ -55,7 +70,7 @@ export default function CustomerSheetScreen() {
 
   const all = customerId === ALL;
   const sheetKind: SheetKind = all ? 'trips' : kind;
-  const range = useMemo(() => (period === 'day' ? { start: day, end: day } : periodRange(period)), [period, day]);
+  const range = useMemo(() => (period === 'day' ? { start: day, end: day } : isMonth(period) ? monthRange(period) : periodRange(period)), [period, day]);
 
   const customers = useQuery({ queryKey: ['customers', 'lookup'], queryFn: () => operatorService.customersLookup() });
   const customer = (customers.data ?? []).find((c: any) => c.id === customerId) as { id: string; name: string } | undefined;
@@ -73,11 +88,21 @@ export default function CustomerSheetScreen() {
     queryFn: () => reportsApi.sheetSummary(all ? undefined : customerId, { startDate: range.start, endDate: range.end }),
     retry: false,
   });
-  const info = summary.data?.[sheetKind];
+  // The overall sheet keeps a monthly set together past midnight, so its count can differ from the calendar day's.
+  const overall = useQuery({
+    queryKey: ['report-preview', 'sheet', 'overall', customerId, sheetKind, range.start, range.end],
+    queryFn: () => reportsApi.overallPreview({ startDate: range.start, endDate: range.end }),
+    enabled: chosen?.key === 'overall',
+    retry: false,
+    staleTime: 60_000,
+  });
+  const onOverall = chosen?.key === 'overall';
+  const waiting = onOverall ? overall.isLoading : summary.isLoading;
+  const info: { rows?: number; amount?: number; closingBalance?: number } | undefined = onOverall ? overall.data : summary.data?.[sheetKind];
   const money = (v?: number) => (v == null ? '—' : `SAR ${Math.round(v).toLocaleString('en-US')}`);
   const figures = sheetKind === 'trips'
-    ? [{ label: 'Trips', value: summary.isLoading ? '…' : String(info?.rows ?? 0) }, { label: 'Total', value: summary.isLoading ? '…' : money(info?.amount) }]
-    : [{ label: 'Entries', value: summary.isLoading ? '…' : String(info?.rows ?? 0) }, { label: 'Closing', value: summary.isLoading ? '…' : money(info?.closingBalance) }];
+    ? [{ label: 'Trips', value: waiting ? '…' : String(info?.rows ?? 0) }, { label: 'Total', value: waiting ? '…' : money(info?.amount) }]
+    : [{ label: 'Entries', value: waiting ? '…' : String(info?.rows ?? 0) }, { label: 'Closing', value: waiting ? '…' : money(info?.closingBalance) }];
   const who = all ? 'All customers' : niceName(customer?.name ?? 'Customer');
   const dayText = new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
@@ -89,7 +114,7 @@ export default function CustomerSheetScreen() {
           <PickField label="Customer" title="Customer" value={customerId} onChange={(v) => { setCustomerId(v); setLayoutKey(''); }} options={customerOpts} />
           <Row>
             {all ? null : <PickField style={{ flex: 1, minWidth: 0 }} label="Sheet" value={kind} onChange={(v) => { setKind(v as SheetKind); setLayoutKey(''); }} options={KINDS} />}
-            <PickField style={{ flex: 1, minWidth: 0 }} label="Period" value={period} onChange={(v) => { setPeriod(v as Period); if (v === 'day') setDayOpen(true); }} options={PERIODS} />
+            <PickField style={{ flex: 1, minWidth: 0 }} label="Period" value={period} onChange={(v) => { setPeriod(v as Period); if (v === 'day') setDayOpen(true); }} options={periodOpts} />
           </Row>
           {period === 'day' ? (
             <View>
@@ -117,12 +142,12 @@ export default function CustomerSheetScreen() {
             </View>
             <ChevronRight size={16} color={C.faint} />
           </TouchableOpacity>
-          {summary.data && info?.rows === 0 ? <Text style={[f.hint, { color: Colors.warning, fontWeight: '700' }]}>No trips in this period — the file will only have the headings.</Text> : null}
+          {info?.rows === 0 ? <Text style={[f.hint, { color: Colors.warning, fontWeight: '700' }]}>No trips in this period — the file will only have the headings.</Text> : null}
         </Section>
         <Text style={[f.hint, { textAlign: 'center' }]}>You see the sheet before it downloads.</Text>
       </ScrollView>
 
-      <SaveBar primary="Preview & download" onPrimary={() => setPreview(true)} disabled={!chosen} figures={figures} pill={chosen ? { text: chosen.key === 'standard' ? brandText('Mercon sheet') : chosen.tag.startsWith('Shared') ? 'Shared layout' : 'Their layout', tone: 'none' } : null} />
+      <SaveBar primary="Preview & download" onPrimary={() => setPreview(true)} disabled={!chosen} figures={figures} pill={chosen ? { text: chosen.key === 'overall' ? 'Every company' : chosen.key === 'standard' ? brandText('Mercon sheet') : chosen.tag.startsWith('Shared') ? 'Shared layout' : 'Their layout', tone: 'none' } : null} />
 
       {chosen ? (
         <ReportPreview visible={preview} title={sheetKind === 'trips' ? `Trip sheet · ${who}` : `Statement · ${who}`} sub={rangeText(range.start, range.end)}

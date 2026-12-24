@@ -29,6 +29,11 @@ export const reportsApi = {
     const { data } = await api.post(`/report-templates/standard/${source}/preview`, body, { timeout: 90_000 });
     return data.data;
   },
+  /** Every company on one sheet, with trip charges and balance — POST /report-templates/overall/preview. */
+  async overallPreview(body: { startDate: string; endDate: string }): Promise<ReportPreviewData> {
+    const { data } = await api.post('/report-templates/overall/preview', body, { timeout: 90_000 });
+    return data.data;
+  },
   /** A GET export (delays, profit) with ?preview=1: the same workbook, as text. */
   async exportPreview(path: string, params: Record<string, string | undefined>): Promise<ReportPreviewData> {
     const { data } = await api.get(path, { params: { ...params, preview: '1' }, timeout: 90_000 });

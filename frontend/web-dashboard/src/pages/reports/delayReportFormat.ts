@@ -11,7 +11,7 @@ export const PERIODS = [
 /** yyyy-mm-dd today in the zone. */
 export const todayIn = (tz: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
 
-const addDays = (ymd: string, n: number) => {
+export const addDays = (ymd: string, n: number) => {
   const d = new Date(`${ymd}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);

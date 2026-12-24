@@ -21,6 +21,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useTripSheetAction } from '../../reports/useTripSheetAction';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   BookOpen, Building2, CalendarDays, Check, ChevronRight, CircleDot, CircleCheckBig, Copy, History, MessageCircle, Phone, Plus, Radio, Search, Send, Trash2, Truck, UserRound, X, ArrowUpRight, type LucideIcon,
@@ -94,6 +95,7 @@ export default function TripsScreen() {
 
   // Coming back from a trip (edited, started, cancelled, created) shows it as it is now.
   const queryClient = useQueryClient();
+  const sheetAction = useTripSheetAction();
   const firstFocus = useRef(true);
   useFocusEffect(useCallback(() => {
     if (firstFocus.current) { firstFocus.current = false; return; }
@@ -341,7 +343,7 @@ export default function TripsScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: PAGE }} edges={['top']}>
-      <AppTopBar title="Trips" actions={[{ icon: CalendarDays, label: 'Monthly sets', onPress: () => router.push('/monthly-sets' as any) }, { icon: Plus, label: 'New trip', onPress: () => router.push('/create-trip') }]} />
+      <AppTopBar title="Trips" actions={[...sheetAction, { icon: CalendarDays, label: 'Monthly sets', onPress: () => router.push('/monthly-sets' as any) }, { icon: Plus, label: 'New trip', onPress: () => router.push('/create-trip') }]} />
       {/* Scope chip (opened from a truck or customer) */}
       <View style={[s.header, !scope && { paddingTop: 0, paddingBottom: 4 }]}>
         <View style={{ flex: 1 }}>

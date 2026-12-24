@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock3, MoonStar, RefreshCw, Truck } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock3, FileSpreadsheet, MoonStar, RefreshCw, Truck } from 'lucide-react';
 import { firstAfterMidnightIndex, mergeMonthlyBoards, monthlySetDay, setKindCounts, setStatusKind, shiftDay, statusHeadline } from '@mercon/shared-types';
 
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,8 @@ import { cn } from '@/lib/utils';
 import { Face, KIND, KINDS, Logo, niceName } from '@/components/dashboard/MonthlyExtraCard';
 import { useDeploymentTimezone } from '@/lib/datetime';
 import { tripService, type MonthlyBoardCompany } from '@/services/tripService';
+import { useModuleEnabled } from '@/components/auth/RequireModule';
+import { downloadOverallSheet } from '@/components/trips/OverallSheetMenuItems';
 import { formatLocationClean } from './monthlyBoardUtils';
 import {
   LIVE_BOARD, busiestMonthlyCustomer, loadingSpan, loadingTime, previousSetBanner, setCounts, setProgressLine, setStatusChip,
@@ -40,6 +42,7 @@ const heading = (day: string) => {
 export default function DailySetsPanel() {
   const navigate = useNavigate();
   const tz = useDeploymentTimezone();
+  const sheets = useModuleEnabled('company-reports');
   // Home's Monthly & Extra card links here with ?customer=…&day=… (its set row).
   const [params] = useSearchParams();
   const [customerId, setCustomerId] = useState<string | null>(params.get('customer'));
@@ -116,6 +119,11 @@ export default function DailySetsPanel() {
           </button>
         )}
         <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">A set runs 06:00 → 06:00 the next morning</span>
+        {sheets && (
+          <Button variant="outline" onClick={() => void downloadOverallSheet({ start: day, end: day })} title="This day's trips of every company, as Excel" className="h-9 gap-2 rounded-xl px-3 text-xs font-bold">
+            <FileSpreadsheet className="size-3.5" /> Overall trip sheet
+          </Button>
+        )}
         <Button variant="outline" disabled={refreshing} onClick={() => queries.forEach((q) => { void q.refetch(); })} className="h-9 gap-2 rounded-xl px-3 text-xs font-bold">
           <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} /> Refresh
         </Button>

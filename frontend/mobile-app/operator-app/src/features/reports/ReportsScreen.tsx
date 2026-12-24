@@ -47,7 +47,7 @@ export default function ReportsScreen() {
   const formats = useQuery({ queryKey: ['report-formats'], queryFn: () => formatsApi.list(), staleTime: 5 * 60_000, retry: false });
   const fuel = useQuery({ queryKey: ['fuel', 'overview', m.start, m.end], queryFn: () => costsApi.overview({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000 });
 
-  // Yesterday's trip sheet for every customer — the Mercon sheet with the columns picked.
+  // Yesterday's overall trip sheet: every company, in the office's own layout.
   const sheet = useSheetChoices({ customerId: '', kind: 'trips', start: y.start, end: y.end });
   const sheetChoice = sheet.choices[0];
 
@@ -64,7 +64,7 @@ export default function ReportsScreen() {
     { icon: Building2, tone: 'coral', title: 'Customer report', sub: topLate ? `Most late this week: ${niceName(topLate.label)}` : 'One customer: on time, late trips, their Excel',
       cue: topLate ? { text: `${topLate.late} late`, tone: 'bad' } : null,
       go: () => router.push({ pathname: '/report-customer', params: topLate ? { customer_id: topLate.key, period: 'week' } : { period: 'month' } }) },
-    { icon: FileSpreadsheet, tone: 'green', title: 'Daily trip sheet', sub: 'One day — all customers, or just one', go: () => router.push({ pathname: '/report-sheets', params: { period: 'yesterday' } }) },
+    { icon: FileSpreadsheet, tone: 'green', title: 'Daily trip sheet', sub: 'One day: the overall sheet, or one customer', go: () => router.push({ pathname: '/report-sheets', params: { period: 'yesterday' } }) },
     { icon: FileSpreadsheet, tone: 'green', title: 'Monthly trip sheet', sub: 'The whole month, same layout', go: () => router.push({ pathname: '/report-sheets', params: { period: 'last_month' } }) },
     { icon: Layers, tone: 'violet', title: 'Statement of account', sub: "A customer's invoices, payments and balance", go: () => router.push({ pathname: '/report-sheets', params: { period: 'month', kind: 'statement' } }) },
     { icon: Table2, tone: 'amber', title: 'Customer Excel formats', sub: formats.data?.length ? 'Their own layouts — teach a new one, run, edit' : 'Upload a customer’s Excel once, send it filled every time',
@@ -133,7 +133,7 @@ export default function ReportsScreen() {
             </View>
           </TouchableOpacity>
           <View style={s.quickRow}>
-            <QuickButton icon={FileSpreadsheet} title="Trip sheet" sub="All customers" disabled={!sheetChoice} onPress={() => setQuick('sheet')} />
+            <QuickButton icon={FileSpreadsheet} title="Trip sheet" sub="All companies" disabled={!sheetChoice} onPress={() => setQuick('sheet')} />
             <QuickButton icon={BarChart3} title="Delay report" sub="Yesterday" onPress={() => setQuick('delays')} />
           </View>
         </View>
@@ -147,7 +147,7 @@ export default function ReportsScreen() {
       </ScrollView>
 
       {sheetChoice ? (
-        <ReportPreview visible={quick === 'sheet'} title="Trip sheet · All customers" sub={rangeText(y.start, y.end)}
+        <ReportPreview visible={quick === 'sheet'} title="Overall trip sheet" sub={rangeText(y.start, y.end)}
           queryKey={['sheet', sheetChoice.cache, '', 'trips', y.start, y.end]} load={sheetChoice.preview} onDownload={sheetChoice.download} onClose={() => setQuick(null)} />
       ) : null}
       <ReportPreview visible={quick === 'delays'} title="Delay report" sub={rangeText(y.start, y.end)}
