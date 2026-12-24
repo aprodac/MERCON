@@ -5,7 +5,7 @@ import { logger } from '../utils/logger';
 import { whatsappService } from '../services/whatsappService';
 import { MAX_COLLAGE_PHOTOS, writeCollage } from '../services/shareCollage';
 import {
-  MARKED_READ_CHANNEL, SHARE_LINK_TTL_DAYS, buildShareMessage, loadDocumentExpiries, loadDriverUpdates, loadTripDriverUpdates,
+  MARKED_READ_CHANNEL, SHARE_LINK_TTL_DAYS, buildShareMessage, loadDocumentExpiries, loadDriverUpdates, loadMediaPeople, loadTripDriverUpdates,
   newShareToken, updateHeadline,
 } from '../services/operatorInbox';
 import { MAX_CARDS, loadDriverCards, loadTripCards } from '../services/tripCards';
@@ -281,7 +281,9 @@ export const getPublicShare = async (req: Request, res: Response) => {
 /** GET /operator-inbox/trips/:id/driver-updates — every driver update for one trip (the trip page's per-stop Send). */
 export const getTripDriverUpdates = async (req: Request, res: Response) => {
   try {
-    const updates = await loadTripDriverUpdates(prisma, req.params.id as string);
+    const tripId = req.params.id as string;
+    const [found, people] = await Promise.all([loadTripDriverUpdates(prisma, tripId), loadMediaPeople(prisma, tripId)]);
+    const updates = found.map((u) => ({ ...u, items: u.items.map((m) => ({ ...m, ...people.get(m.id) })) }));
     res.json({ success: true, data: { updates, whatsapp_api_available: whatsappService.isConfigured() } });
   } catch (error) {
     logger.error({ err: error }, 'trip driver updates failed');

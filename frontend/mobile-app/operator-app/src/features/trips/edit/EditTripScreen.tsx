@@ -32,6 +32,8 @@ import { askOneWayForAll, askPriceForAll, deltaText, makeTripsOneWay, moveTrips,
 import { ExtraStopSheet, type ExtraStopSheetValue } from './ExtraStopSheet';
 import { MovePlanSheet } from './MovePlanSheet';
 import { isMonthly, sortedStops, stopName, transitTripOf } from '../details/tripDetailsModel';
+import { askRemoveStop, stopRemovable } from '../details/removeStop';
+import { TripTimesSheet } from '../details/components/TripTimesSheet';
 import { SetDayPicker } from '../sets/SetDayPicker';
 
 interface StopDraft {
@@ -101,7 +103,7 @@ export default function EditTripScreen() {
       />
       {loadError ? <Text style={formStyles.errorText}>{loadError}</Text>
         : !trip || !tz ? <ActivityIndicator color={Colors.primary} style={{ marginTop: 48 }} />
-        : <TripForm key={trip.id} trip={trip} tz={tz} onDone={() => router.back()} />}
+        : <TripForm key={trip.id} trip={trip} tz={tz} onDone={() => router.back()} onTrip={setTrip} />}
     </SafeAreaView>
   );
 }
@@ -109,7 +111,21 @@ export default function EditTripScreen() {
 const isoMs = (w: WhenValue, tz: string) => (w.date && w.time ? Date.parse(zonedWallTimeToUtcIso(w.date, w.time, tz)) : null);
 const shiftIso = (iso: string | null, deltaMs: number) => (iso && deltaMs ? new Date(Date.parse(iso) + deltaMs).toISOString() : iso);
 
-function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; onDone: () => void }) {
+const draftsOf = (trip: OperatorTripDetail): StopDraft[] => sortedStops(trip).map((st, i) => ({
+  key: st.id,
+  stop_type: st.stop_type,
+  leg_index: st.leg_index ?? 0,
+  rawName: st.location_name ?? st.location?.name ?? '',
+  name: stopName(st, i),
+  locationId: ((st as unknown as { locationId?: string | null }).locationId) ?? null,
+  lat: Number.isFinite(st.location_lat) ? st.location_lat : null,
+  lng: Number.isFinite(st.location_lng) ? st.location_lng : null,
+  planned_arrival: st.planned_arrival,
+  changed: false,
+  reached: isStopReached(st),
+}));
+
+function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: string; onDone: () => void; onTrip: (t: OperatorTripDetail) => void }) {
   const queryClient = useQueryClient();
   const status = trip.status as string;
   // Late but never started counts as not started: times and stops stay open.
@@ -131,19 +147,7 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
   const billingOpen = !['InTransit', 'Completed', 'Invoiced', 'Cancelled'].includes(status) && !monthly;
   const payoutOpen = !['Invoiced', 'Cancelled'].includes(status) && !trip.is_third_party && !hasCoDriver;
 
-  const initialStops = useMemo<StopDraft[]>(() => sortedStops(trip).map((st, i) => ({
-    key: st.id,
-    stop_type: st.stop_type,
-    leg_index: st.leg_index ?? 0,
-    rawName: st.location_name ?? st.location?.name ?? '',
-    name: stopName(st, i),
-    locationId: ((st as unknown as { locationId?: string | null }).locationId) ?? null,
-    lat: Number.isFinite(st.location_lat) ? st.location_lat : null,
-    lng: Number.isFinite(st.location_lng) ? st.location_lng : null,
-    planned_arrival: st.planned_arrival,
-    changed: false,
-    reached: isStopReached(st),
-  })), [trip]);
+  const initialStops = useMemo<StopDraft[]>(() => draftsOf(trip), [trip]);
   const initialStart = useMemo(() => wallOf(trip.planned_start, tz), [trip, tz]);
   const initialEnd = useMemo(() => wallOf(trip.planned_end, tz), [trip, tz]);
   const initialBilling = numText(trip.billing_amount);
@@ -231,6 +235,36 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
   const [kindTo, setKindTo] = useState<UpdateTripRouteInput['rate_category']>(undefined);
   const routeSave = routeOpen ? scheduleChanged || routeChanged || !!kindTo : stopsOpen && (scheduleChanged || routeChanged || !!kindTo);
   const dirty = routeSave || billingChanged || payoutChanged || classChanged || setDayChanged;
+
+  // A stop the driver reached keeps its place, but its times and the stop itself can be changed here
+  // (TestFlight 22 Dec: "make this editable, change the lock"). Saved at once, so this form's own
+  // unsaved changes stay as typed.
+  const [timesStop, setTimesStop] = useState<string | null>(null);
+  const refresh = async () => {
+    try {
+      const fresh = await operatorService.tripById(trip.id);
+      const saved = draftsOf(fresh);
+      const byId = new Map(saved.map((st) => [st.key, st]));
+      setStops((list) => (routeChanged
+        ? list.filter((st) => st.key.startsWith('new') || byId.has(st.key)).map((st) => ({ ...st, reached: byId.get(st.key)?.reached ?? st.reached }))
+        : saved));
+      onTrip(fresh);
+      invalidateOperatorTrips();
+    } catch (e) {
+      Alert.alert('Could not reload the trip', getApiErrorMessage(e));
+    }
+  };
+  const reachedActions = (key: string, label: string) => {
+    const st = sortedStops(trip).find((x) => x.id === key);
+    if (!st) return;
+    tap();
+    if (!stopRemovable(trip, key)) { setTimesStop(key); return; }
+    Alert.alert(label, 'The driver has reached this stop.', [
+      { text: 'Change times', onPress: () => setTimesStop(key) },
+      { text: 'Remove stop', style: 'destructive', onPress: () => askRemoveStop(trip, st, () => { void refresh(); }) },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
 
   const clear = (k: keyof Errors) => errors[k] && setErrors((prev) => ({ ...prev, [k]: undefined }));
 
@@ -524,7 +558,7 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
           {endFollowed && !endTouched ? <Text style={s.hint}>Delivery moved with the pickup, so the trip keeps its length. Tap Delivery to change it.</Text> : null}
         </Section>
 
-        <Section title="Route" Icon={Route} note={routeOpen ? 'Tap a stop to change its place, or its time to change when it happens.' : stopsOpen ? 'Stops the driver has reached are locked.' : undefined}>
+        <Section title="Route" Icon={Route} note={routeOpen ? 'Tap a stop to change its place, or its time to change when it happens.' : stopsOpen ? 'Tap Edit on a stop the driver has reached to change its times or remove it.' : undefined}>
           {dutyBetweenPlaces && stopsOpen ? (
             <View style={s.kindRow}>
               <Text style={s.kindText}>
@@ -556,7 +590,7 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
                     {i < stops.length - 1 ? <View style={s.railLine} /> : null}
                   </View>
                   <TouchableOpacity
-                    style={[s.stopBox, !editable(i) && s.off, errors.route && !st.name.trim() ? { borderColor: Colors.error } : null]}
+                    style={[s.stopBox, !editable(i) && !(st.reached && stopsOpen) && s.off, errors.route && !st.name.trim() ? { borderColor: Colors.error } : null]}
                     activeOpacity={editable(i) ? 0.7 : 1}
                     onPress={() => editable(i) && setStopPicker(st.key)}
                   >
@@ -597,7 +631,11 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
                         </View>
                       ) : null}
                     </View>
-                    {st.reached ? <Lock size={15} color={Colors.gray400} /> : !editable(i) ? null : legEdge(i) ? <MapPin size={16} color={Colors.gray400} /> : (
+                    {st.reached && stopsOpen ? (
+                      <TouchableOpacity style={s.editBtn} onPress={() => reachedActions(st.key, niceName(st.name) || stopLabel(i))} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Edit ${stopLabel(i)}: its times, or remove it`}>
+                        <Text style={s.editBtnText}>Edit</Text>
+                      </TouchableOpacity>
+                    ) : st.reached ? <Lock size={15} color={Colors.gray400} /> : !editable(i) ? null : legEdge(i) ? <MapPin size={16} color={Colors.gray400} /> : (
                       <TouchableOpacity onPress={() => removeStop(st.key)} hitSlop={10} accessibilityLabel={`Remove ${stopLabel(i)}`}>
                         <X size={17} color={Colors.gray500} />
                       </TouchableOpacity>
@@ -704,6 +742,8 @@ function TripForm({ trip, tz, onDone }: { trip: OperatorTripDetail; tz: string; 
         onClose={() => setClassPicker(false)}
       />
 
+      <TripTimesSheet visible={!!timesStop} trip={trip} tz={tz} stopId={timesStop} onClose={() => setTimesStop(null)}
+        onDone={() => { setTimesStop(null); void refresh(); }} onStopRemoved={() => { setTimesStop(null); void refresh(); }} />
       <MovePlanSheet
         visible={!!movePick}
         others={movePick?.others ?? []}
@@ -847,6 +887,8 @@ const s = StyleSheet.create({
   stopTime: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', marginTop: 6, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8, backgroundColor: Colors.gray100 },
   stopTimeMissing: { backgroundColor: '#FEF0C7' },
   stopTimeText: { fontSize: 12, fontWeight: '600', color: Colors.gray600 },
+  editBtn: { height: 30, borderRadius: 9, paddingHorizontal: 12, justifyContent: 'center', borderWidth: 1, borderColor: Colors.gray200, backgroundColor: Colors.white },
+  editBtnText: { fontSize: 12.5, fontWeight: '700', color: Colors.charcoal },
   lofRow: { flexDirection: 'row', gap: 6, marginTop: 6 },
   lofBtn: { paddingHorizontal: 12, paddingVertical: 5, borderRadius: 8, borderWidth: 1, borderColor: Colors.gray200, backgroundColor: '#fff' },
   lofLoad: { borderColor: '#1D4ED8', backgroundColor: '#EFF4FF' },

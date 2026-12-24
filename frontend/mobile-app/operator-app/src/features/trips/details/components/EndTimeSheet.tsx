@@ -8,34 +8,30 @@
  * last screenshot (or last stop time), and the office can pick Now or any time.
  *
  * TRP-0509 (JDL, 16 Dec): the driver did offload 3 on 15 Dec 17:14, went quiet,
- * and tapped the last stop + Finish the next afternoon. The sheet now suggests
- * the time before that silence, and the stops the driver tapped after the end
- * come back with it: moved to the end time, or cleared as not reached — shown
- * before saving, old time struck through, new time beside it.
+ * and tapped the last stop + Finish the next afternoon. The stops the driver
+ * tapped after the chosen end come back with it: moved to the end time, or
+ * cleared as not reached — shown before saving, old time struck through, new
+ * time beside it. (It also suggested "Before the 5.8 h gap"; taken out on
+ * TestFlight 23 Dec: a long drive is a gap too. "Another time" does it.)
  */
 import React, { useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
-import { AlertTriangle, ArrowRight, Camera, Clock3, Hourglass, PenLine } from 'lucide-react-native';
+import { AlertTriangle, ArrowRight, Camera, Clock3, PenLine } from 'lucide-react-native';
 import { isoToWall, stopsPastEnd, type StopsAfterEnd } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { OperatorTripDetail } from '../../../../lib/operator';
-import { beforeSilenceOf, lastDriverTimeOf, sortedStops, stopName, type Formatters } from '../tripDetailsModel';
+import { lastDriverTimeOf, sortedStops, stopName, type Formatters } from '../tripDetailsModel';
 import { INK, MUTED, tap } from './parts';
 import { TimeWheel } from './TimeWheel';
 
-type Pick = 'gap' | 'last' | 'now' | 'other';
+type Pick = 'last' | 'now' | 'other';
 const GREEN = '#15803D';
 const RED = '#B42318';
 const AMBER = '#B54708';
 const DAY = 24 * 3600_000;
 
 const secsOf = (c: string) => { const [h = 0, m = 0, s = 0] = c.split(':').map((x) => Number(x) || 0); return h * 3600 + m * 60 + s; };
-/** "20.6 h" / "45 min" — the length of a silence. */
-const gapText = (ms: number) => {
-  const min = Math.round(ms / 60_000);
-  return min >= 120 ? `${(min / 60).toFixed(1).replace(/\.0$/, '')} h` : `${min} min`;
-};
 const span = (min: number) => {
   const m = Math.max(0, Math.round(min));
   const h = Math.floor(m / 60);
@@ -72,9 +68,7 @@ export function EndTimeSheet({ visible, trip, tz, f, mode, dutyHours, onClose, o
   onSubmit: (endedAt: string, stopsAfterEnd: StopsAfterEnd | null) => Promise<void>;
 }) {
   const last = useMemo(() => lastDriverTimeOf(trip), [trip]);
-  /** The driver's last time before a long silence (forgot to close the trip) — the likely real end. */
-  const quiet = useMemo(() => beforeSilenceOf(trip), [trip]);
-  const [pick, setPick] = useState<Pick>(() => (quiet ? 'gap' : mode === 'edit' ? 'other' : last ? 'last' : 'now'));
+  const [pick, setPick] = useState<Pick>(() => (mode === 'edit' ? 'other' : last ? 'last' : 'now'));
   const [now] = useState(() => new Date().toISOString());
   // "Another time": a day (as any instant on it) and a clock.
   const seed = mode === 'edit' && trip.actual_end ? trip.actual_end : last?.at ?? now;
@@ -87,7 +81,7 @@ export function EndTimeSheet({ visible, trip, tz, f, mode, dutyHours, onClose, o
     const ms = Date.parse(day) + (secsOf(clock) - secsOf(isoToWall(day, tz).clock)) * 1000;
     return new Date(ms).toISOString();
   }, [day, clock, tz]);
-  const chosen = pick === 'gap' && quiet ? quiet.at : pick === 'last' && last ? last.at : pick === 'now' ? now : other;
+  const chosen = pick === 'last' && last ? last.at : pick === 'now' ? now : other;
 
   // Stops the driver tapped after this end: they come back with it (TRP-0509).
   const [after, setAfter] = useState<StopsAfterEnd>('move');
@@ -131,16 +125,9 @@ export function EndTimeSheet({ visible, trip, tz, f, mode, dutyHours, onClose, o
       <ScrollView keyboardShouldPersistTaps="handled">
         <Text style={s.lead}>When did the trip end?</Text>
 
-        {quiet ? (
-          <Option on={pick === 'gap'} onPick={() => setPick('gap')} icon={<Hourglass size={17} color={AMBER} />}
-            title={`Before the ${gapText(quiet.gapMs)} gap`}
-            sub={`${f.dayTime(quiet.at)}${quiet.what ? ` · ${quiet.what}` : ''}`} badge="Suggested" />
-        ) : null}
-        {quiet ? <Text style={s.gapNote}>The driver sent nothing for {gapText(quiet.gapMs)}, then tapped again — they likely forgot to close the trip.</Text> : null}
-
         {last ? (
           <Option on={pick === 'last'} onPick={() => setPick('last')} icon={<Camera size={17} color={INK} />} title={last.kind === 'screenshot' ? 'Last screenshot' : 'Last stop time'}
-            sub={`${f.dayTime(last.at)}${last.what ? ` · ${last.what}` : ''}`} badge={mode === 'confirm' && !quiet ? 'Suggested' : undefined} />
+            sub={`${f.dayTime(last.at)}${last.what ? ` · ${last.what}` : ''}`} badge={mode === 'confirm' ? 'Suggested' : undefined} />
         ) : null}
         <Option on={pick === 'now'} onPick={() => setPick('now')} icon={<Clock3 size={17} color={INK} />} title="Now" sub={f.dayTime(now)} />
         <Option on={pick === 'other'} onPick={() => setPick('other')} icon={<PenLine size={17} color={INK} />} title="Another time" sub={pick === 'other' ? f.dayTime(other) : 'Pick the day and time'} />
@@ -260,7 +247,6 @@ const s = StyleSheet.create({
   primary: { backgroundColor: INK, borderRadius: 14, paddingVertical: 15, alignItems: 'center', marginTop: 14 },
   primaryText: { color: '#fff', fontSize: 16, fontWeight: '800' },
   note: { fontSize: 12, color: MUTED, textAlign: 'center', marginTop: 8, marginBottom: 10 },
-  gapNote: { fontSize: 12, color: AMBER, marginTop: -2, marginBottom: 10, marginHorizontal: 4, lineHeight: 16 },
   after: { borderWidth: 1.5, borderColor: '#FEC84B', backgroundColor: '#FFFCF5', borderRadius: 14, padding: 12, marginTop: 10 },
   afterHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 },
   afterTitle: { fontSize: 14, fontWeight: '800', color: AMBER, flex: 1 },

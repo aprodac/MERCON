@@ -310,6 +310,9 @@ export interface LiveMediaItem {
   gps?: { lat: number; lng: number } | null;
   /** The office moved it to this stop while taking the trip back a step. */
   moved_at?: string | null;
+  /** Who put it on the trip, and who confirmed its time (trip page only; absent from older servers). */
+  uploaded_by?: { kind: 'driver' | 'office' | 'partner'; name: string | null } | null;
+  time_checked_by?: string | null;
 }
 
 /** "Undo driver's step" history on a trip (backend tripController tripStepBacks). */
@@ -698,7 +701,7 @@ export interface RecommendedDriver {
   /** The trip it clashes with (TestFlight 14 Nov: "deleted Rizwan's trips, still Booked" — say which). */
   clashRef?: string | null;
   /** Other trips this driver is still running (any date) — warn, don't block. */
-  openTrips?: Array<{ ref: string | null; status: string }>;
+  openTrips?: Array<{ ref: string | null; status: string; leg?: 1 | 2 | null }>;
 }
 
 /** A 3PL partner's agreed cost for a lane (POST /third-party-providers/rates/match). */
@@ -1023,9 +1026,9 @@ export const operatorService = {
     return data.data as OperatorCustomer;
   },
 
-  async availableDrivers(): Promise<OperatorDriver[]> {
-    const { data } = await api.get('/drivers', { params: { mode: 'lookup', per_page: 100, status: 'Available' } });
-    return (data.data ?? []) as OperatorDriver[];
+  /** Every driver for a trip's picker, whatever they are doing now: the picker says why one can't be picked. */
+  async driversToAssign(): Promise<OperatorDriver[]> {
+    return (await this.driversLookup()) as unknown as OperatorDriver[];
   },
 
   /** Open (not finished) trips planned to start between two instants — for clash checks. */
@@ -1034,9 +1037,9 @@ export const operatorService = {
     return (data.data ?? []) as OperatorTrip[];
   },
 
-  async availableVehicles(): Promise<OperatorVehicle[]> {
-    const { data } = await api.get('/vehicles', { params: { mode: 'lookup', per_page: 100, status: 'Available' } });
-    return (data.data ?? []) as OperatorVehicle[];
+  /** Every truck for a trip's picker, as with driversToAssign. */
+  async vehiclesToAssign(): Promise<OperatorVehicle[]> {
+    return (await this.vehiclesLookup()) as unknown as OperatorVehicle[];
   },
 
   async createTrip(payload: CreateTripInput): Promise<OperatorTripDetail> {
@@ -1514,6 +1517,11 @@ export const operatorService = {
   async logEntryOffStop(tripId: string, entry: string, opts: { keepStop?: boolean } = {}): Promise<{ stop_removed: boolean }> {
     const { data } = await api.delete(`/trips/${tripId}/log/${encodeURIComponent(entry)}/stop`, opts.keepStop ? { params: { keep_stop: 1 } } : undefined);
     return data.data;
+  },
+
+  /** Take a stop with no photo off a running trip, reached or not (one the driver added twice). */
+  async removeTripStop(tripId: string, stopId: string): Promise<void> {
+    await api.delete(`/trips/${tripId}/stops/${stopId}`);
   },
 
   /** Third-party trip: the partner driver's one-trip link, if one is live. */

@@ -37,6 +37,8 @@ import { DetailsTab } from './components/DetailsTab';
 import { ShareSheet, type ShareTarget } from './components/ShareSheet';
 import { MediaViewer, type ViewerItem } from './components/MediaViewer';
 import { DocumentViewer, type ViewerDocument } from '@/features/documents/DocumentViewer';
+import { assignState, isRunning } from './assignOption';
+import { askRemoveStop } from './removeStop';
 import { DriverLog, LogStopSheet, driverLogOf, type LogEntry } from './components/DriverLog';
 import { DutyTimeline, dutyOf } from './components/DutyTimeline';
 import { EndTimeSheet } from './components/EndTimeSheet';
@@ -258,7 +260,7 @@ export default function TripDetailsScreen() {
   useEffect(() => {
     if (!tripLoaded || !assignKind) return;
     let live = true;
-    (assignKind === 'driver' ? operatorService.availableDrivers() : operatorService.availableVehicles())
+    (assignKind === 'driver' ? operatorService.driversToAssign() : operatorService.vehiclesToAssign())
       .then((list) => {
         if (!live) return;
         setPicker(assignKind === 'driver' ? { kind: 'driver', drivers: list as OperatorDriver[] } : { kind: 'truck', vehicles: list as OperatorVehicle[] });
@@ -371,8 +373,8 @@ export default function TripDetailsScreen() {
 
   const openChange = async (kind: 'driver' | 'truck') => {
     try {
-      if (kind === 'driver') setPicker({ kind, drivers: await operatorService.availableDrivers() });
-      else setPicker({ kind, vehicles: await operatorService.availableVehicles() });
+      if (kind === 'driver') setPicker({ kind, drivers: await operatorService.driversToAssign() });
+      else setPicker({ kind, vehicles: await operatorService.vehiclesToAssign() });
       void loadBookings();
     } catch (e) {
       Alert.alert(kind === 'driver' ? 'Could not load drivers' : 'Could not load trucks', getApiErrorMessage(e));
@@ -842,6 +844,7 @@ export default function TripDetailsScreen() {
                 onAddMedia={uploadAtStop}
                 onSetStopTime={(id) => { setTimesStop(id); setCheckingTimes(true); }}
                 onDelayReason={(st) => setDelayStop(st)}
+                onRemoveStop={(st) => askRemoveStop(trip, st, reload)}
               />
             </DutyTimeline>
             </>
@@ -886,6 +889,7 @@ export default function TripDetailsScreen() {
               onAddMedia={uploadAtStop}
                 onSetStopTime={(id) => { setTimesStop(id); setCheckingTimes(true); }}
                 onDelayReason={(st) => setDelayStop(st)}
+                onRemoveStop={(st) => askRemoveStop(trip, st, reload)}
             />
             </>
           ) : (
@@ -989,7 +993,7 @@ export default function TripDetailsScreen() {
           if (delayThenNotify) { setDelayThenNotify(false); setTimeout(() => setShare({ type: 'quick', kind: 'delay' }), 600); }
         }}
         onSaved={reload} saveLabel={delayThenNotify ? 'Save and tell the customer' : undefined} onAddVideo={() => { const st = delayStop; if (st) void uploadAtStop(st); }} />
-      <TripTimesSheet visible={checkingTimes} trip={trip} tz={tz} stopId={timesStop} onClose={() => setCheckingTimes(false)} onDone={reload} />
+      <TripTimesSheet visible={checkingTimes} trip={trip} tz={tz} stopId={timesStop} onClose={() => setCheckingTimes(false)} onDone={reload} onStopRemoved={reload} />
       <MoreSheet
         visible={sheet === 'more'}
         trip={trip}
@@ -1022,18 +1026,20 @@ export default function TripDetailsScreen() {
         title={picker?.kind === 'driver' ? (trip.driver ? 'Change driver' : 'Assign driver') : (trip.vehicle ? 'Change truck' : 'Assign truck')}
         options={
           picker?.kind === 'driver'
-            ? (picker.drivers ?? []).map((d) => withBooking(booked.get(`d:${d.id}`), d.id === trip.driver?.id, tz,
+            // Everyone, free ones first: one who is busy says so instead of being missing (TestFlight 23 Dec).
+            ? (picker.drivers ?? []).map((d) => withState(d.status, trip.status, d.id === trip.driver?.id, booked.get(`d:${d.id}`), tz,
                 { value: d.id, label: niceName(`${d.first_name} ${d.last_name}`), sub: [d.ref_id, d.phone_primary].filter(Boolean).join(' · ') }))
-            : (picker?.vehicles ?? []).map((v) => withBooking(booked.get(`v:${v.id}`), v.id === trip.vehicle?.id, tz,
+                .sort(freeFirst)
+            : (picker?.vehicles ?? []).map((v) => withState(v.status, trip.status, v.id === trip.vehicle?.id, booked.get(`v:${v.id}`), tz,
                 { value: v.id, label: v.plate_number, sub: [v.capacity_kg ? `${Math.round(v.capacity_kg / 1000)} ton` : null, v.asset_type].filter(Boolean).join(' · ') }))
                 // Free trucks first; booked ones stay listed (greyed) so the operator sees why.
-                .sort((a, b) => Number(!!a.disabled) - Number(!!b.disabled))
+                .sort(freeFirst)
         }
         value={picker?.kind === 'driver' ? trip.driver?.id : trip.vehicle?.id}
         onSelect={pickValue}
         onClose={() => setPicker(null)}
         searchPlaceholder={picker?.kind === 'driver' ? 'Search drivers' : 'Search trucks'}
-        emptyText={picker?.kind === 'driver' ? 'No drivers available right now' : 'No trucks available right now'}
+        emptyText={picker?.kind === 'driver' ? 'No drivers found' : 'No trucks found'}
       />
 
       <PickerSheet
@@ -1113,6 +1119,21 @@ const s = StyleSheet.create({
   waitRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4 },
   waitText: { flex: 1, fontSize: 13, fontWeight: '600', color: MUTED },
 });
+
+/** Free, then busy but pickable, then the ones that can't be picked. */
+const pickRank = (o: PickerOption) => (o.disabled ? 2 : o.chips?.length ? 1 : 0);
+const freeFirst = (a: PickerOption, b: PickerOption) => pickRank(a) - pickRank(b);
+
+/** What the driver / truck is doing now ("On a trip now", "Off duty"), or the booking it clashes with. */
+function withState(
+  state: string | null | undefined, tripStatus: string | null | undefined, current: boolean,
+  hit: { ref: string | null; start: string } | undefined, tz: string,
+  option: { value: string; label: string; sub?: string },
+): PickerOption {
+  const row = withBooking(hit, current, tz, option);
+  const now = current || row.disabled ? null : assignState(state, isRunning(tripStatus));
+  return now ? { ...row, disabled: now.disabled, chips: [{ label: now.label, tone: 'warning' }] } : row;
+}
 
 /** A picker row for a driver / truck booked on another open trip over this trip's hours: greyed with "Booked on …". */
 function withBooking(

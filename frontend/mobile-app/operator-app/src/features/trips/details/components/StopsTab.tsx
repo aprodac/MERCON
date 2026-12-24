@@ -2,7 +2,7 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Linking } from 'react-native';
 import { Image } from 'expo-image';
-import { Camera, Check, CheckCheck, Clock3, Image as ImageIcon, ImageOff, MapPin, MessageCircle, Navigation, Play, TriangleAlert, Undo2, Crosshair, ArrowRightLeft, CircleCheck } from 'lucide-react-native';
+import { Camera, Check, CheckCheck, Clock3, Image as ImageIcon, ImageOff, MapPin, MessageCircle, Navigation, Play, TriangleAlert, Undo2, Crosshair, ArrowRightLeft, CircleCheck, Trash2 } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import type { DriverUpdate, LiveMediaItem, OperatorTripDetail, TripPhase } from '../../../../lib/operator';
@@ -13,6 +13,8 @@ import { liveLegOf } from '../../tripLegs';
 import { Card, Chip, INK, MUTED, WA, WA_INK, WA_LIGHT, tap } from './parts';
 import { isAppScreenshot, isDropoff, pendingTimeCheck } from './TripTimesSheet';
 import { driverLogOf } from './DriverLog';
+import { arrivedTooEarly, checkedByText, uploadedByText } from '../assignOption';
+import { stopHasPhotos, stopRemovable } from '../removeStop';
 
 interface Props {
   trip: OperatorTripDetail;
@@ -48,6 +50,8 @@ interface Props {
   onSetStopTime?: (stopId: string) => void;
   /** The office logs why a reached stop was late (TestFlight 14 Nov). */
   onDelayReason?: (st: Stop) => void;
+  /** Take a stop with no photo off the trip, reached or not (one the driver added twice). */
+  onRemoveStop?: (st: Stop) => void;
   /** Inside another card (the customer-app trip's one section): no card of its own. */
   embedded?: boolean;
 }
@@ -68,7 +72,7 @@ const shortDuration = (min: number) => (min < 60 ? `${Math.round(min)}m` : `${(m
 export const needsPin = (st: Stop) =>
   st.location_coordinate_precision !== 'EXACT' || !Number.isFinite(st.location_lat) || !(st.location_lat || st.location_lng);
 
-export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, onSendUpdate, onCheckTimes, onSetPin, onEditStops, focusStopId, onStopLayout, onStepBack, onRestorePhotos, onUndoStepBack, onAddMedia, onSetStopTime, onDelayReason, embedded }: Props) {
+export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, onSendUpdate, onCheckTimes, onSetPin, onEditStops, focusStopId, onStopLayout, onStepBack, onRestorePhotos, onUndoStepBack, onAddMedia, onSetStopTime, onDelayReason, onRemoveStop, embedded }: Props) {
   const Wrap = embedded ? View : Card;
   const allStops = sortedStops(trip);
   // A 10 / 12 h duty: the stops booked at Create ("riyadh" Load) are replaced by the driver's sends
@@ -213,6 +217,8 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
         // Offloading then loading at the same place isn't a drive.
         const samePlace = !!nextSt && stopName(nextSt, i + 1) === stopName(st, i);
         const transit = nextSt?.actual_arrival && leftAt && !samePlace ? (Date.parse(nextSt.actual_arrival) - Date.parse(leftAt)) / 60_000 : null;
+        // Reached before the truck left the stop before it: no time on the road can be shown, so say which time to fix.
+        const tooEarly = i > 0 && !dutyTrip ? arrivedTooEarly(stops[i - 1], st) : null;
         const pinNeeded = (phase === 'planned' || phase === 'active') && !st.actual_arrival && needsPin(st);
         // Driver photos at this stop that carry a GPS fix — a better pin than a guessed one.
         const gpsPhotos = photoPinsForStop(updates, st.id).length;
@@ -311,6 +317,13 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
                 );
               })() : null}
 
+              {tooEarly ? (
+                <TouchableOpacity style={s.early} activeOpacity={0.8} onPress={() => (onSetStopTime ?? onCheckTimes)(st.id)} accessibilityRole="button" accessibilityLabel={`Check the time at ${stopName(st, i)}`}>
+                  <Clock3 size={13} color="#B54708" />
+                  <Text style={s.earlyText}>Arrived before leaving {stopName(stops[i - 1], i - 1)} ({f.time(tooEarly)}). Check the time to see the time taken.</Text>
+                </TouchableOpacity>
+              ) : null}
+
               {delay ? (
                 <View style={s.delay}>
                   <TriangleAlert size={13} color="#912018" />
@@ -378,6 +391,12 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
                     <Text style={s.linkText}>Add photo</Text>
                   </TouchableOpacity>
                 ) : null}
+                {onRemoveStop && phase === 'active' && sets.length === 0 && stopRemovable(trip, st.id) && !stopHasPhotos(trip, st.id) ? (
+                  <TouchableOpacity style={s.link} onPress={() => onRemoveStop(st)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Remove the stop ${stopName(st, i)}`}>
+                    <Trash2 size={13} color="#B42318" />
+                    <Text style={[s.linkText, { color: '#B42318' }]}>Remove stop</Text>
+                  </TouchableOpacity>
+                ) : null}
               </View>
             </View>
           </View>
@@ -441,6 +460,7 @@ function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime, compact }: {
               {uploaded.length ? ` · uploaded ${f.smart(uploaded[uploaded.length - 1])}` : ''}
               {` · ${gps === u.items.length ? 'all geotagged' : gps > 0 ? `${gps} geotagged` : 'no GPS'}`}
             </Text>
+            {uploadedByText(u.items) ? <Text style={s.setMeta} numberOfLines={2}>{uploadedByText(u.items)}</Text> : null}
             {moved > 0 ? (
               <View style={s.movedTag}>
                 <ArrowRightLeft size={11} color="#5B34B0" />
@@ -477,7 +497,7 @@ function PhotoSet({ u, f, onOpen, onSend, timeState, onCheckTime, compact }: {
               <Text style={[s.timeStateTitle, { color: timeState === 'confirmed' ? '#15803D' : ACT }]}>
                 {timeState === 'confirmed' ? 'Time confirmed' : 'Time to confirm'}
               </Text>
-              <Text style={s.timeStateSub}>{timeState === 'confirmed' ? 'Checked on the screenshot' : 'Tap to check it'}</Text>
+              <Text style={s.timeStateSub}>{timeState === 'confirmed' ? (checkedByText(u.items) ? `by ${checkedByText(u.items)}` : 'Checked on the screenshot') : 'Tap to check it'}</Text>
             </View>
           </TouchableOpacity>
         ) : null}
@@ -519,6 +539,7 @@ function CompactSet({ u, f, onOpen, onSend, onRecheck, timeState }: {
         {lateUpload ? <Text style={{ color: '#B54708' }}>{` · uploaded ${f.time(uploaded[uploaded.length - 1])}`}</Text> : null}
         {noGps ? <Text style={{ color: '#B54708' }}> · no GPS</Text> : null}
       </Text>
+      {uploadedByText(u.items) ? <Text style={s.csetMeta} numberOfLines={2}>{uploadedByText(u.items)}</Text> : null}
       <View style={s.thumbs}>
         {shown.map((m, i) => {
           const uri = isVideo(m) ? null : resolveMediaUrl(m.url);
@@ -554,7 +575,7 @@ function CompactSet({ u, f, onOpen, onSend, onRecheck, timeState }: {
       {timeState ? (
         <View style={s.csetTime}>
           {toCheck ? <Clock3 size={13} color={ACT} /> : <CircleCheck size={13} color="#15803D" />}
-          <Text style={[s.csetTimeText, { color: toCheck ? ACT : '#15803D' }]}>{toCheck ? 'Time not confirmed yet' : 'Time confirmed'}</Text>
+          <Text style={[s.csetTimeText, { color: toCheck ? ACT : '#15803D' }]}>{toCheck ? 'Time not confirmed yet' : checkedByText(u.items) ? `Time confirmed by ${checkedByText(u.items)}` : 'Time confirmed'}</Text>
         </View>
       ) : null}
       {sent ? <Text style={s.csetStatus} numberOfLines={1}>{status.text}</Text> : null}
@@ -608,6 +629,8 @@ const s = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
   name: { flex: 1, fontSize: 14, fontWeight: '700', color: INK },
   delay: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 7, backgroundColor: '#FDEDEB', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 6 },
+  early: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 7, backgroundColor: '#FFFAEB', borderRadius: 10, paddingHorizontal: 9, paddingVertical: 6 },
+  earlyText: { flex: 1, fontSize: 12, fontWeight: '600', color: '#B54708' },
   delayText: { flex: 1, fontSize: 12, fontWeight: '600', color: '#912018' },
   hints: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
   hint: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#F4F4F5', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, borderWidth: 1, borderColor: '#E4E4E7' },
