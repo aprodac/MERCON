@@ -12,6 +12,8 @@ import {
   summarizeCustomerExports,
   generateStandardExport,
   previewStandardExport,
+  previewOverallTripSheet,
+  generateOverallTripSheet,
 } from '../controllers/reportTemplateController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
@@ -32,6 +34,10 @@ router.post('/summary', summarizeCustomerExports);
 router.post('/standard/:source', generateStandardExport);
 // What that sheet will hold (columns + first rows), shown before downloading.
 router.post('/standard/:source/preview', previewStandardExport);
+
+// Every company on one sheet, for Mercon itself (it shows trip charges). Body { startDate, endDate }.
+router.post('/overall/preview', previewOverallTripSheet);
+router.post('/overall/generate', generateOverallTripSheet);
 
 router.get('/', listReportTemplates);
 router.get('/:id', getReportTemplate);

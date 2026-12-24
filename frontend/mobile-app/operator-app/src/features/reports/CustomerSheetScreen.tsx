@@ -73,11 +73,21 @@ export default function CustomerSheetScreen() {
     queryFn: () => reportsApi.sheetSummary(all ? undefined : customerId, { startDate: range.start, endDate: range.end }),
     retry: false,
   });
-  const info = summary.data?.[sheetKind];
+  // The overall sheet keeps a monthly set together past midnight, so its count can differ from the calendar day's.
+  const overall = useQuery({
+    queryKey: ['report-preview', 'sheet', 'overall', customerId, sheetKind, range.start, range.end],
+    queryFn: () => reportsApi.overallPreview({ startDate: range.start, endDate: range.end }),
+    enabled: chosen?.key === 'overall',
+    retry: false,
+    staleTime: 60_000,
+  });
+  const onOverall = chosen?.key === 'overall';
+  const waiting = onOverall ? overall.isLoading : summary.isLoading;
+  const info: { rows?: number; amount?: number; closingBalance?: number } | undefined = onOverall ? overall.data : summary.data?.[sheetKind];
   const money = (v?: number) => (v == null ? '—' : `SAR ${Math.round(v).toLocaleString('en-US')}`);
   const figures = sheetKind === 'trips'
-    ? [{ label: 'Trips', value: summary.isLoading ? '…' : String(info?.rows ?? 0) }, { label: 'Total', value: summary.isLoading ? '…' : money(info?.amount) }]
-    : [{ label: 'Entries', value: summary.isLoading ? '…' : String(info?.rows ?? 0) }, { label: 'Closing', value: summary.isLoading ? '…' : money(info?.closingBalance) }];
+    ? [{ label: 'Trips', value: waiting ? '…' : String(info?.rows ?? 0) }, { label: 'Total', value: waiting ? '…' : money(info?.amount) }]
+    : [{ label: 'Entries', value: waiting ? '…' : String(info?.rows ?? 0) }, { label: 'Closing', value: waiting ? '…' : money(info?.closingBalance) }];
   const who = all ? 'All customers' : niceName(customer?.name ?? 'Customer');
   const dayText = new Date(`${day}T12:00:00Z`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
@@ -117,12 +127,12 @@ export default function CustomerSheetScreen() {
             </View>
             <ChevronRight size={16} color={C.faint} />
           </TouchableOpacity>
-          {summary.data && info?.rows === 0 ? <Text style={[f.hint, { color: Colors.warning, fontWeight: '700' }]}>No trips in this period — the file will only have the headings.</Text> : null}
+          {info?.rows === 0 ? <Text style={[f.hint, { color: Colors.warning, fontWeight: '700' }]}>No trips in this period — the file will only have the headings.</Text> : null}
         </Section>
         <Text style={[f.hint, { textAlign: 'center' }]}>You see the sheet before it downloads.</Text>
       </ScrollView>
 
-      <SaveBar primary="Preview & download" onPrimary={() => setPreview(true)} disabled={!chosen} figures={figures} pill={chosen ? { text: chosen.key === 'standard' ? brandText('Mercon sheet') : chosen.tag.startsWith('Shared') ? 'Shared layout' : 'Their layout', tone: 'none' } : null} />
+      <SaveBar primary="Preview & download" onPrimary={() => setPreview(true)} disabled={!chosen} figures={figures} pill={chosen ? { text: chosen.key === 'overall' ? 'Every company' : chosen.key === 'standard' ? brandText('Mercon sheet') : chosen.tag.startsWith('Shared') ? 'Shared layout' : 'Their layout', tone: 'none' } : null} />
 
       {chosen ? (
         <ReportPreview visible={preview} title={sheetKind === 'trips' ? `Trip sheet · ${who}` : `Statement · ${who}`} sub={rangeText(range.start, range.end)}

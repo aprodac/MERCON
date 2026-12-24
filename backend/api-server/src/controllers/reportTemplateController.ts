@@ -14,6 +14,7 @@ import {
 import { inspectTemplate, storedSheetGrid } from '../services/reports/xlsxTemplate/inspect';
 import { generateFromTemplate, type ReportRow } from '../services/reports/xlsxTemplate/splice';
 import { fetchTripRows, TripReportFilters } from '../services/reports/xlsxTemplate/tripReportData';
+import { loadOverallRows, overallColumns, overallTotals, overallWorkbook } from '../services/reports/overallTripSheet';
 import { fetchStatementRows } from '../services/reports/xlsxTemplate/statementData';
 import { fetchRateRows } from '../services/reports/xlsxTemplate/rateData';
 
@@ -728,5 +729,51 @@ export const generateStandardExport = async (req: Request, res: Response) => {
     sendXlsx(res, filename, buffer);
   } catch (error) {
     runFailure(res, error, 'Generate standard export');
+  }
+};
+
+const overallBody = z.object({
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+}).refine((b) => b.startDate <= b.endDate, 'The start date is after the end date');
+const overallFile = (b: { startDate: string; endDate: string }) =>
+  `overall_trip_sheet_${b.startDate === b.endDate ? b.startDate : `${b.startDate}_to_${b.endDate}`}.xlsx`;
+
+/** What the overall trip sheet (every company, services/reports/overallTripSheet) will hold, with its totals. */
+export const previewOverallTripSheet = async (req: Request, res: Response) => {
+  try {
+    const parsed = overallBody.safeParse(req.body ?? {});
+    if (!parsed.success) return validationError(res, parsed.error);
+    const rows = await loadOverallRows(parsed.data);
+    const columns = overallColumns(rows);
+    const totals = overallTotals(rows);
+    const cell = (v: unknown, type: string) =>
+      type === 'money' ? Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }) : type === 'date' ? String(v).split('-').reverse().join('/') : String(v ?? '');
+    res.json({
+      success: true,
+      data: {
+        filename: overallFile(parsed.data), layout: 'Overall trip sheet', rows: rows.length, amount: totals.total, totals,
+        // Trips with no price count as zero on the sheet: named, so the office can fill them in.
+        unpriced: rows.filter((r) => r.billing <= 0).map((r) => r.tripRef).filter(Boolean),
+        sheets: [{
+          name: 'Trip sheet',
+          columns: columns.map((c) => ({ label: c.label, type: c.type })),
+          rows: rows.slice(0, PREVIEW_ROWS).map((r) => columns.map((c) => cell(r[c.key], c.type))),
+          total_rows: rows.length,
+        }],
+      },
+    });
+  } catch (error) {
+    runFailure(res, error, 'Preview overall trip sheet');
+  }
+};
+
+export const generateOverallTripSheet = async (req: Request, res: Response) => {
+  try {
+    const parsed = overallBody.safeParse(req.body ?? {});
+    if (!parsed.success) return validationError(res, parsed.error);
+    sendXlsx(res, overallFile(parsed.data), await overallWorkbook(await loadOverallRows(parsed.data)));
+  } catch (error) {
+    runFailure(res, error, 'Generate overall trip sheet');
   }
 };

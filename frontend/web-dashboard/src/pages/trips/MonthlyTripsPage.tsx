@@ -586,9 +586,10 @@ export default function MonthlyTripsPage() {
               </div>
             )}
           </StatCard>
-          <StatCard label="Billed so far">
+          {/* "of SAR 5,343 planned" left the office asking what it was (voice note 24 Dec): say which trips each amount is for. */}
+          <StatCard label="Value of completed trips">
             <div className="text-xl font-semibold tabular-nums text-slate-900 dark:text-slate-100">{formatMoney(kpis.earned)}</div>
-            <div className="text-[11px] text-slate-400 tabular-nums">of {formatMoney(kpis.expected)} planned</div>
+            <div className="text-[11px] text-slate-400 tabular-nums">{formatMoney(kpis.expected)} when all {kpis.total} are done</div>
           </StatCard>
         </div>
 

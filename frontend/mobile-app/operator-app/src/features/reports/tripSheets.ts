@@ -97,7 +97,17 @@ export function useSheetChoices(opts: { customerId: string; customerName?: strin
       preview: () => reportsApi.standardPreview(kind, body),
       download: () => shareReportPost(`/report-templates/standard/${kind}`, body, base),
     };
-    return kind === 'trips' ? [mercon, ...layouts] : [...layouts, mercon];
+    // Every company, in the office's own trip sheet layout (owner, 24 Dec). Not for a customer: it has the trip charges.
+    const overall: SheetChoice = {
+      key: 'overall',
+      layout: 'Overall trip sheet',
+      cache: 'overall',
+      tag: 'Office only: shows trip charges',
+      preview: () => reportsApi.overallPreview(run),
+      download: () => shareReportPost('/report-templates/overall/generate', run, `overall-trip-sheet-${stamp}`),
+    };
+    if (kind !== 'trips') return [...layouts, mercon];
+    return all ? [overall, mercon, ...layouts] : [mercon, ...layouts];
   }, [formats.data, kind, all, customerId, customerName, start, end, columns]);
 
   return { choices, loading: formats.isLoading };
