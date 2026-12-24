@@ -20,6 +20,8 @@ import { computeMonthlyTripSearchRelevance } from '@/components/trips/monthly/mo
 import { buildBookings, buildGroups, CELL_STYLES, OVERDUE_CELL, companiesOf, extraDays, isOverdue, localDay, totalsOf, tripCellState, type CellState } from '@/components/trips/monthly/monthlyGrid';
 import ExtraTripsList from '@/components/trips/monthly/ExtraTripsList';
 import { LIVE_BOARD } from '@/components/trips/monthly/monthlySets';
+import OverallSheetMenuItems from '@/components/trips/OverallSheetMenuItems';
+import { addDays as addYmd } from '@/pages/reports/delayReportFormat';
 import DailySetsPanel from '@/components/trips/monthly/DailySetsPanel';
 import { useAssignmentLookups } from '@/components/trips/monthly/useAssignmentLookups';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
@@ -481,6 +483,7 @@ export default function MonthlyTripsPage() {
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56 p-1.5 shadow-lg border border-slate-200 bg-white rounded-xl">
+                <OverallSheetMenuItems periods={[{ label: monthLabel(month), start: `${month}-01`, end: addYmd(`${shiftMonth(month, 1)}-01`, -1) }]} />
                 <DropdownMenuItem
                   onClick={() => handleExport('excel')}
                   disabled={exportRows.length === 0}

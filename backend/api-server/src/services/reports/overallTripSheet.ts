@@ -251,7 +251,9 @@ export const overallTotals = (rows: OverallRow[]) => {
   return { waiting: sum('waiting'), stops: sum('stops'), other: sum('other'), billing: sum('billing'), total: sum('total'), trip_charges: sum('trip_charges'), balance: sum('balance') };
 };
 
-const PURPLE = 'FFB1A0C7';
+/** Mercon orange, as the other Mercon sheets, in place of the office's purple (owner, 24 Dec); everything else is as on their sheet. */
+const BRAND = 'FFE8450F';
+const WHITE = 'FFFFFFFF';
 const RED = 'FFC00000';
 
 export async function overallWorkbook(rows: OverallRow[]): Promise<Buffer> {
@@ -264,7 +266,7 @@ export async function overallWorkbook(rows: OverallRow[]): Promise<Buffer> {
   ws.columns = cols.map((c) => ({ width: c.width }));
   const thin = { style: 'thin' as const, color: { argb: 'FF000000' } };
   const box = { top: thin, bottom: thin, left: thin, right: thin };
-  const fill = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: PURPLE } };
+  const fill = { type: 'pattern' as const, pattern: 'solid' as const, fgColor: { argb: BRAND } };
   const letter = (key: keyof OverallRow) => ws.getColumn(cols.findIndex((c) => c.key === key) + 1).letter;
   const L = { waiting: letter('waiting'), billing: letter('billing'), total: letter('total'), cost: letter('trip_charges') };
 
@@ -273,7 +275,7 @@ export async function overallWorkbook(rows: OverallRow[]): Promise<Buffer> {
   cols.forEach((c, i) => {
     const cell = head.getCell(i + 1);
     cell.value = c.label;
-    cell.font = { name: 'Cambria', size: 11, bold: true };
+    cell.font = { name: 'Cambria', size: 11, bold: true, color: { argb: WHITE } };
     cell.fill = fill;
     cell.border = box;
     cell.alignment = { vertical: 'middle', horizontal: c.center || c.key === 'receiver' ? 'center' : 'left', wrapText: true };
@@ -311,7 +313,7 @@ export async function overallWorkbook(rows: OverallRow[]): Promise<Buffer> {
     const sum = totals[c.key as keyof typeof totals];
     cell.value = rows.length ? { formula: `SUM(${ws.getColumn(i + 1).letter}2:${ws.getColumn(i + 1).letter}${last})`, result: sum } : 0;
     cell.numFmt = Number.isInteger(sum) ? '0' : '0.00';
-    cell.font = { name: 'Cambria', size: 14, bold: true };
+    cell.font = { name: 'Cambria', size: 14, bold: true, color: { argb: WHITE } };
     cell.fill = fill;
     cell.alignment = { vertical: 'middle', horizontal: 'left' };
   });

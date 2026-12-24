@@ -11,7 +11,7 @@ import { AlertTriangle, ChevronLeft, ChevronRight, Download, Loader2 } from 'luc
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { reportTemplateService } from '@/services/reportTemplateService';
-import { formatMoney } from '@/components/trips/monthly/monthlyBoardUtils';
+import { formatMoney, shiftMonth } from '@/components/trips/monthly/monthlyBoardUtils';
 import { useDeploymentTimezone } from '@/lib/datetime';
 import { addDays, fmtRange, resolvePeriod, todayIn } from './delayReportFormat';
 
@@ -33,6 +33,13 @@ export default function OverallTripSheetPage() {
   const periodId = from && to ? 'custom' : PERIODS.find((p) => p.id === params.get('period'))?.id ?? 'today';
   const { start, end } = resolvePeriod(periodId, tz, from, to);
   const oneDay = start === end;
+  // The arrows step by day, or by whole month when the sheet starts on a 1st.
+  const byMonth = !oneDay && start.endsWith('-01') && start.slice(0, 7) === end.slice(0, 7);
+  const step = (n: number) => {
+    if (!byMonth) return pick(addDays(start, n), addDays(start, n));
+    const m = shiftMonth(start.slice(0, 7), n);
+    pick(`${m}-01`, addDays(`${shiftMonth(m, 1)}-01`, -1));
+  };
 
   const pick = (s: string, e: string) => { if (s && e) setParams(s <= e ? { from: s, to: e } : { from: s, to: s }, { replace: true }); };
   const range = { startDate: start, endDate: end };
@@ -69,11 +76,11 @@ export default function OverallTripSheetPage() {
               className={`h-9 rounded-xl px-3 text-xs font-bold ${periodId === p.id ? 'bg-ink text-white' : 'text-subtle hover:bg-black/[0.03]'}`}>{p.label}</button>
           ))}
           <span className="mx-1 h-5 w-px bg-black/[0.08]" />
-          {oneDay && <button type="button" aria-label="Day before" className={arrow} onClick={() => pick(addDays(start, -1), addDays(start, -1))}><ChevronLeft size={15} /></button>}
+          {(oneDay || byMonth) && <button type="button" aria-label={byMonth ? 'Month before' : 'Day before'} className={arrow} onClick={() => step(-1)}><ChevronLeft size={15} /></button>}
           <input type="date" aria-label="From" className={input} value={start} onChange={(e) => pick(e.target.value, oneDay ? e.target.value : end)} />
           <span className="text-xs text-subtle">to</span>
           <input type="date" aria-label="To" className={input} value={end} min={start} onChange={(e) => pick(start, e.target.value)} />
-          {oneDay && <button type="button" aria-label="Day after" className={arrow} onClick={() => pick(addDays(start, 1), addDays(start, 1))}><ChevronRight size={15} /></button>}
+          {(oneDay || byMonth) && <button type="button" aria-label={byMonth ? 'Month after' : 'Day after'} className={arrow} onClick={() => step(1)}><ChevronRight size={15} /></button>}
           {start === todayIn(tz) && oneDay && <span className="text-xs text-subtle">Today</span>}
           <button type="button" onClick={download} disabled={busy || !data?.rows}
             className="ms-auto inline-flex h-9 items-center gap-2 rounded-xl bg-brand px-4 text-xs font-bold text-white disabled:opacity-40">
@@ -110,7 +117,7 @@ export default function OverallTripSheetPage() {
             <div className="overflow-auto max-h-[70vh]">
               <table className="w-full border-collapse text-[11px]">
                 <thead className="sticky top-0 z-10">
-                  <tr>{sheet.columns.map((c) => <th key={c.label} className="border border-black/20 bg-[#B1A0C7] px-1.5 py-2 text-left font-bold text-black">{c.label}</th>)}</tr>
+                  <tr>{sheet.columns.map((c) => <th key={c.label} className="border border-black/20 bg-brand px-1.5 py-2 text-left font-bold text-white">{c.label}</th>)}</tr>
                 </thead>
                 <tbody>
                   {sheet.rows.map((r, i) => (
