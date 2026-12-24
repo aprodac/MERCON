@@ -12,7 +12,8 @@ import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import { operatorService, type OperatorTripDetail, type OperatorTripDocument } from '../../../../lib/operator';
-import { sortedStops, stopName } from '../tripDetailsModel';
+import { sortedStops, stopName, type Stop } from '../tripDetailsModel';
+import { askRemoveStop, stopRemovable } from '../removeStop';
 import { ACTION, INK, MUTED } from './parts';
 import { TimeWheel } from './TimeWheel';
 import { ZoomableImage } from '../../../../components/ZoomableImage';
@@ -34,6 +35,8 @@ interface Props {
   stopId?: string | null;
   onClose: () => void;
   onDone: () => void;
+  /** "Remove stop" (TestFlight 23 Dec: "In edit times, remove stop option"); called once the stop is off the trip. */
+  onStopRemoved?: () => void;
   /** Shown on top — the trip, when the check is opened away from the trip page. */
   header?: React.ReactNode;
 }
@@ -42,7 +45,7 @@ type Field = 'arrival' | 'departure';
 const FIELDS: Field[] = ['arrival', 'departure'];
 const FIELD_LABEL: Record<Field, string> = { arrival: 'Arrived', departure: 'Left' };
 
-export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, header }: Props) {
+export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, onStopRemoved, header }: Props) {
   const stops = useMemo(() => sortedStops(trip), [trip]);
   // In the order the driver sent them, first one first (TestFlight 23 Oct: "the 4th one is actually the first").
   const allShots = useMemo(
@@ -161,6 +164,8 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
   const set = (stopId: string, field: Field, value: string) =>
     setTyped((t) => ({ ...t, [stopId]: { ...(t[stopId] ?? { arrival: '', departure: '' }), [field]: value } }));
   /** Remove a stop's recorded times, or bring them back. */
+  const canRemove = (st: Stop) => !!onStopRemoved && stopRemovable(trip, st.id);
+  const removeStop = (st: Stop) => askRemoveStop(trip, st, () => { setActive(null); setOnlyStop(null); setShotIdx(0); onStopRemoved?.(); });
   const removeTimes = (stopId: string, on: boolean) => {
     setRemoved((r) => { const n = { ...r }; if (on) n[stopId] = true; else delete n[stopId]; return n; });
     if (on) {
@@ -413,6 +418,12 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
                   <Text style={s.hint} numberOfLines={1}>
                     {st.actual_arrival ? `tapped ${clock(st.actual_arrival)?.slice(0, 5)}${st.actual_departure ? `–${clock(st.actual_departure)?.slice(0, 5)}` : ''}` : 'not reached'}
                   </Text>
+                  {/* A planned stop the truck never went to: off the trip from here (TestFlight 23 Dec). */}
+                  {!st.actual_arrival && canRemove(st) ? (
+                    <TouchableOpacity onPress={() => removeStop(st)} hitSlop={{ top: 4, bottom: 8, right: 8 }} accessibilityRole="button" accessibilityLabel={`Remove the stop ${stopName(st, i)}`} style={{ alignSelf: 'flex-start' }}>
+                      <Text style={[s.link, { color: '#B42318' }]}>Remove stop</Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </View>
                 {FIELDS.map((field, f) => {
                   if (hidden(i * 2 + f)) return <View key={field} style={s.col} />;
@@ -488,6 +499,11 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, hea
                 </TouchableOpacity>
               ) : null}
             </View>
+            {canRemove(st) && !removed[st.id] ? (
+              <TouchableOpacity onPress={() => removeStop(st)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Remove the stop ${stopName(st, i)}`} style={{ alignSelf: 'flex-start', marginBottom: 6 }}>
+                <Text style={[s.link, { color: '#B42318' }]}>Remove stop</Text>
+              </TouchableOpacity>
+            ) : null}
             {/* This stop's two times side by side, each with its day, so "22:46 on 7 Nov → 05:00 on
                 8 Nov" reads at a glance. Tap one to edit it. */}
             <View style={s.tabs}>

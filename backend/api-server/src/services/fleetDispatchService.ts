@@ -2,7 +2,7 @@ import { approvedLeaveBetween, dayOf, leaveLabel, rangeText, tripDaySpan } from 
 import { deploymentTimezone } from './sameDayTrips';
 import { prisma } from '../db';
 import { AssignmentType, AssignmentEntityType } from '@prisma/client';
-import { transitPlan, stopVerdict, tripWindow, DISPATCH_RULES, rankDrivers, type DriverFacts, type DriverGroup, type DriverReason } from '@mercon/shared-types';
+import { isDutyCategory, liveLegOf, splitLegs, transitPlan, stopVerdict, tripWindow, DISPATCH_RULES, rankDrivers, type DriverFacts, type DriverGroup, type DriverReason } from '@mercon/shared-types';
 import { isUuid } from '../utils/uuid';
 
 export interface DriverRecommendation {
@@ -40,7 +40,7 @@ export interface TripDriverRecommendationItem {
    * their date — a trip stuck "Delayed" since last month doesn't clash by date but
    * the driver is still on it. The picker warns; booking is still allowed.
    */
-  openTrips?: Array<{ ref: string | null; status: string }>;
+  openTrips?: Array<{ ref: string | null; status: string; leg?: 1 | 2 | null }>;
 }
 
 export interface VehicleRecommendation {
@@ -131,10 +131,19 @@ export async function getRecommendedDriversForTrip(params: {
       OR: [{ driverId: { in: driverIds } }, { co_driver_id: { in: driverIds } }],
     },
     orderBy: { planned_start: 'asc' },
-    select: { ref_id: true, status: true, driverId: true, co_driver_id: true },
+    select: {
+      ref_id: true, status: true, driverId: true, co_driver_id: true, actual_start: true, driver_workflow_state: true, rate_category: true,
+      stops: {
+        where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' },
+        select: { stop_sequence: true, stop_type: true, leg_index: true, location_name: true, locationId: true, actual_arrival: true, actual_departure: true },
+      },
+    },
   });
+  // Which leg they are on: one on the way back is free soon (TestFlight 23 Dec: "Show which leg returning").
   const openTripsOf = (driverId: string) =>
-    runningTrips.filter((t) => t.driverId === driverId || t.co_driver_id === driverId).map((t) => ({ ref: t.ref_id, status: t.status as string }));
+    runningTrips.filter((t) => t.driverId === driverId || t.co_driver_id === driverId).map((t) => ({
+      ref: t.ref_id, status: t.status as string, leg: isDutyCategory(t.rate_category) ? null : liveLegOf(splitLegs(t.stops, t.rate_category), t.status, t),
+    }));
 
   const [nearTrips, previousTrips, history, maintenance] = await Promise.all([
     // Active trips around this one — for the clash check (driver or co-driver).

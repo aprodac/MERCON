@@ -298,6 +298,25 @@ export function dutyStopsShown<S extends { id?: string; actual_arrival?: unknown
 }
 
 /**
+ * Can this stop be taken off a running trip, reached or not? (A stop the driver added twice —
+ * TestFlight 22 Dec, TRP-0578.) Not where a leg starts or ends, and a duty keeps at least one.
+ * Photos on it, and whether the driver runs the trip as a trip log, are checked by the caller.
+ */
+export function canRemoveStop(
+  trip: { status?: string | null; stops: Array<{ id: string; leg_index?: number | null; stop_sequence?: number | null }> },
+  stopId: string,
+  duty: boolean,
+): boolean {
+  if (stopsEditMode(trip.status) === 'locked') return false;
+  const sorted = [...trip.stops].sort((a, b) => (a.stop_sequence ?? 0) - (b.stop_sequence ?? 0));
+  const stop = sorted.find((s) => s.id === stopId);
+  if (!stop) return false;
+  if (duty) return sorted.length > 1;
+  const leg = sorted.filter((s) => (s.leg_index ?? 0) === (stop.leg_index ?? 0));
+  return leg[0].id !== stopId && leg[leg.length - 1].id !== stopId;
+}
+
+/**
  * When a 10 / 12 hours duty ends: its real start + its hours once started (TestFlight 9 Nov:
  * "Kashif started at 20:01, 10 hours duty, it should end at 06:01 but shows 08:00" — the
  * planned end was shown). Not started yet: the planned start + its hours, else the planned end.

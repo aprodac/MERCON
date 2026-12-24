@@ -105,7 +105,8 @@ function Card({ row, onOpen, onCheck, onAddTime, onActions, showCustomer, picked
           <Text style={s.route} numberOfLines={2}>{showCustomer && row.customerName ? `${niceName(row.customerName)} · ` : ''}{cleanRoute(row.headline)}</Text>
         </View>
         <View style={s.timeCol}>
-          <Text style={[s.time, { color: k.color }]}>{row.time}</Text>
+          {/* The loading time is one colour on every card (TestFlight 23 Dec: "why another colour?"); the pill has the status. */}
+          <Text style={[s.time, { color: INK }]}>{row.time}</Text>
           {row.afterMidnight ? <Text style={s.nextDay}>+1 day</Text> : row.dayBefore ? <Text style={s.nextDay}>day before</Text> : null}
           {row.startedAt ? <Text style={s.started} numberOfLines={1}>{`Started ${row.startedAt}`}</Text> : null}
         </View>

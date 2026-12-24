@@ -368,7 +368,8 @@ export default function VehicleDetailsScreen() {
 
               {/* Who drives it — assign right here when nobody does */}
               <Card>
-                <SectionLabel>Driver</SectionLabel>
+                {/* The truck's own driver; today's trip may have another (TestFlight 23 Dec, LSA-3999). */}
+                <SectionLabel>{driver && v.trips.current?.driver && v.trips.current.driver.id !== driver.id ? 'Usual driver · not on this trip' : 'Driver'}</SectionLabel>
                 {driver ? (
                   <TouchableOpacity style={s.row} activeOpacity={0.7} onPress={() => router.push({ pathname: '/driver-details', params: { id: driver.id } })}>
                     <DriverAvatar initials={initialsOf(fullName(driver))} avatarUrl={v.driverPhoto} size={44} />
@@ -669,6 +670,7 @@ function TripNow({ trip, upcoming, onOpen }: { trip: VehicleTrip; upcoming: bool
           <ChevronRight size={18} color="#A1A1AA" />
         </View>
 
+        {trip.driver ? <Text style={[s.sub, { marginTop: 10 }]} numberOfLines={1}>Driver on this trip: <Text style={{ color: INK, fontWeight: '600' }}>{niceName(`${trip.driver.first_name} ${trip.driver.last_name}`)}</Text></Text> : null}
         <View style={s.tripFoot}>
           <Text style={[s.sub, { flex: 1 }]} numberOfLines={1}>{meta}</Text>
           {!upcoming && total > 0 ? (

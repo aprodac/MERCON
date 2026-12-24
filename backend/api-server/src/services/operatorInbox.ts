@@ -273,6 +273,37 @@ export async function loadTripDriverUpdates(db: PrismaClient, tripId: string): P
   return loadUpdatesWhere(db, { entity_id: tripId });
 }
 
+/** Who put a photo on the trip, and who confirmed the time on it. */
+export interface MediaPeople { uploaded_by: { kind: 'driver' | 'office' | 'partner'; name: string | null } | null; time_checked_by: string | null }
+
+/**
+ * For the office's trip page only — never on a customer link: who uploaded each photo and who
+ * confirmed its time (TestFlight 22 Dec: "if uploaded by driver say (uploaded by driver), if by
+ * operator then say his name, also mention who confirmed the time"). Keyed by photo id.
+ */
+export async function loadMediaPeople(db: PrismaClient, tripId: string): Promise<Map<string, MediaPeople>> {
+  const docs = await db.document.findMany({
+    where: { entity_type: 'Trip', entity_id: tripId, deletedAt: null, doc_type: { in: ['POD', 'Waybill'] } },
+    select: { id: true, created_by: true, status: true, verified_by: true, ai_extracted_json: true, files: { where: { deletedAt: null }, select: { id: true } } },
+  });
+  const userIds = [...new Set(docs.flatMap((d) => [d.created_by, d.verified_by]).filter((x): x is string => !!x))];
+  const users = userIds.length ? await db.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true, username: true, role: true } }) : [];
+  const byId = new Map(users.map((u) => [u.id, u]));
+  const nameOf = (id: string | null) => { const u = id ? byId.get(id) : undefined; return u ? u.name || u.username || null : null; };
+  const out = new Map<string, MediaPeople>();
+  for (const d of docs) {
+    const m = (d.ai_extracted_json ?? {}) as Record<string, unknown>;
+    const office = m.source === 'office' || m.added_by_office === true || (typeof m.log_entry === 'string' && m.log_entry.startsWith('office-'));
+    const role = d.created_by ? byId.get(d.created_by)?.role : undefined;
+    const uploaded_by: MediaPeople['uploaded_by'] = m.source === 'partner_link' ? { kind: 'partner', name: null }
+      : office || (role && role !== 'Driver') ? { kind: 'office', name: nameOf(d.created_by) }
+      : role === 'Driver' || typeof m.operation === 'string' ? { kind: 'driver', name: null } : null;
+    const people = { uploaded_by, time_checked_by: d.status === 'Verified' ? nameOf(d.verified_by) : null };
+    for (const id of [d.id, ...d.files.map((f) => f.id)]) out.set(id, people);
+  }
+  return out;
+}
+
 async function loadUpdatesWhere(
   db: PrismaClient,
   extra: { createdAt?: { gte: Date }; entity_id?: string },

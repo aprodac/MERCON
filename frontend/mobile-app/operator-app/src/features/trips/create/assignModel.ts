@@ -74,7 +74,7 @@ export function driverChoices(
       if (!unavailable && openTrips.length) {
         const first = openTrips[0];
         chips.push({
-          label: `Still on ${first.ref ?? 'a trip'} (${first.status === 'InTransit' ? 'In transit' : first.status})${openTrips.length > 1 ? ` +${openTrips.length - 1}` : ''}`,
+          label: `Still on ${first.ref ?? 'a trip'} (${first.leg === 2 ? 'Leg 2 returning' : first.leg === 1 ? 'Leg 1 going' : first.status === 'InTransit' ? 'In transit' : first.status})${openTrips.length > 1 ? ` +${openTrips.length - 1}` : ''}`,
           tone: 'warning',
         });
       }

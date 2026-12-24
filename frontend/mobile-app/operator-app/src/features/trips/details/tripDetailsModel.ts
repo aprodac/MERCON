@@ -8,7 +8,7 @@ import { projectStop, type LiveArrival, type StopProjection } from './stopProjec
 import { stageTitle } from '../../dashboard/actions/actionModel';
 import { tone as uiTone, type Tone as UiTone } from '@/ui/tokens';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import { dutyEndsAt, dutyHours, dutyStopsShown, formatTripStatusMessage, haltActivityLabel, truckStandingAt, customerPlaceName, insertByTime, renumberDutyStops, TRANSIT_GRACE_MIN, routeStops, stopVerdict, transitLegs, transitPlan, tripTransitVerdict, tripLogEntries, silenceBeforeLast, type StatusTrip, type TripLogEntry, tripDutyCategory } from '@mercon/shared-types';
+import { dutyEndsAt, dutyHours, dutyStopsShown, formatTripStatusMessage, haltActivityLabel, truckStandingAt, customerPlaceName, insertByTime, renumberDutyStops, TRANSIT_GRACE_MIN, routeStops, stopVerdict, transitLegs, transitPlan, tripTransitVerdict, tripLogEntries, type StatusTrip, type TripLogEntry, tripDutyCategory } from '@mercon/shared-types';
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
 import { niceName } from '../create/components/ui';
 import { legLabel, liveLegOf, splitLegs } from '../tripLegs';
@@ -977,40 +977,4 @@ export function lastDriverTimeOf(trip: OperatorTripDetail, now = Date.now()): { 
   });
   const b = best as { ms: number; kind: 'screenshot' | 'stop'; what: string | null } | null;
   return b ? { at: new Date(b.ms).toISOString(), kind: b.kind, what: b.what } : null;
-}
-
-/** A driver time with what it was: a stop tap, or a screenshot / photo send (and its stop). */
-export interface DriverTime { at: string; kind: 'screenshot' | 'stop'; what: string | null }
-
-/** Every time the driver recorded on the trip — stop taps and sends — up to now, in no order. */
-export function driverTimesOf(trip: OperatorTripDetail, now = Date.now()): DriverTime[] {
-  const stops = sortedStops(trip);
-  const out: DriverTime[] = [];
-  const add = (iso: string | null | undefined, kind: DriverTime['kind'], what: string | null) => {
-    const ms = iso ? Date.parse(iso) : NaN;
-    if (Number.isFinite(ms) && ms <= now) out.push({ at: new Date(ms).toISOString(), kind, what });
-  };
-  for (const e of tripLogEntries(trip.documents ?? [])) {
-    const i = e.stop_id ? stops.findIndex((s) => s.id === e.stop_id) : -1;
-    add(e.at, 'screenshot', i >= 0 ? stopName(stops[i], i) : e.place ? `near ${e.place}` : null);
-  }
-  stops.forEach((s, i) => {
-    add(s.actual_arrival, 'stop', stopName(s, i));
-    add(s.actual_departure, 'stop', stopName(s, i));
-  });
-  return out;
-}
-
-/** A silence this long before the driver's last tap means the trip most likely ended before it. */
-export const DRIVER_SILENCE_MS = 3 * 3600_000;
-
-/**
- * The driver's last time before a long silence: they stopped sending, then
- * tapped the last stop / Finish hours later because they forgot to close the
- * trip (TRP-0509: offload 3 at 15 Dec 17:19, then "Riyadh" 16 Dec 13:53). The
- * end time sheet suggests it as the real end. Null when there is no such gap.
- */
-export function beforeSilenceOf(trip: OperatorTripDetail, now = Date.now()): (DriverTime & { gapMs: number }) | null {
-  const g = silenceBeforeLast(driverTimesOf(trip, now), DRIVER_SILENCE_MS);
-  return g ? { ...g.before, gapMs: g.gapMs } : null;
 }

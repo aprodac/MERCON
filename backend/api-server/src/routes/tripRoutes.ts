@@ -8,7 +8,7 @@ import {
 import { exportTrips } from '../controllers/tripExportController';
 import { getTripTrackingLink, getTripTrackingLinks, trackingLinkBody, trackingLinksBody } from '../controllers/trackingController';
 import { idParam, logEntryToStopBody } from '../schemas';
-import { autoCheckTripLog, readTripLogEntry, deleteTripPhoto, logEntryOffStop, logEntryToStop, moveTripPhoto } from '../controllers/tripLogController';
+import { autoCheckTripLog, readTripLogEntry, deleteTripPhoto, deleteTripStop, logEntryOffStop, logEntryToStop, moveTripPhoto } from '../controllers/tripLogController';
 import { getTripDriverTrail } from '../controllers/driverPhoneController';
 import { addPartnerStep, createPartnerLink, getPartnerLink, getPartnerWatch, partnerPhotoUpload, revokePartnerLink } from '../controllers/partnerLinkController';
 import { authenticateJWT } from '../middlewares/auth';
@@ -120,6 +120,8 @@ router.post('/:id/extra-stop', validate({ body: extraStopChargeBody }), addExtra
 // the trip is still running — a wrong address is exactly what needs fixing
 // mid-trip — and refused once it's completed, invoiced or cancelled.
 router.patch('/:id/stops/:stopId', validate({ body: updateTripStopBody }), updateTripStop);
+// Remove a stop with no photo on it, reached or not (a duplicate the driver added).
+router.delete('/:id/stops/:stopId', deleteTripStop);
 // Pin a stop exactly (and its customer location + other open trips going there).
 router.post('/:id/stops/:stopId/pin', validate({ body: pinBody }), pinStop);
 

@@ -21,6 +21,7 @@
  * with the existing log-entry endpoints, so invoices, the customer status message
  * and every report keep reading stops as before.
  */
+import { stopRemovable } from '../removeStop';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert } from 'react-native';
 import { Check, ChevronRight, CircleCheck, Clock3, Copy, MessageCircle, ScanText, Sparkles, Trash2 } from 'lucide-react-native';
@@ -502,6 +503,8 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   const futureTime = isFuture(arrive) ? 'Arrived' : loading && isFuture(depart) ? 'Left' : withOff && isFuture(offAlso) ? 'The offload' : null;
   /** Reached stops no screenshot is on: they are not in this check, so their times open from its foot. */
   const bareStops = stops.filter((st) => st.actual_arrival && !rows.some((r) => r.stop?.id === st.id)).length;
+  /** A duty's booked stop never reached is hidden from the Stops list: its times, or taking it off, open from here (TestFlight 23 Dec). */
+  const leftOver = duty ? stops.filter((st) => !st.actual_arrival && stopRemovable(trip, st.id)).length : 0;
   const cantSave = departBad || offBad || !!futureTime;
   const readArrive = rd?.arrive_at && clock(rd.arrive_at) !== clock(arrive) ? rd.arrive_at : null;
   const readDepart = loading && rd?.depart_at && clock(rd.depart_at) !== clock(depart) ? rd.depart_at : null;
@@ -897,6 +900,11 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
         {onStopTimes && bareStops ? (
           <TouchableOpacity style={s.bareStops} onPress={() => { tap(); onStopTimes(); }} accessibilityRole="button">
             <Text style={s.bareStopsText}>{`${bareStops} stop${bareStops === 1 ? '' : 's'} without a ${noun} · Edit ${bareStops === 1 ? 'its' : 'their'} times`}</Text>
+            <ChevronRight size={15} color="#2563EB" />
+          </TouchableOpacity>
+        ) : onStopTimes && leftOver ? (
+          <TouchableOpacity style={s.bareStops} onPress={() => { tap(); onStopTimes(); }} accessibilityRole="button">
+            <Text style={s.bareStopsText}>{`${leftOver} stop${leftOver === 1 ? '' : 's'} not reached · Set the time or remove ${leftOver === 1 ? 'it' : 'them'}`}</Text>
             <ChevronRight size={15} color="#2563EB" />
           </TouchableOpacity>
         ) : null}

@@ -15,6 +15,7 @@ import { logger } from '../utils/logger';
 import { isUuid } from '../utils/uuid';
 import { resolveTripId } from './tripController';
 import { PlaceLogError, adoptStopScreenshot, placeLogEntry, unplaceLogEntry, type PlaceLogInput } from '../services/tripLogPlace';
+import { removeTripStop } from '../services/removeTripStop';
 import { trashDocuments } from './documentController';
 import { logAuditEvent } from '../services/auditService';
 
@@ -89,6 +90,23 @@ export const deleteTripPhoto = async (req: Request, res: Response) => {
   } catch (error) {
     logger.error({ err: error }, 'deleteTripPhoto error:');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to delete the photo' } });
+  }
+};
+
+/** DELETE /trips/:id/stops/:stopId — the office removes a stop with no photo on it, e.g. one the driver added twice (services/removeTripStop). */
+export const deleteTripStop = async (req: Request, res: Response) => {
+  try {
+    const raw = req.params.id as string;
+    const stopId = req.params.stopId as string;
+    const tripId = isUuid(raw) ? raw : await resolveTripId(raw);
+    if (!tripId || !isUuid(stopId)) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Stop not found on this trip' } });
+    const removed = await removeTripStop(prisma, tripId, stopId);
+    await logAuditEvent({ req, action: 'TRIP_STOP_REMOVED', entityType: 'Trip', entityId: tripId, metadata: { stop: { ...removed } } });
+    res.json({ success: true, data: { id: removed.id } });
+  } catch (error) {
+    if (error instanceof PlaceLogError) return res.status(error.status).json({ success: false, error: { code: error.code, message: error.message } });
+    logger.error({ err: error }, 'deleteTripStop error:');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to remove the stop' } });
   }
 };
 
