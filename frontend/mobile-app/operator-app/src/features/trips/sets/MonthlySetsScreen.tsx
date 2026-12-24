@@ -20,6 +20,7 @@ import { safeSecureStore } from '@mercon/mobile-shared/lib/secure-store';
 import { shiftDay } from '@mercon/shared-types';
 import { operatorService } from '../../../lib/operator';
 import { AppTopBar } from '@/components/AppTopBar';
+import { useTripSheetAction } from '../../reports/useTripSheetAction';
 import { useNow } from '../list/useTripList';
 import { DriverAvatar } from '../../drivers/components/DriverAvatar';
 import { CompanyAvatar, initialsOf, niceName } from '../create/components/ui';
@@ -220,6 +221,7 @@ export default function MonthlySetsScreen() {
   const viewCustomer = extra ? extraCustomer : customerId;
   const view = useMemo(() => (extra || customerId ? buildSetView(companies, viewCustomer, day, tz, now, mode) : null), [companies, customerId, viewCustomer, day, tz, now, mode, extra]);
 
+  const sheetAction = useTripSheetAction(day);
   const go = (delta: number) => { tap(); setDayTouched(true); setDay((d) => shiftDay(d, delta)); };
   const choose = (id: string | null) => {
     if (mode === 'extra') setExtraCustomer(id);
@@ -284,7 +286,7 @@ export default function MonthlySetsScreen() {
 
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
-      <AppTopBar title={extra ? 'Extra trips' : 'Monthly sets'} onBack={() => router.back()} />
+      <AppTopBar title={extra ? 'Extra trips' : 'Monthly sets'} onBack={() => router.back()} actions={sheetAction} />
 
       {/* Plain, readable controls (owner, 11 Nov: no gradient band). */}
       <View style={s.controls}>

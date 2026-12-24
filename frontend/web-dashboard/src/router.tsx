@@ -156,6 +156,7 @@ const CustomReportPage            = lazyWithRetry(() => import('@/pages/reports/
 const DelayReportPage             = lazyWithRetry(() => import('@/pages/reports/DelayReportPage'));
 const ReportsHubPage              = lazyWithRetry(() => import('@/pages/reports/ReportsHubPage'));
 const DailyDelayReportPage        = lazyWithRetry(() => import('@/pages/reports/DailyDelayReportPage'));
+const OverallTripSheetPage        = lazyWithRetry(() => import('@/pages/reports/OverallTripSheetPage'));
 const CustomerSheetsPage          = lazyWithRetry(() => import('@/pages/reports/CustomerSheetsPage'));
 
 // Smart Report Builder
@@ -477,6 +478,7 @@ export default function AppRouter() {
             <Route path="/reports"                  element={<RequireModule moduleKey="reports"><ReportsHubPage /></RequireModule>} />
             <Route path="/reports/daily-delays"     element={<RequireModule moduleKey="reports"><DailyDelayReportPage /></RequireModule>} />
             <Route path="/reports/stop-delays"      element={<RequireModule moduleKey="reports"><DelayReportPage /></RequireModule>} />
+            <Route path="/reports/overall-trip-sheet" element={<RequireModule moduleKey="reports"><OverallTripSheetPage /></RequireModule>} />
             <Route path="/reports/customer-sheets"  element={<RequireModule moduleKey="reports"><CustomerSheetsPage /></RequireModule>} />
             <Route path="/reports/*"                element={<Navigate to="/reports" replace />} />
 

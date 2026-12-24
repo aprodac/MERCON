@@ -50,6 +50,8 @@ import { vehicleService } from '@/services/vehicleService';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useTripWhatsAppShare } from '@/hooks/useTripWhatsAppShare';
 import { useTripBulkImport, findDriverCandidates, downloadImportTemplate } from '@/hooks/useTripBulkImport';
+import OverallSheetMenuItems, { type SheetPeriod } from '@/components/trips/OverallSheetMenuItems';
+import { addDays as addYmd, fmtRange, todayIn } from '@/pages/reports/delayReportFormat';
 import { dateFilterDays, dateFilterName, daysText } from '@/components/trips/tripDateLabel';
 import { TripDateFilterPicker, DateFilterType } from '@/components/trips/TripDateFilterPicker';
 import { useDeploymentTimezone, formatInDeploymentTz, toZonedDisplay } from '@/lib/datetime';
@@ -1017,6 +1019,17 @@ export default function TripListPage() {
     enabled: isCustomExportOpen,
   });
 
+  // The overall sheet's periods: the picked dates first, when the list shows any other than these.
+  const sheetPeriods = useMemo<SheetPeriod[]>(() => {
+    const today = todayIn(tz);
+    const yesterday = addYmd(today, -1);
+    const list: SheetPeriod[] = [
+      { label: 'Today', start: today, end: today },
+      { label: 'Yesterday', start: yesterday, end: yesterday },
+      { label: 'This month', start: `${today.slice(0, 8)}01`, end: today },
+    ];
+    return startDateStr && endDateStr ? [{ label: fmtRange(startDateStr, endDateStr), start: startDateStr, end: endDateStr }, ...list] : list;
+  }, [tz, startDateStr, endDateStr]);
   const chosenDays = dateFilterDays(dateFilter, customDateRange, toZonedDisplay(new Date(), tz));
   const kpiTitle = [dateFilterName(dateFilter), daysText(chosenDays)].filter(Boolean).join(' · ');
 
@@ -2160,6 +2173,7 @@ export default function TripListPage() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56 p-1.5 shadow-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-xl z-50">
+                  <OverallSheetMenuItems periods={sheetPeriods} />
                   <DropdownMenuLabel className="text-[10px] font-bold tracking-wider uppercase text-slate-400 px-2 py-1">
                     Export Operations
                   </DropdownMenuLabel>

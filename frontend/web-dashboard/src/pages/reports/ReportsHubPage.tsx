@@ -122,6 +122,10 @@ export default function ReportsHubPage() {
     },
   ];
 
+  const overall: ReportCard[] = [
+    { title: 'Overall trip sheet', text: 'Every company on one sheet: trips, billing, trip charges and balance. For one day or a month.', path: '/reports/overall-trip-sheet?period=today', icon: FileSpreadsheet, tone: TONES.ok, tag: 'All companies' },
+  ];
+
   const sheets: ReportCard[] = [
     { title: 'Daily trip sheet', text: "One customer's trips for one day, in their own Excel layout (or Mercon's).", path: '/reports/customer-sheets?period=day', icon: CalendarClock, tone: TONES.info, tag: 'Customer layout' },
     { title: 'Monthly trip sheet', text: 'The month you send the customer, the same layout as on the customer page.', path: '/reports/customer-sheets?period=last_month', icon: FileSpreadsheet, tone: TONES.info, tag: 'Customer layout' },
@@ -140,6 +144,7 @@ export default function ReportsHubPage() {
     <DashboardLayout active="Reports" title="Reports" pageTitle="Reports" pageSub="Every report in one place. Each one exports to Excel.">
       <div className="px-6 pb-10 space-y-8">
         <Group title="Delays and on time" sub="From the times drivers and operators save on each trip." cards={delays} />
+        <Group title="Mercon's own sheet" sub="For the office. It shows trip charges, so don't send it to a customer." cards={overall} />
         <Group title="Customer sheets" sub="Filled into the customer's own Excel layout, uploaded on the customer page." cards={sheets} />
         <Group title="Money and custom" sub="Profit, truck P&L and reports you build yourself." cards={more} />
       </div>

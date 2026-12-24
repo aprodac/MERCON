@@ -57,6 +57,16 @@ export interface ExportSummary {
 
 export type CustomerExportSummary = Record<ReportSource, ExportSummary>;
 
+/** The overall trip sheet as text, with its totals (POST /report-templates/overall/preview). */
+export interface OverallSheetPreview {
+  filename: string;
+  rows: number;
+  totals: { waiting: number; stops: number; other: number; billing: number; total: number; trip_charges: number; balance: number };
+  /** Trip numbers with no price yet: zero on the sheet. */
+  unpriced: string[];
+  sheets: { name: string; columns: { label: string; type: string }[]; rows: string[][]; total_rows: number }[];
+}
+
 async function saveBlobResponse(request: Promise<any>, fallbackName: string): Promise<void> {
   let res;
   try {
@@ -156,6 +166,16 @@ export const reportTemplateService = {
   /** Fills a saved format and saves the workbook in the browser. */
   async download(id: string, run: TripSheetRun): Promise<void> {
     await saveBlobResponse(api.post(`/report-templates/${id}/generate`, run, { responseType: 'blob' }), 'export.xlsx');
+  },
+
+  /** Every company on one sheet, for Mercon itself. */
+  async overallPreview(range: { startDate: string; endDate: string }): Promise<OverallSheetPreview> {
+    const res = await api.post('/report-templates/overall/preview', range);
+    return res.data.data;
+  },
+
+  async downloadOverall(range: { startDate: string; endDate: string }): Promise<void> {
+    await saveBlobResponse(api.post('/report-templates/overall/generate', range, { responseType: 'blob' }), 'overall_trip_sheet.xlsx');
   },
 
   /** MERCON's own layout for a data type — for a customer without an uploaded format. */
