@@ -21,6 +21,7 @@ import {
   ActivityIndicator, Alert, FlatList, Modal, Platform, StatusBar, StyleSheet, Text, TouchableOpacity,
   TurboModuleRegistry, View, useWindowDimensions,
 } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ChevronLeft, ChevronRight, ExternalLink, FileText, RefreshCw, Send, X, type LucideIcon } from 'lucide-react-native';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
@@ -147,7 +148,7 @@ export function DocumentViewer({ docs, startIndex = 0, onClose, extraAction }: P
   return (
     <Modal visible={!!docs} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose} statusBarTranslucent>
       <StatusBar barStyle="light-content" />
-      <View style={[s.page, { paddingTop: insets.top }]}>
+      <GestureHandlerRootView style={[s.page, { paddingTop: insets.top }]}>
         {/* Header: close, what this is, n of m */}
         <View style={s.head}>
           <TouchableOpacity style={s.round} onPress={onClose} hitSlop={8} accessibilityRole="button" accessibilityLabel="Close">
@@ -202,7 +203,7 @@ export function DocumentViewer({ docs, startIndex = 0, onClose, extraAction }: P
             <ChevronRight size={22} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock3, MoonStar, Truck } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock3, MoonStar, RefreshCw, Truck } from 'lucide-react';
 import { firstAfterMidnightIndex, mergeMonthlyBoards, monthlySetDay, setKindCounts, setStatusKind, shiftDay, statusHeadline } from '@mercon/shared-types';
 
 import { Button } from '@/components/ui/button';
@@ -13,7 +13,7 @@ import { useDeploymentTimezone } from '@/lib/datetime';
 import { tripService, type MonthlyBoardCompany } from '@/services/tripService';
 import { formatLocationClean } from './monthlyBoardUtils';
 import {
-  busiestMonthlyCustomer, loadingSpan, loadingTime, previousSetBanner, setCounts, setProgressLine, setStatusChip,
+  LIVE_BOARD, busiestMonthlyCustomer, loadingSpan, loadingTime, previousSetBanner, setCounts, setProgressLine, setStatusChip,
   setWhatsAppMessage, tripsInSet, type SetChipTone,
 } from './monthlySets';
 
@@ -55,9 +55,11 @@ export default function DailySetsPanel() {
     queries: months.map((month) => ({
       queryKey: ['trips', 'monthly-board', { month, billing_type: 'Monthly' }],
       queryFn: () => tripService.getMonthlyBoard({ month, billing_type: 'Monthly' }),
+      ...LIVE_BOARD,
     })),
   });
   const loading = queries.some((q) => q.isLoading);
+  const refreshing = queries.some((q) => q.isFetching);
   const failed = queries.some((q) => q.isError);
   const companies = useMemo<MonthlyBoardCompany[]>(
     // One entry per customer across the months (shared-types mergeMonthlyBoards).
@@ -114,6 +116,9 @@ export default function DailySetsPanel() {
           </button>
         )}
         <span className="ml-auto text-xs text-slate-500 dark:text-slate-400">A set runs 06:00 → 06:00 the next morning</span>
+        <Button variant="outline" disabled={refreshing} onClick={() => queries.forEach((q) => { void q.refetch(); })} className="h-9 gap-2 rounded-xl px-3 text-xs font-bold">
+          <RefreshCw className={cn('size-3.5', refreshing && 'animate-spin')} /> Refresh
+        </Button>
       </div>
 
       {/* Customers as logo chips with their truck count for this set. */}

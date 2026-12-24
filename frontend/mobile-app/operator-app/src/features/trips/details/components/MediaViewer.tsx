@@ -9,6 +9,7 @@
  */
 import React, { useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Modal, FlatList, Linking, useWindowDimensions, StatusBar } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowRightLeft, CheckCheck, ChevronDown, ChevronUp, Clock3, Crosshair, ExternalLink, Info, MapPin, MessageCircle, Play, Route, Trash2, X, type LucideIcon } from 'lucide-react-native';
 import { GoogleMapsGeotagPreview } from '@mercon/mobile-shared/components/GoogleMapsGeotagPreview';
@@ -84,7 +85,7 @@ export function MediaViewer({ items, startIndex, title, context, onClose, onSend
   return (
     <Modal visible={!!items} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <StatusBar barStyle="light-content" />
-      <View style={[s.root, { paddingTop: insets.top + 6, paddingBottom: insets.bottom + 10 }]}>
+      <GestureHandlerRootView style={[s.root, { paddingTop: insets.top + 6, paddingBottom: insets.bottom + 10 }]}>
         {/* Header */}
         <View style={s.top}>
           <View style={{ flex: 1 }}>
@@ -262,7 +263,7 @@ export function MediaViewer({ items, startIndex, title, context, onClose, onSend
             <Text style={[s.statusText, { color: '#FDE68A' }]} numberOfLines={2}>{status.text}</Text>
           </View>
         ) : null}
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }

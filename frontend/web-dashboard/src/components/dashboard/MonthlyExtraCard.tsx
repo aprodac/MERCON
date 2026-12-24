@@ -12,6 +12,7 @@ import { driverPhotoUrl } from '@/lib/documents';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { tripService, type MonthlyBoardCompany, type MonthlyBoardTrip } from '@/services/tripService';
+import { LIVE_BOARD } from '@/components/trips/monthly/monthlySets';
 
 type Mode = 'monthly' | 'extra';
 const KEY = 'web_home_monthly_extra_v1';
@@ -84,7 +85,7 @@ export default function MonthlyExtraCard() {
     queries: months.map((month) => ({
       queryKey: ['trips', 'monthly-board', { month }],
       queryFn: () => tripService.getMonthlyBoard({ month }),
-      refetchInterval: 60_000,
+      ...LIVE_BOARD,
     })),
   });
   const loading = queries.some((q) => q.isLoading);
