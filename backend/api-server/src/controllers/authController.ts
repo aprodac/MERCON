@@ -204,6 +204,8 @@ interface ResetRequester {
   who: string;
   /** Where the office resets it. */
   where: string;
+  /** Nobody in MERCON matches what was typed. */
+  unknown?: boolean;
   entityType?: string;
   entityId?: string;
 }
@@ -259,15 +261,33 @@ export async function resolveResetRequester(authHeader: string | undefined, iden
       select: userSelect,
     });
     if (u) return userRequester(u);
-    return { who: `Someone using "${typed}" (no matching account)`, where: 'Check who it is before resetting anything.' };
+    return { who: `Someone using "${typed}" (no matching account)`, where: 'Check who it is before resetting anything.', unknown: true };
   }
 
-  return { who: 'Someone (no name or phone given)', where: 'Reset it in User Management (web users) or the Drivers module (drivers).' };
+  return { who: 'Someone (no name or phone given)', where: 'Reset it in User Management (web users) or the Drivers module (drivers).', unknown: true };
 }
 
+/** The same request again within this time is not told to the office twice. */
+export const RESET_REPEAT_MS = 60 * 60_000;
+
+/**
+ * Tells the office who asked. The same person asking again within the hour adds nothing, and a name or
+ * number nobody has is only listed in the app, with no phone alert: Google's test robot pressed "Can't
+ * sign in?" after a Play upload and rang every operator's phone three times (24 Dec).
+ */
 export const requestPasswordReset = async (req: Request, res: Response) => {
   try {
     const requester = await resolveResetRequester(req.headers.authorization, req.body?.identifier);
+    const title = 'Password Reset Request';
+    const message = `${requester.who} requested a password reset. ${requester.where}`;
+    // Generic response — don't reveal whether the identifier matched an account.
+    const done = () => res.json({ success: true, data: { message: 'Your operator and admin have been notified.' } });
+
+    const already = await prisma.notification.findFirst({
+      where: { type: 'Security', title, message, createdAt: { gte: new Date(Date.now() - RESET_REPEAT_MS) } },
+      select: { id: true },
+    });
+    if (already) return done();
 
     const staff = await prisma.user.findMany({
       where: { role: { in: [Role.Admin, Role.Operator] }, isActive: true, deletedAt: null },
@@ -278,17 +298,17 @@ export const requestPasswordReset = async (req: Request, res: Response) => {
       staff.map((u) =>
         createNotification(
           u.id,
-          'Password Reset Request',
-          `${requester.who} requested a password reset. ${requester.where}`,
+          title,
+          message,
           'Security',
           requester.entityType,
           requester.entityId,
+          requester.unknown ? false : undefined,
         ),
       ),
     );
 
-    // Generic response — don't reveal whether the identifier matched an account.
-    return res.json({ success: true, data: { message: 'Your operator and admin have been notified.' } });
+    return done();
   } catch (error) {
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to submit request' } });
   }

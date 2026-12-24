@@ -12,7 +12,7 @@ import jwt from 'jsonwebtoken';
 import { Response } from 'express';
 import { prisma } from '../db';
 import { env } from '../config/env';
-import { changePassword, resolveResetRequester } from '../controllers/authController';
+import { RESET_REPEAT_MS, changePassword, requestPasswordReset, resolveResetRequester } from '../controllers/authController';
 import { mobileLogin, phoneVariants, saudiLocalNumber } from '../controllers/mobileAuthController';
 import { getDriverDocuments } from '../controllers/mobileDocumentController';
 import { getTripHistory } from '../controllers/mobileTripController';
@@ -160,6 +160,42 @@ test('reset request with an unknown phone says so instead of "A user"', async (t
   const r = await resolveResetRequester(undefined, '+966500000000');
   assert.equal(r.who, 'Someone using "+966500000000" (no matching account)');
   assert.equal(r.entityType, undefined);
+});
+
+test('reset request: a known person is pushed once an hour; an unknown name is listed without a push', async (t) => {
+  // createNotification reads the live socket off ../index, which would start the whole server here.
+  const index = require.resolve('../index');
+  require.cache[index] = { id: index, filename: index, loaded: true, exports: { io: null } } as any;
+  t.after(() => { delete require.cache[index]; });
+  const rows: any[] = [];
+  const pushed: string[] = [];
+  stub(t, prisma.user, 'findMany', async () => [{ id: 'op1' }]);
+  stub(t, prisma.user, 'findFirst', async () => null);
+  stub(t, prisma.driver, 'findFirst', async (args: any) =>
+    args.where.OR.some((o: any) => o.phone_primary === '+966510785259')
+      ? { id: 'd1', first_name: 'ALI', last_name: 'KHAN', ref_id: 'DRV-1', phone_primary: '+966510785259' } : null);
+  stub(t, prisma.notification, 'findFirst', async ({ where }: any) =>
+    rows.find((r) => r.message === where.message && r.title === where.title && r.type === where.type && r.createdAt >= where.createdAt.gte) ?? null);
+  stub(t, prisma.notification, 'create', async ({ data }: any) => { const r = { id: `n${rows.length}`, createdAt: new Date(), ...data }; rows.push(r); return r; });
+  // The push starts by looking up the user's phones.
+  stub(t, prisma.userDevice, 'findMany', async ({ where }: any) => { pushed.push(where.userId ?? where.user_id ?? 'x'); return []; });
+  const ask = async (identifier: string) => {
+    const { res, result } = mockRes();
+    await requestPasswordReset({ headers: {}, body: { identifier } } as any, res);
+    assert.equal(result().status, 200);
+  };
+  await ask('robot@example.com'); await ask('robot@example.com');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(rows.length, 1, 'listed once');
+  assert.equal(pushed.length, 0, 'no phone alert for an unknown name');
+  await ask('0510785259'); await ask('0510785259');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(rows.length, 2);
+  assert.equal(pushed.length, 1, 'a real driver rings once');
+  rows[1].createdAt = new Date(Date.now() - RESET_REPEAT_MS - 1000);
+  await ask('0510785259');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(pushed.length, 2, 'asked again after an hour: rings again');
 });
 
 /* ── 3. Performance: real numbers only ────────────────────────────────────── */
