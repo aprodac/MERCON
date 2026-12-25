@@ -34,6 +34,7 @@ import { Field, FormHeader, SaveBar, Section, SwitchRow, formStyles } from '@/fe
 import { PickerSheet, Segmented, niceName, tap } from '@/features/trips/create/components/ui';
 import { quotationsApi, type RawQuotation } from '../api/quotationsApi';
 import { findSameRates } from '../services/sameRate';
+import { isEmptyPrice, pricesToSave, trucksNeedingRate, type TruckPrice } from '../services/truckPrices';
 import { lineMoney, pricingChecks, routeChecks, TRIP_FREQUENCY_PRESETS, type RouteBuilderStop } from '@mercon/shared-types';
 
 interface StopDraft {
@@ -43,9 +44,6 @@ interface StopDraft {
   stop_type: string;
   leg_index: number;
 }
-
-/** Another truck size priced in the same go (new quotations only). */
-interface TruckPrice { truck: string; rate: string; payout: string }
 
 type Billing = 'EXTRA' | 'MONTHLY';
 type Basis = 'PER_TRIP' | 'PER_MONTH';
@@ -241,8 +239,12 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
   /** Every truck being priced; the first is the one the fields above belong to. */
   const priced: TruckPrice[] = [{ truck: truckClass, rate, payout }, ...more];
   const several = priced.length > 1;
-  const warnings = priced.flatMap((x) => pricingChecks({ ...terms, rate: parseFloat(x.rate), driver_payout: x.payout ? parseFloat(x.payout) : null })
+  /** The trucks with a rate: the others are left out of the save. */
+  const toSave = pricesToSave(priced);
+  const warnings = toSave.flatMap((x) => pricingChecks({ ...terms, rate: parseFloat(x.rate), driver_payout: x.payout ? parseFloat(x.payout) : null })
     .filter((c) => c.level === 'warn').map((c) => (several ? `${x.truck}: ${c.text}` : c.text)));
+  /** Said beside an empty truck once another has a rate, so skipping it is no surprise. */
+  const leftOut = (x: TruckPrice) => (toSave.length > 0 && isEmptyPrice(x) ? <Text style={s.leftOut}>  ·  empty, not saved</Text> : null);
   const setPrice = (truck: string, patch: Partial<TruckPrice>) => setMore((list) => list.map((x) => (x.truck === truck ? { ...x, ...patch } : x)));
   /** Edit: one truck. New: tap adds a size or takes it off (at least one stays). */
   const pickTruck = (c: string) => {
@@ -273,9 +275,11 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
     if (routeError) e.route = routeError.text;
     if (monthly && !wholeNumber(trucks)) e.trucks = 'A whole number from 1 to 1000';
     if (monthly && !wholeNumber(tripsPerTruck)) e.trips = 'A whole number from 1 to 1000';
-    if (!(rateNum > 0)) e.rate = 'Enter the rate';
+    const need = trucksNeedingRate(priced);
+    if (need.includes(truckClass)) e.rate = priced.every(isEmptyPrice) && several ? 'Enter at least one rate' : 'Enter the rate';
     if (payout && !(payoutNum >= 0)) e.payout = 'Enter a valid amount';
-    if (more.some((x) => !(parseFloat(x.rate) > 0) || (x.payout && !(parseFloat(x.payout) >= 0)))) e.more = 'Enter a rate for every truck, or tap a truck above to take it off';
+    if (more.some((x) => need.includes(x.truck))) e.more = 'A driver payout needs its rate';
+    else if (more.some((x) => x.payout && !(parseFloat(x.payout) >= 0))) e.more = 'Enter a valid amount';
     const from = toIsoDay(validFrom);
     const to = toIsoDay(validTo);
     if (from && to && to < from) e.validity = 'The end date is before the start date';
@@ -344,19 +348,19 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
 
   /** One quotation per truck size, asking first where the customer already has that price. */
   const createAll = async (base: Record<string, unknown>) => {
-    const jobs = priced.map((x) => ({
+    const jobs = toSave.map((x, i) => ({
       truck: x.truck,
       payload: {
         ...base, vehicle_class: x.truck, source_vehicle_label: x.truck, rate: parseFloat(x.rate), driver_payout: x.payout ? parseFloat(x.payout) : null,
-        // The number of trucks belongs to the first size only.
-        ...(x.truck === truckClass ? {} : { trucks_committed: null }),
+        // The number of trucks belongs to the first size saved only.
+        ...(i === 0 ? {} : { trucks_committed: null }),
       } as Record<string, unknown>,
       old: [] as RawQuotation[],
     })).filter((j) => !created.current.has(JSON.stringify(j.payload)));
 
     setSaving(true);
     const run = async (replace: boolean) => {
-      let saved = priced.length - jobs.length;
+      let saved = toSave.length - jobs.length;
       setSaving(true);
       try {
         for (const j of jobs) {
@@ -367,7 +371,7 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
               await operatorService.updateQuotation(j.old[0].id, { rate: r, ...(driver_payout != null ? { driver_payout } : {}), ...(valid_from ? { valid_from } : {}), ...(valid_to ? { valid_to } : {}) });
             } else await operatorService.createQuotationRaw(j.payload);
           } catch (err) {
-            Alert.alert(several ? `Saved ${saved} of ${priced.length}` : 'Could not create the quotation', `${several ? `${j.truck}: ` : ''}${getApiErrorMessage(err)}${several ? '\n\nPress the button again to save the rest.' : ''}`);
+            Alert.alert(toSave.length > 1 ? `Saved ${saved} of ${toSave.length}` : 'Could not create the quotation', `${several ? `${j.truck}: ` : ''}${getApiErrorMessage(err)}${toSave.length > 1 ? '\n\nPress the button again to save the rest.' : ''}`);
             return;
           }
           created.current.add(JSON.stringify(j.payload));
@@ -591,12 +595,12 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
               onChange={setBasis}
             />
           </View>
-          {several ? <Text style={s.truckTitle}>{truckClass}</Text> : null}
+          {several ? <Text style={s.truckTitle}>{truckClass}{leftOut(priced[0])}</Text> : null}
           <View style={formStyles.row}>
             <View style={{ flex: 1 }}>
               <Field
                 label={basis === 'PER_MONTH' ? 'Monthly rate' : 'Rate'}
-                required
+                required={!several}
                 prefix="SAR"
                 value={rate}
                 onChangeText={(v) => { setRate(money(v)); clear('rate'); }}
@@ -619,19 +623,18 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
           </View>
           {more.map((x) => (
             <View key={x.truck} style={s.truckPrice}>
-              <Text style={s.truckTitle}>{x.truck}</Text>
+              <Text style={s.truckTitle}>{x.truck}{leftOut(x)}</Text>
               <View style={formStyles.row}>
                 <View style={{ flex: 1 }}>
                   <Field
                     label={monthly ? 'Monthly rate' : 'Rate'}
-                    required
                     prefix="SAR"
                     value={x.rate}
-                    onChangeText={(v) => { setPrice(x.truck, { rate: money(v) }); clear('more'); }}
+                    onChangeText={(v) => { setPrice(x.truck, { rate: money(v) }); clear('more'); clear('rate'); }}
                     keyboardType="decimal-pad"
                     placeholder="0"
                     accessibilityLabel={`Rate, ${x.truck}`}
-                    error={errors.more && !(parseFloat(x.rate) > 0) ? 'Enter the rate' : undefined}
+                    error={errors.more && trucksNeedingRate(priced).includes(x.truck) ? 'Enter the rate' : undefined}
                   />
                 </View>
                 <View style={{ flex: 1 }}>
@@ -754,7 +757,7 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
         ) : null}
       </ScrollView>
 
-      <SaveBar label={isNew ? (several ? `Save ${priced.length} prices` : 'Create quotation') : 'Save changes'} onPress={handleSave} saving={saving} />
+      <SaveBar label={isNew ? (several ? `Save ${toSave.length > 1 ? `${toSave.length} prices` : 'price'}` : 'Create quotation') : 'Save changes'} onPress={handleSave} saving={saving} />
 
       <PickerSheet
         visible={picker?.kind === 'customer'}
@@ -830,6 +833,7 @@ const s = StyleSheet.create({
   label: { fontSize: 13, fontWeight: '600', color: Colors.gray700, marginBottom: 6 },
   error: { fontSize: 12, color: Colors.error, marginTop: -4 },
   trucksHint: { fontSize: 12, color: Colors.gray500, marginBottom: 8 },
+  leftOut: { fontSize: 12, fontWeight: '500', color: Colors.gray500 },
   truckTitle: { fontSize: 13, fontWeight: '800', color: Colors.charcoal },
   truckPrice: { gap: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: Colors.gray200 },
   stops: { gap: 8 },

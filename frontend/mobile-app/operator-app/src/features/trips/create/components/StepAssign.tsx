@@ -299,7 +299,24 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
                 style={{ marginTop: top.length ? 8 : 0 }}
                 error={Boolean(err('assignment'))}
               />
-              <ErrorText>{err('assignment')}</ErrorText>
+              {/* In plain sight beside the drivers (TestFlight 25 Dec: "Where is assign later option"). */}
+              <TouchableOpacity
+                onPress={() => {
+                  tap();
+                  form.assignLater();
+                }}
+                activeOpacity={0.7}
+                style={styles.laterBtn}
+                accessibilityRole="button"
+                accessibilityHint="Pick the driver and truck before dispatch"
+              >
+                <Clock3 size={16} color={Colors.warning} />
+                <Text style={styles.laterText}>Assign later</Text>
+                <Text style={styles.laterSub} numberOfLines={1}>
+                  Pick before dispatch
+                </Text>
+              </TouchableOpacity>
+              <ErrorText>{err('assignment') ? 'Choose a driver, or tap Assign later' : undefined}</ErrorText>
             </Section>
           )}
 
@@ -354,7 +371,7 @@ export function StepAssign({ form, showErrors }: { form: CreateTripForm; showErr
         ) : (
           <ExtraRow label="AWB number" onPress={() => setShowAwb(true)} />
         )}
-        {own && !later && !rotation ? <ExtraRow label="Assign later instead" chevron onPress={form.assignLater} last /> : null}
+        {own && !later && !rotation && form.selectedDriver ? <ExtraRow label="Assign later instead" chevron onPress={form.assignLater} last /> : null}
       </Section>
 
       <PickerSheet
@@ -611,6 +628,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: Colors.gray100,
   },
+  laterBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, paddingHorizontal: 12, marginTop: 8, borderRadius: 12, borderWidth: 1, borderColor: Colors.gray200, backgroundColor: Colors.white },
+  laterText: { fontSize: 14, fontWeight: '700', color: Colors.charcoal },
+  laterSub: { flex: 1, fontSize: 12, color: Colors.gray500, textAlign: 'right' },
   driverName: { fontSize: 14, fontWeight: '600', color: Colors.charcoal },
   driverSub: { fontSize: 12, color: Colors.gray500, marginTop: 1 },
   score: { fontSize: 12, fontWeight: '800', color: Colors.success, marginLeft: 6 },
