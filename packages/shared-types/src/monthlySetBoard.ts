@@ -118,7 +118,8 @@ export interface SetNumberTrip {
 /**
  * 1, 2, 3… for each monthly trip in its customer's set of the day, in the order the trips were made
  * (voice note 23 Dec: sets shared one by one all went out as "1."). Made, not loading, order: a truck
- * added later never takes a number already sent. Pass cancelled trips too, for the same reason.
+ * added later goes last. Cancelled trips are left out, as in the set's list and count, and the ones after
+ * move up (TestFlight 25 Dec: "total 6 trips, showing 7").
  */
 export function setNumbers(trips: SetNumberTrip[], tz: string): Map<string, number> {
   const next = new Map<string, number>();

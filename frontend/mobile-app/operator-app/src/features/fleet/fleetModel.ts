@@ -105,6 +105,14 @@ export function matchesQuery(u: LiveUnit, q: string): boolean {
     .some((v) => v?.toLowerCase().includes(s));
 }
 
+/** What an empty map says: a truck that was found but has no position is not "no match" (TestFlight 25 Dec, "3078 not showing"). */
+export function emptyMapText(matches: LiveUnit[], q: string): string {
+  const s = q.trim();
+  if (matches.length === 1) return `${matches[0].vehicle?.plate_number ?? matches[0].driver?.name ?? 'This truck'} has no location yet`;
+  if (matches.length) return `${matches.length} trucks found, none has a location yet`;
+  return s ? `No truck or driver matches “${s}”` : 'No trucks in this filter';
+}
+
 /** How much a truck matters in a list: delayed, then running, then planned, then free; moving before parked. */
 export function unitPriority(u: LiveUnit): number {
   const phase = u.trip?.phase;

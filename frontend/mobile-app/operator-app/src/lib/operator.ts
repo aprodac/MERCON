@@ -111,6 +111,8 @@ export interface OperatorTripDetail {
   step_backs?: TripStepBackEntry[];
   /** A monthly trip's number in its customer's set of the day (absent on older servers). */
   set_no?: number | null;
+  /** Who made the trip; null when not known (absent on older servers). */
+  created_by_name?: string | null;
   planned_distance: number | null;
   planned_start: string | null;
   actual_start: string | null;

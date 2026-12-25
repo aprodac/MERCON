@@ -152,6 +152,16 @@ export function buildSetView(
 }
 
 /** The set day the screen opens on: today's set, or yesterday's while it's before the 06:00 cutoff. */
+/**
+ * The three groups the numbers on top count (setCounts), for the card's own colour: green, blue, grey
+ * (TestFlight 25 Dec: "completed green, in transit any colour, scheduled any colour, 3 categories").
+ */
+export type SetGroup = 'done' | 'running' | 'scheduled';
+export function setGroupOf(t: MonthlyBoardTrip): SetGroup {
+  const c = setCounts([t]);
+  return c.done ? 'done' : c.running ? 'running' : 'scheduled';
+}
+
 export function defaultSetDay(now: number, tz: string): string {
   const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(new Date(now)));
   const today = dayInZone(new Date(now), tz);

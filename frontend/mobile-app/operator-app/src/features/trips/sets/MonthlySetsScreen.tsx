@@ -28,6 +28,7 @@ import { EmptyState } from '@/ui';
 import { shareMultipleCombinedToWhatsApp } from '../../dashboard/components/ActiveTripsSection';
 import {
   buildSetView, closesLabel, dayTitle, defaultSetDay, monthsForDay, pickCustomer, type SetMode, type SetRow, type SetStatusKind,
+  setGroupOf, type SetGroup,
 } from './monthlySetsModel';
 import { dayInZone } from '@mercon/shared-types';
 
@@ -45,6 +46,8 @@ const KIND: Record<SetStatusKind, { color: string; label: string }> = {
   delayed: { color: '#D92D20', label: 'Delayed' },
   scheduled: { color: '#9898A4', label: 'Scheduled' },
 };
+/** Loading time and photo ring: the same three colours as the numbers on top. The pill says the rest (late, arrived…). */
+const GROUP: Record<SetGroup, string> = { done: '#1F9D55', running: '#2F5FD0', scheduled: '#6B6B76' };
 const ARRIVED = { color: '#0E7C86' };
 
 /** The ring shows only what the numbers beside it say: Done and Running (purple "Leg 2" had no label — TestFlight 21 Dec "whats the purple thing"). */
@@ -89,6 +92,7 @@ function Card({ row, onOpen, onCheck, onAddTime, onActions, showCustomer, picked
   const phone = row.driverPhone;
   // Arrived but not closed is its own colour: blue is only for a truck on the road (TestFlight 22 Dec, TRP-0630).
   const k = row.arrived && row.kind !== 'delayed' ? ARRIVED : KIND[row.kind];
+  const group = GROUP[setGroupOf(row.trip)];
   const name = titleCase(row.driverName) || 'No driver yet';
   return (
     <TouchableOpacity style={[s.card, picked && s.cardPicked]} onPress={() => { tap(); onOpen(); }} onLongPress={onActions} activeOpacity={0.85} accessibilityRole={picked == null ? 'button' : 'checkbox'}
@@ -98,7 +102,7 @@ function Card({ row, onOpen, onCheck, onAddTime, onActions, showCustomer, picked
         {/* Picking several to move at once (a roster of 10–16 trucks, voice note 19 Dec). */}
         {picked != null ? (picked ? <CheckCircle2 size={22} color="#7651D6" /> : <CircleIcon size={22} color="#B9BBC4" />) : null}
         {/* Face first, then who and where; the loading time on the right (owner, 22 Nov: time left of the photo read badly). */}
-        <View style={[s.faceRing, { borderColor: k.color }]}>
+        <View style={[s.faceRing, { borderColor: group }]}>
           <DriverAvatar initials={initialsOf(row.driverName)} avatarUrl={row.avatarUrl} size={40} />
         </View>
         <View style={{ flex: 1, minWidth: 0 }}>
@@ -106,13 +110,14 @@ function Card({ row, onOpen, onCheck, onAddTime, onActions, showCustomer, picked
           <Text style={s.route} numberOfLines={2}>{showCustomer && row.customerName ? `${niceName(row.customerName)} · ` : ''}{cleanRoute(row.headline)}</Text>
         </View>
         <View style={s.timeCol}>
-          {/* The loading time is one colour on every card (TestFlight 23 Dec: "why another colour?"); the pill has the status. */}
-          <Text style={[s.time, { color: INK }]}>{row.time}</Text>
+          <Text style={[s.time, { color: group }]}>{row.time}</Text>
           {row.afterMidnight ? <Text style={s.nextDay}>+1 day</Text> : row.dayBefore ? <Text style={s.nextDay}>day before</Text> : null}
           {row.startedAt ? <Text style={s.started} numberOfLines={1}>{`Started ${row.startedAt}`}</Text> : null}
         </View>
       </View>
-      <View style={s.metaRow}>
+      {/* "…" has its own place on the right, so it never drops to a line of its own. */}
+      <View style={s.metaLine}>
+      <View style={[s.metaRow, { flex: 1, marginTop: 0 }]}>
         {row.plate ? <View style={s.plate}><Truck size={12} color={MUTED} /><Text style={s.plateText} numberOfLines={1}>{row.plate}</Text></View> : null}
         <View style={[s.statePill, { backgroundColor: `${k.color}18` }]}>
           <View style={[s.stateDot, { backgroundColor: k.color }]} />
@@ -146,7 +151,7 @@ function Card({ row, onOpen, onCheck, onAddTime, onActions, showCustomer, picked
             <Text style={[s.stateText, { color: '#9A5B05' }]} numberOfLines={1}>{row.missingTime}</Text>
           </TouchableOpacity>
         ) : null}
-        <View style={{ flex: 1 }} />
+      </View>
         {picked != null ? null : <TouchableOpacity style={s.moreBtn} onPress={() => { tap(); onActions(); }} hitSlop={8} accessibilityRole="button" accessibilityLabel="More: move to another day's set, call, open">
           <MoreHorizontal size={18} color={MUTED} />
         </TouchableOpacity>}
@@ -503,6 +508,7 @@ const s = StyleSheet.create({
   moveText: { color: '#fff', fontWeight: '800', fontSize: 14 },
   cancelBtn: { height: 46, paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#ECEDF1', alignItems: 'center', justifyContent: 'center' },
   cancelText: { color: INK, fontWeight: '800', fontSize: 14 },
+  metaLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 10 },
   moreBtn: { width: 30, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F2F5' },
   sheetLabel: { color: MUTED, fontSize: 11, fontWeight: '800', letterSpacing: 0.6, marginTop: 14 },
   sheetHint: { color: MUTED, fontSize: 12, marginTop: 8, marginBottom: 4 },

@@ -3,7 +3,7 @@
  * (ACCEPTANCE test for [288]).
  */
 import { setWhatsAppMessage, stopsWithoutTime } from '@mercon/shared-types';
-import { stopMarksOf, buildSetView, closesLabel, defaultSetDay, monthsForDay, pickCustomer, type MonthlyBoardCompany, type MonthlyBoardTrip } from './monthlySetsModel';
+import { setGroupOf, stopMarksOf, buildSetView, closesLabel, defaultSetDay, monthsForDay, pickCustomer, type MonthlyBoardCompany, type MonthlyBoardTrip } from './monthlySetsModel';
 
 declare const require: (m: string) => any; // node's fs (this file runs under tsx)
 const { readFileSync } = require('node:fs');
@@ -131,6 +131,20 @@ check('Send set button hands the set trip ids to the existing WhatsApp share', /
   check('a leg running late says so', row(run.id).late === 'Leg 1 late · 1 h 15 m' && row(run.id).chip.tone === 'red');
   check('a trip done over its TT shows as done, delayed', row(doneLate.id).late === 'Delayed · 1 h 10 m over TT' && row(doneLate.id).chip.label.startsWith('Done late'));
   check('a trip done on time has no late pill', row(fine.id).late === null && row(fine.id).chip.tone === 'green');
+}
+
+// TestFlight 25 Dec: the time has three colours — done, running, to start — the groups the numbers on top count.
+{
+  const day = '2026-12-24';
+  const list = [
+    trip(day, '11:00', { status: 'Completed', actual_start: at(day, '12:01'), actual_end: at(day, '22:59') }),
+    trip(day, '12:00', { status: 'InTransit', actual_start: at(day, '12:00') }),
+    trip(day, '13:00', { status: 'Delayed', actual_start: at(day, '13:00') }),
+    trip(day, '14:00', { status: 'Loading', actual_start: at(day, '14:00') }),
+    trip(day, '15:00', { status: 'Scheduled' }),
+    trip(day, '16:00', { status: 'Delayed', actual_start: null }),
+  ];
+  check('each card is in one of three groups', list.map(setGroupOf).join() === 'done,running,running,running,scheduled,scheduled', list.map(setGroupOf).join());
 }
 
 if (failed) { console.error(`${failed} failed`); process.exit(1); }
