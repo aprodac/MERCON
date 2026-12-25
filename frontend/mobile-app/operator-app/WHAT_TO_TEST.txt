@@ -1,3 +1,11 @@
+FIX: MORE OF YOUR NOTES OF 25 DEC (25 Dec)
+1. Edit trip on a delivered trip: tap Edit on a stop > "Change place" or "Change times". Works until the trip is invoiced.
+2. Edit trip > change the route: the price changes to the quotation of the new route. No quotation: a line says so, type the price.
+3. Edit trip > Billing: change Monthly to Extra (or back). Check the price, then Save.
+4. Trip not started > Change driver: "No driver" is the first choice.
+5. Trip > Stops: arriving after the planned loading time is grey, "2 h 07 min after the planned time". Late at the drop-off is still red.
+6. Fleet map: search a driver's name.
+
 FIX: YOUR NOTES OF 25 DEC (25 Dec)
 1. Trip > Activity log: the first line says who made the trip, "Trip created by ...".
 2. Monthly sets: 6 trucks are numbered 1 to 6. A cancelled trip no longer keeps a number.

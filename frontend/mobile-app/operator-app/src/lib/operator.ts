@@ -186,6 +186,8 @@ export interface OperatorTripDetail {
   /** Truck class and trip type as booked ("5 TON", "SINGLE_TRIP"). */
   vehicle_type?: string | null;
   rate_category?: string | null;
+  /** "MONTHLY" / "EXTRA" (older trips: "Monthly" / "Extra"). */
+  operation_type?: string | null;
   /** Set on the phone, not by the server: the customer's saved TT per leg, for legs with no planned times. */
   given_tt_min?: Partial<Record<0 | 1, number | null>> | null;
 
@@ -1702,6 +1704,21 @@ export const operatorService = {
   async replaceDriver(id: string, newDriverId: string): Promise<OperatorTripDetail> {
     const { data } = await api.post(`/trips/${id}/replace-driver`, { new_driver_id: newDriverId });
     return data.data as OperatorTripDetail;
+  },
+
+  /** "No driver": takes the driver off a trip that hasn't started (POST /trips/:id/unassign-driver). */
+  async unassignDriver(id: string): Promise<void> {
+    await api.post(`/trips/${id}/unassign-driver`, {});
+  },
+
+  /** A stop booked at the wrong place, reached or delivered: only its place changes (PATCH /trips/:id/stops/:stopId/place). */
+  async correctStopPlace(id: string, stopId: string, place: { location_id: string | null; location_name: string }): Promise<void> {
+    await api.patch(`/trips/${id}/stops/${stopId}/place`, place);
+  },
+
+  /** Monthly or Extra, with the quotation and price that go with it (PATCH /trips/:id/billing). */
+  async setTripBilling(id: string, body: { billing_type: 'MONTHLY' | 'EXTRA'; quotation_id: string | null; billing_amount?: number }): Promise<void> {
+    await api.patch(`/trips/${id}/billing`, body);
   },
 
   /** Reassign only the vehicle — same `/dispatch` endpoint the web dashboard's

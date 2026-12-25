@@ -17,6 +17,7 @@ import { validate } from '../middlewares/validate';
 import { createTripBody, listQuery, logStopDelayBody, confirmEvidenceTimeBody, confirmTripTimesBody, bulkImportTripsBody, updateTripStopBody, updateTripStopsRouteBody, extraStopChargeBody, pinBody, reviewTripChargesBody, tripStepBackBody, dismissScreenshotsBulkBody, setTripSetDayBody } from '../schemas';
 import { repeatTrips, repeatTripsBody } from '../controllers/tripRepeatController';
 import { setTripSetDay } from '../controllers/tripSetDayController';
+import { correctStopPlace, correctStopPlaceBody, setTripBilling, setTripBillingBody, unassignDriver } from '../controllers/tripCorrectionsController';
 import { setTripTransitTime, setTripTransitTimeBody } from '../controllers/tripTransitTimeController';
 import { getProgressSteps, restoreStepBackPhotosHandler, undoStepBackHandler, stepBack, stepForward } from '../controllers/tripStepBackController';
 
@@ -87,6 +88,9 @@ router.patch('/:id/photos/:docId', moveTripPhoto);
 router.patch('/:id/financials', updateTripFinancials);
 // Move a monthly trip to another day's set, or back to automatic (null).
 router.patch('/:id/set-day', validate({ body: setTripSetDayBody }), setTripSetDay);
+router.patch('/:id/billing', validate({ body: setTripBillingBody }), setTripBilling);
+router.patch('/:id/stops/:stopId/place', validate({ body: correctStopPlaceBody }), correctStopPlace);
+router.post('/:id/unassign-driver', unassignDriver);
 // Correct a leg's transit time, also on a delivered trip (TestFlight 20 Dec, TRP-0608).
 router.patch('/:id/transit-time', validate({ body: setTripTransitTimeBody }), setTripTransitTime);
 router.post('/:id/charge-review', validate({ body: reviewTripChargesBody }), reviewTripCharges);

@@ -221,7 +221,7 @@ function PreTripChecks({ checks, f }: { checks: NonNullable<TripOverview['checks
 function TripSummary({ trip, overview, f }: { trip: OperatorTripDetail; overview: TripOverview | null; f: Formatters }) {
   const stops = sortedStops(trip);
   // Judged where there is a deadline (the loading, a leg's last stop): a stop in between is a pace only.
-  const judged = stops.map((st) => stopTiming(trip, st).late).filter((m): m is number => m != null);
+  const judged = stops.map((st) => stopTiming(trip, st)).filter((x) => x.role !== 'load').map((x) => x.late).filter((m): m is number => m != null);
   const tt = tripOverTT(trip);
   const onTime = judged.filter((m) => m <= ON_TIME_GRACE_MIN).length;
   const late = judged.length - onTime;

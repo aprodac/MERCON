@@ -12,7 +12,7 @@ import { dutyEndsAt, dutyHours, dutyStopsShown, formatTripStatusMessage, haltAct
 import { operatorService, type DriverUpdate, type OperatorTripDetail, type OperatorTripStop, type TripHalt, type TripPhase } from '../../../lib/operator';
 import { niceName } from '../create/components/ui';
 import { legLabel, liveLegOf, splitLegs } from '../tripLegs';
-import { monthlyTripShare } from '@mercon/shared-types';
+import { isDelayedNotStarted, monthlyTripShare } from '@mercon/shared-types';
 
 export type Stop = OperatorTripStop;
 
@@ -97,6 +97,10 @@ export function finishedBar(t: OperatorTripDetail, f: Formatters): { title: stri
 /** Driver and truck can still be changed (the server refuses it on a finished trip). */
 export const canChangeAssignment = (t: OperatorTripDetail) =>
   !t.is_third_party && !['Completed', 'Invoiced', 'Cancelled'].includes(t.status);
+
+/** "No driver" is offered until the trip starts; after that another driver takes over (same rule as the server). */
+export const canTakeDriverOff = (t: OperatorTripDetail) =>
+  !!t.driver && canChangeAssignment(t) && (['Draft', 'Scheduled'].includes(t.status) || isDelayedNotStarted(t));
 
 export const canCancel = (t: OperatorTripDetail) => !['Completed', 'Invoiced', 'Cancelled'].includes(t.status);
 
@@ -314,12 +318,14 @@ export function lineType(t: OperatorTripDetail): string {
 
 export function isMonthly(t: OperatorTripDetail): boolean {
   const pb = String(t.quotation?.pricing_basis || t.pricing_basis || '').trim().toUpperCase();
+  // A monthly trip whose price was typed by hand has no quotation to say so.
+  if (!pb) return /month/i.test(t.operation_type ?? '');
   return pb === 'PER_MONTH' || pb === 'PER MONTH';
 }
 
 export function billingLabel(t: OperatorTripDetail): string {
   if (isMonthly(t)) return 'Monthly contract';
-  if ((t.quotation?.pricing_basis || t.pricing_basis) === 'Extra') return 'Extra trip';
+  if ((t.quotation?.pricing_basis || t.pricing_basis) === 'Extra' || /extra/i.test(t.operation_type ?? '')) return 'Extra trip';
   if (t.quotationId) return 'Quotation rate';
   return 'Single trip rate';
 }
