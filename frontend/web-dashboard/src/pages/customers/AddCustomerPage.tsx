@@ -25,6 +25,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
 import PhoneInput from '@/components/ui/PhoneInput';
 import CustomerImageUploader from '@/components/ui/CustomerImageUploader';
+import { CustomerInvoiceFields } from '@/components/customers/CustomerInvoiceFields';
+import { invoiceDetailErrors, invoiceDetailsOf, invoiceDetailsPayload, type CustomerInvoiceErrors } from '@/lib/customerInvoiceDetails';
 import { useFormKeyboardShortcuts } from '@/hooks/useFormKeyboardShortcuts';
 import { KbdBadge } from '@/components/ui/KbdBadge';
 
@@ -61,6 +63,9 @@ export default function AddCustomerPage() {
     payment_terms: 'Net 30 Days',
     isActive: true,
   });
+
+  const [invoiceDetails, setInvoiceDetails] = useState(() => invoiceDetailsOf());
+  const [invoiceErrors, setInvoiceErrors] = useState<CustomerInvoiceErrors>({});
 
   // Dynamic Contact Personnel List (Max 2: Primary & Secondary)
   const [contacts, setContacts] = useState<ContactPerson[]>([
@@ -172,6 +177,8 @@ export default function AddCustomerPage() {
       },
     ]);
     setFiles([]);
+    setInvoiceDetails(invoiceDetailsOf());
+    setInvoiceErrors({});
     setError(null);
   };
 
@@ -205,6 +212,14 @@ export default function AddCustomerPage() {
       return;
     }
 
+    const detailErrors = invoiceDetailErrors(invoiceDetails);
+    setInvoiceErrors(detailErrors);
+    const firstDetailError = Object.values(detailErrors)[0];
+    if (firstDetailError) {
+      setError(firstDetailError);
+      return;
+    }
+
     const secondaryContact = contacts.find((c) => !c.is_primary);
 
     createMutation.mutate({
@@ -220,8 +235,9 @@ export default function AddCustomerPage() {
       whatsapp_group_link: formData.whatsapp_group_link.trim() || undefined,
       whatsapp_group_name: formData.whatsapp_group_name.trim() || undefined,
       isActive: formData.isActive,
+      ...invoiceDetailsPayload(invoiceDetails),
     });
-  }, [formData, effectivePhone, primaryContact, contacts, createMutation]);
+  }, [formData, invoiceDetails, effectivePhone, primaryContact, contacts, createMutation]);
 
   // Keyboard Shortcuts Integration
   useFormKeyboardShortcuts({
@@ -554,6 +570,8 @@ export default function AddCustomerPage() {
                     ))}
                   </div>
                 </div>
+
+                <CustomerInvoiceFields value={invoiceDetails} errors={invoiceErrors} onChange={setInvoiceDetails} />
 
                 {/* 3. Customer Files & Documents */}
                 <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">

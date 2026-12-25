@@ -676,6 +676,12 @@ export const financeService = {
     return response.data;
   },
 
+  /** The tax invoice PDF the server makes, with the real ZATCA QR code. */
+  getInvoicePdf: async (id: string): Promise<Blob> => {
+    const response = await api.get(`/invoices/${id}/pdf`, { responseType: 'blob' });
+    return new Blob([response.data], { type: 'application/pdf' });
+  },
+
   getInvoiceActivity: async (id: string): Promise<ApiResponse<InvoiceActivity[]>> => {
     const response = await api.get(`/invoices/${id}/activity`);
     return response.data;

@@ -3,6 +3,16 @@ import type { ImportSummary } from '@/components/fleet/ExcelImportDialog';
 
 export interface Customer {
   id: string;
+  /** Printed on the tax invoice; ZATCA needs the VAT number and national address (lib/customerInvoiceDetails.ts). */
+  vat_number?: string | null;
+  cr_number?: string | null;
+  building_number?: string | null;
+  street_name?: string | null;
+  district?: string | null;
+  city?: string | null;
+  postal_code?: string | null;
+  attention?: string | null;
+  billing_address?: string | null;
   name: string;
   contact_phone: string;
   phone?: string;
@@ -57,6 +67,16 @@ export interface CustomerSummary {
 }
 
 export interface CreateCustomerPayload {
+  /** Printed on the tax invoice; ZATCA needs the VAT number and national address (lib/customerInvoiceDetails.ts). */
+  vat_number?: string | null;
+  cr_number?: string | null;
+  building_number?: string | null;
+  street_name?: string | null;
+  district?: string | null;
+  city?: string | null;
+  postal_code?: string | null;
+  attention?: string | null;
+  billing_address?: string | null;
   name: string;
   contact_phone: string;
   logo_url?: string | null;
