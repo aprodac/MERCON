@@ -25,6 +25,7 @@ import { stopRemovable } from '../removeStop';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert } from 'react-native';
 import { Check, ChevronRight, CircleCheck, Clock3, Copy, MessageCircle, ScanText, Sparkles, Trash2 } from 'lucide-react-native';
+import { offloadAfter, readOffload } from './offloadOfShot';
 import { leftNextDay, leftOnClock, longStayMin, stayText } from './leftTime';
 import { TRIP_LOG_READ_SURE, arriveOnClock, entryRead, isFuture, isoToWall, readForStop, suggestForEntry, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
@@ -369,6 +370,8 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
    * voice note 21 Dec): the offload time. Saving makes an Offload stop right after the Load.
    */
   const [offAlso, setOffAlso] = useState<string | null>(null);
+  /** Normal trip: which load / offload pair the offload time above was opened for. */
+  const [offFor, setOffFor] = useState('');
   const [pickStop, setPickStop] = useState(false);
   // ✨ Read: Gemini on this one screenshot, now (owner 4 Nov). Fills the fields; Correct saves.
   const [aiBusy, setAiBusy] = useState(false);
@@ -434,6 +437,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
     setDocIdx(0);
     setEditing(null);
     setOffAlso(null);
+    setOffFor('');
     setAiNote(null);
     if (row) {
       // Load / offload: its stop's, else the read's, else the opposite of the one before it.
@@ -497,12 +501,23 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   // Minutes only: the wheel has no seconds, so 14:39:00 vs 14:39:25 is not "before" (TestFlight 12 Nov).
   const departBad = !!(loading && arrive && depart && Math.floor(Date.parse(depart) / 60_000) < Math.floor(Date.parse(arrive) / 60_000));
   const offFrom = depart ?? arrive;
-  const withOff = duty && loading && !!offAlso;
+  /** Normal trip: the offload this load goes with, when no screenshot of its own shows it. */
+  const offFrom0 = !duty && loading && !kindSwapped ? chosen : null;
+  const offStop = offloadAfter(offFrom0, stops, new Set(rows.flatMap((r) => (r.stop && r.e.id !== row.e.id ? [r.stop.id] : []))));
+  const offKey = offStop ? `${row.e.id}|${offStop.id}` : '';
+  if (!duty && offFor !== offKey) {
+    // Not checked yet: a sure read of the offload's own line; else the time on the stop.
+    const r = offStop && chosen && !row.checked ? readOffload(row.e.docs, chosen, offStop) : null;
+    setOffFor(offKey);
+    setOffAlso(offStop ? (r && r.confidence >= TRIP_LOG_READ_SURE ? r.at : null) ?? offStop.actual_arrival ?? null : null);
+    if (editing === 'off') setEditing(null);
+  }
+  const withOff = loading && !!offAlso && (duty || !!offStop);
   const offBad = !!(withOff && offFrom && Math.floor(Date.parse(offAlso!) / 60_000) < Math.floor(Date.parse(offFrom) / 60_000));
   /** A time that hasn't happened yet is on the wrong day: it would push the stop out of order. */
   const futureTime = isFuture(arrive) ? 'Arrived' : loading && isFuture(depart) ? 'Left' : withOff && isFuture(offAlso) ? 'The offload' : null;
   /** Reached stops no screenshot is on: they are not in this check, so their times open from its foot. */
-  const bareStops = stops.filter((st) => st.actual_arrival && !rows.some((r) => r.stop?.id === st.id)).length;
+  const bareStops = stops.filter((st) => st.actual_arrival && st.id !== offStop?.id && !rows.some((r) => r.stop?.id === st.id)).length;
   /** A duty's booked stop never reached is hidden from the Stops list: its times, or taking it off, open from here (TestFlight 23 Dec). */
   const leftOver = duty ? stops.filter((st) => !st.actual_arrival && stopRemovable(trip, st.id)).length : 0;
   const cantSave = departBad || offBad || !!futureTime;
@@ -554,6 +569,10 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
       if (t?.arrive_at || t?.depart_at) {
         setArrive((t.arrive_at ?? t.depart_at)!);
         setDepart(t.depart_at ?? null);
+        // The offload on the same screenshot too.
+        const off = !duty && stop ? offloadAfter(stop, stops, new Set(rows.flatMap((x) => (x.stop && x.e.id !== row.e.id ? [x.stop.id] : [])))) : null;
+        const offRead = off && stop ? readOffload(docs, stop, off) : null;
+        if (off && offRead) { setOffFor(`${row.e.id}|${off.id}`); setOffAlso(offRead.at); }
         setAiNote(t.confidence >= TRIP_LOG_READ_SURE ? '✨ Read by AI — check and tap Correct' : '✨ Read by AI, not sure — check the times');
       } else {
         setAiNote('✨ AI found no times on this screenshot');
@@ -612,6 +631,12 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
     try {
       const times = { arrive_at: arrive, ...(loading && depart ? { depart_at: depart } : {}), needs_check: false };
       if (!duty) {
+        // The offload on the same screenshot, first: saving it twice is harmless, so a retry is safe.
+        // Every stop is "kept pending": only this screenshot gets checked, further down.
+        if (withOff && offStop && Math.floor(Date.parse(offAlso!) / 60_000) !== Math.floor(Date.parse(offStop.actual_arrival ?? '') / 60_000)) {
+          const leftEarlier = !!offStop.actual_departure && Date.parse(offStop.actual_departure) < Date.parse(offAlso!);
+          await operatorService.confirmTripTimes(trip.id, [{ stop_id: offStop.id, actual_arrival: offAlso!, ...(leftEarlier ? { actual_departure: offAlso! } : {}) }], stops.map((x) => x.id));
+        }
         if (chosen && kindSwapped && !swapMakesNew) {
           // Nothing else is on the planned stop: it becomes the kind the screenshot shows, instead of a
           // second stop at the same place beside an empty planned one (Lazin, 21 Nov #10059: "double stop").
@@ -634,7 +659,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
             : { action: 'new', name: newName(), stop_type: kind, ...times });
         }
         onDone();
-        finish(`${kindWord(kind)} ${clock(arrive)}${loading && depart ? `–${clock(depart)}` : ''}${chosen ? ` · ${stopName(chosen, stops.indexOf(chosen))}` : ''}`, { advance });
+        finish(`${kindWord(kind)} ${clock(arrive)}${loading && depart ? `–${clock(depart)}` : ''}${chosen ? ` · ${stopName(chosen, stops.indexOf(chosen))}` : ''}${withOff ? ` · Offload ${clock(offAlso)}` : ''}`, { advance });
         return true;
       }
       const changed = !row.stop || row.kind !== kind || clock(row.arrive) !== clock(arrive) || clock(row.depart) !== clock(loading ? depart : null);
@@ -836,18 +861,21 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
           {loading ? timeBox('depart', 'LEFT', depart) : null}
         </View>
         {/* One screenshot with the load and the offload (TRP-0593): both stops from it. */}
-        {duty && loading && arrive ? (
+        {(duty || offStop) && loading && arrive ? (
           offAlso ? (
             <View style={s.offRow}>
               <View style={[s.kind, { backgroundColor: OFF_C.bg }]}><Text style={[s.kindText, { color: OFF_C.fg }]}>Offload</Text></View>
-              <View style={{ flex: 1 }}>{timeBox('off', 'OFFLOAD · SAME SCREENSHOT', offAlso)}</View>
-              <TouchableOpacity style={s.offX} onPress={() => { tap(); setOffAlso(null); if (editing === 'off') setEditing(null); }} accessibilityRole="button" accessibilityLabel="No offload on this screenshot">
-                <Text style={s.offXText}>✕</Text>
-              </TouchableOpacity>
+              <View style={{ flex: 1 }}>{timeBox('off', offStop ? `ARRIVED · ${stopName(offStop, stops.indexOf(offStop)).toUpperCase()}` : 'OFFLOAD · SAME SCREENSHOT', offAlso)}</View>
+              {/* A time already on the stop is changed here, not taken away (that is in the stop's times). */}
+              {offStop?.actual_arrival ? null : (
+                <TouchableOpacity style={s.offX} onPress={() => { tap(); setOffAlso(null); if (editing === 'off') setEditing(null); }} accessibilityRole="button" accessibilityLabel={`No offload on this ${noun}`}>
+                  <Text style={s.offXText}>✕</Text>
+                </TouchableOpacity>
+              )}
             </View>
           ) : (
             <TouchableOpacity style={s.offAdd} onPress={() => { tap(); setOffAlso(offFrom); setEditing('off'); }} accessibilityRole="button">
-              <Text style={s.offAddText}>+ Offload on this screenshot too</Text>
+              <Text style={s.offAddText}>{`+ Offload on this ${noun} too${offStop ? ` · ${stopName(offStop, stops.indexOf(offStop))}` : ''}`}</Text>
             </TouchableOpacity>
           )
         ) : null}
@@ -969,7 +997,7 @@ const s = StyleSheet.create({
   moreText: { fontSize: 10.5, fontWeight: '800', color: '#fff' },
   kindRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   kind: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 },
-  offRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 },
+  offRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, marginBottom: 8 },
   offX: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F2F4F7' },
   offXText: { fontSize: 15, fontWeight: '800', color: MUTED },
   offAdd: { marginTop: 8, borderWidth: 1, borderStyle: 'dashed', borderColor: OFF_C.fg, borderRadius: 10, paddingVertical: 10, alignItems: 'center', backgroundColor: OFF_C.bg },

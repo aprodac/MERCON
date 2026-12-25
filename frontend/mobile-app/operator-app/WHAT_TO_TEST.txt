@@ -1,3 +1,8 @@
+FIX: 3 NEW NOTES OF 25 DEC (25 Dec)
+1. New trip, step 3: "Assign later" is a button right under the drivers.
+2. New quotation, several trucks: fill only the rates you have. An empty truck says "empty, not saved".
+3. Check a screenshot on a load: the offload time is there too, from the same screenshot. Save keeps both.
+
 FIX: MORE OF YOUR NOTES OF 25 DEC (25 Dec)
 1. Edit trip on a delivered trip: tap Edit on a stop > "Change place" or "Change times". Works until the trip is invoiced.
 2. Edit trip > change the route: the price changes to the quotation of the new route. No quotation: a line says so, type the price.
