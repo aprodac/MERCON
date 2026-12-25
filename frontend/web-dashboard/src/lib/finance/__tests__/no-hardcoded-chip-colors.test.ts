@@ -13,7 +13,6 @@ const ALLOWLIST: string[] = [
   'components/finance/kit/ActivityTimeline.tsx',
   'components/finance/kit/DocStatusBar.tsx',
   'components/finance/kit/BalanceHeroCard.tsx',
-  'components/finance/InvoicePrintModal.tsx',
   'components/finance/advances/AdvanceApplySheet.tsx',
   'components/finance/advances/AdvanceGroupRow.tsx',
   'components/finance/advances/AdvancePrintVoucher.tsx',

@@ -32,6 +32,8 @@ import PhoneInput from '@/components/ui/PhoneInput';
 import PhoneDisplay from '@/components/ui/PhoneDisplay';
 import StatusBadge from '@/components/ui/StatusBadge';
 import CustomerImageUploader from '@/components/ui/CustomerImageUploader';
+import { CustomerInvoiceFields } from '@/components/customers/CustomerInvoiceFields';
+import { invoiceDetailErrors, invoiceDetailsOf, invoiceDetailsPayload, type CustomerInvoiceErrors } from '@/lib/customerInvoiceDetails';
 import { useFormKeyboardShortcuts } from '@/hooks/useFormKeyboardShortcuts';
 import { KbdBadge } from '@/components/ui/KbdBadge';
 
@@ -72,6 +74,9 @@ export default function EditCustomerPage() {
     isActive: true,
   });
 
+  const [invoiceDetails, setInvoiceDetails] = useState(() => invoiceDetailsOf());
+  const [invoiceErrors, setInvoiceErrors] = useState<CustomerInvoiceErrors>({});
+
   // Dynamic Contact Personnel List (Max 2: Primary & Secondary)
   const [contacts, setContacts] = useState<ContactPerson[]>([]);
 
@@ -88,6 +93,8 @@ export default function EditCustomerPage() {
         driver_workflow: customer.driver_workflow || 'NATIVE',
         isActive: customer.isActive ?? true,
       });
+
+      setInvoiceDetails(invoiceDetailsOf(customer));
 
       // Populate contacts if available (Max 2)
       const initialContacts: ContactPerson[] = [];
@@ -185,6 +192,8 @@ export default function EditCustomerPage() {
         driver_workflow: customer.driver_workflow || 'NATIVE',
         isActive: customer.isActive ?? true,
       });
+      setInvoiceDetails(invoiceDetailsOf(customer));
+      setInvoiceErrors({});
       setError(null);
       toast.info('Form reset to original customer details');
     }
@@ -202,6 +211,14 @@ export default function EditCustomerPage() {
     }
     if (!effectivePhone) {
       setError('Primary contact phone is required');
+      return;
+    }
+
+    const detailErrors = invoiceDetailErrors(invoiceDetails);
+    setInvoiceErrors(detailErrors);
+    const firstDetailError = Object.values(detailErrors)[0];
+    if (firstDetailError) {
+      setError(firstDetailError);
       return;
     }
 
@@ -225,6 +242,7 @@ export default function EditCustomerPage() {
         payment_terms: formData.payment_terms || undefined,
         driver_workflow: formData.driver_workflow,
         isActive: formData.isActive,
+        ...invoiceDetailsPayload(invoiceDetails),
       });
 
       await queryClient.invalidateQueries({ queryKey: ['customer', id] });
@@ -480,6 +498,8 @@ export default function EditCustomerPage() {
                     </div>
                   </div>
                 </div>
+
+                <CustomerInvoiceFields value={invoiceDetails} errors={invoiceErrors} onChange={setInvoiceDetails} />
 
                 {/* Section 2: Contact Personnel Roster */}
                 <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800">
