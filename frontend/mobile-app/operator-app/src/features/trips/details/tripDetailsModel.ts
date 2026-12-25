@@ -736,7 +736,7 @@ export type ActivityStep = { label: string; time: string | null; done: boolean; 
 export function activitySteps(t: OperatorTripDetail, f: Formatters, halts?: TripHalt[] | null): ActivityStep[] {
   const ms = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : null);
   const steps: ActivityStep[] = [
-    { label: 'Trip created', time: f.dateTime(t.createdAt) || null, done: true, at: ms(t.createdAt) },
+    { label: t.created_by_name ? `Trip created by ${t.created_by_name}` : 'Trip created', time: f.dateTime(t.createdAt) || null, done: true, at: ms(t.createdAt) },
   ];
   if (t.actual_start) steps.push({ label: 'Trip started', time: f.dateTime(t.actual_start), done: true, at: ms(t.actual_start) });
   const names = new Map<string, string>();

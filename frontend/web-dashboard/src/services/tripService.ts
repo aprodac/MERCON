@@ -136,6 +136,8 @@ export interface TripStepBackEntry {
 }
 
 export interface Trip {
+  /** Who made the trip (trip details only). */
+  created_by_name?: string | null;
   id: string;
   ref_id: string;
   status: TripStatus;

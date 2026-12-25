@@ -479,7 +479,7 @@ export default function TripDetailsPage() {
   const at = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : null);
   const activitySteps: { label: string; time: string | null; done: boolean; at: number | null; tone?: 'break' | 'break-now' }[] = [
     {
-      label: 'Trip created',
+      label: trip.created_by_name ? `Trip created by ${trip.created_by_name}` : 'Trip created',
       time: trip.createdAt ? formatInDeploymentTz(trip.createdAt, tz, 'dd MMM yyyy, hh:mm a') : null,
       done: true,
       at: at(trip.createdAt),

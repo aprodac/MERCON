@@ -12,7 +12,8 @@ export async function setNumbersOf(tripIds: string[]): Promise<Map<string, numbe
   if (!tripIds.length) return new Map();
   const select = { id: true, ref_id: true, customerId: true, planned_start: true, createdAt: true, set_day: true } as const;
   // The board's own rule: the trip's billing, else its quotation's.
-  const monthly = { deletedAt: null, OR: [{ operation_type: MONTHLY }, { operation_type: null, quotation: { operation_type: MONTHLY } }] };
+  // Cancelled trips have no number: the set's list and count leave them out too.
+  const monthly = { deletedAt: null, status: { not: 'Cancelled' as const }, OR: [{ operation_type: MONTHLY }, { operation_type: null, quotation: { operation_type: MONTHLY } }] };
   const asked = await prisma.trip.findMany({ where: { AND: [{ id: { in: tripIds } }, monthly] }, select });
   if (!asked.length) return new Map();
 

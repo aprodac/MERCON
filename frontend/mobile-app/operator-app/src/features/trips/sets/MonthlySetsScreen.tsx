@@ -112,7 +112,9 @@ function Card({ row, onOpen, onCheck, onAddTime, onActions, showCustomer, picked
           {row.startedAt ? <Text style={s.started} numberOfLines={1}>{`Started ${row.startedAt}`}</Text> : null}
         </View>
       </View>
-      <View style={s.metaRow}>
+      {/* "…" has its own place on the right, so it never drops to a line of its own. */}
+      <View style={s.metaLine}>
+      <View style={[s.metaRow, { flex: 1, marginTop: 0 }]}>
         {row.plate ? <View style={s.plate}><Truck size={12} color={MUTED} /><Text style={s.plateText} numberOfLines={1}>{row.plate}</Text></View> : null}
         <View style={[s.statePill, { backgroundColor: `${k.color}18` }]}>
           <View style={[s.stateDot, { backgroundColor: k.color }]} />
@@ -146,7 +148,7 @@ function Card({ row, onOpen, onCheck, onAddTime, onActions, showCustomer, picked
             <Text style={[s.stateText, { color: '#9A5B05' }]} numberOfLines={1}>{row.missingTime}</Text>
           </TouchableOpacity>
         ) : null}
-        <View style={{ flex: 1 }} />
+      </View>
         {picked != null ? null : <TouchableOpacity style={s.moreBtn} onPress={() => { tap(); onActions(); }} hitSlop={8} accessibilityRole="button" accessibilityLabel="More: move to another day's set, call, open">
           <MoreHorizontal size={18} color={MUTED} />
         </TouchableOpacity>}
@@ -503,6 +505,7 @@ const s = StyleSheet.create({
   moveText: { color: '#fff', fontWeight: '800', fontSize: 14 },
   cancelBtn: { height: 46, paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#ECEDF1', alignItems: 'center', justifyContent: 'center' },
   cancelText: { color: INK, fontWeight: '800', fontSize: 14 },
+  metaLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginTop: 10 },
   moreBtn: { width: 30, height: 26, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F2F5' },
   sheetLabel: { color: MUTED, fontSize: 11, fontWeight: '800', letterSpacing: 0.6, marginTop: 14 },
   sheetHint: { color: MUTED, fontSize: 12, marginTop: 8, marginBottom: 4 },

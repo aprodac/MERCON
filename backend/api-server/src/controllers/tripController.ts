@@ -701,8 +701,14 @@ export const getTripById = async (req: Request, res: Response) => {
     // Photos/videos the 60-day retention job removed — shown as a notice.
     const mediaPurged = await getTripMediaPurge(trip.id, stopIds);
 
+    // Who made the trip, for the activity log (TestFlight 25 Dec: "Show who created trip").
+    const creator = trip.created_by
+      ? await prisma.user.findUnique({ where: { id: trip.created_by }, select: { name: true, username: true } })
+      : null;
+
     const tripData = {
       ...trip,
+      created_by_name: creator ? creator.name || creator.username : null,
       set_no: (await setNumbersOf([trip.id])).get(trip.id) ?? null,
       documents: tripDocuments,
       media_purged: mediaPurged,
