@@ -200,7 +200,11 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
         const isNext = at === nextIdx;
         const last = i === stops.length - 1;
         const timing = stopTiming(trip, st);
-        const late = timing.late;
+        // The loading time is only roughly set by the office, so being after it is said quietly, never
+        // as a red "late" (TestFlight 25 Dec, TRP-0703: "don't highlight this much").
+        const load = timing.role === 'load';
+        const late = load ? null : timing.late;
+        const afterPlan = load && timing.late != null && timing.late > ON_TIME_GRACE_MIN ? timing.late : null;
         const behind = timing.behind;
         const pr = phase === 'done' ? null : stopProjection(trip, st, live);
         const projection = pr ? projectionLine(pr, f) : null;
@@ -277,7 +281,7 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
                 ) : behind != null ? (
                   // A stop in between is never "late": behind pace is a warning (owner, 15 Nov).
                   <Chip label={behind > ON_TIME_GRACE_MIN ? `${minutesText(behind)} behind pace` : delay ? 'Delayed' : 'On pace'} tone={behind > ON_TIME_GRACE_MIN ? 'amber' : delay ? 'red' : 'green'} />
-                ) : delay ? <Chip label="Delayed" tone="red" /> : null}
+                ) : delay ? <Chip label="Delayed" tone="red" /> : load && timing.late != null && afterPlan == null ? <Chip label="On time" tone="green" /> : null}
               </View>
               {/* What happens here, at a glance (Lazin 21 Oct: "can't tell what happened where"). */}
               <Text style={s.muted}>
@@ -291,7 +295,8 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
                 </Text>
               ) : null}
               {st.actual_arrival ? (() => {
-                const { late: lateMin, behind: behindMin, role, due, dwell, movedDue, ttFrom } = timing;
+                const { behind: behindMin, role, due, dwell, movedDue, ttFrom } = timing;
+                const lateMin = afterPlan != null ? null : timing.late;
                 const byTT = ttFrom === 'saved' ? "by the customer's saved TT" : ttFrom === 'way_out' ? "by the way out's TT" : 'by transit time';
                 const pace = role === 'pace';
                 return (
@@ -307,6 +312,7 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
                     <Text style={s.timeNote}>
                       {pace
                         ? behindMin == null ? 'No transit time to pace by' : behindMin > ON_TIME_GRACE_MIN ? `${minutesText(behindMin)} behind pace` : delay ? 'Delay reported' : behindMin < -ON_TIME_GRACE_MIN ? `${minutesText(behindMin)} ahead of pace` : 'On pace'
+                        : afterPlan != null ? `${minutesText(afterPlan)} after the planned time${delay ? ' · delay reported' : ''}`
                         : lateMin == null ? 'No planned time' : lateMin > ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} late` : delay ? 'Delay reported'
                         : lateMin > 0 && role === 'deadline' ? `${minutesText(lateMin)} over TT · within the ${ON_TIME_GRACE_MIN} min margin`
                         : lateMin < -ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} early` : 'On time'}
@@ -372,7 +378,7 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
                     <Text style={s.linkText}>Change pin</Text>
                   </TouchableOpacity>
                 ) : null}
-                {onDelayReason && st.actual_arrival && phase !== 'cancelled' && ((late != null && late > ON_TIME_GRACE_MIN) || (behind != null && behind > ON_TIME_GRACE_MIN) || delay || tripDelayed) ? (
+                {onDelayReason && st.actual_arrival && phase !== 'cancelled' && ((late != null && late > ON_TIME_GRACE_MIN) || (behind != null && behind > ON_TIME_GRACE_MIN) || delay || (tripDelayed && !load)) ? (
                   <TouchableOpacity style={s.link} onPress={() => onDelayReason(st)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Why ${stopName(st, i)} was late`}>
                     <TriangleAlert size={13} color="#B42318" />
                     <Text style={[s.linkText, { color: '#B42318' }]}>{delay ? 'Delay reason' : 'Add delay reason'}</Text>

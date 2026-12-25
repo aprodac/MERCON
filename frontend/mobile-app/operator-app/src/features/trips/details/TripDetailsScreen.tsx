@@ -28,7 +28,7 @@ import {
 import { PickerSheet, niceName, type PickerOption } from '../create/components/ui';
 import { fmtClash } from '../create/assignModel';
 import { useTripDetails } from './useTripDetails';
-import { ago, digits, distanceFromStop, makeFormatters, mapsLink, metersText, minutesText, finishedBar, nextActionFor, photoPinsForStop, sendStatus, shownStops, sortedStops, stopName, updateForLogEntry, liveArrivalOf, mapStatusOf, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
+import { ago, canTakeDriverOff, digits, distanceFromStop, makeFormatters, mapsLink, metersText, minutesText, finishedBar, nextActionFor, photoPinsForStop, sendStatus, shownStops, sortedStops, stopName, updateForLogEntry, liveArrivalOf, mapStatusOf, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
 import { needsPin } from './components/StopsTab';
 import { TripMap } from './components/TripMap';
 import { TripHeader } from './components/TripHeader';
@@ -59,6 +59,8 @@ function trackingSub(opens: number, last: string | null): string {
 }
 
 type Tab = 'stops' | 'details';
+/** The picker's "No driver" row. */
+const NO_DRIVER = 'none';
 const MAP_H = 320;
 
 export default function TripDetailsScreen() {
@@ -388,7 +390,8 @@ export default function TripDetailsScreen() {
       // A trip booked with "Assign later" has no driver to replace: assign one
       // (replace-driver answered "This trip has no driver yet" — TestFlight feedback).
       if (picker.kind === 'driver') {
-        if (trip.driver) await operatorService.replaceDriver(trip.id, value);
+        if (value === NO_DRIVER) await operatorService.unassignDriver(trip.id);
+        else if (trip.driver) await operatorService.replaceDriver(trip.id, value);
         else await operatorService.assignTrip(trip.id, { driver_id: value });
       } else if (withDriver) await operatorService.assignTrip(trip.id, { vehicle_id: value, driver_id: withDriver });
       else await operatorService.replaceVehicle(trip.id, value);
@@ -402,6 +405,13 @@ export default function TripDetailsScreen() {
 
   /** A truck picked for a trip with no driver: offer the truck's own driver too. */
   const pickValue = (value: string) => {
+    if (value === NO_DRIVER) {
+      Alert.alert('No driver?', `${niceName(`${trip.driver?.first_name ?? ''} ${trip.driver?.last_name ?? ''}`)} is taken off this trip. You can assign a driver later.`, [
+        { text: 'Keep', style: 'cancel' },
+        { text: 'No driver', style: 'destructive', onPress: () => applyChange(value) },
+      ]);
+      return;
+    }
     const truck = picker?.kind === 'truck' ? picker.vehicles?.find((v) => v.id === value) : null;
     const usual = truck?.assignedDriver;
     if (picker?.kind === 'truck' && !trip.driver && !trip.is_third_party && usual?.id) {
@@ -1027,9 +1037,10 @@ export default function TripDetailsScreen() {
         options={
           picker?.kind === 'driver'
             // Everyone, free ones first: one who is busy says so instead of being missing (TestFlight 23 Dec).
-            ? (picker.drivers ?? []).map((d) => withState(d.status, trip.status, d.id === trip.driver?.id, booked.get(`d:${d.id}`), tz,
+            // "No driver" first, while the trip hasn't started (TestFlight 25 Dec: "Change driver > no driver").
+            ? [...(canTakeDriverOff(trip) ? [{ value: NO_DRIVER, label: 'No driver', sub: 'Take the driver off this trip' }] : []), ...(picker.drivers ?? []).map((d) => withState(d.status, trip.status, d.id === trip.driver?.id, booked.get(`d:${d.id}`), tz,
                 { value: d.id, label: niceName(`${d.first_name} ${d.last_name}`), sub: [d.ref_id, d.phone_primary].filter(Boolean).join(' · ') }))
-                .sort(freeFirst)
+                .sort(freeFirst)]
             : (picker?.vehicles ?? []).map((v) => withState(v.status, trip.status, v.id === trip.vehicle?.id, booked.get(`v:${v.id}`), tz,
                 { value: v.id, label: v.plate_number, sub: [v.capacity_kg ? `${Math.round(v.capacity_kg / 1000)} ton` : null, v.asset_type].filter(Boolean).join(' · ') }))
                 // Free trucks first; booked ones stay listed (greyed) so the operator sees why.

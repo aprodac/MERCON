@@ -4,6 +4,8 @@
  *
  *   times + route  PUT   /trips/:id/stops       Draft and Scheduled fully; a running trip only the stops not reached yet
  *   price          PATCH /trips/:id/financials  until the trip is invoiced
+ *   Monthly/Extra  PATCH /trips/:id/billing     with the quotation and price that go with it
+ *   wrong place    PATCH /trips/:id/stops/:stopId/place  a stop already reached, or a delivered trip
  *
  * Driver, truck, extra charges and the status are changed from the trip page
  * itself, so they are not repeated here. Only what was changed is sent.
@@ -15,14 +17,14 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { CalendarCheck, CalendarClock, Clock, GripVertical, Lock, MapPin, Plus, Route, Truck, Wallet, X } from 'lucide-react-native';
+import { CalendarCheck, CalendarClock, Clock, GripVertical, Lock, MapPin, Plus, ReceiptText, Route, Truck, Wallet, X } from 'lucide-react-native';
 import { DragReorder } from '@/components/DragReorder';
 import { TRUCK_CLASSES, dateInZone, extraStopNote, findExtraStopRule, isStopReached, dutyHours, isTripRouteEditable, stopsEditMode, transitLegs, tripDutyCategory, zonedWallTimeToUtcIso } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import {
   operatorService, invalidateOperatorTrips,
-  type OperatorLocation, type OperatorTrip, type OperatorTripDetail, type UpdateTripRouteInput,
+  type OperatorLocation, type OperatorQuotation, type OperatorTrip, type OperatorTripDetail, type UpdateTripRouteInput,
 } from '../../../lib/operator';
 import { Field, FormHeader, SaveBar, Section, formStyles } from '@/features/users/components/FormKit';
 import { PickerSheet, ValueTile, fmtDay, niceName, tap } from '../create/components/ui';
@@ -31,6 +33,7 @@ import { TransitSheet, transitText } from '../create/components/TransitSheet';
 import { askOneWayForAll, askPriceForAll, deltaText, makeTripsOneWay, moveTrips, tripsMadeWith, tripsMadeWithForPrice } from './movePlan';
 import { ExtraStopSheet, type ExtraStopSheetValue } from './ExtraStopSheet';
 import { MovePlanSheet } from './MovePlanSheet';
+import { priceOfQuotation, quotationForRoute, routeKeyOf, type BillType } from './routePrice';
 import { isMonthly, sortedStops, stopName, transitTripOf } from '../details/tripDetailsModel';
 import { askRemoveStop, stopRemovable } from '../details/removeStop';
 import { TripTimesSheet } from '../details/components/TripTimesSheet';
@@ -49,6 +52,8 @@ interface StopDraft {
   lng: number | null;
   planned_arrival: string | null;
   changed: boolean;
+  /** Only its place is corrected: the stop keeps its real times and photos. */
+  placeFix?: boolean;
   /** The driver has already been here — locked. */
   reached: boolean;
   /** The arrival time was set by hand on this page (so it doesn't move with the pickup). */
@@ -141,10 +146,15 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
   const ttLegs = useMemo(() => (ttFix ? transitLegs(transitTripOf(trip)) : []), [ttFix, trip]);
   const [ttLeg, setTtLeg] = useState<0 | 1 | null>(null);
   const [ttSaving, setTtSaving] = useState(false);
-  const monthly = isMonthly(trip);
+  // Until it is invoiced, a wrong place, the billing and the price can be put right, also on a delivered
+  // trip (TestFlight 25 Dec, TRP-0698).
+  const fixOpen = !['Invoiced', 'Cancelled'].includes(status);
+  const initialType: BillType = isMonthly(trip) ? 'MONTHLY' : 'EXTRA';
+  const [billType, setBillType] = useState<BillType>(initialType);
+  const typeChanged = fixOpen && billType !== initialType;
+  const monthly = billType === 'MONTHLY';
   const hasCoDriver = Number(trip.co_driver_payout) > 0;
-  // Same locks as the web: the customer's price until the truck is on the road, the payout until it is invoiced.
-  const billingOpen = !['InTransit', 'Completed', 'Invoiced', 'Cancelled'].includes(status) && !monthly;
+  const billingOpen = fixOpen;
   const payoutOpen = !['Invoiced', 'Cancelled'].includes(status) && !trip.is_third_party && !hasCoDriver;
 
   const initialStops = useMemo<StopDraft[]>(() => draftsOf(trip), [trip]);
@@ -181,10 +191,12 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
   const initialSetDay = ((trip as { set_day?: string | null }).set_day ?? null)?.slice(0, 10) ?? null;
   const [setDay, setSetDay] = useState<string | null>(initialSetDay);
   const setDayChanged = monthly && setDay !== initialSetDay;
-  const [billing, setBilling] = useState(initialBilling);
+  // Null until the price is typed: until then it follows the route's quotation.
+  const [typedBilling, setBilling] = useState<string | null>(null);
   const [payout, setPayout] = useState(initialPayout);
 
   const [locations, setLocations] = useState<OperatorLocation[]>([]);
+  const [quotations, setQuotations] = useState<OperatorQuotation[]>([]);
   const [when, setWhen] = useState<'start' | 'end' | null>(null);
   // Transit time = delivery − pickup; picking one moves the delivery (TestFlight feedback).
   const [transitPicker, setTransitPicker] = useState(false);
@@ -203,11 +215,42 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
 
   const customerId = trip.customer?.id;
   useEffect(() => {
-    if (!customerId || !stopsOpen) return;
+    if (!customerId || !fixOpen) return;
     let live = true;
     operatorService.locations(customerId).then((l) => { if (live) setLocations(l); }).catch(() => {});
+    operatorService.getQuotationsForCustomer(customerId).then((q) => { if (live) setQuotations(q); }).catch(() => {});
     return () => { live = false; };
-  }, [customerId, stopsOpen]);
+  }, [customerId, fixOpen]);
+
+  // The price follows the route: the customer's quotation for the places, billing and class chosen here.
+  const lineType = trip.rate_category ?? trip.quotation_line_type ?? null;
+  const routeKey = routeKeyOf(stops);
+  const routeMoved = routeKey !== routeKeyOf(initialStops);
+  const oneWayNow = stops.every((st) => st.leg_index === 0);
+  const priceKind = tripDutyCategory(lineType, null) ? lineType : oneWayNow ? 'SINGLE_TRIP' : 'ROUND_TRIP';
+  const quoteWant = { stops, lineType: priceKind, type: billType, truckClass, currentId: trip.quotationId };
+  const listed = quotationForRoute(quotations, quoteWant);
+  // Customers with many quotations: the list holds the newest 50, so ask the server about this route.
+  const [found, setFound] = useState<{ key: string; q: OperatorQuotation | null } | null>(null);
+  const lookupKey = [routeKey, billType, truckClass, priceKind].join('#');
+  const legOut = stops.filter((st) => st.leg_index === 0);
+  const fromId = legOut[0]?.locationId, toId = legOut[legOut.length - 1]?.locationId;
+  const needLookup = fixOpen && quotations.length >= 50 && !listed && !!customerId && !!fromId && !!toId;
+  useEffect(() => {
+    if (!needLookup) return;
+    let live = true;
+    operatorService.lookupRouteQuotation({
+      customer_id: customerId!, origin_location_id: fromId!, destination_location_id: toId!, vehicle_type: truckClass || undefined, line_type: priceKind ?? undefined, billing_type: billType,
+      stops: stops.map((st, i) => ({ sequence: i + 1, leg_index: st.leg_index, stop_type: st.stop_type, location_id: st.locationId, location_name: st.name })),
+    }).then((q) => { if (live) setFound({ key: lookupKey, q }); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needLookup, lookupKey]);
+  const quote = listed ?? (found?.key === lookupKey && found.q ? quotationForRoute([found.q], quoteWant) : null);
+  const quotePrice = quote ? priceOfQuotation(quote, billType) : null;
+  const priceFollows = billingOpen && (routeMoved || typeChanged);
+  // A new billing type without a quotation has no price yet; a changed route keeps the old one, with a note.
+  const billing = typedBilling ?? (priceFollows ? (quotePrice != null ? numText(quotePrice) : typeChanged ? '' : initialBilling) : initialBilling);
 
   const [today] = useState(() => dateInZone(Date.now(), tz));
   const oneWay = stops.every((st) => st.leg_index === 0);
@@ -225,7 +268,12 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
 
   const scheduleChanged = start.date !== initialStart.date || start.time !== initialStart.time || end.date !== initialEnd.date || end.time !== initialEnd.time;
   const routeChanged = stops.length !== initialStops.length || stops.some((st, i) => st.changed || st.timeSet || st.key !== initialStops[i]?.key);
+  const placeFixes = stops.filter((st) => st.placeFix);
   const billingChanged = billingOpen && billing !== initialBilling;
+  const isQuotePrice = quotePrice != null && Math.abs(quotePrice - (parseFloat(billing) || 0)) <= 0.01;
+  const relink = !!quote && quote.id !== (trip.quotationId ?? null) && isQuotePrice && (priceFollows || typedBilling != null);
+  // Monthly trips are billed by their linked quotation, so their price goes with the billing, not alone.
+  const billingSave = billingOpen && (typeChanged || relink || (monthly && billingChanged));
   const payoutChanged = payoutOpen && payout !== initialPayout;
   // A duty whose route already goes between two places (edited before this build): offer to make it a trip.
   const dutyCat = tripDutyCategory(trip.rate_category, (trip as { quotation_line_type?: string | null }).quotation_line_type);
@@ -234,9 +282,9 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
   const dutyBetweenPlaces = !!dutyCat && wayOutNow.length >= 2 && placeOf(wayOutNow[0]) !== placeOf(wayOutNow[wayOutNow.length - 1]);
   const [kindTo, setKindTo] = useState<UpdateTripRouteInput['rate_category']>(undefined);
   const routeSave = routeOpen ? scheduleChanged || routeChanged || !!kindTo : stopsOpen && (scheduleChanged || routeChanged || !!kindTo);
-  const dirty = routeSave || billingChanged || payoutChanged || classChanged || setDayChanged;
+  const dirty = routeSave || placeFixes.length > 0 || billingSave || billingChanged || payoutChanged || classChanged || setDayChanged;
 
-  // A stop the driver reached keeps its place, but its times and the stop itself can be changed here
+  // A stop the driver reached: its place, its times and the stop itself can be changed here
   // (TestFlight 22 Dec: "make this editable, change the lock"). Saved at once, so this form's own
   // unsaved changes stay as typed.
   const [timesStop, setTimesStop] = useState<string | null>(null);
@@ -245,7 +293,7 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
       const fresh = await operatorService.tripById(trip.id);
       const saved = draftsOf(fresh);
       const byId = new Map(saved.map((st) => [st.key, st]));
-      setStops((list) => (routeChanged
+      setStops((list) => (routeChanged || placeFixes.length
         ? list.filter((st) => st.key.startsWith('new') || byId.has(st.key)).map((st) => ({ ...st, reached: byId.get(st.key)?.reached ?? st.reached }))
         : saved));
       onTrip(fresh);
@@ -258,12 +306,23 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
     const st = sortedStops(trip).find((x) => x.id === key);
     if (!st) return;
     tap();
-    if (!stopRemovable(trip, key)) { setTimesStop(key); return; }
+    const removable = stopRemovable(trip, key);
+    // TestFlight 25 Dec: "pressing Edit only edits the time". Android shows three buttons at most, and closes on Back.
     Alert.alert(label, 'The driver has reached this stop.', [
+      { text: 'Change place', onPress: () => setStopPicker(key) },
       { text: 'Change times', onPress: () => setTimesStop(key) },
-      { text: 'Remove stop', style: 'destructive', onPress: () => askRemoveStop(trip, st, () => { void refresh(); }) },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+      ...(removable ? [{ text: 'Remove stop', style: 'destructive' as const, onPress: () => askRemoveStop(trip, st, () => { void refresh(); }) }] : []),
+      ...(removable && Platform.OS === 'android' ? [] : [{ text: 'Cancel', style: 'cancel' as const }]),
+    ], { cancelable: true });
+  };
+
+  /** The place picked for a stop: a normal route edit, or only its place put right where the route itself is closed. */
+  const placeStop = (key: string, place: Pick<StopDraft, 'locationId' | 'name' | 'lat' | 'lng'>) => {
+    const i = stops.findIndex((x) => x.key === key);
+    if (i < 0) return;
+    if (editable(i)) { setStop(key, place); return; }
+    setStops((list) => list.map((st) => (st.key === key ? { ...st, ...place, rawName: place.name.trim(), placeFix: true } : st)));
+    clear('route');
   };
 
   const clear = (k: keyof Errors) => errors[k] && setErrors((prev) => ({ ...prev, [k]: undefined }));
@@ -329,7 +388,7 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
         if (new Date(b).getTime() <= new Date(a).getTime()) e.schedule = 'Delivery must be after pickup';
       }
     }
-    if (billingChanged && !(parseFloat(billing) > 0)) e.billing = 'Enter the amount';
+    if ((billingChanged || billingSave) && !(parseFloat(billing) > 0)) e.billing = 'Enter the amount';
     if (payoutChanged && !(parseFloat(payout) >= 0)) e.payout = 'Enter the amount';
     return e;
   };
@@ -377,6 +436,11 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
     setSaving(true);
     let routeSaved = false;
     try {
+      for (const st of placeFixes) {
+        await operatorService.correctStopPlace(trip.id, st.key, { location_id: st.locationId, location_name: st.rawName });
+        routeSaved = true;
+        setStops((list) => list.map((x) => (x.key === st.key ? { ...x, placeFix: false } : x)));
+      }
       if (routeSave) {
         // Planned times only; on a running trip the stops the driver reached keep their real times.
         const startIso = timesOpen && scheduleChanged && start.date && start.time ? zonedWallTimeToUtcIso(start.date, start.time, tz) : undefined;
@@ -432,15 +496,17 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
         }
       }
       if (classChanged) await operatorService.updateTripVehicleClass(trip.id, truckClass);
+      if (billingSave) await operatorService.setTripBilling(trip.id, { billing_type: billType, quotation_id: quote?.id ?? null, billing_amount: parseFloat(billing) });
       if (setDayChanged) await operatorService.setTripSetDay(trip.id, setDay);
-      if (billingChanged || payoutChanged) {
+      const plainBilling = billingChanged && !billingSave;
+      if (plainBilling || payoutChanged) {
         const price = {
-          ...(billingChanged ? { billing_amount: parseFloat(billing) } : {}),
+          ...(plainBilling ? { billing_amount: parseFloat(billing) } : {}),
           ...(payoutChanged ? { driver_payout: parseFloat(payout) } : {}),
         };
         // Trips created together (a week / month plan): the same price on all of them, in one go.
         const madeWith = await tripsMadeWithForPrice(trip).catch(() => []);
-        const what = billingChanged && payoutChanged ? 'the price and driver pay' : billingChanged ? 'the trip charge' : 'the driver pay';
+        const what = plainBilling && payoutChanged ? 'the price and driver pay' : plainBilling ? 'the trip charge' : 'the driver pay';
         const alsoIds = await askPriceForAll(madeWith, what);
         await operatorService.updateTripPrice(trip.id, price);
         const failed: string[] = [];
@@ -466,7 +532,7 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
       if (routeSaved) refreshLists();
       const code = (err as { response?: { data?: { error?: { code?: string } } } })?.response?.data?.error?.code;
       Alert.alert(
-        code === 'SCHEDULE_CLASH' ? 'That would double-book the trip' : routeSaved ? 'Times and route saved, price not saved' : 'Could not save the trip',
+        code === 'SCHEDULE_CLASH' ? 'That would double-book the trip' : routeSaved ? 'Route saved, the rest is not' : 'Could not save the trip',
         getApiErrorMessage(err),
       );
     } finally {
@@ -508,6 +574,8 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
   const picked = stopPicker ? stops.find((st) => st.key === stopPicker) : undefined;
   const lockedNote = stopsOpen
     ? `This trip is ${statusWord(status)}. You can still change its planned pickup, delivery and transit time, and add or remove stops not reached yet; the stops the driver has reached keep their real times.`
+    : fixOpen
+      ? `This trip is ${statusWord(status)}. Until it is invoiced you can still correct its places, the real times, the transit time and the price.`
     : ttFix
       ? `This trip is ${statusWord(status)}, so its times and places can no longer be changed. Its transit time can still be corrected: tap it below.`
       : `This trip is ${statusWord(status)}, so its times and places can no longer be changed.`;
@@ -558,7 +626,7 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
           {endFollowed && !endTouched ? <Text style={s.hint}>Delivery moved with the pickup, so the trip keeps its length. Tap Delivery to change it.</Text> : null}
         </Section>
 
-        <Section title="Route" Icon={Route} note={routeOpen ? 'Tap a stop to change its place, or its time to change when it happens.' : stopsOpen ? 'Tap Edit on a stop the driver has reached to change its times or remove it.' : undefined}>
+        <Section title="Route" Icon={Route} note={routeOpen ? 'Tap a stop to change its place, or its time to change when it happens.' : fixOpen ? 'Tap Edit on a stop the driver has reached to change its place or its times.' : undefined}>
           {dutyBetweenPlaces && stopsOpen ? (
             <View style={s.kindRow}>
               <Text style={s.kindText}>
@@ -590,9 +658,9 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
                     {i < stops.length - 1 ? <View style={s.railLine} /> : null}
                   </View>
                   <TouchableOpacity
-                    style={[s.stopBox, !editable(i) && !(st.reached && stopsOpen) && s.off, errors.route && !st.name.trim() ? { borderColor: Colors.error } : null]}
-                    activeOpacity={editable(i) ? 0.7 : 1}
-                    onPress={() => editable(i) && setStopPicker(st.key)}
+                    style={[s.stopBox, !editable(i) && !fixOpen && s.off, errors.route && !st.name.trim() ? { borderColor: Colors.error } : null]}
+                    activeOpacity={fixOpen ? 0.7 : 1}
+                    onPress={() => { if (st.reached && fixOpen && !editable(i)) reachedActions(st.key, niceName(st.name) || stopLabel(i)); else if (fixOpen) setStopPicker(st.key); }}
                   >
                     <View style={{ flex: 1, minWidth: 0 }}>
                       <Text style={s.stopCap}>{stopLabel(i)}</Text>
@@ -631,11 +699,11 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
                         </View>
                       ) : null}
                     </View>
-                    {st.reached && stopsOpen ? (
-                      <TouchableOpacity style={s.editBtn} onPress={() => reachedActions(st.key, niceName(st.name) || stopLabel(i))} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Edit ${stopLabel(i)}: its times, or remove it`}>
+                    {st.reached && fixOpen ? (
+                      <TouchableOpacity style={s.editBtn} onPress={() => reachedActions(st.key, niceName(st.name) || stopLabel(i))} hitSlop={10} accessibilityRole="button" accessibilityLabel={`Edit ${stopLabel(i)}: its place, its times, or remove it`}>
                         <Text style={s.editBtnText}>Edit</Text>
                       </TouchableOpacity>
-                    ) : st.reached ? <Lock size={15} color={Colors.gray400} /> : !editable(i) ? null : legEdge(i) ? <MapPin size={16} color={Colors.gray400} /> : (
+                    ) : st.reached ? <Lock size={15} color={Colors.gray400} /> : !fixOpen ? null : legEdge(i) || !editable(i) ? <MapPin size={16} color={Colors.gray400} /> : (
                       <TouchableOpacity onPress={() => removeStop(st.key)} hitSlop={10} accessibilityLabel={`Remove ${stopLabel(i)}`}>
                         <X size={17} color={Colors.gray500} />
                       </TouchableOpacity>
@@ -666,6 +734,24 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
               <Text style={s.addStopText}>{oneWay ? 'Add a stop on the way' : leg === 0 ? 'Add a stop on the way out' : 'Add a stop on the way back'}</Text>
             </TouchableOpacity>
           )) : null}
+        </Section>
+
+        {/* A trip made Monthly by mistake (or the other way round), TestFlight 25 Dec: "monthly trip created, to extra". */}
+        <Section title="Billing" Icon={ReceiptText}>
+          <View style={s.typeRow} accessibilityRole="radiogroup">
+            {([['MONTHLY', 'Monthly', 'Part of the contract'], ['EXTRA', 'Extra', 'Billed per trip']] as const).map(([k, label, sub]) => {
+              const on = billType === k;
+              return (
+                <TouchableOpacity key={k} style={[s.typeBtn, on && s.typeOn, !fixOpen && s.off]} activeOpacity={fixOpen ? 0.75 : 1}
+                  onPress={() => { if (fixOpen && !on) { tap(); setBillType(k); setBilling(null); clear('billing'); } }}
+                  accessibilityRole="radio" accessibilityState={{ selected: on, disabled: !fixOpen }} accessibilityLabel={`${label}: ${sub}`}>
+                  <Text style={[s.typeText, on && { color: '#5B34B0' }]}>{label}</Text>
+                  <Text style={s.typeSub}>{sub}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+          {typeChanged ? <Text style={s.hint}>{monthly ? 'It joins the customer’s monthly set. Check the price below.' : 'It leaves the monthly set. Check the price below.'}</Text> : null}
         </Section>
 
         {monthly ? (
@@ -721,7 +807,23 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
               </View>
             ) : null}
           </View>
-          {priceNotes({ status, monthly, billingOpen, payoutOpen, thirdParty: !!trip.is_third_party, hasCoDriver }).map((n) => (
+          {priceFollows && typedBilling == null && quote ? (
+            <Text style={[s.hint, { color: '#15803D' }]}>
+              {`From the ${monthly ? 'monthly' : 'extra'} quotation for this route.${Number(quote.driver_payout) > 0 && !trip.is_third_party ? ` Its driver payout is SAR ${numText(quote.driver_payout)}.` : ''}`}
+            </Text>
+          ) : priceFollows && !quote ? (
+            <Text style={[s.hint, { color: '#B45309' }]}>{`No ${monthly ? 'monthly' : 'extra'} quotation for this route. ${typeChanged ? 'Type the price.' : 'Check the price.'}`}</Text>
+          ) : null}
+          {billingOpen && !priceFollows && quote && quote.id !== trip.quotationId && !isQuotePrice ? (
+            <View style={s.kindRow}>
+              <Text style={s.kindText}>{`The quotation for this route is SAR ${numText(quotePrice)} per trip.`}</Text>
+              <TouchableOpacity style={s.kindBtn} onPress={() => { tap(); setBilling(numText(quotePrice)); clear('billing'); }} accessibilityRole="button">
+                <Text style={s.kindBtnText}>Use it</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+          {monthly && billingOpen ? <Text style={s.hint}>A price typed here counts for this trip only; the monthly quotation stays as it is.</Text> : null}
+          {priceNotes({ status, payoutOpen, thirdParty: !!trip.is_third_party, hasCoDriver }).map((n) => (
             <View key={n} style={s.noteRow}>
               <Lock size={13} color={Colors.gray500} />
               <Text style={s.noteText}>{n}</Text>
@@ -834,9 +936,9 @@ function TripForm({ trip, tz, onDone, onTrip }: { trip: OperatorTripDetail; tz: 
         value={picked?.locationId}
         onSelect={(value) => {
           const loc = locations.find((l) => l.id === value);
-          if (stopPicker && loc) setStop(stopPicker, { locationId: loc.id, name: loc.name, lat: loc.lat ?? null, lng: loc.lng ?? null });
+          if (stopPicker && loc) placeStop(stopPicker, { locationId: loc.id, name: loc.name, lat: loc.lat ?? null, lng: loc.lng ?? null });
         }}
-        onCreate={(text) => { if (stopPicker) setStop(stopPicker, { locationId: null, name: text, lat: null, lng: null }); }}
+        onCreate={(text) => { if (stopPicker) placeStop(stopPicker, { locationId: null, name: text, lat: null, lng: null }); }}
         createLabel="Use"
         onClose={() => setStopPicker(null)}
         searchPlaceholder="Search or type a new place"
@@ -859,14 +961,9 @@ function statusWord(status: string): string {
 }
 
 /** Why a price field can't be typed in, in the operator's words. */
-function priceNotes(o: { status: string; monthly: boolean; billingOpen: boolean; payoutOpen: boolean; thirdParty: boolean; hasCoDriver: boolean }): string[] {
+function priceNotes(o: { status: string; payoutOpen: boolean; thirdParty: boolean; hasCoDriver: boolean }): string[] {
   const out: string[] = [];
   if (['Invoiced', 'Cancelled'].includes(o.status)) return [`The price is locked because this trip is ${statusWord(o.status)}.`];
-  if (!o.billingOpen) {
-    out.push(o.monthly
-      ? 'Monthly contract: the customer’s price comes from the quotation, so change it there.'
-      : `The customer’s price is locked once the trip is ${statusWord(o.status)}.`);
-  }
   if (o.thirdParty) out.push('3rd party trip: the carrier’s cost is set when the trip is created.');
   else if (o.hasCoDriver) out.push('This trip has a co-driver, so the payout split is changed on the web dashboard.');
   return out;
@@ -895,6 +992,11 @@ const s = StyleSheet.create({
   lofOff: { borderColor: '#7A2E0E', backgroundColor: '#FEF0E7' },
   lofText: { fontSize: 12.5, fontWeight: '700', color: Colors.gray500 },
   hint: { fontSize: 12, color: Colors.gray500 },
+  typeRow: { flexDirection: 'row', gap: 10 },
+  typeBtn: { flex: 1, borderRadius: 12, borderWidth: 1, borderColor: Colors.gray200, backgroundColor: Colors.white, paddingHorizontal: 12, paddingVertical: 9 },
+  typeOn: { borderWidth: 1.5, borderColor: '#7C5CD6', backgroundColor: '#F5F2FD' },
+  typeText: { fontSize: 14.5, fontWeight: '700', color: Colors.charcoal },
+  typeSub: { fontSize: 12, color: Colors.gray500, marginTop: 1 },
   kindRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#EFF6FF', borderRadius: 12, padding: 10, marginBottom: 10 },
   kindText: { flex: 1, fontSize: 12.5, color: '#1E3A8A' },
   kindBtn: { backgroundColor: '#2563EB', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 },
