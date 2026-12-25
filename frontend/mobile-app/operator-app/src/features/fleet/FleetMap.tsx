@@ -262,12 +262,14 @@ interface Props {
   halts?: TripHalt[] | null;
   /** A break marker tapped — where it was, and for how long. */
   onHaltPress?: (halt: TripHalt) => void;
+  /** Said instead of the map when there is nothing to draw. */
+  emptyText?: string;
 }
 
 export const FleetMap = forwardRef<FleetMapHandle, Props>(function FleetMap({
   units, selected, onSelect, interactive = false, theme = 'light', tilted = false, focusMode = 'none',
   routeLine, focus, padding = { top: 40, bottom: 40 }, onViewChange, onGroupPress, restLine, trail, follow = true, onUserMove,
-  initialCamera, onLongPress, lane, ringed, isolate = false, halts, onHaltPress,
+  initialCamera, onLongPress, lane, ringed, isolate = false, halts, onHaltPress, emptyText = 'No truck locations match',
 }, ref) {
   const { height } = useWindowDimensions();
   const points = useMemo(() => units.filter(located), [units]);
@@ -573,7 +575,7 @@ export const FleetMap = forwardRef<FleetMapHandle, Props>(function FleetMap({
   }, [followLat, followLng, sel?.key, follow, interactive]);
 
   if (!ML || !bounds) {
-    return <Fallback text={!ML ? 'Map needs the latest app update' : 'No truck locations match'} />;
+    return <Fallback text={!ML ? 'Map needs the latest app update' : emptyText} />;
   }
   if (!style) return <View style={[StyleSheet.absoluteFill, { backgroundColor: MAP_BG[theme] }]} />;
   const { Map, Camera, GeoJSONSource, Layer, ViewAnnotation, Marker } = ML;

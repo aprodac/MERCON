@@ -80,7 +80,7 @@ import { MediaViewer, type ViewerItem } from '../trips/details/components/MediaV
 import { niceName } from '../trips/create/components/ui';
 import { BulkStatusSheet, TripShareFlow } from './FleetShare';
 import {
-  agoText, haversineKm, isFree, isSilent, located, matchesFilter, matchesQuery, onTrip, placeFromQuery, stoppedMin, unitPriority, type FleetFilter,
+  agoText, emptyMapText, haversineKm, isFree, isSilent, located, matchesFilter, matchesQuery, onTrip, placeFromQuery, stoppedMin, unitPriority, type FleetFilter,
 } from './fleetModel';
 import { useLiveFleet } from './useLiveFleet';
 import { useTripRoute } from './useTripRoute';
@@ -389,6 +389,12 @@ export default function FleetMapScreen() {
 
   // Map view state (the web map's controls): theme, 2D/3D, driver view / trip overview.
   const mapRef = useRef<FleetMapHandle>(null);
+  // A plate or driver typed: bring what was found into view.
+  const found = !unit && !place && !lane && view === 'map' && debounced.length >= 2 && debounced === query.trim() ? ring.map((u) => u.key).join(',') : '';
+  useEffect(() => {
+    if (found) mapRef.current?.fitKeys(found.split(','));
+    // A new search moves the camera, not each live refresh.
+  }, [found, debounced]);
   const [camera, setCamera] = useState<MapView>({ zoom: 5, pitch: 0, bearing: 0 });
   const [legend, setLegend] = useState(false);
   const [mapMenu, setMapMenu] = useState(false);
@@ -434,7 +440,8 @@ export default function FleetMapScreen() {
           <TextInput
             ref={searchRef}
             value={query}
-            onChangeText={(v) => { setQuery(v); setPlacePick(null); if (selected || group) pick(null); }}
+            // A search looks at every truck: the filter from last time may be scrolled out of sight. Tap one to narrow the result.
+            onChangeText={(v) => { if (!query && v) setFilterRaw('all'); setQuery(v); setPlacePick(null); if (selected || group) pick(null); }}
             placeholder="Plate, driver, city, address or riyadh to jeddah"
             placeholderTextColor="#9898A4"
             style={s.searchInput}
@@ -550,6 +557,7 @@ export default function FleetMapScreen() {
           <FleetMap
             ref={mapRef}
             units={mapUnits}
+            emptyText={emptyMapText(shown, query)}
             selected={selected}
             onSelect={pick}
             interactive
@@ -559,7 +567,7 @@ export default function FleetMapScreen() {
             isolate
             routeLine={tripRoute.routeLine}
             focus={place ? { lat: place.lat, lng: place.lng, km: radius, label: place.kind === 'me' ? 'You' : place.label } : null}
-            initialCamera={!params.trip && !place && !lane ? prefs.prefs.camera ?? null : null}
+            initialCamera={!params.trip && !place && !lane && !query ? prefs.prefs.camera ?? null : null}
             onLongPress={(at) => searchAround({ label: 'Dropped pin', lat: at.lat, lng: at.lng, kind: 'pin' })}
             lane={laneOnMap}
             ringed={lane ? ringed : undefined}

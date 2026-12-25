@@ -2,6 +2,8 @@ FIX: YOUR NOTES OF 25 DEC (25 Dec)
 1. Trip > Activity log: the first line says who made the trip, "Trip created by ...".
 2. Monthly sets: 6 trucks are numbered 1 to 6. A cancelled trip no longer keeps a number.
 3. Monthly sets: the "..." button stays at the right of the card.
+4. Monthly sets: the time is green when done, blue while running, grey when not started.
+5. Fleet map: pick "Delayed", then type a plate (e.g. 3078). The truck shows, the filter goes to All. A truck with no position says "has no location yet".
 
 NEW ON ANDROID: ZOOM A PHOTO (24 Dec)
 1. Trip > Stops > Edit times: pinch the screenshot with two fingers. It zooms, one finger moves it, a double tap zooms in / out.
