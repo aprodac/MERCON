@@ -1,3 +1,8 @@
+FIX: NOTES OF 25-26 DEC (26 Dec)
+1. Trip > Stops > Add photo: one photo shows once, "1 screenshot" not "2".
+2. Add a second photo straight after the first: the button works each time.
+3. Round trip: offload and load at the same place no longer shows "Arrived before leaving ...".
+
 FIX: 3 NEW NOTES OF 25 DEC (25 Dec)
 1. New trip, step 3: "Assign later" is a button right under the drivers.
 2. New quotation, several trucks: fill only the rates you have. An empty truck says "empty, not saved".

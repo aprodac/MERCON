@@ -436,7 +436,6 @@ export default function TripDetailsScreen() {
       Alert.alert('Upload failed', getApiErrorMessage(e));
     } finally {
       setUploading(false);
-      uploadBusy.current = false;
     }
   };
 
@@ -458,6 +457,7 @@ export default function TripDetailsScreen() {
       Alert.alert('Upload failed', getApiErrorMessage(e));
     } finally {
       setUploading(false);
+      uploadBusy.current = false; // or the button does nothing after the first photo
     }
   };
 

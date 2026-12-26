@@ -131,6 +131,16 @@ test('trip media is sorted onto the stop it was taken at', async () => {
   assert.deepEqual(out.unplaced.map((m) => m.id), ['legacy']);
 });
 
+test('one photo the office adds is listed once, not twice', async () => {
+  const { groupTripMedia } = await import('../services/fleetLiveMap');
+  const stops = [{ id: 'a', stop_sequence: 1, actual_arrival: ago(3000), delay_reason: null, delay_note: null, delay_logged_at: null }];
+  const file = (id: string, name: string) => ({ id, file_url: `/uploads/${name}.jpg`, mime_type: 'image/jpeg' });
+  // POST /documents saves the first file on the document and again in `files` (TRP-0705).
+  const row = (files: ReturnType<typeof file>[]) => ({ id: 'd', doc_type: 'Waybill', file_url: '/uploads/one.jpg', mime_type: 'image/jpeg', ai_extracted_json: { stop_id: 'a' }, createdAt: ago(100), files });
+  assert.deepEqual(groupTripMedia(stops, [row([file('f1', 'one')])]).stops[0].media.map((m) => m.id), ['d']);
+  assert.deepEqual(groupTripMedia(stops, [row([file('f1', 'one'), file('f2', 'two')])]).stops[0].media.map((m) => m.id), ['d', 'f2']);
+});
+
 test('photos are labelled by the step the driver took them at', async () => {
   const { mediaStage } = await import('../services/fleetLiveMap');
   assert.equal(mediaStage('pickup', 'Waybill'), 'loaded');
