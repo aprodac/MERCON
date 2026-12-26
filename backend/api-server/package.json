@@ -108,6 +108,7 @@
     "test:trip-days": "node -r ts-node/register --test src/tests/tripDays.test.ts",
     "test:charge-driver-share": "node -r ts-node/register --test src/tests/chargeDriverShare.test.ts",
     "test:overall-trip-sheet": "node -r ts-node/register --test src/tests/overallTripSheet.test.ts",
+    "test:truck-search-db": "node -r ts-node/register --test src/tests/truckSearchDb.test.ts",
     "test:trip-list-db": "node -r ts-node/register --test src/tests/tripListDb.test.ts"
   },
   "prisma": {

@@ -30,6 +30,19 @@ export function quotationReturnNames(q: Quotation): string[] {
   return stops.length >= 2 ? stops.map(stopName) : [];
 }
 
+/** Trips one truck does a month, when the quotations agree; null = not said (30), 'mixed' = they differ. */
+export function tripsOf(quotes: Quotation[]): number | null | 'mixed' {
+  const all = new Set(quotes.map((q) => (q.trips_per_truck_month ? Number(q.trips_per_truck_month) : null)));
+  return all.size > 1 ? 'mixed' : [...all][0] ?? null;
+}
+
+/** Trips a month as typed: blank → null (30), a whole number 1–1000, anything else NaN. */
+export function parseTrips(raw: string | undefined | null): number | null {
+  const v = parseAmount(raw);
+  return v == null ? null : Number.isInteger(v) && v >= 1 && v <= 1000 ? v : NaN;
+}
+const TRIPS_ERROR = 'Trips a month: a whole number from 1 to 1000';
+
 export const isMonthlyQuotation = (q: Quotation) => {
   const basis = norm(q.pricing_basis);
   if (basis === 'per month') return true;
@@ -140,6 +153,8 @@ export interface NewRoute {
   /** Transit time typed for the route (and the way back of a round trip), one for every truck size. */
   tt?: string;
   backTt?: string;
+  /** Monthly: trips one truck does a month, as typed (blank = 30), for every truck size. */
+  trips?: string;
 }
 
 /** The names a new route's TT is kept under. */
@@ -163,6 +178,8 @@ export const editId = (f: Field, quotationId: string) => `${f}:${quotationId}`;
 export const newId = (f: Field, rowKey: string, vc: string) => `${f}+${rowKey}+${vc}`;
 /** The trip type of an existing route (Single / Round trip…), for every price on it. */
 export const typeId = (rowKey: string) => `type:${rowKey}`;
+/** Trips a month of an existing monthly route, for every price on it. */
+export const tripsId = (rowKey: string) => `trips:${rowKey}`;
 export const routeCellId = (f: Field, routeId: string, vc: string) => `${f}@${routeId}@${vc}`;
 
 /** "1,200" / "SAR 1200" / "١٢٠٠" → 1200; blank → null; anything else → NaN. */
@@ -207,6 +224,8 @@ function payloadLike(like: Quotation, customerId: string): Partial<CreateQuotati
     operation_type: like.operation_type || like.billing_type || (basis ? 'MONTHLY' : 'EXTRA'),
     billing_type: like.operation_type || like.billing_type || (basis ? 'MONTHLY' : 'EXTRA'),
     pricing_basis: basis ? 'PER_MONTH' : 'PER_TRIP',
+    // A truck size added to a 15-trips route runs 15 trips too, not the default 30.
+    ...(basis && like.trips_per_truck_month ? { trips_per_truck_month: Number(like.trips_per_truck_month) } : {}),
     currency: like.currency,
     ...(like.valid_from && new Date(like.valid_from) > now ? { valid_from: like.valid_from } : {}),
     ...(like.valid_to && new Date(like.valid_to) > now ? { valid_to: like.valid_to } : {}),
@@ -238,6 +257,9 @@ export function planSave({ rows, draft, all, customerId, currency }: {
         && [...row.cells.keys()].some((vc) => r.cells.has(vc)));
       if (same) errors[tId] = `This route already has ${lineTypeLabel(newType)} prices. Change them there.`;
     }
+    const mId = tripsId(row.key);
+    const trips = row.monthly && mId in draft.cells ? parseTrips(draft.cells[mId]) : undefined;
+    if (Number.isNaN(trips)) errors[mId] = TRIPS_ERROR;
     for (const q of quotes) {
       const rId = editId('rate', q.id);
       const pId = editId('pay', q.id);
@@ -257,6 +279,7 @@ export function planSave({ rows, draft, all, customerId, currency }: {
         // '' clears it: the API reads null as "not sent".
         else if (v !== payOf(q)) { payload.driver_payout = v ?? ('' as unknown as null); boxes.push(pId); }
       }
+      if (trips !== undefined && !errors[mId] && trips !== tripsOf([q])) { payload.trips_per_truck_month = trips; boxes.push(mId); }
       if (newType && !errors[tId]) {
         payload.line_type = newType;
         boxes.push(tId);
@@ -293,6 +316,7 @@ export function planSave({ rows, draft, all, customerId, currency }: {
         payload: {
           ...payloadLike(like, customerId),
           ...(newType ? { line_type: newType, ...(newType !== 'ROUND_TRIP' && stops.length ? { stops: goingOnly(like) } : {}) } : {}),
+          ...(trips !== undefined && !errors[mId] ? { trips_per_truck_month: trips } : {}),
           vehicle_class: vc, source_vehicle_label: vc, rate, driver_payout: pay,
         },
         ...(clash.length ? { clash } : {}),
@@ -307,6 +331,8 @@ export function planSave({ rows, draft, all, customerId, currency }: {
     const missing = (p: NewRoute['places'][number]) => !p.id && !p.copy;
     if (r.places.some(missing)) errors[`places@${r.id}`] = r.places.some((p) => missing(p) && p.text) ? 'Pick the saved place for the ones in red' : 'Pick every place on the route';
     if (Number.isNaN(parseTT(r.tt)) || (ttPlaces(r).back && Number.isNaN(parseTT(r.backTt)))) errors[`tt@${r.id}`] = 'Type the TT as hours: 1.75 or 1:45';
+    const trips = r.monthly ? parseTrips(r.trips) : null;
+    if (Number.isNaN(trips)) errors[tripsId(r.id)] = TRIPS_ERROR;
     if (!typed.length) { errors[`prices@${r.id}`] = 'Type at least one price'; continue; }
     const names = r.places.map((p) => p.name || p.text || '?');
     for (const [vc, p] of typed) {
@@ -318,7 +344,7 @@ export function planSave({ rows, draft, all, customerId, currency }: {
       const badPay = amountError(pay, 'Driver pay');
       if (badRate) errors[rId] = badRate;
       if (badPay) errors[pId] = badPay;
-      if (badRate || badPay || errors[`places@${r.id}`]) continue;
+      if (badRate || badPay || errors[`places@${r.id}`] || errors[tripsId(r.id)]) continue;
       const lane = `${r.places.map((x) => x.id || norm(x.name)).join('>')}|${normalizeCode(r.lineType)}|${r.monthly}|${vc}`;
       if (seen.has(lane)) { errors[rId] = `This route has ${vc} twice`; continue; }
       seen.add(lane);
@@ -329,6 +355,7 @@ export function planSave({ rows, draft, all, customerId, currency }: {
           customerId, vehicle_class: vc, source_vehicle_label: vc, rate: rate!, driver_payout: pay, currency,
           line_type: r.lineType, operation_type: r.monthly ? 'MONTHLY' : 'EXTRA', billing_type: r.monthly ? 'MONTHLY' : 'EXTRA',
           pricing_basis: r.monthly ? 'PER_MONTH' : 'PER_TRIP',
+          ...(trips != null ? { trips_per_truck_month: trips } : {}),
           stops: r.places.map((x, i) => ({ sequence: i + 1, leg_index: 0, locationId: x.id || null, source_label: x.name || null, stop_type: i === 0 ? 'Pickup' : 'Dropoff' })),
         },
         ...(clash.length ? { clash } : {}),
@@ -341,8 +368,8 @@ export function planSave({ rows, draft, all, customerId, currency }: {
 /** "Replace the old price": change the newest existing quotation instead of adding a second one. */
 export function replaceInstead(item: PlanItem): PlanItem {
   if (!item.clash?.length) return item;
-  const { rate, driver_payout } = item.payload;
-  return { ...item, kind: 'update', quotationId: item.clash[0].id, payload: { rate, ...(driver_payout != null ? { driver_payout } : {}) }, clash: undefined };
+  const { rate, driver_payout, trips_per_truck_month } = item.payload;
+  return { ...item, kind: 'update', quotationId: item.clash[0].id, payload: { rate, ...(driver_payout != null ? { driver_payout } : {}), ...(trips_per_truck_month !== undefined ? { trips_per_truck_month } : {}) }, clash: undefined };
 }
 
 /** The draft without the boxes that were saved; a new route goes once all its prices are in. */
@@ -467,7 +494,7 @@ export function mergePasted(draft: Draft, pasted: PastedRoute[], rows: PriceRow[
 
 /** Something is typed in this route's boxes and not saved yet. */
 export const rowInDraft = (row: PriceRow, cells: Draft['cells']) => {
-  const own = new Set([typeId(row.key), ...[...row.cells.values()].flat().flatMap((q) => [editId('rate', q.id), editId('pay', q.id)])]);
+  const own = new Set([typeId(row.key), tripsId(row.key), ...[...row.cells.values()].flat().flatMap((q) => [editId('rate', q.id), editId('pay', q.id)])]);
   return Object.keys(cells).some((k) => own.has(k) || k.startsWith(`rate+${row.key}+`) || k.startsWith(`pay+${row.key}+`));
 };
 

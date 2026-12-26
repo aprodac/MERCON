@@ -4,7 +4,7 @@ import { noRoomMessage } from '../services/plan/access';
 import { sumDriverTripCharges } from '../services/driverCharges';
 import { DOCUMENT_LIST_SELECT, DOCUMENT_FILES_SELECT } from '../utils/documentSelect';
 import { generateRefId } from '../utils/refId';
-import { buildSearchAnd } from '../utils/search';
+import { buildSearchAnd, tokenClauseForField } from '../utils/search';
 import { DriverStatus } from '@prisma/client';
 import bcrypt from 'bcrypt';
 import ExcelJS from 'exceljs';
@@ -61,7 +61,12 @@ export const buildDriverQueryOptions = (query: any) => {
   if (status && status !== 'All') {
     whereClause.status = status as DriverStatus;
   }
-  const searchAnd = buildSearchAnd(search, DRIVER_SEARCH_FIELDS);
+  // The truck of the trip the driver is on counts too: the list shows it.
+  const searchAnd = buildSearchAnd(search, DRIVER_SEARCH_FIELDS, {
+    extraClausesForToken: (token) => [{
+      trips: { some: { deletedAt: null, status: { in: OPERATIONAL_TRIP_STATUSES }, OR: ['vehicle.plate_number', 'vehicle.ref_id'].map((f) => tokenClauseForField(f, token)) } },
+    }],
+  });
   if (searchAnd.length > 0) {
     whereClause.AND = searchAnd;
   }

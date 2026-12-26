@@ -173,6 +173,11 @@ export function useDriverTableColumns({
                 <span className="text-[10px] text-slate-400 font-mono">
                   {vehicle.ref_id || vehicle.asset_type || 'Vehicle'}
                 </span>
+                {!row.assignedVehicle && (
+                  <span className="text-[10px] font-semibold text-slate-600 dark:text-slate-300" title="No truck is assigned to this driver. This one is from the trip.">
+                    From trip, not assigned
+                  </span>
+                )}
               </div>
             </div>
           );

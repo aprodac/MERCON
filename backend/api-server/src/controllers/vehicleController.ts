@@ -4,7 +4,7 @@ import { Request, Response } from 'express';
 import { prisma } from '../db';
 import { DOCUMENT_LIST_SELECT, DOCUMENT_FILES_SELECT } from '../utils/documentSelect';
 import { generateRefId } from '../utils/refId';
-import { buildSearchAnd } from '../utils/search';
+import { buildSearchAnd, tokenClauseForField } from '../utils/search';
 import { AssetStatus, AssetType } from '@prisma/client';
 import { dayToInstant } from './vehicleCostController';
 import { TRUCK_CLASS_RANGES, truckClassOfCapacity, truckClassRange } from '@mercon/shared-types';
@@ -28,6 +28,17 @@ const VEHICLE_SEARCH_FIELDS = [
   'assignedDriver.ref_id',
 ];
 
+const TRIP_DRIVER_FIELDS = ['driver.first_name', 'driver.last_name', 'driver.phone_primary', 'driver.license_number', 'driver.ref_id'];
+
+/**
+ * The driver on one of the truck's open trips, when it isn't the one assigned to the truck. The
+ * Drivers page shows that driver on this truck, so the name has to find it here too (customer,
+ * 26 Dec: two Zubairs on Drivers, one when typed on Trucks).
+ */
+const tripDriverClause = (token: string) => ({
+  trips: { some: { deletedAt: null, status: { in: ACTIVE_TRIP_STATUSES as any[] }, OR: TRIP_DRIVER_FIELDS.map((f) => tokenClauseForField(f, token)) } },
+});
+
 export const getVehicles = async (req: Request, res: Response) => {
   try {
     const { status, search, size, page = '1', per_page = '20' } = req.query;
@@ -50,7 +61,7 @@ export const getVehicles = async (req: Request, res: Response) => {
         const matchingAssetTypes = Object.values(AssetType).filter((t) =>
           t.toLowerCase().includes(token.toLowerCase())
         );
-        return matchingAssetTypes.length > 0 ? [{ asset_type: { in: matchingAssetTypes } }] : [];
+        return [...(matchingAssetTypes.length > 0 ? [{ asset_type: { in: matchingAssetTypes } }] : []), tripDriverClause(token)];
       },
     });
     if (searchAnd.length > 0) {

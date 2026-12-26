@@ -732,6 +732,8 @@ export interface Quotation {
   rate_category?: string | null;
   operation_type?: BillingType | string | null;
   billing_type?: BillingType | string | null;
+  /** Monthly: trips one truck does a month (null = 30). */
+  trips_per_truck_month?: number | null;
   pricing_basis?: PricingBasisType | string | null;
   rate: number;
   base_price?: number;
