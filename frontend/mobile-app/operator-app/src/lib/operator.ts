@@ -9,7 +9,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
 import type { MonthlyBoardCompany, AssignmentPreview, DriverGroup, DriverReason, SameDayConflict, StopsAfterEnd } from '@mercon/shared-types';
-import { mergeMonthlyBoards } from '@mercon/shared-types';
+import { mergeMonthlyBoards, normalizeLineTypeToken } from '@mercon/shared-types';
+import { wayOut } from '@/lib/wayOut';
 import { liveStopDue as sharedLiveStopDue } from '@mercon/shared-types';
 
 export interface Kpi { value: number; delta: number | null }
@@ -782,16 +783,24 @@ export interface OperatorQuotation {
   stops?: any[];
 }
 
+/** A quotation's stops on the way out, in order. */
+function quotationWayOut(q: { stops?: any[] | null; line_type?: string | null }): any[] {
+  const stops = [...(q.stops || [])].sort((a: any, b: any) => (a?.leg_index ?? 0) - (b?.leg_index ?? 0) || (a?.sequence ?? a?.stop_sequence ?? 0) - (b?.sequence ?? b?.stop_sequence ?? 0));
+  return wayOut(stops, {
+    leg: (s) => s?.leg_index ?? 0,
+    name: (s) => String(s?.location?.name || s?.source_label || s?.location_name || s?.name || s?.label || ''),
+    roundTrip: normalizeLineTypeToken(q.line_type) === 'ROUND_TRIP',
+  });
+}
+
 /** Helper to extract origin and destination location labels from a quotation object. */
 /**
  * The places a quotation's outbound leg passes between its two ends, in order
  * ("Jeddah → At Ta'if → Makkah" gives ["At Ta'if"]) — TestFlight 29 Oct: two
  * Jeddah quotations looked the same when only the ends were shown.
  */
-export function getQuotationVia(q: { stops?: any[] | null }): string[] {
-  const out = (q.stops || [])
-    .filter((s: any) => (s?.leg_index ?? 0) === 0)
-    .sort((a: any, b: any) => (a?.sequence ?? a?.stop_sequence ?? 0) - (b?.sequence ?? b?.stop_sequence ?? 0));
+export function getQuotationVia(q: { stops?: any[] | null; line_type?: string | null }): string[] {
+  const out = quotationWayOut(q);
   return out
     .slice(1, -1)
     .map((s: any) => String(s?.location?.name || s?.source_label || s?.location_name || s?.name || s?.label || '').trim())
@@ -816,8 +825,9 @@ export function getQuotationRoute(q: Partial<OperatorQuotation> & { stops?: any[
 
   // Check stops if present
   if (Array.isArray(q.stops) && q.stops.length > 0) {
-    const firstStop = q.stops[0];
-    const lastStop = q.stops[q.stops.length - 1];
+    const lane = quotationWayOut(q);
+    const firstStop = lane[0];
+    const lastStop = lane[lane.length - 1];
     const firstLoc = firstStop?.location?.name || firstStop?.source_label || firstStop?.location_name || firstStop?.name || firstStop?.label;
     const lastLoc = lastStop?.location?.name || lastStop?.source_label || lastStop?.location_name || lastStop?.name || lastStop?.label;
 

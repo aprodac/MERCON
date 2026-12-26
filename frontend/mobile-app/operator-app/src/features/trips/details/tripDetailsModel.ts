@@ -5,6 +5,7 @@
  * utils/financialCalculations.ts) so both show the same thing.
  */
 import { projectStop, type LiveArrival, type StopProjection } from './stopProjection';
+import { lastShown } from './lastShown';
 import { stageTitle } from '../../dashboard/actions/actionModel';
 import { tone as uiTone, type Tone as UiTone } from '@/ui/tokens';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
@@ -958,29 +959,7 @@ export function tripStopProgress(t: OperatorTripDetail) {
   return { ...p, next: p.last + 1 < stops.length ? p.last + 1 : -1 };
 }
 
-/**
- * The latest time the driver showed something: their last screenshot / photo
- * send, or the last stop time on the trip, whichever is later (never after now).
- * Confirm delivery suggests it as the trip's end (TestFlight 4 Nov, TRP-0136).
- */
-export function lastDriverTimeOf(trip: OperatorTripDetail, now = Date.now()): { at: string; kind: 'screenshot' | 'stop'; what: string | null } | null {
-  const stops = sortedStops(trip);
-  let best: { ms: number; kind: 'screenshot' | 'stop'; what: string | null } | null = null;
-  const consider = (iso: string | null | undefined, kind: 'screenshot' | 'stop', what: string | null) => {
-    const ms = iso ? Date.parse(iso) : NaN;
-    if (!Number.isFinite(ms) || ms > now) return;
-    // A screenshot and its own stop time a minute apart: call it the screenshot.
-    if (!best || ms > best.ms + (kind === 'stop' && best.kind === 'screenshot' ? 60_000 : 0)) best = { ms, kind, what };
-  };
-  for (const e of tripLogEntries(trip.documents ?? [])) {
-    const st = e.stop_id ? stops.find((s) => s.id === e.stop_id) : undefined;
-    const what = st ? (/drop|deliver/i.test(st.stop_type ?? '') ? 'Offload' : 'Load') : e.place ? `near ${e.place}` : null;
-    consider(e.at, 'screenshot', what);
-  }
-  stops.forEach((s, i) => {
-    consider(s.actual_departure, 'stop', stopName(s, i));
-    consider(s.actual_arrival, 'stop', stopName(s, i));
-  });
-  const b = best as { ms: number; kind: 'screenshot' | 'stop'; what: string | null } | null;
-  return b ? { at: new Date(b.ms).toISOString(), kind: b.kind, what: b.what } : null;
+/** The end Confirm delivery suggests: the last screenshot's own time, or the last stop time (never after now). See lastShown. */
+export function lastDriverTimeOf(trip: OperatorTripDetail, now = Date.now()) {
+  return lastShown(sortedStops(trip), trip.documents ?? [], now, stopName);
 }

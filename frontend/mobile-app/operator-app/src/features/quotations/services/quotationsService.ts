@@ -2,6 +2,7 @@
  * Commercial Quotations business logic — pure transforms over API data.
  */
 import { lineTypeLabel, normalizeBillingTypeToken, normalizeLineTypeToken } from '@mercon/shared-types';
+import { wayOut } from '@/lib/wayOut';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import type { RawQuotation } from '../api/quotationsApi';
 import type { QuotationFilters, QuotationListItem, QuotationSortOption, QuotationStatusFilter, QuotationStopItem, QuotationValidityStatus } from '../types';
@@ -49,12 +50,15 @@ export function toQuotationListItem(raw: RawQuotation): QuotationListItem {
     };
   });
 
+  const lineTypeKey = normalizeLineTypeToken(raw.line_type) || 'SINGLE_TRIP';
+  const lane = outboundStops({ stops, lineTypeKey });
   let firstStop = 'Origin';
   let lastStop = 'Destination';
 
   if (stops.length > 0) {
     firstStop = stops[0].shortName;
-    lastStop = stops[stops.length - 1].shortName;
+    // Where it goes: a round trip's last stop is where it started.
+    lastStop = lane[lane.length - 1].shortName;
   } else if (raw.name) {
     const parts = raw.name.split('->').map((p) => p.trim());
     if (parts.length >= 2) {
@@ -85,7 +89,6 @@ export function toQuotationListItem(raw: RawQuotation): QuotationListItem {
 
   const dailyEquivalent = isMonthly && rawRate > 0 ? monthlyTripShare(rawRate, raw as any) : null;
   const daysLeft = validTo ? Math.ceil((validTo.getTime() - now.getTime()) / DAY_MS) : null;
-  const lineTypeKey = normalizeLineTypeToken(raw.line_type) || 'SINGLE_TRIP';
 
   return {
     id: raw.id,
@@ -173,10 +176,9 @@ export function routeText(q: QuotationListItem): string {
     .toLowerCase();
 }
 
-/** Stops of the outbound leg (a round trip's return leg repeats them backwards). */
-export function outboundStops(q: QuotationListItem): QuotationStopItem[] {
-  const out = q.stops.filter((s) => s.legIndex === 0);
-  return out.length >= 2 ? out : q.stops;
+/** Stops of the way out (a round trip's return repeats them backwards). */
+export function outboundStops(q: Pick<QuotationListItem, 'stops' | 'lineTypeKey'>): QuotationStopItem[] {
+  return wayOut(q.stops, { leg: (s) => s.legIndex, name: (s) => s.shortName, roundTrip: q.lineTypeKey === 'ROUND_TRIP' });
 }
 
 /** "3 days ago", "2 months ago" — for "last used". */

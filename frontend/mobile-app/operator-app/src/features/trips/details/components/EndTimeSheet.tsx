@@ -4,8 +4,8 @@
  *
  * TestFlight 4 Nov (TRP-0136): a driver never closed a 12 hours duty; the office
  * confirmed delivery the next morning and the duty read "ended 08:25 · 18 h 42"
- * because the end was the moment of the tap. Now the end starts at the driver's
- * last screenshot (or last stop time), and the office can pick Now or any time.
+ * because the end was the moment of the tap. Now the end starts at the time on the
+ * driver's last screenshot (or last stop time; see lastShown), and the office can pick Now or any time.
  *
  * TRP-0509 (JDL, 16 Dec): the driver did offload 3 on 15 Dec 17:14, went quiet,
  * and tapped the last stop + Finish the next afternoon. The stops the driver
@@ -30,6 +30,8 @@ const GREEN = '#15803D';
 const RED = '#B42318';
 const AMBER = '#B54708';
 const DAY = 24 * 3600_000;
+/** Where the last screenshot's time comes from. */
+const SHOWN_BY = { checked: 'checked time', read: 'time on it', sent: 'when sent' } as const;
 
 const secsOf = (c: string) => { const [h = 0, m = 0, s = 0] = c.split(':').map((x) => Number(x) || 0); return h * 3600 + m * 60 + s; };
 const span = (min: number) => {
@@ -127,7 +129,7 @@ export function EndTimeSheet({ visible, trip, tz, f, mode, dutyHours, onClose, o
 
         {last ? (
           <Option on={pick === 'last'} onPick={() => setPick('last')} icon={<Camera size={17} color={INK} />} title={last.kind === 'screenshot' ? 'Last screenshot' : 'Last stop time'}
-            sub={`${f.dayTime(last.at)}${last.what ? ` · ${last.what}` : ''}`} badge={mode === 'confirm' ? 'Suggested' : undefined} />
+            sub={[f.dayTime(last.at), last.what, last.by ? SHOWN_BY[last.by] : null].filter(Boolean).join(' · ')} badge={mode === 'confirm' ? 'Suggested' : undefined} />
         ) : null}
         <Option on={pick === 'now'} onPick={() => setPick('now')} icon={<Clock3 size={17} color={INK} />} title="Now" sub={f.dayTime(now)} />
         <Option on={pick === 'other'} onPick={() => setPick('other')} icon={<PenLine size={17} color={INK} />} title="Another time" sub={pick === 'other' ? f.dayTime(other) : 'Pick the day and time'} />

@@ -1,3 +1,8 @@
+FIX: YOUR NOTES OF 26 DEC (26 Dec)
+1. Trip > Confirm delivery: "Last screenshot" is the time on the screenshot you checked, not the time it was uploaded.
+2. Quotation of a round trip: shows Riyadh to Hafar Al Batin, "Round trip". Not Riyadh to Riyadh.
+3. New quotation: "Add truck type" under the prices. Pick a size, or type a new one like 15 ton.
+
 FIX: NOTES OF 25-26 DEC (26 Dec)
 1. Trip > Stops > Add photo: one photo shows once, "1 screenshot" not "2".
 2. Add a second photo straight after the first: the button works each time.

@@ -18,3 +18,16 @@ export function trucksNeedingRate(all: TruckPrice[]): string[] {
   if (all.every(isEmptyPrice)) return all.slice(0, 1).map((x) => x.truck);
   return all.filter((x) => !hasRate(x) && !isEmptyPrice(x)).map((x) => x.truck);
 }
+
+/**
+ * A truck type typed by hand, written like the others (TestFlight 26 Dec: "Add truck type"):
+ * "15t" → "15 TON", "20 ft" → "20 FEET", "10ton" → the "10 TON" already there. Null when empty.
+ */
+export function truckTypeName(text: string): string | null {
+  const name = text.toUpperCase().replace(/_/g, ' ').replace(/\s*[-–]\s*/g, '-').replace(/\s+/g, ' ').trim()
+    .replace(/(\d)\s*(?:TONS?|TONNES?|T)$/, '$1 TON')
+    .replace(/(\d)\s*(?:FEET|FOOT|FT)$/, '$1 FEET')
+    .slice(0, 40).trim();
+  return name || null;
+}
+

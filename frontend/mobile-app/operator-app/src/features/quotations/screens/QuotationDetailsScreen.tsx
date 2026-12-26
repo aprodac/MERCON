@@ -147,7 +147,8 @@ export default function QuotationDetailsScreen() {
     // Only meaningful for a per-trip rate; a monthly rate and a per-trip pay don't compare.
     const margin = marginOf(q);
     const marginPct = margin !== null && q.rate > 0 ? Math.round((margin / q.rate) * 100) : null;
-    const via = q.stops.slice(1, -1).map((x) => x.shortName);
+    const roundTrip = q.lineTypeKey === 'ROUND_TRIP';
+    const via = outboundStops(q).slice(1, -1).map((x) => x.shortName);
     const expiry = expiryText(q);
     const showRoute = q.stops.length > 2 || pinnedStops(outboundStops(q)).length >= 2;
 
@@ -193,7 +194,7 @@ export default function QuotationDetailsScreen() {
                 <View style={s.trackLine} />
                 <View style={[s.trackDot, { backgroundColor: Colors.primary, borderColor: Colors.primary }]} />
               </View>
-              <Text style={s.midText} numberOfLines={1}>{via.length ? `${via.length} via` : 'Direct'}</Text>
+              <Text style={s.midText} numberOfLines={1}>{[roundTrip ? 'Round trip' : null, via.length ? `${via.length} via` : null].filter(Boolean).join(' · ') || 'Direct'}</Text>
             </View>
             <View style={[s.end, { alignItems: 'flex-end' }]}>
               <Text style={s.endLabel}>TO</Text>

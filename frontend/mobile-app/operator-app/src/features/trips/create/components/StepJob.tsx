@@ -832,7 +832,9 @@ export function QuotationCard({ q, fits, first, used, recent, tt, onPress }: {
   const route = getQuotationRoute(q);
   const lineType = quotationLineType(q);
   const monthly = quotationBilling(q) === 'Monthly';
-  const cls = quotationClass(q);
+  // A type added by hand ("15 TON") is priced as 10 TON here; its own name is shown, so it isn't taken for one.
+  const typed = q.vehicle_type || q.vehicle_class || '';
+  const cls = typed && quotationClass(q) === '10 TON' && !/\b10|container/i.test(typed) ? typed : quotationClass(q);
   const via = getQuotationVia(q);
   const rate = Number(q.rate) || 0;
   const { Icon, bg, fg } = typeLook(lineType);
