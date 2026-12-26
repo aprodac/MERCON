@@ -222,7 +222,8 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
         const samePlace = !!nextSt && stopName(nextSt, i + 1) === stopName(st, i);
         const transit = nextSt?.actual_arrival && leftAt && !samePlace ? (Date.parse(nextSt.actual_arrival) - Date.parse(leftAt)) / 60_000 : null;
         // Reached before the truck left the stop before it: no time on the road can be shown, so say which time to fix.
-        const tooEarly = i > 0 && !dutyTrip ? arrivedTooEarly(stops[i - 1], st) : null;
+        const sameAsPrev = i > 0 && stopName(stops[i - 1], i - 1) === stopName(st, i);
+        const tooEarly = i > 0 && !dutyTrip ? arrivedTooEarly(stops[i - 1], st, sameAsPrev) : null;
         const pinNeeded = (phase === 'planned' || phase === 'active') && !st.actual_arrival && needsPin(st);
         // Driver photos at this stop that carry a GPS fix — a better pin than a guessed one.
         const gpsPhotos = photoPinsForStop(updates, st.id).length;
@@ -326,7 +327,7 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
               {tooEarly ? (
                 <TouchableOpacity style={s.early} activeOpacity={0.8} onPress={() => (onSetStopTime ?? onCheckTimes)(st.id)} accessibilityRole="button" accessibilityLabel={`Check the time at ${stopName(st, i)}`}>
                   <Clock3 size={13} color="#B54708" />
-                  <Text style={s.earlyText}>Arrived before leaving {stopName(stops[i - 1], i - 1)} ({f.time(tooEarly)}). Check the time to see the time taken.</Text>
+                  <Text style={s.earlyText}>{sameAsPrev ? `Earlier than the stop before, at the same place (${f.time(tooEarly)}). Check the time.` : `Arrived before leaving ${stopName(stops[i - 1], i - 1)} (${f.time(tooEarly)}). Check the time to see the time taken.`}</Text>
                 </TouchableOpacity>
               ) : null}
 

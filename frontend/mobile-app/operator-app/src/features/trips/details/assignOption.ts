@@ -35,9 +35,11 @@ export function checkedByText(items: PeopleItem[]): string | null {
 /**
  * A stop saved as reached before the truck left the one before it. Its time is wrong, so no time on
  * the road can be shown (TestFlight 23 Dec, TRP-0603: Ad Duwadimi 22:06, Riyadh left 22:07).
+ * `samePlace`: offloaded, then loading at the same place. The truck never left, so the offload's
+ * Left (saved in the background, not shown) doesn't count, only its Arrived (26 Dec, TRP-0702).
  */
-export function arrivedTooEarly(prev: { actual_arrival?: string | null; actual_departure?: string | null } | undefined, st: { actual_arrival?: string | null }): string | null {
-  const before = prev?.actual_departure ?? prev?.actual_arrival;
+export function arrivedTooEarly(prev: { actual_arrival?: string | null; actual_departure?: string | null } | undefined, st: { actual_arrival?: string | null }, samePlace = false): string | null {
+  const before = samePlace ? prev?.actual_arrival : prev?.actual_departure ?? prev?.actual_arrival;
   if (!before || !st.actual_arrival) return null;
   // To the minute, as the times are shown.
   return Math.floor(Date.parse(st.actual_arrival) / 60_000) < Math.floor(Date.parse(before) / 60_000) ? before : null;

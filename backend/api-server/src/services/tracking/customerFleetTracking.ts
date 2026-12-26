@@ -222,7 +222,7 @@ async function deliveryPhotos(db: PrismaClient, tripIds: string[]): Promise<Map<
   const isImage = (url: string, mime: string | null) => !(mime ?? '').startsWith('video/') && !/\.(mp4|mov|m4v|webm|3gp|mkv)(\?|$)/i.test(url);
   for (const d of docs) {
     if (!d.entity_id) continue;
-    const images = [{ file_url: d.file_url, mime_type: d.mime_type }, ...d.files].filter((f) => f.file_url && isImage(f.file_url, f.mime_type));
+    const images = [{ file_url: d.file_url, mime_type: d.mime_type }, ...d.files.filter((f) => f.file_url !== d.file_url)].filter((f) => f.file_url && isImage(f.file_url, f.mime_type));
     if (images.length === 0) continue;
     const seen = out.get(d.entity_id);
     out.set(d.entity_id, { url: seen?.url ?? images[0].file_url, count: (seen?.count ?? 0) + images.length });

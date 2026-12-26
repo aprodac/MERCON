@@ -20,4 +20,8 @@ assert.equal(arrivedTooEarly(prev, { actual_arrival: '2026-12-22T19:06:00Z' }), 
 assert.equal(arrivedTooEarly(prev, { actual_arrival: '2026-12-22T19:07:00Z' }), null);
 assert.equal(arrivedTooEarly(prev, { actual_arrival: null }), null);
 assert.equal(arrivedTooEarly(undefined, { actual_arrival: '2026-12-22T19:06:00Z' }), null);
+// TRP-0702: offloaded 18:26 (left saved 18:29), loading at the same place 18:27: nothing to fix.
+const off = { actual_arrival: '2026-12-25T15:26:00Z', actual_departure: '2026-12-25T15:29:00Z' };
+assert.equal(arrivedTooEarly(off, { actual_arrival: '2026-12-25T15:27:00Z' }, true), null);
+assert.equal(arrivedTooEarly(off, { actual_arrival: '2026-12-25T15:20:00Z' }, true), off.actual_arrival);
 console.log('assignOption ok');

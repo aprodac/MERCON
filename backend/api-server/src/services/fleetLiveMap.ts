@@ -678,7 +678,9 @@ export function groupTripMedia(stops: TripMediaStopRow[], docs: TripMediaDocRow[
         ? { log_entry: meta.log_entry, place: typeof meta.place === 'string' ? meta.place : null }
         : {}),
     });
-    const items = [item(d.id, d.file_url, d.mime_type), ...d.files.map((f) => item(f.id, f.file_url, f.mime_type))];
+    // An office upload keeps its first file both on the document and in `files`: one photo, listed
+    // once (TestFlight 26 Dec: "one photo added … becomes 2").
+    const items = [item(d.id, d.file_url, d.mime_type), ...d.files.filter((f) => f.file_url !== d.file_url).map((f) => item(f.id, f.file_url, f.mime_type))];
 
     let target = typeof meta.stop_id === 'string' ? byStop.get(meta.stop_id) : undefined;
     if (!target && stage === 'delay') {
