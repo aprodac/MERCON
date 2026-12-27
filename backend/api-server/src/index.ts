@@ -37,6 +37,7 @@ const port = env.PORT;
 import { prisma } from './db';
 import { repairStopOrder } from './services/stopOrder';
 import { repairStopPhotos } from './services/stopPhotos';
+import { repairStuckChecks } from './services/timesToCheck';
 export { prisma };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -401,6 +402,10 @@ async function startServer() {
     repairStopPhotos(prisma)
       .then((trips) => { if (trips.length) logger.info({ trips }, 'Repaired photos left on replaced stops'); })
       .catch((err) => logger.error({ err }, 'Stop photo repair failed'));
+    // Delay videos and screenshots on no stop that no save could take out of Check timestamp (TRP-0719).
+    repairStuckChecks(prisma)
+      .then((r) => { if (r.delays || r.sends) logger.info(r, 'Repaired uploads stuck in Check timestamp'); })
+      .catch((err) => logger.error({ err }, 'Check timestamp repair failed'));
   });
 }
 
