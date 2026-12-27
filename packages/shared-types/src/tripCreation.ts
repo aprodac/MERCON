@@ -474,6 +474,8 @@ export function zonedWallTimeToUtcIso(date: string, time: string | undefined, tz
 export interface TripChargeInput {
   charge_type: string;
   amount: number;
+  /** The driver's part of the charge, on top of the trip payout; the rest stays with the company. */
+  driver_share?: number;
 }
 
 /** A trip slot as both apps hold it in the create-trip form. */
@@ -592,7 +594,7 @@ export interface TripImportRow {
   rate_card_id?: string;
   awb_number?: string;
   status: 'Scheduled' | 'Completed' | 'InTransit' | 'Draft';
-  charges?: Array<{ charge_type: string; rate: number; quantity: number; amount: number }>;
+  charges?: Array<{ charge_type: string; rate: number; quantity: number; amount: number; driver_share?: number }>;
 }
 
 const isMonthlyBilling = (slot: TripSlotDraft, billingType: string) =>
@@ -781,7 +783,10 @@ export function buildTripRows(input: TripRowsInput): TripImportRow[] {
   const todayStr = input.todayStr || new Date().toISOString().slice(0, 10);
   const charges = (input.charges || [])
     .filter((c) => c.charge_type?.trim() && Number(c.amount) > 0)
-    .map((c) => ({ charge_type: c.charge_type.trim(), rate: Number(c.amount), quantity: 1, amount: Number(c.amount) }));
+    .map((c) => ({ charge_type: c.charge_type.trim(), rate: Number(c.amount), quantity: 1, amount: Number(c.amount),
+      // Only our own drivers get a share; a hired truck is paid through its partner cost.
+      ...(assignmentType !== 'third_party' && Number(c.driver_share) > 0 ? { driver_share: Math.min(Number(c.driver_share), Number(c.amount)) } : {}),
+    }));
 
   const rows: TripImportRow[] = [];
   const isMonthlyMode = (billingType === 'Monthly' || input.scheduleDays === true) && selectedDates.length > 0;

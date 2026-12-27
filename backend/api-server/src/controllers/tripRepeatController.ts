@@ -7,7 +7,7 @@ import { logger } from '../utils/logger';
 import { createTrip, findScheduleClash } from './tripController';
 import { deploymentTimezone, findSameDayTrips } from '../services/sameDayTrips';
 import {
-  REPEAT_MAX_SHIFT_MIN, REPEAT_MAX_TRIPS, copyTripBody, repeatBlocker, repeatSummary, shiftToDay,
+  REPEAT_MAX_SHIFT_MIN, REPEAT_MAX_TRIPS, copyTripBody, repeatBlocker, repeatSummary, shiftToDay, targetLoadDay, withDriver,
   type RepeatClash, type RepeatResult, type SourceTrip,
 } from '../services/repeatTrips';
 
@@ -17,6 +17,11 @@ export const repeatTripsBody = z.object({
   shift_minutes: z.coerce.number().int().min(-REPEAT_MAX_SHIFT_MIN).max(REPEAT_MAX_SHIFT_MIN).default(0),
   // Trips (by source id) whose clashes the operator has seen and wants created anyway.
   create_anyway_ids: z.array(z.string().uuid()).default([]),
+  // The set day the trips were picked from: each trip moves by whole days from it, so one
+  // loading after midnight stays after midnight. Left out = every trip loads on target_date.
+  source_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a YYYY-MM-DD date').optional(),
+  // Trips (by source id) that go to another driver, and his truck.
+  driver_changes: z.array(z.object({ trip_id: z.string().uuid(), driver_id: z.string().uuid(), vehicle_id: z.string().uuid().nullish() })).max(REPEAT_MAX_TRIPS).default([]),
 });
 
 const HOUR = 3_600_000;
@@ -74,7 +79,7 @@ async function createVia(req: Request, body: unknown, allowScheduleClash: boolea
  */
 export const repeatTrips = async (req: Request, res: Response) => {
   try {
-    const { trip_ids, target_date, shift_minutes, create_anyway_ids } = req.body as z.infer<typeof repeatTripsBody>;
+    const { trip_ids, target_date, shift_minutes, create_anyway_ids, source_day, driver_changes } = req.body as z.infer<typeof repeatTripsBody>;
     const tz = await deploymentTimezone();
     const sources = await prisma.trip.findMany({
       where: { id: { in: trip_ids } },
@@ -86,13 +91,15 @@ export const repeatTrips = async (req: Request, res: Response) => {
         || (typeof a === 'string' || typeof b === 'string' ? 0 : (a.planned_start?.getTime() ?? 0) - (b.planned_start?.getTime() ?? 0)));
 
     const anyway = new Set(create_anyway_ids);
+    const newDriver = new Map((driver_changes ?? []).map((c) => [c.trip_id, c]));
     const batch = new Set<string>();
     const results: RepeatResult[] = [];
     for (const t of ordered) {
       if (typeof t === 'string') { results.push({ trip_id: t, status: 'skipped', reason: 'The trip was not found' }); continue; }
       const blocked = repeatBlocker(t);
       if (blocked) { results.push({ trip_id: t.id, status: 'skipped', reason: blocked }); continue; }
-      const body = copyTripBody(t as unknown as SourceTrip, { targetDay: target_date, shiftMin: shift_minutes, tz });
+      if (t.is_third_party && newDriver.has(t.id)) { results.push({ trip_id: t.id, status: 'skipped', reason: 'A hired truck keeps its own driver. Repeat it without changing the driver, or use Edit' }); continue; }
+      const body = copyTripBody(withDriver(t as unknown as SourceTrip, newDriver.get(t.id)), { targetDay: targetLoadDay(t, target_date, source_day, tz), shiftMin: shift_minutes, tz });
       if (new Date(body.planned_start).getTime() < Date.now() - 5 * 60_000) {
         results.push({ trip_id: t.id, status: 'skipped', reason: 'That time has already passed' });
         continue;

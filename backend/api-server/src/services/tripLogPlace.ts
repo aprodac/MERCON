@@ -6,14 +6,38 @@
  * unplanned stop the office didn't set).
  */
 import { DocStatus, Prisma, StopType } from '@prisma/client';
-import { TRIP_LOG_OPERATION, checkedStopTimes, futureDays, isFuture, isStopScreenshot, leftBeforeArrived, tripLogEntries } from '@mercon/shared-types';
+import { TRIP_LOG_OPERATION, checkedStopTimes, futureDays, isFuture, isStopScreenshot, leftBeforeArrived, stopOrderClash, stopOrderText, tripLogEntries } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { settleStopOrder } from './stopOrder';
+import { deploymentTimezone } from './sameDayTrips';
 
 export class PlaceLogError extends Error {
   constructor(public status: number, public code: string, message: string) {
     super(message);
   }
+}
+
+/**
+ * Refuses times that would put a stop before the truck left the one before it, whichever of the two
+ * is being saved (shared-types stopOrderClash; TestFlight 27 Dec, TRP-0707: "It shouldn't be saved").
+ */
+export async function refuseWrongOrder(
+  db: Pick<Prisma.TransactionClient, 'tripStop'>,
+  tripId: string,
+  changes: Array<{ id: string; data: { actual_arrival?: Date | null; actual_departure?: Date | null } }>,
+): Promise<void> {
+  if (!changes.length) return;
+  const stops = await db.tripStop.findMany({
+    where: { tripId, deletedAt: null },
+    orderBy: { stop_sequence: 'asc' },
+    select: { id: true, stop_type: true, location_name: true, locationId: true, actual_arrival: true, actual_departure: true },
+  });
+  const byId = new Map(changes.map((c) => [c.id, c.data]));
+  const clash = stopOrderClash(stops.map((s) => ({ ...s, ...(byId.get(s.id) ?? {}) })), [...byId.keys()]);
+  if (!clash) return;
+  const tz = await deploymentTimezone();
+  const time = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: tz, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(iso));
+  throw new PlaceLogError(400, 'ARRIVAL_BEFORE_PREVIOUS_STOP', stopOrderText(clash, time));
 }
 
 export interface PlaceLogInput {
@@ -145,6 +169,8 @@ export async function placeLogEntry(tripId: string, entry: string, input: PlaceL
         // The operator confirmed these times: they are what gets saved.
         const t = checkedStopTimes(stop, { arrival, departure });
         if (t.bad) throw new PlaceLogError(400, 'DEPARTURE_BEFORE_ARRIVAL', 'Left is before arrived');
+        // The office's times only: a driver on the road is never stopped by a wrong time elsewhere.
+        if (!byDriver) await refuseWrongOrder(tx, tripId, [{ id: stop.id, data: { ...(t.arrival ? { actual_arrival: t.arrival } : {}), ...(t.departure ? { actual_departure: t.departure } : {}) } }]);
         await tx.tripStop.update({ where: { id: stop.id }, data: { ...(t.arrival ? { actual_arrival: t.arrival } : {}), ...(t.departure ? { actual_departure: t.departure } : {}) } });
       } else {
         // Only fills an empty arrival — a time already set (or corrected) wins.

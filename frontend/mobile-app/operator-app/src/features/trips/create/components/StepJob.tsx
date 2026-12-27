@@ -195,7 +195,10 @@ export function StepJob({ form, showErrors, onSetPayout }: {
       {form.charges.map((c, i) => (
         <View key={`${c.charge_type}-${i}`} style={styles.chargeRow}>
           <Receipt size={15} color={Colors.gray500} />
-          <Text style={styles.chargeName}>{c.charge_type}</Text>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.chargeName}>{c.charge_type}</Text>
+            {form.assignmentType !== 'third_party' ? <Text style={styles.chargeSplit}>Driver {fmtSar(c.driver_share ?? 0)} · Company {fmtSar(c.amount - (c.driver_share ?? 0))}</Text> : null}
+          </View>
           <Text style={styles.chargeAmt}>SAR {fmtSar(c.amount)}</Text>
           <TouchableOpacity onPress={() => form.setCharges(form.charges.filter((_, j) => j !== i))} hitSlop={8}>
             <X size={16} color={Colors.gray500} />
@@ -510,7 +513,8 @@ export function StepJob({ form, showErrors, onSetPayout }: {
         standing={form.surchargeRules}
         added={form.charges.map((c) => c.charge_type.toLowerCase())}
         onClose={() => setSheet(null)}
-        onAdd={(charge_type, amount) => form.setCharges([...form.charges, { charge_type, amount }])}
+        split={form.assignmentType !== 'third_party'}
+        onAdd={(charge_type, amount, driver_share) => form.setCharges([...form.charges, { charge_type, amount, ...(driver_share > 0 ? { driver_share } : {}) }])}
       />
     </View>
   );
@@ -832,7 +836,9 @@ export function QuotationCard({ q, fits, first, used, recent, tt, onPress }: {
   const route = getQuotationRoute(q);
   const lineType = quotationLineType(q);
   const monthly = quotationBilling(q) === 'Monthly';
-  const cls = quotationClass(q);
+  // A type added by hand ("15 TON") is priced as 10 TON here; its own name is shown, so it isn't taken for one.
+  const typed = q.vehicle_type || q.vehicle_class || '';
+  const cls = typed && quotationClass(q) === '10 TON' && !/\b10|container/i.test(typed) ? typed : quotationClass(q);
   const via = getQuotationVia(q);
   const rate = Number(q.rate) || 0;
   const { Icon, bg, fg } = typeLook(lineType);
@@ -1109,6 +1115,7 @@ function ChargeSheet({
   visible,
   standing,
   added,
+  split,
   onClose,
   onAdd,
 }: {
@@ -1117,15 +1124,21 @@ function ChargeSheet({
   standing: OperatorSurchargeRule[];
   /** Charge names already on the trip (lower case). */
   added: string[];
+  /** Ask how much of it the driver gets (our own drivers only). */
+  split: boolean;
   onClose: () => void;
-  onAdd: (type: string, amount: number) => void;
+  onAdd: (type: string, amount: number, driverShare: number) => void;
 }) {
+  // How much the driver gets, the rest stays with the company (TestFlight 27 Dec: "its not asking
+  // how much company owe driver and how much company takes").
+  const [share, setShare] = useState('');
   const [type, setType] = useState('');
   const [amount, setAmount] = useState('');
   const [error, setError] = useState('');
   const close = () => {
     setType('');
     setAmount('');
+    setShare('');
     setError('');
     onClose();
   };
@@ -1136,16 +1149,19 @@ function ChargeSheet({
           <Label style={{ marginTop: 0 }}>Standing surcharges</Label>
           {standing.map((r) => {
             const on = added.includes(r.charge_type.toLowerCase());
+            const chosen = !on && type === r.charge_type && Number(amount) === r.rate;
             return (
               <TouchableOpacity
                 key={r.id}
                 disabled={on}
                 onPress={() => {
                   tap();
-                  onAdd(r.charge_type, r.rate);
+                  // The split is asked first; a hired truck has none, so it is added at once.
+                  if (split) { setType(r.charge_type); setAmount(String(r.rate)); setError(''); return; }
+                  onAdd(r.charge_type, r.rate, 0);
                   close();
                 }}
-                style={[styles.standing, on && { opacity: 0.5 }]}
+                style={[styles.standing, on && { opacity: 0.5 }, chosen && styles.standingOn]}
                 activeOpacity={0.75}
               >
                 <Text style={styles.chargeName} numberOfLines={1}>
@@ -1155,7 +1171,7 @@ function ChargeSheet({
                   SAR {fmtSar(r.rate)}
                   {r.unit ? <Text style={styles.quoteRateUnit}> /{r.unit.toLowerCase().replace('per ', '')}</Text> : null}
                 </Text>
-                {on ? <CheckCircle2 size={16} color={Colors.success} /> : <Plus size={16} color={Colors.primary} />}
+                {on || chosen ? <CheckCircle2 size={16} color={Colors.success} /> : <Plus size={16} color={Colors.primary} />}
               </TouchableOpacity>
             );
           })}
@@ -1172,14 +1188,28 @@ function ChargeSheet({
       <TextField value={type} onChangeText={setType} placeholder="Or type a name" style={{ marginTop: Spacing.sm }} />
       <Label>Amount</Label>
       <TextField prefix="SAR" value={amount} onChangeText={(v) => setAmount(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" placeholder="0" />
+      {split ? (
+        <View style={styles.splitRow}>
+          <View style={{ flex: 1 }}>
+            <Label>Driver gets</Label>
+            <TextField prefix="SAR" value={share} onChangeText={(v) => setShare(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" placeholder="0" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Label>Company keeps</Label>
+            <View style={styles.keeps}><Text style={styles.keepsText}>SAR {fmtSar(Math.max(0, (Number(amount) || 0) - (Number(share) || 0)))}</Text></View>
+          </View>
+        </View>
+      ) : null}
       <ErrorText>{error}</ErrorText>
       <TouchableOpacity
         style={styles.sheetBtn}
         onPress={() => {
           const n = Number(amount);
+          const d = split ? Number(share) || 0 : 0;
           if (!type.trim()) return setError('Enter what the charge is for');
           if (!(n > 0)) return setError('Enter an amount above 0');
-          onAdd(type.trim(), n);
+          if (d > n) return setError('The driver can’t get more than the charge');
+          onAdd(type.trim(), n, d);
           close();
         }}
       >
@@ -1302,6 +1332,11 @@ const styles = StyleSheet.create({
   fitsText: { fontSize: 11, fontWeight: '700', color: Colors.success },
   usedText: { fontSize: 11, fontWeight: '600', color: Colors.gray500 },
   ttText: { fontSize: 11.5, fontWeight: '700', color: Colors.info },
+  standingOn: { borderColor: Colors.primary, borderWidth: 1.5 },
+  chargeSplit: { fontSize: 12, color: Colors.gray500, marginTop: 1 },
+  splitRow: { flexDirection: 'row', gap: 12 },
+  keeps: { minHeight: 46, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 12, backgroundColor: Colors.gray100 },
+  keepsText: { fontSize: 15, fontWeight: '700', color: Colors.charcoal },
   standing: {
     flexDirection: 'row',
     alignItems: 'center',

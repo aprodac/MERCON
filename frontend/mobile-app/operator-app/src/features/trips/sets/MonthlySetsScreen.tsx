@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Svg, { Circle } from 'react-native-svg';
-import { AlertTriangle, CalendarCheck, CheckCircle2, Circle as CircleIcon, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, MessageCircle, Moon, MoreHorizontal, MoveHorizontal, Phone, Send, Truck, Zap } from 'lucide-react-native';
+import { AlertTriangle, CalendarCheck, CheckCircle2, Circle as CircleIcon, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Clock3, Copy, MessageCircle, Moon, MoreHorizontal, MoveHorizontal, Phone, Send, Truck, Zap } from 'lucide-react-native';
 import * as Haptics from 'expo-haptics';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
@@ -22,6 +22,7 @@ import { operatorService } from '../../../lib/operator';
 import { AppTopBar } from '@/components/AppTopBar';
 import { useTripSheetAction } from '../../reports/useTripSheetAction';
 import { useNow } from '../list/useTripList';
+import { RepeatTripsSheet } from '../list/RepeatTripsSheet';
 import { DriverAvatar } from '../../drivers/components/DriverAvatar';
 import { CompanyAvatar, initialsOf, niceName } from '../create/components/ui';
 import { EmptyState } from '@/ui';
@@ -234,6 +235,21 @@ export default function MonthlySetsScreen() {
     setPickerOpen(false);
   };
 
+  // Repeat a set's trips on other days (TestFlight 27 Dec). null = closed.
+  const [repeat, setRepeat] = useState<{ from: string; days: string[]; only?: string[] } | null>(null);
+  const setToday = extra ? dayInZone(new Date(now), tz) : defaultSetDay(now, tz);
+  const openRepeat = (from: string, to?: string, only?: string[]) => { tap(); setRepeat({ from, days: [to ?? (from < setToday ? setToday : shiftDay(from, 1))], only }); };
+  // The day repeated can be in a month this screen hasn't loaded.
+  const repeatMonths = useMemo(() => monthsForDay(repeat?.from ?? day), [repeat?.from, day]);
+  const rq = useQuery({ queryKey: ['trips', 'monthly-sets', repeatMonths.join(',')], queryFn: () => operatorService.monthlyBoards(repeatMonths), enabled: !!repeat });
+  const repeatItems = useMemo(() => (repeat && (extra || customerId)
+    ? buildSetView(rq.data ?? [], viewCustomer, repeat.from, tz, now, mode).rows.filter((r) => r.trip.status !== 'Cancelled' && r.trip.planned_start).map((r) => ({
+      id: r.trip.id, ref: r.trip.ref_id, time: `${r.time}${r.afterMidnight ? ' (+1 day)' : ''}`, loadAt: r.trip.planned_start,
+      route: `${extra && !extraCustomer && r.customerName ? `${niceName(r.customerName)} · ` : ''}${cleanRoute(r.headline)}`,
+      driverId: r.trip.driver?.id ?? null, driverName: r.driverName, plate: r.plate, hired: false,
+    }))
+    : []), [repeat, rq.data, viewCustomer, customerId, extra, extraCustomer, tz, now, mode]);
+
   // Put a trip in another day's set, or back to automatic (voice note 19 Dec: a trip created
   // for after midnight landed in the next day's set — "make it yesterday's set").
   const [moving, setMoving] = useState(false);
@@ -347,6 +363,10 @@ export default function MonthlySetsScreen() {
                   extra ? 'by calendar day' : `closes ${closesLabel(day)}`,
                 ].filter(Boolean).join('  ·  ')}
               </Text>
+              <TouchableOpacity style={s.repeatBtn} onPress={() => openRepeat(day)} activeOpacity={0.8} accessibilityRole="button">
+                <Copy size={16} color="#5B39BF" strokeWidth={2.4} />
+                <Text style={s.repeatText}>Repeat on other days</Text>
+              </TouchableOpacity>
             </View>
           ) : null}
           {view?.banner ? (
@@ -361,6 +381,12 @@ export default function MonthlySetsScreen() {
             <EmptyState icon={extra ? Zap : CalendarCheck} tone={extra ? 'amber' : 'violet'} title={extra ? 'No extra trips this day' : 'No trips in this set'}
               action={extra ? 'Create an extra trip' : 'Create monthly trips'}
               onAction={() => router.push({ pathname: '/create-trip', params: { ...(customerId ? { customerId } : {}), billingType: extra ? 'Extra' : 'Monthly' } })} />
+          ) : null}
+          {view && view.rows.length === 0 && (extra || customerId) ? (
+            <TouchableOpacity style={[s.repeatBtn, { marginTop: 14 }]} onPress={() => openRepeat(shiftDay(day, -1), day)} activeOpacity={0.8} accessibilityRole="button">
+              <Copy size={16} color="#5B39BF" strokeWidth={2.4} />
+              <Text style={s.repeatText}>{`Repeat trips from ${dayTitle(shiftDay(day, -1))}`}</Text>
+            </TouchableOpacity>
           ) : null}
           {!extra && !customerId && !q.isLoading ? <EmptyState icon={CalendarCheck} tone="violet" title="No monthly trips yet" text="Trips priced per month show up here, one set per day." /> : null}
           {view?.rows.map((r) => (
@@ -421,6 +447,11 @@ export default function MonthlySetsScreen() {
               <TouchableOpacity style={s.pickRow} onPress={() => { Linking.openURL(`https://wa.me/${(actionsFor.driverPhone ?? '').replace(/[^0-9]/g, '')}`).catch(() => {}); setActionsFor(null); }}><Text style={s.pickText}>WhatsApp driver</Text></TouchableOpacity>
             </>
           ) : null}
+          {actionsFor ? (
+            <TouchableOpacity style={s.pickRow} onPress={() => { const id = actionsFor.trip.id; setActionsFor(null); setTimeout(() => openRepeat(day, undefined, [id]), 300); }} accessibilityRole="button">
+              <Text style={s.pickText}>Repeat this trip on other days…</Text>
+            </TouchableOpacity>
+          ) : null}
           {!extra && actionsFor ? (
             <>
               <Text style={s.sheetLabel}>MONTHLY SET</Text>
@@ -444,6 +475,21 @@ export default function MonthlySetsScreen() {
           <TouchableOpacity style={s.pickRow} onPress={() => { const id = actionsFor?.trip.id; setActionsFor(null); if (id) router.push({ pathname: '/trip-details', params: { id } }); }}><Text style={s.pickText}>Open trip</Text></TouchableOpacity>
         </View>
       </AppModal>
+      <RepeatTripsSheet
+        visible={!!repeat}
+        items={repeatItems}
+        loading={rq.isLoading}
+        sourceDay={repeat?.from ?? day}
+        sourceLabel={extra ? dayTitle(repeat?.from ?? day) : `${dayTitle(repeat?.from ?? day)}’s set`}
+        onSourceDay={(d) => setRepeat((r) => (r ? { ...r, from: d, only: undefined } : r))}
+        bySet
+        todayKey={setToday}
+        startDays={repeat?.days}
+        startPicked={repeat?.only}
+        dayText={dayTitle}
+        onClose={() => setRepeat(null)}
+        onCreated={() => { queryClient.invalidateQueries({ queryKey: ['trips'] }).catch(() => {}); }}
+      />
     </SafeAreaView>
   );
 }
@@ -468,6 +514,8 @@ const s = StyleSheet.create({
   stat: { flex: 1, alignItems: 'center', borderRadius: 12, paddingVertical: 8, gap: 2, backgroundColor: '#F5F5F7' },
   statNum: { color: INK, fontSize: 22, fontWeight: '800', fontVariant: ['tabular-nums'] },
   statLabel: { color: MUTED, fontSize: 11.5, fontWeight: '700' },
+  repeatBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 44, borderRadius: 12, backgroundColor: '#F3EEFD' },
+  repeatText: { color: '#5B39BF', fontWeight: '800', fontSize: 14 },
   closes: { color: MUTED, fontSize: 12, fontWeight: '600' },
   ringNum: { color: INK, fontWeight: '800', fontSize: 14 },
   banner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#FFF6E5', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 11, marginBottom: 12 },

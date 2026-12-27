@@ -57,3 +57,24 @@ export function describeAssignment(p: AssignmentPreview): AssignmentLine[] {
   }
   return lines;
 }
+
+/**
+ * GET /trips/:id/truck-change — "From which trip?" when a trip gets another truck: the driver's
+ * trips just before it, newest first, that are still on the old truck.
+ */
+export interface TruckChangeTrips {
+  plate: string | null;
+  earlier: { id: string; ref_id: string | null; status: string; planned_start: string; route: string }[];
+}
+
+/** The choices, this trip first. `value` '' = this trip only; else the trip to start from. */
+export function truckChangeChoices(ref: string | null, t: TruckChangeTrips, when: (iso: string) => string): { value: string; label: string; sub: string }[] {
+  return [
+    { value: '', label: `Only ${ref ?? 'this trip'}`, sub: t.earlier.length === 1 ? 'The trip before keeps its truck' : 'The trips before keep their truck' },
+    ...t.earlier.map((e, i) => ({
+      value: e.id,
+      label: `From ${e.ref_id ?? 'the trip'} · ${when(e.planned_start)}`,
+      sub: [e.route, e.status === 'Completed' ? 'finished' : e.status === 'Scheduled' ? 'not started' : 'running now', `changes ${i + 2} trips`].filter(Boolean).join(' · '),
+    })),
+  ];
+}

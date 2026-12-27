@@ -34,7 +34,7 @@ import { Field, FormHeader, SaveBar, Section, SwitchRow, formStyles } from '@/fe
 import { PickerSheet, Segmented, niceName, tap } from '@/features/trips/create/components/ui';
 import { quotationsApi, type RawQuotation } from '../api/quotationsApi';
 import { findSameRates } from '../services/sameRate';
-import { isEmptyPrice, pricesToSave, trucksNeedingRate, type TruckPrice } from '../services/truckPrices';
+import { isEmptyPrice, pricesToSave, truckTypeName, trucksNeedingRate, type TruckPrice } from '../services/truckPrices';
 import { lineMoney, pricingChecks, routeChecks, TRIP_FREQUENCY_PRESETS, type RouteBuilderStop } from '@mercon/shared-types';
 
 interface StopDraft {
@@ -149,7 +149,7 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
   const [termsOpen, setTermsOpen] = useState(false);
 
   const [locations, setLocations] = useState<OperatorLocation[]>([]);
-  const [picker, setPicker] = useState<{ kind: 'customer' } | { kind: 'stop'; key: string } | { kind: 'line' } | null>(null);
+  const [picker, setPicker] = useState<{ kind: 'customer' } | { kind: 'stop'; key: string } | { kind: 'line' } | { kind: 'truck' } | null>(null);
   const [datePicker, setDatePicker] = useState<'from' | 'to' | null>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
@@ -256,6 +256,12 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
     } else setMore((list) => (list.some((x) => x.truck === c) ? list.filter((x) => x.truck !== c) : [...list, { truck: c, rate: '', payout: '' }]));
     tap();
     setErrors((prev) => ({ ...prev, rate: undefined, payout: undefined }));
+  };
+
+  /** From "Add truck type": a size from the list, or one typed. Adding never takes a chosen one off. */
+  const addTruck = (text: string) => {
+    const name = truckTypeName(text);
+    if (name && !priced.some((x) => x.truck === name)) pickTruck(name);
   };
 
   /** The stops as the shared checks read them; a round trip left as default checks its reverse. */
@@ -565,6 +571,10 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
                   </TouchableOpacity>
                 );
               })}
+              <TouchableOpacity style={[s.chip, s.chipAdd]} activeOpacity={0.8} onPress={() => setPicker({ kind: 'truck' })} accessibilityRole="button" accessibilityLabel={isNew ? 'Add truck type' : 'Other truck type'}>
+                <Plus size={14} color={Colors.charcoal} strokeWidth={2.4} />
+                <Text style={s.chipText}>{isNew ? 'Add type' : 'Other'}</Text>
+              </TouchableOpacity>
             </View>
           </View>
           <Field
@@ -652,6 +662,13 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
             </View>
           ))}
           {errors.more ? <Text style={s.error}>{errors.more}</Text> : null}
+          {/* Another truck without scrolling back up to the list (TestFlight 26 Dec). */}
+          {isNew ? (
+            <TouchableOpacity style={s.addStop} activeOpacity={0.75} onPress={() => setPicker({ kind: 'truck' })} accessibilityRole="button">
+              <Plus size={15} color={Colors.charcoal} strokeWidth={2.4} />
+              <Text style={s.addStopText}>Add truck type</Text>
+            </TouchableOpacity>
+          ) : null}
           {/* Monthly result in one line, right under the rate (Mercon, 19 Dec: "no separate big section"). */}
           {monthly && rateNum > 0 && !several ? (
             <View style={s.resultLine}>
@@ -797,6 +814,17 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
         onSelect={(value) => setLineType(value)}
         onClose={() => setPicker(null)}
       />
+      <PickerSheet
+        visible={picker?.kind === 'truck'}
+        title={isNew ? 'Add truck type' : 'Truck type'}
+        options={truckOptions.filter((c) => !priced.some((x) => x.truck === c)).map((c) => ({ value: c, label: c }))}
+        onSelect={addTruck}
+        onCreate={addTruck}
+        createLabel="Add"
+        onClose={() => setPicker(null)}
+        searchPlaceholder="Search or type a new one, like 15 TON"
+        emptyText="Type the truck type to add it"
+      />
       <DatePickerModal
         visible={datePicker !== null}
         onClose={() => setDatePicker(null)}
@@ -883,6 +911,7 @@ const s = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   chip: { paddingHorizontal: 14, height: 38, borderRadius: 999, borderWidth: 1, borderColor: Colors.gray200, backgroundColor: Colors.white, justifyContent: 'center' },
   chipOn: { backgroundColor: Colors.charcoal, borderColor: Colors.charcoal },
+  chipAdd: { flexDirection: 'row', alignItems: 'center', gap: 5, borderStyle: 'dashed', borderColor: Colors.gray400 },
   chipText: { fontSize: 13, fontWeight: '600', color: Colors.gray700 },
   chipTextOn: { color: Colors.white },
   segment: { backgroundColor: Colors.gray100 },

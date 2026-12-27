@@ -243,6 +243,8 @@ export const createTripBody = z.object({
     quantity: z.coerce.number().optional().default(1),
     amount: z.coerce.number(),
     surchargeRuleId: z.string().uuid().optional(),
+    /** The driver's part, added to his pay for the trip (rest stays with the company). */
+    driver_share: z.coerce.number().min(0).optional(),
   })).optional(),
   stops: z.array(z.object({
     stop_type: z.enum(['Pickup', 'Dropoff', 'Rest', 'Refuel', 'Stop']),
@@ -443,6 +445,7 @@ export const bulkImportTripsBody = z.object({
       rate: z.coerce.number(),
       quantity: z.coerce.number().optional().default(1),
       amount: z.coerce.number(),
+      driver_share: z.coerce.number().min(0).optional(),
     })).optional(),
     update_quotation_driver_payout: z.boolean().optional(),
     awb_number: z.string().trim().nullable().optional(),

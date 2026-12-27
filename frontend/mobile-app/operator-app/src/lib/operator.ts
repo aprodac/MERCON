@@ -8,8 +8,9 @@ import { TRACKING_OFF_MESSAGE, featureOn } from '@mercon/mobile-shared/lib/modul
 import { useCallback, useEffect, useState } from 'react';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import type { MonthlyBoardCompany, AssignmentPreview, DriverGroup, DriverReason, SameDayConflict, StopsAfterEnd } from '@mercon/shared-types';
-import { mergeMonthlyBoards } from '@mercon/shared-types';
+import type { MonthlyBoardCompany, AssignmentPreview, DriverGroup, DriverReason, SameDayConflict, StopsAfterEnd, TruckChangeTrips } from '@mercon/shared-types';
+import { mergeMonthlyBoards, normalizeLineTypeToken } from '@mercon/shared-types';
+import { wayOut } from '@/lib/wayOut';
 import { liveStopDue as sharedLiveStopDue } from '@mercon/shared-types';
 
 export interface Kpi { value: number; delta: number | null }
@@ -364,6 +365,8 @@ export interface DriverUpdate {
   /** Marked as read without sending (by whom, when); new photos in the set clear it. */
   marked_read?: { by: string | null; at: string } | null;
 }
+
+export type { TruckChangeTrips } from '@mercon/shared-types';
 
 /**
  * A photo set still waits to be sent while none of it has gone out. Usually
@@ -782,16 +785,24 @@ export interface OperatorQuotation {
   stops?: any[];
 }
 
+/** A quotation's stops on the way out, in order. */
+function quotationWayOut(q: { stops?: any[] | null; line_type?: string | null }): any[] {
+  const stops = [...(q.stops || [])].sort((a: any, b: any) => (a?.leg_index ?? 0) - (b?.leg_index ?? 0) || (a?.sequence ?? a?.stop_sequence ?? 0) - (b?.sequence ?? b?.stop_sequence ?? 0));
+  return wayOut(stops, {
+    leg: (s) => s?.leg_index ?? 0,
+    name: (s) => String(s?.location?.name || s?.source_label || s?.location_name || s?.name || s?.label || ''),
+    roundTrip: normalizeLineTypeToken(q.line_type) === 'ROUND_TRIP',
+  });
+}
+
 /** Helper to extract origin and destination location labels from a quotation object. */
 /**
  * The places a quotation's outbound leg passes between its two ends, in order
  * ("Jeddah → At Ta'if → Makkah" gives ["At Ta'if"]) — TestFlight 29 Oct: two
  * Jeddah quotations looked the same when only the ends were shown.
  */
-export function getQuotationVia(q: { stops?: any[] | null }): string[] {
-  const out = (q.stops || [])
-    .filter((s: any) => (s?.leg_index ?? 0) === 0)
-    .sort((a: any, b: any) => (a?.sequence ?? a?.stop_sequence ?? 0) - (b?.sequence ?? b?.stop_sequence ?? 0));
+export function getQuotationVia(q: { stops?: any[] | null; line_type?: string | null }): string[] {
+  const out = quotationWayOut(q);
   return out
     .slice(1, -1)
     .map((s: any) => String(s?.location?.name || s?.source_label || s?.location_name || s?.name || s?.label || '').trim())
@@ -816,8 +827,9 @@ export function getQuotationRoute(q: Partial<OperatorQuotation> & { stops?: any[
 
   // Check stops if present
   if (Array.isArray(q.stops) && q.stops.length > 0) {
-    const firstStop = q.stops[0];
-    const lastStop = q.stops[q.stops.length - 1];
+    const lane = quotationWayOut(q);
+    const firstStop = lane[0];
+    const lastStop = lane[lane.length - 1];
     const firstLoc = firstStop?.location?.name || firstStop?.source_label || firstStop?.location_name || firstStop?.name || firstStop?.label;
     const lastLoc = lastStop?.location?.name || lastStop?.source_label || lastStop?.location_name || lastStop?.name || lastStop?.label;
 
@@ -1319,9 +1331,16 @@ export const operatorService = {
   },
 
   /** Repeat trips onto another day at the same times. Clashes come back for a decision; resend them in createAnywayIds. */
-  async repeatTrips(body: { tripIds: string[]; targetDate: string; shiftMinutes?: number; createAnywayIds?: string[] }): Promise<RepeatOutcome> {
+  async repeatTrips(body: {
+    tripIds: string[]; targetDate: string; shiftMinutes?: number; createAnywayIds?: string[];
+    /** The set day the trips come from: each one moves by whole days from it. */
+    sourceDay?: string;
+    /** Trips that go to another driver (and his truck). */
+    driverChanges?: Array<{ trip_id: string; driver_id: string; vehicle_id: string | null }>;
+  }): Promise<RepeatOutcome> {
     const { data } = await api.post('/trips/repeat', {
       trip_ids: body.tripIds, target_date: body.targetDate, shift_minutes: body.shiftMinutes ?? 0, create_anyway_ids: body.createAnywayIds ?? [],
+      ...(body.sourceDay ? { source_day: body.sourceDay } : {}), ...(body.driverChanges?.length ? { driver_changes: body.driverChanges } : {}),
     });
     return data.data as RepeatOutcome;
   },
@@ -1737,6 +1756,17 @@ export const operatorService = {
   async replaceVehicle(id: string, newVehicleId: string): Promise<OperatorTripDetail> {
     const { data } = await api.post(`/trips/${id}/dispatch`, { vehicle_id: newVehicleId });
     return data.data as OperatorTripDetail;
+  },
+
+  /** The driver's trips just before this one that are still on its truck (GET /trips/:id/truck-change). */
+  async truckChangeTrips(id: string): Promise<TruckChangeTrips> {
+    const { data } = await api.get(`/trips/${id}/truck-change`);
+    return data.data as TruckChangeTrips;
+  },
+
+  /** Another truck from an earlier trip up to this one. */
+  async changeTruckFrom(id: string, vehicleId: string, fromTripId: string): Promise<void> {
+    await api.post(`/trips/${id}/truck-change`, { vehicle_id: vehicleId, from_trip_id: fromTripId });
   },
 
   /** Save a customer-app trip's real stop times, copied off the driver's

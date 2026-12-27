@@ -26,8 +26,8 @@ const items0: Count = (items) => items.length;
 const CARDS: { kind: ActionKind; label: string; icon: typeof Clock; tone: Tone; count: Count }[] = [
   // One item per trip; the card counts the images waiting for a check.
   { kind: 'time-check', label: 'Check timestamp', icon: ImageUp, tone: 'sky', count: (items) => items.reduce((n, i) => n + (i.qty ?? 1), 0) },
-  // One item per photo set; the card counts trips.
-  { kind: 'photos', label: 'Photos to send', icon: Send, tone: 'green', count: (items) => new Set(items.map((i) => i.tripId ?? i.key)).size },
+  // One item per photo set, as the list it opens: every send lowers the number (a trip has several sets).
+  { kind: 'photos', label: 'Photos to send', icon: Send, tone: 'green', count: items0 },
   { kind: 'delayed', label: 'Delayed', icon: Clock, tone: 'red', count: items0 },
   { kind: 'expiry', label: 'Expiring documents', icon: FileClock, tone: 'amber', count: items0 },
 ];

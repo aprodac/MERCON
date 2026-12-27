@@ -100,3 +100,53 @@ export function checkedStopTimes(
   if (arrival && !departure && leftBeforeArrived(arrival, saved.actual_departure)) return { bad: false, arrival, departure: arrival };
   return { bad: false, arrival, departure };
 }
+
+export interface ClashStop {
+  id: string;
+  stop_type?: string | null;
+  location_name?: string | null;
+  locationId?: string | null;
+  actual_arrival: When;
+  actual_departure: When;
+}
+
+/** Offload then loading at one place is one visit; clocks a little apart there are not a wrong order. */
+const SAME_VISIT_MS = 3 * HOUR;
+
+const samePlace = (a: ClashStop, b: ClashStop) =>
+  (!!a.locationId && a.locationId === b.locationId)
+  || (!!a.location_name?.trim() && a.location_name.trim().toLowerCase() === b.location_name?.trim().toLowerCase());
+
+/**
+ * A stop reached before the truck left the one before it: such times are never saved (TestFlight
+ * 27 Dec, TRP-0707: Hafar Al Batin left 08:50, Riyadh arrived 08:25 — "It shouldn't be saved").
+ * `stops` in trip order, with the new times on them; only pairs with a stop in `changedIds` count,
+ * so an old mistake elsewhere on the trip never blocks a save.
+ *  - An offload's Left isn't shown to the office, so only its Arrived counts.
+ *  - A duty's numbered loads / offloads are put in time order instead (dutyStopOrder).
+ */
+export function stopOrderClash<S extends ClashStop>(stops: readonly S[], changedIds: readonly string[]): { earlier: S; later: S; before: When; left: boolean } | null {
+  const reached = stops.filter((s) => msOf(s.actual_arrival) != null || msOf(s.actual_departure) != null);
+  for (let i = 1; i < reached.length; i++) {
+    const earlier = reached[i - 1];
+    const later = reached[i];
+    if (!changedIds.includes(earlier.id) && !changedIds.includes(later.id)) continue;
+    if (dutyStopName(earlier.location_name ?? null) || dutyStopName(later.location_name ?? null)) continue;
+    const arrived = msOf(later.actual_arrival);
+    if (arrived == null) continue;
+    const same = samePlace(earlier, later);
+    const left = earlier.stop_type !== 'Dropoff' && !same && msOf(earlier.actual_departure) != null;
+    const before = left ? earlier.actual_departure : earlier.actual_arrival;
+    const b = msOf(before);
+    if (b == null || Math.floor(arrived / MIN) >= Math.floor(b / MIN)) continue;
+    if (same && b - arrived <= SAME_VISIT_MS) continue;
+    return { earlier, later, before, left };
+  }
+  return null;
+}
+
+/** The refusal in plain words; `time` writes an instant ("08:25" or "27 Dec 08:25"). */
+export function stopOrderText(c: { earlier: ClashStop; later: ClashStop; before: When; left: boolean }, time: (iso: string) => string): string {
+  const at = (w: When) => time(new Date(msOf(w)!).toISOString());
+  return `${c.later.location_name || 'The next stop'}: arrived ${at(c.later.actual_arrival)} is before the truck ${c.left ? 'left' : 'reached'} ${c.earlier.location_name || 'the stop before'} (${at(c.before)}). Correct one of the two.`;
+}

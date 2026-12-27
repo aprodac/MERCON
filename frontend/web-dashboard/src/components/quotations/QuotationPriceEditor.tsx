@@ -13,10 +13,11 @@ import { quotationService, type CreateQuotationPayload, type Quotation } from '@
 import { getAllTaxonomyOptions, normalizeCode } from '@/utils/taxonomyRegistry';
 import { RouteTTBoxes, saveTypedTT, useSavedTT } from '@/components/transit/RouteTTBoxes';
 import LocationCombobox from './LocationCombobox';
+import { TripsAMonth } from './TripsAMonth';
 import { PriceClashDialog } from './PriceClashDialog';
 import {
   blankRoute, buildPriceRows, changeAllPrices, classOf, dropSaved, editId, emptyDraft, mergePasted, newId, parseAmount, pastedAmounts, pastedRoutes,
-  payOf, planSave, quotationOffLabel, rateOf, replaceInstead, routeCellId, routesOf, routeTouched, rowInDraft, sortClasses, ttPlaces, typeId,
+  payOf, planSave, quotationOffLabel, rateOf, replaceInstead, routeCellId, routesOf, routeTouched, rowInDraft, sortClasses, tripsId, tripsOf, ttPlaces, typeId,
   type Draft, type Field, type NewRoute, type PlanItem, type QuotationSort, type RouteStart,
 } from './priceTable';
 
@@ -420,6 +421,20 @@ export function QuotationPriceEditor({ customerId, quotations, visible, vehicleC
                       {!lineTypes.some((o) => normalizeCode(o.code) === typeOf(r)) && <option value={typeOf(r)}>{r.lineType}</option>}
                       {lineTypes.map((o) => <option key={o.code} value={normalizeCode(o.code)}>{o.label}</option>)}
                     </select>
+                    {r.monthly && (() => {
+                      const id = tripsId(r.key);
+                      const saved = tripsOf([...r.cells.values()].flat());
+                      return (
+                        <TripsAMonth label={r.names.join(' to ')} disabled={saving} mixed={saved === 'mixed' && !(id in draft.cells)} changed={id in draft.cells} error={plan.errors[id] ?? errorOf(id)}
+                          value={draft.cells[id] ?? (typeof saved === 'number' ? String(saved) : '')}
+                          onChange={(v) => { touch(id); setDraft((d) => {
+                            const { [id]: _, ...rest } = d.cells;
+                            // 30 is what an empty number means.
+                            const same = saved !== 'mixed' && (parseAmount(v) ?? 30) === (saved ?? 30);
+                            return { ...d, cells: same ? rest : { ...rest, [id]: v } };
+                          }); }} />
+                      );
+                    })()}
                   </div>
                   {renderTT?.([...r.cells.values()].flat())}
                   {errorOf(typeId(r.key)) && <p className="mt-0.5 text-[11px] text-rose-600">{errorOf(typeId(r.key))}</p>}
@@ -487,6 +502,7 @@ export function QuotationPriceEditor({ customerId, quotations, visible, vehicleC
                           <option value="m">Monthly</option>
                         </select>
                         <div className="w-32"><TaxonomySelect category="LINE_TYPE" value={r.lineType} allowClear={false} size="sm" disabled={saving} onValueChange={(v) => patchRoute(r.id, { lineType: v })} /></div>
+                        {r.monthly && <TripsAMonth label={`new route ${i + 1}`} disabled={saving} value={r.trips ?? ''} error={plan.errors[tripsId(r.id)]} onChange={(v) => patchRoute(r.id, { trips: v })} />}
                         <button type="button" disabled={saving} onClick={() => patchRoute(r.id, { places: [...r.places.slice(0, -1), { id: '', name: '' }, r.places[r.places.length - 1]] })} className="text-[11px] font-semibold text-slate-500 hover:text-[#C43D29]">+ Stop</button>
                       </div>
                       <div className="pl-9">

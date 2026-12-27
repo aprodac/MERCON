@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   blankRoute, buildPriceRows, dropSaved, editId, emptyDraft, findSameRates, mergePasted, newId, parseAmount, pastedAmounts, pastedRoutes,
-  planSave, replaceInstead, changeAllPrices, routesOf, typeId, type Draft,
+  planSave, replaceInstead, changeAllPrices, routesOf, tripsId, tripsOf, typeId, type Draft,
 } from './priceTable';
 
 const q = (id: string, places: string[], vc: string, rate: number, more: object = {}) => ({
@@ -182,5 +182,29 @@ describe('whole-customer changes', () => {
     expect(m.draft.routes).toHaveLength(1);
     expect(m.draft.routes[0]).toMatchObject({ lineType: 'ROUND_TRIP', places: [{ id: 'loc-riyadh' }, { id: '', name: 'Abha', copy: { lat: 18.2, lng: 42.5 } }] });
     expect(plan(mine, m.draft).errors).toEqual({});
+  });
+});
+
+describe('trips a month of a monthly route', () => {
+  const m = (id: string, vc: string, over: object = {}) => ({ ...q(id, ['Riyadh', 'Dammam'], vc, 19900), pricing_basis: 'PER_MONTH', operation_type: 'MONTHLY', ...over }) as any;
+
+  it('a new monthly route saves it for every truck; blank stays the default', () => {
+    const r = { ...blankRoute(), monthly: true, places: [places[0], places[1]], prices: { '5 TON': { rate: '19900' }, '10 TON': { rate: '23900' } } };
+    const trips = (over: object) => plan([], { cells: {}, routes: [{ ...r, ...over }] }).items.map((i) => i.payload.trips_per_truck_month);
+    expect(trips({ trips: '15' })).toEqual([15, 15]);
+    expect(trips({})).toEqual([undefined, undefined]);
+    expect(trips({ trips: '15', monthly: false })).toEqual([undefined, undefined]);
+    expect(plan([], { cells: {}, routes: [{ ...r, trips: '1.5' }] })).toMatchObject({ items: [], errors: { [tripsId(r.id)]: expect.any(String) } });
+  });
+
+  it('a route it already has: every price on it changes, and a truck added later runs the same', () => {
+    const all = [m('a', '5 TON'), m('b', '10 TON', { trips_per_truck_month: 15 })];
+    const { rows } = buildPriceRows(all);
+    expect(tripsOf(all)).toBe('mixed');
+    const { items } = plan(all, { cells: { [tripsId(rows[0].key)]: '15' }, routes: [] });
+    expect(items.map((i) => [i.quotationId, i.payload])).toEqual([['a', { trips_per_truck_month: 15 }]]);
+    const set = [m('a', '5 TON', { trips_per_truck_month: 15 })];
+    const key = buildPriceRows(set).rows[0].key;
+    expect(plan(set, { cells: { [newId('rate', key, '10 TON')]: '23900' }, routes: [] }).items[0].payload).toMatchObject({ rate: 23900, trips_per_truck_month: 15 });
   });
 });

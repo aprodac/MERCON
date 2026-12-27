@@ -9,7 +9,7 @@ import { prisma } from '../db';
 import { PlaceLogError, placeLogEntry, unplaceLogEntry } from '../services/tripLogPlace';
 import { repairStopOrder } from '../services/stopOrder';
 import { rehomeStopPhotos, repairStopPhotos } from '../services/stopPhotos';
-import { updateTripStopsRoute } from '../controllers/tripController';
+import { confirmTripTimes, updateTripStopsRoute } from '../controllers/tripController';
 import { logEntryToStopBody } from '../schemas';
 import { asCheckDocs, onLiveStops, tripLogEntries } from '@mercon/shared-types';
 
@@ -216,6 +216,34 @@ describe('trip log placement (database)', () => {
     const saved = await prisma.tripStop.findUniqueOrThrow({ where: { id: stop } });
     assert.equal(+saved.actual_arrival!, +arrived);
     assert.equal(+saved.actual_departure!, +arrived);
+  });
+
+  it('a stop reached before the truck left the one before is refused, whichever is saved (TRP-0707)', async () => {
+    const t = await mkTrip([['Hafar', 'Pickup'], ['Riyadh', 'Dropoff']]);
+    const [load, off] = t.stops;
+    const h = (x: number) => new Date(t0.getTime() + x * H);
+    const set = (id: string, data: any) => prisma.tripStop.update({ where: { id }, data });
+    const save = async (stops: any[], keep: string[] = []) => {
+      let code = 200; let out: any;
+      const res: any = { status(c: number) { code = c; return res; }, json(p: any) { out = p; return res; } };
+      await confirmTripTimes({ params: { id: t.id }, body: { stops, keep_pending_stop_ids: keep } } as any, res);
+      return { code, out };
+    };
+    // The trip was closed early, then the load was checked: the load's Left passes the offload.
+    await set(off.id, { actual_arrival: h(2) });
+    await send(t.id, 'wo1', h(3));
+    await assert.rejects(placeLogEntry(t.id, 'wo1', { action: 'attach', stop_id: load.id, arrive_at: h(2.5).toISOString(), depart_at: h(3).toISOString() }), /Riyadh: arrived .* is before the truck left Hafar/);
+    const bad = await save([{ stop_id: load.id, actual_arrival: h(2.5).toISOString(), actual_departure: h(3).toISOString() }]);
+    assert.equal(bad.code, 400);
+    assert.equal(bad.out.error.code, 'ARRIVAL_BEFORE_PREVIOUS_STOP');
+    assert.equal((await prisma.tripStop.findUniqueOrThrow({ where: { id: load.id } })).actual_arrival, null);
+    // Both together, in order: saved.
+    assert.equal((await save([{ stop_id: load.id, actual_arrival: h(2.5).toISOString(), actual_departure: h(3).toISOString() }, { stop_id: off.id, actual_arrival: h(9).toISOString() }])).code, 200);
+    // The other way round, on its own.
+    assert.equal((await save([{ stop_id: off.id, actual_arrival: h(2.9).toISOString() }])).code, 400);
+    // The driver on the road is never stopped by it.
+    await send(t.id, 'wo2', h(1));
+    await placeLogEntry(t.id, 'wo2', { action: 'attach', stop_id: off.id, byDriver: true } as any);
   });
 
   const metaOf = async (tripId: string, entry: string) => {

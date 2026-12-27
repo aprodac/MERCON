@@ -768,6 +768,8 @@ export default function VehicleListPage() {
 
         const driverName = `${driver.first_name || ''} ${driver.last_name || ''}`.trim() || 'Assigned Driver';
         const initials = `${driver.first_name?.[0] || ''}${driver.last_name?.[0] || ''}`.toUpperCase() || 'DR';
+        // Someone else on one of its open trips: the Drivers page shows them on this truck.
+        const onTrips = [...new Set((row.trips ?? []).filter((t: any) => t.driver && t.driver.id !== driver.id).map((t: any) => `${t.driver.first_name || ''} ${t.driver.last_name || ''}`.trim()))];
 
         return (
           <div className="flex items-center gap-1.5 min-w-0 max-w-[130px]">
@@ -789,6 +791,11 @@ export default function VehicleListPage() {
               {driver.phone_primary && (
                 <span className="text-[10px] text-slate-400 font-mono truncate" title={driver.phone_primary}>
                   {driver.phone_primary}
+                </span>
+              )}
+              {onTrips.length > 0 && (
+                <span className="truncate text-[10px] font-semibold text-slate-600 dark:text-slate-300" title={`On a trip with this truck: ${onTrips.join(', ')}`}>
+                  Trip: {onTrips.join(', ')}
                 </span>
               )}
             </div>

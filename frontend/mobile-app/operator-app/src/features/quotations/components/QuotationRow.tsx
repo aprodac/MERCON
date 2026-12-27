@@ -100,6 +100,8 @@ export function QuotationRow({ quotation: q, onPress, onLongPress, hideCustomer,
             {q.rate.toLocaleString('en-US', { maximumFractionDigits: 2 })}
           </Text>
           <Text style={s.unit}>{q.isMonthly ? 'per month' : 'per trip'}</Text>
+          {/* A monthly rate's share of one trip (TestFlight 26 Dec: "Show per trip"). */}
+          {q.dailyEquivalent !== null ? <Text style={s.perTrip} numberOfLines={1}>{formatCurrency(q.dailyEquivalent, cur)} per trip</Text> : null}
         </View>
         <ChevronRight size={16} color="#B4B4BD" />
       </View>
@@ -139,6 +141,7 @@ const s = StyleSheet.create({
   rate: { fontSize: 17, fontWeight: '800', color: INK, fontVariant: ['tabular-nums'], letterSpacing: -0.2 },
   cur: { fontSize: 12, fontWeight: '700', color: MUTED },
   unit: { fontSize: 12, color: MUTED },
+  perTrip: { fontSize: 12, fontWeight: '700', color: INK, marginTop: 2, fontVariant: ['tabular-nums'] },
   foot: { flexDirection: 'row', alignItems: 'center', gap: 10, borderTopWidth: 1, borderTopColor: '#F1F1F3', paddingTop: 8 },
   footText: { flexShrink: 1, fontSize: 12, color: MUTED, fontVariant: ['tabular-nums'] },
   used: { marginLeft: 'auto', textAlign: 'right' },

@@ -226,13 +226,15 @@ export function buildDriverUpdates(
     }
   }
 
+  // Every set still to send, or the count would stay the same after a send; the cap only trims the rest.
+  const waiting = out.filter(needsSending).length;
   return out
     .sort((a, b) => {
       const au = needsSending(a) ? 1 : 0;
       const bu = needsSending(b) ? 1 : 0;
       return bu - au || b.latest_at.localeCompare(a.latest_at);
     })
-    .slice(0, MAX_UPDATES);
+    .slice(0, Math.max(MAX_UPDATES, waiting));
 }
 
 /** The message's first line, in the customer's words (shared-types updateHeadline, same as the operator app's caption). */

@@ -3,6 +3,8 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { prisma } from '../db';
 import { repeatTrips } from '../controllers/tripRepeatController';
+import { createTrip } from '../controllers/tripController';
+import { createTripBody } from '../schemas';
 
 const tag = `rpt${Date.now()}`;
 const future = (days: number, h: number) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + days); d.setUTCHours(h, 0, 0, 0); return d; };
@@ -98,6 +100,50 @@ describe('repeat trips (database)', () => {
     const kinds = r.results[0].clashes.map((c: any) => c.kind);
     assert.ok(kinds.includes('same_day'), kinds.join());
     assert.ok(prior.id);
+  });
+
+  it('keeps the split of an extra charge, without paying the driver twice', async () => {
+    const src = await sourceTrip(driverA, truckA, future(-1, 5), { payout: 290 });
+    await prisma.tripCharge.updateMany({ where: { tripId: src.id }, data: { driver_share: 40 } });
+    const r = await run({ trip_ids: [src.id], target_date: dayOf(future(30, 0)) });
+    const copy = await prisma.trip.findUniqueOrThrow({ where: { id: r.results[0].new_trip_id }, include: { charges: true } });
+    assert.equal(Number(copy.driver_payout), 290);
+    assert.equal(Number(copy.charges[0].driver_share), 40);
+  });
+
+  it('moves a set by whole days (after midnight stays after midnight), with another driver on one', async () => {
+    const day = future(-1, 9);
+    const a = await sourceTrip(driverA, truckA, day);
+    const night = await sourceTrip(driverB, truckB, new Date(day.getTime() + 13 * 3_600_000)); // 01:00 the next day in Riyadh
+    const target = future(40, 0);
+    const r = await run({ trip_ids: [night.id], target_date: dayOf(target), source_day: dayOf(day) });
+    const n = await prisma.trip.findUniqueOrThrow({ where: { id: r.results[0].new_trip_id } });
+    assert.equal(n.planned_start!.getTime() - night.planned_start!.getTime(), 41 * 86_400_000);
+    const r2 = await run({ trip_ids: [a.id], target_date: dayOf(future(50, 0)), source_day: dayOf(day), driver_changes: [{ trip_id: a.id, driver_id: driverB, vehicle_id: truckB }] });
+    const c = await prisma.trip.findUniqueOrThrow({ where: { id: r2.results[0].new_trip_id } });
+    assert.equal(c.driverId, driverB);
+    assert.equal(c.vehicleId, truckB);
+    assert.equal(Number(c.driver_payout), 250);
+  });
+
+  it('a new trip pays the driver his part of an extra charge; a hired truck gets none', async () => {
+    const make = async (extra: any) => {
+      let out: any; const res: any = { status() { return res; }, json(p: any) { out = p; return res; } };
+      const start = future(60, 5);
+      await createTrip({ user: { id: '00000000-0000-0000-0000-000000000000' }, body: createTripBody.parse({
+        customer_id: customerId, billing_amount: 1000, trip_charges: 250, status: 'Scheduled', planned_start: start.toISOString(), planned_end: new Date(+start + 4 * 3_600_000).toISOString(),
+        charges: [{ charge_type: 'Labour', rate: 100, amount: 100, driver_share: 60 }],
+        stops: [{ stop_type: 'Pickup', stop_sequence: 1, lat: 18.3, lng: 42.7, location_name: 'Khamis' }, { stop_type: 'Dropoff', stop_sequence: 2, lat: 17.5, lng: 44.1, location_name: 'Najran' }],
+        ...extra,
+      }) } as any, res);
+      assert.equal(out.success, true, JSON.stringify(out));
+      return prisma.trip.findUniqueOrThrow({ where: { id: out.data.id }, include: { charges: true, subcontract: true } });
+    };
+    const own = await make({ driver_id: driverA, vehicle_id: truckA });
+    assert.equal(Number(own.driver_payout), 310);
+    assert.equal(Number(own.charges[0].driver_share), 60);
+    const hired = await make({ is_third_party: true, third_party_driver_name: 'X', third_party_cost: 500 });
+    assert.equal(Number(hired.charges[0].driver_share), 0);
   });
 
   it('skips a date in the past', async () => {

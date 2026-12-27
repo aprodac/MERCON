@@ -77,7 +77,7 @@ function wrapInRelations(prefix: string[], leaf: any): any {
 }
 
 /** Condition matching one token against one field path. */
-function tokenClauseForField(path: SearchFieldPath, token: string): any {
+export function tokenClauseForField(path: SearchFieldPath, token: string): any {
   const segments = path.split('.');
   const field = segments[segments.length - 1];
   const contains = (value: string) => ({

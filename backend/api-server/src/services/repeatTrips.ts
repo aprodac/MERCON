@@ -1,4 +1,5 @@
 import { dateInZone } from '@mercon/shared-types';
+import { sumDriverShares } from '../utils/tripFinancials';
 
 /**
  * Repeat a day's trips: copies of finished or planned trips onto another day,
@@ -60,7 +61,7 @@ export interface SourceTrip {
   set_day?: Date | null;
   is_third_party: boolean;
   subcontract?: { providerId: string | null; driverName: string | null; driverPhone: string | null; vehiclePlate: string | null; vehicleType: string | null; cost: unknown } | null;
-  charges: Array<{ charge_type: string; rate: unknown; quantity: number; amount: unknown; surchargeRuleId: string | null }>;
+  charges: Array<{ charge_type: string; rate: unknown; quantity: number; amount: unknown; surchargeRuleId: string | null; driver_share?: unknown }>;
   stops: SourceStop[];
 }
 
@@ -73,6 +74,27 @@ export function repeatBlocker(t: { status: string; deletedAt: Date | null; plann
   if (!t.planned_start) return 'The trip has no start time';
   if (t.stops.length < 2) return 'The trip has no route';
   return null;
+}
+
+/**
+ * The day a trip loads when its whole set moves from `sourceDay` to `targetDay`: a truck of that
+ * set loading after midnight loads after midnight of the new day too (Monthly sets, 27 Dec).
+ */
+export function targetLoadDay(t: { planned_start: Date | null }, targetDay: string, sourceDay: string | null | undefined, tz: string): string {
+  if (!sourceDay || !t.planned_start) return targetDay;
+  return addDays(dateInZone(t.planned_start.getTime(), tz), daysBetween(sourceDay, targetDay));
+}
+
+/** The copy with another driver (and his truck): "only 3-4 trips change drivers, the rest are the same". */
+export function withDriver(t: SourceTrip, c: { driver_id: string; vehicle_id?: string | null } | undefined): SourceTrip {
+  if (!c || t.is_third_party) return t;
+  return {
+    ...t,
+    driverId: c.driver_id,
+    vehicleId: c.vehicle_id || t.vehicleId,
+    // The new main driver can't also be the co-driver.
+    ...(t.co_driver_id === c.driver_id ? { co_driver_id: null, co_driver_payout: null } : {}),
+  };
 }
 
 /** The create-trip request for a copy of `t` on `targetDay`. */
@@ -90,7 +112,8 @@ export function copyTripBody(t: SourceTrip, o: { targetDay: string; shiftMin: nu
     billing_type: t.operation_type,
     ...(t.billing_amount != null ? { billing_amount: num(t.billing_amount) } : {}),
     // The driver's own share; a co-driver's is sent on its own so it isn't split again.
-    trip_charges: num(t.driver_payout) ?? 0,
+    // His parts of the extras are already in it: they come with the charges and are added again.
+    trip_charges: Math.max(0, Math.round(((num(t.driver_payout) ?? 0) - sumDriverShares(t.charges)) * 100) / 100),
     ...(t.co_driver_id ? { co_driver_payout: num(t.co_driver_payout) ?? 0 } : {}),
     status: 'Scheduled' as const,
     planned_start: move(t.planned_start!),
@@ -110,6 +133,7 @@ export function copyTripBody(t: SourceTrip, o: { targetDay: string; shiftMin: nu
     } : {}),
     charges: t.charges.map((c) => ({
       charge_type: c.charge_type, rate: num(c.rate) ?? 0, quantity: c.quantity, amount: num(c.amount) ?? 0,
+      ...(Number(c.driver_share) > 0 ? { driver_share: num(c.driver_share) } : {}),
       ...(c.surchargeRuleId ? { surchargeRuleId: c.surchargeRuleId } : {}),
     })),
     stops: stops.map((s, i) => ({

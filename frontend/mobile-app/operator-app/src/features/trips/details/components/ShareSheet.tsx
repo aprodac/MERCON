@@ -332,7 +332,7 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
       recipient_phone: digits(phone) || null,
       channel,
       // Edited by hand: the company WhatsApp sends this text instead of the standard one.
-      caption: edited && message.trim() ? message.trim() : null,
+      caption: channel === 'whatsapp_api' && edited && message.trim() ? message.trim() : null,
       combine: combined,
     });
     try {
@@ -359,7 +359,19 @@ export function ShareSheet({ target, onClose, trip, phase, f, position, remainin
       const r = await shareMediaFiles(files, message);
       if (r.dismissed) return;
       // Marked as sent only once they actually went out.
-      await record('link').catch(() => {});
+      // The app is just back from WhatsApp and may have no connection for a moment: try again, and
+      // say so if it still fails (it stayed in Photos to send without a word).
+      let marked = false;
+      for (const wait of [0, 1500, 4000]) {
+        if (wait) await new Promise((done) => setTimeout(done, wait));
+        marked = await record('link').then(() => true, () => false);
+        if (marked) break;
+      }
+      if (!marked) {
+        onClose();
+        Alert.alert('Not marked as sent', 'If the photos went out on WhatsApp, open Photos to send and mark them as read, so they are not sent twice.');
+        return;
+      }
       onShared();
       onClose();
       if (r.onlyFirst) {

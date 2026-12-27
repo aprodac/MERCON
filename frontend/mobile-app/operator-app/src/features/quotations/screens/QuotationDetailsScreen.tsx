@@ -147,7 +147,7 @@ export default function QuotationDetailsScreen() {
     // Only meaningful for a per-trip rate; a monthly rate and a per-trip pay don't compare.
     const margin = marginOf(q);
     const marginPct = margin !== null && q.rate > 0 ? Math.round((margin / q.rate) * 100) : null;
-    const via = q.stops.slice(1, -1).map((x) => x.shortName);
+    const via = outboundStops(q).slice(1, -1).map((x) => x.shortName);
     const expiry = expiryText(q);
     const showRoute = q.stops.length > 2 || pinnedStops(outboundStops(q)).length >= 2;
 
@@ -158,7 +158,7 @@ export default function QuotationDetailsScreen() {
       { label: 'Rate basis', value: q.isMonthly ? 'Per month' : 'Per trip' },
       { label: 'Driver pay', value: q.driverPayout !== null ? formatCurrency(q.driverPayout, cur) : 'Not set', accent: q.driverPayout === null },
       ...(margin !== null ? [{ label: 'Margin', value: `${formatCurrency(margin, cur)}${marginPct !== null ? `  (${marginPct}%)` : ''}`, accent: true }] : []),
-      ...(q.dailyEquivalent !== null ? [{ label: 'About per day', value: formatCurrency(q.dailyEquivalent, cur) }] : []),
+      ...(q.dailyEquivalent !== null ? [{ label: 'Per trip', value: formatCurrency(q.dailyEquivalent, cur) }] : []),
       { label: 'Valid', value: expiry ? `${formatValidityRange(q.validFrom, q.validTo)} · ${expiry.toLowerCase()}` : formatValidityRange(q.validFrom, q.validTo), accent: !!expiry },
       { label: 'Trips on this rate', value: q.tripCount > 0 ? `${q.tripCount}${q.lastTripAt ? `  ·  last ${agoText(q.lastTripAt)}` : ''}` : 'None yet' },
     ];
@@ -193,7 +193,7 @@ export default function QuotationDetailsScreen() {
                 <View style={s.trackLine} />
                 <View style={[s.trackDot, { backgroundColor: Colors.primary, borderColor: Colors.primary }]} />
               </View>
-              <Text style={s.midText} numberOfLines={1}>{via.length ? `${via.length} via` : 'Direct'}</Text>
+              <Text style={s.midText} numberOfLines={2}>{[q.lineType, via.length ? `${via.length} via` : null].filter(Boolean).join(' · ')}</Text>
             </View>
             <View style={[s.end, { alignItems: 'flex-end' }]}>
               <Text style={s.endLabel}>TO</Text>
@@ -461,7 +461,7 @@ const s = StyleSheet.create({
   trackDot: { width: 8, height: 8, borderRadius: 4, borderWidth: 2, borderColor: INK, backgroundColor: Colors.white },
   trackLine: { flex: 1, height: 2, backgroundColor: '#E4E4E8' },
   trackTruck: { width: 30, height: 30, borderRadius: 15, backgroundColor: Colors.primary, alignItems: 'center', justifyContent: 'center' },
-  midText: { fontSize: 12, fontWeight: '600', color: MUTED },
+  midText: { fontSize: 12, fontWeight: '600', color: MUTED, textAlign: 'center' },
   tear: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: -16, paddingHorizontal: 18, height: 22 },
   notch: { position: 'absolute', width: 22, height: 22, borderRadius: 11, backgroundColor: PAGE, borderWidth: 1, borderColor: '#E9E9EC' },
   dash: { width: 6, height: 2, borderRadius: 1, backgroundColor: '#DCDCE0' },

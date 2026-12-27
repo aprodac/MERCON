@@ -15,7 +15,7 @@ import { prisma } from '../db';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
 import { readTripLogDocument } from './tripLogRead';
-import { pastTimes, placeLogEntry } from './tripLogPlace';
+import { pastTimes, placeLogEntry, refuseWrongOrder } from './tripLogPlace';
 import { settleStopOrder } from './stopOrder';
 
 /** Most screenshots one tap reads with Gemini (each is one small image request). */
@@ -102,6 +102,7 @@ export async function autoCheckTrip(tripId: string, userId: string | null): Prom
         const saved = stops.find((s) => s.id === step.stop_id);
         const { bad, arrival, departure } = checkedStopTimes(saved ?? { actual_arrival: null, actual_departure: null }, read);
         if (bad) throw new Error('Left is before arrived');
+        await refuseWrongOrder(prisma, tripId, [{ id: step.stop_id, data: { actual_arrival: arrival, ...(departure ? { actual_departure: departure } : {}) } }]);
         await prisma.$transaction(async (tx) => {
           await tx.tripStop.update({ where: { id: step.stop_id! }, data: { actual_arrival: arrival, ...(departure ? { actual_departure: departure } : {}) } });
           await tx.document.updateMany({ where: { id: { in: e.docs.map((d) => d.id) } }, data: { status: DocStatus.Verified, verified_by: userId } });
