@@ -33,7 +33,7 @@ import { findLeaveClash } from '../services/driverLeave';
 import { isFeatureEnabled } from './settingsController';
 import { blocksTripDelete, notifyCompletedTripsDeleted } from '../services/tripDeleteNotice';
 import { PENDING_SEND_WHERE } from '../services/timesToCheck';
-import { PlaceLogError, pastTimes } from '../services/tripLogPlace';
+import { PlaceLogError, pastTimes, refuseWrongOrder } from '../services/tripLogPlace';
 import { settleStopOrder } from '../services/stopOrder';
 import { rehomeStopPhotos } from '../services/stopPhotos';
 import { givenTTOf } from '../services/transitTimes';
@@ -1042,6 +1042,14 @@ export const createTrip = async (req: Request, res: Response) => {
             }
           }
 
+          const newCharges = (Array.isArray(charges) ? charges : []).map((c: any) => {
+            const amount = Number(c.amount ?? c.rate ?? 0);
+            // Only our own drivers get a share; a hired truck is paid through its subcontract.
+            return { c, amount, driver_share: is_third_party === true ? 0 : chargeDriverShare(amount, c.driver_share) };
+          });
+          // The driver's part of the extras goes into his pay for this trip (as when added later).
+          const payoutWithShares = Math.round((Number(finalDriverPayout ?? 0) + sumDriverShares(newCharges)) * 100) / 100;
+
           return tx.trip.create({
             data: {
               ref_id,
@@ -1078,7 +1086,7 @@ export const createTrip = async (req: Request, res: Response) => {
               ...(finalRateCategory !== null ? { rate_category: finalRateCategory } : {}),
               ...(finalBillingType !== null ? { operation_type: finalBillingType } : {}),
               ...(defaultBilling !== null ? { billing_amount: defaultBilling } : {}),
-              driver_payout: finalDriverPayout,
+              driver_payout: payoutWithShares,
               is_third_party: is_third_party === true,
               ...(is_third_party ? {
                 subcontract: {
@@ -1092,13 +1100,14 @@ export const createTrip = async (req: Request, res: Response) => {
                   }
                 }
               } : {}),
-              ...(charges && Array.isArray(charges) && charges.length > 0 ? {
+              ...(newCharges.length > 0 ? {
                 charges: {
-                  create: charges.map((c: any) => ({
+                  create: newCharges.map(({ c, amount, driver_share }) => ({
                     charge_type: String(c.charge_type || 'Extra Charge').trim(),
                     rate: Number(c.rate ?? c.amount ?? 0),
                     quantity: Number(c.quantity ?? 1),
-                    amount: Number(c.amount ?? c.rate ?? 0),
+                    amount,
+                    driver_share,
                     ...(c.surchargeRuleId ? { surchargeRuleId: c.surchargeRuleId } : {}),
                     ...(createdBy ? { created_by: createdBy } : {}),
                   })),
@@ -1382,8 +1391,10 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
                 rate: Number(c.rate ?? c.amount ?? 0),
                 quantity: Number(c.quantity ?? 1),
                 amount: Number(c.amount ?? c.rate ?? 0),
+                driver_share: row.is_third_party ? 0 : chargeDriverShare(Number(c.amount ?? c.rate ?? 0), c.driver_share),
               }))
           : [];
+        const rowDriverShares = sumDriverShares(rowCharges);
         if (row.additional_charge !== undefined && row.additional_charge !== null && !isNaN(Number(row.additional_charge)) && Number(row.additional_charge) > 0) {
           rowCharges.push({ amount: Number(row.additional_charge), description: 'Additional Charge' });
         }
@@ -1477,7 +1488,7 @@ export const bulkImportTrips = async (req: Request, res: Response) => {
               ...(row.billing_amount !== undefined && row.billing_amount !== null && !isNaN(Number(row.billing_amount))
                 ? { billing_amount: Number(row.billing_amount) }
                 : (appliedQuotation?.rate != null ? { billing_amount: Number(appliedQuotation.rate) } : {})),
-              driver_payout: finalRowDriverPayout,
+              driver_payout: Math.round((Number(finalRowDriverPayout ?? 0) + rowDriverShares) * 100) / 100,
               ...(createdBy ? { created_by: createdBy } : {}),
               ...(rowCharges.length > 0 ? {
                 charges: {
@@ -2196,6 +2207,7 @@ export const confirmEvidenceTime = async (req: Request, res: Response) => {
       const tz = await deploymentTz();
       throw new PlaceLogError(400, 'DEPARTURE_BEFORE_ARRIVAL', `Left ${stampForError(departure!, tz)} is before arrived ${stampForError((arrival ?? stop.actual_arrival)!, tz)}`);
     }
+    if (arrival || departure) await refuseWrongOrder(prisma, tripId, [{ id: stopId, data: { ...(arrival ? { actual_arrival: arrival } : {}), ...(departure ? { actual_departure: departure } : {}) } }]);
     const updatedStop = await prisma.$transaction(async (tx) => {
       await tx.tripStop.update({
         where: { id: stopId },
@@ -2349,6 +2361,9 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
     // Stops the operator still has to fix were left out of the save: their screenshots stay to check.
     const keepPending = new Set((req.body.keep_pending_stop_ids ?? []) as string[]);
     const verifiedBy = isUuid((req as any).user?.id) ? (req as any).user.id : null;
+    // A stop sent and kept pending is the first half of one check (the offload on a load's
+    // screenshot): the save of the load that follows compares the two.
+    await refuseWrongOrder(prisma, tripId, updates.filter((u) => !keepPending.has(u.id)));
     const verified = await prisma.$transaction(async (tx) => {
       for (const u of updates) await tx.tripStop.update({ where: { id: u.id }, data: u.data });
       if (updates.some((u) => u.data.actual_departure)) await alignTripStartToFirstDeparture(tx, tripId);
@@ -2380,6 +2395,9 @@ export const confirmTripTimes = async (req: Request, res: Response) => {
     }
     res.json({ success: true, data: { stops_updated: updates.length, stops_cleared: cleared.length, screenshots_verified: verified.count } });
   } catch (error) {
+    if (error instanceof PlaceLogError) {
+      return res.status(error.status).json({ success: false, error: { code: error.code, message: error.message } });
+    }
     logger.error({ err: error }, 'Failed to confirm trip times');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to confirm trip times' } });
   }

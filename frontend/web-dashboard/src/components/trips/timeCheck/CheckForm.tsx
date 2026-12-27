@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { Check, Copy, Loader2, Plus, ScanText, Sparkles, Trash2, TriangleAlert } from 'lucide-react';
-import { TRIP_LOG_READ_SURE, arriveOnClock, entryRead, isFuture, readForStop, suggestForEntry } from '@mercon/shared-types';
+import { TRIP_LOG_READ_SURE, arriveOnClock, entryRead, isFuture, readForStop, stopOrderClash, stopOrderText, suggestForEntry } from '@mercon/shared-types';
 import { Button } from '@/components/ui/button';
 import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
 import { cn } from '@/lib/utils';
@@ -75,6 +75,14 @@ export default function CheckForm({ tripId, row, rows, stops, duty, tz, noun, cu
   const effDepart = loading ? depart : null;
   const departBad = loading && departBefore(arrive, depart);
   const futureTime = isFuture(arrive) ? 'Arrived' : isFuture(effDepart) ? 'Left' : null;
+  // This stop against the ones beside it: reached before the truck left the one before (TRP-0707, 27 Dec).
+  const orderClash = !duty && chosen && arrive && !(kindSwapped && swapMakesNew)
+    ? stopOrderClash(stops.map((st, i) => ({
+      ...st, location_name: stopName(st, i),
+      ...(st.id === chosen.id ? { stop_type: kind, actual_arrival: arrive, actual_departure: loading ? depart ?? st.actual_departure : arrive } : {}),
+    })), [chosen.id])
+    : null;
+  const orderBad = orderClash && !departBad ? stopOrderText(orderClash, (iso) => `${dateOf(iso, tz)} ${clockOf(iso, tz)}`) : null;
   const longStay = loading ? longStayMin(arrive, depart) : null;
 
   // What the screenshot says for the chosen stop (normal trip), else the send's own read.
@@ -93,7 +101,7 @@ export default function CheckForm({ tripId, row, rows, stops, duty, tz, noun, cu
   const what = () => `${kindWord(kind)} ${clockOf(arrive, tz)}${effDepart ? `–${clockOf(effDepart, tz)}` : ''}${chosen ? ` · ${stopName(chosen, stops.indexOf(chosen))}` : ''}`;
 
   const save = async (send = false) => {
-    if (!arrive || departBad || futureTime || saving) return;
+    if (!arrive || departBad || futureTime || orderBad || saving) return;
     setSaving(send ? 'send' : 'save');
     try {
       const times = { arrive_at: arrive, ...(effDepart ? { depart_at: effDepart } : {}), needs_check: false };
@@ -327,6 +335,7 @@ export default function CheckForm({ tripId, row, rows, stops, duty, tz, noun, cu
             {source}
           </p>
           {futureTime && <Warn tone="red">{futureTime} is in the future. Check the day.</Warn>}
+          {orderBad && <Warn tone="red">{orderBad}</Warn>}
           {departBad && <Warn tone="red">Left is before Arrived — fix one of the two.</Warn>}
           {!departBad && longStay != null && <Warn tone="amber">Left is {stayText(longStay)} after Arrived — check the day.</Warn>}
         </section>
@@ -349,14 +358,14 @@ export default function CheckForm({ tripId, row, rows, stops, duty, tz, noun, cu
       {/* Save */}
       <div className="space-y-2 border-t border-black/[0.06] p-3 dark:border-white/10">
         <Button type="button" className="h-11 w-full rounded-xl bg-[#1c1b1c] text-sm font-bold text-white hover:bg-black dark:bg-white dark:text-black dark:hover:bg-white/90"
-          disabled={busy || !arrive || departBad || !!futureTime} onClick={() => void save()}>
+          disabled={busy || !arrive || departBad || !!futureTime || !!orderBad} onClick={() => void save()}>
           {saving === 'save' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" strokeWidth={3} />}
           {saving === 'save' ? 'Saving…' : row.checked ? 'Save changes' : 'Times are right · Save'}
           <kbd className="ml-1 hidden rounded border border-white/25 px-1.5 text-[10px] font-medium text-white/70 sm:inline dark:border-black/20 dark:text-black/60">Ctrl ↵</kbd>
         </Button>
         {canSend && (
           <Button type="button" className={cn('h-10 w-full rounded-xl text-sm font-semibold', alreadySent ? 'bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-[#25D366] text-white hover:bg-[#1ebe5b]')}
-            disabled={busy || !arrive || departBad || !!futureTime} onClick={() => void save(true)}>
+            disabled={busy || !arrive || departBad || !!futureTime || !!orderBad} onClick={() => void save(true)}>
             {saving === 'send' ? <Loader2 className="size-4 animate-spin" /> : <WhatsAppIcon className="size-4" />}
             {alreadySent ? `Save & send again to ${customer}` : `Save & send to ${customer}`}
           </Button>

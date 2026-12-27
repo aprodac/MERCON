@@ -158,7 +158,7 @@ export default function QuotationDetailsScreen() {
       { label: 'Rate basis', value: q.isMonthly ? 'Per month' : 'Per trip' },
       { label: 'Driver pay', value: q.driverPayout !== null ? formatCurrency(q.driverPayout, cur) : 'Not set', accent: q.driverPayout === null },
       ...(margin !== null ? [{ label: 'Margin', value: `${formatCurrency(margin, cur)}${marginPct !== null ? `  (${marginPct}%)` : ''}`, accent: true }] : []),
-      ...(q.dailyEquivalent !== null ? [{ label: 'About per day', value: formatCurrency(q.dailyEquivalent, cur) }] : []),
+      ...(q.dailyEquivalent !== null ? [{ label: 'Per trip', value: formatCurrency(q.dailyEquivalent, cur) }] : []),
       { label: 'Valid', value: expiry ? `${formatValidityRange(q.validFrom, q.validTo)} · ${expiry.toLowerCase()}` : formatValidityRange(q.validFrom, q.validTo), accent: !!expiry },
       { label: 'Trips on this rate', value: q.tripCount > 0 ? `${q.tripCount}${q.lastTripAt ? `  ·  last ${agoText(q.lastTripAt)}` : ''}` : 'None yet' },
     ];

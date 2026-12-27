@@ -7,7 +7,7 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Alert, ScrollView, FlatList, useWindowDimensions } from 'react-native';
-import { isoToWall, placeSimilarity, resolveStopTimes, type StopTimeRow, type TripLogRead } from '@mercon/shared-types';
+import { isoToWall, placeSimilarity, resolveStopTimes, stopOrderClash, type StopTimeRow, type TripLogRead } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
@@ -155,7 +155,19 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, onS
   /** Stops whose wrong time is removed and nothing typed in its place. */
   const removals = stops.filter((st) => removed[st.id] && (st.actual_arrival || st.actual_departure) && !typed[st.id]?.arrival && !typed[st.id]?.departure);
   const changedCount = edited.filter((r) => !removed[r.stopId] || !removals.some((x) => x.id === r.stopId)).length + removals.length;
-  const hasError = badStops.length > 0 && changedCount === 0;
+  /**
+   * The stops being saved against the times the left-out ones keep: a stop reached before the truck
+   * left the one before is never saved (TestFlight 27 Dec, TRP-0707: "It shouldn't be saved").
+   */
+  const clash = stopOrderClash(stops.map((st, i) => {
+    const r = resolved[i];
+    const sent = changes.some((c) => c.stopId === st.id) && !removals.some((x) => x.id === st.id);
+    return {
+      id: st.id, stop_type: st.stop_type, location_name: stopName(st, i), locationId: st.location?.id ?? null,
+      actual_arrival: sent ? r.arrival.iso : removed[st.id] ? null : st.actual_arrival, actual_departure: sent ? r.departure.iso : removed[st.id] ? null : st.actual_departure,
+    };
+  }), changes.map((c) => c.stopId));
+  const hasError = !!clash || (badStops.length > 0 && changedCount === 0);
 
   const clock = (iso: string | null) => (iso ? isoToWall(iso, tz).clock : null);
   /** "17 Oct" — said instead of "+1d" when a time falls on another day than the trip's first stop (TestFlight: "why +1 day"). */
@@ -611,7 +623,7 @@ export function TripTimesSheet({ visible, trip, tz, stopId, onClose, onDone, onS
       )}
       <TouchableOpacity style={[s.btn, (saving || hasError) && { opacity: 0.5 }]} onPress={confirm} disabled={saving || hasError}>
         <Text style={s.btnText}>
-          {saving ? 'Saving…' : changedCount ? `Save ${changedCount} stop${changedCount === 1 ? '' : 's'}${badStops.length ? ` · ${badStops.length} to fix later` : ''}` : badStops.length ? 'Fix the times in red' : 'Times are right'}
+          {saving ? 'Saving…' : clash ? 'Fix the times in red' : changedCount ? `Save ${changedCount} stop${changedCount === 1 ? '' : 's'}${badStops.length ? ` · ${badStops.length} to fix later` : ''}` : badStops.length ? 'Fix the times in red' : 'Times are right'}
         </Text>
       </TouchableOpacity>
     </AppModal>

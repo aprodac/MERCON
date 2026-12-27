@@ -1331,9 +1331,16 @@ export const operatorService = {
   },
 
   /** Repeat trips onto another day at the same times. Clashes come back for a decision; resend them in createAnywayIds. */
-  async repeatTrips(body: { tripIds: string[]; targetDate: string; shiftMinutes?: number; createAnywayIds?: string[] }): Promise<RepeatOutcome> {
+  async repeatTrips(body: {
+    tripIds: string[]; targetDate: string; shiftMinutes?: number; createAnywayIds?: string[];
+    /** The set day the trips come from: each one moves by whole days from it. */
+    sourceDay?: string;
+    /** Trips that go to another driver (and his truck). */
+    driverChanges?: Array<{ trip_id: string; driver_id: string; vehicle_id: string | null }>;
+  }): Promise<RepeatOutcome> {
     const { data } = await api.post('/trips/repeat', {
       trip_ids: body.tripIds, target_date: body.targetDate, shift_minutes: body.shiftMinutes ?? 0, create_anyway_ids: body.createAnywayIds ?? [],
+      ...(body.sourceDay ? { source_day: body.sourceDay } : {}), ...(body.driverChanges?.length ? { driver_changes: body.driverChanges } : {}),
     });
     return data.data as RepeatOutcome;
   },

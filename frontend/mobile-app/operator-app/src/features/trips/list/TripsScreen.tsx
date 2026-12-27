@@ -38,7 +38,7 @@ import { FilterChips } from '@/components/FilterChips';
 import { useNow, useTripList, HISTORY_DAYS, SCHEDULE_AFTER, type View as ListView } from './useTripList';
 import { COMPLETED_DELETE_WARNING, askDeleteTrip, canDeleteTrip, deleteTrips } from '../edit/movePlan';
 import {
-  clashesOf, dayLabel, isLateToStart, dayRange, daysBetween, driverNameOf, driverPhoneOf, historyDayIso, needsAttention, attentionOf, phaseOf, tripDayIso, type TimeFmt,
+  clashesOf, dayLabel, isLateToStart, dayRange, daysBetween, driverNameOf, driverPhoneOf, historyDayIso, needsAttention, attentionOf, phaseOf, routeOf, tripDayIso, type TimeFmt,
 } from './tripListModel';
 
 import { RepeatTripsSheet } from './RepeatTripsSheet';
@@ -206,6 +206,13 @@ export default function TripsScreen() {
     const gone = new Set(data.deleted.map((d) => d.id));
     return tripsOn(data.history.filter((t) => !gone.has(t.id)), f, historyDayIso, historySelected, true);
   }, [data.history, data.deleted, f, historySelected]);
+  const repeatItems = useMemo(() => (view === 'schedule' ? dayTrips : historyAll).filter((t) => t.status !== 'Cancelled' && t.planned_start).map((t) => {
+    const r = routeOf(t);
+    return {
+      id: t.id, ref: t.ref_id, time: f.time(t.planned_start), loadAt: t.planned_start ?? null, route: `${r.from} → ${r.to}${r.back ? ' · round trip' : ''}`,
+      driverId: t.driver?.id ?? null, driverName: driverNameOf(t), plate: t.vehicle?.plate_number ?? t.subcontract?.vehiclePlate ?? null, hired: !!t.is_third_party,
+    };
+  }), [view, dayTrips, historyAll, f]);
   // Filter (TestFlight: "add filter, deleted and completed"): delivered / cancelled / deleted that day.
   const deletedOnDay = useMemo(
     () => data.deleted.filter((d) => f.dayKey(d.deletedAt) === historySelected).sort((a, b) => b.deletedAt.localeCompare(a.deletedAt)),
@@ -591,10 +598,11 @@ export default function TripsScreen() {
 
       <RepeatTripsSheet
         visible={repeatOpen}
-        trips={view === 'schedule' ? dayTrips : historyAll}
+        items={repeatItems}
+        sourceLabel={dayLabel(view === 'schedule' ? selectedDay : historySelected, todayKey, f)}
+        dayText={(d) => dayLabel(d, todayKey, f)}
         sourceDay={view === 'schedule' ? selectedDay : historySelected}
         todayKey={todayKey}
-        f={f}
         onClose={() => setRepeatOpen(false)}
         onCreated={() => queryClient.invalidateQueries({ queryKey: ['trips'] })}
       />

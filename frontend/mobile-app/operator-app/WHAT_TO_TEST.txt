@@ -1,3 +1,9 @@
+NEW: REPEAT A SET, AND YOUR NOTES OF 26-27 DEC (27 Dec)
+1. Monthly sets > "Repeat on other days": pick the trips, the days (or Next 7 days), and change the driver where it is different. Arrows next to "From" take another day's set.
+2. New trip > Add extra charge: type the amount and what the driver gets. The rest is the company's.
+3. Check a time: arrived before the truck left the stop before is not saved, it says which time is wrong.
+4. Quotations: a monthly price also shows the price per trip. "Local" no longer shows on round trips.
+
 NEW: PHOTOS COUNT AND CHANGE TRUCK (27 Dec)
 1. Home > Photos to send: the number goes down by one after every photo set you send.
 2. Trip > Change truck: if the driver's trips just before used the old truck, it asks "from which trip?". Pick only this trip, or the trip where the truck really changed.

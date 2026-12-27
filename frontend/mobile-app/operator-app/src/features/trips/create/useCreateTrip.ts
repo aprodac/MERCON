@@ -1343,15 +1343,19 @@ export function useCreateTrip(params: { customerId?: string; billingType?: strin
     const fees = [...(slot.intermediateStopFees || []), ...(slot.returnIntermediateStopFees || [])].reduce((a, f) => a + num(f), 0);
     const chargesTotal = charges.reduce((a, c) => a + num(c.amount), 0);
     const billing = perTrip + fees + chargesTotal;
-    const cost = assignmentType === 'third_party' ? num(thirdPartyCost) : num(slot.driverPayout ?? slot.tripCharges);
+    const base = assignmentType === 'third_party' ? num(thirdPartyCost) : num(slot.driverPayout ?? slot.tripCharges);
     // Until a payout / partner cost is entered the margin isn't known — don't show 100%.
-    const costKnown = cost > 0;
+    const costKnown = base > 0;
+    // The driver's parts of the extra charges are paid on top.
+    const driverShares = assignmentType === 'third_party' ? 0 : charges.reduce((a, c) => a + num(c.driver_share), 0);
+    const cost = base + driverShares;
     const margin = billing - cost;
     const trips = daysMode ? Math.max(selectedDates.length, 0) : 1;
     return {
       rate: num(slot.billingAmount),
       perTrip,
       chargesTotal,
+      driverShares,
       billing,
       cost,
       margin,

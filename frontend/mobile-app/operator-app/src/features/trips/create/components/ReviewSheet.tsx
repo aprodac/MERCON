@@ -239,7 +239,8 @@ export function ReviewSheet({
           {form.charges.map((c, i) => (
             <MoneyRow key={i} label={c.charge_type} value={c.amount} />
           ))}
-          <MoneyRow label={form.assignmentType === 'third_party' ? 'Partner cost' : 'Driver payout'} value={-money.cost} muted={!money.costKnown} />
+          <MoneyRow label={form.assignmentType === 'third_party' ? 'Partner cost' : 'Driver payout'} value={-(money.cost - money.driverShares)} muted={!money.costKnown} />
+          {money.driverShares > 0 ? <MoneyRow label="Driver’s part of the extras" value={-money.driverShares} /> : null}
           <View style={styles.totalRow}>
             <View>
               <Text style={styles.totalLabel}>Margin</Text>

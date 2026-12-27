@@ -27,7 +27,7 @@ import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert } from 'rea
 import { Check, ChevronRight, CircleCheck, Clock3, Copy, MessageCircle, ScanText, Sparkles, Trash2 } from 'lucide-react-native';
 import { offloadAfter, readOffload } from './offloadOfShot';
 import { leftNextDay, leftOnClock, longStayMin, stayText } from './leftTime';
-import { TRIP_LOG_READ_SURE, arriveOnClock, entryRead, isFuture, isoToWall, readForStop, suggestForEntry, type TripLogSuggestion } from '@mercon/shared-types';
+import { TRIP_LOG_READ_SURE, arriveOnClock, entryRead, isFuture, isoToWall, readForStop, stopOrderClash, stopOrderText, suggestForEntry, type TripLogSuggestion } from '@mercon/shared-types';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
@@ -520,7 +520,16 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
   const bareStops = stops.filter((st) => st.actual_arrival && st.id !== offStop?.id && !rows.some((r) => r.stop?.id === st.id)).length;
   /** A duty's booked stop never reached is hidden from the Stops list: its times, or taking it off, open from here (TestFlight 23 Dec). */
   const leftOver = duty ? stops.filter((st) => !st.actual_arrival && stopRemovable(trip, st.id)).length : 0;
-  const cantSave = departBad || offBad || !!futureTime;
+  /** This stop against the ones beside it: reached before the truck left the one before (TRP-0707, 27 Dec). */
+  const orderClash = !duty && chosen && arrive && !(kindSwapped && swapMakesNew)
+    ? stopOrderClash(stops.map((st, i) => {
+      const base = { id: st.id, stop_type: st.stop_type, location_name: stopName(st, i), locationId: st.location?.id ?? null, actual_arrival: st.actual_arrival, actual_departure: st.actual_departure };
+      if (st.id === chosen.id) return { ...base, stop_type: kind, actual_arrival: arrive, actual_departure: loading ? depart ?? st.actual_departure : arrive };
+      return withOff && st.id === offStop?.id ? { ...base, actual_arrival: offAlso } : base;
+    }), [chosen.id])
+    : null;
+  const orderBad = orderClash && !departBad && !offBad ? stopOrderText(orderClash, (iso) => `${f.dayMonth(iso)} ${clock(iso)}`) : null;
+  const cantSave = departBad || offBad || !!futureTime || !!orderBad;
   const readArrive = rd?.arrive_at && clock(rd.arrive_at) !== clock(arrive) ? rd.arrive_at : null;
   const readDepart = loading && rd?.depart_at && clock(rd.depart_at) !== clock(depart) ? rd.depart_at : null;
   /** Where the times shown came from, so the office knows what it's confirming. */
@@ -920,6 +929,16 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
             {leftNextDay(offFrom, offAlso) ? (
               <TouchableOpacity style={s.nextDayBtn} onPress={() => { tap(); setOffAlso(leftNextDay(offFrom, offAlso)); }} accessibilityRole="button">
                 <Text style={s.nextDayText}>{`Offload after midnight? Move it to ${dayOf(leftNextDay(offFrom, offAlso)!)}`}</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
+        {orderBad ? (
+          <View style={s.beforeBox}>
+            <Text style={s.error}>{orderBad}</Text>
+            {onStopTimes ? (
+              <TouchableOpacity style={s.nextDayBtn} onPress={() => { tap(); onStopTimes(); }} accessibilityRole="button">
+                <Text style={s.nextDayText}>Open all stop times</Text>
               </TouchableOpacity>
             ) : null}
           </View>

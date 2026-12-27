@@ -118,7 +118,8 @@ export function toQuotationListItem(raw: RawQuotation): QuotationListItem {
     isMonthly,
     dailyEquivalent,
     stops,
-    isLocal: firstStop.trim().toLowerCase() === lastStop.trim().toLowerCase(),
+    // Every stop at the same place. A round trip or a line back to where it started isn't local (TestFlight 26 Dec).
+    isLocal: [firstStop, lastStop, ...stops.map((s) => s.shortName)].every((n) => n.trim().toLowerCase() === firstStop.trim().toLowerCase()),
     daysLeft,
     expiringSoon: validityStatus === 'Active' && daysLeft !== null && daysLeft <= EXPIRING_SOON_DAYS,
     tripCount: raw.trip_count ?? 0,
