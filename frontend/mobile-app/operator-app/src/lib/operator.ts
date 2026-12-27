@@ -8,7 +8,7 @@ import { TRACKING_OFF_MESSAGE, featureOn } from '@mercon/mobile-shared/lib/modul
 import { useCallback, useEffect, useState } from 'react';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import type { MonthlyBoardCompany, AssignmentPreview, DriverGroup, DriverReason, SameDayConflict, StopsAfterEnd } from '@mercon/shared-types';
+import type { MonthlyBoardCompany, AssignmentPreview, DriverGroup, DriverReason, SameDayConflict, StopsAfterEnd, TruckChangeTrips } from '@mercon/shared-types';
 import { mergeMonthlyBoards, normalizeLineTypeToken } from '@mercon/shared-types';
 import { wayOut } from '@/lib/wayOut';
 import { liveStopDue as sharedLiveStopDue } from '@mercon/shared-types';
@@ -365,6 +365,8 @@ export interface DriverUpdate {
   /** Marked as read without sending (by whom, when); new photos in the set clear it. */
   marked_read?: { by: string | null; at: string } | null;
 }
+
+export type { TruckChangeTrips } from '@mercon/shared-types';
 
 /**
  * A photo set still waits to be sent while none of it has gone out. Usually
@@ -1747,6 +1749,17 @@ export const operatorService = {
   async replaceVehicle(id: string, newVehicleId: string): Promise<OperatorTripDetail> {
     const { data } = await api.post(`/trips/${id}/dispatch`, { vehicle_id: newVehicleId });
     return data.data as OperatorTripDetail;
+  },
+
+  /** The driver's trips just before this one that are still on its truck (GET /trips/:id/truck-change). */
+  async truckChangeTrips(id: string): Promise<TruckChangeTrips> {
+    const { data } = await api.get(`/trips/${id}/truck-change`);
+    return data.data as TruckChangeTrips;
+  },
+
+  /** Another truck from an earlier trip up to this one. */
+  async changeTruckFrom(id: string, vehicleId: string, fromTripId: string): Promise<void> {
+    await api.post(`/trips/${id}/truck-change`, { vehicle_id: vehicleId, from_trip_id: fromTripId });
   },
 
   /** Save a customer-app trip's real stop times, copied off the driver's

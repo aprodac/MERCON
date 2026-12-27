@@ -1,5 +1,5 @@
 import { api, ApiResponse } from '@/lib/api';
-import type { DriverGroup, DriverReason, SameDayConflict } from '@mercon/shared-types';
+import type { DriverGroup, DriverReason, SameDayConflict, TruckChangeTrips } from '@mercon/shared-types';
 import type { ResolvedLocation } from './vehicleService';
 
 export type TripStatus = 'Draft' | 'Scheduled' | 'Loading' | 'Dispatched' | 'AtPickup' | 'InTransit' | 'AtDelivery' | 'Completed' | 'Invoiced' | 'Cancelled' | 'Delayed' | 'Emergency' | (string & {});
@@ -737,6 +737,17 @@ export const tripService = {
   async dispatch(id: string, payload: { driver_id?: string; vehicle_id?: string }): Promise<Trip> {
     const res = await api.post<ApiResponse<Trip>>(`/trips/${id}/dispatch`, payload);
     return res.data.data;
+  },
+
+  /** The driver's trips just before this one that are still on its truck. */
+  async truckChangeTrips(id: string): Promise<TruckChangeTrips> {
+    const res = await api.get<ApiResponse<TruckChangeTrips>>(`/trips/${id}/truck-change`);
+    return res.data.data;
+  },
+
+  /** Another truck from an earlier trip up to this one. */
+  async changeTruckFrom(id: string, vehicle_id: string, from_trip_id: string): Promise<void> {
+    await api.post(`/trips/${id}/truck-change`, { vehicle_id, from_trip_id });
   },
 
   /** Bulk assign driver, vehicle, category, and/or status to multiple trips in a single transaction. */

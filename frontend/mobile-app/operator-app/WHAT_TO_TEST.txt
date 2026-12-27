@@ -1,3 +1,7 @@
+NEW: PHOTOS COUNT AND CHANGE TRUCK (27 Dec)
+1. Home > Photos to send: the number goes down by one after every photo set you send.
+2. Trip > Change truck: if the driver's trips just before used the old truck, it asks "from which trip?". Pick only this trip, or the trip where the truck really changed.
+
 FIX: YOUR NOTES OF 26 DEC (26 Dec)
 1. Trip > Confirm delivery: "Last screenshot" is the time on the screenshot you checked, not the time it was uploaded.
 2. Quotation of a round trip: shows Riyadh to Hafar Al Batin, "Round trip". Not Riyadh to Riyadh.

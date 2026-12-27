@@ -15,7 +15,9 @@ import { Combobox, ComboboxOption } from '@/components/ui/combobox';
 import { driverService } from '@/services/driverService';
 import { vehicleService } from '@/services/vehicleService';
 import { tripService, Trip } from '@/services/tripService';
+import { truckChangeChoices } from '@mercon/shared-types';
 import { formatDriverDetails } from '@/utils/driverStatusUtils';
+import { formatInDeploymentTz, useDeploymentTimezone } from '@/lib/datetime';
 
 export type ReassignMode = 'driver' | 'truck' | 'both';
 
@@ -44,6 +46,8 @@ export function ReassignTripModal({
   const [mode, setMode] = useState<ReassignMode>(initialMode);
   const [selectedDriverId, setSelectedDriverId] = useState<string>('');
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>('');
+  /** The trip the new truck counts from; '' = this trip only. */
+  const [fromTrip, setFromTrip] = useState('');
   const [reassignmentReason, setReassignmentReason] = useState<string>('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -53,6 +57,7 @@ export function ReassignTripModal({
       setMode(initialMode);
       setSelectedDriverId(trip?.driver?.id || '');
       setSelectedVehicleId(trip?.vehicle?.id || '');
+      setFromTrip('');
       setReassignmentReason('');
       setErrorMsg(null);
     }
@@ -71,6 +76,18 @@ export function ReassignTripModal({
     queryFn: () => vehicleService.getAll({ per_page: 500, mode: 'lookup' }),
     enabled: isOpen,
   });
+
+  // The truck may have been swapped a trip or two ago and only be entered now: ask from which trip.
+  const tz = useDeploymentTimezone();
+  const otherTruck = mode === 'truck' && !!trip?.vehicle && !!trip?.driver && !!selectedVehicleId && selectedVehicleId !== trip.vehicle.id;
+  const { data: truckTrips, isLoading: isLoadingTruckTrips } = useQuery({
+    queryKey: ['trip', trip?.id, 'truck-change'],
+    queryFn: () => tripService.truckChangeTrips(trip.id),
+    enabled: isOpen && otherTruck,
+  });
+  const fromChoices = otherTruck && truckTrips?.earlier.length
+    ? truckChangeChoices(trip.ref_id ?? null, truckTrips, (iso) => formatInDeploymentTz(iso, tz, 'EEE d MMM, HH:mm'))
+    : [];
 
   const availableDrivers = driversRes?.data || [];
   const availableVehicles = vehiclesRes?.data || [];
@@ -133,6 +150,7 @@ export function ReassignTripModal({
       if (payload.driver_id && !payload.vehicle_id) {
         return tripService.replaceDriver(trip.id, payload.driver_id, payload.reason);
       }
+      if (fromChoices.length && fromTrip && payload.vehicle_id) return tripService.changeTruckFrom(trip.id, payload.vehicle_id, fromTrip);
       return tripService.dispatch(trip.id, payload);
     },
     onSuccess: (_, variables) => {
@@ -335,6 +353,23 @@ export function ReassignTripModal({
             </div>
           )}
 
+          {fromChoices.length > 0 && (
+            <fieldset className="space-y-1.5">
+              <legend className="mb-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">Change truck from which trip?</legend>
+              <div className="max-h-56 space-y-1.5 overflow-y-auto">
+                {fromChoices.map((c) => (
+                  <label key={c.value} className={`flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 ${fromTrip === c.value ? 'border-charcoal bg-slate-50 dark:border-slate-400 dark:bg-slate-800' : 'border-slate-200 dark:border-slate-700'}`}>
+                    <input type="radio" name="truck-from" className="mt-0.5 accent-charcoal" checked={fromTrip === c.value} onChange={() => setFromTrip(c.value)} />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-slate-900 dark:text-slate-100">{c.label}</span>
+                      <span className="block text-xs text-slate-600 dark:text-slate-400">{c.sub}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          )}
+
           <DialogFooter className="pt-2 flex items-center justify-end gap-2">
             <Button
               type="button"
@@ -348,7 +383,7 @@ export function ReassignTripModal({
             <Button
               type="submit"
               size="sm"
-              disabled={reassignMutation.isPending}
+              disabled={reassignMutation.isPending || (otherTruck && isLoadingTruckTrips)}
               className="h-9 px-4 rounded-xl bg-brand hover:bg-brand-hover text-white text-xs font-bold gap-1.5 cursor-pointer"
             >
               {reassignMutation.isPending ? (

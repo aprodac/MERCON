@@ -55,6 +55,14 @@ test('driver updates', async (t) => {
     assert.equal(ups[0].key, 'd:delay');
   });
 
+  await t.test('every set still to send is listed, so a send always lowers the count', () => {
+    const many = Array.from({ length: 90 }, (_, i) => ({ ...trip, id: `m${i}` }));
+    const photos = new Map(many.map((t) => [t.id, [doc(`${t.id}-l`, 'pickup', 'p', 7000)]]));
+    const count = (shares: Parameters<typeof buildDriverUpdates>[2]) => buildDriverUpdates(many, photos, shares).filter(needsSending).length;
+    assert.equal(count([]), 90);
+    assert.equal(count([{ id: 's', tripId: 'm3', update_key: 'p:loaded', media_ids: ['m3-l'], channel: 'link', recipient: 'internal', createdAt: ago(5), sharedBy: null }]), 89);
+  });
+
   await t.test('a photo added after a forward shows as new', () => {
     const more = new Map([['t1', [...docs.get('t1')!, doc('l3', 'pickup', 'p', 10)]]]);
     const ups = buildDriverUpdates([trip], more, [

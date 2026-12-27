@@ -52,7 +52,7 @@ export function useHomeKpis(trips: Trip[] = []) {
   const expiries = expiriesQ.data ?? [];
   const expired = expiries.filter((e) => e.days < 0).length;
   const thisWeek = expiries.filter((e) => e.days <= 7).length;
-  const photos = new Set((updatesQ.data?.updates ?? []).filter(needsSending).map((u) => u.trip.id)).size;
+  const photos = (updatesQ.data?.updates ?? []).filter(needsSending).length;
   const alerts = useMemo(() => buildAlerts(units, trips), [units, trips]);
   const phones = (attentionQ.data ?? []).length;
 
@@ -80,8 +80,8 @@ interface Props {
 
 /**
  * Home's four KPI cards, the web twin of the operator app's NeedsCard (2 × 2, charcoal):
- *   Check timestamp (images to check — /trips/check-timestamp) · Photos to send (trips with driver
- *   photos not yet sent — /home/photos) · Delayed (trucks the live map marks delayed — /home/delayed)
+ *   Check timestamp (images to check — /trips/check-timestamp) · Photos to send (photo
+ *   sets not yet sent, as its page counts them — /home/photos) · Delayed (trucks the live map marks delayed — /home/delayed)
  *   · Expiring documents (expired or within 30 days — /home/documents).
  * Each has its own colour: a solid icon and a soft glow while it has work, dimmed at 0 — 0 is an
  * answer too, so all four always show. Below them, one line opens the rest of the inbox

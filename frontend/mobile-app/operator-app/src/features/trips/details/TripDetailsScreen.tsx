@@ -23,7 +23,7 @@ import { chooseMedia } from '@mercon/mobile-shared/lib/camera';
 import { DelaySheet } from './components/DelaySheet';
 import { PartnerCard } from './components/PartnerCard';
 import {
-  invalidateOperatorTrips, needsSending, operatorService, type DriverUpdate, type OperatorDriver, type OperatorTripDocument, type OperatorVehicle, type TripDocKind,
+  invalidateOperatorTrips, needsSending, operatorService, type DriverUpdate, type OperatorDriver, type OperatorTripDocument, type OperatorVehicle, type TripDocKind, type TruckChangeTrips,
 } from '../../../lib/operator';
 import { PickerSheet, niceName, type PickerOption } from '../create/components/ui';
 import { fmtClash } from '../create/assignModel';
@@ -44,7 +44,7 @@ import { DutyTimeline, dutyOf } from './components/DutyTimeline';
 import { EndTimeSheet } from './components/EndTimeSheet';
 import { TransitMeter } from './components/TransitMeter';
 import { TripTimesSheet, pendingTimeCheck } from './components/TripTimesSheet';
-import { tripLogEntryId, updateHeadline, usesTripLog } from '@mercon/shared-types';
+import { tripLogEntryId, truckChangeChoices, updateHeadline, usesTripLog } from '@mercon/shared-types';
 import { PinSheet } from './components/PinSheet';
 import { ActivitySheet, ChargesSheet, MoreSheet, UploadSheet } from './components/Sheets';
 import { StepBackSheet } from './components/StepBackSheet';
@@ -149,6 +149,8 @@ export default function TripDetailsScreen() {
   const [pinTarget, setPinTarget] = useState<{ stop: Stop; label: string; photoPins?: PhotoPin[]; preselect?: string | null } | null>(null);
   const [sheet, setSheet] = useState<'more' | 'upload' | 'activity' | 'charges' | 'stepback' | null>(null);
   const [fullMap, setFullMap] = useState(false);
+  /** Another truck is picked: from which trip does it count? */
+  const [truckFrom, setTruckFrom] = useState<{ truck: string; trips: TruckChangeTrips } | null>(null);
   const [picker, setPicker] = useState<{ kind: 'driver' | 'truck'; drivers?: OperatorDriver[]; vehicles?: OperatorVehicle[] } | null>(null);
   // Trucks / drivers already on another open trip over this trip's hours: shown "Booked on …"
   // and not pickable in the picker (the server refuses a double booking, as on Create).
@@ -403,6 +405,38 @@ export default function TripDetailsScreen() {
     }
   };
 
+  /** The truck may have been swapped a trip or two ago and only be entered now: ask from which trip. */
+  const pickTruck = async (value: string) => {
+    if (trip.driver && trip.vehicle && value !== trip.vehicle.id) {
+      setBusy(true);
+      try {
+        // The truck list needs a moment to close: iOS doesn't open a second sheet over a closing one.
+        const [trips] = await Promise.all([operatorService.truckChangeTrips(trip.id), new Promise((done) => setTimeout(done, 400))]);
+        if (trips.earlier.length) { setTruckFrom({ truck: value, trips }); return; }
+      } catch (e) {
+        Alert.alert('Could not check the earlier trips', getApiErrorMessage(e));
+        return;
+      } finally {
+        setBusy(false);
+      }
+    }
+    await applyChange(value);
+  };
+  const applyTruckFrom = async (fromTripId: string) => {
+    if (!truckFrom) return;
+    setBusy(true);
+    try {
+      if (fromTripId) await operatorService.changeTruckFrom(trip.id, truckFrom.truck, fromTripId);
+      else await operatorService.replaceVehicle(trip.id, truckFrom.truck);
+      invalidateOperatorTrips();
+      reload();
+    } catch (e) {
+      Alert.alert('Could not change the truck', getApiErrorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   /** A truck picked for a trip with no driver: offer the truck's own driver too. */
   const pickValue = (value: string) => {
     if (value === NO_DRIVER) {
@@ -422,7 +456,8 @@ export default function TripDetailsScreen() {
       ]);
       return;
     }
-    applyChange(value);
+    if (picker?.kind === 'truck') void pickTruck(value);
+    else void applyChange(value);
   };
 
   const upload = async (kind: TripDocKind) => {
@@ -1051,6 +1086,15 @@ export default function TripDetailsScreen() {
         onClose={() => setPicker(null)}
         searchPlaceholder={picker?.kind === 'driver' ? 'Search drivers' : 'Search trucks'}
         emptyText={picker?.kind === 'driver' ? 'No drivers found' : 'No trucks found'}
+      />
+
+      <PickerSheet
+        visible={!!truckFrom}
+        title="Change truck from which trip?"
+        searchable={false}
+        options={truckFrom ? truckChangeChoices(trip.ref_id ?? null, truckFrom.trips, (iso) => f.smart(iso).replace(/^(?=\d\d:\d\d$)/, 'today ')) : []}
+        onSelect={(v) => { void applyTruckFrom(v); }}
+        onClose={() => setTruckFrom(null)}
       />
 
       <PickerSheet

@@ -18,6 +18,7 @@ import { createTripBody, listQuery, logStopDelayBody, confirmEvidenceTimeBody, c
 import { repeatTrips, repeatTripsBody } from '../controllers/tripRepeatController';
 import { setTripSetDay } from '../controllers/tripSetDayController';
 import { correctStopPlace, correctStopPlaceBody, setTripBilling, setTripBillingBody, unassignDriver } from '../controllers/tripCorrectionsController';
+import { changeTruckBody, changeTruckFrom, getTruckChangeTrips } from '../controllers/tripTruckChangeController';
 import { setTripTransitTime, setTripTransitTimeBody } from '../controllers/tripTransitTimeController';
 import { getProgressSteps, restoreStepBackPhotosHandler, undoStepBackHandler, stepBack, stepForward } from '../controllers/tripStepBackController';
 
@@ -97,6 +98,9 @@ router.post('/:id/charge-review', validate({ body: reviewTripChargesBody }), rev
 
 // Phase 1: Dispatch & Assignment
 router.post('/:id/dispatch', dispatchTrip);
+// Another truck, also on the driver's trips just before this one ("From which trip?").
+router.get('/:id/truck-change', getTruckChangeTrips);
+router.post('/:id/truck-change', validate({ body: changeTruckBody }), changeTruckFrom);
 router.post('/:id/replace-driver', replaceDriver);
 
 // Why a stop ran late — operator-filled, drivers never see this.
