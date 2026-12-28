@@ -5,7 +5,7 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { certificateInfo, invoiceHash, signDocument } from './signing';
 import { FIRST_PIH, buildUbl, documentTotals, type ZatcaDocument } from './ubl';
-import { buyerAddressGaps, sendsRealDocuments, submitCreditNoteToZatca, submitInvoiceToZatca } from './einvoicing';
+import { buyerAddressGaps, samplePassed, sendsRealDocuments, submitCreditNoteToZatca, submitInvoiceToZatca } from './einvoicing';
 import { prisma } from '../../db';
 
 // ZATCA developer-portal test certificate (the one every sandbox onboarding gets; no secret in it)
@@ -55,6 +55,26 @@ describe('test connections never touch real documents', () => {
       }
     });
   }
+});
+
+describe('compliance samples', () => {
+  const answer = (status: string | null, ...errors: { code?: string; message?: string }[]) => ({
+    httpStatus: errors.length ? 400 : 200, status, clearedInvoice: null,
+    validation: { status: errors.length ? 'ERROR' : 'PASS', infoMessages: [], warningMessages: [], errorMessages: errors },
+  });
+  const done = { code: 'Submitted before', message: 'Compliance check already completed for STANDARD.' };
+  const hashing = { code: 'signed-properties-hashing', message: "Invalid signed properties hashing, SignedProperties with id='xadesSignedProperties'" };
+  test('accepted now, or on an earlier run: passed', () => {
+    assert.equal(samplePassed(answer('CLEARED')), true);
+    assert.equal(samplePassed(answer('REPORTED')), true);
+    assert.equal(samplePassed(answer('NOT_CLEARED', done)), true);
+    assert.equal(samplePassed(answer(null, done)), true);
+  });
+  test('any real error, or no answer: failed', () => {
+    assert.equal(samplePassed(answer('NOT_REPORTED', hashing)), false);
+    assert.equal(samplePassed(answer('NOT_CLEARED', done, hashing)), false);
+    assert.equal(samplePassed({ httpStatus: 400, status: null, validation: null, clearedInvoice: null }), false);
+  });
 });
 
 describe('ZATCA UBL document', () => {
