@@ -90,6 +90,7 @@ export function InvoiceLinesTable({
   onAddLine,
   onPickTrips,
   onImport,
+  loadingTrips,
   onAddAllTrips,
   customerChosen,
   unbilled,
@@ -103,6 +104,7 @@ export function InvoiceLinesTable({
   onPickTrips: () => void;
   /** Fill the invoice from the customer's confirmed Excel sheet. */
   onImport: () => void;
+  loadingTrips: boolean;
   onAddAllTrips: () => void;
   customerChosen: boolean;
   /** Billable trips of the customer not on this invoice yet. */
@@ -158,6 +160,8 @@ export function InvoiceLinesTable({
               <FileSpreadsheet className="size-3.5" /> Import from Excel
             </Button>
           </div>
+        ) : loadingTrips ? (
+          <p role="status" className="text-sm text-muted-foreground">Loading completed trips…</p>
         ) : unbilled.count > 0 ? (
           <div className="space-y-3">
             <div>

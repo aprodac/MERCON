@@ -539,6 +539,7 @@ export default function InvoiceCreatePage() {
                 onAddLine={addLine}
                 onPickTrips={() => setPickerOpen(true)}
                 onImport={() => setSheetOpen(true)}
+                loadingTrips={isLoadingTrips}
                 onAddAllTrips={addAllTrips}
                 customerChosen={Boolean(customerId)}
                 unbilled={remaining}
