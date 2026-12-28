@@ -81,6 +81,19 @@ const accepted = (s: ZatcaSubmission) => s.status === 'CLEARED' || s.status === 
 
 /* ───────── Compliance checks ───────── */
 
+/**
+ * ZATCA takes each sample type once per compliance certificate. Sending one it has already accepted
+ * comes back as an error, "Compliance check already completed for STANDARD." — that type is done,
+ * so a re-run counts it as passed. Any other error next to it is still a failure.
+ */
+export const sampleAlreadyAccepted = (s: Pick<ZatcaSubmission, 'validation'>): boolean => {
+  const errors = s.validation?.errorMessages ?? [];
+  return errors.length > 0 && errors.every((m) => /compliance check already completed/i.test(m.message ?? ''));
+};
+/** Did ZATCA accept this sample, now or on an earlier run? */
+export const samplePassed = (s: ZatcaSubmission): boolean =>
+  (accepted(s) && s.validation?.status !== 'ERROR') || sampleAlreadyAccepted(s);
+
 const SAMPLES: { documentType: string; kind: ZatcaDocKind; simplified: boolean }[] = [
   { documentType: 'Standard invoice', kind: 'invoice', simplified: false },
   { documentType: 'Standard credit note', kind: 'credit', simplified: false },
@@ -116,7 +129,7 @@ export async function runComplianceChecks(userId?: string): Promise<ZatcaConfig>
     try {
       const signed = signDocument(doc, { binarySecurityToken: cert.token, privateKeyPem: cert.privateKeyPem });
       const r = await submitComplianceInvoice(c.environment as ZatcaEnvironmentKey, cert, signed.xml, signed.hash, signed.uuid);
-      const passed = accepted(r) && r.validation?.status !== 'ERROR';
+      const passed = samplePassed(r);
       results.push({ documentType: s.documentType, passed, messages: messagesOf(r) });
       pih = signed.hash;
     } catch (err) {
