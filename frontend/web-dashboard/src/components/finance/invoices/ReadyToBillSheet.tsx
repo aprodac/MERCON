@@ -140,7 +140,7 @@ export function ReadyToBillSheet({
                   </span>
                   {r.invoiceId && (
                     <span className="flex shrink-0 items-center gap-3">
-                      <InvoiceTripSheetButton invoiceId={r.invoiceId} customerId={r.customer.customer_id} compact />
+                      <InvoiceTripSheetButton invoiceId={r.invoiceId} customerId={r.customer.customer_id} customerName={r.customer.customer_name} compact />
                       <Link to={`/finance/invoices?invoice=${r.invoiceId}`} onClick={() => onOpenChange(false)} className="font-medium hover:underline">{r.ref} →</Link>
                     </span>
                   )}

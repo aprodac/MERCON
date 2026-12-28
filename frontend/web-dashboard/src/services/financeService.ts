@@ -566,6 +566,7 @@ export interface SheetTrip {
   charges: number;
   invoiced_on: string | null;
   draft_on: string | null;
+  draft_id?: string | null;
 }
 export interface SheetMatch {
   row: number;

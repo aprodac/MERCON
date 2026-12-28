@@ -31,13 +31,19 @@ export const TRIP_FIELD_ALIASES: Record<TripReportFieldKey, string[]> = {
   // iMile sheets head these "出发地 start" / "目的地 destination"; the Chinese is stripped by normaliseHeader.
   origin: ['origin', 'from', 'pickup', 'pickup city', 'starting point', 'start', 'start point', 'loading point'],
   destination: ['destination', 'to', 'dropoff', 'drop off', 'delivery city', 'end', 'end point', 'unloading point'],
-  total_charges: ['total charges', 'extra charges', 'surcharges', 'additional charges', 'waiting labor charges', 'additional stops', 'vat', 'tax'],
+  total_charges: ['total charges', 'extra charges', 'surcharges', 'additional charges', 'waiting labor charges', 'additional stops'],
   billing_amount: ['billing amount', 'amount', 'price', 'rate', 'charges', 'charge', 'rental charges'],
-  total_amount: ['total amount', 'total', 'inc vat', 'total inc vat', 'inc tax', 'total inc tax'],
+  // Mercon's amounts are before VAT: a VAT or "incl. VAT" column keeps the customer's own formula.
+  total_amount: ['total amount', 'total'],
   driver_payout: ['trip charges', 'trip charge', 'driver payout', 'driver charges'],
   balance_amount: ['balance amount', 'balance', 'net'],
   status: ['status', 'trip status'],
   rate_category: ['rate category', 'category', 'rate type', 'trip type', 'trip category', 'rental method', 'rental', 'method'],
+  billing_type: ['bill type', 'billing type', 'monthly extra', 'operation type'],
+  month: ['month', 'billing month'],
+  // Chosen from the sheet's own values (inspect.ts), not its header
+  vehicle_size: [],
+  destination_local: [],
 };
 
 export const STATEMENT_FIELD_ALIASES: Record<StatementReportFieldKey, string[]> = {
@@ -108,6 +114,8 @@ const GENERIC_TOKENS = new Set(['name', 'number', 'type', 'amount', 'charges']);
 export function suggestField(header: string, source: ReportSource = 'trips'): ReportFieldKey | null {
   const norm = normaliseHeader(header);
   if (!norm) return null;
+  // Never one of Mercon's amounts, whatever other words are with it
+  if (/\b(vat|tax)\b/.test(norm) && !/\b(excl|excluding|before|without)\b/.test(norm)) return null;
   const table = ALIASES_BY_SOURCE[source];
 
   // Exact match (the whole header equals a whole alias) always wins outright.

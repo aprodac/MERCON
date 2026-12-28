@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ChevronDown, FileSpreadsheet, Loader2 } from 'lucide-react';
@@ -8,7 +7,7 @@ import { lineTypeLabel } from '@mercon/shared-types';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useModuleEnabled } from '@/components/auth/RequireModule';
-import { exportFormatsKey } from '@/components/reports/ExportFormatDialog';
+import ExportFormatDialog, { exportFormatsKey } from '@/components/reports/ExportFormatDialog';
 import { reportTemplateService, type ReportTemplateSummary } from '@/services/reportTemplateService';
 
 /**
@@ -16,9 +15,10 @@ import { reportTemplateService, type ReportTemplateSummary } from '@/services/re
  * list many customers want alongside the invoice. Formats are set up on the
  * customer page (Customer → Excel exports); only trips formats apply here.
  */
-export function InvoiceTripSheetButton({ invoiceId, customerId, compact = false }: { invoiceId: string; customerId: string; compact?: boolean }) {
+export function InvoiceTripSheetButton({ invoiceId, customerId, customerName, compact = false }: { invoiceId: string; customerId: string; customerName: string; compact?: boolean }) {
   const enabled = useModuleEnabled('company-reports');
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [teaching, setTeaching] = useState(false);
   const { data: allFormats, isError } = useQuery({
     queryKey: exportFormatsKey(customerId),
     queryFn: () => reportTemplateService.list(customerId),
@@ -46,11 +46,10 @@ export function InvoiceTripSheetButton({ invoiceId, customerId, compact = false 
   if (formats.length === 0) {
     return (
       <div className="flex items-center gap-3">
-        {!compact && (
-          <Link to={`/customers/${customerId}?tab=exports`} className="text-[11px] text-muted-foreground hover:text-foreground hover:underline">
-            Use this customer’s own layout
-          </Link>
-        )}
+        <button type="button" onClick={() => setTeaching(true)} className="text-[11px] text-muted-foreground hover:text-foreground hover:underline" title={`Upload an Excel ${customerName} uses; Mercon fills it from then on`}>
+          {compact ? 'Use their format' : 'Use this customer’s own format'}
+        </button>
+        <ExportFormatDialog open={teaching} onOpenChange={setTeaching} customerId={customerId} customerName={customerName} />
         <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" disabled={!!busyId} onClick={() => download(null)} title="The trips on this invoice, to send for confirmation">
           {icon} Excel for customer
         </Button>
@@ -60,8 +59,8 @@ export function InvoiceTripSheetButton({ invoiceId, customerId, compact = false 
 
   if (formats.length === 1) {
     return (
-      <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" disabled={!!busyId} onClick={() => download(formats[0])} title={`Download in “${formats[0].name}”`}>
-        {icon} Excel for customer
+      <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" disabled={!!busyId} onClick={() => download(formats[0])} title={`Download in their own format, “${formats[0].name}”`}>
+        {icon} <span className="max-w-48 truncate">{formats[0].name} Excel</span>
       </Button>
     );
   }

@@ -109,11 +109,16 @@ export function shiftRowRefsAtOrAfter(text: string, fromRow: number, delta: numb
  * `SUM(I6:I7)`, which dropped the first trip from the customer's total. Everything below
  * the first row moves by `delta`; everything above it stays.
  */
-export function shiftForBlock(text: string, blockStart: number, delta: number): string {
-  if (delta === 0) return text;
+export function shiftForBlock(text: string, blockStart: number, delta: number, blockEnd = blockStart): string {
   const ref = /(\$?[A-Z]{1,3}\$?\d+)(?::(\$?[A-Z]{1,3}\$?\d+))?/g;
   return text.replace(ref, (_whole, a: string, b?: string) => {
     if (!b) return shiftRowRefsAtOrAfter(a, blockStart + 1, delta);
+    // A total that starts a little inside the samples (under a row of instructions) and runs to
+    // their end is a total of every trip
+    const [first, last] = [a, b].map((r) => Number(r.replace(/\D/g, '')));
+    if (first > blockStart && first <= blockEnd && last >= blockEnd) {
+      return `${a.replace(/\d+$/, String(blockStart))}:${shiftRowRefsAtOrAfter(b, blockStart, delta)}`;
+    }
     return `${shiftRowRefsAtOrAfter(a, blockStart + 1, delta)}:${shiftRowRefsAtOrAfter(b, blockStart, delta)}`;
   });
 }

@@ -9,7 +9,7 @@ import type { ReportSource, TemplateLayout } from '@mercon/shared-types';
 
 export interface SheetGrid { rows: string[][]; firstRow: number; headerFill: (string | null)[] }
 
-export interface InspectedColumn { colIndex: number; headerText: string; sampleValue: string; suggestedField: string | null; isFormula?: boolean }
+export interface InspectedColumn { colIndex: number; headerText: string; sampleValue: string; suggestedField: string | null; isFormula?: boolean; sameText?: string }
 export interface InspectedSheet {
   sheetName: string; headerRowIdx: number; dataStartRow: number; dataEndRow: number; bandSize: number;
   columns: InspectedColumn[]; grid?: SheetGrid;

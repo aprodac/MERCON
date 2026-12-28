@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileCheck2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -95,7 +95,10 @@ export default function InvoiceCreatePage() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [confirmIssue, setConfirmIssue] = useState(false);
   // Opened straight from "Import from Excel" on the invoices list
-  const [sheetOpen, setSheetOpen] = useState(() => !editing && params.get('import') === '1');
+  const location = useLocation();
+  // …or sent here with the customer's sheet, which belongs to this draft
+  const [startSheet] = useState<File | undefined>(() => (editing && location.state?.sheet instanceof File ? location.state.sheet : undefined));
+  const [sheetOpen, setSheetOpen] = useState(() => (editing ? Boolean(startSheet) : params.get('import') === '1'));
 
   const touch = () => setDirty(true);
 
@@ -601,6 +604,8 @@ export default function InvoiceCreatePage() {
         customerLocked={editing}
         onInvoice={lines.filter((l) => l.kind === 'trip' && l.tripId).map((l) => ({ id: l.tripId as string, ref: tripsById.has(l.tripId as string) ? tripRef(tripsById.get(l.tripId as string)) : l.description }))}
         onApply={applySheet}
+        startFile={dirty ? undefined : startSheet}
+        onOpenDraft={(id, sheet) => navigate(`/finance/invoices/${id}/edit`, { state: { sheet } })}
       />
 
       <TripPickerSheet

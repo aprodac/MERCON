@@ -4,6 +4,7 @@
  * becomes: a trip on the invoice, a typed line, or nothing, with the reason.
  */
 import type ExcelJS from 'exceljs';
+import type { TemplateLayout } from '@mercon/shared-types';
 import type { SheetMatch, SheetMatchRow, SheetTrip } from '@/services/financeService';
 
 export const SHEET_FIELDS = [
@@ -145,6 +146,44 @@ function columnsOf(headers: string[]): SheetColumns {
 
 const identifies = (c: SheetColumns) => c.ref !== undefined || c.awb !== undefined || c.description !== undefined || c.from !== undefined || (c.date !== undefined && c.plate !== undefined);
 const priced = (c: SheetColumns) => c.amount !== undefined || c.total !== undefined;
+
+/* ───────── The customer's saved Excel format ───────── */
+
+/** The parts of a saved format (Customer → Excel trip sheets) that reading a sheet back needs. */
+export interface SavedFormat { name: string; customerId: string | null; source: string; layout: TemplateLayout }
+
+const FORMAT_FIELD: Partial<Record<string, SheetField>> = {
+  ref_id: 'ref', awb_number: 'awb', date: 'date', vehicle_plate: 'plate', vehicle_type: 'vehicle', vehicle_size: 'vehicle',
+  origin: 'from', destination: 'to', destination_local: 'to', billing_amount: 'amount', total_charges: 'charges', total_amount: 'total',
+};
+const titleKey = (h: string) => h.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * The saved format a sheet was made with: every one of the format's titles is on it. Its columns
+ * then mean what we filled them with, so "Amount" is known to be with or without extra charges.
+ * `customerId` is null when two customers share the layout.
+ */
+export function savedFormatOf(tab: SheetTab, formats: SavedFormat[], customerId: string): { format: SavedFormat; customerId: string | null; columns: SheetColumns } | null {
+  const titles = tab.headers.map(titleKey);
+  const hits = formats.filter((f) => {
+    if (f.source !== 'trips' || (customerId && f.customerId && f.customerId !== customerId)) return false;
+    const own = (f.layout?.columns ?? []).map((c) => titleKey(c.headerText)).filter(Boolean);
+    return own.length >= 3 && own.every((h) => titles.includes(h));
+  });
+  if (!hits.length) return null;
+  const format = hits.find((f) => f.customerId === customerId) ?? hits.sort((a, b) => b.layout.columns.length - a.layout.columns.length)[0];
+  const owners = new Set(hits.map((f) => f.customerId));
+  const columns: SheetColumns = { ...tab.columns };
+  for (const c of format.layout.columns) {
+    const field = c.source.kind === 'field' ? FORMAT_FIELD[c.source.key] : undefined;
+    if (!field) continue;
+    // Where it stands on this sheet: they may have added or moved a column
+    const at = titles[c.colIndex - 1] === titleKey(c.headerText) ? c.colIndex - 1 : titles.indexOf(titleKey(c.headerText));
+    (Object.keys(columns) as SheetField[]).forEach((k) => { if (columns[k] === at) delete columns[k]; });
+    columns[field] = at;
+  }
+  return { format, customerId: owners.size === 1 ? format.customerId : null, columns };
+}
 
 /** Finds the header row: the one among the first 40 that names most fields. */
 export function readTab(name: string, cells: (string | number | null)[][]): SheetTab | null {

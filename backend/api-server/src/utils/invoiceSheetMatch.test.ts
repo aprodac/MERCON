@@ -64,3 +64,13 @@ describe('matching a confirmed sheet to trips', () => {
     assert.equal(sheetCustomer([{ row: 1, ref: 'TRP-1' }, { row: 3, ref: 'TRP-3' }], t), null);
   });
 });
+
+test('two alike runs of one truck on one day are paired when the sheet has both, asked about when it has one', () => {
+  const run = (id: string) => trip(id, { date: '2026-12-15', plates: ['SRA-6706'], billing: 550, charges: 0, awb: null });
+  const row = (n: number) => ({ row: n, date: '2026-12-15', plate: 'SRA-6706', amount: 550 });
+  const both = matchSheet([row(2), row(3)], [run('a'), run('b')], 'c1');
+  assert.deepEqual(both.map((m) => [m.status, m.trip?.id]), [['ready', 'a'], ['ready', 'b']]);
+  assert.equal(matchSheet([row(2)], [run('a'), run('b')], 'c1')[0].status, 'choose');
+  const priced = matchSheet([row(2), row(3)], [run('a'), { ...run('b'), billing: 600 }], 'c1');
+  assert.equal(priced[0].trip?.id, 'a');
+});

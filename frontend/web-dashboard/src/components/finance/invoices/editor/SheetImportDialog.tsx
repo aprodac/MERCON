@@ -14,9 +14,11 @@ import { CustomerPicker, type PickerCustomer } from './CustomerPicker';
 import { financeService, type SheetTrip } from '@/services/financeService';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import {
-  linesOf, matchRows, noAnswers, planSheet, readInvoiceSheet, SHEET_FIELDS, sheetResult,
+  linesOf, matchRows, noAnswers, planSheet, readInvoiceSheet, savedFormatOf, SHEET_FIELDS, sheetResult,
   type PlanRow, type SheetAnswers, type SheetColumns, type SheetField, type SheetResult, type SheetTab,
 } from '@/lib/finance/invoiceSheet';
+import { useModuleEnabled } from '@/components/auth/RequireModule';
+import { reportTemplateService } from '@/services/reportTemplateService';
 import { cur } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 
@@ -67,6 +69,8 @@ export function SheetImportDialog({
   customerLocked,
   onInvoice,
   onApply,
+  startFile,
+  onOpenDraft,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -80,9 +84,14 @@ export function SheetImportDialog({
   /** Trips already on the invoice. */
   onInvoice: { id: string; ref: string }[];
   onApply: (result: SheetResult) => Promise<void> | void;
+  /** Read this file as soon as the dialog opens. */
+  startFile?: File;
+  /** The sheet's trips are on a draft already: open that one, with the sheet. */
+  onOpenDraft: (draftId: string, file: File) => void;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState('');
+  const [file, setFile] = useState<File | null>(null);
   const [tabs, setTabs] = useState<SheetTab[]>([]);
   const [tabIdx, setTabIdx] = useState(0);
   const [columns, setColumns] = useState<SheetColumns>({});
@@ -95,21 +104,30 @@ export function SheetImportDialog({
   const [dragging, setDragging] = useState(false);
   const [removeMissing, setRemoveMissing] = useState(false);
 
+  // The customers' own Excel layouts: a sheet made with one is read the way it was filled
+  const formatsOn = useModuleEnabled('company-reports');
+  const formats = useQuery({
+    queryKey: ['report-templates', customerId || 'all'],
+    queryFn: () => reportTemplateService.list(customerId || undefined),
+    enabled: open && formatsOn,
+  });
+  const [changedColumns, setChangedColumns] = useState(false);
+
   const clear = () => {
+    setChangedColumns(false);
     setTabs([]); setTabIdx(0); setColumns({}); setShowColumns(false); setAnswers(noAnswers()); setChosenCustomer('');
     setFilter('all'); setReadError(''); setFileName(''); setRemoveMissing(false);
   };
-  useEffect(() => { if (open) clear(); }, [open]);
 
   const readFile = async (file: File | undefined) => {
     if (!file) return;
     clear();
     setFileName(file.name);
+    setFile(file);
     setReading(true);
     try {
       const found = await readInvoiceSheet(file);
       setTabs(found);
-      setColumns(found[0].columns);
     } catch (err) {
       setReadError(errorText(err, 'This file could not be read.'));
     } finally {
@@ -118,13 +136,24 @@ export function SheetImportDialog({
     }
   };
 
+  useEffect(() => {
+    if (!open) return;
+    clear();
+    void readFile(startFile);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   const tab = tabs[tabIdx];
+  const saved = useMemo(() => (tab ? savedFormatOf(tab, formats.data ?? [], customerId || chosenCustomer) : null), [tab, formats.data, customerId, chosenCustomer]);
+  useEffect(() => {
+    if (tab && !changedColumns) setColumns(saved?.columns ?? tab.columns);
+  }, [tab, saved, changedColumns]);
   const { lines, skipped } = useMemo(() => (tab ? linesOf(tab, columns) : { lines: [], skipped: 0 }), [tab, columns]);
-  const askedCustomer = customerId || chosenCustomer;
+  const askedCustomer = customerId || chosenCustomer || saved?.customerId || '';
   const match = useQuery({
     queryKey: ['invoices', 'sheet-match', askedCustomer, invoiceId ?? null, lines],
     queryFn: () => financeService.matchInvoiceSheet({ customerId: askedCustomer || null, invoiceId: invoiceId ?? null, rows: matchRows(lines) }),
-    enabled: open && lines.length > 0,
+    enabled: open && lines.length > 0 && !(formatsOn && formats.isLoading),
     staleTime: 0,
     gcTime: 0,
     retry: false,
@@ -140,6 +169,9 @@ export function SheetImportDialog({
   const total = adding.reduce((s, p) => s + (p.adds ?? 0), 0);
   const result = useMemo(() => sheetResult(plan), [plan]);
   const onSheet = new Set(plan.flatMap((p) => (p.trip ? [p.trip.id] : [])));
+  // A returned sheet dropped on a new invoice: most of its trips are on the draft it was made from
+  const drafted = plan.filter((p) => p.match.status === 'on_draft' && p.trip?.draft_id);
+  const theirDraft = drafted.length > plan.length / 2 && new Set(drafted.map((p) => p.trip!.draft_id)).size === 1 ? drafted[0].trip! : null;
   const missing = plan.length ? onInvoice.filter((t) => !onSheet.has(t.id)) : [];
 
   const answerPrices = (v: 'sheet' | 'trip') =>
@@ -228,18 +260,23 @@ export function SheetImportDialog({
             <div className="flex flex-wrap items-center gap-2 border-b bg-muted/20 px-5 py-2.5 text-xs">
               <span className="max-w-64 truncate font-medium text-foreground" title={fileName}>{fileName}</span>
               {tabs.length > 1 && (
-                <Select value={String(tabIdx)} onValueChange={(v) => { setTabIdx(Number(v)); setColumns(tabs[Number(v)].columns); setAnswers(noAnswers()); setFilter('all'); }}>
+                <Select value={String(tabIdx)} onValueChange={(v) => { setTabIdx(Number(v)); setChangedColumns(false); setAnswers(noAnswers()); setFilter('all'); }}>
                   <SelectTrigger className="h-7 w-auto min-w-28 text-xs" aria-label="Excel tab"><SelectValue /></SelectTrigger>
                   <SelectContent>{tabs.map((t, i) => <SelectItem key={t.name} value={String(i)} className="text-xs">{t.name}</SelectItem>)}</SelectContent>
                 </Select>
               )}
               <Button type="button" variant="ghost" size="sm" className="h-7 text-xs" onClick={() => fileInput.current?.click()} disabled={busy}>Change file</Button>
+              {saved && (
+                <Chip tone="positive" size="sm" className="shrink-0 whitespace-nowrap" title={`Read with the saved format “${saved.format.name}”`}>
+                  {saved.format.name} format
+                </Chip>
+              )}
               <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 text-xs" aria-expanded={showColumns || needsColumns} onClick={() => setShowColumns((v) => !v)}>
                 Columns <ChevronDown className={cn('size-3 transition-transform', showColumns && 'rotate-180')} />
               </Button>
               {!customerLocked && !customerId && customer && (
                 <div className="ml-auto flex items-center gap-2">
-                  <span className="text-muted-foreground">{match.data?.customerId && !chosenCustomer ? 'Customer, found from the trips' : 'Customer'}</span>
+                  <span className="text-muted-foreground">{chosenCustomer ? 'Customer' : saved?.customerId ? 'Customer, known from the format' : 'Customer, found from the trips'}</span>
                   <div className="w-64"><CustomerPicker customers={customers} value={customer} onChange={(id) => { setChosenCustomer(id); setAnswers(noAnswers()); }} unbilled={unbilled} /></div>
                 </div>
               )}
@@ -255,6 +292,7 @@ export function SheetImportDialog({
                       <Select
                         value={columns[f.key] === undefined ? NONE : String(columns[f.key])}
                         onValueChange={(v) => {
+                          setChangedColumns(true);
                           setColumns((c) => {
                             const next: SheetColumns = { ...c };
                             // One column is one thing: taking it from another field empties that one
@@ -294,6 +332,14 @@ export function SheetImportDialog({
                 <span className="flex-1" />
                 {priceButton('sheet', `Use sheet ${priceRows.length === 1 ? 'price' : 'prices'}`)}
                 {priceButton('trip', `Keep trip ${priceRows.length === 1 ? 'price' : 'prices'}`)}
+              </div>
+            )}
+            {theirDraft && file && (
+              <div className={cn('flex flex-wrap items-center gap-2 border-b px-5 py-2 text-xs', TONE_CLASSES.info.bg, TONE_CLASSES.info.fg)}>
+                <FileSpreadsheet className="size-3.5 shrink-0" />
+                <span><span className="font-semibold">This sheet belongs to draft {theirDraft.draft_on}.</span> Open that draft to update it with the sheet.</span>
+                <span className="flex-1" />
+                <Button type="button" size="sm" className="h-7 bg-brand text-xs text-white hover:bg-brand-hover" onClick={() => onOpenDraft(theirDraft.draft_id as string, file)}>Open {theirDraft.draft_on}</Button>
               </div>
             )}
             {missing.length > 0 && (

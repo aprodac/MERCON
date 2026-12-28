@@ -62,6 +62,7 @@ function toSheetTrip(t: LoadedTrip, tz: string, invoiceId: string | null): Sheet
     charges: t.charges.reduce((s, c) => s + Math.max(0, Number(c.amount) || 0), 0),
     invoiced_on: issued ? issued.ref_id ?? 'another invoice' : null,
     draft_on: draft ? draft.ref_id ?? 'another draft' : null,
+    draft_id: draft?.id ?? null,
   };
 }
 

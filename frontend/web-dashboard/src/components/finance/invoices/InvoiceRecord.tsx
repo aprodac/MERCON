@@ -203,7 +203,7 @@ export function InvoiceRecord({
             </div>
             {lines.some((l) => l.tripId) && (
               <div className="flex justify-end">
-                <InvoiceTripSheetButton invoiceId={inv.id} customerId={inv.customerId} />
+                <InvoiceTripSheetButton invoiceId={inv.id} customerId={inv.customerId} customerName={inv.customer?.name ?? 'this customer'} />
               </div>
             )}
             <div className="overflow-hidden rounded-lg border">

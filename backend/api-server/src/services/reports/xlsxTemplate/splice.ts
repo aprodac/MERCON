@@ -1,4 +1,6 @@
 import { unzipSync, zipSync } from 'fflate';
+import { fillFormulaValues } from './formulaValues';
+import { retitleMonth } from './headingMonth';
 import type { ReportFieldKey, TemplateLayout } from '@mercon/shared-types';
 import { REPORT_FIELDS_BY_SOURCE } from '@mercon/shared-types';
 import {
@@ -142,6 +144,8 @@ function escapeRegExp(str: string): string {
 
 export interface GenerateOptions {
   tokens?: Record<string, string>;
+  /** First and last month of the rows ("2026-06"): a month typed in the heading is changed to it. */
+  months?: { from: string; to: string };
 }
 
 /**
@@ -170,10 +174,30 @@ export function generateFromTemplate(
   const shared = parseSharedFormulas(sheetDataInner);
   const allRows = parseSheetDataRows(sheetDataInner);
   const beforeRows = allRows.filter((r) => r.r < layout.dataStartRow);
+  // Under a first row of instructions ("Date", "Mention Vehicle Number") the look, date format
+  // included, comes from the row after it
+  const samples = allRows.filter((r) => r.r >= layout.dataStartRow && r.r <= (layout.dataEndRow ?? 0));
+  const dateCol = layout.columns.find((c) => c.source.kind === 'field' && FIELD_TYPE[c.source.key] === 'date')?.colIndex;
+  const holdsDate = (row?: ParsedRow) => {
+    const xml = row?.cells.find((c) => c.col === dateCol)?.xml ?? '';
+    return /<v>/.test(xml) && !/\bt="/.test(xml.slice(0, xml.indexOf('>') + 1));
+  };
+  const bandStart = dateCol && !holdsDate(samples[0]) && holdsDate(samples[1]) ? samples[1].r : layout.dataStartRow;
   const bandRows: ParsedRow[] = [];
   for (let i = 0; i < layout.bandSize; i++) {
-    const found = allRows.find((r) => r.r === layout.dataStartRow + i);
-    if (found) bandRows.push(found);
+    const found = allRows.find((r) => r.r === bandStart + i);
+    // Never a row under the samples, such as their totals
+    if (found && (i === 0 || !samples.length || samples.includes(found))) bandRows.push(found);
+  }
+  // A cell left empty in the band row may not be in the file at all; its column still has to be filled
+  for (const [i, band] of bandRows.entries()) {
+    const missing = layout.columns.filter((c) => (c.source.kind === 'field' || c.source.kind === 'const') && !band.cells.some((x) => x.col === c.colIndex));
+    if (!missing.length) continue;
+    const added = missing.map(({ colIndex }): ParsedCell => ({
+      ref: `${colNumberToLetter(colIndex)}${band.r}`, col: colIndex, xml: '',
+      s: samples.flatMap((r) => r.cells).find((x) => x.col === colIndex)?.s ?? null,
+    }));
+    bandRows[i] = { ...band, cells: [...band.cells, ...added].sort((a, b) => a.col - b.col) };
   }
   if (bandRows.length === 0) {
     throw new Error(`No band rows found at row ${layout.dataStartRow} in sheet "${layout.sheetName}"`);
@@ -225,7 +249,7 @@ export function generateFromTemplate(
           // keeps its M1 start and only its end follows the block — and a
           // `SUM(M5:M6)` starting on the first sample row keeps M5 too.
           // The cached <v> is dropped so Excel recomputes on open.
-          const shiftedFormula = shiftForBlock(formula, layout.dataStartRow, delta);
+          const shiftedFormula = shiftForBlock(formula, layout.dataStartRow, delta, consumedThrough);
           return `<c r="${c.ref}"${cellStyleAttr(c.s)}><f>${shiftedFormula}</f></c>`;
         })
         .join('');
@@ -233,8 +257,16 @@ export function generateFromTemplate(
     })
     .join('');
 
-  const beforeRowsXml = beforeRows.map((r) => r.xml).join('');
-  const newSheetDataInner = beforeRowsXml + generatedRowsXml + shiftedAfterRowsXml;
+  // Heading text sits in sharedStrings.xml, which data rows can share: a changed cell gets its own copy
+  const strings = options.months && files['xl/sharedStrings.xml'] ? decoder.decode(files['xl/sharedStrings.xml']).match(/<si>[\s\S]*?<\/si>|<si\/>/g) ?? [] : [];
+  const retitle = (rowXml: string) =>
+    !options.months ? rowXml : rowXml.replace(/<c\b([^>]*)\bt="s"([^>]*)><v>(\d+)<\/v><\/c>/g, (xml, pre, post, index) => {
+      const own = strings[Number(index)]?.replace(/^<si>|<\/si>$/g, '') ?? '';
+      const next = own.replace(/(<t\b[^>]*>)([^<]*)(<\/t>)/g, (_m, open, text, close) => open + retitleMonth(text, options.months!.from, options.months!.to) + close);
+      return next === own ? xml : `<c${pre}t="inlineStr"${post}><is>${next}</is></c>`;
+    });
+  const beforeRowsXml = beforeRows.map((r) => retitle(r.xml)).join('');
+  const newSheetDataInner = fillFormulaValues(beforeRowsXml + generatedRowsXml + shiftedAfterRowsXml);
 
   sheetXml = sheetXml.replace(sheetDataMatch[0], `<sheetData>${newSheetDataInner}</sheetData>`);
 

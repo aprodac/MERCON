@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { describe, expect, it } from 'vitest';
 import type { SheetMatch, SheetTrip } from '@/services/financeService';
-import { headerField, linesOf, noAnswers, planSheet, readInvoiceSheet, readTab, sheetDate, sheetNumber, sheetResult, typedDescription, type SheetLine } from './invoiceSheet';
+import { headerField, linesOf, noAnswers, planSheet, readInvoiceSheet, readTab, savedFormatOf, sheetDate, sheetNumber, sheetResult, typedDescription, type SheetLine } from './invoiceSheet';
 
 const fileOf = async (fill: (ws: ExcelJS.Worksheet) => void, name = 'sheet.xlsx') => {
   const wb = new ExcelJS.Workbook();
@@ -90,5 +90,34 @@ describe('planning', () => {
   });
   it('unticked rows add nothing', () => {
     expect(sheetResult(planSheet([line(5)], [m(5, 'ready', trip('1'))], { ...noAnswers(), off: new Set([5]) }))).toEqual({ trips: [], typed: [], prices: [] });
+  });
+});
+
+describe('a sheet made with a customer’s saved format', () => {
+  const titles = ['月份month', '日期 Date', '单号 Shipment No', 'Destination', 'Vehicle number', 'Amount'];
+  const field = (key: string) => ({ kind: 'field' as const, key: key as any });
+  const format = (customerId: string | null, headers = titles) => ({
+    name: 'Extra trips', customerId, source: 'trips',
+    layout: {
+      sheetName: 'extra', headerRowIdx: 1, dataStartRow: 2, dataEndRow: 3, bandSize: 1,
+      columns: ['month', 'date', 'awb_number', 'destination_local', 'vehicle_plate', 'total_amount'].map((k, i) => ({ colIndex: i + 1, headerText: headers[i], source: field(k) })),
+    },
+  });
+  const row = ['DECEMBER', '2026-12-04', null, 'Riyadh Local (round trip)', 'SRA-6706', 650];
+  const tab = (headers = titles, cells = row) => readTab('extra', [headers, cells])!;
+
+  it('knows the customer, and that Amount already holds the extra charges', () => {
+    const hit = savedFormatOf(tab(), [format('c1')], '')!;
+    expect(hit.customerId).toBe('c1');
+    expect(linesOf(tab(), hit.columns).lines[0]).toMatchObject({ date: '2026-12-04', plate: 'SRA-6706', amount: 650, amount_is_total: true });
+  });
+  it('still reads it when they added a column', () => {
+    const wider = tab(['Checked', ...titles], ['yes', ...row] as any);
+    expect(linesOf(wider, savedFormatOf(wider, [format('c1')], '')!.columns).lines[0]).toMatchObject({ plate: 'SRA-6706', amount: 650 });
+  });
+  it('does not guess a customer two share the layout with, nor use another customer’s', () => {
+    expect(savedFormatOf(tab(), [format('c1'), format('c2')], '')!.customerId).toBeNull();
+    expect(savedFormatOf(tab(), [format('c1')], 'c2')).toBeNull();
+    expect(savedFormatOf(tab(['Date', 'Trip', 'Amount', 'To', 'AWB', 'Truck']), [format('c1')], '')).toBeNull();
   });
 });

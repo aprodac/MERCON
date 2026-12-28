@@ -34,6 +34,8 @@ export interface SheetTrip {
   invoiced_on: string | null;
   /** Another draft it is a line of. */
   draft_on: string | null;
+  /** That draft's id, to open it. */
+  draft_id?: string | null;
 }
 
 export type SheetMatchStatus =
@@ -161,7 +163,12 @@ export function matchSheet(rows: SheetRow[], trips: SheetTrip[], customerId: str
   found.forEach((list, i) => {
     if (list.length === 1) return;
     const free = list.filter((t) => !taken.has(t.id));
-    settle(i, free);
+    // The same truck, day and price twice (two local runs), and a row for each: which is which changes nothing
+    const row = rows[i];
+    const alike = free.length > 1 && !codeKey(row.ref) && !codeKey(row.awb) && row.amount != null
+      && free.every((t) => t.date === row.date && t.charges === free[0].charges && Math.abs((sheetPrice(row, t) ?? -1) - t.billing) < 0.005);
+    const same = (j: number) => !out[j] && rows[j].date === row.date && samePlate(rows[j].plate, row.plate) && rows[j].amount === row.amount;
+    settle(i, alike && rows.filter((_r, j) => same(j)).length >= free.length ? free.slice(0, 1) : free);
   });
   return out;
 }

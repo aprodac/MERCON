@@ -344,6 +344,10 @@ export const TRIP_REPORT_FIELDS = [
   { key: 'balance_amount', label: 'Balance amount', type: 'money' },
   { key: 'status', label: 'Trip status', type: 'string' },
   { key: 'rate_category', label: 'Line type', type: 'string' },
+  { key: 'billing_type', label: 'Monthly / Extra', type: 'string' },
+  { key: 'month', label: 'Month name, e.g. JUNE', type: 'string' },
+  { key: 'vehicle_size', label: 'Truck size, e.g. 10 TON', type: 'string' },
+  { key: 'destination_local', label: 'Dropoff, or “City Local (round trip)” inside one city', type: 'string' },
 ] as const;
 export type TripReportFieldKey = (typeof TRIP_REPORT_FIELDS)[number]['key'];
 
