@@ -5,7 +5,7 @@
  *   invoice hash      = base64( SHA-256( canonical XML without UBLExtensions, cac:Signature, QR ) )
  *   signature         = base64( ECDSA-SHA256( invoice hash bytes ) )
  *   certificate hash  = base64( hex( SHA-256( certificate base64 text ) ) )
- *   signed properties = base64( hex( SHA-256( canonical xades:SignedProperties ) ) )
+ *   signed properties = base64( hex( SHA-256( xades:SignedProperties as ZATCA serialises it ) ) )
  *   QR (TLV, base64)  = 1 seller · 2 VAT no · 3 time · 4 total · 5 VAT · 6 hash · 7 signature ·
  *                       8 public key · 9 certificate signature (simplified only)
  */
@@ -94,23 +94,38 @@ const XADES = 'http://uri.etsi.org/01903/v1.3.2#';
 const SHA256 = 'http://www.w3.org/2001/04/xmlenc#sha256';
 
 /**
- * xades:SignedProperties. `forDigest` adds the ds namespace on each ds element — what an
- * inclusive C14N of this element renders, since `ds` is declared on an ancestor — matching the
- * Fatoora SDK's own signed-properties digest input.
+ * xades:SignedProperties, laid out like the Fatoora SDK's own output (the whitespace matters).
+ *
+ * To check a simplified invoice, ZATCA serialises this element out of the document we send and
+ * hashes that text. Its serializer keeps our whitespace, declares the namespaces on the elements
+ * that use them and writes the empty DigestMethod self-closed, so `forDigest` renders exactly
+ * that. The C14N form (`<ds:DigestMethod …></ds:DigestMethod>`) gives another hash and fails with
+ * "signed-properties-hashing". Sandbox and standard invoices don't check it; Simulation does.
  */
 function signedProperties(signingTime: string, certHash: string, issuer: string, serial: string, forDigest: boolean): string {
+  const xades = forDigest ? ` xmlns:xades="${XADES}"` : '';
   const ds: Record<string, string> = forDigest ? { 'xmlns:ds': DS } : {};
-  return el('xades:SignedProperties', forDigest ? { 'xmlns:xades': XADES, Id: 'xadesSignedProperties' } : { Id: 'xadesSignedProperties' },
-    el('xades:SignedSignatureProperties', null,
-      t('xades:SigningTime', signingTime),
-      el('xades:SigningCertificate', null,
-        el('xades:Cert', null,
-          el('xades:CertDigest', null,
-            el('ds:DigestMethod', { ...ds, Algorithm: SHA256 }),
-            t('ds:DigestValue', certHash, ds)),
-          el('xades:IssuerSerial', null,
-            t('ds:X509IssuerName', issuer, ds),
-            t('ds:X509SerialNumber', serial, ds))))));
+  const digestMethod = forDigest ? `<ds:DigestMethod xmlns:ds="${DS}" Algorithm="${SHA256}"/>` : el('ds:DigestMethod', { Algorithm: SHA256 });
+  const line = (depth: number, xml: string) => `\n${' '.repeat(32 + depth * 4)}${xml}`;
+  return [
+    `<xades:SignedProperties${xades} Id="xadesSignedProperties">`,
+    line(1, '<xades:SignedSignatureProperties>'),
+    line(2, t('xades:SigningTime', signingTime)),
+    line(2, '<xades:SigningCertificate>'),
+    line(3, '<xades:Cert>'),
+    line(4, '<xades:CertDigest>'),
+    line(5, digestMethod),
+    line(5, t('ds:DigestValue', certHash, ds)),
+    line(4, '</xades:CertDigest>'),
+    line(4, '<xades:IssuerSerial>'),
+    line(5, t('ds:X509IssuerName', issuer, ds)),
+    line(5, t('ds:X509SerialNumber', serial, ds)),
+    line(4, '</xades:IssuerSerial>'),
+    line(3, '</xades:Cert>'),
+    line(2, '</xades:SigningCertificate>'),
+    line(1, '</xades:SignedSignatureProperties>'),
+    line(0, '</xades:SignedProperties>'),
+  ].join('');
 }
 
 function ublExtensions(p: { invoiceHash: string; propsHash: string; signature: string; certificate: string; props: string }): string {

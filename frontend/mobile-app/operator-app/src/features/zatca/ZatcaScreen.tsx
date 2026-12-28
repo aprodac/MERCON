@@ -34,7 +34,7 @@ const STEP_FOR_STATUS: Record<ZatcaStatus['status'], StepId> = {
 };
 const ENVIRONMENTS: { value: ZatcaEnvironment; title: string; desc: string }[] = [
   { value: 'Sandbox', title: 'Sandbox', desc: 'ZATCA’s developer test system. Nothing is reported.' },
-  { value: 'Simulation', title: 'Simulation', desc: 'Rehearsal with the real VAT registration. Not legally reported.' },
+  { value: 'Simulation', title: 'Simulation', desc: 'Rehearsal with the real VAT registration. Your invoices are not sent.' },
   { value: 'Production', title: 'Production', desc: 'Live. Every invoice is cleared or reported to ZATCA.' },
 ];
 const INVOICE_TYPES: { value: ZatcaInvoiceTypes; title: string; desc: string }[] = [
@@ -118,8 +118,8 @@ export default function ZatcaScreen() {
 
         {step === 'details' ? <DetailsStep status={s} onSaved={(n) => onStatus(n, 'Business details saved')} onError={setToast} /> : null}
         {step === 'connect' ? <ConnectStep status={s} onConnected={(n) => onStatus(n, 'Connected — ZATCA issued the compliance certificate')} onError={onError} /> : null}
-        {step === 'checks' ? <ChecksStep status={s} onDone={(n) => onStatus(n, n.status === 'ComplianceChecked' ? 'All checks passed — request the production certificate' : 'Some checks failed — see the reasons')} onError={onError} /> : null}
-        {step === 'live' ? <LiveStep status={s} onActivated={(n) => onStatus(n, 'Production certificate received')} onError={onError} /> : null}
+        {step === 'checks' ? <ChecksStep status={s} onDone={(n) => onStatus(n, n.status === 'ComplianceChecked' ? (n.environment === 'Production' ? 'All checks passed — request the production certificate' : 'All checks passed') : 'Some checks failed — see the reasons')} onError={onError} /> : null}
+        {step === 'live' ? <LiveStep status={s} onActivated={(n) => onStatus(n, n.environment === 'Production' ? 'Production certificate received' : 'Test certificate received')} onError={onError} /> : null}
 
         {s.status !== 'NotStarted' && s.status !== 'ProfileSaved' ? (
           <TouchableOpacity style={st.reset} onPress={() => { tap(); setResetOpen(true); }} accessibilityRole="button">
@@ -306,22 +306,26 @@ function ChecksStep({ status, onDone, onError }: { status: ZatcaStatus; onDone: 
 
 function LiveStep({ status, onActivated, onError }: { status: ZatcaStatus; onActivated: (s: ZatcaStatus) => void; onError: (e: unknown) => void }) {
   const [busy, setBusy] = useState(false);
+  const isTest = status.environment !== 'Production';
+  const testHint = <Text style={f.hint}>{status.environment} is a test: your invoices are not sent to ZATCA. To go live, reset the connection, choose Production and connect with a new OTP from the main Fatoora portal.</Text>;
   if (status.status === 'Active') {
     return (
       <>
         <Heading title={status.environment === 'Production' ? 'Live with ZATCA' : `Certified in ${status.environment}`} />
         <Card>
-          <InfoRow label="Production certificate" value={status.productionIssuedAt ? ymdText(riyadhYmd(status.productionIssuedAt)) : '—'} />
+          <InfoRow label={isTest ? 'Test certificate' : 'Production certificate'} value={status.productionIssuedAt ? ymdText(riyadhYmd(status.productionIssuedAt)) : '—'} />
           <InfoRow label="Expires" value={status.certificateExpiresAt ? ymdText(riyadhYmd(status.certificateExpiresAt)) : '—'} />
           <InfoRow label="Invoices signed" value={String(status.invoicesIssued)} last />
         </Card>
+        {isTest ? testHint : null}
       </>
     );
   }
   const go = async () => { setBusy(true); try { onActivated(await zatcaApi.activate()); } catch (e) { onError(e); } finally { setBusy(false); } };
   return (
-    <Section icon={Rocket} tone="green" title="Request the production certificate">
-      <Text style={st.text}>After ZATCA accepts the sample invoices, this asks for the certificate every live invoice is signed with.</Text>
+    <Section icon={Rocket} tone="green" title={isTest ? 'Request the test certificate' : 'Request the production certificate'}>
+      <Text style={st.text}>{isTest ? 'Optional: rehearses the last step of going live. Passing the compliance checks is enough.' : 'After ZATCA accepts the sample invoices, this asks for the certificate every live invoice is signed with.'}</Text>
+      {isTest ? testHint : null}
       <View style={{ flexDirection: 'row' }}>
         <BigButton label="Request certificate" icon={Rocket} busy={busy} disabled={status.status !== 'ComplianceChecked'} onPress={go} />
       </View>

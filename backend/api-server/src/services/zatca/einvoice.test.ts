@@ -5,7 +5,8 @@ import path from 'node:path';
 import { describe, test } from 'node:test';
 import { certificateInfo, invoiceHash, signDocument } from './signing';
 import { FIRST_PIH, buildUbl, documentTotals, type ZatcaDocument } from './ubl';
-import { buyerAddressGaps } from './einvoicing';
+import { buyerAddressGaps, sendsRealDocuments, submitCreditNoteToZatca, submitInvoiceToZatca } from './einvoicing';
+import { prisma } from '../../db';
 
 // ZATCA developer-portal test certificate (the one every sandbox onboarding gets; no secret in it)
 const TOKEN = fs.readFileSync(path.resolve(__dirname, '../../../test-fixtures/zatca/sandbox-certificate.txt'), 'utf8').trim();
@@ -22,6 +23,38 @@ const doc = (over: Partial<ZatcaDocument> = {}): ZatcaDocument => ({
     { name: 'Waiting charge', quantity: 3, price: 75, net: 202.5, taxPercent: 15, tax: 30.38 },
   ],
   ...over,
+});
+
+describe('test connections never touch real documents', () => {
+  test('only an active Production connection sends', () => {
+    assert.equal(sendsRealDocuments({ status: 'Active', environment: 'Production' }), true);
+    assert.equal(sendsRealDocuments({ status: 'ComplianceChecked', environment: 'Production' }), false);
+    assert.equal(sendsRealDocuments({ status: 'Active', environment: 'Simulation' }), false);
+    assert.equal(sendsRealDocuments({ status: 'Active', environment: 'Sandbox' }), false);
+  });
+  for (const environment of ['Sandbox', 'Simulation', 'Production'] as const) {
+    test(`${environment}, active: documents are ${environment === 'Production' ? 'picked up' : 'left alone'}`, async (t) => {
+      let reads = 0;
+      const read = async () => { reads += 1; throw new Error('document read'); };
+      const stub = (model: object, name: string, value: unknown) => {
+        const before = (model as any)[name];
+        (model as any)[name] = value;
+        t.after(() => { (model as any)[name] = before; });
+      };
+      stub(prisma.zatcaConfig, 'findUnique', async () => ({ status: 'Active', environment }));
+      stub(prisma.invoice, 'findUniqueOrThrow', read);
+      stub(prisma.creditNote, 'findUniqueOrThrow', read);
+      if (environment === 'Production') {
+        await assert.rejects(submitInvoiceToZatca('x'), /document read/);
+        await assert.rejects(submitCreditNoteToZatca('x'), /document read/);
+        assert.equal(reads, 2);
+      } else {
+        assert.equal(await submitInvoiceToZatca('x'), null);
+        assert.equal(await submitCreditNoteToZatca('x'), null);
+        assert.equal(reads, 0);
+      }
+    });
+  }
 });
 
 describe('ZATCA UBL document', () => {
@@ -53,7 +86,7 @@ describe('ZATCA UBL document', () => {
 describe('ZATCA signing', () => {
   test('the hash leaves out the signature block, cac:Signature and the QR', () => {
     const s = signDocument(doc(), { binarySecurityToken: TOKEN, privateKeyPem: KEY });
-    const pure = s.xml.replace(/<ext:UBLExtensions>.*?<\/ext:UBLExtensions>/, '').replace(/<cac:AdditionalDocumentReference><cbc:ID>QR<\/cbc:ID>.*?<\/cac:AdditionalDocumentReference>/, '').replace(/<cac:Signature>.*?<\/cac:Signature>/, '');
+    const pure = s.xml.replace(/<ext:UBLExtensions>[\s\S]*?<\/ext:UBLExtensions>/, '').replace(/<cac:AdditionalDocumentReference><cbc:ID>QR<\/cbc:ID>.*?<\/cac:AdditionalDocumentReference>/, '').replace(/<cac:Signature>.*?<\/cac:Signature>/, '');
     assert.equal(invoiceHash(pure), s.hash);
   });
   test('the signature verifies over the hash with the signing key', () => {
@@ -65,6 +98,20 @@ describe('ZATCA signing', () => {
     const tags = (qr: string) => { const b = Buffer.from(qr, 'base64'); const out: number[] = []; for (let i = 0; i < b.length; i += 2 + b[i + 1]) out.push(b[i]); return out; };
     assert.deepEqual(tags(signDocument(doc(), { binarySecurityToken: TOKEN, privateKeyPem: KEY }).qr), [1, 2, 3, 4, 5, 6, 7, 8]);
     assert.deepEqual(tags(signDocument(doc({ simplified: true, buyer: null }), { binarySecurityToken: TOKEN, privateKeyPem: KEY }).qr), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+  test('signed properties digest: matches the block in the document as ZATCA serialises it', () => {
+    const { xml } = signDocument(doc({ simplified: true, buyer: null }), { binarySecurityToken: TOKEN, privateKeyPem: KEY });
+    const embedded = /<xades:SignedProperties [\s\S]*<\/xades:SignedProperties>/.exec(xml)![0];
+    // What ZATCA's (Java) serializer makes of it: whitespace kept, namespaces declared, empty element self-closed
+    const serialised = embedded
+      .replace('<xades:SignedProperties ', '<xades:SignedProperties xmlns:xades="http://uri.etsi.org/01903/v1.3.2#" ')
+      .replace(/<ds:(\w+)/g, '<ds:$1 xmlns:ds="http://www.w3.org/2000/09/xmldsig#"')
+      .replace('></ds:DigestMethod>', '/>');
+    assert.ok(serialised.includes('Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>\n'));
+    assert.ok(serialised.includes('\n                                    <xades:SignedSignatureProperties>\n'));
+    const digest = Buffer.from(crypto.createHash('sha256').update(serialised).digest('hex')).toString('base64');
+    const sent = /URI="#xadesSignedProperties">.*?<ds:DigestValue>([^<]+)</.exec(xml)![1];
+    assert.equal(sent, digest);
   });
   test('certificate details: issuer, decimal serial, SHA-256 hex digest', () => {
     const c = certificateInfo(TOKEN);

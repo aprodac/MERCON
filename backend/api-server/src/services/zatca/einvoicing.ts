@@ -4,7 +4,7 @@
  * - Compliance checks (onboarding step 3): one signed sample of every document type the
  *   certificate covers is sent to ZATCA's compliance API with the compliance certificate. All
  *   passing moves the connection to ComplianceChecked, which unlocks the production certificate.
- * - Invoices and credit notes, once the connection is Active: each document is signed and sent
+ * - Invoices and credit notes, once the connection is Active in Production: each document is signed and sent
  *   before it is issued — standard (B2B, customer has a VAT number) to clearance, simplified (B2C)
  *   to reporting. ZATCA's answer is stored on the document; a rejection leaves an invoice a draft.
  *
@@ -139,10 +139,17 @@ export async function runComplianceChecks(userId?: string): Promise<ZatcaConfig>
 
 /* ───────── Live documents ───────── */
 
-/** Is e-invoicing live (production certificate in hand)? */
+/**
+ * Only a Production connection may touch real documents. Sandbox and Simulation also end up
+ * Active, but an invoice cleared there would be locked here and never reach the real ZATCA.
+ */
+export const sendsRealDocuments = (c: Pick<ZatcaConfig, 'status' | 'environment'>): boolean =>
+  c.status === 'Active' && c.environment === 'Production';
+
+/** The connection, when e-invoicing is live (production certificate, Production environment). */
 export async function zatcaLive(): Promise<ZatcaConfig | null> {
   const c = await prisma.zatcaConfig.findUnique({ where: { id: SINGLETON } });
-  return c?.status === 'Active' ? c : null;
+  return c && sendsRealDocuments(c) ? c : null;
 }
 
 interface Outcome { uuid: string; icv: number; hash: string; status: string; qr: string; xml: string; messages: string[] }
@@ -155,7 +162,7 @@ async function submitChained(build: (icv: number, pih: string, uuid: string) => 
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "ZatcaConfig" WHERE id = ${SINGLETON} FOR UPDATE`;
     const c = await tx.zatcaConfig.findUniqueOrThrow({ where: { id: SINGLETON } });
-    if (c.status !== 'Active') throw new ZatcaRejectedError('ZATCA e-invoicing is not live on this server', []);
+    if (!sendsRealDocuments(c)) throw new ZatcaRejectedError('ZATCA e-invoicing is not live on this server', []);
     const cert = liveCertificate(c);
     const icv = c.invoiceCounter + 1;
     const pih = c.previousInvoiceHash || FIRST_PIH;
