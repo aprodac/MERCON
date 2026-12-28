@@ -11,6 +11,7 @@ import { repairStopOrder } from '../services/stopOrder';
 import { rehomeStopPhotos, repairStopPhotos } from '../services/stopPhotos';
 import { confirmTripTimes, updateTripStopsRoute } from '../controllers/tripController';
 import { logEntryToStopBody } from '../schemas';
+import { PENDING_SEND_WHERE, repairStuckChecks } from '../services/timesToCheck';
 import { asCheckDocs, onLiveStops, tripLogEntries } from '@mercon/shared-types';
 
 const tag = `tlp${Date.now()}`;
@@ -325,5 +326,31 @@ describe('trip log placement (database)', () => {
     assert.deepEqual(await seen(), [riyadh.id, bahah.id]);
     assert.equal((await metaOf(t.id, d.id)).status, 'PendingReview');
     assert.equal(await rehomeStopPhotos(prisma, t.id), 0, 'nothing left to do');
+  });
+
+  it('a delay video leaves Check timestamp, a screenshot on no stop can be checked (TRP-0719)', async () => {
+    const t = await mkTrip([['Riyadh', 'Pickup'], ['Jeddah', 'Dropoff']]);
+    const mk = (name: string, mime_type: string, meta: object) => prisma.document.create({ data: {
+      entity_type: 'Trip', entity_id: t.id, file_url: `/uploads/${tag}-${name}`, mime_type, createdAt: new Date(at(1)), ai_extracted_json: { source: 'external_app_screenshot', ...meta },
+    } });
+    const delay = await mk('delay.mp4', 'video/mp4', { operation: 'delay' });
+    const loose = await mk('loose.jpg', 'image/jpeg', { operation: 'pickup' });
+    const onStop = await mk('stop.jpg', 'image/jpeg', { operation: 'delivery', stop_id: t.stops[1].id });
+    const queue = async () => (await prisma.document.findMany({ where: { ...PENDING_SEND_WHERE, entity_id: t.id } })).map((d) => d.id).sort();
+    assert.equal((await queue()).length, 3);
+
+    // What was wrong: saving the trip's times never cleared the two that are on no stop.
+    const res: any = { status: () => res, json: () => res };
+    await confirmTripTimes({ params: { id: t.id }, body: { stops: [], keep_pending_stop_ids: [t.stops[1].id] } } as any, res);
+    assert.equal((await queue()).length, 3);
+
+    assert.deepEqual(await repairStuckChecks(prisma), { delays: 1, sends: 1 });
+    assert.deepEqual(await queue(), [loose.id, onStop.id].sort());
+    const kept = (await prisma.document.findUnique({ where: { id: delay.id } }))!;
+    assert.equal((kept.ai_extracted_json as any).operation, 'delay');
+    assert.equal(kept.deletedAt, null, 'the video stays on the trip');
+    await placeLogEntry(t.id, loose.id, { action: 'attach', stop_id: t.stops[0].id, arrive_at: at(1) });
+    assert.deepEqual(await queue(), [onStop.id]);
+    assert.deepEqual(await repairStuckChecks(prisma), { delays: 0, sends: 0 });
   });
 });

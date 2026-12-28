@@ -39,7 +39,7 @@ const STEP_FOR_STATUS: Record<ZatcaStatus['status'], StepId> = {
 
 const ENVIRONMENTS: { value: ZatcaEnvironment; title: string; desc: string }[] = [
   { value: 'Sandbox', title: 'Sandbox', desc: 'ZATCA’s developer test system. Nothing is reported.' },
-  { value: 'Simulation', title: 'Simulation', desc: 'Rehearsal with the real VAT registration. Not legally reported.' },
+  { value: 'Simulation', title: 'Simulation', desc: 'Rehearsal with the real VAT registration. Your invoices are not sent.' },
   { value: 'Production', title: 'Production', desc: 'Live. Every invoice is cleared or reported to ZATCA.' },
 ];
 
@@ -428,7 +428,7 @@ function ChecksStep({ status, onChecked }: { status: ZatcaStatus; onChecked: (s:
   const run = useMutation({
     mutationFn: () => zatcaService.runComplianceChecks(),
     onSuccess: (next) => {
-      toast[next.status === 'ComplianceChecked' ? 'success' : 'error'](next.status === 'ComplianceChecked' ? 'All checks passed — request the production certificate' : 'Some checks failed — see the reasons');
+      toast[next.status === 'ComplianceChecked' ? 'success' : 'error'](next.status === 'ComplianceChecked' ? (next.environment === 'Production' ? 'All checks passed — request the production certificate' : 'All checks passed') : 'Some checks failed — see the reasons');
       onChecked(next);
     },
     onError: (err) => {
@@ -491,11 +491,18 @@ function LiveStep({ status, onActivated }: { status: ZatcaStatus; onActivated: (
   const activate = useMutation({
     mutationFn: zatcaService.activateProduction,
     onSuccess: (next) => {
-      toast.success('Production certificate issued');
+      toast.success(next.environment === 'Production' ? 'Production certificate issued' : 'Test certificate issued');
       onActivated(next);
     },
     onError: (err) => toast.error(extractApiErrorMessage(err)),
   });
+
+  const isTest = status.environment !== 'Production';
+  const testNotice = (
+    <Notice tone="warning" title={`${status.environment} is a test: your invoices are not sent to ZATCA`} className="mt-5 mb-0">
+      To go live, use <strong>Reset connection</strong>, choose Production, then connect with a new OTP from the main Fatoora portal.
+    </Notice>
+  );
 
   if (status.status === 'Active') {
     return (
@@ -507,15 +514,19 @@ function LiveStep({ status, onActivated }: { status: ZatcaStatus; onActivated: (
             ['Invoices issued', String(status.invoicesIssued)],
           ]}
         />
+        {isTest && testNotice}
       </StepCard>
     );
   }
 
   return (
-    <StepCard icon={<Rocket size={18} />} title="Request the production certificate">
+    <StepCard icon={<Rocket size={18} />} title={isTest ? 'Request the test certificate' : 'Request the production certificate'}>
       <p className="text-sm text-[#6E6E80]">
-        Once ZATCA has accepted the samples, this exchanges the compliance certificate for the certificate that signs real invoices.
+        {isTest
+          ? 'Optional: rehearses the last step of going live. Passing the compliance checks is enough.'
+          : 'Once ZATCA has accepted the samples, this exchanges the compliance certificate for the certificate that signs real invoices.'}
       </p>
+      {isTest && testNotice}
       <div className="mt-5 flex justify-end">
         <Btn
           label="Request certificate"

@@ -20,6 +20,7 @@ import { splitDelayReason } from '../utils/delayReason';
 import { isUuid } from '../utils/uuid';
 import { deliveryPunctuality, historyFinishedAt } from '../services/driverPerformance';
 import { canResumeTripLog, countLogSends, knockedOffTripLog, runsAsTripLog, stopPhotosAsSends } from '../services/tripLogState';
+import { isDelayReport } from '../services/timesToCheck';
 import { TRIP_LOG_OPERATION, TRIP_LOG_STATE, TRIP_LOG_UNDO_MINUTES, canUndoTripLogEntry, tripLogEntries, usesTripLog } from '@mercon/shared-types';
 import { DAY_QUEUE_STATUSES, deploymentTimezone, findTripAhead, findTripOnTheRoad, isOnTheRoad, isWaitingToStart, orderDriverQueue, tripAheadIn, tripLogFinishAllowed, tripLogFinishProblem, tripWaitingError } from '../services/sameDayTrips';
 
@@ -644,7 +645,7 @@ export const uploadTripPhoto = async (req: Request, res: Response) => {
           leg_index: leg_index !== undefined ? Number(leg_index) : undefined,
           operation: operation || undefined,
           stop_id: resolvedStopId,
-          source: isExternalAppEvidence ? 'external_app_screenshot' : undefined,
+          source: isExternalAppEvidence && !isDelayReport(operation) ? 'external_app_screenshot' : undefined,
           log_entry: logEntry ?? undefined,
           place: logPlace ?? undefined,
         },
