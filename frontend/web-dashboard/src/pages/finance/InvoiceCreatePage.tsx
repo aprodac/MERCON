@@ -44,6 +44,7 @@ import {
   type DraftHeader,
   type DraftLine,
 } from '@/lib/finance/invoiceDraft';
+import { groupTrips, isPeriodNote, periodNote, type BillKind } from '@/lib/finance/billPeriod';
 import type { SheetResult } from '@/lib/finance/invoiceSheet';
 import { tripAmount, tripBillable, tripCharges, tripLineDescription, tripRef } from '@/lib/finance/tripBilling';
 import type { Account, Invoice } from '@mercon/shared-types';
@@ -180,6 +181,7 @@ export default function InvoiceCreatePage() {
 
   const onInvoice = useMemo(() => new Set(lines.filter((l) => l.tripId).map((l) => l.tripId as string)), [lines]);
   const remainingTrips = customerTrips.filter((t) => tripAmount(t) > 0 && !onInvoice.has(t.id));
+  const billGroups = useMemo(() => groupTrips(customerTrips), [customerTrips]);
   const remaining = { count: remainingTrips.length, amount: remainingTrips.reduce((s, t) => s + tripBillable(t), 0) };
 
   // Every trip on the invoice brings its extra charges as lines of their own: ticked (billed)
@@ -236,9 +238,12 @@ export default function InvoiceCreatePage() {
     });
     touch();
   };
-  const addAllTrips = () => {
-    setTripSelection([...onInvoice, ...remainingTrips.map((t) => t.id)]);
-    toast.success(`${remainingTrips.length} ${remainingTrips.length === 1 ? 'trip' : 'trips'} added`);
+  const addPeriod = (tripIds: string[], month: string, kind: BillKind) => {
+    setTripSelection([...onInvoice, ...tripIds]);
+    // Say which month the invoice is for, unless a note was typed
+    const note = periodNote(month, kind);
+    setNotes((n) => (note && (!n.trim() || n === DEFAULT_NOTES || isPeriodNote(n)) ? note : n));
+    toast.success(`${tripIds.length} ${tripIds.length === 1 ? 'trip' : 'trips'} added`);
   };
   const applySheet = async (r: SheetResult) => {
     // Prices may have just changed on the trips, so load them again before showing the lines
@@ -540,7 +545,9 @@ export default function InvoiceCreatePage() {
                 onPickTrips={() => setPickerOpen(true)}
                 onImport={() => setSheetOpen(true)}
                 loadingTrips={isLoadingTrips}
-                onAddAllTrips={addAllTrips}
+                groups={billGroups}
+                today={today}
+                onAddPeriod={addPeriod}
                 customerChosen={Boolean(customerId)}
                 unbilled={remaining}
               />

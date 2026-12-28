@@ -16,7 +16,7 @@ import { reportTemplateService, type ReportTemplateSummary } from '@/services/re
  * list many customers want alongside the invoice. Formats are set up on the
  * customer page (Customer → Excel exports); only trips formats apply here.
  */
-export function InvoiceTripSheetButton({ invoiceId, customerId }: { invoiceId: string; customerId: string }) {
+export function InvoiceTripSheetButton({ invoiceId, customerId, compact = false }: { invoiceId: string; customerId: string; compact?: boolean }) {
   const enabled = useModuleEnabled('company-reports');
   const [busyId, setBusyId] = useState<string | null>(null);
   const { data: allFormats, isError } = useQuery({
@@ -46,9 +46,11 @@ export function InvoiceTripSheetButton({ invoiceId, customerId }: { invoiceId: s
   if (formats.length === 0) {
     return (
       <div className="flex items-center gap-3">
-        <Link to={`/customers/${customerId}?tab=exports`} className="text-[11px] text-muted-foreground hover:text-foreground hover:underline">
-          Use this customer’s own layout
-        </Link>
+        {!compact && (
+          <Link to={`/customers/${customerId}?tab=exports`} className="text-[11px] text-muted-foreground hover:text-foreground hover:underline">
+            Use this customer’s own layout
+          </Link>
+        )}
         <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" disabled={!!busyId} onClick={() => download(null)} title="The trips on this invoice, to send for confirmation">
           {icon} Excel for customer
         </Button>

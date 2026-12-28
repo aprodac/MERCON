@@ -14,6 +14,7 @@ if (!process.env.DATABASE_URL) process.env.DATABASE_URL = 'postgresql://postgres
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { prisma } from '../db';
+import { getUnbilledTrips } from '../controllers/invoiceController';
 import { applySheetPrices, matchInvoiceSheet } from '../controllers/invoiceSheetController';
 
 async function call(handler: any, body: any): Promise<{ status: number; body: any }> {
@@ -70,5 +71,20 @@ test('a confirmed sheet', async (t) => {
     assert.equal(res.body.data.changed, 1);
     assert.equal(await price(1), 900);
   });
+  await t.test('the ready-to-bill list splits trips by loading month in Riyadh, and monthly or extra', async () => {
+    const c = await prisma.customer.create({ data: { name: `Month Customer ${ts}`, contact_phone: '+966500000013' } });
+    const add = (n: number, at: string, type: string, amount: number) =>
+      prisma.trip.create({ data: { ref_id: `TRP-M${n}-${ts}`, customerId: c.id, status: 'Completed', operation_type: type, billing_amount: amount, actual_start: new Date(at) } });
+    await add(1, '2026-05-31T20:00:00Z', 'Monthly', 100);
+    await add(2, '2026-05-31T22:00:00Z', 'MONTHLY', 200); // 1 June in Riyadh
+    await add(3, '2026-06-02T09:00:00Z', 'Extra', 300);
+    await add(4, '2026-06-03T09:00:00Z', 'EXTRA', 0);
+    const res = await call(getUnbilledTrips, {});
+    const row = res.body.data.customers.find((x: any) => x.customer_id === c.id);
+    const got = row.groups.map((g: any) => [g.month, g.kind, g.trip_ids.length, g.amount, g.missing_amount]).sort();
+    assert.deepEqual(got, [['2026-05', 'Monthly', 1, 100, 0], ['2026-06', 'Extra', 1, 300, 1], ['2026-06', 'Monthly', 1, 200, 0]]);
+    assert.equal(row.trip_ids.length, 3);
+  });
+
   t.after(() => prisma.$disconnect());
 });

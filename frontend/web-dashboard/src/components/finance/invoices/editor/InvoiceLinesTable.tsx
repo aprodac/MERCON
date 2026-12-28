@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { useState } from 'react';
 import { ChevronDown, FileSpreadsheet, Plus, Trash2, Truck } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
@@ -7,6 +8,9 @@ import { Chip } from '@/components/ui/chip';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { BillPeriodPicker } from '@/components/finance/invoices/BillPeriodPicker';
+import { ALL_MONTHS, billMonths, defaultMonth, pickGroups, type BillKind } from '@/lib/finance/billPeriod';
+import type { BillGroup } from '@/services/financeService';
 import { formatMoney } from '@/lib/finance/format';
 import { billedLines, lineFigures, type DraftLine } from '@/lib/finance/invoiceDraft';
 import { tripDestination, tripOrigin, tripRef } from '@/lib/finance/tripBilling';
@@ -91,7 +95,9 @@ export function InvoiceLinesTable({
   onPickTrips,
   onImport,
   loadingTrips,
-  onAddAllTrips,
+  groups,
+  today,
+  onAddPeriod,
   customerChosen,
   unbilled,
 }: {
@@ -105,11 +111,19 @@ export function InvoiceLinesTable({
   /** Fill the invoice from the customer's confirmed Excel sheet. */
   onImport: () => void;
   loadingTrips: boolean;
-  onAddAllTrips: () => void;
+  /** The customer's billable trips by month and kind, for the empty invoice. */
+  groups: BillGroup[];
+  today: string;
+  onAddPeriod: (tripIds: string[], month: string, kind: BillKind) => void;
   customerChosen: boolean;
   /** Billable trips of the customer not on this invoice yet. */
   unbilled: { count: number; amount: number };
 }) {
+  const months = billMonths(groups);
+  const [monthChoice, setMonth] = useState<string | null>(null);
+  const [kind, setKind] = useState<BillKind>('all');
+  const month = monthChoice === ALL_MONTHS || (monthChoice && months.includes(monthChoice)) ? monthChoice : defaultMonth(months, today);
+  const period = pickGroups(groups, month, kind);
   const addButtons = (
     <div className="flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={onPickTrips} disabled={!customerChosen}>
@@ -165,16 +179,17 @@ export function InvoiceLinesTable({
         ) : unbilled.count > 0 ? (
           <div className="space-y-3">
             <div>
-              <p className="text-sm font-medium text-foreground">
-                {unbilled.count} completed {unbilled.count === 1 ? 'trip is' : 'trips are'} ready to bill
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Worth <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(unbilled.amount)}</span> before VAT.
+              <p className="text-sm font-medium text-foreground">Which trips are you billing?</p>
+              <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
+                {period.trip_ids.length === 0 ? 'No trips to bill for this choice.' : (
+                  <>{period.trip_ids.length} completed {period.trip_ids.length === 1 ? 'trip' : 'trips'} · <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(period.amount)}</span> before VAT</>
+                )}
               </p>
             </div>
+            <div className="flex justify-center"><BillPeriodPicker months={months} month={month} kind={kind} onMonth={setMonth} onKind={setKind} /></div>
             <div className="flex flex-wrap justify-center gap-2">
-              <Button type="button" size="sm" className="h-8 bg-brand text-xs text-white hover:bg-brand-hover" onClick={onAddAllTrips}>
-                Add all {unbilled.count}
+              <Button type="button" size="sm" className="h-8 bg-brand text-xs text-white hover:bg-brand-hover" disabled={!period.trip_ids.length} onClick={() => onAddPeriod(period.trip_ids, month, kind)}>
+                Add {period.trip_ids.length} {period.trip_ids.length === 1 ? 'trip' : 'trips'}
               </Button>
               <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={onPickTrips}>
                 Choose trips
@@ -332,8 +347,8 @@ export function InvoiceLinesTable({
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-2">
         {addButtons}
         {unbilled.count > 0 && (
-          <button type="button" onClick={onAddAllTrips} className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-            Add the other {unbilled.count} unbilled {unbilled.count === 1 ? 'trip' : 'trips'} ({cur()} {formatMoney(unbilled.amount)})
+          <button type="button" onClick={onPickTrips} className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+            {unbilled.count} more unbilled {unbilled.count === 1 ? 'trip' : 'trips'} (<span className="fin-num">{cur()} {formatMoney(unbilled.amount)}</span>)
           </button>
         )}
       </div>

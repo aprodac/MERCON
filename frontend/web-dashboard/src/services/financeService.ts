@@ -1124,6 +1124,16 @@ export interface InvoiceSummary {
   payments_this_month: number;
 }
 
+/** A customer's trips to bill in one month, of one kind. */
+export interface BillGroup {
+  /** "2026-12"; null for a trip with no start. */
+  month: string | null;
+  kind: 'Monthly' | 'Extra';
+  trip_ids: string[];
+  amount: number;
+  missing_amount: number;
+}
+
 export interface UnbilledCustomer {
   customer_id: string;
   customer_name: string;
@@ -1132,6 +1142,7 @@ export interface UnbilledCustomer {
   amount: number;
   /** Completed trips with no billing amount set — they can't be invoiced yet. */
   missing_amount: number;
+  groups: BillGroup[];
 }
 
 export interface UnbilledTrips {

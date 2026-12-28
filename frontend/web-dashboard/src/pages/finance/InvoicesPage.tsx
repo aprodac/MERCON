@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, BellRing, BookOpenCheck, ChevronLeft, ChevronRight, Download, FileCheck2, FileSpreadsheet, Plus, Search, Truck, X } from 'lucide-react';
+import { ArrowUpRight, BellRing, BookOpenCheck, ChevronLeft, ChevronRight, Download, CalendarDays, FileCheck2, FileSpreadsheet, Plus, Search, Truck, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Invoice } from '@mercon/shared-types';
 
@@ -226,8 +226,11 @@ export default function InvoicesPage() {
           <Button variant="outline" onClick={() => navigate('/finance/invoices/new?import=1')} className="h-9 shrink-0 gap-1.5">
             <FileSpreadsheet className="size-4" /> Import from Excel
           </Button>
-          <Button onClick={() => navigate('/finance/invoices/new')} className="h-9 shrink-0 gap-1.5 bg-brand text-white hover:bg-brand-hover">
+          <Button variant="outline" onClick={() => navigate('/finance/invoices/new')} className="h-9 shrink-0 gap-1.5">
             <Plus className="size-4" /> New invoice
+          </Button>
+          <Button onClick={() => setReadyOpen(true)} disabled={!ub} className="h-9 shrink-0 gap-1.5 bg-brand text-white hover:bg-brand-hover">
+            <CalendarDays className="size-4" /> Bill a month
           </Button>
         </div>
 
@@ -242,7 +245,7 @@ export default function InvoicesPage() {
             </span>
             <span className="flex-1" />
             <Button size="sm" variant="outline" className="h-7 bg-background text-xs text-foreground" onClick={() => setReadyOpen(true)}>
-              Create invoices
+              Bill a month
             </Button>
             <Button
               size="icon"
