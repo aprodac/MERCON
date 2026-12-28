@@ -466,6 +466,7 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
       where: { id },
       include: {
         customer: true,
+        journalEntry: { select: { createdAt: true } },
         lines: {
           orderBy: { createdAt: 'asc' },
           include: {
@@ -523,7 +524,7 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
     const number = invoice.ref_id ?? 'DRAFT';
     const safe = number.replace(/[^A-Za-z0-9-]+/g, '-');
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="tax-invoice-${safe}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${invoice.status === 'Draft' ? 'draft' : 'tax-invoice'}-${safe}.pdf"`);
     res.setHeader('Cache-Control', 'no-store');
     renderTaxInvoicePdf(
       {
@@ -539,7 +540,8 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
           total: Number(invoice.total_amount),
           taxRate: Number(invoice.tax_rate),
           notes: invoice.notes,
-          issuedAt: invoice.status === 'Draft' ? invoice.invoice_date : invoice.updatedAt,
+          // When it was approved: its ledger entry. Not updatedAt, which moves with every payment and changed the QR
+          issuedAt: invoice.journalEntry?.createdAt ?? invoice.invoice_date,
           zatcaQr: invoice.zatca_qr,
         },
         customer: {
@@ -605,7 +607,7 @@ export const createDraftInvoice = async (req: Request, res: Response) => {
     }
 
     // Build line items (manual lines plus lines generated from the trips)
-    const finalLines: StoredLine[] = [...manualLines(lines, tax_rate), ...(await populateLinesFromTrips(tripIds ?? [], tax_rate, tripOptions))];
+    const finalLines: StoredLine[] = [...(await populateLinesFromTrips(tripIds ?? [], tax_rate, tripOptions)), ...manualLines(lines, tax_rate)];
 
     if (finalLines.length === 0) {
       return res.status(400).json({
@@ -703,7 +705,7 @@ export const updateDraftInvoice = async (req: Request, res: Response) => {
     // A VAT change on its own re-rates the existing lines.
     const newLines: StoredLine[] | undefined =
       data.lines || data.tripIds
-        ? [...manualLines(data.lines, taxRate), ...(await populateLinesFromTrips(data.tripIds ?? [], taxRate, data.tripOptions))]
+        ? [...(await populateLinesFromTrips(data.tripIds ?? [], taxRate, data.tripOptions)), ...manualLines(data.lines, taxRate)]
         : data.tax_rate !== undefined
           ? existing.lines.map((l) => ({
               tripId: l.tripId,

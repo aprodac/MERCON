@@ -668,6 +668,8 @@ const standardBody = z.object({
   customerId: z.string().uuid().optional(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** Trips only: exactly this invoice's trips (a draft's too), to send for confirmation. */
+  invoiceId: z.string().uuid().optional(),
   /** The columns to put in, in this order (field keys). Left out = every column. */
   columns: z.array(z.string().max(40)).max(60).optional(),
 });
@@ -716,7 +718,7 @@ export const generateStandardExport = async (req: Request, res: Response) => {
     if (!customerId && source !== 'trips') throw new RunError(400, 'NO_CUSTOMER', 'Pick a customer for a statement or rates');
 
     const fields = standardFields(source, columns);
-    const { rows, tokens, filename } = await resolveRun({ source, customerId: customerId ?? null }, startDate && endDate ? { startDate, endDate } : {});
+    const { rows, tokens, filename } = await resolveRun({ source, customerId: customerId ?? null }, parsed.data.invoiceId ? { invoiceId: parsed.data.invoiceId } : startDate && endDate ? { startDate, endDate } : {});
     const buffer = await buildStandardWorkbook({
       totals: source === 'trips',
       title: `${tokens.customer} — ${REPORT_SOURCE_LABELS[source]}`,

@@ -28,18 +28,12 @@ export function InvoiceTripSheetButton({ invoiceId, customerId }: { invoiceId: s
 
   if (!enabled || isError || !formats) return null;
 
-  if (formats.length === 0) {
-    return (
-      <Link to={`/customers/${customerId}?tab=exports`} className="text-[11px] text-muted-foreground hover:text-foreground hover:underline">
-        + Add a trip sheet format for this customer
-      </Link>
-    );
-  }
-
-  const download = async (t: ReportTemplateSummary) => {
-    setBusyId(t.id);
+  // No format of the customer's own: Mercon's standard sheet
+  const download = async (t: ReportTemplateSummary | null) => {
+    setBusyId(t?.id ?? 'standard');
     try {
-      await reportTemplateService.download(t.id, { invoiceId });
+      if (t) await reportTemplateService.download(t.id, { invoiceId });
+      else await reportTemplateService.downloadStandard('trips', customerId, { invoiceId });
     } catch (err: any) {
       toast.error(err?.response?.data?.error?.message || err?.userMessage || 'Could not build the trip sheet');
     } finally {
@@ -49,10 +43,23 @@ export function InvoiceTripSheetButton({ invoiceId, customerId }: { invoiceId: s
 
   const icon = busyId ? <Loader2 className="size-3.5 animate-spin" /> : <FileSpreadsheet className="size-3.5" />;
 
+  if (formats.length === 0) {
+    return (
+      <div className="flex items-center gap-3">
+        <Link to={`/customers/${customerId}?tab=exports`} className="text-[11px] text-muted-foreground hover:text-foreground hover:underline">
+          Use this customer’s own layout
+        </Link>
+        <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" disabled={!!busyId} onClick={() => download(null)} title="The trips on this invoice, to send for confirmation">
+          {icon} Excel for customer
+        </Button>
+      </div>
+    );
+  }
+
   if (formats.length === 1) {
     return (
       <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" disabled={!!busyId} onClick={() => download(formats[0])} title={`Download in “${formats[0].name}”`}>
-        {icon} Trip sheet
+        {icon} Excel for customer
       </Button>
     );
   }
@@ -61,7 +68,7 @@ export function InvoiceTripSheetButton({ invoiceId, customerId }: { invoiceId: s
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" disabled={!!busyId}>
-          {icon} Trip sheet <ChevronDown className="size-3" />
+          {icon} Excel for customer <ChevronDown className="size-3" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

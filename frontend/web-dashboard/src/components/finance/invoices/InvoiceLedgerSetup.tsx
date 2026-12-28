@@ -90,7 +90,7 @@ export function IssueInvoiceDialog({
   hasVat,
   pending,
   onConfirm,
-  confirmLabel = 'Issue invoice',
+  confirmLabel = 'Approve invoice',
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -142,8 +142,8 @@ export function IssueInvoiceDialog({
             <p className={cn('flex items-start gap-1.5 text-xs font-medium', TONE_CLASSES.warning.fg)}>
               <AlertTriangle className="mt-px size-3.5 shrink-0" />
               {gaps.length === 1
-                ? `Issuing posts to a ${SLOT_META[gaps[0]].label} account, and none is set yet.`
-                : `Issuing posts to accounts that aren't set yet: ${gaps.map((g) => SLOT_META[g].label).join(', ')}.`}
+                ? `Approving posts to a ${SLOT_META[gaps[0]].label} account, and none is set yet.`
+                : `Approving posts to accounts that aren't set yet: ${gaps.map((g) => SLOT_META[g].label).join(', ')}.`}
             </p>
             {admin ? (
               <>

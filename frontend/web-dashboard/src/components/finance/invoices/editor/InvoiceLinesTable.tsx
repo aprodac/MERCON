@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { ChevronDown, Plus, Trash2, Truck } from 'lucide-react';
+import { ChevronDown, FileSpreadsheet, Plus, Trash2, Truck } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -89,6 +89,7 @@ export function InvoiceLinesTable({
   onRemove,
   onAddLine,
   onPickTrips,
+  onImport,
   onAddAllTrips,
   customerChosen,
   unbilled,
@@ -100,6 +101,8 @@ export function InvoiceLinesTable({
   onRemove: (key: string) => void;
   onAddLine: (description?: string) => void;
   onPickTrips: () => void;
+  /** Fill the invoice from the customer's confirmed Excel sheet. */
+  onImport: () => void;
   onAddAllTrips: () => void;
   customerChosen: boolean;
   /** Billable trips of the customer not on this invoice yet. */
@@ -114,6 +117,9 @@ export function InvoiceLinesTable({
             {unbilled.count}
           </Chip>
         )}
+      </Button>
+      <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={onImport}>
+        <FileSpreadsheet className="size-3.5" /> Import from Excel
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -143,9 +149,14 @@ export function InvoiceLinesTable({
           <Truck className="size-5 text-muted-foreground" />
         </span>
         {!customerChosen ? (
-          <div>
-            <p className="text-sm font-medium text-foreground">Start with the customer</p>
-            <p className="mt-1 text-xs text-muted-foreground">Their completed, unbilled trips can then be added in one go.</p>
+          <div className="space-y-3">
+            <div>
+              <p className="text-sm font-medium text-foreground">Choose the customer, or start from their Excel sheet</p>
+              <p className="mt-1 text-xs text-muted-foreground">The sheet they confirmed fills in the customer and every line.</p>
+            </div>
+            <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={onImport}>
+              <FileSpreadsheet className="size-3.5" /> Import from Excel
+            </Button>
           </div>
         ) : unbilled.count > 0 ? (
           <div className="space-y-3">
@@ -163,6 +174,9 @@ export function InvoiceLinesTable({
               </Button>
               <Button type="button" variant="outline" size="sm" className="h-8 text-xs" onClick={onPickTrips}>
                 Choose trips
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={onImport}>
+                <FileSpreadsheet className="size-3.5" /> Import from Excel
               </Button>
               <Button type="button" variant="ghost" size="sm" className="h-8 text-xs" onClick={() => onAddLine('')}>
                 Add a charge instead

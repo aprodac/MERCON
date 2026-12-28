@@ -21,8 +21,15 @@ const ALL = '__all';
 
 const td = 'px-3 py-2 text-xs align-middle';
 
+/** The month a trip finished in, "2026-12", on the Riyadh calendar like the rest of the bill. */
+const monthOf = (t: any): string | null => {
+  const done = tripDoneAt(t);
+  return done ? new Date(new Date(done).getTime() + 3 * 3_600_000).toISOString().slice(0, 7) : null;
+};
+const monthText = (m: string) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+
 /** A filter select that only appears when there is more than one value to choose from. */
-function FacetSelect({ label, value, values, onChange }: { label: string; value: string; values: string[]; onChange: (v: string) => void }) {
+function FacetSelect({ label, value, values, onChange, text = (v) => v }: { label: string; value: string; values: string[]; onChange: (v: string) => void; text?: (v: string) => string }) {
   if (values.length < 2) return null;
   return (
     <Select value={value} onValueChange={onChange}>
@@ -35,7 +42,7 @@ function FacetSelect({ label, value, values, onChange }: { label: string; value:
         </SelectItem>
         {values.map((v) => (
           <SelectItem key={v} value={v} className="text-xs">
-            {v}
+            {text(v)}
           </SelectItem>
         ))}
       </SelectContent>
@@ -70,22 +77,26 @@ export function TripPickerSheet({
   const [vehicle, setVehicle] = useState(ALL);
   const [lineType, setLineType] = useState(ALL);
   const [operation, setOperation] = useState(ALL);
+  const [month, setMonth] = useState(ALL);
   const [sort, setSort] = useState<Sort>('newest');
 
   useEffect(() => {
     if (!open) return;
     setPicked(new Set(selected));
     setSearch('');
+    setMonth(ALL);
   }, [open, selected]);
 
   const facets = useMemo(() => {
     const uniq = (f: (t: any) => string | null) => [...new Set(trips.map(f).filter((v): v is string => Boolean(v)))].sort();
-    return { vehicle: uniq((t) => t.vehicle_type || null), lineType: uniq(tripLineType), operation: uniq(tripOperationType) };
+    const months = uniq(monthOf).reverse();
+    return { months, vehicle: uniq((t) => t.vehicle_type || null), lineType: uniq(tripLineType), operation: uniq(tripOperationType) };
   }, [trips]);
 
   const shown = useMemo(() => {
     const q = search.trim().toLowerCase();
     const rows = trips.filter((t) => {
+      if (month !== ALL && monthOf(t) !== month) return false;
       if (vehicle !== ALL && t.vehicle_type !== vehicle) return false;
       if (lineType !== ALL && tripLineType(t) !== lineType) return false;
       if (operation !== ALL && tripOperationType(t) !== operation) return false;
@@ -98,14 +109,14 @@ export function TripPickerSheet({
     else if (sort === 'oldest') rows.sort((a, b) => time(a) - time(b));
     else rows.sort((a, b) => time(b) - time(a));
     return rows;
-  }, [trips, search, vehicle, lineType, operation, sort]);
+  }, [trips, search, month, vehicle, lineType, operation, sort]);
 
   const billable = shown.filter((t) => tripAmount(t) > 0);
   const allShownPicked = billable.length > 0 && billable.every((t) => picked.has(t.id));
   const pickedTrips = trips.filter((t) => picked.has(t.id));
   const pickedAmount = pickedTrips.reduce((s, t) => s + tripAmount(t), 0);
   const missing = trips.filter((t) => tripAmount(t) <= 0).length;
-  const filtered = Boolean(search.trim()) || vehicle !== ALL || lineType !== ALL || operation !== ALL;
+  const filtered = Boolean(search.trim()) || month !== ALL || vehicle !== ALL || lineType !== ALL || operation !== ALL;
 
   const toggle = (id: string) =>
     setPicked((prev) => {
@@ -136,6 +147,7 @@ export function TripPickerSheet({
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Trip, route, driver…" aria-label="Search trips" className="h-8 pl-8 text-xs" />
           </div>
+          <FacetSelect label="Months" value={month} values={facets.months} onChange={setMonth} text={monthText} />
           <FacetSelect label="Vehicles" value={vehicle} values={facets.vehicle} onChange={setVehicle} />
           <FacetSelect label="Line types" value={lineType} values={facets.lineType} onChange={setLineType} />
           <FacetSelect label="Operations" value={operation} values={facets.operation} onChange={setOperation} />
@@ -146,6 +158,7 @@ export function TripPickerSheet({
               className="h-8 gap-1 text-xs"
               onClick={() => {
                 setSearch('');
+                setMonth(ALL);
                 setVehicle(ALL);
                 setLineType(ALL);
                 setOperation(ALL);

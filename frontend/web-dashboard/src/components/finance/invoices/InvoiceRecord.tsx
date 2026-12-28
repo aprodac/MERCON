@@ -25,7 +25,7 @@ const n = (v: number | string | null | undefined) => Number(v ?? 0);
 const ACTIVITY: Record<string, { label: string; icon: LucideIcon; tone?: keyof typeof TONE_CLASSES }> = {
   INVOICE_DRAFT_CREATED: { label: 'Draft created', icon: FilePlus2 },
   INVOICE_DRAFT_UPDATED: { label: 'Draft edited', icon: Pencil },
-  INVOICE_ISSUED: { label: 'Issued', icon: FileCheck2, tone: 'info' },
+  INVOICE_ISSUED: { label: 'Approved', icon: FileCheck2, tone: 'info' },
   INVOICE_PAYMENT_RECORDED: { label: 'Payment recorded', icon: HandCoins, tone: 'positive' },
   INVOICE_SENT: { label: 'Sent', icon: Send, tone: 'violet' },
   INVOICE_VOIDED: { label: 'Voided', icon: XCircle, tone: 'negative' },
@@ -257,7 +257,7 @@ export function InvoiceRecord({
             <CreditNotes invoice={inv} canTakeCredit={state === 'unpaid' || state === 'part_paid' || state === 'overdue'} />
             {payments.length === 0 ? (
               <p className="py-6 text-center text-xs text-muted-foreground">
-                {state === 'draft' ? 'Issue the invoice before recording payments.' : 'No payments recorded yet.'}
+                {state === 'draft' ? 'Approve the invoice before recording payments.' : 'No payments recorded yet.'}
               </p>
             ) : (
               <ul className="divide-y rounded-lg border">

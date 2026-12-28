@@ -103,7 +103,7 @@ export function ReadyToBillSheet({
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-xl">
         <SheetHeader className="border-b p-5">
           <SheetTitle className="text-base">Bill completed trips</SheetTitle>
-          <SheetDescription className="text-xs">One draft invoice per customer with their completed trips. Review and issue them from the list.</SheetDescription>
+          <SheetDescription className="text-xs">One draft invoice per customer with their completed trips. Review and approve them from the list.</SheetDescription>
         </SheetHeader>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
@@ -165,7 +165,7 @@ export function ReadyToBillSheet({
                   </label>
                 ))}
               </div>
-              <p className="text-[11px] text-muted-foreground">Amounts are before VAT. The trips stay available to bill until the drafts are issued.</p>
+              <p className="text-[11px] text-muted-foreground">Amounts are before VAT. The trips stay available to bill until the drafts are approved.</p>
             </>
           )}
         </div>

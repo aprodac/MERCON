@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, Send } from 'lucide-react';
+import { FileCheck2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -14,9 +14,9 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import ConfirmModal from '@/components/ui/ConfirmModal';
 import { CustomerPicker } from '@/components/finance/invoices/editor/CustomerPicker';
 import { InvoiceLinesTable } from '@/components/finance/invoices/editor/InvoiceLinesTable';
+import { SheetImportDialog } from '@/components/finance/invoices/editor/SheetImportDialog';
 import { TripPickerSheet } from '@/components/finance/invoices/editor/TripPickerSheet';
 import { InvoiceEditorRail, type CustomerPosition } from '@/components/finance/invoices/editor/InvoiceEditorRail';
 import { IssueInvoiceDialog, useInvoiceLedger } from '@/components/finance/invoices/InvoiceLedgerSetup';
@@ -37,12 +37,15 @@ import {
   draftIssues,
   draftTotals,
   linesFromInvoice,
+  mergeSheetLines,
   newManualLine,
+  syncTripRates,
   withChargeLines,
   type DraftHeader,
   type DraftLine,
 } from '@/lib/finance/invoiceDraft';
-import { tripAmount, tripBillable, tripCharges, tripLineDescription } from '@/lib/finance/tripBilling';
+import type { SheetResult } from '@/lib/finance/invoiceSheet';
+import { tripAmount, tripBillable, tripCharges, tripLineDescription, tripRef } from '@/lib/finance/tripBilling';
 import type { Account, Invoice } from '@mercon/shared-types';
 import { cur } from '@/lib/currency';
 
@@ -90,6 +93,8 @@ export default function InvoiceCreatePage() {
   const [dirty, setDirty] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [confirmIssue, setConfirmIssue] = useState(false);
+  // Opened straight from "Import from Excel" on the invoices list
+  const [sheetOpen, setSheetOpen] = useState(() => !editing && params.get('import') === '1');
 
   const touch = () => setDirty(true);
 
@@ -131,7 +136,16 @@ export default function InvoiceCreatePage() {
   });
   const { data: tripsRes, isLoading: isLoadingTrips } = useQuery({
     queryKey: ['trips', 'completed-unbilled', customerId],
-    queryFn: () => tripService.getAll({ customer_id: customerId, status: 'Completed', per_page: 200 }),
+    // Every page: a month can be 300 trips and more
+    queryFn: async () => {
+      const data: any[] = [];
+      for (let page = 1; page <= 50; page++) {
+        const res = await tripService.getAll({ customer_id: customerId, status: 'Completed', per_page: 200, page });
+        data.push(...(res.data ?? []));
+        if ((res.data ?? []).length < 200) break;
+      }
+      return { data };
+    },
     enabled: Boolean(customerId),
   });
   const { data: summaryRes, isLoading: isLoadingSummary } = useQuery({
@@ -180,6 +194,11 @@ export default function InvoiceCreatePage() {
     );
   }, [lines, tripsById]);
 
+  // The server bills a trip at its current price; show that one when it changed after the draft was saved
+  useEffect(() => {
+    setLines((prev) => syncTripRates(prev, (id) => (tripsById.has(id) ? tripAmount(tripsById.get(id)) : undefined)));
+  }, [lines, tripsById]);
+
   // ── Header behaviour ────────────────────────────────────────────────────
   // A new invoice takes the customer's own payment terms when they match an option
   useEffect(() => {
@@ -221,6 +240,16 @@ export default function InvoiceCreatePage() {
     setTripSelection([...onInvoice, ...remainingTrips.map((t) => t.id)]);
     toast.success(`${remainingTrips.length} ${remainingTrips.length === 1 ? 'trip' : 'trips'} added`);
   };
+  const applySheet = async (r: SheetResult) => {
+    // Prices may have just changed on the trips, so load them again before showing the lines
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['trips', 'completed-unbilled'] }),
+      queryClient.invalidateQueries({ queryKey: ['invoices', 'unbilled'] }),
+    ]);
+    if (!customerId) setCustomerId(r.customerId);
+    setLines((prev) => mergeSheetLines(prev, r));
+    touch();
+  };
   const changeLine = (key: string, patch: Partial<DraftLine>) => {
     setLines((prev) => prev.map((l) => (l.key === key ? { ...l, ...patch } : l)));
     touch();
@@ -246,7 +275,7 @@ export default function InvoiceCreatePage() {
   const issues = [
     ...draftIssues(header, lines),
     ...(ledgerMissing.length && lines.length
-      ? [{ level: 'warning' as const, message: `Issuing needs the ${ledgerMissing.map((g) => SLOT_META[g].label).join(' and ')} account; you'll be asked to choose it.` }]
+      ? [{ level: 'warning' as const, message: `Approving needs the ${ledgerMissing.map((g) => SLOT_META[g].label).join(' and ')} account; you'll be asked to choose it.` }]
       : []),
   ];
   const blocking = issues.filter((i) => i.level === 'error');
@@ -297,7 +326,7 @@ export default function InvoiceCreatePage() {
         await financeService.issueInvoice(id);
         return { id, ref, issued: true as const, issueError: null };
       } catch (err: any) {
-        return { id, ref, issued: false as const, issueError: err?.response?.data?.error?.message || 'The invoice could not be issued' };
+        return { id, ref, issued: false as const, issueError: err?.response?.data?.error?.message || 'The invoice could not be approved' };
       }
     },
     onSuccess: ({ id, ref, issued, issueError }, { issue }) => {
@@ -306,10 +335,11 @@ export default function InvoiceCreatePage() {
       queryClient.invalidateQueries({ queryKey: ['trips'] });
       if (issued) {
         queryClient.invalidateQueries({ queryKey: ['finance-reports'] });
-        toast.success(`${ref ?? 'Invoice'} issued`);
-      } else if (issue && issueError) toast.error(`Saved as draft ${ref ?? ''}, but not issued: ${issueError}`);
+        toast.success(`${ref ?? 'Invoice'} approved`);
+      } else if (issue && issueError) toast.error(`Saved as draft ${ref ?? ''}, but not approved: ${issueError}`);
       else toast.success(editing ? 'Draft saved' : `Draft ${ref ?? 'invoice'} created`);
-      navigate(`/finance/invoices?invoice=${id ?? editId}`);
+      // Approved: open the QR invoice, ready to print or download
+      navigate(`/finance/invoices?invoice=${id ?? editId}${issued ? '&pdf=1' : ''}`);
     },
     onError: (err: any) => {
       toast.error(err?.response?.data?.error?.message || (editing ? 'Could not save the draft' : 'Could not create the invoice'));
@@ -330,7 +360,7 @@ export default function InvoiceCreatePage() {
     [saving, blocking, saveMutation],
   );
 
-  // Ctrl/⌘+S saves the draft, Ctrl/⌘+Enter issues
+  // Ctrl/⌘+S saves the draft, Ctrl/⌘+Enter approves
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
@@ -365,7 +395,7 @@ export default function InvoiceCreatePage() {
     return (
       <DashboardLayout active="finance" title={`Invoice ${editInvoice.ref_id ?? ''}`}>
         <div className="mx-auto max-w-md space-y-3 p-10 text-center text-sm">
-          <p>{editInvoice.ref_id} has been issued, so it can no longer be edited. Void it and create a new invoice if it needs to change.</p>
+          <p>{editInvoice.ref_id} has been approved, so it can no longer be edited. Void it and create a new invoice if it needs to change.</p>
           <Link to={`/finance/invoices?invoice=${editInvoice.id}`} className="font-medium underline">
             Back to the invoice
           </Link>
@@ -397,10 +427,10 @@ export default function InvoiceCreatePage() {
               className="h-8 gap-1.5 bg-brand text-xs text-white hover:bg-brand-hover"
               onClick={() => save(true)}
               disabled={saving}
-              title="Save and issue (Ctrl+Enter)"
+              title="Approve and make the QR invoice (Ctrl+Enter)"
             >
-              {saving && saveMutation.variables?.issue ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />}
-              Save and issue
+              {saving && saveMutation.variables?.issue ? <Loader2 className="size-3.5 animate-spin" /> : <FileCheck2 className="size-3.5" />}
+              Approve
             </Button>
           </div>
         </div>
@@ -508,6 +538,7 @@ export default function InvoiceCreatePage() {
                 onRemove={removeLine}
                 onAddLine={addLine}
                 onPickTrips={() => setPickerOpen(true)}
+                onImport={() => setSheetOpen(true)}
                 onAddAllTrips={addAllTrips}
                 customerChosen={Boolean(customerId)}
                 unbilled={remaining}
@@ -552,6 +583,18 @@ export default function InvoiceCreatePage() {
         )}
       </div>
 
+      <SheetImportDialog
+        open={sheetOpen}
+        onOpenChange={setSheetOpen}
+        customerId={customerId}
+        invoiceId={editId}
+        customers={customers}
+        unbilled={unbilledByCustomer}
+        customerLocked={editing}
+        onInvoice={lines.filter((l) => l.kind === 'trip' && l.tripId).map((l) => ({ id: l.tripId as string, ref: tripsById.has(l.tripId as string) ? tripRef(tripsById.get(l.tripId as string)) : l.description }))}
+        onApply={applySheet}
+      />
+
       <TripPickerSheet
         open={pickerOpen}
         onOpenChange={setPickerOpen}
@@ -571,11 +614,11 @@ export default function InvoiceCreatePage() {
           setConfirmIssue(false);
           saveMutation.mutate({ issue: true });
         }}
-        title={`Issue this invoice for ${cur()} ${formatMoney(totals.total)}?`}
-        description={`It posts ${postingAccounts.receivable} Dr ${formatMoney(totals.total)} against ${postingAccounts.revenue} Cr ${formatMoney(totals.subtotal)}${
+        title={`Approve this invoice for ${cur()} ${formatMoney(totals.total)}?`}
+        description={`The invoice with its QR code is made, ready to print or download. It posts ${postingAccounts.receivable} Dr ${formatMoney(totals.total)} against ${postingAccounts.revenue} Cr ${formatMoney(totals.subtotal)}${
           totals.tax > 0.005 ? ` and ${postingAccounts.vat} Cr ${formatMoney(totals.tax)}` : ''
-        }, and marks ${totals.tripCount} ${totals.tripCount === 1 ? 'trip' : 'trips'} as invoiced. An issued invoice can't be edited, only voided.`}
-        confirmLabel="Issue invoice"
+        }, and marks ${totals.tripCount} ${totals.tripCount === 1 ? 'trip' : 'trips'} as invoiced. After this it can't be edited.`}
+        confirmLabel="Approve invoice"
       />
     </DashboardLayout>
   );

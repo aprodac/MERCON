@@ -179,7 +179,7 @@ export const reportTemplateService = {
   },
 
   /** MERCON's own layout for a data type — for a customer without an uploaded format. */
-  async downloadStandard(source: ReportSource, customerId: string, range?: { startDate: string; endDate: string }): Promise<void> {
+  async downloadStandard(source: ReportSource, customerId: string, range?: { startDate: string; endDate: string } | { invoiceId: string }): Promise<void> {
     await saveBlobResponse(
       api.post(`/report-templates/standard/${source}`, { customerId, ...range }, { responseType: 'blob' }),
       `${source}.xlsx`

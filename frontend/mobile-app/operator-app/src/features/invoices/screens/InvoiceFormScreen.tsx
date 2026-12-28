@@ -509,12 +509,12 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
           {ledgerGap ? (
             <View style={s.gap}><AlertTriangle size={15} color="#A15C07" /><Text style={s.gapText}>{ledgerGap}</Text></View>
           ) : (
-            <View style={s.foot}><FileText size={13} color={C.faint} /><Text style={s.footText}>A draft can still be changed. Issuing gives it its number for good and posts it to the ledger.</Text></View>
+            <View style={s.foot}><FileText size={13} color={C.faint} /><Text style={s.footText}>A draft can still be changed. Approving makes the QR invoice, fixes its number and posts it to the ledger.</Text></View>
           )}
         </ScrollView>
       </KeyboardAvoidingView>
       <SaveBar
-        primary={ledgerGap ? 'Save draft' : 'Save & issue'}
+        primary={ledgerGap ? 'Save draft' : 'Save & approve'}
         onPrimary={() => save(!ledgerGap)}
         secondary={ledgerGap ? undefined : 'Save draft'}
         onSecondary={ledgerGap ? undefined : () => save(false)}

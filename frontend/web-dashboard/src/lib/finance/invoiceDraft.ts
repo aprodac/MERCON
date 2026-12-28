@@ -263,6 +263,46 @@ export function withChargeLines(
   return changed ? out : lines;
 }
 
+/** Trip lines at the trips' current prices. Returns the same array when nothing changed (runs in an effect). */
+export function syncTripRates(lines: DraftLine[], priceOf: (tripId: string) => number | undefined): DraftLine[] {
+  let changed = false;
+  const out = lines.map((l) => {
+    const price = l.kind === 'trip' && l.tripId ? priceOf(l.tripId) : undefined;
+    if (price === undefined || price <= 0 || Math.abs(price - l.rate) < 0.005) return l;
+    changed = true;
+    return { ...l, rate: price };
+  });
+  return changed ? out : lines;
+}
+
+/**
+ * The lines of a customer's sheet put on the invoice. A trip already on it only takes the new
+ * price, and a typed line with the same text is updated, so a corrected sheet can be imported again.
+ */
+export function mergeSheetLines(
+  lines: DraftLine[],
+  sheet: { trips: { id: string; ref: string | null; rate: number }[]; typed: { description: string; quantity: number; rate: number }[]; remove: string[] },
+): DraftLine[] {
+  const gone = new Set(sheet.remove);
+  const rates = new Map(sheet.trips.map((t) => [t.id, t.rate]));
+  // Two rows can read the same (two waiting charges on one day), so each line is reused once
+  const left = [...sheet.typed];
+  const kept = lines
+    .filter((l) => !(l.tripId && gone.has(l.tripId)))
+    .map((l) => {
+      if (l.kind === 'trip' && l.tripId && rates.has(l.tripId)) return { ...l, rate: rates.get(l.tripId) as number };
+      if (l.kind !== 'manual') return l;
+      const i = left.findIndex((t) => t.description === l.description.trim());
+      return i < 0 ? l : { ...l, ...left.splice(i, 1)[0] };
+    });
+  const have = new Set(kept.filter((l) => l.kind === 'trip').map((l) => l.tripId));
+  return [
+    ...kept,
+    ...sheet.trips.filter((t) => !have.has(t.id)).map((t): DraftLine => ({ key: t.id, kind: 'trip', tripId: t.id, description: t.ref ?? 'Trip', quantity: 1, rate: t.rate, discount_pct: 0, tax_rate: null })),
+    ...left.map((t) => ({ ...newManualLine(t.description, t.rate), quantity: t.quantity })),
+  ];
+}
+
 let seq = 0;
 export const newManualLine = (description = '', rate = 0): DraftLine => ({
   key: `manual-${Date.now().toString(36)}-${(seq += 1)}`,
