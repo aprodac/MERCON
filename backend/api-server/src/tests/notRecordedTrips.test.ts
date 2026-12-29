@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TripStatus } from '@prisma/client';
-import { isNotRecorded, recordedTimes } from '../services/notRecordedTrips';
+import { isNotRecorded, isOfferedToDriver, orderDriverOffers, recordedTimes } from '../services/notRecordedTrips';
 
 const TZ = 'Asia/Riyadh';
 // 9 Dec 2026, 10:00 in Riyadh (UTC+3).
@@ -54,5 +54,29 @@ describe('recordedTimes', () => {
   });
   it('no planned start, nothing to record', () => {
     assert.equal(recordedTimes({ planned_start: null, planned_end: null }, NOW), null);
+  });
+});
+
+describe('what the driver is offered', () => {
+  const none = { actual_arrival: null, actual_departure: null };
+  const left = { actual_arrival: new Date('2026-12-27T11:00:00Z'), actual_departure: new Date('2026-12-27T11:11:00Z') };
+  // TRP-0728: planned 27 Dec 11:00 to 22:00, GPS saw it leave Hail, app opened 29 Dec 00:34.
+  const hail = { ...t('2026-12-27T08:00:00Z', { status: TripStatus.Delayed, planned_end: new Date('2026-12-27T19:00:00Z') }), id: 'hail', createdAt: new Date('2026-12-27T05:34:00Z') };
+  const night = new Date('2026-12-28T21:34:00Z');
+
+  it('a trip the truck is on stays with the driver; one never touched does not', () => {
+    assert.equal(isOfferedToDriver({ ...hail, stops: [left, none] }, night), true);
+    assert.equal(isOfferedToDriver({ ...hail, stops: [none, none] }, night), false);
+    assert.equal(isNotRecorded(hail, TZ, night), true); // the office still sees it in Not recorded
+  });
+  it('for three days, not for ever', () => {
+    assert.equal(isOfferedToDriver({ ...hail, stops: [left, none] }, new Date('2026-12-30T18:59:00Z')), true);
+    assert.equal(isOfferedToDriver({ ...hail, stops: [left, none] }, new Date('2026-12-30T19:01:00Z')), false);
+  });
+  it('comes after today\'s trip and before tomorrow\'s', () => {
+    const today = { ...t('2026-12-29T08:00:00Z'), id: 'today', createdAt: new Date('2026-12-28T00:00:00Z') };
+    const tomorrow = { ...t('2026-12-30T08:00:00Z'), id: 'tomorrow', createdAt: new Date('2026-12-26T00:00:00Z') };
+    assert.deepEqual(orderDriverOffers([tomorrow, hail, today], TZ, night).map((x) => x.id), ['today', 'hail', 'tomorrow']);
+    assert.deepEqual(orderDriverOffers([tomorrow, hail], TZ, night).map((x) => x.id), ['hail', 'tomorrow']);
   });
 });

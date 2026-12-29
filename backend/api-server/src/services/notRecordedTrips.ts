@@ -1,5 +1,5 @@
 import { TripStatus } from '@prisma/client';
-import { tripHasStarted } from './sameDayTrips';
+import { orderDriverQueue, tripDay, tripHasStarted } from './sameDayTrips';
 
 /**
  * A trip is "not recorded" when a full day has passed since it was due to end
@@ -38,6 +38,39 @@ export function isNotRecorded(t: Candidate, _tz?: string, now: Date = new Date()
   const due = [t.planned_start, t.planned_end].filter((d): d is Date => !!d).map((d) => d.getTime());
   if (!due.length) return false;
   return now.getTime() - Math.max(...due) > NOT_RECORDED_AFTER_H * 3_600_000;
+}
+
+/** How long after its planned end a trip the truck is seen to be on stays the driver's. */
+export const DRIVER_KEEPS_H = 72;
+
+type StopTimes = { actual_arrival: Date | null; actual_departure: Date | null };
+
+/**
+ * Is a trip still offered to the driver? A not-recorded one is not, unless a stop
+ * already has a time (the truck's GPS, or the office): the truck is on that trip even
+ * though the driver never tapped Start. TRP-0728 (Hail to Qurayyat, 27 Dec): GPS stamped
+ * Hail, the driver opened the app 26 h after the planned end and saw "No active trip",
+ * so he could not finish it. The office's own Not recorded list is unchanged.
+ */
+export function isOfferedToDriver(t: Candidate & { stops: StopTimes[] }, now: Date = new Date()): boolean {
+  if (!isNotRecorded(t, undefined, now)) return true;
+  if (!t.stops.some((s) => s.actual_arrival || s.actual_departure)) return false;
+  const due = Math.max(...[t.planned_start, t.planned_end].filter((d): d is Date => !!d).map((d) => d.getTime()));
+  return now.getTime() - due <= DRIVER_KEEPS_H * 3_600_000;
+}
+
+/**
+ * The driver's queue, with a trip left over from an earlier day after today's trips
+ * (Home must show today's trip, not an old one) but before the coming days'.
+ */
+export function orderDriverOffers<T extends Candidate & { id: string; createdAt: Date }>(trips: T[], tz: string, now: Date = new Date()): T[] {
+  const today = tripDay({ planned_start: now }, tz)!;
+  const rank = (t: T) => {
+    if (isNotRecorded(t, tz, now)) return 1;
+    const day = tripDay(t, tz);
+    return day != null && day <= today ? 0 : 2;
+  };
+  return orderDriverQueue(trips, tz).map((t, i) => ({ t, i, r: rank(t) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.t);
 }
 
 /**

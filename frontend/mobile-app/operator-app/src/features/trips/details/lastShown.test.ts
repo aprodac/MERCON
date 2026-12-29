@@ -2,7 +2,7 @@
 declare const require: (m: string) => any; // node's test runner (this file runs under tsx)
 const test = require('node:test');
 const assert = require('node:assert/strict');
-import { lastShown } from './lastShown';
+import { endsAtLastShown, lastShown } from './lastShown';
 
 const t = (hm: string) => `2026-12-26T${hm}:00.000Z`;
 const now = Date.parse(t('11:26'));
@@ -35,4 +35,13 @@ test('a photo the office added says nothing about the time', () => {
 test('a later stop time wins; a time to come never does', () => {
   assert.deepEqual(run([stop('a', '00:25'), stop('b', '02:00')], [shot('1', 'a', '00:30', { ok: true })]), ['02:00', 'stop', null]);
   assert.equal(run([stop('a', '12:00')], []), null);
+});
+test('TRP-0728: leaving the loading stop is not offered as the end of a trip', () => {
+  const stops = [stop('hail', '08:00', '08:11'), stop('qur', null, null, 'Dropoff')];
+  const last = lastShown(stops, [], now, (s) => s.id);
+  assert.equal(endsAtLastShown(last, stops, false), false);
+  assert.equal(endsAtLastShown(last, stops, true), true); // a duty ends at its last update
+  const reached = [stops[0], stop('qur', '10:00', null, 'Dropoff')];
+  assert.equal(endsAtLastShown(lastShown(reached, [], now, (s) => s.id), reached, false), true);
+  assert.equal(endsAtLastShown(null, stops, false), false);
 });

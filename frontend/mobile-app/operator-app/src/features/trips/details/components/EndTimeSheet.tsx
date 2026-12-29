@@ -22,6 +22,7 @@ import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { OperatorTripDetail } from '../../../../lib/operator';
 import { lastDriverTimeOf, sortedStops, stopName, type Formatters } from '../tripDetailsModel';
+import { endsAtLastShown } from '../lastShown';
 import { INK, MUTED, tap } from './parts';
 import { TimeWheel } from './TimeWheel';
 
@@ -70,7 +71,7 @@ export function EndTimeSheet({ visible, trip, tz, f, mode, dutyHours, onClose, o
   onSubmit: (endedAt: string, stopsAfterEnd: StopsAfterEnd | null) => Promise<void>;
 }) {
   const last = useMemo(() => lastDriverTimeOf(trip), [trip]);
-  const [pick, setPick] = useState<Pick>(() => (mode === 'edit' ? 'other' : last ? 'last' : 'now'));
+  const [pick, setPick] = useState<Pick>(() => (mode === 'edit' ? 'other' : endsAtLastShown(last, sortedStops(trip), !!dutyHours) ? 'last' : 'now'));
   const [now] = useState(() => new Date().toISOString());
   // "Another time": a day (as any instant on it) and a clock.
   const seed = mode === 'edit' && trip.actual_end ? trip.actual_end : last?.at ?? now;
