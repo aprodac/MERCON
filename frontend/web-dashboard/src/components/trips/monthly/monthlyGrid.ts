@@ -49,6 +49,13 @@ export function dayCellState(trips: MonthlyBoardTrip[]): CellState {
   return PRIORITY.find((s) => states.has(s)) ?? 'planned';
 }
 
+/** Which of a day's trips to open first: the one missing a driver or truck, then one left open, else the first. */
+export function tripIndexToOpen(trips: MonthlyBoardTrip[], today: string): number {
+  const gap = trips.findIndex((t) => tripCellState(t) === 'gap');
+  if (gap >= 0) return gap;
+  return Math.max(0, trips.findIndex((t) => isOverdue(t, today)));
+}
+
 /**
  * Strong colour only where someone has to act (gap, in progress); finished
  * days stay soft so a completed month doesn't drown the exceptions.
