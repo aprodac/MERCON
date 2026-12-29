@@ -16,7 +16,9 @@
  * `position: null` so the map can list it as "no signal" rather than drop a
  * pin on a city centre.
  */
-import { Prisma, type PrismaClient } from '@prisma/client';
+import { Prisma, type PrismaClient, type TripStatus } from '@prisma/client';
+import { isOnTheRoad } from './sameDayTrips';
+import { trucksOnTwoTrips } from './truckOnTwoTrips';
 import { dutyEndsAt, dutyHours, dutyStopsShown, isDelayedNotStarted, tripDutyCategory } from '@mercon/shared-types';
 
 interface LatestTripFix {
@@ -137,7 +139,13 @@ export interface LiveUnit {
    * the trip has no phone history to tell.
    */
   stopped_since: string | null;
+  /** The truck is also on these running trips, with another driver: one of them has the wrong truck. */
+  also_on: LiveTripRef[];
+  /** This truck has no trip and its usual driver is out in another truck. */
+  driver_away: LiveTripRef | null;
 }
+
+export interface LiveTripRef { trip_id: string; ref_id: string | null; driver: string; plate: string | null }
 
 // ── Inputs (the subset of Prisma rows the builder reads) ─────────────────────
 
@@ -335,8 +343,11 @@ function finishUnit(
   vehicle_gps: LiveGpsFix | null,
   driver_gps: LiveGpsFix | null,
   stoppedSince: Date | null = null,
+  extra: { also_on?: LiveTripRef[]; driver_away?: LiveTripRef | null } = {},
 ): LiveUnit {
-  const position = pickPosition(vehicle_gps, driver_gps);
+  const also_on = extra.also_on ?? [];
+  // On two trips we don't know which phone is in the cab: only the truck's own tracker places it.
+  const position = pickPosition(vehicle_gps, also_on.length && vehicle_gps ? null : driver_gps);
   const vLive = !!vehicle_gps?.fresh;
   const dLive = !!driver_gps?.fresh;
   const feed: LiveFeed = vLive && dLive ? 'both' : vLive ? 'vehicle' : dLive ? 'driver' : 'none';
@@ -351,7 +362,7 @@ function finishUnit(
   // Only a running trip standing still has a stop worth timing.
   const running = !!base.trip && base.trip.phase !== 'upcoming';
   const stopped_since = running && motion === 'idle' && stoppedSince ? iso(stoppedSince) : null;
-  return { ...base, vehicle_gps, driver_gps, position, feed, motion, feeds_gap_m, stopped_since };
+  return { ...base, vehicle_gps, driver_gps, position, feed, motion, feeds_gap_m, stopped_since, also_on, driver_away: extra.driver_away ?? null };
 }
 
 export function buildLiveUnits(
@@ -373,6 +384,14 @@ export function buildLiveUnits(
       tripByVehicle.set(t.vehicleId, t);
     }
   }
+  // Out with two drivers at once: it is with the trip that set off first, and the map says so.
+  const shared = trucksOnTwoTrips(input.trips);
+  for (const [vehicleId, trips] of shared) tripByVehicle.set(vehicleId, trips[0]);
+  const plates = new Map(input.vehicles.map((v) => [v.id, v.plate_number]));
+  const refOf = (t: LiveTripRow): LiveTripRef => ({
+    trip_id: t.id, ref_id: t.ref_id, driver: driverOut(t.driver)?.name ?? 'Driver', plate: plates.get(t.vehicleId ?? '') ?? null,
+  });
+  const outWith = new Map(input.trips.filter((t) => t.driver && isOnTheRoad(t as LiveTripRow & { status: TripStatus })).map((t) => [t.driver!.id, t]));
 
   const units: LiveUnit[] = [];
   const driversOnTrucks = new Set<string>();
@@ -381,7 +400,8 @@ export function buildLiveUnits(
     const trip = tripByVehicle.get(v.id);
     // The trip's driver is who is actually in the cab; the standing assignment is the fallback.
     const driver = trip?.driver ?? v.assignedDriver ?? null;
-    if (driver) driversOnTrucks.add(driver.id);
+    const away = !trip && v.assignedDriver ? outWith.get(v.assignedDriver.id) : undefined;
+    if (driver && !away) driversOnTrucks.add(driver.id);
     units.push(
       finishUnit(
         {
@@ -401,16 +421,19 @@ export function buildLiveUnits(
         vehicleFix(v, now),
         trip ? driverFix(locByTrip.get(trip.id), now) : null,
         trip ? locByTrip.get(trip.id)?.stoppedSince ?? null : null,
+        { also_on: (shared.get(v.id) ?? []).slice(1).map(refOf), driver_away: away ? refOf(away) : null },
       ),
     );
   }
 
   // Drivers on a trip with no MERCON truck (or one not in the list) — only
-  // worth showing when their phone has reported a position.
+  // worth showing when their phone has reported a position. Also the other driver
+  // of a truck that is on two trips: their phone is not where that truck is.
   const knownVehicles = new Set(input.vehicles.map((v) => v.id));
   const seenDrivers = new Set<string>();
   for (const t of input.trips) {
-    if (!t.driver || (t.vehicleId && knownVehicles.has(t.vehicleId))) continue;
+    const otherDriver = !!t.vehicleId && (shared.get(t.vehicleId) ?? []).slice(1).some((x) => x.id === t.id);
+    if (!t.driver || (t.vehicleId && knownVehicles.has(t.vehicleId) && !otherDriver)) continue;
     if (driversOnTrucks.has(t.driver.id) || seenDrivers.has(t.driver.id)) continue;
     const fix = driverFix(locByTrip.get(t.id), now);
     if (!fix) continue;

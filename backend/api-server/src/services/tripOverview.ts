@@ -11,7 +11,7 @@
  *    latest position).
  *  - cancelled: just the stops.
  */
-import type { PrismaClient } from '@prisma/client';
+import type { PrismaClient, TripStatus } from '@prisma/client';
 import {
   DRIVER_SELECT, buildLiveUnits, haversineMeters, tripOut,
   type LiveStop, type LiveTripRow, type LiveUnit, type LiveVehicleRow,
@@ -19,6 +19,7 @@ import {
 import { DOC_TYPE_LABEL, daysUntil, latestPerSlot, type ExpiryDocRow } from './operatorInbox';
 import { detectHalts, mergeFeeds, type TripHalt, type TripTimeSplit } from './tracking/tripHalts';
 import { namesFor, placeKey } from './geo/placeNames';
+import { ON_THE_ROAD_STATUSES, isOnTheRoad } from './sameDayTrips';
 
 export type TripPhase = 'planned' | 'active' | 'done' | 'cancelled';
 
@@ -52,7 +53,15 @@ export interface TripOverview {
     third_party: boolean;
     expiring: PreTripCheck[];
   } | null;
+  /**
+   * This trip's truck is out on another trip with another driver: on a running
+   * trip one of the two has the wrong truck; on one about to start it isn't back.
+   */
+  truck_elsewhere: { trip_id: string; ref_id: string | null; driver: string; plate: string } | null;
 }
+
+/** A planned trip says its truck isn't back only this close to its start. */
+const TRUCK_BACK_MS = 2 * 60 * 60_000;
 
 /** More points than this are thinned — the line looks the same and the payload stays small. */
 export const MAX_PATH_POINTS = 1500;
@@ -91,6 +100,7 @@ export async function loadTripOverview(db: PrismaClient, tripId: string, now = n
     select: {
       id: true, ref_id: true, status: true, vehicleId: true, driverId: true, is_third_party: true,
       planned_start: true, planned_end: true, updatedAt: true, rate_category: true, quotation: { select: { line_type: true } },
+      actual_start: true, driver_workflow_state: true,
       customer: { select: { name: true } },
       driver: { select: { ...DRIVER_SELECT, license_expiry: true } },
       vehicle: { select: VEHICLE_SELECT },
@@ -153,6 +163,30 @@ export async function loadTripOverview(db: PrismaClient, tripId: string, now = n
     halts,
     time_split: split,
     checks: phase === 'planned' ? await preTripChecks(db, trip, now) : null,
+    truck_elsewhere: await truckElsewhere(db, trip, now),
+  };
+}
+
+async function truckElsewhere(
+  db: PrismaClient,
+  trip: { id: string; status: TripStatus; vehicleId: string | null; driverId: string | null; planned_start: Date | null; actual_start: Date | null; driver_workflow_state: string | null; vehicle: { plate_number: string } | null },
+  now: Date,
+): Promise<TripOverview['truck_elsewhere']> {
+  if (!trip.vehicleId || !trip.driverId || !['planned', 'active'].includes(tripPhase(trip.status))) return null;
+  const startsLater = !isOnTheRoad(trip) && !!trip.planned_start && trip.planned_start.getTime() - now.getTime() > TRUCK_BACK_MS;
+  if (startsLater) return null;
+  const others = await db.trip.findMany({
+    where: { id: { not: trip.id }, deletedAt: null, vehicleId: trip.vehicleId, driverId: { not: trip.driverId }, status: { in: ON_THE_ROAD_STATUSES } },
+    orderBy: { actual_start: 'asc' },
+    select: { id: true, ref_id: true, status: true, actual_start: true, driver_workflow_state: true, driver: { select: { first_name: true, last_name: true } } },
+  });
+  const other = others.find(isOnTheRoad);
+  if (!other?.driver) return null;
+  return {
+    trip_id: other.id,
+    ref_id: other.ref_id,
+    driver: `${other.driver.first_name} ${other.driver.last_name ?? ''}`.trim(),
+    plate: trip.vehicle?.plate_number ?? 'This truck',
   };
 }
 

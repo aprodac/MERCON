@@ -44,7 +44,7 @@ import { driverPhoneService } from '@/services/driverPhoneService';
 import { useModuleEnabled } from '@/components/auth/RequireModule';
 import { TripKanakkuCard } from '@/components/trips/details/TripKanakkuCard';
 import { useKanakkuEnabled } from '@/hooks/useBranding';
-import { Banner, FinancialSummary, PaperworkSection, PreTripChecks, TimeOnRoad, TripSummary, TruckDriverOverlay } from '@/components/trips/details/TripDetailsBits';
+import { Banner, FinancialSummary, PaperworkSection, PreTripChecks, TimeOnRoad, TripSummary, TruckDriverOverlay, TruckElsewhere } from '@/components/trips/details/TripDetailsBits';
 import { statusChip, tripPhaseOf } from '@/components/trips/details/tripStatus';
 import { fleetLiveService } from '@/services/fleetLiveService';
 import { buildEtaShareText, formatDuration, timeAgo, type EtaInfo } from '@/lib/fleetLive';
@@ -840,6 +840,7 @@ export default function TripDetailsPage() {
                   queryClient.invalidateQueries({ queryKey: ['operator-inbox', 'trip-driver-updates', trip.id] });
                 }}
                 top={<>
+                  {overview?.truck_elsewhere && (phase === 'planned' || phase === 'active') && <TruckElsewhere other={overview.truck_elsewhere} running={phase === 'active'} />}
                   {phase === 'planned' ? (overview?.checks ? <PreTripChecks checks={overview.checks} formatDate={formatDate} /> : null)
                   : phase === 'done' ? <TripSummary trip={trip} overview={overview} formatDateTime={formatDateTime} />
                   : phase === 'cancelled' ? <Banner tone="muted">Cancelled{trip.updatedAt ? ` on ${formatDateTime(trip.updatedAt)}` : ''}. The planned route is shown for reference.</Banner>

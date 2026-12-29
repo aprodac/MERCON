@@ -54,13 +54,22 @@ export function matchesFilter(u: LiveUnit, f: LiveFilter): boolean {
 export function matchesQuery(u: LiveUnit, q: string): boolean {
   const s = q.trim().toLowerCase();
   if (!s) return true;
-  return [u.vehicle?.plate_number, u.vehicle?.ref_id, u.driver?.name, u.driver?.ref_id, u.trip?.ref_id, u.trip?.customer_name]
+  return [u.vehicle?.plate_number, u.vehicle?.ref_id, u.driver?.name, u.driver?.ref_id, u.trip?.ref_id, u.trip?.customer_name, ...(u.also_on ?? []).flatMap((o) => [o.driver, o.ref_id])]
     .some((v) => v?.toLowerCase().includes(s));
 }
 
 /** Plate first — it is what operators say out loud — then the driver. */
 export function unitTitle(u: LiveUnit): string {
   return u.vehicle?.plate_number ?? u.driver?.name ?? 'Unknown';
+}
+
+/** A truck out with two drivers, or free while its usual driver is out in another truck; null when all is as booked. */
+export function unitNote(u: LiveUnit): string | null {
+  if (u.also_on?.length) {
+    return `Also on ${u.also_on.map((o) => `${o.ref_id ?? 'a trip'} (${o.driver})`).join(', ')}. One of these trips has the wrong truck.`;
+  }
+  const away = u.driver_away;
+  return away ? `${away.driver} is out on ${away.ref_id ?? 'a trip'}${away.plate ? ` in ${away.plate}` : ''}, not in this truck.` : null;
 }
 
 export const nextStop = (u: LiveUnit): LiveStop | null => sharedNextStop(u);

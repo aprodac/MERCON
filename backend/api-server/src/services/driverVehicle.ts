@@ -1,5 +1,6 @@
 import { Prisma, TripStatus } from '@prisma/client';
 import { prisma } from '../db';
+import { isOnTheRoad } from './sameDayTrips';
 
 /**
  * Which truck the driver app shows: the current trip's truck, else the truck
@@ -58,12 +59,17 @@ export function pickActiveMaintenance(records: MaintenanceWindow[], now: Date = 
   );
 }
 
+/** The trip the driver is out on, else the next one by date — not the one booked last, which may be days ahead in another truck. */
+export function currentTripFor<T extends { status: TripStatus; actual_start: Date | null; driver_workflow_state: string | null }>(byDate: T[]): T | null {
+  return byDate.find(isOnTheRoad) ?? byDate[0] ?? null;
+}
+
 export async function findDriverVehicle(driverId: string, now: Date = new Date()) {
-  const [trip, driver] = await Promise.all([
-    prisma.trip.findFirst({
+  const [trips, driver] = await Promise.all([
+    prisma.trip.findMany({
       where: { driverId, deletedAt: null, status: { in: CURRENT_TRIP_STATUSES } },
-      orderBy: { createdAt: 'desc' },
-      select: { ref_id: true, vehicle: { select: vehicleSelect } },
+      orderBy: { planned_start: { sort: 'asc', nulls: 'last' } },
+      select: { ref_id: true, status: true, actual_start: true, driver_workflow_state: true, vehicle: { select: vehicleSelect } },
     }),
     prisma.driver.findFirst({
       where: { id: driverId, deletedAt: null },
@@ -71,6 +77,7 @@ export async function findDriverVehicle(driverId: string, now: Date = new Date()
     }),
   ]);
 
+  const trip = currentTripFor(trips);
   const tripVehicle = trip?.vehicle && !trip.vehicle.deletedAt ? trip.vehicle : null;
   const assigned = driver?.assignedVehicle && !driver.assignedVehicle.deletedAt ? driver.assignedVehicle : null;
   const chosen = tripVehicle ?? assigned;

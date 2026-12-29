@@ -59,6 +59,18 @@ export function PreTripChecks({ checks, formatDate }: { checks: NonNullable<Trip
   );
 }
 
+/** This trip's truck is out with another driver: wrong truck on one of them, or not back yet. */
+export function TruckElsewhere({ other, running }: { other: NonNullable<TripOverview['truck_elsewhere']>; running: boolean }) {
+  const link = <Link to={`/trips/${other.trip_id}`} className="font-semibold underline">{other.ref_id ?? 'another trip'}</Link>;
+  return (
+    <Banner tone="danger">
+      {running
+        ? <><strong>{other.plate} is on two trips.</strong> It is also out on {link} with {other.driver}. Ask the drivers which truck they have, then press Change beside the truck on the wrong trip.</>
+        : <><strong>{other.plate} is not back yet.</strong> It is still on {link} with {other.driver}. Check it will be here, or choose another truck.</>}
+    </Banner>
+  );
+}
+
 // ── Done: trip summary ───────────────────────────────────────────────────────
 
 /** A small chequered finish flag — lucide has none. */

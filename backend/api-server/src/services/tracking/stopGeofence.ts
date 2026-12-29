@@ -16,6 +16,8 @@
  *  - arrival only at the next stop in order; departure only from the stop the
  *    truck last arrived at, once it is clearly away (hysteresis, so standing at
  *    the gate doesn't flicker);
+ *  - not while the truck is on two running trips with different drivers — it is
+ *    with one of them, and nobody knows which until the office puts it right;
  *  - only ever fills an empty time, like every other stamping path
  *    (`tripLifecycle.ts`): the driver's tap or an ops correction always wins.
  *
@@ -24,6 +26,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { logger } from '../../utils/logger';
 import { haversineMeters } from '../fleetLiveMap';
+import { trucksOnTwoTrips } from '../truckOnTwoTrips';
 
 /** Inside this distance of a stop the truck has arrived. */
 export const ARRIVE_RADIUS_M = 500;
@@ -125,6 +128,7 @@ export async function applyGpsStopEvents(
       },
       select: {
         id: true, ref_id: true, actual_start: true, planned_start: true, createdAt: true,
+        vehicleId: true, driverId: true, status: true, driver_workflow_state: true,
         vehicle: { select: { icces_device_id: true } },
         stops: {
           where: { deletedAt: null },
@@ -136,10 +140,11 @@ export async function applyGpsStopEvents(
       },
     });
 
+    const shared = trucksOnTwoTrips(trips);
     let written = 0;
     for (const trip of trips) {
       const fix = trip.vehicle?.icces_device_id ? byDevice.get(trip.vehicle.icces_device_id) : undefined;
-      if (!fix || !tripIsCurrent(trip, now)) continue;
+      if (!fix || !tripIsCurrent(trip, now) || shared.has(trip.vehicleId ?? '')) continue;
       const stops: GeofenceStop[] = trip.stops.map((s) => ({
         id: s.id,
         stop_sequence: s.stop_sequence,

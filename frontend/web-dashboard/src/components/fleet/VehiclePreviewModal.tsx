@@ -1,5 +1,6 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   Truck, FileText, Edit2, ExternalLink, ShieldCheck, AlertTriangle,
   X, MapPin, User, Gauge, Wrench, Calendar, Layers, Send
@@ -10,7 +11,8 @@ import { Button } from '@/components/ui/button';
 import StatusBadge from '@/components/ui/StatusBadge';
 import PhoneDisplay from '@/components/ui/PhoneDisplay';
 import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
-import { Vehicle } from '@/services/vehicleService';
+import { Vehicle, vehicleService } from '@/services/vehicleService';
+import { currentTripOf } from '@/lib/truckTrips';
 import { cn } from '@/lib/utils';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
 
@@ -24,7 +26,7 @@ interface VehiclePreviewModalProps {
 }
 
 export default function VehiclePreviewModal({
-  vehicle,
+  vehicle: given,
   isOpen,
   onClose,
   onSendToWorkshop,
@@ -34,10 +36,21 @@ export default function VehiclePreviewModal({
   const navigate = useNavigate();
   const tz = useDeploymentTimezone();
 
-  if (!vehicle) return null;
+  // Lists hand over only what their row shows (a trip has just the plate). Read the full record.
+  const { data: full, isLoading, isError } = useQuery({
+    queryKey: ['vehicle-preview', given?.id],
+    queryFn: () => vehicleService.getById(given!.id),
+    enabled: isOpen && !!given?.id,
+    staleTime: 30_000,
+  });
+
+  if (!given) return null;
+  const vehicle: Vehicle = full ? { ...given, ...full } : given;
+  /** Shown for a detail the full record has not brought yet. */
+  const unknown = full ? null : isLoading ? 'Loading…' : isError ? "Couldn't load" : null;
 
   const assignedDriver = vehicle.assignedDriver;
-  const activeTrip = vehicle.trips?.[0];
+  const activeTrip = currentTripOf(vehicle.trips);
   const isMaintenance = vehicle.status === 'Maintenance';
   const isAvailable = vehicle.status === 'Available';
   const isOnTrip = vehicle.status === 'OnTrip';
@@ -163,7 +176,7 @@ export default function VehiclePreviewModal({
                   }
                 }}
               >
-                {assignedDriver ? `${assignedDriver.first_name} ${assignedDriver.last_name}` : 'Unassigned'}
+                {assignedDriver ? `${assignedDriver.first_name} ${assignedDriver.last_name}` : unknown ?? 'Unassigned'}
               </div>
             </div>
 
@@ -172,7 +185,7 @@ export default function VehiclePreviewModal({
                 <MapPin className="w-3.5 h-3.5 text-emerald-500" /> Active Dispatch
               </span>
               <div className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200 pt-0.5 truncate">
-                {activeTrip ? activeTrip.ref_id || `TRIP-${activeTrip.id.slice(0, 5)}` : 'No Active Trip'}
+                {activeTrip ? activeTrip.ref_id || `TRIP-${activeTrip.id.slice(0, 5)}` : unknown ?? 'No Active Trip'}
               </div>
             </div>
           </div>
@@ -199,7 +212,7 @@ export default function VehiclePreviewModal({
               <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                 <span className="text-slate-500">ICCES Device ID:</span>
                 <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                  {vehicle.icces_device_id || 'Not Installed'}
+                  {vehicle.icces_device_id || unknown || 'Not Installed'}
                 </span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
@@ -211,7 +224,7 @@ export default function VehiclePreviewModal({
               <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                 <span className="text-slate-500">Fleet Onboarding Date:</span>
                 <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                  {formatInDeploymentTz(vehicle.createdAt, tz, 'MM/dd/yyyy')}
+                  {vehicle.createdAt ? formatInDeploymentTz(vehicle.createdAt, tz, 'MM/dd/yyyy') : unknown ?? 'N/A'}
                 </span>
               </div>
             </div>

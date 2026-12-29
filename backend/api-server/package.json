@@ -69,6 +69,8 @@
     "test:file-links": "node -r ts-node/register --test src/tests/fileLinks.test.ts",
     "test:operator-inbox": "node -r ts-node/register --test src/tests/operatorInbox.test.ts",
     "test:share-collage": "node -r ts-node/register --test src/tests/shareCollage.test.ts",
+    "test:truck-two-trips-db": "node -r ts-node/register --test src/tests/truckOnTwoTripsDb.test.ts",
+    "test:truck-two-trips": "node -r ts-node/register --test src/tests/truckOnTwoTrips.test.ts",
     "test:trip-overview": "node -r ts-node/register --test src/tests/tripOverview.test.ts",
     "test:round-trip-schedule": "node -r ts-node/register --test src/tests/roundTripSchedule.test.ts",
     "test:location-pin": "node -r ts-node/register --test src/tests/locationPin.test.ts src/tests/tripStopPin.test.ts",

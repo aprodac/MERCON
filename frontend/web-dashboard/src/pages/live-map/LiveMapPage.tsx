@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -560,6 +560,18 @@ export default function LiveMapPage() {
     </>
   );
 
+  // A search with nothing here but a match in another list: a free truck was hidden behind "No active trips match".
+  const elsewhere = query ? OPS_TABS.filter((t) => t.id !== tab && tabCount[t.id] > 0) : [];
+  const otherTabs = elsewhere.length ? (
+    <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+      {elsewhere.map((t) => (
+        <button key={t.id} type="button" onClick={() => setTab(t.id)} className="rounded-full bg-charcoal px-3 py-1 text-xs font-medium text-white hover:bg-charcoal-strong dark:bg-white dark:text-slate-900">
+          {t.label} · {tabCount[t.id]}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
   const tabList = loading ? (
     <div className="space-y-2">
       {[0, 1, 2, 3].map((i) => <div key={i} className="h-28 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />)}
@@ -568,10 +580,10 @@ export default function LiveMapPage() {
     <Empty title="Couldn't load trips" hint="Check the connection — the list retries on its own." />
   ) : tab === 'active' ? (
     lists.active.length ? <div className="space-y-2">{lists.active.map(renderTrip)}</div>
-      : <Empty title={query ? 'No active trips match' : 'Nothing on the road'} hint={query ? 'Try another search.' : 'Trips show here once they are Loading or In transit.'} />
+      : <Empty action={otherTabs} title={query ? 'No active trips match' : 'Nothing on the road'} hint={query ? 'Try another search.' : 'Trips show here once they are Loading or In transit.'} />
   ) : tab === 'attention' ? (
     lists.attention.length ? <div className="space-y-2">{lists.attention.map(renderTrip)}</div>
-      : <Empty title="All clear" hint="No delays, late starts, missing drivers or lost GPS right now." good />
+      : query ? <Empty title="Nothing to fix matches" action={otherTabs} /> : <Empty title="All clear" hint="No delays, late starts, missing drivers or lost GPS right now." good />
   ) : tab === 'scheduled' ? (
     <div className="space-y-3">
       {/* Day picker: all, or one day's trips (owner 21 Dec) */}
@@ -612,11 +624,11 @@ export default function LiveMapPage() {
           </section>
         ))}
       </div>
-    ) : <Empty title={query ? 'No scheduled trips match' : schedDay ? `Nothing scheduled ${schedDayLabel(schedDay) === 'Today' || schedDayLabel(schedDay) === 'Tomorrow' ? schedDayLabel(schedDay).toLowerCase() : `on ${schedDayLabel(schedDay)}`}` : 'Nothing scheduled'} hint="Create a trip to plan the next run." />}
+    ) : <Empty action={otherTabs} title={query ? 'No scheduled trips match' : schedDay ? `Nothing scheduled ${schedDayLabel(schedDay) === 'Today' || schedDayLabel(schedDay) === 'Tomorrow' ? schedDayLabel(schedDay).toLowerCase() : `on ${schedDayLabel(schedDay)}`}` : 'Nothing scheduled'} hint="Create a trip to plan the next run." />}
     </div>
   ) : tab === 'done' ? (
     lists.done.length ? <div className="space-y-2">{lists.done.map(renderTrip)}</div>
-      : <Empty title="No trips completed today yet" />
+      : <Empty title={query ? 'No completed trips match' : 'No trips completed today yet'} action={otherTabs} />
   ) : lists.fleet.length ? (
     <div className="space-y-1">
       {lists.fleet.map((u) => (
@@ -828,7 +840,7 @@ export default function LiveMapPage() {
   );
 }
 
-function Empty({ title, hint, good }: { title: string; hint?: string; good?: boolean }) {
+function Empty({ title, hint, good, action }: { title: string; hint?: string; good?: boolean; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center px-6 py-12 text-center">
       <span className={cn('mb-3 flex size-10 items-center justify-center rounded-full', good ? 'bg-emerald-500/10 text-emerald-600' : 'bg-slate-200/60 text-slate-500 dark:bg-slate-800')}>
@@ -836,6 +848,7 @@ function Empty({ title, hint, good }: { title: string; hint?: string; good?: boo
       </span>
       <p className="text-sm font-medium text-foreground">{title}</p>
       {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
+      {action}
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
 import { resolveFileUrl } from '@/lib/documents';
 import { cn } from '@/lib/utils';
-import { formatDuration, formatKm, MOTION_LABEL, nextStop, phoneMissing, punctuality, stopLabel, timeAgo, trackerMissing, unitTitle, type EtaInfo } from '@/lib/fleetLive';
+import { formatDuration, formatKm, MOTION_LABEL, nextStop, phoneMissing, punctuality, stopLabel, timeAgo, trackerMissing, unitNote, unitTitle, type EtaInfo } from '@/lib/fleetLive';
 import { fleetLiveService, type LiveGpsFix, type LiveMediaItem, type LiveUnit } from '@/services/fleetLiveService';
 import { liveStopDue } from '@mercon/shared-types';
 import { MediaViewer, StopMediaStrip } from './TripMedia';
@@ -153,6 +153,8 @@ export function LiveUnitPanel({ unit, eta, formatTime, compact, onClose, onShare
             )}
           </div>
         )}
+
+        {unitNote(unit) && <p className="rounded-lg bg-rose-500/10 px-2.5 py-1.5 text-xs text-rose-800 dark:text-rose-200">{unitNote(unit)}</p>}
 
         {/* GPS feeds */}
         <div className="grid grid-cols-2 gap-2">
