@@ -574,7 +574,7 @@ export default function MonthlyTripsPage() {
               <div className="flex flex-wrap gap-x-1 -mx-1.5">
                 <AttentionRow
                   count={kpis.gapsSoon}
-                  label="no driver, next 3d"
+                  label="no driver or truck, next 3d"
                   tone="amber"
                   active={focus === 'gaps'}
                   onClick={() => toggleFocus('gaps')}
@@ -945,7 +945,7 @@ function AttentionRow({
       }`}
     >
       <span className="text-xl font-semibold tabular-nums">{count}</span>
-      <span className="text-[11px] font-medium whitespace-nowrap">{label}</span>
+      <span className="min-w-0 text-[11px] font-medium">{label}</span>
       {active && <X className="h-3 w-3 self-center" />}
     </button>
   );

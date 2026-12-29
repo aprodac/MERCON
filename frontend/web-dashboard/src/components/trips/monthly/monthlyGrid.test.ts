@@ -14,6 +14,7 @@ import {
   otherBookings,
   slotOf,
   totalsOf,
+  tripIndexToOpen,
 } from './monthlyGrid';
 
 const trip = (over: Partial<MonthlyBoardTrip>): MonthlyBoardTrip => ({
@@ -167,5 +168,21 @@ describe('extraDays', () => {
     );
     expect(upcoming.map((d) => [d.day, d.trips.map((t) => t.trip.id)])).toEqual([['2026-12-22', ['night', 'late']], ['2026-12-25', ['soon']]]);
     expect(earlier.map((d) => d.day)).toEqual(['2026-12-20', '2026-12-03']);
+  });
+});
+
+describe('tripIndexToOpen', () => {
+  const today = '2026-12-29';
+  const ok = trip({ id: 'ok', date: today });
+  it('opens the trip with a driver but no truck, not the day\'s first trip', () => {
+    expect(tripIndexToOpen([ok, trip({ id: 'gap', date: today, vehicle: null }), ok], today)).toBe(1);
+  });
+  it('opens the trip left open on a past day', () => {
+    const past = '2026-12-27';
+    expect(tripIndexToOpen([trip({ date: past, status: 'Completed' }), trip({ date: past })], today)).toBe(1);
+  });
+  it('opens the first trip when nothing needs fixing', () => {
+    expect(tripIndexToOpen([ok, ok], today)).toBe(0);
+    expect(tripIndexToOpen([trip({ date: today, status: 'Completed', vehicle: null }), ok], today)).toBe(0);
   });
 });
