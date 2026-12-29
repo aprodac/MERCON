@@ -107,6 +107,8 @@
     "test:shared-trip-sheet": "node -r ts-node/register --test src/tests/sharedTripSheet.test.ts",
     "test:tax-invoice-pdf": "node -r ts-node/register --test src/services/taxInvoicePdf.test.ts src/utils/invoiceLineText.test.ts",
     "test:invoice-sheet": "node -r ts-node/register --test src/utils/invoiceSheetMatch.test.ts",
+    "test:ref-id": "node -r ts-node/register --test src/utils/refId.test.ts",
+    "test:invoice-numbering-db": "node -r ts-node/register --test src/tests/invoiceNumberingDb.test.ts",
     "test:invoice-sheet-db": "node -r ts-node/register --test src/tests/invoiceSheetDb.test.ts",
     "test:trip-days": "node -r ts-node/register --test src/tests/tripDays.test.ts",
     "test:charge-driver-share": "node -r ts-node/register --test src/tests/chargeDriverShare.test.ts",
