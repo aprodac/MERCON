@@ -4,7 +4,7 @@ import path from 'path';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { TripStatus, DocType } from '@prisma/client';
-import { isNotRecorded } from '../services/notRecordedTrips';
+import { isOfferedToDriver, orderDriverOffers } from '../services/notRecordedTrips';
 import { isValidTransition, markOnTrip, completeTripAndInvoice, driverEndTimeProblem, stampStopTransition, stampWorkflowTransition, resolveIncomingWorkflowState, stampIntermediateStopVisit, resolveAuthoritativeActiveStop, type DelayDetection } from '../services/tripLifecycle';
 import { buildTripRouteTimeline, getLegEndpoints } from '../services/tripRouteTimeline';
 import { notifyOperatorsOfDelay } from './notificationController';
@@ -22,7 +22,7 @@ import { deliveryPunctuality, historyFinishedAt } from '../services/driverPerfor
 import { canResumeTripLog, countLogSends, knockedOffTripLog, runsAsTripLog, stopPhotosAsSends } from '../services/tripLogState';
 import { isDelayReport } from '../services/timesToCheck';
 import { TRIP_LOG_OPERATION, TRIP_LOG_STATE, TRIP_LOG_UNDO_MINUTES, canUndoTripLogEntry, tripLogEntries, usesTripLog } from '@mercon/shared-types';
-import { DAY_QUEUE_STATUSES, deploymentTimezone, findTripAhead, findTripOnTheRoad, isOnTheRoad, isWaitingToStart, orderDriverQueue, tripAheadIn, tripLogFinishAllowed, tripLogFinishProblem, tripWaitingError } from '../services/sameDayTrips';
+import { DAY_QUEUE_STATUSES, deploymentTimezone, findTripAhead, findTripOnTheRoad, isOnTheRoad, isWaitingToStart, tripAheadIn, tripLogFinishAllowed, tripLogFinishProblem, tripWaitingError } from '../services/sameDayTrips';
 
 /**
  * Everything the driver's app needs about a trip, in one shape.
@@ -175,7 +175,7 @@ export const getCurrentTrip = async (req: Request, res: Response) => {
             { driver_workflow_state: { not: 'COMPLETED' } }
           ]
         },
-        select: { id: true, status: true, actual_start: true, driver_workflow_state: true, planned_start: true, planned_end: true, createdAt: true },
+        select: { id: true, status: true, actual_start: true, driver_workflow_state: true, planned_start: true, planned_end: true, createdAt: true, stops: { where: { deletedAt: null }, select: { actual_arrival: true, actual_departure: true } } },
         orderBy: [{ planned_start: 'asc' }, { createdAt: 'asc' }],
         // Room for old trips the office hasn't settled yet, which are filtered out below.
         take: 200,
@@ -183,8 +183,9 @@ export const getCurrentTrip = async (req: Request, res: Response) => {
       const tz = await deploymentTimezone();
       // A trip from a past day the driver never started is the office's to settle
       // (Not recorded, services/notRecordedTrips) — not today's trip for the driver.
-      const waiting = upcoming.filter((t) => (t.status !== TripStatus.Delayed || isWaitingToStart(t)) && !isNotRecorded(t, tz));
-      const first = orderDriverQueue(waiting, tz)[0];
+      // One with a stop time is kept: the truck is on it, the driver only never tapped Start.
+      const waiting = upcoming.filter((t) => (t.status !== TripStatus.Delayed || isWaitingToStart(t)) && isOfferedToDriver(t));
+      const first = orderDriverOffers(waiting, tz)[0];
       trip = first ? await prisma.trip.findUnique({ where: { id: first.id }, include }) : null;
     }
 
@@ -271,7 +272,7 @@ export const getScheduledTrips = async (req: Request, res: Response) => {
     }).then(async (rows) => {
       const tz = await deploymentTimezone();
       // Past-day trips never started are left to the office (Not recorded).
-      return rows.filter((t) => (t.status !== TripStatus.Delayed || isWaitingToStart(t)) && !isNotRecorded(t, tz)).slice(0, 20);
+      return orderDriverOffers(rows.filter((t) => (t.status !== TripStatus.Delayed || isWaitingToStart(t)) && isOfferedToDriver(t)), tz).slice(0, 20);
     });
 
     // Two trips on one day: the one created first comes first, and the later
@@ -283,7 +284,7 @@ export const getScheduledTrips = async (req: Request, res: Response) => {
     });
     res.json({
       success: true,
-      data: orderDriverQueue(trips, tz).map((t) => {
+      data: trips.map((t) => {
         const ahead = tripAheadIn(t, open, tz);
         return { ...formatMobileTrip(t), waiting_for: ahead ? { id: ahead.id, ref_id: ahead.ref_id } : null };
       }),
@@ -904,13 +905,17 @@ async function beginTripLog(
 
   const updated = await prisma.$transaction(async (tx) => {
     await markOnTrip(tx, trip);
+    // The truck already left the first stop (its GPS): the trip started then, not at this tap.
+    const first = trip.actual_start ? null : await tx.tripStop.findFirst({
+      where: { tripId: trip.id, deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { actual_departure: true },
+    });
     return tx.trip.update({
       where: { id: trip.id },
       data: {
         // A trip the office already sees as late stays Delayed.
         status: trip.status === TripStatus.Delayed ? TripStatus.Delayed : TripStatus.InTransit,
         driver_workflow_state: TRIP_LOG_STATE,
-        actual_start: trip.actual_start ?? new Date(),
+        actual_start: trip.actual_start ?? first?.actual_departure ?? new Date(),
       },
       include: tripInclude,
     });

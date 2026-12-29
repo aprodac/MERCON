@@ -554,11 +554,20 @@ const HomeScreen = () => {
         {/* ── Current Trip Card Section (Overlapping Header naturally) ── */}
         <View style={styles.cardWrapper}>
           {loading && !displayTrip ? (
-            <View style={styles.centerBox}>
-              <ActivityIndicator color="#FA634E" />
+            // On the white card: straight on the header, the coral spinner and red error
+            // could not be seen and a slow phone looked blank (TRP-0762, 28 Dec).
+            <View style={[styles.emptyCard, { gap: 12 }]}>
+              <ActivityIndicator color="#FA634E" size="large" />
+              <BilingualText
+                ur="آپ کا ٹرپ لایا جا رہا ہے…"
+                en="Getting your trip…"
+                align="center"
+                primaryStyle={styles.emptySubUrdu}
+                subStyle={styles.emptySubEn}
+              />
             </View>
           ) : error && !displayTrip ? (
-            <View style={styles.centerBox}>
+            <View style={[styles.emptyCard, { gap: 12 }]}>
               <Text style={styles.errorText}>{error}</Text>
               <TouchableOpacity onPress={refetch}><Text style={styles.retryText}>{t('action_tap_to_retry', 'Tap to retry')}</Text></TouchableOpacity>
             </View>

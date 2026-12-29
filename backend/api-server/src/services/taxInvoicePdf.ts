@@ -197,14 +197,14 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
   const titleAndParties = (): number => {
     let y = HEADER_H + 4;
     doc.lineWidth(0.8).strokeColor(LINE).rect(L, y, R - L, 22).stroke();
-    // "TAX INVOICE فاتورة الضريبة" centred as one phrase
+    // "TAX INVOICE فاتورة الضريبة" centred as one phrase, both on one baseline (Noto's ascent is taller)
     doc.font('Helvetica-Bold').fontSize(15);
     const enW = doc.widthOfString('TAX INVOICE ');
     let arW = 0;
     if (hasAr) { doc.font('ar-bold').fontSize(15); arW = 'فاتورة الضريبة'.split(' ').reduce((a, w) => a + doc.widthOfString(w), 0) + doc.widthOfString(' ') * 1.1; }
     const start = (L + R) / 2 - (enW + arW) / 2;
     en('TAX INVOICE', start, y + 4, 15, { bold: true });
-    arText('فاتورة الضريبة', start + enW, y - 1, 15, { bold: true, align: 'left' });
+    arText('فاتورة الضريبة', start + enW, y - 5.5, 15, { bold: true, align: 'left' });
     y += 22;
 
     const boxH = 132;
