@@ -4,13 +4,13 @@
  * period and "as of" chips, the dark summary card, and account lines grouped under their parent
  * account (as the web's statements read), each group folding open.
  */
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { ChevronDown, ChevronRight, Lock } from 'lucide-react-native';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
-import { AppTopBar } from '@/components/AppTopBar';
+import { AppTopBar, type TopBarAction } from '@/components/AppTopBar';
 import { C } from '../../costs/formUi';
 import { tap } from '../../trips/create/components/ui';
 import { addDays, todayIn } from '../../reports/reportModel';
@@ -71,7 +71,7 @@ export function Chips<T extends string>({ value, onChange, options }: { value: T
 
 /* ───────── Page shell ───────── */
 
-export function ReportShell({ title, subtitle, query, children, top, hub }: {
+export function ReportShell({ title, subtitle, query, children, top, hub, actions, scrollKey }: {
   title: string;
   subtitle?: string | null;
   query: { isLoading: boolean; isRefetching: boolean; error: unknown; refetch: () => unknown; data?: unknown };
@@ -80,14 +80,21 @@ export function ReportShell({ title, subtitle, query, children, top, hub }: {
   children: React.ReactNode;
   /** The hub, opened from the side menu: ☰ instead of ←. */
   hub?: boolean;
+  /** Icon buttons in the top bar. */
+  actions?: TopBarAction[];
+  /** When this changes (another tab), the page starts from the top again. */
+  scrollKey?: string;
 }) {
+  const scroll = useRef<ScrollView>(null);
+  useEffect(() => { scroll.current?.scrollTo({ y: 0, animated: false }); }, [scrollKey]);
   const router = useRouter();
   const err = query.error as any;
   const locked = err?.response?.status === 403;
   return (
     <SafeAreaView style={s.page} edges={['top']}>
-      <AppTopBar title={title} subtitle={subtitle} onBack={hub ? undefined : () => (router.canGoBack() ? router.back() : router.replace('/finance-reports'))} />
+      <AppTopBar title={title} subtitle={subtitle} actions={actions} onBack={hub ? undefined : () => (router.canGoBack() ? router.back() : router.replace('/finance-reports'))} />
       <ScrollView
+        ref={scroll}
         contentContainerStyle={s.body}
         refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => query.refetch()} />}
       >

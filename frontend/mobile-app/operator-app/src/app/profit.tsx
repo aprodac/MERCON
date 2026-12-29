@@ -1,2 +1,2 @@
-/** Route: /profit?kind=customers|trucks|routes — profit per customer, per truck, per route + on-time. */
-export { default } from '@/features/reports/ProfitReportScreen';
+/** Route: /profit?tab=overview|customers|trucks|trips|routes|drivers — the Profit page. */
+export { default } from '@/features/profit/ProfitScreen';

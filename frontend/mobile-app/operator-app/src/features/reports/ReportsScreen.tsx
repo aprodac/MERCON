@@ -4,20 +4,21 @@
  * yesterday at a glance with the two files sent every morning — the trip sheet for all customers
  * and the delay report — each opening its preview, then Download, and the last 7 days' on time. Then
  * the reports grouped by the question they answer (Reports plan §1, 22 Nov): Send to a
- * customer · Find problems · Money (the fuel / price warnings live in Money). View and download only.
+ * customer · Find problems · Money (the fuel / price warnings live in Money). Profit has its own card
+ * into the Profit page (29 Dec). View and download only.
  */
 import React, { useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
-import { BarChart3, Building2, Fuel, Table2, Tag, ChevronRight, Clock3, FileSpreadsheet, Layers, Timer, TrendingUp, Truck, Users, Route as RouteIcon, type LucideIcon } from 'lucide-react-native';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { BarChart3, Building2, Fuel, Table2, Tag, ChevronRight, Clock3, FileSpreadsheet, Layers, Timer, TrendingUp, Users, type LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppTopBar } from '@/components/AppTopBar';
 import { costsApi } from '../costs/costsApi';
 import { Section, TONES, type Tone } from '../costs/formUi';
 import { niceName, tap } from '../trips/create/components/ui';
-import { profitApi } from './profitApi';
+import { ProfitCard } from '../profit/ProfitCard';
 import { reportsApi } from './reportsApi';
 import { shareReportGet } from './reportFiles';
 import { periodRange, rangeText } from './reportModel';
@@ -35,6 +36,7 @@ type Quick = 'sheet' | 'delays' | null;
 
 export default function ReportsScreen() {
   const router = useRouter();
+  const client = useQueryClient();
   const y = periodRange('yesterday');
   const w = periodRange('week');
   const m = periodRange('month');
@@ -42,7 +44,6 @@ export default function ReportsScreen() {
 
   const qy = useQuery({ queryKey: ['reports', 'transit', y], queryFn: () => reportsApi.transitDelays({ startDate: y.start, endDate: y.end }), staleTime: 5 * 60_000 });
   const qw = useQuery({ queryKey: ['reports', 'transit', w], queryFn: () => reportsApi.transitDelays({ startDate: w.start, endDate: w.end }), staleTime: 5 * 60_000 });
-  const pq = useQuery({ queryKey: ['profit', 'customers', m.start, m.end], queryFn: () => profitApi.customers({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000, retry: false });
   const unpriced = useQuery({ queryKey: ['unpriced', m.start, m.end], queryFn: () => costsApi.unpriced({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000 });
   const formats = useQuery({ queryKey: ['report-formats'], queryFn: () => formatsApi.list(), staleTime: 5 * 60_000, retry: false });
   const fuel = useQuery({ queryKey: ['fuel', 'overview', m.start, m.end], queryFn: () => costsApi.overview({ startDate: m.start, endDate: m.end }), staleTime: 5 * 60_000 });
@@ -56,9 +57,7 @@ export default function ReportsScreen() {
   const pct = qw.data?.summary.pct_late;
   const needReason = qw.data?.rows.filter((r) => r.status === 'late' && !r.reason).length ?? 0;
   const worstDriver = qw.data?.groups.driver.find((g) => g.late > 0);
-  const pmc = pq.data?.summary;
   const topLate = qw.data?.groups.customer.filter((g) => g.late > 0).sort((a, b) => b.late - a.late)[0];
-  const topCustomer = pq.data?.customers[0];
 
   const sheets: Item[] = [
     { icon: Building2, tone: 'coral', title: 'Customer report', sub: topLate ? `Most late this week: ${niceName(topLate.label)}` : 'One customer: on time, late trips, their Excel',
@@ -85,13 +84,8 @@ export default function ReportsScreen() {
       cue: unpriced.data ? (unpriced.data.total ? { text: `${unpriced.data.total} to fix`, tone: 'warn' } : { text: 'All priced', tone: 'good' }) : null,
       go: () => router.push('/unpriced-trips') },
   ];
-  const profit: Item[] = [
+  const money: Item[] = [
     { icon: Layers, tone: 'green', title: 'Financial statements', sub: 'Profit & loss, balance sheet, who owes us, VAT', go: () => router.push('/finance-reports') },
-    { icon: TrendingUp, tone: 'blue', title: 'Profit by customer', sub: topCustomer ? `Top this month: ${topCustomer.name}` : 'What each customer earns after costs',
-      cue: !pmc ? null : pmc.revenue > 0 && pmc.cost <= 0 ? { text: 'No costs yet', tone: 'warn' } : { text: `${pmc.margin_pct ?? 0}% margin`, tone: (pmc.margin_pct ?? 0) >= 15 ? 'good' : 'warn' },
-      go: () => router.push({ pathname: '/profit', params: { kind: 'customers' } }) },
-    { icon: Truck, tone: 'blue', title: 'Profit by truck', sub: 'Which truck earns, which loses', go: () => router.push({ pathname: '/profit', params: { kind: 'trucks' } }) },
-    { icon: RouteIcon, tone: 'blue', title: 'Route profit and on-time', sub: 'Lanes to re-price or re-plan', go: () => router.push({ pathname: '/profit', params: { kind: 'routes' } }) },
   ];
 
   const fuelItems: Item[] = [
@@ -111,7 +105,7 @@ export default function ReportsScreen() {
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       <AppTopBar title="Reports" />
-      <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={qy.isRefetching} onRefresh={() => { qy.refetch(); qw.refetch(); pq.refetch(); }} />}>
+      <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={qy.isRefetching} onRefresh={() => { qy.refetch(); qw.refetch(); void client.invalidateQueries({ queryKey: ['profit'] }); }} />}>
         <View style={s.hero}>
           <TouchableOpacity activeOpacity={0.85} onPress={() => { tap(); router.push({ pathname: '/report-delays', params: { period: 'yesterday' } }); }} accessibilityRole="button" accessibilityLabel="Open yesterday's delay report">
             <View style={s.heroHead}>
@@ -140,9 +134,11 @@ export default function ReportsScreen() {
 
         <Trend rows={qw.data?.rows} week={w} onOpen={() => router.push({ pathname: '/report-delays', params: { period: 'week' } })} />
 
+        <ProfitCard />
+
         <Group icon={FileSpreadsheet} tone="green" title="Send to a customer" items={sheets} />
         <Group icon={Timer} tone="coral" title="Find problems" items={delays} />
-        <Group icon={TrendingUp} tone="blue" title="Money" items={[...profit, ...fuelItems]} />
+        <Group icon={TrendingUp} tone="blue" title="Money" items={[...money, ...fuelItems]} />
         <Text style={s.foot}>Every report opens a preview first, then downloads as Excel you can send on WhatsApp.</Text>
       </ScrollView>
 
