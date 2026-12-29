@@ -36,9 +36,9 @@ export function contactOf(inv: Pick<Invoice, 'customer'>): InvoiceContact & { id
 
 const CONFIRM_COPY: Record<Confirm['kind'], { title: string; body: (ref: string, amount: string) => string; action: string; danger?: boolean }> = {
   issue: {
-    title: 'Issue this invoice?',
-    body: (ref, amount) => `${ref} for ${cur()} ${amount} will be posted to the ledger (receivable and revenue) and can no longer be edited. Its trips are marked invoiced.`,
-    action: 'Issue invoice',
+    title: 'Approve this invoice?',
+    body: (ref, amount) => `The invoice with its QR code is made, ready to print or download. ${ref} for ${cur()} ${amount} is posted to the ledger (receivable and revenue) and can no longer be edited. Its trips are marked invoiced.`,
+    action: 'Approve invoice',
   },
   void: {
     title: 'Void this invoice?',
@@ -100,12 +100,14 @@ export function useInvoiceWorkflow(opts: { onDeleted?: (id: string) => void } = 
     },
     onSuccess: (_d, { kind, invoice }) => {
       const ref = invoice.ref_id ?? 'Invoice';
-      toast.success(kind === 'issue' ? `${ref} issued` : kind === 'void' ? `${ref} voided` : `${ref} deleted`);
+      toast.success(kind === 'issue' ? `${ref} approved` : kind === 'void' ? `${ref} voided` : `${ref} deleted`);
       setConfirm(null);
       refresh();
+      // Approved: show the QR invoice straight away
+      if (kind === 'issue') void run('print', { ...invoice, status: 'Issued' });
       if (kind === 'delete') opts.onDeleted?.(invoice.id);
     },
-    onError: (err, { kind }) => toast.error(errorText(err, `Could not ${kind} the invoice`)),
+    onError: (err, { kind }) => toast.error(errorText(err, `Could not ${kind === 'issue' ? 'approve' : kind} the invoice`)),
   });
 
   const run = async (command: InvoiceCommand, inv: Invoice) => {
@@ -240,7 +242,7 @@ export function useInvoiceWorkflow(opts: { onDeleted?: (id: string) => void } = 
 
       <CreditNoteSheet invoice={creditFor} onOpenChange={(o) => !o && setCreditFor(null)} />
 
-      <InvoicePrintModal isOpen={printInvoice !== null} onClose={() => setPrintInvoice(null)} invoice={printInvoice} />
+      <InvoicePrintModal isOpen={printInvoice !== null} onClose={() => setPrintInvoice(null)} invoice={printInvoice} onApprove={(inv) => { setPrintInvoice(null); setConfirm({ kind: 'issue', invoice: inv }); }} />
     </>
   );
 

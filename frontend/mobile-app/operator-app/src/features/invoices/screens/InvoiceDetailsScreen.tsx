@@ -29,7 +29,7 @@ import { dueText } from './InvoiceListScreen';
 const ACTION_TEXT: Record<string, string> = {
   INVOICE_DRAFT_CREATED: 'Draft created',
   INVOICE_DRAFT_UPDATED: 'Draft edited',
-  INVOICE_ISSUED: 'Issued',
+  INVOICE_ISSUED: 'Approved',
   INVOICE_PAYMENT_RECORDED: 'Payment recorded',
   INVOICE_VOIDED: 'Voided',
   INVOICE_SENT: 'Sent',
@@ -62,9 +62,9 @@ export default function InvoiceDetailsScreen() {
   const activity = useQuery({ queryKey: ['invoices', 'activity', id], queryFn: () => financeApi.activity(id), enabled: !!id });
   // Coming from the form: say what happened to the save.
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(() =>
-    params.saved === 'issued' ? { text: 'Invoice issued' }
+    params.saved === 'issued' ? { text: 'Invoice approved' }
       : params.saved === 'draft' ? { text: 'Saved as a draft' }
-        : params.saved === 'issue-failed' ? { text: `Saved as a draft, but not issued: ${params.reason ?? ''}`, error: true } : null);
+        : params.saved === 'issue-failed' ? { text: `Saved as a draft, but not approved: ${params.reason ?? ''}`, error: true } : null);
   const [busy, setBusy] = useState<string | null>(null);
   const [ask, setAsk] = useState<null | 'issue' | 'void' | 'delete'>(null);
   const [paying, setPaying] = useState(false);
@@ -125,7 +125,7 @@ export default function InvoiceDetailsScreen() {
   };
 
   const moreActions: SheetAction[] = [
-    { icon: FileDown, label: 'Tax invoice PDF', sub: 'In your invoice layout — send on WhatsApp, email or save', tone: 'coral', onPress: pdf },
+    { icon: FileDown, label: i.status === 'Draft' ? 'Preview PDF' : 'Tax invoice PDF', sub: i.status === 'Draft' ? 'A draft, without the QR code' : 'In your invoice layout — send on WhatsApp, email or save', tone: 'coral', onPress: pdf },
     ...(phone && i.status !== 'Draft' ? [{ icon: MessageCircle, label: 'Send on WhatsApp', sub: `To ${i.customer?.name}`, tone: 'green' as const, onPress: whatsapp }] : []),
     { icon: Share2, label: 'Share as text', sub: 'Lines, totals and balance', tone: 'blue', onPress: share },
     ...(canVoid ? [{ icon: Ban, label: 'Void invoice', sub: 'Cancels it and reverses its ledger entry', tone: 'bad' as const, onPress: () => setAsk('void') }] : []),
@@ -161,7 +161,7 @@ export default function InvoiceDetailsScreen() {
           {i.status === 'Draft' ? (
             <View style={s.row}>
               <BigButton label="Edit" icon={Pencil} ghost onPress={() => router.push({ pathname: '/invoice-create', params: { id: i.id } })} />
-              <BigButton label="Issue" icon={Send} busy={busy === 'issue'} onPress={() => setAsk('issue')} />
+              <BigButton label="Approve" icon={CheckCircle2} busy={busy === 'issue'} onPress={() => setAsk('issue')} />
             </View>
           ) : open ? (
             <View style={s.row}>
@@ -172,7 +172,7 @@ export default function InvoiceDetailsScreen() {
             <View style={[s.paid]}><CheckCircle2 size={16} color={C.ok} /><Text style={s.paidText}>Paid in full</Text></View>
           ) : null}
           <View style={s.row}>
-            <BigButton label={i.status === 'Draft' ? 'Preview tax invoice PDF' : 'Tax invoice PDF'} icon={FileDown} ghost busy={busy === 'pdf'} onPress={pdf} />
+            <BigButton label={i.status === 'Draft' ? 'Preview draft PDF' : 'Tax invoice PDF'} icon={FileDown} ghost busy={busy === 'pdf'} onPress={pdf} />
           </View>
         </Card>
 
@@ -290,10 +290,10 @@ export default function InvoiceDetailsScreen() {
 
       <ConfirmSheet
         visible={ask === 'issue'}
-        title={`Issue ${money(i.total_amount, i.currency, 2)} to ${i.customer?.name}?`}
-        text="It gets its invoice number for good, its trips are marked invoiced, and it posts to the ledger. With ZATCA e-invoicing on, ZATCA clears it first. After this it can’t be edited — corrections go through a credit note."
-        yes="Issue invoice"
-        onYes={() => run('issue', () => financeApi.issue(i.id), 'Invoice issued')}
+        title={`Approve ${money(i.total_amount, i.currency, 2)} to ${i.customer?.name}?`}
+        text="The invoice with its QR code is made. It gets its number for good, its trips are marked invoiced, and it posts to the ledger. With ZATCA e-invoicing on, ZATCA clears it first. After this it can’t be edited — corrections go through a credit note."
+        yes="Approve invoice"
+        onYes={() => run('issue', () => financeApi.issue(i.id), 'Invoice approved')}
         onNo={() => setAsk(null)}
       />
       <ConfirmSheet

@@ -133,6 +133,14 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
   if (ar) doc.registerFont('ar', ar);
   if (arBold) doc.registerFont('ar-bold', arBold);
   const hasAr = Boolean(ar && arBold);
+  // The English font is embedded too, so the download, the screen and the print are the same page.
+  const latin = fontFile('LiberationSans-Regular.ttf');
+  const latinBold = fontFile('LiberationSans-Bold.ttf');
+  const EN = latin ? 'en' : 'Helvetica';
+  const EN_BOLD = latinBold ? 'en-bold' : 'Helvetica-Bold';
+  if (latin) doc.registerFont('en', latin);
+  if (latinBold) doc.registerFont('en-bold', latinBold);
+  const draft = input.invoice.status === 'Draft';
 
   const W = doc.page.width; // 595
   const H = doc.page.height; // 842
@@ -142,7 +150,7 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
   const inv = input.invoice;
   const cur = inv.currency || 'SAR';
 
-  /** Arabic text, one word at a time from the right. `x` is the right edge for 'right', left edge for 'left', centre for 'center'. */
+  /** Arabic text on the baseline `y`, one word at a time from the right. `x` is the right edge for 'right', left edge for 'left', centre for 'center'. */
   const arText = (text: string, x: number, y: number, size: number, opts: { bold?: boolean; align?: 'left' | 'right' | 'center'; color?: string } = {}) => {
     if (!hasAr || !text.trim()) return 0;
     doc.font(opts.bold ? 'ar-bold' : 'ar').fontSize(size).fillColor(opts.color ?? INK);
@@ -153,14 +161,36 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
     let right = opts.align === 'left' ? x + total : opts.align === 'center' ? x + total / 2 : x;
     words.forEach((w, i) => {
       right -= widths[i];
-      doc.text(w, right, y, { lineBreak: false });
+      doc.text(w, right, y, { lineBreak: false, baseline: 'alphabetic' });
       right -= space;
     });
     return total;
   };
   const en = (text: string, x: number, y: number, size: number, opts: { bold?: boolean; width?: number; align?: 'left' | 'right' | 'center'; color?: string } = {}) => {
-    doc.font(opts.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(size).fillColor(opts.color ?? INK)
+    doc.font(opts.bold ? EN_BOLD : EN).fontSize(size).fillColor(opts.color ?? INK)
       .text(text, x, y, { width: opts.width, align: opts.align ?? 'left', lineBreak: Boolean(opts.width) });
+  };
+  /** One line of English on the baseline `y`, shrunk (to 6pt) to fit `width`. `x` is the left edge of the width. */
+  const line = (text: string, x: number, y: number, size: number, opts: { bold?: boolean; width?: number; align?: 'left' | 'right' | 'center'; color?: string } = {}) => {
+    doc.font(opts.bold ? EN_BOLD : EN).fontSize(size);
+    if (opts.width) while (size > 6 && doc.widthOfString(text) > opts.width) doc.fontSize((size -= 0.25));
+    const w = doc.widthOfString(text);
+    const left = !opts.width || !opts.align || opts.align === 'left' ? x : opts.align === 'right' ? x + opts.width - w : x + (opts.width - w) / 2;
+    doc.fillColor(opts.color ?? INK).text(text, left, y, { lineBreak: false, baseline: 'alphabetic' });
+    return w;
+  };
+  /**
+   * The page's ruled lines. They are collected and drawn together as one path, so a line shared by
+   * two boxes is one line: drawn box by box they were drawn twice and came out thicker than others.
+   */
+  let rules: [number, number, number, number][] = [];
+  const rule = (x1: number, y1: number, x2: number, y2: number) => rules.push([x1, y1, x2, y2]);
+  const box = (x: number, y: number, w: number, h: number) => { rule(x, y, x + w, y); rule(x, y + h, x + w, y + h); rule(x, y, x, y + h); rule(x + w, y, x + w, y + h); };
+  const drawRules = () => {
+    doc.save().lineWidth(0.75).lineCap('square').strokeColor(LINE);
+    for (const [x1, y1, x2, y2] of rules) doc.moveTo(x1, y1).lineTo(x2, y2);
+    doc.stroke().restore();
+    rules = [];
   };
 
   /* ───────── Letterhead and footer ───────── */
@@ -174,7 +204,7 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
     }
     const logo = localImage(input.company.logoUrl);
     if (logo) doc.image(logo, W / 2 - 40, 10, { fit: [80, 58], align: 'center', valign: 'center' });
-    if (input.company.nameAr) arText(input.company.nameAr, W / 2 - 52, 22, 17, { bold: true, color: ORANGE });
+    if (input.company.nameAr) arText(input.company.nameAr, W / 2 - 52, 40, 17, { bold: true, color: ORANGE });
     en(input.company.nameEn.toUpperCase(), W / 2 + 52, 20, 16, { bold: true, color: ORANGE, width: R - (W / 2 + 52) });
     const ids = [input.company.crNumber && `C.R NO. ${input.company.crNumber}`, input.company.vatNumber && `VAT NO.${input.company.vatNumber}`].filter(Boolean).join(' | ');
     if (ids) en(ids, L, 78, 8.5, { bold: true, width: R - L, align: 'center' });
@@ -196,61 +226,68 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
   /* ───────── Title bar + "Invoice To" box ───────── */
   const titleAndParties = (): number => {
     let y = HEADER_H + 4;
-    doc.lineWidth(0.8).strokeColor(LINE).rect(L, y, R - L, 22).stroke();
-    // "TAX INVOICE فاتورة الضريبة" centred as one phrase, both on one baseline (Noto's ascent is taller)
-    doc.font('Helvetica-Bold').fontSize(15);
-    const enW = doc.widthOfString('TAX INVOICE ');
+    box(L, y, R - L, 24);
+    // "TAX INVOICE فاتورة الضريبة" centred as one phrase, both on one baseline
+    const titleEn = draft ? 'DRAFT INVOICE' : 'TAX INVOICE';
+    const titleAr = draft ? 'مسودة فاتورة' : 'فاتورة الضريبة';
+    const gap = 8;
+    doc.font(EN_BOLD).fontSize(15);
+    const enW = doc.widthOfString(titleEn);
     let arW = 0;
-    if (hasAr) { doc.font('ar-bold').fontSize(15); arW = 'فاتورة الضريبة'.split(' ').reduce((a, w) => a + doc.widthOfString(w), 0) + doc.widthOfString(' ') * 1.1; }
+    if (hasAr) { doc.font('ar-bold').fontSize(14); arW = gap + titleAr.split(' ').reduce((a, w) => a + doc.widthOfString(w), 0) + doc.widthOfString(' ') * 1.1; }
     const start = (L + R) / 2 - (enW + arW) / 2;
-    en('TAX INVOICE', start, y + 4, 15, { bold: true });
-    arText('فاتورة الضريبة', start + enW, y - 5.5, 15, { bold: true, align: 'left' });
-    y += 22;
+    line(titleEn, start, y + 17, 15, { bold: true });
+    arText(titleAr, start + enW + gap, y + 17, 14, { bold: true, align: 'left' });
+    y += 24;
 
     const boxH = 132;
-    const split = L + (R - L) * 0.605;
-    doc.rect(L, y, R - L, boxH).stroke();
-    doc.moveTo(split, y).lineTo(split, y + boxH).stroke();
+    const split = Math.round(L + (R - L) * 0.605);
+    box(L, y, R - L, boxH);
+    rule(split, y, split, y + boxH);
 
+    // Both sides sit on the same baselines
     const lx = L + 6;
-    const vx = L + 128;
+    const vx = L + 96;
     const vw = split - vx - 8;
-    en('Invoice To', lx, y + 4, 11, { bold: true });
-    en('Name', lx, y + 20, 11, { bold: true });
-    arText('اسم الزبون', lx, y + 32, 7.5, { align: 'left' });
-    en(input.customer.name.toUpperCase(), vx, y + 21, 9.5, { bold: true, width: vw });
-    en('Address', lx, y + 56, 11, { bold: true });
-    en((input.customer.address ?? '').toUpperCase(), vx, y + 56, 8, { bold: true, width: vw });
-    en('ATTN#', lx, y + 86, 11, { bold: true });
-    if (input.customer.attention) en(input.customer.attention.toUpperCase(), vx, y + 87, 8.5, { bold: true, width: vw });
-    en('VAT Reg No.', lx, y + 112, 11, { bold: true });
-    if (input.customer.vatNumber) en(input.customer.vatNumber, vx, y + 112, 11, { bold: true, width: vw });
-
     const rx = split + 8;
-    const rv = split + 108;
-    const row = (label: string, value: string, yy: number) => { en(label, rx, yy, 9.5, { bold: true }); en(value, rv, yy, 9.5, { bold: true, width: R - rv - 4 }); };
-    row('Date', longDay(inv.invoiceDate, tz), y + 22);
-    row('Invoice No.', inv.number, y + 38);
-    row('Due Date', inv.dueDate ? slashDay(inv.dueDate, tz) : '—', y + 58);
-    row('PO No', inv.poNumber ?? '', y + 86);
-    row('Company VAT', input.company.vatNumber ?? '', y + 114);
+    const rv = split + 92;
+    const label = (text: string, x: number, yy: number) => line(text, x, yy, 10, { bold: true });
+    label('Invoice To', lx, y + 14);
+    label('Name', lx, y + 32);
+    arText('اسم الزبون', lx, y + 43, 7.5, { align: 'left' });
+    line(input.customer.name.toUpperCase(), vx, y + 32, 10, { bold: true, width: vw });
+    label('Address', lx, y + 62);
+    if (input.customer.address) {
+      doc.font(EN_BOLD).fontSize(8.5).fillColor(INK).text(input.customer.address.toUpperCase(), vx, y + 54.5, { width: vw, height: 30, ellipsis: true });
+    }
+    label('ATTN#', lx, y + 98);
+    if (input.customer.attention) line(input.customer.attention.toUpperCase(), vx, y + 98, 10, { bold: true, width: vw });
+    label('VAT Reg No.', lx, y + 122);
+    if (input.customer.vatNumber) line(input.customer.vatNumber, vx, y + 122, 10, { bold: true, width: vw });
+
+    const row = (name: string, value: string, yy: number) => { label(name, rx, yy); line(value, rv, yy, 10, { bold: true, width: R - rv - 6 }); };
+    row('Date', longDay(inv.invoiceDate, tz), y + 14);
+    row('Invoice No.', inv.number, y + 32);
+    row('Due Date', inv.dueDate ? slashDay(inv.dueDate, tz) : '—', y + 62);
+    row('PO No', inv.poNumber ?? '', y + 98);
+    row('Company VAT', input.company.vatNumber ?? '', y + 122);
     return y + boxH + 4;
   };
 
   /* ───────── Line table ───────── */
   const COLS = [
-    { key: 'no', en: 'No.', ar: 'رقم', w: 32, align: 'left' as const },
+    { key: 'no', en: 'No.', ar: 'رقم', w: 32, align: 'center' as const },
     { key: 'date', en: 'Date', ar: 'تاريخ', w: 62, align: 'center' as const },
     { key: 'desc', en: 'Description', ar: 'الوصف', w: 0, align: 'left' as const },
-    { key: 'awb', en: 'AWB\nNUMBER', ar: '', w: 52, align: 'left' as const },
-    { key: 'rate', en: 'Rate', ar: 'سعر الوحدة', w: 46, align: 'center' as const },
+    { key: 'awb', en: 'AWB No.', ar: 'بوليصة', w: 52, align: 'left' as const },
+    { key: 'rate', en: 'Rate', ar: 'سعر الوحدة', w: 48, align: 'right' as const },
     { key: 'qty', en: 'QTY', ar: 'كمية', w: 26, align: 'center' as const },
-    { key: 'vatp', en: `VAT ${num(inv.taxRate, 0)}%`, ar: 'الضريبة', w: 44, align: 'right' as const },
+    { key: 'vatp', en: `VAT ${num(inv.taxRate, 0)}%`, ar: 'الضريبة', w: 44, align: 'center' as const },
     { key: 'vat', en: 'VAT', ar: 'القيمة الضريبية', w: 50, align: 'right' as const },
     { key: 'total', en: 'Total', ar: 'الإجمالي', w: 56, align: 'right' as const },
   ];
   const fixed = COLS.reduce((a, c) => a + c.w, 0);
-  COLS[2].w = R - L - fixed;
+  COLS[2].w = Math.round(R - L - fixed);
   const xs: number[] = [];
   COLS.reduce((x, c) => { xs.push(x); return x + c.w; }, L);
   const HEAD_H = 30;
@@ -260,7 +297,7 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
   const DETAIL_MAX_H = 3 * 8.8;
   const descW = COLS[2].w - 8;
   const detailH = (details: string) => {
-    doc.font('Helvetica').fontSize(DETAIL_SIZE);
+    doc.font(EN).fontSize(DETAIL_SIZE);
     return Math.min(DETAIL_MAX_H, doc.heightOfString(details, { width: descW }));
   };
   const rowH = (l: TaxInvoiceLine) => {
@@ -269,26 +306,15 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
   };
 
   const tableHead = (y: number) => {
-    doc.lineWidth(0.8).strokeColor(LINE).rect(L, y, R - L, HEAD_H).stroke();
+    box(L, y, R - L, HEAD_H);
     COLS.forEach((c, i) => {
-      const x = xs[i];
-      if (c.key === 'awb') en(c.en, x + 2, y + 5, 8, { bold: true, width: c.w - 4, align: 'center' });
-      else {
-        // One line, shrunk to fit its column ("VAT 15%" must not wrap into the Arabic below it)
-        let size = 8.5;
-        doc.font('Helvetica-Bold');
-        while (size > 6 && doc.fontSize(size).widthOfString(c.en) > c.w - 4) size -= 0.5;
-        en(c.en, x + 2, y + 3, size, { bold: true, width: c.w - 4, align: c.key === 'no' ? 'left' : 'center' });
-      }
-      if (c.ar) arText(c.ar, c.key === 'no' ? x + 3 : x + c.w / 2, y + 13, 7, { align: c.key === 'no' ? 'left' : 'center' });
+      line(c.en, xs[i] + 2, y + 12, 8.5, { bold: true, width: c.w - 4, align: 'center' });
+      arText(c.ar, xs[i] + c.w / 2, y + 24, 7, { align: 'center' });
     });
     return y + HEAD_H;
   };
   const columnRules = (top: number, bottom: number) => {
-    doc.lineWidth(0.8).strokeColor(LINE);
-    doc.moveTo(L, top).lineTo(L, bottom).stroke();
-    doc.moveTo(R, top).lineTo(R, bottom).stroke();
-    xs.slice(1).forEach((x) => doc.moveTo(x, top).lineTo(x, bottom).stroke());
+    [L, R, ...xs.slice(1)].forEach((x) => rule(x, top, x, bottom));
   };
   const lineRow = (n: number, l: TaxInvoiceLine, y: number) => {
     const { main, details } = splitDetails(l.description);
@@ -304,13 +330,15 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
       total: num(l.amount + l.taxAmount),
     };
     COLS.forEach((c, i) => {
-      doc.font('Helvetica').fontSize(c.key === 'desc' ? 8.8 : 8.8).fillColor(INK);
+      doc.font(EN).fontSize(8.8).fillColor(INK);
       const text = cells[c.key];
-      doc.text(text, xs[i] + 4, y + 4, { width: c.w - 8, align: c.key === 'desc' || c.key === 'awb' || c.key === 'no' ? 'left' : c.key === 'qty' || c.key === 'date' ? 'center' : 'right', lineBreak: false, ellipsis: true, height: ROW_H });
+      if (c.key === 'desc' || c.key === 'awb') doc.text(text, xs[i] + 4, y + 4, { width: c.w - 8, align: 'left', lineBreak: false, ellipsis: true, height: ROW_H });
+      // Figures shrink to fit their column rather than lose digits
+      else line(text, xs[i] + 4, y + 12, 8.8, { width: c.w - 8, align: c.align });
     });
     if (details) {
       const d = COLS.findIndex((c) => c.key === 'desc');
-      doc.font('Helvetica').fontSize(DETAIL_SIZE).fillColor('#555555').text(details, xs[d] + 4, y + 15.5, { width: descW, ellipsis: true, height: detailH(details) + 1 });
+      doc.font(EN).fontSize(DETAIL_SIZE).fillColor('#555555').text(details, xs[d] + 4, y + 15.5, { width: descW, ellipsis: true, height: detailH(details) + 1 });
       doc.fillColor(INK);
     }
   };
@@ -318,42 +346,44 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
   /* ───────── Totals and the bottom boxes ───────── */
   const TOTALS_H = 236;
   const totalsBlock = (y: number) => {
-    // "Total" row with the amount before VAT under Rate, like their sheet
-    doc.lineWidth(0.8).strokeColor(LINE).rect(L, y, R - L, 18).stroke();
-    en('Total', L + 6, y + 4, 10, { bold: true });
-    en(num(inv.subtotal), xs[4] - 6, y + 4, 9.5, { bold: true, width: 80, align: 'left' });
+    // "Total" row with the amount before VAT ending under the Rate column, like their sheet
+    box(L, y, R - L, 18);
+    line('Total', L + 6, y + 12.5, 10, { bold: true });
+    line(num(inv.subtotal), xs[4] - 60, y + 12.5, 9.5, { bold: true, width: xs[5] - 4 - (xs[4] - 60), align: 'right' });
     y += 18;
     const boxH = 66;
-    doc.rect(L, y, R - L, boxH).stroke();
-    const lx = L + (R - L) * 0.43;
+    box(L, y, R - L, boxH);
+    const lx = Math.round(L + (R - L) * 0.4);
     const row = (enLabel: string, arLabel: string, value: string, yy: number) => {
-      en(enLabel, lx, yy, 10.5, { bold: true });
-      doc.font('Helvetica-Bold').fontSize(10.5);
-      const w = doc.widthOfString(enLabel + ' ');
-      arText(arLabel, lx + w, yy - 4, 9, { bold: true, align: 'left' });
-      en(':', lx + 214, yy, 10.5, { bold: true });
-      en(value, R - 120, yy, 10.5, { bold: true, width: 114, align: 'right' });
+      const w = line(enLabel, lx, yy, 10, { bold: true });
+      arText(arLabel, lx + w + 6, yy, 9, { bold: true, align: 'left' });
+      line(':', R - 122, yy, 10, { bold: true });
+      line(value, R - 114, yy, 10.5, { bold: true, width: 108, align: 'right' });
     };
-    row('Total Excluding VAT/', 'المبلغ قبل الضريبة', num(inv.subtotal), y + 8);
-    row(`Total VAT ${num(inv.taxRate, 0)}% /`, 'مجموع الضريبة', num(inv.taxAmount), y + 26);
-    row('Total Amount including VAT /', 'إجمالي المبلغ', `${cur} ${num(inv.total)}`, y + 44);
+    row('Total Excluding VAT /', 'المبلغ قبل الضريبة', num(inv.subtotal), y + 18);
+    row(`Total VAT ${num(inv.taxRate, 0)}% /`, 'مجموع الضريبة', num(inv.taxAmount), y + 37);
+    row('Total Amount including VAT /', 'إجمالي المبلغ', `${cur} ${num(inv.total)}`, y + 56);
     y += boxH;
-    doc.rect(L, y, R - L, 28).stroke();
-    en('Note', L + 6, y + 8, 11, { bold: true });
-    if (inv.notes) en(inv.notes, L + 50, y + 5, 8.5, { width: R - L - 60 });
+    box(L, y, R - L, 28);
+    line('Note', L + 6, y + 17.5, 10, { bold: true });
+    if (inv.notes) {
+      doc.font(EN).fontSize(8.5);
+      const nh = Math.min(20, doc.heightOfString(inv.notes, { width: R - L - 60 }));
+      doc.fillColor(INK).text(inv.notes, L + 50, y + 14 - nh / 2, { width: R - L - 60, height: 20, ellipsis: true });
+    }
     y += 28;
 
     const bh = 120;
-    const bankW = (R - L) * 0.38;
-    const qrW = (R - L) * 0.18;
-    doc.rect(L, y, R - L, bh).stroke();
-    doc.moveTo(L + bankW, y).lineTo(L + bankW, y + bh).stroke();
-    doc.moveTo(L + bankW + qrW, y).lineTo(L + bankW + qrW, y + bh).stroke();
+    const bankW = Math.round((R - L) * 0.38);
+    const qrW = Math.round((R - L) * 0.2);
+    box(L, y, R - L, bh);
+    rule(L + bankW, y, L + bankW, y + bh);
+    rule(L + bankW + qrW, y, L + bankW + qrW, y + bh);
 
     // Bank details
     let by = y + 5;
-    en('Bank Details:', L + 6, by, 11, { bold: true });
-    doc.moveTo(L + 6, by + 12).lineTo(L + 82, by + 12).lineWidth(0.6).stroke().lineWidth(0.8);
+    const bankTitle = line('Bank Details:', L + 6, by + 10, 10, { bold: true });
+    rule(L + 6, by + 13, L + 6 + bankTitle, by + 13);
     by += 17;
     for (const b of input.banks.slice(0, 2)) {
       en(`Bank Name: ${b.name}`, L + 10, by, 8.8, { bold: true, width: bankW - 14 });
@@ -364,16 +394,18 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
     }
     if (!input.banks.length) en('Add bank accounts under Finance → Bank accounts.', L + 10, by, 8, { color: MUTED, width: bankW - 14 });
 
-    // ZATCA QR
+    // ZATCA QR: only once the invoice is approved. A draft must not pass for a tax invoice.
     const seller = input.company.nameAr || input.company.nameEn;
-    if (inv.zatcaQr || input.company.vatNumber) {
+    if (draft) {
+      en('The QR code is added when this invoice is approved', L + bankW + 10, y + bh / 2 - 15, 8.5, { color: MUTED, width: qrW - 20, align: 'center' });
+    } else if (inv.zatcaQr || input.company.vatNumber) {
       const payload = inv.zatcaQr || zatcaQrPayload({ seller, vatNumber: input.company.vatNumber!, timestamp: inv.issuedAt, total: inv.total, vat: inv.taxAmount });
       const qr = QRCode.create(payload, { errorCorrectionLevel: 'M' });
       const size = qr.modules.size;
-      const box = Math.min(qrW - 14, bh - 14);
-      const cell = box / size;
-      const qx = L + bankW + (qrW - box) / 2;
-      const qy = y + (bh - box) / 2;
+      const side = Math.min(qrW - 14, bh - 14);
+      const cell = side / size;
+      const qx = L + bankW + (qrW - side) / 2;
+      const qy = y + (bh - side) / 2;
       doc.save().fillColor('#000000');
       for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) if (qr.modules.get(r, c)) doc.rect(qx + c * cell, qy + r * cell, cell + 0.05, cell + 0.05).fill();
       doc.restore();
@@ -381,12 +413,13 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
 
     // Approved by + stamp
     const ax = L + bankW + qrW;
-    en('Approved', ax + 12, y + 46, 11, { bold: true });
-    en('By', ax + 12, y + 59, 11, { bold: true });
-    const stamp = localImage(input.company.stampUrl);
-    const sw = R - ax - 80;
-    doc.rect(ax + 72, y + 6, sw, bh - 12).stroke();
-    if (stamp) doc.image(stamp, ax + 76, y + 10, { fit: [sw - 8, bh - 20], align: 'center', valign: 'center' });
+    line(draft ? 'Not' : 'Approved', ax + 12, y + 57, 10, { bold: true });
+    line(draft ? 'approved yet' : 'By', ax + 12, y + 70, 10, { bold: true });
+    const stamp = draft ? null : localImage(input.company.stampUrl);
+    const sx = ax + 78;
+    const sw = R - sx - 8;
+    if (!draft) box(sx, y + 6, sw, bh - 12);
+    if (stamp) doc.image(stamp, sx + 4, y + 10, { fit: [sw - 8, bh - 20], align: 'center', valign: 'center' });
     return y + bh;
   };
 
@@ -399,8 +432,9 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
     if (page > 0) doc.addPage({ size: 'A4', margin: 0 });
     header();
     footer();
-    if (inv.status === 'Draft') {
-      doc.save().rotate(-30, { origin: [W / 2, H / 2] }).font('Helvetica-Bold').fontSize(90).fillColor('#E5E5E5').opacity(0.5).text('DRAFT', 0, H / 2 - 50, { width: W, align: 'center' }).restore().opacity(1);
+    const mark = draft ? 'DRAFT' : inv.status === 'Void' ? 'VOID' : null;
+    if (mark) {
+      doc.save().rotate(-30, { origin: [W / 2, H / 2] }).font(EN_BOLD).fontSize(90).fillColor('#E5E5E5').opacity(0.5).text(mark, 0, H / 2 - 50, { width: W, align: 'center' }).restore().opacity(1);
     }
     let y = titleAndParties();
     const top = y;
@@ -423,8 +457,10 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
     for (let k = 0; k < take; k++, i++) { lineRow(i + 1, lines[i], rowY); rowY += rowH(lines[i]); }
     const tableBottom = isLast ? bottomLimit - TOTALS_H : bottomLimit;
     columnRules(top + HEAD_H, tableBottom);
-    if (!isLast) doc.moveTo(L, tableBottom).lineTo(R, tableBottom).stroke();
-    if (isLast) { totalsBlock(tableBottom); break; }
+    if (!isLast) rule(L, tableBottom, R, tableBottom);
+    else totalsBlock(tableBottom);
+    drawRules();
+    if (isLast) break;
     page++;
     if (page > 60) break;
   }

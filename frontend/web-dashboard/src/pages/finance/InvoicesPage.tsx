@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, BellRing, BookOpenCheck, ChevronLeft, ChevronRight, Download, FileCheck2, Plus, Search, Truck, X } from 'lucide-react';
+import { ArrowUpRight, BellRing, BookOpenCheck, ChevronLeft, ChevronRight, Download, CalendarDays, FileCheck2, FileSpreadsheet, Plus, Search, Truck, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Invoice } from '@mercon/shared-types';
 
@@ -132,6 +132,15 @@ export default function InvoicesPage() {
 
   const { run, sheets, busy } = useInvoiceWorkflow({ onDeleted: (id) => id === panelId && set({ invoice: null }, false) });
 
+  // Just approved in the editor: open its QR invoice once
+  const openPdf = params.get('pdf') === '1' ? panelId : null;
+  useEffect(() => {
+    if (!openPdf) return;
+    set({ pdf: null }, false);
+    financeService.getInvoiceById(openPdf).then((res) => run('print', res.data)).catch(() => toast.error('The invoice was approved, but its PDF could not be opened. Use Print or PDF.'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openPdf]);
+
   // Selection (current page) and bulk actions
   const [selected, setSelected] = useState<Set<string>>(new Set());
   useEffect(() => setSelected(new Set()), [tab, search, customerId, dateFrom, dateTo, page]);
@@ -160,7 +169,7 @@ export default function InvoicesPage() {
     setSelected(new Set());
     queryClient.invalidateQueries({ queryKey: ['invoices'] });
     queryClient.invalidateQueries({ queryKey: ['finance-reports'] });
-    if (ok) toast.success(`${ok} invoice${ok === 1 ? '' : 's'} issued`);
+    if (ok) toast.success(`${ok} invoice${ok === 1 ? '' : 's'} approved`);
     if (failed.length) toast.error(failed.join('\n'));
   };
 
@@ -214,8 +223,14 @@ export default function InvoicesPage() {
               <BookOpenCheck className="size-3.5" /> Ledger setup
             </Button>
           )}
-          <Button onClick={() => navigate('/finance/invoices/new')} className="h-9 shrink-0 gap-1.5 bg-brand text-white hover:bg-brand-hover">
+          <Button variant="outline" onClick={() => navigate('/finance/invoices/new?import=1')} className="h-9 shrink-0 gap-1.5">
+            <FileSpreadsheet className="size-4" /> Import from Excel
+          </Button>
+          <Button variant="outline" onClick={() => navigate('/finance/invoices/new')} className="h-9 shrink-0 gap-1.5">
             <Plus className="size-4" /> New invoice
+          </Button>
+          <Button onClick={() => setReadyOpen(true)} disabled={!ub} className="h-9 shrink-0 gap-1.5 bg-brand text-white hover:bg-brand-hover">
+            <CalendarDays className="size-4" /> Bill a month
           </Button>
         </div>
 
@@ -230,7 +245,7 @@ export default function InvoicesPage() {
             </span>
             <span className="flex-1" />
             <Button size="sm" variant="outline" className="h-7 bg-background text-xs text-foreground" onClick={() => setReadyOpen(true)}>
-              Create invoices
+              Bill a month
             </Button>
             <Button
               size="icon"
@@ -288,7 +303,7 @@ export default function InvoicesPage() {
                   <span className="flex-1" />
                   {selectedDrafts.length > 0 && (
                     <Button size="sm" className="h-7 gap-1.5 bg-brand text-xs text-white hover:bg-brand-hover" onClick={() => setBulkIssue(true)}>
-                      <FileCheck2 className="size-3.5" /> Issue {selectedDrafts.length}
+                      <FileCheck2 className="size-3.5" /> Approve {selectedDrafts.length}
                     </Button>
                   )}
                   <Button
@@ -480,12 +495,12 @@ export default function InvoicesPage() {
       <IssueInvoiceDialog
         open={bulkIssue}
         onOpenChange={setBulkIssue}
-        title={`Issue ${selectedDrafts.length} draft${selectedDrafts.length === 1 ? '' : 's'}?`}
+        title={`Approve ${selectedDrafts.length} draft${selectedDrafts.length === 1 ? '' : 's'}?`}
         description={`They're posted to the ledger for ${cur()} ${formatMoney(selectedDrafts.reduce((t, i) => t + Number(i.total_amount), 0))} in total and can no longer be edited. Their trips are marked invoiced.`}
         hasVat={selectedDrafts.some((i) => Number(i.tax_amount) > 0.005)}
         pending={bulkRunning}
         onConfirm={issueSelected}
-        confirmLabel="Issue invoices"
+        confirmLabel="Approve invoices"
       />
 
       <ReadyToBillSheet open={readyOpen} onOpenChange={setReadyOpen} unbilled={ub} today={today} onDone={() => set({ tab: 'Draft' })} />

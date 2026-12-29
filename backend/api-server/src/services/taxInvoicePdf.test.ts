@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { describe, test } from 'node:test';
+import { inflateSync } from 'node:zlib';
 import { renderTaxInvoicePdf, tripLineDescription, zatcaQrPayload } from './taxInvoicePdf';
 
 const stop = (code: string | null, name: string | null = null, type = 'Dropoff') => ({ type, code, name });
@@ -33,24 +34,51 @@ describe('ZATCA QR payload', () => {
 });
 
 describe('tax invoice PDF', () => {
-  test('renders a multi-page invoice without artwork', async () => {
+  const render = async (status: string, count: number) => {
     const out = new PassThrough();
     const chunks: Buffer[] = [];
     out.on('data', (c) => chunks.push(c));
     const done = new Promise((r) => out.on('end', r));
-    const lines = Array.from({ length: 45 }, (_, i) => ({ date: new Date('2026-06-01T09:00:00Z'), description: `10 TON RUH TO JED ${i}`, awb: 'SRA670', rate: 550, quantity: 1, taxRate: 15, taxAmount: 82.5, amount: 550 }));
+    const lines = Array.from({ length: count }, (_, i) => ({ date: new Date('2026-06-01T09:00:00Z'), description: `10 TON RUH TO JED ${i}`, awb: 'SRA670', rate: 550, quantity: 1, taxRate: 15, taxAmount: 82.5, amount: 550 }));
     renderTaxInvoicePdf({
-      invoice: { number: '164', status: 'Issued', invoiceDate: new Date(), dueDate: null, poNumber: null, currency: 'SAR', subtotal: 24750, taxAmount: 3712.5, total: 28462.5, taxRate: 15, notes: null, issuedAt: new Date() },
-      customer: { name: 'Jingdong Logistic Services Company', address: 'Riyadh', attention: null, vatNumber: '311248200600003' },
+      invoice: { number: '164', status, invoiceDate: new Date(), dueDate: null, poNumber: null, currency: 'SAR', subtotal: 24750, taxAmount: 3712.5, total: 28462.5, taxRate: 15, notes: null, issuedAt: new Date() },
+      customer: { name: 'Sample Customer', address: 'Riyadh', attention: null, vatNumber: '300000000000003' },
       company: { nameEn: 'Mercon Logistics Services Company', nameAr: 'شركة ميركون', vatNumber: '312709215800003', crNumber: '1009152862', logoUrl: null, headerUrl: null, footerUrl: null, stampUrl: null, address: 'Riyadh', phone: null, email: null, website: null },
       banks: [{ name: 'Al Rajhi Bank', accountNumber: '1', iban: 'SA58' }],
       lines,
       timezone: 'Asia/Riyadh',
     }, out);
     await done;
-    const pdf = Buffer.concat(chunks).toString('latin1');
+    return Buffer.concat(chunks);
+  };
+  /** The drawing commands of every page. */
+  const drawing = (pdf: Buffer) => {
+    let all = '';
+    for (let at = pdf.indexOf('stream\n'); at >= 0; at = pdf.indexOf('stream\n', at + 1)) {
+      if (pdf.subarray(at - 3, at).toString() === 'end') continue;
+      try { all += inflateSync(pdf.subarray(at + 7, pdf.indexOf('endstream', at))).toString('latin1'); } catch { /* not a compressed stream */ }
+    }
+    return all;
+  };
+
+  test('renders a multi-page invoice without artwork', async () => {
+    const pdf = (await render('Issued', 45)).toString('latin1');
     assert.ok(pdf.startsWith('%PDF'));
     // 27 rows a page; the last page also holds the totals block
     assert.equal((pdf.match(/\/Type \/Page\b/g) ?? []).length, 3);
+  });
+
+  test('a draft has no QR code; the approved invoice has one', async () => {
+    const [draft, issued] = [drawing(await render('Draft', 2)), drawing(await render('Issued', 2))];
+    // The QR code is several hundred small filled squares, and nothing else on the page is
+    const squares = (s: string) => (s.match(/ re\n/g) ?? []).length;
+    assert.ok(squares(issued) > 300, `issued: ${squares(issued)}`);
+    assert.ok(squares(draft) < 20, `draft: ${squares(draft)}`);
+  });
+
+  test('every font is in the file, so the download and the print are the same', async () => {
+    const pdf = (await render('Issued', 2)).toString('latin1');
+    assert.ok(!/\/BaseFont \/Helvetica/.test(pdf));
+    assert.match(pdf, /LiberationSans/);
   });
 });

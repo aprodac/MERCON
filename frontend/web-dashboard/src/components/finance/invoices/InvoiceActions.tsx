@@ -1,4 +1,4 @@
-import { BellRing, Copy, FileCheck2, FileMinus2, HandCoins, MoreHorizontal, Pencil, Printer, Send, Trash2, XCircle } from 'lucide-react';
+import { BellRing, Copy, Eye, FileCheck2, FileMinus2, HandCoins, MoreHorizontal, Pencil, Printer, Send, Trash2, XCircle } from 'lucide-react';
 import type { Invoice } from '@mercon/shared-types';
 import { Button } from '@/components/ui/button';
 import { Chip, type ChipTone } from '@/components/ui/chip';
@@ -22,7 +22,7 @@ export function InvoiceStateChip({ invoice, today, className }: { invoice: Invoi
 }
 
 const PRIMARY = {
-  issue: { label: 'Issue', icon: FileCheck2 },
+  issue: { label: 'Approve', icon: FileCheck2 },
   record_payment: { label: 'Record payment', icon: HandCoins },
   remind: { label: 'Remind', icon: BellRing },
   send: { label: 'Send', icon: Send },
@@ -65,6 +65,11 @@ export function InvoiceActions({
           <P.icon className="size-3.5" /> {P.label}
         </Button>
       )}
+      {!compact && (
+        <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" disabled={busy} onClick={() => run(draft ? 'edit' : 'print', invoice)}>
+          {draft ? <Pencil className="size-3.5" /> : <Printer className="size-3.5" />} {draft ? 'Edit' : 'Print or PDF'}
+        </Button>
+      )}
       {!compact && !draft && state !== 'void' && (
         <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" disabled={busy} onClick={() => run('send', invoice)}>
           <Send className="size-3.5" /> Send
@@ -103,7 +108,7 @@ export function InvoiceActions({
             </DropdownMenuItem>
           )}
           <DropdownMenuItem className="gap-2 text-xs" onClick={() => run('print', invoice)}>
-            <Printer className="size-3.5" /> Print or PDF
+            {draft ? <Eye className="size-3.5" /> : <Printer className="size-3.5" />} {draft ? 'Preview' : 'Print or PDF'}
           </DropdownMenuItem>
           <DropdownMenuItem className="gap-2 text-xs" onClick={() => run('duplicate', invoice)}>
             <Copy className="size-3.5" /> Duplicate

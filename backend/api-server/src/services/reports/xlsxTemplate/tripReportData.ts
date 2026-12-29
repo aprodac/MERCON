@@ -1,4 +1,4 @@
-import { lineTypeLabel, normalizeLineTypeToken, type TripReportFieldKey } from '@mercon/shared-types';
+import { lineTypeLabel, normalizeBillingTypeToken, normalizeLineTypeToken, type TripReportFieldKey } from '@mercon/shared-types';
 import { prisma } from '../../../db';
 import { computeTripChargesTotal } from '../../../utils/tripFinancials';
 import { deploymentTimezone } from '../../sameDayTrips';
@@ -30,6 +30,16 @@ export interface TripReportFilters {
 
 const PAGE_SIZE = 1000;
 
+/** "10 TON" / "05 TON", as customers write it, from any spelling ("6.5M-10TON"); null when it names no size. */
+export function truckSize(type: string | null | undefined): string | null {
+  const s = (type ?? '').toUpperCase();
+  const range = /(\d+)\s*-\s*(\d+)\s*TON/.exec(s);
+  if (range && Number(range[1]) < Number(range[2])) return `${range[1]}-${range[2]} TON`;
+  const ton = /(\d+)\s*TON/.exec(s);
+  if (ton) return `${ton[1].padStart(2, '0')} TON`;
+  return /\b40\s*(FT|FEET|FIT|F\b)/.test(s) ? '40 FEET' : null;
+}
+
 /**
  * Fetches trips for a company report, fixing three problems in the original
  * `getCustomReport`:
@@ -50,7 +60,8 @@ export async function fetchTripRows(
   // Whole days in the deployment zone (Riyadh), not the server's clock: a trip loading at
   // 01:00 belongs to that day's sheet, which matters for the one-day (daily) sheet.
   const dateRange: { gte?: Date; lte?: Date } = {};
-  const tz = startDate || endDate ? await deploymentTimezone() : 'UTC';
+  const tz = await deploymentTimezone();
+  const dayOf = new Intl.DateTimeFormat('en-CA', { timeZone: tz });
   if (startDate) dateRange.gte = YMD.test(String(startDate)) ? dayStartInZone(String(startDate), tz) : new Date(startDate);
   if (endDate) {
     if (YMD.test(String(endDate))) {
@@ -90,10 +101,10 @@ export async function fetchTripRows(
         customer: { select: { name: true } },
         driver: { select: { first_name: true, last_name: true, phone_primary: true } },
         vehicle: { select: { plate_number: true, capacity_kg: true, asset_type: true } },
-        stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' } },
+        stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' }, include: { location: { select: { city: true } } } },
         charges: true,
         subcontract: { include: { provider: { select: { name: true } } } },
-        quotation: { select: { line_type: true } },
+        quotation: { select: { line_type: true, operation_type: true } },
       },
     });
     if (page.length === 0) break;
@@ -118,11 +129,18 @@ export async function fetchTripRows(
           ? `${(t.vehicle.capacity_kg / 1000).toFixed(0)} TON (${t.vehicle.asset_type})`
           : 'N/A';
 
+      // The trip's day in Riyadh, with no time: a trip loaded at 01:00 must not show the day before
+      const day = dayOf.format(t.actual_start || t.planned_start || t.createdAt);
+      const to = dropoff?.location_name || dropoff?.location_address || 'N/A';
+      const city = (s: typeof pickup) => (s?.location?.city || s?.location_name || '').trim();
+      const local = !!city(pickup) && city(pickup).toLowerCase() === city(dropoff).toLowerCase();
+      const kind = tripLineType ? lineTypeLabel(normalizeLineTypeToken(tripLineType)).toLowerCase().replace(/hours? duty/, 'hrs') : null;
+
       rows.push({
         serial: rows.length + 1,
         ref_id: t.ref_id || t.id,
         awb_number: t.awb_number || '',
-        date: t.actual_start || t.planned_start || t.createdAt,
+        date: new Date(`${day}T00:00:00Z`),
         driver_name: sub ? sub.driverName || 'N/A' : t.driver ? `${t.driver.first_name} ${t.driver.last_name}` : 'N/A',
         driver_phone: (sub ? sub.driverPhone : t.driver?.phone_primary) || 'N/A',
         vehicle_plate: (sub ? sub.vehiclePlate : t.vehicle?.plate_number) || 'N/A',
@@ -131,7 +149,8 @@ export async function fetchTripRows(
         customer_name: t.customer?.name || 'N/A',
         receiver: dropoff?.location_name || dropoff?.location_address || 'N/A',
         origin: pickup?.location_name || pickup?.location_address || 'N/A',
-        destination: dropoff?.location_name || dropoff?.location_address || 'N/A',
+        destination: to,
+        destination_local: local ? `${city(dropoff)} Local${kind ? ` (${kind})` : ''}` : to,
         total_charges: chargesTotal,
         billing_amount: billing,
         total_amount: totalAmt,
@@ -140,6 +159,10 @@ export async function fetchTripRows(
         status: t.status,
         // Always the display name ("Round trip"), however the trip spelled it.
         rate_category: tripLineType ? lineTypeLabel(normalizeLineTypeToken(tripLineType)) : 'N/A',
+        billing_type: normalizeBillingTypeToken(t.operation_type || t.quotation?.operation_type).toUpperCase(),
+        month: new Date(`${day}T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', timeZone: 'UTC' }).toUpperCase(),
+        // The size booked and billed; the truck sent can be another
+        vehicle_size: truckSize(sub?.vehicleType) ?? truckSize(t.vehicle_type) ?? truckSize(vehicleTypeLabel) ?? vehicleTypeLabel,
       });
     }
 

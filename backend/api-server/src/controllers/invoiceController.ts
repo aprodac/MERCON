@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { z } from 'zod';
+import { normalizeBillingTypeToken } from '@mercon/shared-types';
 import { prisma } from '../db';
+import { deploymentTimezone } from '../services/sameDayTrips';
 import { generateRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
 import { checkInvoiceIssuable, issueInvoice, recordInvoicePayment, voidInvoice } from '../utils/invoiceEngine';
@@ -293,7 +295,8 @@ export const getInvoiceSummary = async (req: Request, res: Response) => {
 
 /**
  * Completed trips that are not on any invoice yet (issued or draft), grouped by customer —
- * the "ready to bill" queue.
+ * the "ready to bill" queue. `groups` splits a customer's trips by the month they loaded in (the date
+ * printed on the invoice) and by monthly-contract or extra work, so one month can be billed at a time.
  */
 export const getUnbilledTrips = async (_req: Request, res: Response) => {
   try {
@@ -311,11 +314,17 @@ export const getUnbilledTrips = async (_req: Request, res: Response) => {
         customerId: true,
         customer: { select: { id: true, name: true, payment_terms: true } },
         charges: { select: { amount: true } },
+        actual_start: true,
+        planned_start: true,
+        operation_type: true,
+        quotation: { select: { operation_type: true } },
       },
       orderBy: { actual_end: 'asc' },
     });
+    const day = new Intl.DateTimeFormat('en-CA', { timeZone: await deploymentTimezone() });
+    type Group = { month: string | null; kind: 'Monthly' | 'Extra'; trip_ids: string[]; amount: number; missing_amount: number };
 
-    const byCustomer = new Map<string, { customer_id: string; customer_name: string; payment_terms: string | null; trip_ids: string[]; amount: number; missing_amount: number }>();
+    const byCustomer = new Map<string, { customer_id: string; customer_name: string; payment_terms: string | null; trip_ids: string[]; amount: number; missing_amount: number; groups: Group[] }>();
     for (const t of trips) {
       const row = byCustomer.get(t.customerId) ?? {
         customer_id: t.customerId,
@@ -324,15 +333,25 @@ export const getUnbilledTrips = async (_req: Request, res: Response) => {
         trip_ids: [],
         amount: 0,
         missing_amount: 0,
+        groups: [],
       };
+      const start = t.actual_start ?? t.planned_start;
+      const month = start ? day.format(start).slice(0, 7) : null;
+      const kind = normalizeBillingTypeToken(t.operation_type || t.quotation?.operation_type);
+      let group = row.groups.find((g) => g.month === month && g.kind === kind);
+      if (!group) row.groups.push((group = { month, kind, trip_ids: [], amount: 0, missing_amount: 0 }));
       const amount = Number(t.billing_amount ?? 0);
       if (amount > 0) {
         row.trip_ids.push(t.id);
         // The trip's price plus its extra charges: both go on the invoice
-        row.amount += amount + t.charges.reduce((sum, c) => sum + Math.max(0, Number(c.amount) || 0), 0);
+        const billable = amount + t.charges.reduce((sum, c) => sum + Math.max(0, Number(c.amount) || 0), 0);
+        row.amount += billable;
+        group.trip_ids.push(t.id);
+        group.amount += billable;
       } else {
         // Can't be invoiced until someone sets a billing amount
         row.missing_amount += 1;
+        group.missing_amount += 1;
       }
       byCustomer.set(t.customerId, row);
     }
@@ -466,6 +485,7 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
       where: { id },
       include: {
         customer: true,
+        journalEntry: { select: { createdAt: true } },
         lines: {
           orderBy: { createdAt: 'asc' },
           include: {
@@ -523,7 +543,7 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
     const number = invoice.ref_id ?? 'DRAFT';
     const safe = number.replace(/[^A-Za-z0-9-]+/g, '-');
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="tax-invoice-${safe}.pdf"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${invoice.status === 'Draft' ? 'draft' : 'tax-invoice'}-${safe}.pdf"`);
     res.setHeader('Cache-Control', 'no-store');
     renderTaxInvoicePdf(
       {
@@ -539,7 +559,8 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
           total: Number(invoice.total_amount),
           taxRate: Number(invoice.tax_rate),
           notes: invoice.notes,
-          issuedAt: invoice.status === 'Draft' ? invoice.invoice_date : invoice.updatedAt,
+          // When it was approved: its ledger entry. Not updatedAt, which moves with every payment and changed the QR
+          issuedAt: invoice.journalEntry?.createdAt ?? invoice.invoice_date,
           zatcaQr: invoice.zatca_qr,
         },
         customer: {
@@ -605,7 +626,7 @@ export const createDraftInvoice = async (req: Request, res: Response) => {
     }
 
     // Build line items (manual lines plus lines generated from the trips)
-    const finalLines: StoredLine[] = [...manualLines(lines, tax_rate), ...(await populateLinesFromTrips(tripIds ?? [], tax_rate, tripOptions))];
+    const finalLines: StoredLine[] = [...(await populateLinesFromTrips(tripIds ?? [], tax_rate, tripOptions)), ...manualLines(lines, tax_rate)];
 
     if (finalLines.length === 0) {
       return res.status(400).json({
@@ -703,7 +724,7 @@ export const updateDraftInvoice = async (req: Request, res: Response) => {
     // A VAT change on its own re-rates the existing lines.
     const newLines: StoredLine[] | undefined =
       data.lines || data.tripIds
-        ? [...manualLines(data.lines, taxRate), ...(await populateLinesFromTrips(data.tripIds ?? [], taxRate, data.tripOptions))]
+        ? [...(await populateLinesFromTrips(data.tripIds ?? [], taxRate, data.tripOptions)), ...manualLines(data.lines, taxRate)]
         : data.tax_rate !== undefined
           ? existing.lines.map((l) => ({
               tripId: l.tripId,

@@ -543,6 +543,40 @@ export interface InvoiceLedgerSetup {
   vat_input_account_id?: string | null;
 }
 
+/** One row of a customer's sheet, as sent for matching (`invoiceSheetMatch.ts` on the server). */
+export interface SheetMatchRow {
+  row: number;
+  ref: string | null;
+  awb: string | null;
+  date: string | null;
+  plate: string | null;
+  amount: number | null;
+  amount_is_total: boolean;
+}
+export interface SheetTrip {
+  id: string;
+  ref_id: string | null;
+  awb: string | null;
+  date: string | null;
+  plates: string[];
+  route: string;
+  status: string;
+  customerId: string;
+  billing: number;
+  charges: number;
+  invoiced_on: string | null;
+  draft_on: string | null;
+  draft_id?: string | null;
+}
+export interface SheetMatch {
+  row: number;
+  status: 'ready' | 'price' | 'choose' | 'not_found' | 'repeated' | 'invoiced' | 'on_draft' | 'not_completed' | 'no_price' | 'other_customer';
+  trip: SheetTrip | null;
+  sheet_price: number | null;
+  options: SheetTrip[];
+  first_row?: number;
+}
+
 export const financeService = {
   // Accounts
   getAccounts: async (params?: GetAccountsParams) => {
@@ -680,6 +714,18 @@ export const financeService = {
   getInvoicePdf: async (id: string): Promise<Blob> => {
     const response = await api.get(`/invoices/${id}/pdf`, { responseType: 'blob' });
     return new Blob([response.data], { type: 'application/pdf' });
+  },
+
+  /** Which trip each row of the customer's confirmed Excel sheet is. Changes nothing. */
+  matchInvoiceSheet: async (body: { customerId?: string | null; invoiceId?: string | null; rows: SheetMatchRow[] }): Promise<{ customerId: string | null; rows: SheetMatch[] }> => {
+    const response = await api.post('/invoices/sheet/match', body);
+    return response.data.data;
+  },
+
+  /** Puts the prices the customer confirmed on the trips (all or nothing). */
+  applySheetPrices: async (body: { invoiceId?: string | null; prices: { tripId: string; amount: number }[] }): Promise<{ changed: number }> => {
+    const response = await api.post('/invoices/sheet/prices', body);
+    return response.data.data;
   },
 
   getInvoiceActivity: async (id: string): Promise<ApiResponse<InvoiceActivity[]>> => {
@@ -1079,6 +1125,16 @@ export interface InvoiceSummary {
   payments_this_month: number;
 }
 
+/** A customer's trips to bill in one month, of one kind. */
+export interface BillGroup {
+  /** "2026-12"; null for a trip with no start. */
+  month: string | null;
+  kind: 'Monthly' | 'Extra';
+  trip_ids: string[];
+  amount: number;
+  missing_amount: number;
+}
+
 export interface UnbilledCustomer {
   customer_id: string;
   customer_name: string;
@@ -1087,6 +1143,7 @@ export interface UnbilledCustomer {
   amount: number;
   /** Completed trips with no billing amount set — they can't be invoiced yet. */
   missing_amount: number;
+  groups: BillGroup[];
 }
 
 export interface UnbilledTrips {

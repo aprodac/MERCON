@@ -9,6 +9,8 @@ export interface InspectedColumn {
   suggestedField: ReportFieldKey | null;
   /** Their first data cell holds a formula (e.g. VAT = amount × 15%) — usually best kept. */
   isFormula?: boolean;
+  /** Every sample row says the same ("MERCON", "FRESH LOAD") and it is no field of ours: write that. */
+  sameText?: string;
 }
 
 export interface InspectedSheet {
@@ -82,11 +84,13 @@ export async function inspectTemplate(buf: Buffer, source: ReportSource = 'trips
       // otherwise show the header's own text as its "sample".
       const dataStartRow = headerBlockBottomRow(worksheet, r, headers.map((h) => h.colIndex)) + 1;
 
+      const sampleRow = firstRealRow(worksheet, dataStartRow, headers.map((h) => h.colIndex));
+
       let hits = 0;
       const columns: InspectedColumn[] = headers.map((h) => {
         const suggestedField = suggestField(h.text, source);
         if (suggestedField) hits++;
-        const sampleCell = worksheet.getRow(dataStartRow).getCell(h.colIndex);
+        const sampleCell = worksheet.getRow(sampleRow).getCell(h.colIndex);
         const raw = sampleCell.value as any;
         return {
           colIndex: h.colIndex,
@@ -113,7 +117,7 @@ export async function inspectTemplate(buf: Buffer, source: ReportSource = 'trips
           headerRowIdx: r,
           dataStartRow,
           dataEndRow: detectDataEndRow(worksheet, dataStartRow),
-          bandSize: detectBandSize(worksheet, dataStartRow),
+          bandSize: detectBandSize(worksheet, sampleRow, detectDataEndRow(worksheet, dataStartRow)),
           columns,
         };
         bestWs = worksheet;
@@ -123,6 +127,7 @@ export async function inspectTemplate(buf: Buffer, source: ReportSource = 'trips
 
   if (bestSheet && bestWs) {
     const sheet = bestSheet as InspectedSheet;
+    if (source === 'trips') learnFromSamples(bestWs, sheet);
     sheet.grid = sheetGrid(bestWs, sheet.headerRowIdx, sheet.dataEndRow);
   }
   return { allSheets, bestSheet };
@@ -202,6 +207,48 @@ function cellDisplayText(cell: ExcelJS.Cell): string {
   return String(v?.toString() ?? '').trim();
 }
 
+/**
+ * The first sample row holding data. Some customers put a row of instructions first ("Date",
+ * "Mention Vehicle Number"); it says nothing about what the columns hold.
+ */
+function firstRealRow(ws: ExcelJS.Worksheet, start: number, cols: number[]): number {
+  const dated = (r: number) => cols.some((c) => ws.getRow(r).getCell(c).value instanceof Date);
+  return !dated(start) && dated(start + 1) ? start + 1 : start;
+}
+
+/** Corrects the header-based guesses with what the customer's own sample rows hold. */
+function learnFromSamples(ws: ExcelJS.Worksheet, sheet: InspectedSheet): void {
+  const first = firstRealRow(ws, sheet.dataStartRow, sheet.columns.map((c) => c.colIndex));
+  const last = Math.min(sheet.dataEndRow, first + 200);
+  const values = (col: number) => {
+    const out: string[] = [];
+    for (let r = first; r <= last; r++) {
+      const cell = ws.getRow(r).getCell(col);
+      const text = cell.type === ExcelJS.ValueType.Merge || typeof cell.value === 'number' || cell.value instanceof Date ? '' : cellDisplayText(cell);
+      if (text) out.push(text);
+    }
+    return out;
+  };
+  const rows = last - first + 1;
+  for (const c of sheet.columns) {
+    if (c.isFormula) { c.suggestedField = null; continue; }
+    const texts = values(c.colIndex);
+    if (!texts.length) continue;
+    const share = (re: RegExp) => texts.filter((t) => re.test(t)).length / texts.length;
+    if ((!c.suggestedField || c.suggestedField === 'rate_category') && share(/^(monthly|extra)$/i) === 1) c.suggestedField = 'billing_type';
+    else if (c.suggestedField === 'vehicle_type' && share(/^\d+\s*TONS?$/i) >= 0.5) c.suggestedField = 'vehicle_size';
+    else if (c.suggestedField === 'destination' && share(/\blocal\s*\(/i) > 0) c.suggestedField = 'destination_local';
+    else if ((!c.suggestedField || c.suggestedField === 'carrier_name') && rows >= 3 && texts.length === rows && new Set(texts).size === 1) {
+      c.sameText = texts[0];
+      c.suggestedField = null;
+    }
+  }
+  // One price column and nowhere for extra charges: that column has to hold both
+  const has = (key: string) => sheet.columns.some((c) => c.suggestedField === key);
+  const price = sheet.columns.filter((c) => c.suggestedField === 'billing_amount');
+  if (price.length === 1 && !has('total_amount') && !has('total_charges')) price[0].suggestedField = 'total_amount';
+}
+
 function letterToCol(letters: string): number {
   let n = 0;
   for (const ch of letters) n = n * 26 + (ch.charCodeAt(0) - 64);
@@ -266,7 +313,7 @@ function detectDataEndRow(worksheet: ExcelJS.Worksheet, dataStartRow: number): n
  * comparing each row's per-cell style signature against the first data row.
  * Not scanned beyond 8 rows — real templates band at 1 or 2, rarely more.
  */
-function detectBandSize(worksheet: ExcelJS.Worksheet, dataStartRow: number): number {
+function detectBandSize(worksheet: ExcelJS.Worksheet, dataStartRow: number, dataEndRow: number): number {
   const signature = (rowIdx: number): string => {
     const row = worksheet.getRow(rowIdx);
     const parts: string[] = [];
@@ -280,7 +327,8 @@ function detectBandSize(worksheet: ExcelJS.Worksheet, dataStartRow: number): num
 
   const firstSig = signature(dataStartRow);
   if (!firstSig) return 1;
-  for (let band = 2; band <= 8; band++) {
+  // Only within the samples: a blank or totals row under them is no stripe
+  for (let band = 2; band <= 8 && dataStartRow + band <= dataEndRow; band++) {
     if (signature(dataStartRow + band) === firstSig && signature(dataStartRow + 1) !== firstSig) {
       return band;
     }
