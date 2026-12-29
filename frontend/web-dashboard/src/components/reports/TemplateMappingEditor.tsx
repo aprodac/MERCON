@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReportSource, TemplateLayout } from '@mercon/shared-types';
-import type { TemplateInspection } from '@/services/reportTemplateService';
+import { firstGuess, type TemplateInspection } from '@/services/reportTemplateService';
 import { FileSearch, RotateCcw, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Combobox, ComboboxOption } from '@/components/ui/combobox';
@@ -51,6 +51,8 @@ const TRIP_OPTIONS: ComboboxOption[] = [
   { value: 'field:date', label: 'Trip date', group: 'Trip', keywords: 'date time created' },
   { value: 'field:status', label: 'Trip status', group: 'Trip', keywords: 'status state condition' },
   { value: 'field:rate_category', label: 'Line type', group: 'Trip', keywords: 'line type rate category service trip type duty' },
+  { value: 'field:billing_type', label: 'MONTHLY / EXTRA', group: 'Trip', keywords: 'bill type billing rental method monthly extra' },
+  { value: 'field:month', label: 'Month name (JUNE)', group: 'Trip', keywords: 'month name period' },
   { value: 'field:serial', label: 'Row number (1, 2, 3…)', group: 'Trip', keywords: 'serial index row number' },
 
   { value: 'field:customer_name', label: 'Customer', group: 'Parties and truck', keywords: 'customer sender company client' },
@@ -59,10 +61,13 @@ const TRIP_OPTIONS: ComboboxOption[] = [
   { value: 'field:driver_phone', label: 'Driver mobile', group: 'Parties and truck', keywords: 'phone mobile contact' },
   { value: 'field:vehicle_plate', label: 'Vehicle plate', group: 'Parties and truck', keywords: 'plate vehicle truck' },
   { value: 'field:vehicle_type', label: 'Vehicle type', group: 'Parties and truck', keywords: 'type class capacity ton' },
+  { value: 'field:vehicle_size', label: 'Truck size (10 TON)', group: 'Parties and truck', keywords: 'vehicle type size ton feet' },
   { value: 'field:carrier_name', label: 'Carrier / 3rd party', group: 'Parties and truck', keywords: 'carrier vendor 3rd party subcontractor' },
 
   { value: 'field:origin', label: 'Pickup location', group: 'Route', keywords: 'pickup origin from start location city' },
   { value: 'field:destination', label: 'Dropoff location', group: 'Route', keywords: 'dropoff destination to end location city' },
+
+  { value: 'field:destination_local', label: 'Dropoff, or “Riyadh Local (round trip)” inside one city', group: 'Route', keywords: 'dropoff destination local round trip 10 hrs city' },
 
   { value: 'field:billing_amount', label: 'Billing amount', group: 'Money', keywords: 'billing amount rate price base' },
   { value: 'field:total_charges', label: 'Extra charges', group: 'Money', keywords: 'extra surcharge waiting detention stop' },
@@ -143,7 +148,7 @@ export default function TemplateMappingEditor({ inspection, layout, onChange, ca
       columns: sheet.columns.map((col) => ({
         colIndex: col.colIndex,
         headerText: col.headerText,
-        source: useDetected && col.suggestedField ? { kind: 'field' as const, key: col.suggestedField } : { kind: 'blank' as const },
+        source: useDetected ? firstGuess(col) : { kind: 'blank' as const },
       })),
     });
 

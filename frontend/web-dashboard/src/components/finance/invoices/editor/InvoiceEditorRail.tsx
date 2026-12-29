@@ -172,7 +172,7 @@ export function InvoiceEditorRail({
 
       {hasLines && (
         <Section
-          title="Posts when issued"
+          title="Posts when approved"
           icon={BookOpenCheck}
           aside={
             <span className={cn('flex items-center gap-1 text-[11px]', balanced ? DEBIT.fg : CREDIT.fg)} title="Debits equal credits">
@@ -221,7 +221,7 @@ export function InvoiceEditorRail({
       <Section title="Checks" icon={ListChecks}>
         {issues.length === 0 ? (
           <p className={cn('flex items-center gap-1.5 rounded-md border px-2.5 py-2 text-xs font-medium', DEBIT.bg, DEBIT.fg, DEBIT.border)}>
-            <CheckCircle2 className="size-4" /> Ready to save and issue
+            <CheckCircle2 className="size-4" /> Ready to approve
           </p>
         ) : (
           <ul className="space-y-1.5">

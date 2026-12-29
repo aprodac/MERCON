@@ -44,9 +44,10 @@ function layoutFrom(insp: Inspection): TemplateLayout | null {
 }
 
 /** A formula in their file (VAT, a total) is kept; otherwise the field their heading matched. */
-function firstGuess(c: { suggestedField: string | null; isFormula?: boolean }): ColumnSource {
+function firstGuess(c: { suggestedField: string | null; isFormula?: boolean; sameText?: string }): ColumnSource {
   if (c.isFormula) return { kind: 'formula' };
-  return c.suggestedField ? { kind: 'field', key: c.suggestedField as any } : { kind: 'blank' };
+  if (c.suggestedField) return { kind: 'field', key: c.suggestedField as any };
+  return c.sameText ? { kind: 'const', value: c.sameText } : { kind: 'blank' };
 }
 
 export default function FormatEditScreen() {
@@ -124,7 +125,7 @@ export default function FormatEditScreen() {
           return c;
         });
       }
-      const matched = insp.bestSheet.columns.filter((c) => c.suggestedField || c.isFormula).length;
+      const matched = insp.bestSheet.columns.filter((c) => c.suggestedField || c.isFormula || c.sameText).length;
       setFile(picked);
       setLayout(fresh);
       setGrid(insp.bestSheet.grid ?? null);

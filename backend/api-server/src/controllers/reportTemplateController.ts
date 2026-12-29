@@ -28,6 +28,7 @@ import { fetchRateRows } from '../services/reports/xlsxTemplate/rateData';
 const fieldKeys = [...new Set(Object.values(REPORT_FIELDS_BY_SOURCE).flatMap((fields) => fields.map((f) => f.key)))] as [string, ...string[]];
 const fieldsOf = (source: ReportSource) => new Set<string>(REPORT_FIELDS_BY_SOURCE[source].map((f) => f.key));
 const INTERNAL_FIELDS = new Set(['driver_payout', 'balance_amount']);
+const WORDED_FIELDS = new Set(['billing_type', 'month', 'vehicle_size', 'destination_local']);
 const sourceSchema = z.enum(REPORT_SOURCES);
 
 /** Every mapped field must belong to the format's data type. */
@@ -470,6 +471,7 @@ async function resolveRun(spec: RunSpec, body: unknown) {
         rows: rows as ReportRow[],
         tokens,
         summary: { rows: rows.length, openingBalance, closingBalance },
+        months: { from: range.startDate.slice(0, 7), to: range.endDate.slice(0, 7) },
         filename: `${safeName(customerName)}_statement_${range.startDate}_to_${range.endDate}.xlsx`,
       };
     }
@@ -479,6 +481,7 @@ async function resolveRun(spec: RunSpec, body: unknown) {
     return {
       rows: rows as ReportRow[],
       tokens,
+      months: undefined,
       summary: { rows: rows.length },
       filename: `${safeName(customerName)}_rates_${new Date().toISOString().slice(0, 10)}.xlsx`,
     };
@@ -543,9 +546,13 @@ async function resolveRun(spec: RunSpec, body: unknown) {
     total: total.toFixed(2),
   });
 
+  // Rows carry their own day at 00:00 UTC, so the month is read as written
+  const monthOf = (d: Date | string) => (typeof d === 'string' ? d : d.toISOString()).slice(0, 7);
+  const [first, last] = dates.length ? [new Date(Math.min(...dates)), new Date(Math.max(...dates))] : [periodFrom, periodTo];
   return {
     rows: rows as ReportRow[],
     tokens,
+    months: first && last ? { from: monthOf(first), to: monthOf(last) } : undefined,
     summary: { rows: rows.length, amount: total },
     filename: `${safeName(customerName) || 'trip'}_${FILE_SLUG.trips}_${safeName(fileLabel)}.xlsx`,
   };
@@ -624,9 +631,9 @@ export const generateReportTemplate = async (req: Request, res: Response) => {
     const template = await prisma.reportTemplate.findFirst({ where: { id: req.params.id as string, deletedAt: null } });
     if (!template) return notFound(res);
 
-    const { rows, tokens, filename } = await resolveRun(specOf(template), req.body);
+    const { rows, tokens, months, filename } = await resolveRun(specOf(template), req.body);
     const layout = template.layout as unknown as TemplateLayout;
-    const buffer = generateFromTemplate(Buffer.from(template.file_data), layout, rows, { tokens: { ...layout.tokens, ...tokens } });
+    const buffer = generateFromTemplate(Buffer.from(template.file_data), layout, rows, { tokens: { ...layout.tokens, ...tokens }, months });
     sendXlsx(res, filename, buffer);
   } catch (error) {
     runFailure(res, error, 'Generate export');
@@ -668,6 +675,8 @@ const standardBody = z.object({
   customerId: z.string().uuid().optional(),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  /** Trips only: exactly this invoice's trips (a draft's too), to send for confirmation. */
+  invoiceId: z.string().uuid().optional(),
   /** The columns to put in, in this order (field keys). Left out = every column. */
   columns: z.array(z.string().max(40)).max(60).optional(),
 });
@@ -678,7 +687,8 @@ const standardBody = z.object({
  */
 function standardFields(source: ReportSource, columns?: string[]) {
   const open = REPORT_FIELDS_BY_SOURCE[source].filter((f) => !INTERNAL_FIELDS.has(f.key));
-  if (!columns) return open;
+  // These say another field again in a customer's wording; only their own format or a pick wants them
+  if (!columns) return open.filter((f) => !WORDED_FIELDS.has(f.key));
   const picked = columns.map((k) => open.find((f) => f.key === k)).filter((f): f is (typeof open)[number] => !!f);
   if (!picked.length) throw new RunError(400, 'NO_COLUMNS', 'Pick at least one column');
   return [...new Map(picked.map((f) => [f.key, f])).values()];
@@ -716,7 +726,7 @@ export const generateStandardExport = async (req: Request, res: Response) => {
     if (!customerId && source !== 'trips') throw new RunError(400, 'NO_CUSTOMER', 'Pick a customer for a statement or rates');
 
     const fields = standardFields(source, columns);
-    const { rows, tokens, filename } = await resolveRun({ source, customerId: customerId ?? null }, startDate && endDate ? { startDate, endDate } : {});
+    const { rows, tokens, filename } = await resolveRun({ source, customerId: customerId ?? null }, parsed.data.invoiceId ? { invoiceId: parsed.data.invoiceId } : startDate && endDate ? { startDate, endDate } : {});
     const buffer = await buildStandardWorkbook({
       totals: source === 'trips',
       title: `${tokens.customer} — ${REPORT_SOURCE_LABELS[source]}`,

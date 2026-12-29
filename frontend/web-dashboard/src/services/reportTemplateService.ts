@@ -6,7 +6,15 @@ export interface InspectedColumn {
   headerText: string;
   sampleValue: string;
   suggestedField: ReportFieldKey | null;
+  /** Their own formula (VAT, a total): kept. */
+  isFormula?: boolean;
+  /** The same text on every sample row, and no field of ours. */
+  sameText?: string;
 }
+
+/** What a column is filled with, going by its title and the sample rows; the operator can change it. */
+export const firstGuess = (c: Pick<InspectedColumn, 'suggestedField' | 'isFormula' | 'sameText'>): TemplateLayout['columns'][number]['source'] =>
+  c.isFormula ? { kind: 'formula' } : c.suggestedField ? { kind: 'field', key: c.suggestedField } : c.sameText ? { kind: 'const', value: c.sameText } : { kind: 'blank' };
 
 export interface InspectedSheet {
   sheetName: string;
@@ -179,7 +187,7 @@ export const reportTemplateService = {
   },
 
   /** MERCON's own layout for a data type — for a customer without an uploaded format. */
-  async downloadStandard(source: ReportSource, customerId: string, range?: { startDate: string; endDate: string }): Promise<void> {
+  async downloadStandard(source: ReportSource, customerId: string, range?: { startDate: string; endDate: string } | { invoiceId: string }): Promise<void> {
     await saveBlobResponse(
       api.post(`/report-templates/standard/${source}`, { customerId, ...range }, { responseType: 'blob' }),
       `${source}.xlsx`

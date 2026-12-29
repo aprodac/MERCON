@@ -6,7 +6,7 @@ import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { StopType, TripStatus } from '@prisma/client';
 import { prisma } from '../db';
-import { getCurrentTrip, getScheduledTrips } from '../controllers/mobileTripController';
+import { getCurrentTrip, getScheduledTrips, startTripLog, updateTripStatus } from '../controllers/mobileTripController';
 import { completeNotRecordedTrips, getNotRecordedTrips } from '../controllers/notRecordedTripsController';
 
 const DAY = 86_400_000;
@@ -23,6 +23,7 @@ describe('not recorded trips (db)', () => {
   let customerId = '';
   let driverId = '';
   let otherDriverId = '';
+  let gpsDriverId = '';
   let vehicleId = '';
   const trip: Record<string, string> = {};
 
@@ -53,6 +54,7 @@ describe('not recorded trips (db)', () => {
     const d = (n: string) => prisma.driver.create({ data: { first_name: n, last_name: tag, license_number: `1${Math.floor(Math.random() * 1e9)}`.slice(0, 10), license_expiry: new Date(Date.now() + 400 * DAY) } });
     driverId = (await d('Ahmed')).id;
     otherDriverId = (await d('Salem')).id;
+    gpsDriverId = (await d('Usman')).id;
     vehicleId = (await prisma.vehicle.create({ data: { plate_number: `${tag}-1`, asset_type: 'Box', capacity_kg: 5000 } })).id;
     await mk('day1', -4);
     await mk('day2', -3, { status: TripStatus.Delayed }); // marked late to start by the monitor
@@ -69,7 +71,7 @@ describe('not recorded trips (db)', () => {
     await prisma.tripFinancials.deleteMany({ where: { tripId: { in: ids } } });
     await prisma.auditLog.deleteMany({ where: { entityId: { in: ids } } }).catch(() => {});
     await prisma.trip.deleteMany({ where: { id: { in: ids } } });
-    await prisma.driver.deleteMany({ where: { id: { in: [driverId, otherDriverId] } } });
+    await prisma.driver.deleteMany({ where: { id: { in: [driverId, otherDriverId, gpsDriverId] } } });
     await prisma.vehicle.deleteMany({ where: { id: vehicleId } });
     await prisma.customer.delete({ where: { id: customerId } });
     await prisma.$disconnect();
@@ -114,5 +116,24 @@ describe('not recorded trips (db)', () => {
   it("today's trip is still the driver's after the office's change", async () => {
     const r = await call(getCurrentTrip, { user: { driver_id: driverId } });
     assert.equal(r.body.data?.ref_id, `${tag}-day4`);
+  });
+
+  it('TRP-0728: the truck left the first stop, the driver opens the app over a day late and can still finish', async () => {
+    const end = new Date(Date.now() - 27 * 3_600_000);
+    const left = new Date(end.getTime() - 8 * 3_600_000);
+    await mk('gps', -2, { status: TripStatus.Delayed, planned_start: new Date(end.getTime() - 11 * 3_600_000), planned_end: end, driver_workflow: 'EXTERNAL_APP' }, gpsDriverId);
+    await prisma.tripStop.updateMany({ where: { tripId: trip.gps, stop_sequence: 1 }, data: { actual_arrival: left, actual_departure: left } });
+    const user = { driver_id: gpsDriverId };
+    assert.equal((await call(getCurrentTrip, { user })).body.data?.ref_id, `${tag}-gps`);
+    assert.deepEqual((await call(getScheduledTrips, { user, query: {} })).body.data.map((t: any) => t.ref_id), [`${tag}-gps`]);
+
+    const req = { user, params: { id: trip.gps }, query: {}, headers: {}, get: () => 'localhost', protocol: 'http' };
+    const started = await call(startTripLog, { ...req, body: {} });
+    assert.equal(started.code, 200, JSON.stringify(started.body));
+    const row = await prisma.trip.findUniqueOrThrow({ where: { id: trip.gps } });
+    assert.equal(row.actual_start?.toISOString(), left.toISOString()); // when the truck left, not the tap
+    const done = await call(updateTripStatus, { ...req, body: { status: 'Completed', driver_workflow_state: 'COMPLETED', trip_id: trip.gps } });
+    assert.equal(done.code, 200, JSON.stringify(done.body));
+    assert.equal((await prisma.trip.findUniqueOrThrow({ where: { id: trip.gps } })).status, TripStatus.Completed);
   });
 });

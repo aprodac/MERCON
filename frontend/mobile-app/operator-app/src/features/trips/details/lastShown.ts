@@ -19,6 +19,18 @@ const latest = (times: (string | null | undefined)[], now: number) => {
   return ok.length ? Math.max(...ok) : null;
 };
 
+/**
+ * Is that last time a believable end of the trip? Not when it is only from the way there:
+ * TRP-0728 (Hail to Qurayyat, 27 Dec) had one stop time, leaving Hail at 14:11, and was
+ * confirmed as ended 14:11, before the 1,300 km drive. A duty has no fixed last stop.
+ */
+export function endsAtLastShown(last: LastShown | null, stops: readonly Stop[], duty: boolean): boolean {
+  if (!last) return false;
+  const final = stops[stops.length - 1];
+  if (duty || stops.length < 2 || final.actual_arrival || final.actual_departure) return true;
+  return !(last.kind === 'stop' || last.what === 'Load');
+}
+
 export function lastShown(stops: readonly Stop[], docs: readonly Doc[], now: number, nameOf: (s: any, i: number) => string): LastShown | null {
   type Found = { ms: number; kind: 'screenshot' | 'stop'; what: string | null; by: ShownBy | null };
   const shots: Found[] = [];

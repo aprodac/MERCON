@@ -18,7 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import TemplateMappingEditor from '@/components/reports/TemplateMappingEditor';
 import { cn } from '@/lib/utils';
-import { reportTemplateService, type ReportTemplateSummary, type TemplateInspection } from '@/services/reportTemplateService';
+import { firstGuess, reportTemplateService, type ReportTemplateSummary, type TemplateInspection } from '@/services/reportTemplateService';
 
 export const exportFormatsKey = (customerId: string) => ['report-templates', customerId];
 
@@ -56,7 +56,7 @@ function layoutFromInspection(inspection: TemplateInspection): TemplateLayout | 
     columns: s.columns.map((c) => ({
       colIndex: c.colIndex,
       headerText: c.headerText,
-      source: c.suggestedField ? { kind: 'field' as const, key: c.suggestedField } : { kind: 'blank' as const },
+      source: firstGuess(c),
     })),
   };
 }
@@ -282,7 +282,7 @@ export default function ExportFormatDialog({
                 </button>
               </PopoverTrigger>
               <PopoverContent align="start" className="w-80 p-3 text-xs">
-                <p className="mb-2 text-slate-500">Type one into any cell outside the data rows in the Excel file; it’s filled on export.</p>
+                <p className="mb-2 text-slate-500">Type one into any cell outside the data rows in the Excel file; it’s filled on export. A month already typed there, like MAY 2026, follows the trips by itself.</p>
                 <div className="space-y-1">
                   {TRIP_SHEET_TOKENS.filter((t) => t.sources.includes(source)).map((t) => (
                     <div key={t.token} className="flex items-baseline gap-2">

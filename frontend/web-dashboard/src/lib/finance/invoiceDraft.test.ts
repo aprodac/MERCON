@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Invoice } from '@mercon/shared-types';
-import { billedChargeIds, buildInvoicePayload, chargeQuantityRate, daysBetween, draftIssues, draftTotals, lineFigures, linesFromInvoice, newManualLine, withChargeLines, type DraftHeader, type DraftLine } from './invoiceDraft';
+import { billedChargeIds, buildInvoicePayload, chargeQuantityRate, daysBetween, draftIssues, draftTotals, lineFigures, linesFromInvoice, mergeSheetLines, newManualLine, syncTripRates, withChargeLines, type DraftHeader, type DraftLine } from './invoiceDraft';
 
 const trip = (id: string, rate: number, extra: Partial<DraftLine> = {}): DraftLine => ({ key: id, kind: 'trip', tripId: id, description: `Trip ${id}`, quantity: 1, rate, discount_pct: 0, tax_rate: null, ...extra });
 const manual = (description: string, quantity: number, rate: number, extra: Partial<DraftLine> = {}): DraftLine => ({ ...newManualLine(description, rate), quantity, ...extra });
@@ -11,6 +11,22 @@ describe('lineFigures', () => {
     expect(lineFigures({ quantity: 3, rate: 333.33, discount_pct: 10, tax_rate: null }, 15)).toEqual({ gross: 999.99, discount: 100, amount: 899.99, tax_rate: 15, tax_amount: 135, total: 1034.99 });
     // A line's own rate wins over the default; quantity 0 counts as 1
     expect(lineFigures({ quantity: 0, rate: 100, discount_pct: 0, tax_rate: 0 }, 15)).toMatchObject({ amount: 100, tax_amount: 0 });
+  });
+});
+
+describe('a customer sheet on the invoice', () => {
+  const sheet = { trips: [{ id: 'a', ref: 'TRP-A', rate: 900 }, { id: 'b', ref: 'TRP-B', rate: 500 }], typed: [{ description: 'Waiting', quantity: 1, rate: 80 }, { description: 'Waiting', quantity: 1, rate: 90 }], remove: ['c'] };
+  it('importing a corrected sheet again updates lines instead of adding them twice', () => {
+    const once = mergeSheetLines([trip('a', 1000), trip('c', 1)], sheet);
+    expect(once.map((l) => [l.tripId ?? l.description, l.rate])).toEqual([['a', 900], ['b', 500], ['Waiting', 80], ['Waiting', 90]]);
+    const again = mergeSheetLines(once, { ...sheet, typed: [{ description: 'Waiting', quantity: 1, rate: 85 }, sheet.typed[1]] });
+    expect(again.map((l) => l.rate)).toEqual([900, 500, 85, 90]);
+  });
+  it('trip lines follow the trip’s price; no change keeps the same array', () => {
+    const lines = [trip('a', 1000), manual('x', 1, 5)];
+    expect(syncTripRates(lines, () => 950)[0].rate).toBe(950);
+    expect(syncTripRates(lines, () => 1000)).toBe(lines);
+    expect(syncTripRates(lines, () => 0)).toBe(lines);
   });
 });
 
