@@ -82,7 +82,10 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
   'who owes us': ArrowDownLeft,
   'what we owe': ArrowUpRight,
   'vat return': Percent,
-  'trip profit': Route,
+  'customer profit': Building2,
+  'truck profit': Truck,
+  'route profit': Route,
+  'driver profit': UserRound,
   'bills to pay': FileClock,
   'bank & cash': Landmark,
 };

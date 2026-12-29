@@ -53,7 +53,8 @@ export function laneOf(stops: TripRow['stops']): string {
   return pickup && drop ? `${name(pickup)} → ${name(drop)}` : 'Unknown route';
 }
 
-export async function loadTripProfitability(q: ProfitabilityQuery, db: Db = defaultPrisma) {
+/** Earned trips of the period with their billing and costs. `truncated` = more than `limit` matched. */
+export async function fetchProfitTrips(q: ProfitabilityQuery, db: Db = defaultPrisma, limit = LIMIT) {
   const range = await resolveRange(db, { from: q.from, to: q.to });
   const where: Prisma.TripWhereInput = {
     deletedAt: null,
@@ -62,7 +63,7 @@ export async function loadTripProfitability(q: ProfitabilityQuery, db: Db = defa
     ...(q.vehicle_id ? { vehicleId: q.vehicle_id } : {}),
     ...tripDateWhere(range),
   };
-  const rows: TripRow[] = await db.trip.findMany({ where, include: tripInclude, orderBy: { createdAt: 'desc' }, take: LIMIT });
+  const rows: TripRow[] = await db.trip.findMany({ where, include: tripInclude, orderBy: { createdAt: 'desc' }, take: limit });
   const ids = rows.map((t) => t.id);
   const expenseSums = ids.length
     ? await db.expense.groupBy({ by: ['tripId'], where: { tripId: { in: ids }, deletedAt: null }, _sum: { amount: true, vat_amount: true } })
@@ -83,6 +84,7 @@ export async function loadTripProfitability(q: ProfitabilityQuery, db: Db = defa
       lane: laneOf(t.stops),
       vehicleId: t.vehicleId,
       vehicle: t.vehicle?.plate_number ?? null,
+      driverId: t.driverId,
       driver: t.driver ? `${t.driver.first_name} ${t.driver.last_name}`.trim() : null,
       thirdParty: t.is_third_party,
       status: t.status,
@@ -93,6 +95,12 @@ export async function loadTripProfitability(q: ProfitabilityQuery, db: Db = defa
       expenses: expenseByTrip.get(t.id) ?? 0,
     };
   });
+
+  return { range, trips, truncated: rows.length === limit };
+}
+
+export async function loadTripProfitability(q: ProfitabilityQuery, db: Db = defaultPrisma) {
+  const { range, trips, truncated } = await fetchProfitTrips(q, db);
 
   const search = (q.search || '').trim().toLowerCase();
   const scoped = trips.filter((t) => {
@@ -127,6 +135,6 @@ export async function loadTripProfitability(q: ProfitabilityQuery, db: Db = defa
     summary: totals(trips),
     filtered: totals(scoped),
     rows: list.slice((page - 1) * perPage, page * perPage),
-    meta: { total: list.length, page, per_page: perPage, truncated: rows.length === LIMIT },
+    meta: { total: list.length, page, per_page: perPage, truncated },
   };
 }

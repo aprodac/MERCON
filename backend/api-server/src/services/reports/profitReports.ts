@@ -10,7 +10,9 @@
  *    the profit trips by trip id.
  */
 import { prisma } from '../../db';
-import { loadTripProfitability } from '../tripProfitability/loader';
+import { fetchProfitTrips, loadTripProfitability } from '../tripProfitability/loader';
+import { tripCost, tripMargin, marginPct } from '../tripProfitability/engine';
+import { rankRows } from './profitInsights';
 import { buildFleetFinancials } from '../vehicleFinancials/loader';
 import { loadTransitDelayReport } from './transitDelayReport';
 import { inlineImageLink } from '../inlineImages';
@@ -140,4 +142,16 @@ export async function routeProfit(q: ProfitQuery) {
     },
     routes,
   };
+}
+
+/** Own drivers: what their trips billed, cost and left (trip pay taken off; monthly salary is not a trip cost). */
+export async function driverProfit(q: ProfitQuery) {
+  const { trips } = await fetchProfitTrips({ from: q.startDate, to: q.endDate });
+  return { drivers: rankRows(trips, [], 'drivers') };
+}
+
+/** Every finished trip, newest first. */
+export async function tripProfit(q: ProfitQuery) {
+  const { trips } = await fetchProfitTrips({ from: q.startDate, to: q.endDate });
+  return { trips: trips.sort((a, b) => b.day.localeCompare(a.day)).map((t) => ({ ...t, cost: r2(tripCost(t)), margin: tripMargin(t), margin_pct: marginPct(tripMargin(t), t.revenue) })) };
 }

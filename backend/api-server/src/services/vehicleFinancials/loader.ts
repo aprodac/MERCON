@@ -150,7 +150,7 @@ interface Scope {
   vehicleId?: string;
 }
 
-async function load(db: Db, range: Range, scope: Scope) {
+async function load(db: Db, range: Range, scope: Scope, withKm = true) {
   const { tz } = range;
   const dateF = instantFilter(range);
   const earned = { deletedAt: null, is_third_party: false, status: { in: [...EARNED_STATUSES] } } satisfies Prisma.TripWhereInput;
@@ -187,7 +187,7 @@ async function load(db: Db, range: Range, scope: Scope) {
       tripRows = [...ownTrips, ...others];
     }
   }
-  const gpsKm = await tripsKm(tripRows.filter((t) => !t.planned_distance).map((t) => t.id));
+  const gpsKm = withKm ? await tripsKm(tripRows.filter((t) => !t.planned_distance).map((t) => t.id)) : undefined;
   const trips = tripRows.map((t) => mapTrip(t, tz, gpsKm));
 
   const [expenses, maintenance, billLines, salaries] = await Promise.all([
@@ -327,9 +327,10 @@ function flagsFor(vehicleId: string, loaded: Awaited<ReturnType<typeof load>>): 
 
 const perUnit = (amount: number, units: number) => (units > 0 ? Math.round((amount / units) * 100) / 100 : null);
 
-export async function buildFleetFinancials(q: FinancialsQuery, db: Db = defaultPrisma) {
+/** `withKm: false` skips reading every GPS point (km and cost per km come back 0 / null) — for money-only callers. */
+export async function buildFleetFinancials(q: FinancialsQuery, db: Db = defaultPrisma, withKm = true) {
   const range = await resolveRange(db, q);
-  const loaded = await load(db, range, {});
+  const loaded = await load(db, range, {}, withKm);
   const assignedDriver = new Map<string, { id: string; name: string }>();
   for (const d of loaded.drivers) if (d.assignedVehicleId && !d.deletedAt) assignedDriver.set(d.assignedVehicleId, { id: d.id, name: driverName(d)! });
 
@@ -390,9 +391,9 @@ export async function buildFleetFinancials(q: FinancialsQuery, db: Db = defaultP
   };
 }
 
-export async function buildVehicleFinancials(vehicleId: string, q: FinancialsQuery, db: Db = defaultPrisma) {
+export async function buildVehicleFinancials(vehicleId: string, q: FinancialsQuery, db: Db = defaultPrisma, withKm = true) {
   const range = await resolveRange(db, q);
-  const loaded = await load(db, range, { vehicleId });
+  const loaded = await load(db, range, { vehicleId }, withKm);
   const v = loaded.vehicles[0];
   if (!v) return null;
   const econ = loaded.result.vehicles.get(v.id)!;

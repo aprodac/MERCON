@@ -14,6 +14,7 @@ export interface ProfitTrip {
   lane: string;
   vehicleId: string | null;
   vehicle: string | null;
+  driverId?: string | null;
   driver: string | null;
   thirdParty: boolean;
   status: string;

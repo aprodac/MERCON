@@ -1,6 +1,6 @@
-/** Route: /fin-trip-profit — profit per trip. */
-import { TripProfitScreen } from '@/features/finance/reports/VatTripScreens';
+/** Route: /fin-trip-profit — moved into the Profit page (its Trips tab); kept for old links. */
+import { Redirect } from 'expo-router';
 
 export default function FinTripProfitRoute() {
-  return <TripProfitScreen />;
+  return <Redirect href={{ pathname: '/profit', params: { tab: 'trips' } }} />;
 }
