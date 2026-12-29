@@ -71,7 +71,13 @@ export interface LiveUnit {
   feed: LiveFeed;
   motion: LiveMotion;
   feeds_gap_m: number | null;
+  /** The truck is also on these running trips with another driver: one has the wrong truck. Absent from an older API. */
+  also_on?: LiveTripRef[];
+  /** This truck has no trip and its usual driver is out in another truck. */
+  driver_away?: LiveTripRef | null;
 }
+
+export interface LiveTripRef { trip_id: string; ref_id: string | null; driver: string; plate: string | null }
 
 export type LiveMediaKind = 'pod' | 'photo' | 'video';
 /** The step the driver took it at — from the app's upload tag. */
@@ -150,6 +156,8 @@ export interface TripOverview {
     third_party: boolean;
     expiring: { entity: 'Truck' | 'Driver'; name: string; label: string; expiry_date: string; expired: boolean }[];
   } | null;
+  /** This trip's truck is out on another trip with another driver. */
+  truck_elsewhere?: { trip_id: string; ref_id: string | null; driver: string; plate: string } | null;
 }
 
 export interface LiveRoute {

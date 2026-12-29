@@ -14,6 +14,7 @@
 import type { PrismaClient } from '@prisma/client';
 import { haversineKm } from '@mercon/shared-types';
 import { logger } from '../../utils/logger';
+import { trucksOnTwoTrips } from '../truckOnTwoTrips';
 
 export const MIN_MOVE_M = 50;
 const MIN_GAP_MS = 20_000;
@@ -37,10 +38,16 @@ export function worthKeeping(prev: { at: number; lat: number; lng: number } | un
 export async function recordTrackerHistory(db: PrismaClient, telemetry: TrackerFix[]): Promise<number> {
   if (!telemetry.length) return 0;
   try {
-    const trips = await db.trip.findMany({
+    const found = await db.trip.findMany({
       where: { deletedAt: null, status: { in: RUNNING as any[] }, vehicle: { icces_device_id: { in: telemetry.map((t) => t.deviceId) } } },
-      select: { id: true, vehicle: { select: { icces_device_id: true } } },
+      select: {
+        id: true, vehicleId: true, driverId: true, status: true, actual_start: true, planned_start: true, driver_workflow_state: true,
+        vehicle: { select: { icces_device_id: true } },
+      },
     });
+    // On two trips with two drivers: the road belongs to the one that set off first, not to both.
+    const others = new Set([...trucksOnTwoTrips(found).values()].flatMap((list) => list.slice(1).map((t) => t.id)));
+    const trips = found.filter((t) => !others.has(t.id));
     if (!trips.length) return 0;
 
     // After a restart: the last tracker fix kept per trip, from the database.

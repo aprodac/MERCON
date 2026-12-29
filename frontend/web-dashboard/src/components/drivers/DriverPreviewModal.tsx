@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
   User, IdCard, Phone, Calendar, Truck, FileText, Edit2, ExternalLink,
   ShieldCheck, AlertTriangle, CheckCircle2, X, ZoomIn, MapPin
@@ -14,7 +15,7 @@ import PhoneDisplay from '@/components/ui/PhoneDisplay';
 import DriverAvatar from '@/components/ui/DriverAvatar';
 import { driverPhotoUrl } from '@/lib/documents';
 import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
-import { Driver } from '@/services/driverService';
+import { Driver, driverService } from '@/services/driverService';
 import { cn } from '@/lib/utils';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
 
@@ -26,12 +27,24 @@ interface DriverPreviewModalProps {
   onSelectVehicle?: (vehicle: any) => void;
 }
 
-export default function DriverPreviewModal({ driver, isOpen, onClose, onEdit, onSelectVehicle }: DriverPreviewModalProps) {
+export default function DriverPreviewModal({ driver: given, isOpen, onClose, onEdit, onSelectVehicle }: DriverPreviewModalProps) {
   const navigate = useNavigate();
   const tz = useDeploymentTimezone();
   const [photoZoom, setPhotoZoom] = useState(false);
 
-  if (!driver) return null;
+  // Lists hand over only what their row shows (a trip has just the name and phone), so the card
+  // read "Unassigned · 0 trips · licence N/A" for drivers who have all three. Read the full record.
+  const { data: full, isLoading, isError } = useQuery({
+    queryKey: ['driver-preview', given?.id],
+    queryFn: () => driverService.getById(given!.id),
+    enabled: isOpen && !!given?.id,
+    staleTime: 30_000,
+  });
+
+  if (!given) return null;
+  const driver: Driver = full ? { ...given, ...full } : given;
+  /** Shown for a detail the full record has not brought yet. */
+  const unknown = full ? null : isLoading ? 'Loading…' : isError ? "Couldn't load" : null;
 
   const isLicenseExpired = driver.license_expiry ? new Date(driver.license_expiry) < new Date() : false;
   const daysUntilExpiry = driver.license_expiry
@@ -40,7 +53,7 @@ export default function DriverPreviewModal({ driver, isOpen, onClose, onEdit, on
   const isLicenseExpiringSoon = !isLicenseExpired && daysUntilExpiry != null && daysUntilExpiry <= 30;
 
   const trips = driver.trips || [];
-  const completedTripsCount = trips.filter(t => t.status === 'Completed').length;
+  const completedTripsCount = trips.filter(t => ['Completed', 'Invoiced'].includes(t.status)).length;
   const totalTripsCount = trips.length;
   const assignedVehicle = driver.assignedVehicle;
 
@@ -159,7 +172,7 @@ export default function DriverPreviewModal({ driver, isOpen, onClose, onEdit, on
                     ? `License Expires in ${daysUntilExpiry} days`
                     : driver.license_expiry
                     ? `Valid License (Exp: ${formatInDeploymentTz(driver.license_expiry, tz, 'MM/dd/yyyy')})`
-                    : 'License On File'}
+                    : unknown ?? (driver.license_number ? 'License On File' : 'No license on file')}
                 </Badge>
               </div>
             </div>
@@ -193,7 +206,7 @@ export default function DriverPreviewModal({ driver, isOpen, onClose, onEdit, on
                   }
                 }}
               >
-                {assignedVehicle ? assignedVehicle.plate_number : 'Unassigned'}
+                {assignedVehicle ? assignedVehicle.plate_number : unknown ?? 'Unassigned'}
               </div>
             </div>
 
@@ -202,7 +215,7 @@ export default function DriverPreviewModal({ driver, isOpen, onClose, onEdit, on
                 <MapPin className="w-3.5 h-3.5 text-emerald-500" /> Dispatch Trips
               </span>
               <div className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200 pt-0.5">
-                {completedTripsCount} Completed / {totalTripsCount} Total
+                {unknown ?? `${completedTripsCount} Completed / ${totalTripsCount}${totalTripsCount >= 100 ? '+' : ''} Total`}
               </div>
             </div>
           </div>
@@ -223,19 +236,19 @@ export default function DriverPreviewModal({ driver, isOpen, onClose, onEdit, on
               <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                 <span className="text-slate-500">Saudi License:</span>
                 <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                  {driver.license_number || 'N/A'}
+                  {driver.license_number || unknown || 'N/A'}
                 </span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                 <span className="text-slate-500">License Expiry:</span>
                 <span className={cn('font-mono font-bold', isLicenseExpired ? 'text-rose-600' : 'text-slate-800 dark:text-slate-200')}>
-                  {driver.license_expiry ? formatInDeploymentTz(driver.license_expiry, tz, 'MM/dd/yyyy') : 'N/A'}
+                  {driver.license_expiry ? formatInDeploymentTz(driver.license_expiry, tz, 'MM/dd/yyyy') : unknown ?? 'N/A'}
                 </span>
               </div>
               <div className="flex justify-between py-1 border-b border-slate-100 dark:border-slate-800">
                 <span className="text-slate-500">Registration Date:</span>
                 <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
-                  {formatInDeploymentTz(driver.createdAt, tz, 'MM/dd/yyyy')}
+                  {driver.createdAt ? formatInDeploymentTz(driver.createdAt, tz, 'MM/dd/yyyy') : unknown ?? 'N/A'}
                 </span>
               </div>
             </div>

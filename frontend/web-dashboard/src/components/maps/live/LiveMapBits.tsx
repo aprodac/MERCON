@@ -2,7 +2,7 @@ import { Marker } from 'react-map-gl/maplibre';
 import { Check, Info, Smartphone, Truck, UserRound } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
-import { nextStop, stopLabel, stopNumbersLabel, timeAgo, unitTitle, type StopGroup } from '@/lib/fleetLive';
+import { nextStop, stopLabel, stopNumbersLabel, timeAgo, unitNote, unitTitle, type StopGroup } from '@/lib/fleetLive';
 import type { LiveGpsFix, LiveUnit } from '@/services/fleetLiveService';
 import { TONE, unitTone, type UnitTone } from './liveMapStyle';
 import { GLASS } from './LiveUnitPanel';
@@ -120,6 +120,7 @@ export function HoverPeek({ unit }: { unit: LiveUnit }) {
           {unit.motion === 'idle' && ' · stopped'}
           {unit.motion === 'stale' && ` · last seen ${timeAgo(pos.recorded_at)}`}
         </p>
+        {unitNote(unit) && <p className="mt-1.5 text-xs font-medium text-rose-700 dark:text-rose-300">{unitNote(unit)}</p>}
         {stop && (
           <p className="mt-1.5 truncate text-xs text-foreground">
             <span className="text-muted-foreground">Next: </span>
