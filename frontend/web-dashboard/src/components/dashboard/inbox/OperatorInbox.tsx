@@ -340,6 +340,14 @@ export function buildAlerts(units: LiveUnit[], trips: Trip[]): Alert[] {
     if (!t) continue;
     const name = u.vehicle?.plate_number ?? u.driver?.name ?? '';
     const next = t.next_stop_index != null ? t.stops[t.next_stop_index] : null;
+    if (u.also_on?.length) {
+      out.push({
+        key: `two-trips-${u.key}`, icon: Split, tone: 'bg-rose-600/10 text-rose-700 dark:text-rose-300',
+        title: `${name} is on ${u.also_on.length + 1} trips at once`,
+        detail: [`${t.ref_id ?? 'Trip'} ${u.driver?.name ?? ''}`.trim(), ...u.also_on.map((o) => `${o.ref_id ?? 'Trip'} ${o.driver}`)].join(' · '),
+        tripId: t.id,
+      });
+    }
     if (t.phase === 'delayed') {
       out.push({
         key: `delay-${t.id}`, icon: Clock, tone: 'bg-rose-600/10 text-rose-700 dark:text-rose-300',

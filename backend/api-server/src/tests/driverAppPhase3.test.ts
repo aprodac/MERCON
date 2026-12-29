@@ -271,7 +271,7 @@ const truck = (plate: string, extra: any = {}) => ({
 });
 
 test('vehicle: no trip -> the driver\'s assigned truck, not "No vehicle assigned"', async (t) => {
-  stub(t, prisma.trip, 'findFirst', async () => null);
+  stub(t, prisma.trip, 'findMany', async () => []);
   stub(t, prisma.driver, 'findFirst', async () => ({ assignedVehicle: truck('DRA-6487') }));
   const v = await findDriverVehicle('d1');
   assert.equal(v?.plate_number, 'DRA-6487');
@@ -281,7 +281,7 @@ test('vehicle: no trip -> the driver\'s assigned truck, not "No vehicle assigned
 });
 
 test('vehicle: the current trip\'s truck wins and carries the trip number', async (t) => {
-  stub(t, prisma.trip, 'findFirst', async () => ({ ref_id: 'TRP-0007', vehicle: truck('XYZ-1111') }));
+  stub(t, prisma.trip, 'findMany', async () => [{ status: 'InTransit', ref_id: 'TRP-0007', vehicle: truck('XYZ-1111') }]);
   stub(t, prisma.driver, 'findFirst', async () => ({ assignedVehicle: truck('DRA-6487') }));
   const v = await findDriverVehicle('d1');
   assert.equal(v?.plate_number, 'XYZ-1111');
@@ -290,7 +290,7 @@ test('vehicle: the current trip\'s truck wins and carries the trip number', asyn
 });
 
 test('vehicle: a trip without a truck falls back to the assigned truck; a deleted truck is skipped', async (t) => {
-  stub(t, prisma.trip, 'findFirst', async () => ({ ref_id: 'TRP-0008', vehicle: null }));
+  stub(t, prisma.trip, 'findMany', async () => [{ status: 'InTransit', ref_id: 'TRP-0008', vehicle: null }]);
   stub(t, prisma.driver, 'findFirst', async () => ({ assignedVehicle: truck('DRA-6487') }));
   assert.equal((await findDriverVehicle('d1'))?.plate_number, 'DRA-6487');
 

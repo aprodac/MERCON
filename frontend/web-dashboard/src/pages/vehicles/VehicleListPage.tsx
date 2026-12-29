@@ -94,6 +94,7 @@ import VehiclePreviewModal from '@/components/fleet/VehiclePreviewModal';
 import CreateVehicleModal from '@/components/fleet/CreateVehicleModal';
 import EditVehicleModal from '@/components/fleet/EditVehicleModal';
 import DriverPreviewModal from '@/components/drivers/DriverPreviewModal';
+import { clashingTrips, currentTripOf } from '@/lib/truckTrips';
 import { driverService, Driver } from '@/services/driverService';
 import KpiCard from '@/components/ui/KpiCard';
 import { Button } from '@/components/ui/button';
@@ -755,8 +756,9 @@ export default function VehicleListPage() {
       className: 'w-[140px] max-w-[150px]',
       headerClassName: 'w-[140px] max-w-[150px]',
       accessor: (row: Vehicle) => {
-        const activeTrip = row.trips?.[0];
+        const activeTrip: any = currentTripOf(row.trips as any[]);
         const driver = row.assignedDriver || activeTrip?.driver;
+        const clash: any[] = clashingTrips(row.trips as any[]);
 
         if (!driver) {
           return (
@@ -793,7 +795,14 @@ export default function VehicleListPage() {
                   {driver.phone_primary}
                 </span>
               )}
-              {onTrips.length > 0 && (
+              {clash.length > 0 ? (
+                <span
+                  className="text-[10px] font-semibold leading-tight text-rose-700 dark:text-rose-300"
+                  title={`${clash.map((t) => `${t.ref_id ?? 'Trip'}: ${`${t.driver.first_name || ''} ${t.driver.last_name || ''}`.trim()}`).join('\n')}\nOne of these trips has the wrong truck.`}
+                >
+                  On {clash.length} trips at once: {clash.map((t) => t.ref_id ?? 'Trip').join(', ')}
+                </span>
+              ) : onTrips.length > 0 && (
                 <span className="truncate text-[10px] font-semibold text-slate-600 dark:text-slate-300" title={`On a trip with this truck: ${onTrips.join(', ')}`}>
                   Trip: {onTrips.join(', ')}
                 </span>
@@ -808,7 +817,7 @@ export default function VehicleListPage() {
       className: 'w-[150px] max-w-[160px]',
       headerClassName: 'w-[150px] max-w-[160px]',
       accessor: (row: Vehicle) => {
-        const activeTrip = row.trips?.[0];
+        const activeTrip: any = currentTripOf(row.trips as any[]);
         const companyName = activeTrip?.customer?.name;
         if (!companyName) {
           return <span className="text-xs text-slate-400 dark:text-slate-500 font-medium italic">—</span>;
@@ -829,7 +838,7 @@ export default function VehicleListPage() {
       headerClassName: 'w-[170px] max-w-[180px]',
       accessor: (row: Vehicle) => {
         // The trip it's out on, else the next booked one.
-        const activeTrip = row.trips?.find((t: any) => ['Loading', 'InTransit', 'Delayed'].includes(t.status)) ?? row.trips?.[0];
+        const activeTrip: any = currentTripOf(row.trips as any[]);
         if (!activeTrip) {
           return <span className="text-xs text-slate-400 dark:text-slate-500 font-medium italic">—</span>;
         }
