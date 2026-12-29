@@ -34,17 +34,73 @@ function sendZatcaError(res: Response, err: unknown): boolean {
 /** A document ZATCA has cleared or reported can't change; corrections go through a credit note. */
 const zatcaLocked = (s: string | null | undefined) => s === 'CLEARED' || s === 'REPORTED';
 
-/** Next invoice number from the Settings numbering (prefix, padding, optional year). */
+/** Next invoice number from the Settings numbering (prefix, padding, optional year, starting number). */
 export const nextInvoiceRefId = async () => {
   const settings = await prisma.settings.findUnique({
     where: { id: 'singleton' },
-    select: { invoicePrefix: true, invoiceNumberPadding: true, invoiceNumberYearly: true },
+    select: { invoicePrefix: true, invoiceNumberPadding: true, invoiceNumberYearly: true, invoiceNumberStart: true },
   });
   return generateRefId(
     (settings?.invoicePrefix || 'INV').trim(),
     () => prisma.invoice.findMany({ select: { ref_id: true } }),
-    { padLength: settings?.invoiceNumberPadding ?? 4, year: settings?.invoiceNumberYearly ?? false },
+    { padLength: settings?.invoiceNumberPadding ?? 4, year: settings?.invoiceNumberYearly ?? false, startAt: settings?.invoiceNumberStart ?? 1 },
   );
+};
+
+/** The number at the end of an invoice ref: "INV-0209" → 209, "INV-2027-0012" → 12. */
+const refNumber = (ref: string | null) => Number(/(\d+)$/.exec(ref ?? '')?.[1] ?? NaN);
+
+/**
+ * GET /invoices/numbering: the number the next invoice gets, and the drafts that keep a lower one
+ * (a draft is numbered when it is created, so moving the start does not change it).
+ */
+export const getInvoiceNumbering = async (_req: Request, res: Response) => {
+  try {
+    const next = await nextInvoiceRefId();
+    const nextNumber = refNumber(next);
+    const stem = next.slice(0, next.length - String(next.match(/\d+$/)?.[0] ?? '').length);
+    const drafts = await prisma.invoice.findMany({ where: { status: 'Draft', ref_id: { startsWith: stem } }, select: { ref_id: true }, orderBy: { ref_id: 'asc' } });
+    res.json({
+      success: true,
+      data: { next_ref: next, next_number: nextNumber, prefix: stem, lower_drafts: drafts.map((d) => d.ref_id!).filter((r) => refNumber(r) < nextNumber) },
+    });
+  } catch (error: any) {
+    logger.error({ err: error }, 'Failed to read invoice numbering');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
+  }
+};
+
+const numberingSchema = z.object({ next_number: z.number().int('Use a whole number').min(1, 'Use 1 or more').max(9_999_999, 'That number is too long') });
+
+/**
+ * PUT /invoices/numbering (Admin): the number the next invoice gets. Numbers never go back: it must
+ * be free, and above every invoice already issued, paid or void.
+ */
+export const updateInvoiceNumbering = async (req: Request, res: Response) => {
+  try {
+    const parsed = numberingSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message } });
+    const wanted = parsed.data.next_number;
+    const before = await nextInvoiceRefId();
+    const stem = before.replace(/\d+$/, '');
+    const existing = (await prisma.invoice.findMany({ where: { ref_id: { startsWith: stem } }, select: { ref_id: true, status: true } }))
+      .filter((i) => /^\d+$/.test(i.ref_id!.slice(stem.length)));
+    const taken = existing.find((i) => refNumber(i.ref_id) === wanted);
+    const last = existing.filter((i) => i.status !== 'Draft').sort((a, b) => refNumber(b.ref_id) - refNumber(a.ref_id))[0];
+    // Saving the number already shown changes nothing, so it is always fine.
+    const problem = refNumber(before) === wanted ? null
+      : taken ? `${taken.ref_id} already exists. Use a number that is free.`
+      : last && wanted < refNumber(last.ref_id) ? `${last.ref_id} is already issued, so the next number must be higher.`
+      : null;
+    if (problem) return res.status(409).json({ success: false, error: { code: 'NUMBER_TAKEN', message: problem } });
+
+    await prisma.settings.update({ where: { id: 'singleton' }, data: { invoiceNumberStart: wanted, updated_by: (req as any).user?.id } });
+    await logAuditEvent({ req, action: 'INVOICE_NUMBERING_CHANGED', entityType: 'Settings', entityId: 'singleton', metadata: { from: before, next_number: wanted } });
+    return getInvoiceNumbering(req, res);
+  } catch (error: any) {
+    logger.error({ err: error }, 'Failed to save invoice numbering');
+    res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
+  }
 };
 
 /** A stored invoice line: description, trip or job-order work, plus the computed amounts. */

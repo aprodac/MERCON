@@ -16,6 +16,8 @@ export interface RefIdOptions {
    * old WhatsApp shares, notifications and tracking links point at another trip.
    */
   keepDeletedNumbers?: boolean;
+  /** Lowest number to give out (default 1), e.g. 209 to continue from the old software's 208. */
+  startAt?: number;
 }
 
 /**
@@ -27,7 +29,7 @@ export async function generateSequentialRefId(
   getAllRefIds: () => Promise<{ ref_id: string | null }[]>,
   opts: RefIdOptions = {},
 ): Promise<string> {
-  const { padLength = 4, year = false, keepDeletedNumbers = false } = opts;
+  const { padLength = 4, year = false, keepDeletedNumbers = false, startAt = 1 } = opts;
   const deletedPrefix = `${prefix}-DEL-`;
   const yearPart = year ? `${new Date().getFullYear()}-` : '';
   const fullPrefix = `${prefix}-${yearPart}`;
@@ -53,7 +55,7 @@ export async function generateSequentialRefId(
     }
   }
 
-  let nextNum = 1;
+  let nextNum = Math.max(1, startAt);
   while (existingNumbers.has(nextNum)) {
     nextNum++;
   }

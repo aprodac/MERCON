@@ -535,6 +535,14 @@ export interface CreateReconciliationDTO {
 }
 
 /** The accounts an issued invoice posts to (null = not set). */
+/** The number the next invoice gets; `lower_drafts` were numbered before it and keep theirs. */
+export interface InvoiceNumbering {
+  next_ref: string;
+  next_number: number;
+  prefix: string;
+  lower_drafts: string[];
+}
+
 export interface InvoiceLedgerSetup {
   receivable_account_id: string | null;
   revenue_account_id: string | null;
@@ -760,6 +768,17 @@ export const financeService = {
   },
 
   /** Where issuing an invoice posts: receivable (Dr), revenue and VAT output (Cr). */
+  getInvoiceNumbering: async (): Promise<InvoiceNumbering> => {
+    const response = await api.get('/invoices/numbering');
+    return response.data.data;
+  },
+
+  /** Admin: the number the next invoice gets. */
+  updateInvoiceNumbering: async (next_number: number): Promise<InvoiceNumbering> => {
+    const response = await api.put('/invoices/numbering', { next_number });
+    return response.data.data;
+  },
+
   getInvoiceLedgerSetup: async (): Promise<InvoiceLedgerSetup> => {
     const response = await api.get('/invoices/ledger/setup');
     return response.data.data;

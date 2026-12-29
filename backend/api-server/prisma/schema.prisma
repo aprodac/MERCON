@@ -2460,6 +2460,9 @@ model Settings {
   invoicePrefix        String  @default("INV")
   invoiceNumberPadding Int     @default(4)
   invoiceNumberYearly  Boolean @default(false)
+  // New invoices take the first free number from this one up (null = 1): set when a customer's
+  // numbering continues from their old software. PUT /invoices/numbering
+  invoiceNumberStart   Int?
   // Pre-filled on new invoices; each invoice keeps its own copy
   invoiceDefaultNotes  String?
   invoiceDefaultTerms  String?
