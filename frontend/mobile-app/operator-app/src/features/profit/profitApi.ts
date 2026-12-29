@@ -16,8 +16,9 @@ export interface ProfitOverview {
     trips: number; revenue: number; driver_pay: number; subcontract: number; expenses: number; cost: number; profit: number; margin_pct: number | null;
     loss_trips: number; unpriced_trips: number; after_all_costs: number; other_costs: number;
   };
-  previous: { profit: number; revenue: number; margin_pct: number | null; trips: number } | null;
-  months: { month: string; profit: number; trips: number }[];
+  previous: { profit: number; revenue: number; margin_pct: number | null; trips: number; after_all_costs: number } | null;
+  /** profit = from trips; after_all_costs = the headline figure. */
+  months: { month: string; profit: number; trips: number; after_all_costs: number }[];
   actions: ProfitAction[];
   groups: Record<ProfitBy | 'trips', Tally>;
   entered: { key: 'price' | 'driver_pay' | 'fuel' | 'salary' | 'truck_costs'; done: number; total: number }[];

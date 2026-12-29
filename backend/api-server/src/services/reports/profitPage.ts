@@ -61,6 +61,18 @@ const onTimePct = (trips: ProfitTrip[], late: Map<string, boolean>) => {
   return known.length ? Math.round((known.filter((t) => !late.get(t.id)).length / known.length) * 100) : null;
 };
 
+type Fleet = Awaited<ReturnType<typeof buildFleetFinancials>>;
+/**
+ * What is really kept: everything the trucks cost (Truck P&L), not only what sits on a trip. Trips
+ * Truck P&L doesn't cover (hired, or no truck of ours) add their trip margin; salaries of drivers
+ * with no truck and no trips come off too.
+ */
+function afterAllCosts(trips: ProfitTrip[], fleet: Fleet, fleetNet: number, idleSalary: number): number {
+  const ours = new Set(fleet.vehicles.map((v) => v.vehicle_id));
+  const outside = trips.filter((x) => x.thirdParty || !x.vehicleId || !ours.has(x.vehicleId)).reduce((s, x) => s + tripMargin(x), 0);
+  return r2(fleetNet + outside - idleSalary);
+}
+
 export async function profitOverview(q: PageQuery) {
   const { now, before } = await period(q);
   const months = monthsUpTo(now.to, MONTHS);
@@ -68,9 +80,11 @@ export async function profitOverview(q: PageQuery) {
   // The last full months, for "this truck lost money three months running".
   const fullMonths = monthsUpTo(`${months[MONTHS - 1]}-01`, LOSING_MONTHS + 1).slice(0, LOSING_MONTHS);
   const lastFull = new Date(Date.parse(`${months[MONTHS - 1]}-01`) - 86_400_000).toISOString().slice(0, 10);
-  const [{ trips, truncated }, fleet, streak] = await Promise.all([
+  const [{ trips, truncated }, fleet, fleetBefore, half, streak] = await Promise.all([
     fetchProfitTrips({ from: since, to: now.to }, prisma, TRIP_LIMIT),
     buildFleetFinancials({ from: now.from, to: now.to }, prisma, false),
+    buildFleetFinancials({ from: before.from, to: before.to }, prisma, false),
+    buildFleetFinancials({ from: `${months[0]}-01`, to: now.to }, prisma, false),
     buildFleetFinancials({ from: `${fullMonths[0]}-01`, to: lastFull }, prisma, false),
   ]);
   const cur = trips.filter((t) => inRange(t, now));
@@ -78,11 +92,7 @@ export async function profitOverview(q: PageQuery) {
   const t = totals(cur);
   const p = totals(prev);
 
-  // Everything the trucks cost, not only what sits on a trip. Trips Truck P&L doesn't cover (hired,
-  // or no truck of ours) keep their trip margin.
-  const inFleet = new Set(fleet.vehicles.map((v) => v.vehicle_id));
-  const outside = cur.filter((x) => x.thirdParty || !x.vehicleId || !inFleet.has(x.vehicleId)).reduce((s, x) => s + tripMargin(x), 0);
-  const afterAll = r2(fleet.summary.net_profit + outside - fleet.summary.unallocated_salary);
+  const afterAll = afterAllCosts(cur, fleet, fleet.summary.net_profit, fleet.summary.unallocated_salary);
 
   const losingTrucks = streak.vehicles
     .filter((v) => v.active && v.monthly.length === LOSING_MONTHS && v.monthly.every((m) => m < 0))
@@ -102,8 +112,12 @@ export async function profitOverview(q: PageQuery) {
   return {
     range: now, compared_with: before, truncated,
     summary: { ...snake(t), after_all_costs: afterAll, other_costs: r2(t.margin - afterAll) },
-    previous: prev.length ? { profit: p.margin, revenue: p.revenue, margin_pct: p.marginPct, trips: p.trips } : null,
-    months: monthlyProfit(trips, months),
+    previous: prev.length ? { profit: p.margin, revenue: p.revenue, margin_pct: p.marginPct, trips: p.trips, after_all_costs: afterAllCosts(prev, fleetBefore, fleetBefore.summary.net_profit, fleetBefore.summary.unallocated_salary) } : null,
+    months: monthlyProfit(trips, months).map((m) => ({
+      ...m,
+      after_all_costs: afterAllCosts(trips.filter((x) => x.day.startsWith(m.month)), half, half.monthly.find((x) => x.month === m.month)?.net_profit ?? 0,
+        half.unallocated_salary.filter((u) => u.month === m.month).reduce((s, u) => s + u.amount, 0)),
+    })),
     actions: profitActions({ now: cur, before: prev, losingTrucks }),
     groups: {
       customers: tally(rankRows(cur, [], 'customers')), trucks: tally(trucks), routes: tally(rankRows(cur, [], 'routes')), drivers: tally(rankRows(cur, [], 'drivers')),
@@ -214,7 +228,7 @@ export async function profitDetail(by: ProfitBy, id: string, q: PageQuery) {
       { key: 'workshop', label: 'Workshop', value: x.maintenance },
       { key: 'tolls', label: 'Tolls & other', value: r2(x.tolls + x.other) },
       { key: 'salary', label: 'Salary', value: x.salary },
-      { key: 'owning', label: 'Owning it', value: r2(x.depreciation + x.fixed_costs) },
+      { key: 'owning', label: 'Insurance & truck value', value: r2(x.depreciation + x.fixed_costs) },
     ];
     missing = missingOf(f.flags);
     truck = { km: f.distance_km, cost_per_km: f.cost_per_km, profit_per_km: f.distance_km > 0 ? r2(x.net_profit / f.distance_km) : null, on_road: x.contribution };

@@ -22,14 +22,14 @@ export function ProfitCard() {
   // Finance switched off or not allowed here: no card rather than an error on the hub.
   if (q.isError) return null;
   const m = q.data?.summary;
-  const noCosts = m != null && m.revenue > 0 && m.cost <= 0;
+  const noCosts = m != null && m.revenue > 0 && m.revenue - m.after_all_costs <= 0;
   return (
     <View style={st.card}>
       <TouchableOpacity activeOpacity={0.75} onPress={() => { tap(); router.push('/profit'); }} accessibilityRole="button" accessibilityLabel="Open profit">
         <View style={st.head}><Text style={st.kicker}>{noCosts ? 'Billed this month' : 'Profit this month'}</Text><ChevronRight size={17} color={C.faint} /></View>
         <View style={st.main}>
-          <Text style={[st.big, { color: !m || noCosts ? C.ink : m.profit < 0 ? BAD : GOOD }]} numberOfLines={1} adjustsFontSizeToFit>{m ? sar(noCosts ? m.revenue : m.profit) : 'SAR …'}</Text>
-          {q.data && !noCosts ? <Delta now={m!.profit} before={q.data.previous?.profit ?? null} against={periodText(q.data.compared_with)} /> : null}
+          <Text style={[st.big, { color: !m || noCosts ? C.ink : m.after_all_costs < 0 ? BAD : GOOD }]} numberOfLines={1} adjustsFontSizeToFit>{m ? sar(noCosts ? m.revenue : m.after_all_costs) : 'SAR …'}</Text>
+          {q.data && !noCosts ? <Delta now={m!.after_all_costs} before={q.data.previous?.after_all_costs ?? null} against={periodText(q.data.compared_with)} /> : null}
         </View>
         {noCosts ? <Text style={st.warn}>No costs entered yet</Text> : q.data?.actions.length ? <Text style={st.warn}>{`${q.data.actions.length} thing${q.data.actions.length === 1 ? '' : 's'} to look at`}</Text> : null}
       </TouchableOpacity>

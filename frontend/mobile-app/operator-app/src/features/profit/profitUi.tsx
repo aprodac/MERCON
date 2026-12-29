@@ -2,11 +2,12 @@
  * Small pieces of the Profit pages. One rule for colour: green earns, red loses, amber needs a look —
  * always with a sign, an arrow or a word beside it, never colour alone.
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { ArrowDown, ArrowUp, ChevronRight, Equal, type LucideIcon } from 'lucide-react-native';
+import { ArrowDown, ArrowUp, CalendarDays, Check, ChevronDown, ChevronRight, ChevronUp, Equal, type LucideIcon } from 'lucide-react-native';
 import { C, TONES, type Tone } from '../costs/formUi';
-import { MONO } from '../finance/financeUi';
+import { ActionSheet, MONO } from '../finance/financeUi';
+import { RANGES, type RangeId } from '../finance/reports/finReportUi';
 import { compact } from '../finance/reports/finCharts';
 import { niceName, tap } from '../trips/create/components/ui';
 import type { MissingCost, Period, ProfitBy } from './profitApi';
@@ -83,9 +84,10 @@ export function EarnLose({ earning, losing }: { earning: number; losing: number 
   );
 }
 
-export function IconRow({ icon: Icon, tone, title, sub, right, onPress, last }: {
-  icon: LucideIcon; tone: Tone; title: string; sub?: string; right?: React.ReactNode; onPress?: () => void; last?: boolean;
+export function IconRow({ icon: Icon, tone, title, sub, right, onPress, last, arrow = 'right' }: {
+  icon: LucideIcon; tone: Tone; title: string; sub?: string; right?: React.ReactNode; onPress?: () => void; last?: boolean; arrow?: 'right' | 'down' | 'up';
 }) {
+  const Arrow = arrow === 'down' ? ChevronDown : arrow === 'up' ? ChevronUp : ChevronRight;
   return (
     <TouchableOpacity activeOpacity={0.7} disabled={!onPress} onPress={() => { tap(); onPress?.(); }} style={[u.row, !last && u.line]} accessibilityRole={onPress ? 'button' : undefined}>
       <View style={[u.icon, { backgroundColor: TONES[tone].bg }]}><Icon size={18} color={TONES[tone].fg} strokeWidth={2.2} /></View>
@@ -94,7 +96,7 @@ export function IconRow({ icon: Icon, tone, title, sub, right, onPress, last }: 
         {sub ? <Text style={u.sub} numberOfLines={2}>{sub}</Text> : null}
       </View>
       {right}
-      {onPress ? <ChevronRight size={17} color={C.faint} /> : null}
+      {onPress ? <Arrow size={17} color={C.faint} /> : null}
     </TouchableOpacity>
   );
 }
@@ -120,7 +122,54 @@ export function TripRow({ t, onPress, last }: { t: TripLine; onPress: () => void
   );
 }
 
+/** The period, as one small button that opens the choices. */
+export function PeriodPicker({ value, onChange }: { value: RangeId; onChange: (v: RangeId) => void }) {
+  const [open, setOpen] = useState(false);
+  const label = RANGES.find(([r]) => r === value)![1];
+  return (
+    <>
+      <TouchableOpacity style={u.period} activeOpacity={0.7} onPress={() => { tap(); setOpen(true); }} accessibilityRole="button" accessibilityLabel={`Period: ${label}. Change`}>
+        <CalendarDays size={16} color={C.sub} />
+        <Text style={u.periodText}>{label}</Text>
+        <ChevronDown size={16} color={C.sub} />
+      </TouchableOpacity>
+      <ActionSheet visible={open} title="Period" onClose={() => setOpen(false)}
+        actions={RANGES.map(([id, l]) => ({ icon: id === value ? Check : CalendarDays, label: l, tone: id === value ? 'green' as const : 'gray' as const, onPress: () => { setOpen(false); onChange(id); } }))} />
+    </>
+  );
+}
+
+/** Billed, each cost, and what is left (or lost): one bar each, on one scale. */
+export function MoneyBars({ billed, costs, left }: { billed: number; costs: { key: string; label: string; value: number }[]; left: number }) {
+  const rows = [
+    { key: 'billed', label: 'Billed', value: billed, color: '#2a78d6', ends: true },
+    ...[...costs].sort((a, b) => b.value - a.value).map((c) => ({ ...c, value: -c.value, color: '#eb6834', ends: false })),
+    { key: 'left', label: left < 0 ? 'Lost' : 'Left', value: left, color: left < 0 ? '#E34948' : '#1BAF7A', ends: true },
+  ];
+  const max = Math.max(1, ...rows.map((r) => Math.abs(r.value)));
+  return (
+    <View style={{ gap: 13 }}>
+      {rows.map((r) => (
+        <View key={r.key} style={{ gap: 5 }}>
+          <View style={u.barHead}>
+            <Text style={[u.barName, r.ends && u.strong]}>{r.label}</Text>
+            <Text style={[u.barValue, MONO, r.key === 'left' && { color: left < 0 ? BAD : GOOD }]}>{signed(r.value)}</Text>
+          </View>
+          <View style={u.barTrack}><View style={{ width: `${Math.max(1.5, (Math.abs(r.value) / max) * 100)}%`, height: 10, borderRadius: 5, backgroundColor: r.color }} /></View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export const u = StyleSheet.create({
+  period: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 7, height: 40, paddingHorizontal: 13, borderRadius: 13, backgroundColor: '#FFFFFF' },
+  periodText: { fontSize: 14.5, fontWeight: '700', color: C.ink },
+  barHead: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
+  barName: { flex: 1, fontSize: 14.5, color: C.ink },
+  strong: { fontWeight: '800' },
+  barValue: { fontSize: 14.5, fontWeight: '800', color: C.ink },
+  barTrack: { height: 10, borderRadius: 5, backgroundColor: '#F1F0EC', overflow: 'hidden' },
   delta: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 4, borderRadius: 999, paddingHorizontal: 10, height: 30 },
   deltaText: { fontSize: 14, fontWeight: '800' },
   deltaAgainst: { fontSize: 13, fontWeight: '600' },

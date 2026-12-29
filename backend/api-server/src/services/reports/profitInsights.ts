@@ -156,6 +156,9 @@ export function profitActions(input: {
     .filter((d) => d.was > 0 && d.drop / d.was >= 0.3 && d.drop >= Math.max(500, Math.abs(totals(before).margin) * 0.03))
     .sort((a, b) => b.drop - a.drop);
   if (drops[0]) out.push({ kind: 'customer_drop', id: drops[0].id, name: drops[0].name, amount: r2(drops[0].drop), pct: Math.round((drops[0].drop / drops[0].was) * 100) });
+  // Most riyals first (a route's are per trip): the page shows the top three.
+  const riyals = (a: ProfitAction) => (a.amount ?? 0) * (a.kind === 'route_price' ? a.count ?? 1 : 1);
+  out.sort((a, b) => riyals(b) - riyals(a));
   if (all.unpricedTrips) out.push({ kind: 'unpriced', count: all.unpricedTrips });
   return out;
 }

@@ -41,16 +41,16 @@ test('the price needed keeps the target share, and ignores trips with no price',
   assert.equal(priceNeeded([trip({ driverPay: 0, expenses: 0 })], 50), null);
 });
 
-test('actions: losses, a weak route, a losing truck, a customer who dropped, missing prices', () => {
+test('actions, most riyals first: losses, a weak route, a losing truck, a customer who dropped, missing prices', () => {
   const good = Array.from({ length: 10 }, () => trip({ revenue: 2000 }));
   const weak = Array.from({ length: 3 }, () => trip({ lane: 'Jeddah → Abha', revenue: 520 }));
   const now = [...good, ...weak, trip({ revenue: 400 }), trip({ revenue: 0 })];
   const before = [...good, ...Array.from({ length: 4 }, () => trip({ customerId: 'c2', customer: 'AKS' }))];
   const a = profitActions({ now, before, losingTrucks: [{ id: 'v9', plate: 'LOSS-1', months: 3, lost: 900 }] });
   assert.deepEqual(a.map((x) => [x.kind, x.name ?? x.count]), [
-    ['loss_trips', 1], ['route_price', 'Jeddah → Abha'], ['truck_losing', 'LOSS-1'], ['customer_drop', 'AKS'], ['unpriced', 1],
+    ['route_price', 'Jeddah → Abha'], ['customer_drop', 'AKS'], ['truck_losing', 'LOSS-1'], ['loss_trips', 1], ['unpriced', 1],
   ]);
-  assert.equal(a[0].amount, 100);
+  assert.equal(a[3].amount, 100);
 });
 
 test('no costs entered: no price advice from a meaningless 100% margin', () => {

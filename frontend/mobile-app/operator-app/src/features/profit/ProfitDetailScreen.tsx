@@ -9,12 +9,12 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, Building2, Tag, Truck, UserRound } from 'lucide-react-native';
 import { C } from '../costs/formUi';
-import { MonthColumns, Waterfall } from '../finance/reports/finCharts';
+import { MonthColumns } from '../finance/reports/finCharts';
 import { Card, Chips, Heading, RANGES, ReportShell, rangeOf, s as rs, ymdNice, type RangeId } from '../finance/reports/finReportUi';
 import { Face } from '../reports/reportUi';
 import { niceName, tap } from '../trips/create/components/ui';
 import { profitApi, type DetailTrip, type ProfitBy, type ProfitDetail } from './profitApi';
-import { BAD, Delta, FACE, GOOD, IconRow, MISSING, ONE, Pill, ProfitBar, TripRow, monthName, nameOf, periodText, sar, signed } from './profitUi';
+import { BAD, Delta, FACE, GOOD, IconRow, MISSING, MoneyBars, ONE, PeriodPicker, Pill, ProfitBar, TripRow, monthName, nameOf, periodText, sar, signed } from './profitUi';
 
 const BY: ProfitBy[] = ['customers', 'trucks', 'routes', 'drivers'];
 
@@ -26,7 +26,7 @@ export default function ProfitDetailScreen() {
   const r = rangeOf(range);
   const q = useQuery({ queryKey: ['profit', 'detail', by, id, r.from, r.to], queryFn: () => profitApi.detail(by, id, r), enabled: Boolean(id) });
   return (
-    <ReportShell title={`${ONE[by][0].toUpperCase()}${ONE[by].slice(1)} profit`} subtitle={q.data ? nameOf(by, q.data.name) : null} query={q} top={<Chips value={range} onChange={setRange} options={RANGES} />}>
+    <ReportShell title={`${ONE[by][0].toUpperCase()}${ONE[by].slice(1)} profit`} subtitle={q.data ? nameOf(by, q.data.name) : null} query={q} top={<PeriodPicker value={range} onChange={setRange} />}>
       {q.data ? <Body d={q.data} range={range} label={r.label.toLowerCase()} /> : null}
     </ReportShell>
   );
@@ -84,18 +84,7 @@ function Body({ d, range, label }: { d: ProfitDetail; range: RangeId; label: str
         <>
           <Heading title="Where the money goes" />
           <View style={rs.hero}>
-            <Waterfall steps={[
-              { label: 'Billed', value: m.revenue, kind: 'start' },
-              ...[...d.costs].sort((a, b) => b.value - a.value).map((c) => ({ label: c.label, value: -c.value, kind: 'delta' as const })),
-              { label: m.profit < 0 ? 'Loss' : 'Left', value: m.profit, kind: 'total' },
-            ]} />
-            {d.costs.length ? (
-              <View style={st.costs}>
-                {[...d.costs].sort((a, b) => b.value - a.value).map((c) => (
-                  <View key={c.key} style={st.cost}><Text style={st.costName}>{c.label}</Text><Text style={st.costValue}>{signed(c.value)}</Text></View>
-                ))}
-              </View>
-            ) : null}
+            <MoneyBars billed={m.revenue} costs={d.costs} left={m.profit} />
             {d.truck?.km ? <Text style={[rs.note, { marginTop: 8 }]}>{`${d.truck.km.toLocaleString('en-US')} km · ${d.truck.cost_per_km?.toFixed(2) ?? '—'} cost and ${d.truck.profit_per_km?.toFixed(2) ?? '—'} profit per km`}</Text> : null}
           </View>
         </>
@@ -152,10 +141,6 @@ const st = StyleSheet.create({
   priceNow: { fontSize: 17, fontWeight: '700', color: C.ink },
   priceNeed: { fontSize: 20, fontWeight: '800', color: C.ink },
   priceArrow: { fontSize: 18, color: '#854F0B', marginTop: 12 },
-  costs: { marginTop: 8, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line, paddingTop: 8 },
-  cost: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 5 },
-  costName: { fontSize: 13.5, color: C.ink },
-  costValue: { fontSize: 13.5, fontWeight: '700', color: C.ink, fontVariant: ['tabular-nums'] },
   hint: { fontSize: 12.5, color: C.sub, paddingTop: 10 },
   split: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 11 },
   splitName: { fontSize: 14, fontWeight: '600', color: C.ink },

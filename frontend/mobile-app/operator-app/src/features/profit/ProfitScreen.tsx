@@ -4,13 +4,13 @@
  * across the top, one period for all of them, a tap on anything says why (/profit-detail).
  * The old links (?kind=…) still work. Excel for every list is the download button in the top bar.
  */
-import React, { useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ScrollView, StyleSheet, Text, TouchableOpacity } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { Building2, Download, LayoutGrid, Package, Route as RouteIcon, Truck, UserRound, type LucideIcon } from 'lucide-react-native';
 import { C } from '../costs/formUi';
-import { Chips, RANGES, ReportShell, rangeOf, type RangeId } from '../finance/reports/finReportUi';
+import { RANGES, ReportShell, rangeOf, type RangeId } from '../finance/reports/finReportUi';
 import { finReportsApi } from '../finance/reports/finReportsApi';
 import { ReportPreview } from '../reports/ReportPreview';
 import { shareReportGet } from '../reports/reportFiles';
@@ -21,7 +21,7 @@ import { ProfitOverviewTab, type Tab } from './ProfitOverviewTab';
 import { ProfitRankingTab } from './ProfitRankingTab';
 import { ProfitTripsTab, type Only } from './ProfitTripsTab';
 import { profitApi, type ProfitBy } from './profitApi';
-import { ONE } from './profitUi';
+import { ONE, PeriodPicker } from './profitUi';
 
 const TABS: { id: Tab; label: string; icon: LucideIcon }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid }, { id: 'customers', label: 'Customers', icon: Building2 }, { id: 'trucks', label: 'Trucks', icon: Truck },
@@ -47,6 +47,10 @@ export default function ProfitScreen() {
   });
   const q = tab === 'overview' ? overview : tab === 'trips' ? trips : rank;
 
+  // Bring the open tab into view when it is off the edge (from a tile, or a link).
+  const strip = useRef<ScrollView>(null);
+  useEffect(() => { strip.current?.scrollTo({ x: Math.max(0, (TABS.findIndex((t) => t.id === tab) - 1) * TAB_STEP), animated: true }); }, [tab]);
+
   const go = (t: Tab, o: Only = 'all') => { setOnly(o); setTab(t); };
   const open = (kind: ProfitBy, id: string) => router.push({ pathname: '/profit-detail', params: { by: kind, id, range } });
   const file = tab === 'overview' ? 'trips' : tab;
@@ -58,18 +62,18 @@ export default function ProfitScreen() {
         actions={[{ icon: Download, label: 'Excel file', onPress: () => { tap(); setPreview(true); } }]}
         top={(
           <>
-            <View style={st.tabs}>
+            <ScrollView ref={strip} horizontal showsHorizontalScrollIndicator={false} style={st.strip} contentContainerStyle={st.tabs}>
               {TABS.map((t) => {
                 const on = t.id === tab;
                 return (
                   <TouchableOpacity key={t.id} style={[st.tab, on && st.tabOn]} onPress={() => { tap(); go(t.id); }} accessibilityRole="tab" accessibilityState={{ selected: on }}>
                     <t.icon size={19} color={on ? '#FFFFFF' : C.ink} strokeWidth={2.2} />
-                    <Text numberOfLines={1} adjustsFontSizeToFit style={[st.tabText, on && { color: '#FFFFFF' }]}>{t.label}</Text>
+                    <Text numberOfLines={1} style={[st.tabText, on && { color: '#FFFFFF' }]}>{t.label}</Text>
                   </TouchableOpacity>
                 );
               })}
-            </View>
-            <Chips value={range} onChange={setRange} options={RANGES} />
+            </ScrollView>
+            <PeriodPicker value={range} onChange={setRange} />
           </>
         )}>
         {tab === 'overview' && overview.data ? <ProfitOverviewTab d={overview.data} label={r.label.toLowerCase()} onTab={go} onOpen={open} />
@@ -83,10 +87,14 @@ export default function ProfitScreen() {
   );
 }
 
+const TAB_W = 80;
+const TAB_STEP = TAB_W + 8;
+
 const st = StyleSheet.create({
-  // All six in view: a tab off the edge is a report nobody finds.
-  tabs: { flexDirection: 'row', gap: 4 },
-  tab: { flex: 1, minWidth: 0, height: 58, borderRadius: 14, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', gap: 4 },
+  // Runs to the screen edges, so the next tab peeks in and says there is more.
+  strip: { marginHorizontal: -12, flexGrow: 0 },
+  tabs: { gap: 8, paddingHorizontal: 12 },
+  tab: { width: TAB_W, height: 64, borderRadius: 16, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center', gap: 4 },
   tabOn: { backgroundColor: C.ink },
-  tabText: { fontSize: 10.5, fontWeight: '700', letterSpacing: -0.2, color: C.ink },
+  tabText: { fontSize: 13.5, fontWeight: '700', letterSpacing: -0.2, color: C.ink },
 });
