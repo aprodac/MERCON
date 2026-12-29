@@ -28,7 +28,7 @@ const REPORTS: Item[] = [
   { icon: ArrowDownLeft, tone: 'coral', title: 'Who owes us', sub: 'Unpaid invoices by how late (AR ageing)', route: '/fin-ageing', params: { side: 'ar' } },
   { icon: ArrowUpRight, tone: 'amber', title: 'What we owe', sub: 'Unpaid bills by how late (AP ageing)', route: '/fin-ageing', params: { side: 'ap' } },
   { icon: Percent, tone: 'gray', title: 'VAT return', sub: 'ZATCA boxes per quarter: to pay or reclaim', route: '/fin-vat' },
-  { icon: RouteIcon, tone: 'blue', title: 'Trip profit', sub: 'Every trip’s margin, losers and unpriced', route: '/fin-trip-profit' },
+  { icon: RouteIcon, tone: 'blue', title: 'Profit', sub: 'By customer, truck, trip, route and driver', route: '/profit' },
   { icon: Landmark, tone: 'gray', title: 'Trial balance', sub: 'Every account’s debit and credit', route: '/fin-trial' },
 ];
 

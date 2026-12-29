@@ -46,6 +46,7 @@
     "test:expense-ledger": "node -r ts-node/register --test src/tests/expenseLedger.test.ts",
     "test:contra": "node -r ts-node/register --test src/tests/contraEntries.test.ts",
     "test:trip-profitability": "node -r ts-node/register --test src/services/tripProfitability/engine.test.ts",
+    "test:profit-insights": "node -r ts-node/register --test src/services/reports/profitInsights.test.ts",
     "test:driver-settlement": "node -r ts-node/register --test src/tests/driverSettlement.test.ts",
     "test:credit-notes": "node -r ts-node/register --test src/tests/creditNote.test.ts",
     "test:sales-return-db": "node -r ts-node/register --test src/tests/salesReturnRefund.test.ts",

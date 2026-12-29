@@ -1,8 +1,8 @@
 /**
- * The three profit reports as Excel files — one sheet each, header frozen, filters on, losses tinted.
+ * The profit reports as Excel files — one sheet each, header frozen, filters on, losses tinted.
  */
 import ExcelJS from 'exceljs';
-import type { customerProfit, routeProfit, truckProfit } from './profitReports';
+import type { customerProfit, driverProfit, routeProfit, tripProfit, truckProfit } from './profitReports';
 
 const BRAND = 'FFE5533F';
 const LOSS = 'FFFBE3DF';
@@ -24,7 +24,7 @@ function sheet(wb: ExcelJS.Workbook, name: string, columns: Partial<ExcelJS.Colu
 }
 const p = (v: number | null) => (v == null ? null : v / 100);
 
-export async function profitWorkbook(kind: 'customers' | 'trucks' | 'routes', data: any): Promise<Buffer> {
+export async function profitWorkbook(kind: 'customers' | 'trucks' | 'routes' | 'drivers' | 'trips', data: any): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = 'MERCON';
   if (kind === 'customers') {
@@ -46,6 +46,20 @@ export async function profitWorkbook(kind: 'customers' | 'trucks' | 'routes', da
       { header: 'Profit / km', key: 'profit_per_km', width: 11 }, { header: 'Cost / km', key: 'cost_per_km', width: 10 },
     ], d.trucks.map((t) => ({ ...t, mp: p(t.margin_pct) })), 'net_profit',
     ['revenue', 'driver_pay', 'fuel', 'maintenance', 'tolls', 'other', 'salary', 'depreciation', 'fixed_costs', 'total_costs', 'net_profit', 'profit_per_km', 'cost_per_km'], ['mp']);
+  } else if (kind === 'drivers') {
+    const d = data as Awaited<ReturnType<typeof driverProfit>>;
+    sheet(wb, 'Profit by driver', [
+      { header: 'Driver', key: 'name', width: 24 }, { header: 'Trips', key: 'trips', width: 8 }, { header: 'Revenue', key: 'revenue', width: 14 },
+      { header: 'Trip pay', key: 'driverPay', width: 13 }, { header: 'Fuel & trip costs', key: 'expenses', width: 15 }, { header: 'Profit', key: 'margin', width: 13 },
+      { header: 'Margin', key: 'mp', width: 9 }, { header: 'Loss trips', key: 'lossTrips', width: 10 }, { header: 'No price', key: 'unpricedTrips', width: 10 },
+    ], d.drivers.map((r) => ({ ...r, mp: p(r.marginPct) })), 'margin', ['revenue', 'driverPay', 'expenses', 'margin'], ['mp']);
+  } else if (kind === 'trips') {
+    const d = data as Awaited<ReturnType<typeof tripProfit>>;
+    sheet(wb, 'Profit by trip', [
+      { header: 'Trip', key: 'refId', width: 14 }, { header: 'Finished', key: 'day', width: 12 }, { header: 'Customer', key: 'customer', width: 24 }, { header: 'Route', key: 'lane', width: 36 },
+      { header: 'Truck', key: 'vehicle', width: 13 }, { header: 'Driver', key: 'driver', width: 22 }, { header: 'Revenue', key: 'revenue', width: 13 }, { header: 'Driver pay', key: 'driverPay', width: 12 },
+      { header: 'Hired truck', key: 'subcontract', width: 12 }, { header: 'Fuel & trip costs', key: 'expenses', width: 15 }, { header: 'Profit', key: 'margin', width: 12 }, { header: 'Margin', key: 'mp', width: 9 },
+    ], d.trips.map((t) => ({ ...t, vehicle: t.thirdParty ? 'Hired' : t.vehicle, mp: p(t.margin_pct) })), 'margin', ['revenue', 'driverPay', 'subcontract', 'expenses', 'margin'], ['mp']);
   } else {
     const d = data as Awaited<ReturnType<typeof routeProfit>>;
     const VERDICT = { star: 'Earns, on time', late: 'Earns, runs late', thin: 'On time, thin margin', fix: 'Thin margin and late', unknown: 'Not enough data' };

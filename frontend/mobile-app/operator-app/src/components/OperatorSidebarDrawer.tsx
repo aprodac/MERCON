@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
   Map as MapIcon,
-  BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, HandCoins, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, Truck, UserCog, Users, Wallet, Wrench, X,
+  BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, HandCoins, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, TrendingUp, Truck, UserCog, Users, Wallet, Wrench, X,
   type LucideIcon,
   Trash2, CalendarDays
 } from 'lucide-react-native';
@@ -51,6 +51,7 @@ const ROUTE_GATES: Record<string, ModuleGate> = {
   '/invoices': { module: 'finance' },
   '/invoice-layout': { module: 'finance' },
   '/zatca': { module: 'zatca' },
+  '/profit': { module: 'finance' },
   '/finance-reports': { module: 'finance' },
   '/bills': { module: 'finance' },
   '/driver-pay': { module: 'finance' },
@@ -132,6 +133,7 @@ const GROUPS: MenuGroup[] = [
       { Icon: FileText, label: 'Invoices', route: '/invoices', badges: ['invoices'], keywords: 'billing payments bill customers owe overdue ready to bill vat' },
       { Icon: Palette, label: 'Invoice layout', route: '/invoice-layout', adminOnly: true, keywords: 'tax invoice template letterhead header footer stamp logo pdf print bank' },
       { Icon: ShieldCheck, label: 'ZATCA e-invoicing', route: '/zatca', adminOnly: true, keywords: 'zatca fatoora e-invoice einvoice vat tax certificate otp csid phase 2' },
+      { Icon: TrendingUp, label: 'Profit', route: '/profit', keywords: 'profit loss margin earn earning losing customer truck trip route lane driver price raise' },
       { Icon: BarChart3, label: 'Financial reports', route: '/finance-reports', keywords: 'profit loss p&l balance sheet cash flow ageing owe owed receivable payable vat return trial balance accounts statements margin' },
       { Icon: FileClock, label: 'Bills to pay', route: '/bills', keywords: 'bills payable suppliers vendors approve pay owe ap workshop' },
       { Icon: Wallet, label: 'Driver pay', route: '/driver-pay', keywords: 'driver pay salary trip pay owed settle settlement wages payout' },
