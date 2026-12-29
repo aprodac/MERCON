@@ -25,6 +25,7 @@ import {
   slotOf,
   totalsOf,
   tripCellState,
+  tripIndexToOpen,
   vehicleDayKey,
   type Booking,
   type BookingIndex,
@@ -467,7 +468,8 @@ function QuickEdit({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { driverOptions, vehicleOptions } = useAssignmentLookups(true);
-  const [index, setIndex] = useState(0);
+  // Open on the trip that made the day orange or red, not just the day's first one.
+  const [index, setIndex] = useState(() => tripIndexToOpen(trips, today));
   const trip = trips[Math.min(index, trips.length - 1)];
 
   const [driverId, setDriverId] = useState(trip.driver?.id ?? '');
