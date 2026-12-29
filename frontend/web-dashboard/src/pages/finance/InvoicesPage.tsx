@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, BellRing, BookOpenCheck, ChevronLeft, ChevronRight, Download, CalendarDays, FileCheck2, FileSpreadsheet, Plus, Search, Truck, X } from 'lucide-react';
+import { ArrowUpRight, BellRing, BookOpenCheck, ChevronLeft, ChevronRight, Download, CalendarDays, FileCheck2, FileSpreadsheet, Hash, Plus, Search, Truck, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Invoice } from '@mercon/shared-types';
 
@@ -23,6 +23,7 @@ import { InvoiceActions, InvoiceStateChip } from '@/components/finance/invoices/
 import { InvoiceRecord } from '@/components/finance/invoices/InvoiceRecord';
 import { ReadyToBillSheet } from '@/components/finance/invoices/ReadyToBillSheet';
 import { useInvoiceWorkflow } from '@/components/finance/invoices/useInvoiceWorkflow';
+import { InvoiceNumberingDialog } from '@/components/finance/invoices/InvoiceNumberingDialog';
 import { InvoiceLedgerSetupSheet, IssueInvoiceDialog } from '@/components/finance/invoices/InvoiceLedgerSetup';
 import { authStore } from '@/store/authStore';
 import { customerService } from '@/services/customerService';
@@ -150,6 +151,7 @@ export default function InvoicesPage() {
   const selectedOpen = selectedRows.filter((i) => ['unpaid', 'part_paid', 'overdue'].includes(invoiceState(i, today)));
   const [bulkIssue, setBulkIssue] = useState(false);
   const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [numberingOpen, setNumberingOpen] = useState(false);
   const [bulkRunning, setBulkRunning] = useState(false);
 
   const issueSelected = async () => {
@@ -210,6 +212,7 @@ export default function InvoicesPage() {
   return (
     <DashboardLayout active="finance" title="Invoices" fixedViewport>
       <InvoiceLedgerSetupSheet open={ledgerOpen} onOpenChange={setLedgerOpen} />
+      <InvoiceNumberingDialog open={numberingOpen} onOpenChange={setNumberingOpen} />
       <div className="mx-auto flex h-full w-full max-w-7xl min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4 max-md:h-auto max-md:overflow-y-auto">
         <div className="flex shrink-0 flex-col gap-3 lg:flex-row lg:items-center">
           <FigureStrip>
@@ -221,6 +224,11 @@ export default function InvoicesPage() {
           {isAdmin && (
             <Button variant="ghost" size="sm" className="h-9 shrink-0 gap-1.5 text-xs text-muted-foreground" onClick={() => setLedgerOpen(true)} title="Which accounts invoices post to">
               <BookOpenCheck className="size-3.5" /> Ledger setup
+            </Button>
+          )}
+          {isAdmin && (
+            <Button variant="ghost" size="sm" className="h-9 shrink-0 gap-1.5 text-xs text-muted-foreground" onClick={() => setNumberingOpen(true)} title="The number the next invoice gets">
+              <Hash className="size-3.5" /> Next number
             </Button>
           )}
           <Button variant="outline" onClick={() => navigate('/finance/invoices/new?import=1')} className="h-9 shrink-0 gap-1.5">

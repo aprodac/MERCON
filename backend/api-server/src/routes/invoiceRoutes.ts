@@ -24,6 +24,8 @@ import {
   listRefunds,
   voidRefundHandler,
   getInvoicePdf,
+  getInvoiceNumbering,
+  updateInvoiceNumbering,
   reverseInvoicePaymentHandler,
 } from '../controllers/invoiceController';
 import { applySheetPrices, matchInvoiceSheet } from '../controllers/invoiceSheetController';
@@ -43,6 +45,8 @@ router.get('/unbilled-trips', getUnbilledTrips);
 router.get('/ledger/setup', getInvoiceLedgerSetup);
 // Changing where every invoice posts is an Admin decision
 router.put('/ledger/setup', authorizeRoles('Admin'), updateInvoiceLedgerSetup);
+router.get('/numbering', getInvoiceNumbering);
+router.put('/numbering', authorizeRoles('Admin'), updateInvoiceNumbering);
 router.get('/credit-notes', listCreditNotes);
 router.get('/credit-notes/:noteId', getCreditNote);
 router.post('/credit-notes/:noteId/void', voidCreditNoteHandler);
