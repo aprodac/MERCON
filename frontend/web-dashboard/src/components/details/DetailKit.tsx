@@ -385,7 +385,7 @@ export function PanelHeader({
   right?: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-100 dark:border-slate-800 shrink-0 min-h-[40px]">
+    <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-100 dark:border-slate-800 shrink-0 min-h-[40px]">
       <div className="flex items-center gap-2 min-w-0">
         <Icon className={cn('w-5 h-5 stroke-[2] shrink-0', iconClass)} />
         <h3 className="text-base font-black text-slate-900 dark:text-white leading-tight truncate">{title}</h3>
@@ -644,6 +644,7 @@ export function TripCard({
   onClick?: () => void;
 }) {
   return (
+    <div className="@container">
     <div
       onClick={onClick}
       className={cn(
@@ -653,14 +654,14 @@ export function TripCard({
           : 'border-slate-200/90 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-50/60 dark:hover:bg-slate-800/60',
       )}
     >
-      {/* Ref + status | amount */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <p className="text-sm font-black text-slate-900 dark:text-white font-mono leading-none tracking-tight">{refId}</p>
+      {/* Ref + status | amount — by the card's own width: in a narrow column the amount takes its own line */}
+      <div className="flex flex-col gap-2 @[17rem]:flex-row @[17rem]:items-start @[17rem]:justify-between">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 min-w-0">
+          <p className="text-sm font-black text-slate-900 dark:text-white font-mono leading-none tracking-tight whitespace-nowrap">{refId}</p>
           <TripStatusPill status={status} />
         </div>
-        <div className="flex flex-col items-end shrink-0">
-          <span className={cn(dk.micro, 'text-[#FA634E] mb-1')}>{amountLabel}</span>
+        <div className="flex items-center justify-between gap-2 shrink-0 @[17rem]:flex-col @[17rem]:items-end @[17rem]:gap-1">
+          <span className={cn(dk.micro, 'text-[#FA634E]')}>{amountLabel}</span>
           <span className="text-[11px] font-black font-mono text-[#FA634E] bg-orange-50 dark:bg-orange-950/60 border border-orange-200/80 dark:border-orange-800/50 px-2 py-0.5 rounded-md leading-none">
             {amount}
           </span>
@@ -668,12 +669,12 @@ export function TripCard({
       </div>
 
       {/* Route */}
-      <div className="flex items-center gap-2 py-0.5 min-w-0">
+      <div className="flex flex-col gap-1.5 py-0.5 min-w-0 @[17rem]:flex-row @[17rem]:items-center @[17rem]:gap-2">
         <div className="flex items-center gap-1.5 min-w-0 flex-1" title={origin}>
           <MapPin className="w-4 h-4 text-[#FA634E] fill-[#FA634E]/20 shrink-0" />
           <p className="text-sm font-bold text-slate-900 dark:text-white leading-tight truncate capitalize">{origin}</p>
         </div>
-        <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+        <ArrowRight className="hidden w-3.5 h-3.5 text-slate-400 shrink-0 @[17rem]:block" />
         <div className="flex items-center gap-1.5 min-w-0 flex-1" title={destination}>
           <MapPin className="w-4 h-4 text-blue-600 fill-blue-600/20 shrink-0" />
           <p className="text-sm font-bold text-slate-900 dark:text-white leading-tight truncate capitalize">{destination}</p>
@@ -683,7 +684,7 @@ export function TripCard({
       <div className="w-full h-px bg-slate-100 dark:bg-slate-800/80" />
 
       {/* Departure | foot field */}
-      <div className="flex items-center gap-3 justify-between">
+      <div className="flex flex-col gap-2 @[17rem]:flex-row @[17rem]:items-center @[17rem]:justify-between @[17rem]:gap-3">
         <div className="flex items-center gap-2 min-w-0 flex-1">
           <Calendar className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
           <div className="min-w-0">
@@ -691,7 +692,7 @@ export function TripCard({
             <p className="text-[11px] font-bold text-slate-900 dark:text-white truncate">{date}</p>
           </div>
         </div>
-        <div className="h-5 w-px bg-slate-200 dark:bg-slate-800 shrink-0" />
+        <div className="hidden h-5 w-px bg-slate-200 dark:bg-slate-800 shrink-0 @[17rem]:block" />
         <div className="flex items-center gap-2 min-w-0 flex-1">
           {footLeading ?? (FootIcon && <FootIcon className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />)}
           <div className="min-w-0">
@@ -700,6 +701,7 @@ export function TripCard({
           </div>
         </div>
       </div>
+    </div>
     </div>
   );
 }

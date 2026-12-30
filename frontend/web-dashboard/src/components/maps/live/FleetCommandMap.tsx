@@ -11,7 +11,7 @@ import { formatInDeploymentTz, useDeploymentTimezone } from '@/lib/datetime';
 import { whatsAppLink } from '@/lib/share';
 import { useTrackingLink } from '@/hooks/useTrackingLink';
 import {
-  LIVE_FILTERS, buildEtaShareText, computeEta, groupStops, groupStopsOf, isOffline, matchesFilter, matchesQuery, nextStop, pickLabels, routeBearing, timeAgo,
+  LIVE_FILTERS, buildEtaShareText, computeEta, groupStops, groupStopsOf, isOffline, matchesFilter, matchesQuery, nextStop, offSince, pickLabels, routeBearing, searchUnits, timeAgo,
   unitPriority, unitTitle, type LiveFilter,
 } from '@/lib/fleetLive';
 import { fleetLiveService, type LiveStop, type LiveUnit } from '@/services/fleetLiveService';
@@ -204,6 +204,8 @@ export default function FleetCommandMap({
     [onMap, filter, query, onlyKeys],
   );
   const offlineUnits = useMemo(() => units.filter(isOffline), [units]);
+  const found = useMemo(() => searchUnits(units, query), [units, query]);
+  const since = useCallback((iso: string) => offSince(iso, (d, pattern) => formatInDeploymentTz(d, tz, pattern)), [tz]);
   const counts = useMemo(
     () => Object.fromEntries(LIVE_FILTERS.map((f) => [f.id, onMap.filter((u) => matchesFilter(u, f.id)).length])) as Record<LiveFilter, number>,
     [onMap],
@@ -977,6 +979,7 @@ export default function FleetCommandMap({
                 <input
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && found[0]) select(found[0].key); }}
                   placeholder="Plate, driver, trip…"
                   className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
                   aria-label="Search the map"
@@ -987,6 +990,7 @@ export default function FleetCommandMap({
                   </button>
                 )}
               </div>
+              {query.trim() && !selected && data && <SearchResults units={found} query={query.trim()} since={since} onSelect={select} className={compact ? 'w-[260px]' : 'w-[300px]'} />}
               <div className={cn('pointer-events-auto flex w-fit max-w-full gap-0.5 rounded-xl p-1', GLASS)}>
                 {LIVE_FILTERS.map((f) => (
                   <button
@@ -1063,7 +1067,7 @@ export default function FleetCommandMap({
           {selected && !compact && eta && selected.trip ? (
             <EtaStrip eta={eta} formatTime={formatTime} />
           ) : !selected && !groupKeys && !hideFinder && offlineUnits.length > 0 ? (
-            <OfflineList units={offlineUnits} onSelect={select} />
+            <OfflineList units={offlineUnits} since={since} onSelect={select} />
           ) : null}
         </div>
 
@@ -1130,7 +1134,33 @@ function BackToList({ count, onClick }: { count: number; onClick: () => void }) 
   );
 }
 
-function OfflineList({ units, onSelect }: { units: LiveUnit[]; onSelect: (key: string) => void }) {
+/** What the search found, including trucks whose GPS is off — or that nothing matches. */
+function SearchResults({ units, query, since, onSelect, className }: { units: LiveUnit[]; query: string; since: (iso: string) => string; onSelect: (key: string) => void; className?: string }) {
+  return (
+    <div className={cn('pointer-events-auto max-h-60 overflow-y-auto rounded-xl py-1', GLASS, className)} role="listbox" aria-label="Search results">
+      {units.length === 0 && <p className="px-3 py-2 text-xs text-muted-foreground">No truck, driver or trip matches “{query}”</p>}
+      {units.slice(0, 8).map((u) => {
+        const state = u.motion === 'no_signal'
+          ? { dot: 'bg-slate-300 dark:bg-slate-600', text: u.vehicle && !u.vehicle.has_tracker ? 'No tracker on this truck' : 'GPS never reported' }
+          : u.motion === 'stale'
+            ? { dot: 'bg-amber-500', text: `GPS off since ${since(u.position!.recorded_at)}` }
+            : { dot: 'bg-emerald-500', text: 'Live' };
+        return (
+          <button key={u.key} type="button" role="option" aria-selected={false} onClick={() => onSelect(u.key)} className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-charcoal-strong/5 dark:hover:bg-white/10">
+            <span className={cn('mt-1.5 size-1.5 shrink-0 rounded-full', state.dot)} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-xs text-foreground"><span className="font-mono font-semibold">{unitTitle(u)}</span>{u.vehicle && u.driver ? ` · ${u.driver.name}` : ''}</span>
+              <span className={cn('block truncate text-[11px]', u.motion === 'stale' ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}>{state.text}{u.trip?.ref_id ? ` · ${u.trip.ref_id}` : ''}</span>
+            </span>
+          </button>
+        );
+      })}
+      {units.length > 8 && <p className="px-3 py-1.5 text-[11px] text-muted-foreground">{units.length - 8} more. Keep typing.</p>}
+    </div>
+  );
+}
+
+function OfflineList({ units, since, onSelect }: { units: LiveUnit[]; since: (iso: string) => string; onSelect: (key: string) => void }) {
   const stale = units.filter((u) => u.motion === 'stale');
   const none = units.filter((u) => u.motion === 'no_signal');
   return (
@@ -1143,12 +1173,12 @@ function OfflineList({ units, onSelect }: { units: LiveUnit[]; onSelect: (key: s
       </PopoverTrigger>
       <PopoverContent side="top" align="start" className="w-72 p-0">
         <div className="max-h-72 overflow-y-auto py-1">
-          {stale.length > 0 && <p className="px-3 pt-2 pb-1 text-[11px] font-medium text-muted-foreground">Last known position</p>}
+          {stale.length > 0 && <p className="px-3 pt-2 pb-1 text-[11px] font-medium text-muted-foreground">GPS off since</p>}
           {stale.map((u) => (
             <button key={u.key} type="button" onClick={() => onSelect(u.key)} className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent">
               <span className="size-1.5 rounded-full bg-amber-500" />
               <span className="flex-1 truncate font-mono text-xs">{unitTitle(u)}</span>
-              <span className="text-xs text-muted-foreground">{timeAgo(u.position?.recorded_at)}</span>
+              <span className="text-xs text-muted-foreground">{since(u.position!.recorded_at)}</span>
             </button>
           ))}
           {none.length > 0 && <p className="px-3 pt-2 pb-1 text-[11px] font-medium text-muted-foreground">Never reported</p>}

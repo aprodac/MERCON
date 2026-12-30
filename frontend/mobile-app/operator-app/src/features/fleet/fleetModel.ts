@@ -21,7 +21,7 @@ import { SAUDI_CITY_COORDS } from '../trips/services/travelTimeService';
 
 export {
   bearingBetween, computeEta, feedsApart, FEEDS_APART_M, formatKm, haversineKm, isDelayed, isFree, isLongStop, isSilent, lateMin, located,
-  liveStopLabel, LONG_STOP_MIN, MOTION_LABEL, nextStop, onTrip, phoneMissing, punctuality, stoppedMin, trackerMissing, truckDriveSeconds, type EtaInfo,
+  liveStopLabel, LONG_STOP_MIN, MOTION_LABEL, nextStop, onTrip, phoneMissing, punctuality, stoppedMin, trackerDoubtText, trackerMissing, truckDriveSeconds, type EtaInfo,
 } from '@mercon/shared-types';
 
 type LiveTripStop = NonNullable<LiveUnit['trip']>['stops'][number];

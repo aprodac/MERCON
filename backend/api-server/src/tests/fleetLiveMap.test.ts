@@ -257,3 +257,41 @@ test('a 10 / 12 h duty shows its real stops, not the Riyadh → Riyadh placehold
   assert.deepEqual(normal.stops.map((s) => s.id), ['l1', 'l2', 'start', 'o1', 'end']);
   assert.equal(normal.next_stop_index, 2);
 });
+
+test('a tracker still at the pickup while the trip is on the road', async (t) => {
+  const H = 3600;
+  // Riyadh → Al Bahah, ~620 km in a straight line; set off 14 h ago; the tracker is live in Riyadh.
+  const stop = (id: string, seq: number, name: string, lat: number, lng: number, arrived: Date | null) => ({
+    id, stop_sequence: seq, stop_type: 'Dropoff', location_name: name, location_address: null, location_lat: lat, location_lng: lng,
+    planned_arrival: null, actual_arrival: arrived, actual_departure: null,
+  });
+  const albahah = (over: Partial<LiveTripRow> = {}) => trip('t1', {
+    vehicleId: 'v1', driver: driver('d1'), actual_start: ago(14 * H),
+    stops: [stop('a', 1, 'riyadh', 24.7, 46.7, ago(14 * H)), stop('b', 2, 'al bahah', 20.01, 41.46, null)], ...over,
+  });
+  const build = (tr: LiveTripRow, locs: ReturnType<typeof loc>[] = [], v = vehicle('v1')) =>
+    buildLiveUnits({ vehicles: [v], trips: [tr], tripLocations: locs }, NOW)[0];
+
+  await t.test('the phone was half way an hour ago: the phone places the truck, shown as not live', () => {
+    const u = build(albahah(), [loc('t1', H, 22)]);
+    assert.deepEqual(u.tracker_doubt, { near: 'riyadh', started_at: ago(14 * H).toISOString(), phone_moved: true });
+    assert.equal(u.position?.source, 'driver');
+    assert.equal(u.motion, 'stale');
+    assert.equal(u.feed, 'none');
+  });
+  await t.test('no phone: it stays on the tracker and says so', () => {
+    const u = build(albahah());
+    assert.equal(u.tracker_doubt?.phone_moved, false);
+    assert.equal(u.position?.source, 'vehicle');
+  });
+  await t.test('no doubt when the phone is at the pickup too, just set off, already back, or the tracker moved', () => {
+    assert.equal(build(albahah(), [loc('t1', H)]).tracker_doubt, null);
+    assert.equal(build(albahah({ actual_start: ago(2 * H), stops: [stop('a', 1, 'riyadh', 24.7, 46.7, ago(2 * H)), stop('b', 2, 'al bahah', 20.01, 41.46, null)] })).tracker_doubt, null);
+    assert.equal(build(albahah({ actual_start: ago(30 * H) }), [loc('t1', 12 * H, 22)]).tracker_doubt, null);
+    assert.equal(build(albahah(), [], vehicle('v1', { last_lat: 22 })).tracker_doubt, null);
+  });
+  await t.test('no doubt on a short run or a trip not on the road', () => {
+    assert.equal(build(albahah({ stops: [stop('a', 1, 'riyadh', 24.7, 46.7, ago(14 * H)), stop('b', 2, 'kharj', 24.15, 47.3, null)] })).tracker_doubt, null);
+    assert.equal(build(albahah({ status: 'Scheduled', actual_start: null })).tracker_doubt, null);
+  });
+});

@@ -64,6 +64,14 @@ let inFlight = false;
  * `last_seen_at` is null). Out-of-order or duplicate packets are skipped so the
  * vehicle position never moves backwards in time.
  */
+/**
+ * ICCES still sends a row for a device it has lost, with the last place it knew.
+ * That is not a new position: keeping it would show the truck "Live" there, so
+ * `last_seen_at` stays at the last real fix — which is since when the GPS is off.
+ */
+export const isDeviceDown = (status: string | null | undefined) =>
+  ['DEVICE_NO_SIGNAL', 'DEVICE_NOT_WORKING'].includes((status ?? '').trim().toUpperCase());
+
 // Global metrics for diagnostic endpoints
 let lastPollAt: Date | null = null;
 let lastMatchedCount = 0;
@@ -103,10 +111,9 @@ export async function persist(
       where: {
         icces_device_id: t.deviceId,
         deletedAt: null,
-        OR: [
-          { last_seen_at: null },
-          { last_seen_at: { lt: t.recordedAt } },
-        ],
+        OR: isDeviceDown(t.status)
+          ? [{ last_seen_at: null }]
+          : [{ last_seen_at: null }, { last_seen_at: { lt: t.recordedAt } }],
       },
       data: {
         last_lat: t.latitude,
@@ -135,6 +142,9 @@ export async function persist(
         });
       }
     } else {
+      if (isDeviceDown(t.status)) {
+        await db.vehicle.updateMany({ where: { icces_device_id: t.deviceId, deletedAt: null }, data: { last_status: t.status } });
+      }
       // Check if the vehicle exists in MERCON to distinguish unlinked devices from stale updates
       const exists = await db.vehicle.count({
         where: { icces_device_id: t.deviceId, deletedAt: null },
@@ -191,9 +201,10 @@ async function broadcastToActiveTrips(telemetry: IccesTelemetry[]): Promise<numb
 }
 
 async function pollOnce(session: IccesSession): Promise<void> {
-  const { telemetry, errors, capturedAt } = await session.fetchFleet();
+  const { telemetry: all, errors, capturedAt } = await session.fetchFleet();
 
-  const { matched, unmatched } = await persist(telemetry);
+  const { matched, unmatched } = await persist(all);
+  const telemetry = all.filter((t) => !isDeviceDown(t.status));
   const broadcast = await broadcastToActiveTrips(telemetry);
   // Trucks reaching / leaving their stops — fills stop times when the driver
   // runs the trip in the customer's app instead of MERCON's. Never throws.

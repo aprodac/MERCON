@@ -20,6 +20,7 @@ import {
   liveStopDue,
   nextStop as sharedNextStop,
   onTrip,
+  trackerDoubtText,
   type EtaInfo,
 } from '@mercon/shared-types';
 import type { LiveStop, LiveUnit } from '@/services/fleetLiveService';
@@ -68,6 +69,7 @@ export function unitNote(u: LiveUnit): string | null {
   if (u.also_on?.length) {
     return `Also on ${u.also_on.map((o) => `${o.ref_id ?? 'a trip'} (${o.driver})`).join(', ')}. One of these trips has the wrong truck.`;
   }
+  if (u.tracker_doubt) return trackerDoubtText(u.tracker_doubt);
   const away = u.driver_away;
   return away ? `${away.driver} is out on ${away.ref_id ?? 'a trip'}${away.plate ? ` in ${away.plate}` : ''}, not in this truck.` : null;
 }
@@ -86,6 +88,19 @@ export function timeAgo(iso: string | null | undefined, now = Date.now()): strin
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
+}
+
+/** Since when the GPS is off: "14:20" today, "29 Dec 14:20" before. `format` renders in the company's time zone. */
+export function offSince(iso: string, format: (d: Date, pattern: string) => string, now = new Date()): string {
+  const d = new Date(iso);
+  return format(d, format(d, 'yyyy-MM-dd') === format(now, 'yyyy-MM-dd') ? 'HH:mm' : 'd MMM HH:mm');
+}
+
+/** Search results: every unit that matches, on the map or not — live ones first. */
+export function searchUnits(units: LiveUnit[], q: string): LiveUnit[] {
+  if (!q.trim()) return [];
+  const rank = (u: LiveUnit) => (u.motion === 'no_signal' ? 2 : u.motion === 'stale' ? 1 : 0);
+  return units.filter((u) => matchesQuery(u, q)).sort((a, b) => rank(a) - rank(b) || unitPriority(b) - unitPriority(a));
 }
 
 /** ETA to the next stop — the shared rule; `now` should be the route's `computedAt`. */

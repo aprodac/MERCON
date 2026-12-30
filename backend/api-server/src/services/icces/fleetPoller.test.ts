@@ -168,4 +168,18 @@ describe('fleetPoller persist stale GPS data protection', () => {
     assert.equal(result.matched, 0);
     assert.deepEqual(result.unmatched, ['UNKNOWN-DEV']);
   });
+
+  it('G. A device ICCES has lost does not look live: position and last_seen_at stay at the last real fix', async () => {
+    const client = mockPrisma([
+      { id: 'v1', icces_device_id: 'DEV-1', last_seen_at: new Date('2026-08-09T10:00:00.000Z'), last_lat: 24.7136, last_lng: 46.6753 },
+    ]);
+    const updateMany = client.vehicle.updateMany;
+    client.vehicle.updateMany = async (args: any) => (args.where.OR ? updateMany.call(client.vehicle, args) : { count: 1 });
+    const down = { ...sampleReading('DEV-1', new Date('2026-08-09T14:00:00.000Z'), 21.5, 39.1), status: 'DEVICE_NO_SIGNAL' };
+    const result = await persist([down], client as any);
+
+    assert.equal(result.matched, 1);
+    assert.equal(client.db.get('v1')?.last_lat, 24.7136);
+    assert.equal(client.db.get('v1')?.last_seen_at?.toISOString(), '2026-08-09T10:00:00.000Z');
+  });
 });

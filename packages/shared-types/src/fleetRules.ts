@@ -115,6 +115,15 @@ export function phoneMissing(u: FleetUnitLike & { driver: unknown | null }): str
   return !u.driver ? 'No driver' : isFree(u) ? 'Off trip' : 'Not sending';
 }
 
+/** The truck's tracker is still at the pickup while its trip is hours down the road (API: fleetLiveMap trackerDoubt). */
+export interface TrackerDoubt { near: string | null; started_at: string; phone_moved: boolean }
+
+export function trackerDoubtText(d: TrackerDoubt | null | undefined, now = Date.now()): string | null {
+  if (!d) return null;
+  const h = Math.max(1, Math.floor((now - new Date(d.started_at).getTime()) / 3_600_000));
+  return `The truck tracker is still at ${d.near || 'the pickup'}, ${h} h after this trip started. It may be off, or the trip has the wrong truck.${d.phone_moved ? " The map shows the driver's phone." : ''}`;
+}
+
 /** A live-map stop's name for a card: its name, else its address, else "Stop 2". */
 export function liveStopLabel(s: { name: string | null; address: string | null; sequence: number }): string {
   return s.name || s.address || `Stop ${s.sequence}`;
