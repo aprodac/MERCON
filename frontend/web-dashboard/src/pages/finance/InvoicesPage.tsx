@@ -504,7 +504,7 @@ export default function InvoicesPage() {
           sheetName="Invoices"
           data={exportRows}
           columns={exportColumns}
-          formats={['xlsx', 'csv']}
+          formats={['xlsx', 'pdf']}
         />
       )}
 

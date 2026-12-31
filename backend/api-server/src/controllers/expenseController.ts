@@ -1,3 +1,6 @@
+import { loadCompanyLetterhead, pdfHeaders } from '../services/companyLetterhead';
+import { dashDay, num } from '../services/letterheadKit';
+import { renderVoucherPdf } from '../services/voucherPdf';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
@@ -810,5 +813,49 @@ export const updateExpenseLedgerSetup = async (req: Request, res: Response) => {
   } catch (error: any) {
     logger.error({ err: error }, 'Failed to save expense ledger setup');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
+  }
+};
+
+/** GET /expenses/:id/pdf — payment voucher for one expense. */
+export const getExpensePdf = async (req: Request, res: Response) => {
+  try {
+    const e = await findExpenseByIdOrRef(req.params.id as string);
+    if (!e) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Expense not found' } });
+    const [{ company, currency, timezone }, account] = await Promise.all([
+      loadCompanyLetterhead(),
+      e.paymentAccountId ? prisma.account.findUnique({ where: { id: e.paymentAccountId }, select: { name: true } }) : null,
+    ]);
+    const paid = e.status === 'Paid';
+    const cur = e.currency || currency;
+    pdfHeaders(res, `expense-voucher-${e.ref_id ?? 'expense'}`);
+    renderVoucherPdf(
+      {
+        titleEn: paid ? 'PAYMENT VOUCHER' : 'EXPENSE VOUCHER',
+        titleAr: paid ? 'سند صرف' : 'سند مصروف',
+        number: e.ref_id ?? '',
+        date: dashDay(e.expense_date, timezone),
+        rows: [
+          ['Paid to', e.payee],
+          ['Expense', e.category],
+          ['Status', paid ? null : e.status],
+          ['Paid from', account?.name],
+          ['Method', e.payment_method],
+          ['Truck', e.vehicle?.plate_number],
+          ['Driver', e.driver ? `${e.driver.first_name} ${e.driver.last_name ?? ''}`.trim() : null],
+          ['Trip', e.trip?.ref_id],
+        ],
+        amount: Number(e.amount),
+        currency: cur,
+        amountNote: Number(e.vat_amount) > 0 ? `Includes VAT ${cur} ${num(Number(e.vat_amount))}` : null,
+        notes: e.description,
+        signatures: ['Prepared by', 'Approved by', 'Receiver signature'],
+        unapproved: !paid,
+        company,
+      },
+      res,
+    );
+  } catch (error) {
+    if (!res.headersSent) res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to build the PDF' } });
+    else res.end();
   }
 };

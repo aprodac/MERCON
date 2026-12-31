@@ -81,13 +81,15 @@ export function resolveCompareColumns(
 ): CompareColumnMeta[] {
   if (compareOpt === 'none' || !fromStr || !toStr) return [];
 
-  const from = new Date(`${fromStr}T00:00:00Z`);
-  const to = new Date(`${toStr}T23:59:59Z`);
+  // In the reader's own time zone, like the month starts below. As UTC, 31 Dec ended in January in Riyadh
+  const from = new Date(`${fromStr}T00:00:00`);
+  const to = new Date(`${toStr}T23:59:59`);
 
   if (compareOpt === 'previous_period') {
     const diffMs = to.getTime() - from.getTime();
     const prevToMs = from.getTime() - 86400000;
-    const prevFromMs = prevToMs - diffMs;
+    // The same number of days, ending the day before
+    const prevFromMs = from.getTime() - diffMs;
 
     const prevFrom = new Date(prevFromMs);
     const prevTo = new Date(prevToMs);

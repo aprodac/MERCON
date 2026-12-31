@@ -86,8 +86,6 @@ export default defineConfig(({ mode }) => {
         'leaflet',
         'react-leaflet',
         'exceljs',
-        'jspdf',
-        'jspdf-autotable',
         'cmdk',
         'react-day-picker',
         '@radix-ui/react-dialog',

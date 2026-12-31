@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
+import { toast } from 'sonner';
 import { useQuery } from '@tanstack/react-query';
 import {
   LayoutList,
@@ -31,6 +32,10 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { Skeleton } from '@/components/ui/skeleton';
 import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
 import ExportModal, { type ExportColumn } from '@/components/ui/ExportModal';
+import { PdfPreviewModal } from '@/components/ui/PdfPreviewModal';
+import { companyTablePdf } from '@/lib/companyPdf';
+import { ledgerSummaryTable } from '@/lib/finance/reportTables';
+import { tableFromRows } from '@/utils/exportUtils';
 
 import {
   ResponsiveContainer,
@@ -110,6 +115,19 @@ function saveCustomizeSettings(settings: CustomizeSettings) {
   }
 }
 
+/** Entries that were voided, with the entries that reversed them, taken out. */
+function withoutVoidedPairs<T extends { journal_entry_id: string; journal_entry_status?: string | null; reversal_of_id?: string | null; reversed_by_id?: string | null }>(lines: T[]): T[] {
+  const voidedIds = new Set<string>();
+  lines.forEach((l) => {
+    if (l.journal_entry_status === 'Voided') {
+      voidedIds.add(l.journal_entry_id);
+      if (l.reversal_of_id) voidedIds.add(l.reversal_of_id);
+      if (l.reversed_by_id) voidedIds.add(l.reversed_by_id);
+    }
+  });
+  return lines.filter((l) => !voidedIds.has(l.journal_entry_id));
+}
+
 export default function GeneralLedgerPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -142,6 +160,7 @@ export default function GeneralLedgerPage() {
   const [customize, setCustomize] = useState<CustomizeSettings>(loadCustomizeSettings);
   const [isCustomizeOpen, setIsCustomizeOpen] = useState(false);
   const [isExportOpen, setIsExportOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
   const [isAccountPickerOpen, setIsAccountPickerOpen] = useState(false);
   const [expandedDetails, setExpandedDetails] = useState<Record<string, boolean>>({});
   const [collapsedSummaryGroups, setCollapsedSummaryGroups] = useState<Set<string>>(new Set());
@@ -205,6 +224,20 @@ export default function GeneralLedgerPage() {
     enabled: viewParam === 'summary',
   });
 
+  const fetchLedger = (page: number, perPage: number) =>
+    financeService.getGeneralLedger({
+      account_id: accountId || undefined,
+      date_from: dateFrom || undefined,
+      date_to: dateTo || undefined,
+      page,
+      per_page: perPage,
+      source_type: sourceTypeFilter || undefined,
+      side: sideFilter !== 'all' ? sideFilter : undefined,
+      search: searchFilter || undefined,
+      min_amount: minAmtFilter ? parseFloat(minAmtFilter) : undefined,
+      max_amount: maxAmtFilter ? parseFloat(maxAmtFilter) : undefined,
+    });
+
   // 2. Fetch Single Account Ledger Data (when view === 'account')
   const {
     data: glRes,
@@ -225,21 +258,24 @@ export default function GeneralLedgerPage() {
       minAmtFilter,
       maxAmtFilter,
     ],
-    queryFn: () =>
-      financeService.getGeneralLedger({
-        account_id: accountId || undefined,
-        date_from: dateFrom || undefined,
-        date_to: dateTo || undefined,
-        page: pageParam,
-        per_page: 100,
-        source_type: sourceTypeFilter || undefined,
-        side: sideFilter !== 'all' ? sideFilter : undefined,
-        search: searchFilter || undefined,
-        min_amount: minAmtFilter ? parseFloat(minAmtFilter) : undefined,
-        max_amount: maxAmtFilter ? parseFloat(maxAmtFilter) : undefined,
-      }),
+    queryFn: () => fetchLedger(pageParam, 100),
     enabled: Boolean(accountId) && viewParam === 'account',
   });
+
+  // The page shows 100 entries at a time; a print or export has every one
+  const longLedger = viewParam === 'account' && (glRes?.data?.pagination?.total_pages ?? 1) > 1;
+  const { data: fullRes, isFetching: isFullFetching, isError: isFullError } = useQuery({
+    queryKey: ['finance-reports', 'general-ledger', 'full', accountId, dateFrom, dateTo, sourceTypeFilter, sideFilter, searchFilter, minAmtFilter, maxAmtFilter],
+    queryFn: () => fetchLedger(1, 10_000),
+    enabled: longLedger && (printOpen || isExportOpen),
+  });
+  const fullReady = !longLedger || (Boolean(fullRes) && !isFullFetching);
+  useEffect(() => {
+    if (!isFullError || (!printOpen && !isExportOpen)) return;
+    toast.error('The full ledger could not be loaded. Please try again.');
+    setPrintOpen(false);
+    setIsExportOpen(false);
+  }, [isFullError, printOpen, isExportOpen]);
 
   // 3. Fetch Monthly Summary Data (when view === 'monthly' or for sparkline)
   const { data: monthlyRes } = useQuery({
@@ -267,18 +303,11 @@ export default function GeneralLedgerPage() {
   const rawLines = glData?.lines || [];
 
   // Filter out voided pairs if Customize setting is enabled
-  const lines = useMemo(() => {
-    if (!customize.hideVoidedPairs) return rawLines;
-    const voidedIds = new Set<string>();
-    rawLines.forEach((l) => {
-      if (l.journal_entry_status === 'Voided') {
-        voidedIds.add(l.journal_entry_id);
-        if (l.reversal_of_id) voidedIds.add(l.reversal_of_id);
-        if (l.reversed_by_id) voidedIds.add(l.reversed_by_id);
-      }
-    });
-    return rawLines.filter((l) => !voidedIds.has(l.journal_entry_id));
-  }, [rawLines, customize.hideVoidedPairs]);
+  const lines = useMemo(() => (customize.hideVoidedPairs ? withoutVoidedPairs(rawLines) : rawLines), [rawLines, customize.hideVoidedPairs]);
+  const exportLines = useMemo(() => {
+    const all = longLedger ? fullRes?.data?.lines ?? [] : rawLines;
+    return customize.hideVoidedPairs ? withoutVoidedPairs(all) : all;
+  }, [longLedger, fullRes, rawLines, customize.hideVoidedPairs]);
 
   // Total debits / credits for current account ledger
   const currentTotalDebit = glData?.total_debit ?? lines.reduce((s, l) => s + (l.debit || 0), 0);
@@ -451,7 +480,7 @@ export default function GeneralLedgerPage() {
         balance: fmtBalance(glData?.opening_balance || 0, (glData?.opening_balance_side as 'Dr'|'Cr') || 'Dr'),
       });
 
-      lines.forEach((l) => {
+      exportLines.forEach((l) => {
         const contraStr =
           l.contra.length === 1
             ? `${l.debit > 0 ? 'To' : 'By'} ${l.contra[0].name}`
@@ -501,7 +530,7 @@ export default function GeneralLedgerPage() {
     }
 
     return rows;
-  }, [viewParam, summaryModel, lines, glData, currentTotalDebit, currentTotalCredit, closingBalance, closingSide, monthlyRes, customize]);
+  }, [viewParam, summaryModel, exportLines, glData, currentTotalDebit, currentTotalCredit, closingBalance, closingSide, monthlyRes, customize]);
 
   const exportColumns: ExportColumn<any>[] = useMemo(() => {
     if (viewParam === 'summary') {
@@ -538,6 +567,16 @@ export default function GeneralLedgerPage() {
       ];
     }
   }, [viewParam]);
+
+  const printTitle = viewParam === 'summary' ? 'General ledger summary' : `Ledger ${currentAccount ? `${currentAccount.account_code} ${currentAccount.name}` : ''}`.trim();
+  const printTable = () => {
+    const subtitle = `${formatDate(dateFrom)} to ${formatDate(dateTo)}`;
+    if (viewParam === 'summary') return ledgerSummaryTable(summaryModel, { subtitle, currency: cur() });
+    const table = tableFromRows(printTitle, exportColumns.map((c) => c.label), exportRows.map((r, i) => exportColumns.map((c) => c.accessor(r, i))), { subtitle });
+    // The opening balance, period totals and closing balance stand out
+    exportRows.forEach((r, i) => { if (r.ref_id === '—' && r.source_type === '—') table.rows[i].style = 'strong'; });
+    return table;
+  };
 
   return (
     <DashboardLayout active="finance" title="General Ledger" fixedViewport>
@@ -611,7 +650,7 @@ export default function GeneralLedgerPage() {
               variant="outline"
               size="sm"
               className="h-8 text-xs rounded-md border-border font-medium gap-1.5"
-              onClick={() => window.print()}
+              disabled={exportRows.length === 0} onClick={() => setPrintOpen(true)}
             >
               <Printer className="w-3.5 h-3.5 text-muted-foreground" />
               <span>Print</span>
@@ -1334,8 +1373,10 @@ export default function GeneralLedgerPage() {
         </Sheet>
 
         {/* ── EXPORT MODAL ───────────────────────────────────────────────────── */}
+        <PdfPreviewModal open={printOpen && fullReady} onClose={() => setPrintOpen(false)} title={printTitle} filename={printTitle} pdfKey={['general-ledger', viewParam, accountId, dateFrom, dateTo, exportRows]} load={() => companyTablePdf(printTable())} />
         <ExportModal
-          isOpen={isExportOpen}
+          pdfTable={printTable}
+          isOpen={isExportOpen && fullReady}
           onClose={() => setIsExportOpen(false)}
           title={`Export General Ledger (${viewParam})`}
           fileNamePrefix={`general-ledger-${viewParam}`}

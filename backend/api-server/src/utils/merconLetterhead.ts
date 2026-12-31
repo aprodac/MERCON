@@ -16,6 +16,8 @@ export function withLetterhead(c: LetterheadCompany): LetterheadCompany {
   if (c.vatNumber && c.vatNumber !== '312709215800003') return c;
   return {
     ...c,
+    // The name a new installation starts with is not the company's name
+    nameEn: /^mercon( operations ltd\.?)?$/i.test(c.nameEn.trim()) ? 'Mercon Logistics Services Company' : c.nameEn,
     nameAr: c.nameAr ?? 'شركة ميركون للخدمات اللوجستية',
     vatNumber: c.vatNumber ?? '312709215800003',
     crNumber: c.crNumber ?? '1009152862',

@@ -8,6 +8,7 @@ import { billingTypeVariants, lineTypeVariants } from '@mercon/shared-types';
 import { getValidUuid } from '../utils/uuid';
 import { logger } from '../utils/logger';
 import { renderQuotationPdf } from '../services/quotationPdf';
+import { loadCompanyLetterhead } from '../services/companyLetterhead';
 import { savedQuotationTT } from '../services/transitQuotations';
 import { buildQuotationWorkbook, type WbCompany } from '../services/quotationWorkbook';
 import { vehicleTypeField, rateCategoryField, billingTypeField } from '../schemas';
@@ -1071,7 +1072,7 @@ export const getQuotationsPdf = async (req: Request, res: Response) => {
     if (quotations.length === 0) {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'No quotations to print' } });
     }
-    const settings = await prisma.settings.findFirst();
+    const { company, currency, timezone } = await loadCompanyLetterhead();
     const customer = quotations[0].customer;
     const safe = customer.name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'customer';
     const file = single ? `quotation-${quotations[0].quotation_number ?? safe}.pdf` : `rates-${safe}.pdf`;
@@ -1082,15 +1083,10 @@ export const getQuotationsPdf = async (req: Request, res: Response) => {
     renderQuotationPdf(
       {
         title: single ? 'Quotation' : 'Rate sheet',
-        settings: {
-          companyLegalName: settings?.companyLegalName ?? 'MERCON',
-          vatNumber: settings?.vatNumber ?? null,
-          crNumber: settings?.crNumber ?? null,
-          logoUrl: settings?.logoUrl ?? null,
-        },
+        company,
         customer,
-        quotations: quotations.map((q) => ({ ...q, currency: q.currency || settings?.baseCurrency || 'SAR' })),
-        timezone: settings?.timezone || 'Asia/Riyadh',
+        quotations: quotations.map((q) => ({ ...q, currency: q.currency || currency })),
+        timezone,
       },
       res,
     );

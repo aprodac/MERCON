@@ -18,6 +18,8 @@ import {
   createCreditNote,
   voidCreditNoteHandler,
   getCreditNote,
+  getCreditNotePdf,
+  getRefundPdf,
   applyCreditNoteHandler,
   removeCreditApplicationHandler,
   createRefundHandler,
@@ -50,12 +52,14 @@ router.get('/numbering', getInvoiceNumbering);
 router.put('/numbering', authorizeRoles('Admin'), updateInvoiceNumbering);
 router.get('/credit-notes', listCreditNotes);
 router.get('/credit-notes/:noteId', getCreditNote);
+router.get('/credit-notes/:noteId/pdf', getCreditNotePdf);
 router.post('/credit-notes/:noteId/void', voidCreditNoteHandler);
 // Sales return → customer credit: use it on another invoice, or refund it
 router.post('/credit-notes/:noteId/apply', applyCreditNoteHandler);
 router.delete('/credit-applications/:applicationId', removeCreditApplicationHandler);
 router.post('/credit-notes/:noteId/refunds', createRefundHandler);
 router.get('/refunds', listRefunds);
+router.get('/refunds/:refundId/pdf', getRefundPdf);
 router.post('/refunds/:refundId/void', voidRefundHandler);
 // Undo a payment recorded by mistake (reverses its entry; reason required, audit-logged)
 router.post('/payments/:paymentId/reverse', reverseInvoicePaymentHandler);
