@@ -2,6 +2,7 @@
  * Monthly sets: JDL's whole journey on 9 Nov. Run: npx tsx src/features/trips/sets/monthlySetsModel.test.ts
  * (ACCEPTANCE test for [288]).
  */
+// @ts-ignore node builtin, only when run with tsx
 import assert from 'node:assert/strict';
 import { boardCrew, setWhatsAppMessage, stopsWithoutTime } from '@mercon/shared-types';
 import { setGroupOf, stopMarksOf, buildSetView, closesLabel, defaultSetDay, monthsForDay, pickCustomer, type MonthlyBoardCompany, type MonthlyBoardTrip } from './monthlySetsModel';
