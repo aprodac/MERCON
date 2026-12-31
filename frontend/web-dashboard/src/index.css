@@ -163,6 +163,8 @@
   --chip-info-border: var(--color-sky-200, #BAE6FD);
   --chip-info-dot: var(--color-sky-500, #0EA5E9);
 
+  /* Pay parts and leave kinds in HR & Payroll: checked for colour-blind readers in this order */
+  --pay-1: #257de0; --pay-2: #f47230; --pay-3: #00b894; --pay-4: #f2a600; --pay-5: #ee7fac; --pay-6: #008a17; --pay-7: #6a4ce2; --pay-8: #ec4647;
   --chip-violet-bg: var(--color-purple-50, #FAF5FF);
   --chip-violet-fg: var(--color-purple-700, #7E22CE);
   --chip-violet-border: var(--color-purple-200, #E9D5FF);
@@ -597,6 +599,7 @@ body {
   --chip-info-border: var(--color-sky-800, #075985);
   --chip-info-dot: var(--color-sky-500, #0EA5E9);
 
+  --pay-1: #338ced; --pay-2: #e76624; --pay-3: #00a888; --pay-4: #d28e05; --pay-5: #e24d8b; --pay-6: #0aac23; --pay-7: #9887ef; --pay-8: #eb6263;
   --chip-violet-bg: color-mix(in oklab, var(--color-purple-950, #3b0764) 30%, transparent);
   --chip-violet-fg: var(--color-purple-400, #c084fc);
   --chip-violet-border: var(--color-purple-800, #6b21a8);
@@ -879,3 +882,6 @@ body {
 }
 
 
+
+/* The assistant's robot sits in the corner where a side panel has its Save button: out of the way while one is open. */
+body:has([data-side-sheet="right"]) .assistant-robot { display: none; }

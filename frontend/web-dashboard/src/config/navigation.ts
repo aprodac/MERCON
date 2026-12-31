@@ -6,7 +6,7 @@ import {
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
   ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, FileMinus2, ClipboardList, ListChecks, ClipboardCheck, ClipboardX,
-  CalendarOff, Gauge, LifeBuoy, Timer, MessageSquarePlus, Settings2,
+  CalendarOff, Gauge, LifeBuoy, Timer, MessageSquarePlus, Settings2, IdCard, FileText, Palmtree, DoorOpen,
 } from 'lucide-react';
 import { OPT_IN_MODULE_KEYS, type ModuleKey } from '@mercon/shared-types';
 
@@ -27,7 +27,7 @@ export interface NavAccessFields {
   superAdminOnly?: boolean;
 }
 
-export type NavSectionId = 'home' | 'operations' | 'fleet' | 'finance' | 'workspace';
+export type NavSectionId = 'home' | 'operations' | 'fleet' | 'finance' | 'payroll' | 'workspace';
 export type FinanceGroupId = 'sales' | 'purchases' | 'banking' | 'accounting' | 'reports';
 export type SettingsGroupId = 'general' | 'access' | 'master-data' | 'safety' | 'aprodac';
 
@@ -97,6 +97,12 @@ export const SECTION_TONES: Record<NavSectionId, SectionTone | null> = {
     iconOnDarkHover: 'group-hover/row:text-[#5DCAA5]',
     iconOnLight: 'text-[#0F6E56] dark:text-[#5DCAA5]',
   },
+  payroll: {
+    dot: 'bg-[#F4A6B7]',
+    iconOnDark: 'text-[#F4A6B7]/80',
+    iconOnDarkHover: 'group-hover/row:text-[#F4A6B7]',
+    iconOnLight: 'text-[#A83253] dark:text-[#F4A6B7]',
+  },
   workspace: {
     dot: 'bg-[#AFA9EC]',
     iconOnDark: 'text-[#AFA9EC]/80',
@@ -117,6 +123,7 @@ export const NAV_SECTIONS: { id: NavSectionId; label: string | null }[] = [
   { id: 'operations', label: 'Operations' },
   { id: 'fleet', label: 'Fleet' },
   { id: 'finance', label: 'Finance' },
+  { id: 'payroll', label: 'HR & Payroll' },
   { id: 'workspace', label: 'Workspace' },
 ];
 
@@ -221,6 +228,16 @@ export const NAV_PAGES: NavPage[] = [
     keywords: ['vehicle cost setup', 'ownership costs', 'truck costs', 'driver salaries', 'salary'],
   },
 
+  // HR & Payroll: what people earn, Admins only
+  { id: 'payroll', label: 'Payroll', path: '/payroll/runs', icon: Banknote, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['salary', 'salaries', 'pay staff', 'wages', 'monthly pay', 'gosi'] },
+  { id: 'employees', label: 'Employees', path: '/payroll/employees', icon: IdCard, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['staff', 'hr', 'iqama', 'iban', 'people', 'joining date'] },
+  { id: 'salary-setup', label: 'Salary setup', path: '/payroll/salaries', icon: Coins, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['raise', 'allowance', 'housing', 'basic salary', 'preset'] },
+  { id: 'leave', label: 'Leave', path: '/payroll/leave', icon: Palmtree, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['holiday', 'vacation', 'sick', 'absent', 'attendance', 'days off', 'annual leave'] },
+  { id: 'staff-loans', label: 'Loans & advances', path: '/payroll/loans', icon: HandCoins, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['staff loan', 'employee advance', 'instalment', 'salary advance'] },
+  { id: 'payslips', label: 'Payslips', path: '/payroll/payslips', icon: FileText, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['salary slip', 'pay slip'] },
+  { id: 'end-of-service', label: 'End of service', path: '/payroll/service', icon: DoorOpen, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['final settlement', 'gratuity', 'eosb', 'resign', 'leaving', 'provision'] },
+  { id: 'payroll-reports', label: 'Payroll reports', path: '/payroll/reports', icon: BarChart3, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['payroll register', 'gosi report', 'bank list', 'wps', 'salary file', 'cost by department'] },
+  { id: 'payroll-settings', label: 'Payroll settings', path: '/payroll/settings', icon: SlidersHorizontal, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['gosi rate', 'overtime', 'pay day', 'payroll accounts'] },
   // Workspace
   {
     id: 'reports', label: 'Reports', path: '/reports', icon: FileBarChart, section: 'workspace', moduleKey: 'reports', permissionKey: 'reports.view',

@@ -54,6 +54,8 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 import ExpenseCategoryBadge from '@/components/expenses/ExpenseCategoryBadge';
+import { PdfPreviewModal } from '@/components/ui/PdfPreviewModal';
+import { getPdf } from '@/lib/companyPdf';
 import { MarkPaidDialog } from '@/components/expenses/MarkPaidDialog';
 import { TRANSFER_WAY_LABEL } from '@mercon/shared-types';
 import { expenseService, Expense, ExpenseStatus, type UpdateExpensePayload } from '@/services/expenseService';
@@ -128,6 +130,7 @@ export default function ExpenseDetailsPage() {
 
   const [payOpen, setPayOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [voucherOpen, setVoucherOpen] = useState(false);
 
   const { data: record, isLoading, error, refetch } = useQuery({
     queryKey: ['expense-detail', id],
@@ -308,7 +311,7 @@ export default function ExpenseDetailsPage() {
                 <Button
                   variant="ghost"
                   size="sm"
-                  onClick={() => window.print()}
+                  onClick={() => setVoucherOpen(true)}
                   className="h-9 w-9 p-0 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
                   title="Print Voucher"
                 >
@@ -642,6 +645,14 @@ export default function ExpenseDetailsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <PdfPreviewModal
+        open={voucherOpen}
+        onClose={() => setVoucherOpen(false)}
+        title={`Expense voucher ${expRef}`}
+        filename={`expense-voucher-${expRef}`}
+        pdfKey={['expense', record.id, record.updatedAt]}
+        load={() => getPdf(`/expenses/${record.id}/pdf`)}
+      />
     </DashboardLayout>
   );
 }

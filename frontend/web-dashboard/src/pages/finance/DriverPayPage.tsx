@@ -30,7 +30,7 @@ const daysSince = (iso: string) => Math.max(0, Math.floor((Date.now() - new Date
 
 /**
  * Driver pay: who is owed trip pay (and how long it's been waiting), paying them, and the
- * settlements already paid. Salaries are recorded as Salary expenses, not here.
+ * settlements already paid. Monthly salaries are in HR & Payroll, not here.
  */
 export default function DriverPayPage() {
   const queryClient = useQueryClient();
@@ -90,7 +90,7 @@ export default function DriverPayPage() {
           />
           <Figure label="Open advances to recover" value={formatMoney(totalAdv)} loading={!queue.data} />
           <Figure label="Oldest unpaid trip" value={oldest ? `${daysSince(oldest)} days` : '—'} tone={oldest && daysSince(oldest) > 30 ? TONE_CLASSES.negative.fg : null} loading={!queue.data} />
-          <span className="ml-auto max-w-64 px-2 text-[11px] text-muted-foreground">Trip pay only. Salaries are Salary expenses; advances are in Finance → Advances.</span>
+          <span className="ml-auto max-w-64 px-2 text-[11px] text-muted-foreground">Trip pay only. Monthly salaries are in HR &amp; Payroll; advances are in Finance → Advances.</span>
         </FigureStrip>
 
         <ScrollTableCard

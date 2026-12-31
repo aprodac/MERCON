@@ -165,6 +165,8 @@ export interface ExpenseLedgerSetup {
   /** Per bank GL account, VAT included. */
   bank_transfer_prices?: Record<string, TransferPrices>;
   unposted_count: number;
+  /** A month's payroll is approved: salaries are entered in HR & Payroll from now on. */
+  payroll_in_use?: boolean;
 }
 
 export interface PostUnpostedResult {

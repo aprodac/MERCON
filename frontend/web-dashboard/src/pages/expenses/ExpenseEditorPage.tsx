@@ -321,7 +321,7 @@ export default function ExpenseEditorPage() {
     </div>
   ) : (
     <div role="radiogroup" aria-label="Category" className="flex flex-wrap gap-1.5">
-      {EXPENSE_CATEGORIES.map((c) => {
+      {EXPENSE_CATEGORIES.filter((c) => c !== 'Salary' || !ledgerSetup.data?.payroll_in_use || form.category === 'Salary').map((c) => {
         const Icon = CATEGORY_ICON[c] ?? CircleEllipsis;
         const tone = TONE_CLASSES[categoryTone(c)];
         const on = form.category === c;

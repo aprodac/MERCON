@@ -100,6 +100,9 @@ export default function CreditNoteDetailPage() {
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => flow.printNote(note)}>
+              <Printer className="size-3.5" /> Print or PDF
+            </Button>
             {live && left && (
               <>
                 <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" onClick={() => flow.useOnInvoices(note)}>

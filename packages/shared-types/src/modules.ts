@@ -40,6 +40,7 @@ export const MODULE_KEYS = [
   'zatca',
   'job-orders',
   'driver-leave',
+  'payroll',
 ] as const;
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 
@@ -107,6 +108,7 @@ export const MODULES: ModuleDef[] = [
     ],
   },
   { key: 'zatca', label: 'ZATCA e-invoicing', description: 'Sends tax invoices to ZATCA (Fatoora) and adds the QR code.', group: 'Finance', tier: 'add-on', defaultOn: true, requires: ['finance'], apps: ['web', 'operator'] },
+  { key: 'payroll', label: 'HR & Payroll', description: 'Employees, salaries, the monthly payroll with GOSI, payslips, and their ledger entries. Admins only.', group: 'Finance', tier: 'add-on', defaultOn: true, requires: ['finance', 'drivers'], apps: ['web'] },
   // Documents & reports
   { key: 'documents', label: 'Documents', description: 'Driver, truck and trip documents with expiry tracking.', group: 'Documents & reports', tier: 'standard', defaultOn: true, apps: ['web', 'operator', 'driver'] },
   { key: 'reports', label: 'Reports', description: 'Operations and performance reports.', group: 'Documents & reports', tier: 'standard', defaultOn: true, apps: ['web', 'operator'] },
@@ -229,13 +231,13 @@ export const BUSINESS_PACKS: BusinessPack[] = [
   {
     key: 'contract', label: 'Contract / last-mile', example: 'Carriers for iMile, JDL and e-commerce, like Mercon',
     description: 'Daily and monthly contract trips with customer-app checks, tracking links and full accounting.',
-    modules: ['dashboard', 'quotations', 'maintenance', 'third-party', 'finance', 'invoices', 'expenses', 'zatca', 'documents', 'reports', 'company-reports', 'report-builder', 'taxonomy', 'aprodac-documents', 'learning'],
+    modules: ['dashboard', 'quotations', 'maintenance', 'third-party', 'finance', 'invoices', 'expenses', 'payroll', 'zatca', 'documents', 'reports', 'company-reports', 'report-builder', 'taxonomy', 'aprodac-documents', 'learning'],
     featuresOff: [],
   },
   {
     key: 'multi-service', label: 'Multi-service', example: 'Transport plus equipment and manpower, like MMT',
     description: 'Job orders with transport, equipment and manpower lines, a service catalogue, driver leave and accounting.',
-    modules: ['dashboard', 'job-orders', 'quotations', 'driver-leave', 'maintenance', 'third-party', 'finance', 'invoices', 'expenses', 'zatca', 'documents', 'reports', 'taxonomy', 'aprodac-documents', 'learning'],
+    modules: ['dashboard', 'job-orders', 'quotations', 'driver-leave', 'maintenance', 'third-party', 'finance', 'invoices', 'expenses', 'payroll', 'zatca', 'documents', 'reports', 'taxonomy', 'aprodac-documents', 'learning'],
     featuresOff: ['trips:customer-app'],
   },
   {

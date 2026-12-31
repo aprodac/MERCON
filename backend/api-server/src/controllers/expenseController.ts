@@ -1,8 +1,12 @@
+import { loadCompanyLetterhead, pdfHeaders } from '../services/companyLetterhead';
+import { dashDay, num } from '../services/letterheadKit';
+import { renderVoucherPdf } from '../services/voucherPdf';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
+import { salaryExpenseProblem } from '../services/payroll/runs';
 import { expenseLinkProblem, FIXED_COST_EXPENSE_CATEGORIES, TRANSFER_PRICE_KEYS, TRANSFER_WAYS } from '@mercon/shared-types';
 import { buildExpenseWhere, expenseOrderBy, filterDate, previousRange, summarizeExpenses } from '../utils/expenseSummary';
 import { expenseLedgerStatus, inLedgerExpenseIds, syncExpenseLedger } from '../utils/expenseLedger';
@@ -357,6 +361,8 @@ export const createExpense = async (req: Request, res: Response) => {
     if (vatProblem) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: vatProblem } });
 
     const expenseDate = toDate(expense_date) ?? new Date();
+    const salaryProblem = await salaryExpenseProblem(category, expenseDate);
+    if (salaryProblem) return res.status(409).json({ success: false, error: { code: 'IN_PAYROLL', message: salaryProblem } });
     const links = await resolveExpenseLinks({
       category,
       status: status || 'Paid',
@@ -482,6 +488,12 @@ export const updateExpense = async (req: Request, res: Response) => {
 
     // Check the links as they will be after the update, not just the fields sent
     const nextDate = 'expense_date' in data ? toDate(data.expense_date) ?? existing.expense_date : existing.expense_date;
+    // Only when it becomes a salary of an already paid month: old ones stay editable
+    const nextCategory = data.category ?? existing.category;
+    if (nextCategory !== existing.category || nextDate.getTime() !== existing.expense_date.getTime()) {
+      const salaryProblem = await salaryExpenseProblem(nextCategory, nextDate);
+      if (salaryProblem) return res.status(409).json({ success: false, error: { code: 'IN_PAYROLL', message: salaryProblem } });
+    }
     const links = await resolveExpenseLinks({
       category: data.category ?? existing.category,
       status: data.status ?? existing.status,
@@ -807,6 +819,8 @@ export const getExpenseLedgerSetup = async (_req: Request, res: Response) => {
         bank_charges_account_id: s?.defaultBankChargesAccountId ?? null,
         bank_transfer_prices: s?.bankTransferPrices ?? {},
         unposted_count: ids.length - posted.size,
+        // Salaries go through HR & Payroll from the first approved month
+        payroll_in_use: (await prisma.payrollRun.count({ where: { status: { not: 'Draft' } } })) > 0,
       },
     });
   } catch (error: any) {
@@ -876,5 +890,49 @@ export const updateExpenseLedgerSetup = async (req: Request, res: Response) => {
   } catch (error: any) {
     logger.error({ err: error }, 'Failed to save expense ledger setup');
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
+  }
+};
+
+/** GET /expenses/:id/pdf — payment voucher for one expense. */
+export const getExpensePdf = async (req: Request, res: Response) => {
+  try {
+    const e = await findExpenseByIdOrRef(req.params.id as string);
+    if (!e) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Expense not found' } });
+    const [{ company, currency, timezone }, account] = await Promise.all([
+      loadCompanyLetterhead(),
+      e.paymentAccountId ? prisma.account.findUnique({ where: { id: e.paymentAccountId }, select: { name: true } }) : null,
+    ]);
+    const paid = e.status === 'Paid';
+    const cur = e.currency || currency;
+    pdfHeaders(res, `expense-voucher-${e.ref_id ?? 'expense'}`);
+    renderVoucherPdf(
+      {
+        titleEn: paid ? 'PAYMENT VOUCHER' : 'EXPENSE VOUCHER',
+        titleAr: paid ? 'سند صرف' : 'سند مصروف',
+        number: e.ref_id ?? '',
+        date: dashDay(e.expense_date, timezone),
+        rows: [
+          ['Paid to', e.payee],
+          ['Expense', e.category],
+          ['Status', paid ? null : e.status],
+          ['Paid from', account?.name],
+          ['Method', e.payment_method],
+          ['Truck', e.vehicle?.plate_number],
+          ['Driver', e.driver ? `${e.driver.first_name} ${e.driver.last_name ?? ''}`.trim() : null],
+          ['Trip', e.trip?.ref_id],
+        ],
+        amount: Number(e.amount),
+        currency: cur,
+        amountNote: Number(e.vat_amount) > 0 ? `Includes VAT ${cur} ${num(Number(e.vat_amount))}` : null,
+        notes: e.description,
+        signatures: ['Prepared by', 'Approved by', 'Receiver signature'],
+        unapproved: !paid,
+        company,
+      },
+      res,
+    );
+  } catch (error) {
+    if (!res.headersSent) res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to build the PDF' } });
+    else res.end();
   }
 };

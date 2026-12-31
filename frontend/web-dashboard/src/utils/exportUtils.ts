@@ -1,8 +1,8 @@
 import ExcelJS from 'exceljs';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
+import { toast } from 'sonner';
 import { formatInDeploymentTz } from '@/lib/datetime';
 import { cur } from '@/lib/currency';
+import { companyTablePdf, exportLetterhead, saveBlob, type CompanyTable, type CompanyTableKind } from '@/lib/companyPdf';
 
 /** Default deployment timezone used by the exporters below when the caller
  *  doesn't have (or doesn't bother passing) the configured value from
@@ -31,12 +31,6 @@ const BRAND = {
   bad: 'FFFEE2E2',        // red-100
   badText: 'FF991B1B',    // red-800
 } as const;
-
-const BRAND_HEX = '#E8450F';
-const INK_HEX = '#1E293B';
-const SUBTLE_HEX = '#64748B';
-const BORDER_RGB: [number, number, number] = [226, 232, 240];
-const ZEBRA_RGB: [number, number, number] = [248, 250, 252];
 
 function formatHeaderLabel(key: string): string {
   const map: Record<string, string> = {
@@ -189,13 +183,24 @@ export function downloadCSVTable(headers: string[], rows: any[][], filename: str
 // ─── Cell classification (shared by the real .xlsx and .pdf engines) ───────
 type CellKind = 'text' | 'number' | 'currency' | 'date' | 'status-good' | 'status-bad' | 'center';
 
-const MONEY_WORDS = ['charges', 'amount', 'billing', 'revenue', 'cost', 'total', 'balance', 'credit', 'limit', 'payout'];
+const MONEY_WORDS = ['charge', 'amount', 'billing', 'revenue', 'cost', 'total', 'balance', 'credit', 'debit', 'limit', 'payout', 'vat', 'paid', 'profit', 'price', 'spend'];
+/** "Total trips", "Credit days", "Margin %" are counts and shares, not money. */
+const COUNT_WORDS = /\b(trips?|days?|invoices?|bills?|count|qty|lines?|records?|km|kg|hours?|jobs?|stops?|no\.?|number)\b|%/;
+const isMoneyHeader = (headerLower: string) => MONEY_WORDS.some((w) => headerLower.includes(w)) && !COUNT_WORDS.test(headerLower);
+/** Some pages hand amounts over as text ("1,234.50", "(20.00)"): in a money column they are numbers again. */
+function moneyValue(cell: any): any {
+  if (typeof cell !== 'string' || !/^\(?-?\d{1,3}(,\d{3})*\.\d{2}\)?$|^\(?-?\d+\.\d{2}\)?$/.test(cell.trim())) return cell;
+  const n = Number(cell.replace(/[(),]/g, ''));
+  return cell.trim().startsWith('(') ? -Math.abs(n) : n;
+}
+/** The company is named by the letterhead, not in every title. */
+const plainTitle = (title: string) => { const t = title.replace(/^MERCON\s+/i, '').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const GOOD_WORDS = ['active', 'completed', 'delivered', 'paid', 'clear', 'approved', 'available'];
 const BAD_WORDS = ['inactive', 'cancelled', 'overdue', 'expired', 'rejected', 'blocked', 'suspended'];
 
 function classifyCell(cell: any, headerLower: string): CellKind {
   if (typeof cell === 'number') {
-    return MONEY_WORDS.some(w => headerLower.includes(w)) ? 'currency' : 'number';
+    return isMoneyHeader(headerLower) ? 'currency' : 'number';
   }
   if (typeof cell === 'string') {
     if (/^\d{4}-\d{2}-\d{2}$/.test(cell) || /^\d{2}-\d{2}-\d{4}$/.test(cell) || /^\d{2}\/\d{2}\/\d{4}$/.test(cell)) {
@@ -239,23 +244,28 @@ export async function exportExcelTable(
   filename: string = 'mercon_export.xlsx',
   options: TableExportOptions = {}
 ) {
+  const isJdMonthly = options.theme === 'jd-monthly';
+  // JD's monthly sheet is their own layout: no letterhead on it
+  const letterhead = isJdMonthly ? null : await exportLetterhead();
+  title = isJdMonthly ? title : plainTitle(title);
+  rows = rows.map((row) => row.map((c, i) => (isMoneyHeader((headers[i] || '').toLowerCase()) ? moneyValue(c) : c)));
+  /** Rows above the title for the logo. */
+  const top = letterhead ? 1 : 0;
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'MERCON Logistics Platform';
+  workbook.creator = letterhead?.name || 'Logistics Platform';
   workbook.created = new Date();
 
   const sheetName = (options.sheetName || title).replace(/[\\*?:/[\]]/g, '').slice(0, 31) || 'Report';
   const sheet = workbook.addWorksheet(sheetName, {
-    views: [{ state: 'frozen', ySplit: 4 }],
+    views: [{ state: 'frozen', ySplit: isJdMonthly ? 2 : 4 + top }],
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1 },
   });
 
   const colCount = headers.length;
 
-  const isJdMonthly = options.theme === 'jd-monthly';
-
   // ── Title & subtitle band ────────────────────────────────────────────
-  sheet.mergeCells(1, 1, 1, colCount);
-  const titleCell = sheet.getCell(1, 1);
+  sheet.mergeCells(1 + top, 1, 1 + top, colCount);
+  const titleCell = sheet.getCell(1 + top, 1);
   titleCell.value = title;
   
   if (isJdMonthly) {
@@ -266,21 +276,22 @@ export async function exportExcelTable(
     sheet.getRow(1).height = 32;
   } else {
     titleCell.font = { name: 'Calibri', size: 16, bold: true, color: { argb: BRAND.ink } };
-    titleCell.alignment = { vertical: 'middle' };
-    sheet.getRow(1).height = 26;
+    titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
+    sheet.getRow(1 + top).height = 26;
   }
 
-  sheet.mergeCells(2, 1, 2, colCount);
-  const subtitleCell = sheet.getCell(2, 1);
+  sheet.mergeCells(2 + top, 1, 2 + top, colCount);
+  const subtitleCell = sheet.getCell(2 + top, 1);
   subtitleCell.value = options.subtitle
-    || `Generated on ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()} · MERCON Logistics Platform · ${rows.length} record${rows.length === 1 ? '' : 's'}`;
+    || `Generated on ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()} · ${rows.length} record${rows.length === 1 ? '' : 's'}`;
   subtitleCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: BRAND.subtle } };
-  sheet.getRow(2).height = isJdMonthly ? 0 : 16; // Hide subtitle in JD Monthly
+  if (!isJdMonthly) subtitleCell.alignment = { horizontal: 'center' };
+  sheet.getRow(2 + top).height = isJdMonthly ? 0 : 16; // Hide subtitle in JD Monthly
 
-  sheet.getRow(3).height = isJdMonthly ? 0 : 6; // Hide spacer in JD Monthly
+  sheet.getRow(3 + top).height = isJdMonthly ? 0 : 6; // Hide spacer in JD Monthly
 
   // ── Header row ────────────────────────────────────────────────────────
-  const headerRowIdx = isJdMonthly ? 2 : 4; // Move headers up in JD Monthly
+  const headerRowIdx = isJdMonthly ? 2 : 4 + top; // Move headers up in JD Monthly
   const headerRow = sheet.getRow(headerRowIdx);
   headers.forEach((h, i) => {
     const cell = headerRow.getCell(i + 1);
@@ -391,6 +402,30 @@ export async function exportExcelTable(
     sheet.getColumn(i + 1).width = Math.min(38, Math.max(10, maxLen + 3));
   });
 
+  // ── Letterhead ───────────────────────────────────────────────────────
+  if (letterhead) {
+    const px = headers.map((_, i) => Math.round((sheet.getColumn(i + 1).width ?? 10) * 7 + 5));
+    const sheetPx = px.reduce((a, b) => a + b, 0);
+    sheet.mergeCells(1, 1, 1, colCount);
+    if (letterhead.header) {
+      const width = Math.max(260, Math.min(620, sheetPx));
+      const height = (width * letterhead.header.height) / letterhead.header.width;
+      // Centred over the table: the column its left edge falls in, and how far into it
+      let left = Math.max(0, (sheetPx - width) / 2);
+      let col = 0;
+      while (col < px.length - 1 && left >= px[col]) left -= px[col++];
+      const id = workbook.addImage({ base64: letterhead.header.base64, extension: 'png' });
+      sheet.addImage(id, { tl: { col: col + left / px[col], row: 0.08 }, ext: { width, height }, editAs: 'oneCell' });
+      sheet.getRow(1).height = height * 0.75 + 8;
+    } else {
+      const c = sheet.getCell(1, 1);
+      c.value = [letterhead.name, letterhead.cr_number && `C.R ${letterhead.cr_number}`, letterhead.vat_number && `VAT ${letterhead.vat_number}`].filter(Boolean).join('  |  ');
+      c.font = { name: 'Calibri', size: 13, bold: true, color: { argb: BRAND.ink } };
+      c.alignment = { vertical: 'middle', horizontal: 'center' };
+      sheet.getRow(1).height = 26;
+    }
+  }
+
   // ── Autofilter across the header row ────────────────────────────────
   sheet.autoFilter = {
     from: { row: headerRowIdx, column: 1 },
@@ -432,109 +467,61 @@ export async function exportExcel<T extends Record<string, any>>(
   await exportExcelTable(title, headers, rows, filename, options);
 }
 
+/** Headers and rows as the table the API prints on the company's letterhead. */
+export function tableFromRows(title: string, headers: string[], rows: any[][], options: TableExportOptions = {}): CompanyTable {
+  const kinds = headers.map((h, i): CompanyTableKind => {
+    const lower = h.toLowerCase();
+    const cells = rows.map((r) => (isMoneyHeader(lower) ? moneyValue(r[i]) : r[i])).filter((c) => c !== null && c !== undefined && c !== '');
+    if (cells.some((c) => typeof c === 'number')) return isMoneyHeader(lower) ? 'money' : 'number';
+    return cells.length > 0 && cells.every((c) => classifyCell(c, lower) === 'date') ? 'date' : 'text';
+  });
+  return {
+    title: plainTitle(title),
+    subtitle: options.subtitle || `${rows.length} record${rows.length === 1 ? '' : 's'}`,
+    ...(options.orientation ? { orientation: options.orientation } : {}),
+    columns: headers.map((h, i) => ({
+      // The figures carry no currency, so the heading does
+      label: kinds[i] === 'money' && !h.includes(cur()) ? `${h} (${cur()})` : h,
+      kind: kinds[i],
+      ...(h.toLowerCase().includes('status') ? { align: 'center' as const } : {}),
+    })),
+    rows: rows.map((row) => ({
+      cells: headers.map((_, i) => {
+        const v = kinds[i] === 'money' ? moneyValue(row[i]) : row[i];
+        if (v === null || v === undefined || v === '') return null;
+        if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+        return typeof v === 'boolean' ? (v ? 'Yes' : 'No') : String(v);
+      }),
+      ...(isTotalsRow(row) ? { style: 'total' as const } : {}),
+    })),
+  };
+}
+
 /**
- * Builds a real, styled PDF (branded header band, zebra rows, bold totals
- * row, footer with page numbers + generated-on stamp) and downloads it —
- * no browser print dialog involved.
+ * A list as a PDF on the company's letterhead, made by the API and downloaded: no print dialog.
+ * Says so itself when it fails, as many callers do not wait for it; true once it is saved.
  */
-export function exportPDFTable(
+export async function exportPDFTable(
   title: string,
   headers: string[],
   rows: any[][],
-  filename: string = 'mercon_export.pdf',
+  filename: string = 'export.pdf',
   options: TableExportOptions = {}
-) {
-  const orientation = options.orientation || (headers.length > 6 ? 'landscape' : 'portrait');
-  const doc = new jsPDF({ orientation, unit: 'pt', format: 'a4' });
-  const pageWidth = doc.internal.pageSize.getWidth();
-  const margin = 32;
-
-  // ── Brand header band ───────────────────────────────────────────────
-  doc.setFillColor(BRAND_HEX);
-  doc.rect(0, 0, pageWidth, 56, 'F');
-  doc.setTextColor('#FFFFFF');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9);
-  doc.text('MERCON LOGISTICS PLATFORM', margin, 22);
-  doc.setFontSize(15);
-  doc.text(title, margin, 42);
-
-  const subtitle = options.subtitle
-    || `Generated on ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()} · ${rows.length} record${rows.length === 1 ? '' : 's'}`;
-
-  const bodyRows = rows.filter(r => !isTotalsRow(r));
-  const totalsRows = rows.filter(r => isTotalsRow(r));
-
-  autoTable(doc, {
-    head: [headers],
-    body: bodyRows,
-    foot: totalsRows.length ? totalsRows : undefined,
-    startY: 68,
-    margin: { left: margin, right: margin },
-    styles: { font: 'helvetica', fontSize: 8, cellPadding: 5, textColor: INK_HEX, lineColor: BORDER_RGB, lineWidth: 0.5 },
-    headStyles: { fillColor: BRAND_HEX, textColor: '#FFFFFF', fontStyle: 'bold', halign: 'center' },
-    footStyles: { fillColor: [241, 245, 249], textColor: '#0F172A', fontStyle: 'bold', lineWidth: { top: 1 } },
-    alternateRowStyles: { fillColor: ZEBRA_RGB },
-    didParseCell: (data: any) => {
-      if (data.section !== 'body' && data.section !== 'foot') return;
-      const headerLower = (headers[data.column.index] || '').toLowerCase();
-      const raw = data.cell.raw;
-      const kind = classifyCell(raw, headerLower);
-      if (kind === 'currency' || kind === 'number') {
-        data.cell.styles.halign = 'right';
-        if (typeof raw === 'number' && kind === 'currency') {
-          data.cell.text = [`${cur()} ${raw.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`];
-        }
-      } else if (kind === 'date' || kind === 'center') {
-        data.cell.styles.halign = 'center';
-      } else if (kind === 'status-good') {
-        data.cell.styles.halign = 'center';
-        data.cell.styles.fillColor = data.section === 'body' ? [220, 252, 231] : data.cell.styles.fillColor;
-        data.cell.styles.textColor = [22, 101, 52];
-        data.cell.styles.fontStyle = 'bold';
-      } else if (kind === 'status-bad') {
-        data.cell.styles.halign = 'center';
-        data.cell.styles.fillColor = data.section === 'body' ? [254, 226, 226] : data.cell.styles.fillColor;
-        data.cell.styles.textColor = [153, 27, 27];
-        data.cell.styles.fontStyle = 'bold';
-      }
-    },
-    didDrawPage: () => {
-      // Subtitle only needs to be drawn once, right under the header band
-      if (doc.getNumberOfPages() === 1) {
-        doc.setTextColor(SUBTLE_HEX);
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(9);
-        doc.text(subtitle, margin, 64);
-      }
-
-      const pageCount = doc.getNumberOfPages();
-      const pageHeight = doc.internal.pageSize.getHeight();
-      doc.setDrawColor(...BORDER_RGB);
-      doc.setLineWidth(0.5);
-      doc.line(margin, pageHeight - 28, pageWidth - margin, pageHeight - 28);
-      doc.setTextColor(SUBTLE_HEX);
-      doc.setFontSize(8);
-      doc.setFont('helvetica', 'normal');
-      doc.text('MERCON Logistics Platform', margin, pageHeight - 16);
-      doc.text(
-        `Page ${doc.getCurrentPageInfo().pageNumber} of ${pageCount}`,
-        pageWidth - margin,
-        pageHeight - 16,
-        { align: 'right' }
-      );
-    },
-  });
-
-  doc.save(filename);
+): Promise<boolean> {
+  try {
+    saveBlob(await companyTablePdf(tableFromRows(title, headers, rows, options)), filename);
+    return true;
+  } catch (err: any) {
+    toast.error(err?.message || 'The PDF could not be made. Please try again.');
+    return false;
+  }
 }
 
 /**
  * PDF export for a plain array of record objects (mirrors downloadCSV's
- * header derivation) — real generated PDF, branded and paginated, downloaded
- * directly (no print dialog).
+ * header derivation), on the company's letterhead.
  */
-export function exportPDF<T extends Record<string, any>>(
+export async function exportPDF<T extends Record<string, any>>(
   data: T[],
   title: string = 'MERCON Export',
   filename?: string,
@@ -547,7 +534,7 @@ export function exportPDF<T extends Record<string, any>>(
   const rows = data.map(row => rawKeys.map(key => extractValue(row[key], timezone)));
   const safeName = filename
     || `${title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')}_${new Date().toISOString().slice(0, 10)}.pdf`;
-  exportPDFTable(title, headers, rows, safeName, options);
+  await exportPDFTable(title, headers, rows, safeName, options);
 }
 
 export const exportToCSV = downloadCSV;

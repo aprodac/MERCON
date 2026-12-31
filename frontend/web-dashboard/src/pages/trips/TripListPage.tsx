@@ -1327,7 +1327,7 @@ export default function TripListPage() {
       if (format === 'excel') {
         await exportExcelTable(title, TRIP_EXPORT_HEADERS, exportRows, `${baseName}.xlsx`, { subtitle, sheetName: opts.thirdPartyOnly ? '3PL Trips' : 'Trips' });
       } else {
-        exportPDFTable(title, TRIP_EXPORT_HEADERS, exportRows, `${baseName}.pdf`, { subtitle });
+        await exportPDFTable(title, TRIP_EXPORT_HEADERS, exportRows, `${baseName}.pdf`, { subtitle });
       }
       setExportDialogOpen(false);
     } catch (e) {

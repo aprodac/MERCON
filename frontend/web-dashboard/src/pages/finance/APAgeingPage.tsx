@@ -6,6 +6,9 @@ import { CalendarClock, CreditCard, Download, FileText, Printer, Users } from 'l
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
 import ExportModal, { type ExportColumn } from '@/components/ui/ExportModal';
+import { PdfPreviewModal } from '@/components/ui/PdfPreviewModal';
+import { companyTablePdf } from '@/lib/companyPdf';
+import { ageingTable } from '@/lib/finance/reportTables';
 import {
   AgeingFilterBar, AgeingForecast, AgeingSummary, AgeingToolbar, DocumentAgeingTable, PartyAgeingTable,
   PartyContact, SelectionBar, advanceInsight, dueThisWeekInsight, oldestOverdueInsight, type AgeingInsight, type AgeingView,
@@ -24,12 +27,12 @@ type View = 'vendor' | 'bill' | 'schedule';
 
 const exportColumns: ExportColumn<AgeingRow>[] = [
   { id: 'party_name', label: 'Vendor', accessor: (r) => r.party_name },
-  { id: 'current', label: `Current (${cur()})`, accessor: (r) => formatMoney(r.current) },
-  { id: 'days_1_30', label: `1–30 days (${cur()})`, accessor: (r) => formatMoney(r.days_1_30) },
-  { id: 'days_31_60', label: `31–60 days (${cur()})`, accessor: (r) => formatMoney(r.days_31_60) },
-  { id: 'days_61_90', label: `61–90 days (${cur()})`, accessor: (r) => formatMoney(r.days_61_90) },
-  { id: 'days_90_plus', label: `90+ days (${cur()})`, accessor: (r) => formatMoney(r.days_90_plus) },
-  { id: 'total', label: `Total (${cur()})`, accessor: (r) => formatMoney(r.total) },
+  { id: 'current', label: `Current (${cur()})`, accessor: (r) => r.current },
+  { id: 'days_1_30', label: `1–30 days (${cur()})`, accessor: (r) => r.days_1_30 },
+  { id: 'days_31_60', label: `31–60 days (${cur()})`, accessor: (r) => r.days_31_60 },
+  { id: 'days_61_90', label: `61–90 days (${cur()})`, accessor: (r) => r.days_61_90 },
+  { id: 'days_90_plus', label: `90+ days (${cur()})`, accessor: (r) => r.days_90_plus },
+  { id: 'total', label: `Total (${cur()})`, accessor: (r) => r.total },
 ];
 
 export default function APAgeingPage() {
@@ -40,6 +43,8 @@ export default function APAgeingPage() {
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [exportOpen, setExportOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
+  const printTable = () => ageingTable(ws.filteredRows, { title: 'Payables Ageing', party: 'Vendor', currency: cur(), subtitle: `As of ${formatDate(url.asOf)}, by ${url.basis === 'due' ? 'due date' : 'bill date'}` });
   const [payIds, setPayIds] = useState<string[] | null>(null);
   const pay = (docs: AgeingDocument[]) => setPayIds(docs.map((d) => d.id));
 
@@ -118,7 +123,7 @@ export default function APAgeingPage() {
               <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setExportOpen(true)}>
                 <Download className="size-3.5" /> Export
               </Button>
-              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => window.print()}>
+              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" disabled={ws.filteredRows.length === 0} onClick={() => setPrintOpen(true)}>
                 <Printer className="size-3.5" /> Print
               </Button>
               <Button size="sm" className="h-8 gap-1.5 bg-brand text-xs text-white hover:bg-brand-hover" onClick={() => setPayIds([])}>
@@ -217,7 +222,9 @@ export default function APAgeingPage() {
         </ReportViewState>
       </div>
 
+      <PdfPreviewModal open={printOpen} onClose={() => setPrintOpen(false)} title="Payables Ageing" filename={`AP_Ageing_${url.asOf}`} pdfKey={['ageing', 'AP', url.asOf, url.basis, url.bucket, url.overdueOnly, url.search, url.sort]} load={() => companyTablePdf(printTable())} />
       <ExportModal
+        pdfTable={printTable}
         isOpen={exportOpen}
         onClose={() => setExportOpen(false)}
         title="Export AP ageing"

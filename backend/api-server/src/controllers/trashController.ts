@@ -213,7 +213,12 @@ export async function hardDeleteTrashItem(req: Request, res: Response) {
       }
       case 'Driver':
         await deleteEntityDocuments('Driver', id);
-        await prisma.driver.deleteMany({ where: { id } });
+        await prisma.$transaction(async (tx) => {
+          // On the payroll: the person and their salary history stay, only the driver goes
+          const employee = await tx.employee.findUnique({ where: { driverId: id }, select: { id: true } });
+          if (employee) await tx.driverSalary.updateMany({ where: { driverId: id }, data: { driverId: null, employeeId: employee.id } });
+          await tx.driver.deleteMany({ where: { id } });
+        });
         break;
       case 'Vehicle':
         await prisma.maintenanceRecord.deleteMany({ where: { vehicleId: id } });

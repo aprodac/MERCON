@@ -8,6 +8,7 @@ import {
   getExpenseLedgerSetup,
   updateExpenseLedgerSetup,
   getExpenseById,
+  getExpensePdf,
   createExpense,
   updateExpense,
   deleteExpense,
@@ -36,6 +37,7 @@ router.post('/', createExpense);
 // Several at once (before '/:id')
 router.post('/bulk-delete', bulkDeleteExpenses);
 router.get('/:id', getExpenseById);
+router.get('/:id/pdf', getExpensePdf);
 router.patch('/:id', updateExpense);
 router.delete('/:id', deleteExpense);
 router.get('/:id/ledger', getExpenseLedger);

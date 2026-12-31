@@ -24,7 +24,7 @@ test('core modules can not be off, and modules need their requirements', () => {
 });
 
 test('dependents and requirements follow the chain', () => {
-  assert.deepEqual(dependentsOf('finance', DEFAULT_MODULE_KEYS).sort(), ['invoices', 'zatca']);
+  assert.deepEqual(dependentsOf('finance', DEFAULT_MODULE_KEYS).sort(), ['invoices', 'payroll', 'zatca']);
   assert.deepEqual(requirementsOf('job-orders').sort(), ['customers', 'trips']);
 });
 

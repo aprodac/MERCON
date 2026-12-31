@@ -250,7 +250,7 @@ export default function SurchargeFeesPanel({ activeTab = 'surcharges', setActive
         await exportExcelTable(title, SURCHARGE_EXPORT_HEADERS, rows, `surcharge_fees_${dateStr}.xlsx`);
         toast.success('Excel export generated successfully');
       } else {
-        exportPDFTable(title, SURCHARGE_EXPORT_HEADERS, rows, `surcharge_fees_${dateStr}.pdf`);
+        if (!(await exportPDFTable(title, SURCHARGE_EXPORT_HEADERS, rows, `surcharge_fees_${dateStr}.pdf`))) return;
         toast.success('PDF export generated successfully');
       }
     } catch (err: any) {

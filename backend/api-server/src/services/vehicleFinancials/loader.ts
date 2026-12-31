@@ -219,7 +219,8 @@ async function load(db: Db, range: Range, scope: Scope, withKm = true) {
       include: { bill: { select: { id: true, ref_id: true, bill_date: true, payee_name: true, provider: { select: { name: true } } } } },
     }),
     db.driverSalary.findMany({
-      where: { deletedAt: null, ...(scope.vehicleId ? { driverId: { in: [...driverIds] } } : {}) },
+      // Staff who don't drive (HR & Payroll) have salaries here too: not a truck's cost
+      where: { deletedAt: null, driverId: scope.vehicleId ? { in: [...driverIds] } : { not: null } },
       orderBy: [{ driverId: 'asc' }, { effective_from: 'asc' }],
     }),
   ]);
@@ -255,6 +256,7 @@ async function load(db: Db, range: Range, scope: Scope, withKm = true) {
   const driverById = new Map(drivers.map((d) => [d.id, d]));
   const econSalaries: EconSalary[] = [];
   salaries.forEach((s, i) => {
+    if (!s.driverId) return;
     const next = salaries[i + 1]?.driverId === s.driverId ? salaries[i + 1] : null;
     let toDayStr = s.effective_to ? localDay(s.effective_to, tz) : next ? dayString(dayNumber(localDay(next.effective_from, tz)) - 1) : null;
     const deleted = driverById.get(s.driverId)?.deletedAt;

@@ -16,6 +16,10 @@ export function renderSourceBadge(sourceType?: string, sourceId?: string | null)
     CreditNote: '/finance/credit-notes',
     SupplierCredit: '/finance/supplier-credits',
     SupplierRefund: '/finance/supplier-credits',
+    Payroll: '/payroll/runs',
+    PayrollPayment: '/payroll/runs',
+    PayrollProvision: '/payroll/service',
+    EmployeeSettlement: '/payroll/service',
     CustomerRefund: '/finance/credit-notes?tab=refunds',
   };
 

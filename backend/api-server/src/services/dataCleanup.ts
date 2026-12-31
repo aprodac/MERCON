@@ -19,7 +19,7 @@ const RUNNING_OR_OPEN = ['Draft', 'Scheduled', 'Loading', 'InTransit', 'Delayed'
 const FINANCE_TABLES = [
   'JournalLine', 'JournalEntry', 'InvoiceLine', 'InvoicePayment', 'CustomerRefund', 'CreditNoteApplication', 'CreditNoteLine', 'CreditNote',
   'AdvanceApplication', 'Advance', 'Invoice', 'SupplierRefund', 'SupplierCreditApplication', 'SupplierCreditLine', 'SupplierCredit', 'BillLine', 'BillPayment', 'Bill', 'BankReconciliation',
-  'DriverSettlementLine', 'DriverSettlement', 'AccountClosingBalance', 'Expense',
+  'DriverSettlementLine', 'DriverSettlement', 'PayrollItem', 'PayrollPayment', 'PayrollRun', 'EmployeeLoan', 'EmployeeSettlement', 'AccountClosingBalance', 'Expense',
 ];
 
 /** Looks like something made for testing: "CLAUDE TEST pickup", "ZZ QA Driver", "Claude2 PushTest". */

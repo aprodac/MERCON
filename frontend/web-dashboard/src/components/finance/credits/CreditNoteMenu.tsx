@@ -1,12 +1,12 @@
 import { useNavigate } from 'react-router-dom';
-import { ArrowRightLeft, Banknote, Eye, MoreHorizontal, XCircle } from 'lucide-react';
+import { ArrowRightLeft, Banknote, Eye, MoreHorizontal, Printer, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { CreditNote } from '@/services/financeService';
 import { formatMoney } from '@/lib/finance/format';
 import type { CreditWorkflow } from './useCreditWorkflow';
 
-/** The ⋯ menu of a credit note row: open, refund, use, void. Stops row clicks. */
+/** The ⋯ menu of a credit note row: open, print, refund, use, void. Stops row clicks. */
 export function CreditNoteMenu({ note, flow, hideOpen = false }: { note: CreditNote; flow: CreditWorkflow; hideOpen?: boolean }) {
   const navigate = useNavigate();
   const live = note.status === 'Issued';
@@ -24,6 +24,9 @@ export function CreditNoteMenu({ note, flow, hideOpen = false }: { note: CreditN
             <Eye className="size-3.5" /> Open credit note
           </DropdownMenuItem>
         )}
+        <DropdownMenuItem className="gap-2 text-xs" onClick={() => flow.printNote(note)}>
+          <Printer className="size-3.5" /> Print or PDF
+        </DropdownMenuItem>
         {live && left && (
           <>
             <DropdownMenuItem className="gap-2 text-xs" onClick={() => flow.refund(note)}>

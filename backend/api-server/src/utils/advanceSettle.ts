@@ -44,6 +44,7 @@ export async function reverseAdvanceApplication(applicationId: string, reason: s
   return prisma.$transaction(async (tx) => {
     const app = await tx.advanceApplication.findUnique({ where: { id: applicationId }, include: { advance: true, invoice: true, bill: true } });
     if (!app) throw new AccountingError('That use of the advance was not found', 'NOT_FOUND', 404);
+    if (app.payrollItemId) throw new AccountingError('This was taken back from a salary in HR & Payroll. Reopen that payroll instead.', 'IN_PAYROLL', 400);
     if (app.driverSettlementId) throw new AccountingError('This was recovered in a driver pay settlement. Void that settlement instead.', 'IN_SETTLEMENT', 400);
     if (app.advance.status === 'Void') throw new AccountingError('The advance is void', 'ADVANCE_VOID', 400);
     const amount = Number(app.amount);

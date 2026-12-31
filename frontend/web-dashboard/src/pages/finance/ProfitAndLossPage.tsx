@@ -8,6 +8,9 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import ExportModal, { type ExportColumn } from '@/components/ui/ExportModal';
+import { PdfPreviewModal } from '@/components/ui/PdfPreviewModal';
+import { companyTablePdf } from '@/lib/companyPdf';
+import { pnlTable } from '@/lib/finance/reportTables';
 import { PeriodControl } from '@/components/finance/kit/PeriodControl';
 import { SegmentedControl } from '@/components/finance/kit/SegmentedControl';
 import { ReportViewState } from '@/components/finance/kit/ReportViewState';
@@ -80,6 +83,7 @@ export default function ProfitAndLossPage() {
   const [account, setAccount] = useState<LedgerAccount | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, PnlClass>>(loadOverrides);
 
   // Comparison period (two-column view) and one column per month (month-by-month view)
@@ -185,6 +189,14 @@ export default function ProfitAndLossPage() {
     ...(compareKey ? [{ id: 'compare', label: `${compareLabel} (${cur()})`, accessor: (r: ExportRow) => r.compare ?? 0 }] : []),
   ];
 
+  const printTable = () =>
+    pnlTable(v!, {
+      currency: cur(),
+      monthly: view === 'monthly',
+      extra: view === 'monthly' ? months : compareKey ? [{ key: compareKey, label: compareLabel! }] : [],
+      subtitle: `${formatDate(dateFrom)} to ${formatDate(dateTo)}`,
+    });
+
   return (
     <DashboardLayout active="finance" title="Profit & Loss" fixedViewport>
       <div className="mx-auto flex h-full w-full max-w-[1400px] min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4 max-md:h-auto max-md:overflow-y-auto print:h-auto print:overflow-visible print:p-0">
@@ -212,7 +224,7 @@ export default function ProfitAndLossPage() {
             <Button variant="outline" size="icon" className="size-8" aria-label="Customize" title="Customize" onClick={() => setCustomizeOpen(true)}>
               <SlidersHorizontal className="size-3.5" />
             </Button>
-            <Button variant="outline" size="icon" className="size-8" aria-label="Print" title="Print" onClick={() => window.print()}>
+            <Button variant="outline" size="icon" className="size-8" aria-label="Print" title="Print or PDF" disabled={!v || (view === 'monthly' && !extraReady)} onClick={() => setPrintOpen(true)}>
               <Printer className="size-3.5" />
             </Button>
             <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" disabled={!v} onClick={() => setExportOpen(true)}>
@@ -302,6 +314,7 @@ export default function ProfitAndLossPage() {
         }}
       />
 
+      <PdfPreviewModal open={printOpen} onClose={() => setPrintOpen(false)} title="Profit and loss" filename={`Profit_Loss_${dateFrom}_${dateTo}`} pdfKey={['pnl', view, dateFrom, dateTo, compareKey, main.dataUpdatedAt]} load={() => companyTablePdf(printTable())} />
       <ExportModal
         isOpen={exportOpen}
         onClose={() => setExportOpen(false)}
@@ -310,6 +323,7 @@ export default function ProfitAndLossPage() {
         data={exportRows}
         columns={exportColumns}
         filename={`Profit_Loss_${dateFrom}_${dateTo}`}
+        pdfTable={printTable}
       />
     </DashboardLayout>
   );

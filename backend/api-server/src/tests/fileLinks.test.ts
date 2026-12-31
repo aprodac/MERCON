@@ -31,7 +31,7 @@ const NOW = Date.UTC(2026, 9, 4, 8, 20, 0); // 13:50 IST
 
 /** Stub the tables the private-file lookup reads; returns a call counter. */
 function stubPrivate(t: any, privateUrls: string[]) {
-  const orig = { d: prisma.document.findMany, f: prisma.documentFile.findMany, i: prisma.documentImportItem.findMany, fb: prisma.feedback.findMany, fm: prisma.feedbackMessage.findMany, lv: prisma.learningVideo.findMany };
+  const orig = { d: prisma.document.findMany, f: prisma.documentFile.findMany, i: prisma.documentImportItem.findMany, fb: prisma.feedback.findMany, fm: prisma.feedbackMessage.findMany, lv: prisma.learningVideo.findMany, ef: prisma.employeeFile.findMany };
   let calls = 0;
   const match = (args: any) =>
     privateUrls.filter((u) => args.where.OR.some((o: any) => u.endsWith(o.file_url.endsWith))).map((file_url) => ({ file_url }));
@@ -48,6 +48,7 @@ function stubPrivate(t: any, privateUrls: string[]) {
     privateUrls.filter((u) => args.where.screenshots.hasSome.includes(u) && u.includes('/feedback-reply-')).map((u) => ({ screenshots: [u] }))) as any;
   prisma.learningVideo.findMany = (async (args: any) =>
     privateUrls.filter((u) => args.where.OR[0].video_url.in.includes(u) && u.includes('/training-')).map((video_url) => ({ video_url, thumbnail_url: null }))) as any;
+  prisma.employeeFile.findMany = (async (args: any) => match(args).filter((f) => f.file_url.includes('/files-staff-'))) as any;
   t.after(() => {
     prisma.document.findMany = orig.d;
     prisma.documentFile.findMany = orig.f;
@@ -55,6 +56,7 @@ function stubPrivate(t: any, privateUrls: string[]) {
     prisma.feedback.findMany = orig.fb;
     prisma.feedbackMessage.findMany = orig.fm;
     prisma.learningVideo.findMany = orig.lv;
+    prisma.employeeFile.findMany = orig.ef;
     clearPrivateFileCache();
   });
   clearPrivateFileCache();
@@ -78,6 +80,13 @@ test('feedback screenshots are private', async (t) => {
   stubPrivate(t, [`/uploads/${shot}`, `/uploads/${inReply}`]);
   prisma.document.findMany = (async () => []) as any;
   assert.deepEqual([...(await privateFileNames([shot, inReply, POD]))].sort(), [shot, inReply].sort());
+});
+
+test('employee files (HR & Payroll) are private', async (t) => {
+  const contract = 'files-staff-1.pdf';
+  stubPrivate(t, [`/uploads/${contract}`]);
+  prisma.document.findMany = (async () => []) as any;
+  assert.deepEqual([...(await privateFileNames([contract, POD]))], [contract]);
 });
 
 test('training videos are private', async (t) => {

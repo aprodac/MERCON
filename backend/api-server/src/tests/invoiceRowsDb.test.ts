@@ -88,7 +88,7 @@ test('invoice styles', async (t) => {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(file as any);
     const ws = wb.worksheets[0];
-    const heads = (ws.getRow(4).values as string[]);
+    const heads = (ws.getRow(5).values as string[]);
     const total = ws.getRow(ws.rowCount);
     return ['Total amount', 'VAT', 'Total with VAT'].map((h) => Math.round(Number(total.getCell(heads.indexOf(h)).value) * 100) / 100);
   };

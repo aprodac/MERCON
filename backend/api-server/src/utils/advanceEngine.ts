@@ -22,7 +22,7 @@ export interface RecordAdvancePayload {
 /**
  * Records a new Customer/Provider/Employee advance and posts its initial GL entry.
  */
-export async function recordAdvance(payload: RecordAdvancePayload, userId?: string | null) {
+export async function recordAdvance(payload: RecordAdvancePayload, userId?: string | null, after?: (tx: Prisma.TransactionClient, advance: { id: string }) => Promise<unknown>) {
   const advanceAmount = new Prisma.Decimal(payload.amount);
   if (advanceAmount.lessThanOrEqualTo(0)) {
     throw new AccountingError('Advance amount must be greater than zero', 'INVALID_AMOUNT', 400);
@@ -206,9 +206,23 @@ export async function recordAdvance(payload: RecordAdvancePayload, userId?: stri
         journalEntry: true,
       },
     });
+    await after?.(tx, advance); // saved together with it, or not at all
 
     return advance;
   });
+}
+
+/**
+ * The account each advance is held in: the other side of the entry that recorded it. `accountId`
+ * on an advance is the bank or cash account the money left, so using one up must not credit that.
+ */
+export async function holdingAccounts(tx: Prisma.TransactionClient, advanceIds: string[]): Promise<Map<string, string>> {
+  const rows = await tx.advance.findMany({ where: { id: { in: advanceIds } }, select: { id: true, ref_id: true, accountId: true, journalEntry: { select: { lines: { select: { accountId: true } } } } } });
+  return new Map(rows.map((a) => {
+    const held = a.journalEntry?.lines.find((l) => l.accountId !== a.accountId)?.accountId;
+    if (!held) throw new AccountingError(`Can't find the account advance ${a.ref_id ?? ''} is held in (its entry is missing)`, 'NO_ADVANCE_ACCOUNT', 400);
+    return [a.id, held];
+  }));
 }
 
 /**
