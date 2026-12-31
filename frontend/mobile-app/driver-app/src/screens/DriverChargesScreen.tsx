@@ -6,17 +6,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import {
-  ArrowLeft, Building2, Calendar, CheckCircle2, ChevronRight, ChevronLeft,
-  Wallet, ArrowRight, CalendarClock, TriangleAlert,
+  ArrowLeft, Building2, CheckCircle2, ChevronRight, ChevronLeft, Wallet, ArrowRight,
 } from 'lucide-react-native';
-import { Colors, Spacing, Radius, Typography, Shadows } from '@mercon/mobile-shared/theme/tokens';
 import { useCurrentTrip } from '../hooks/use-current-trip';
 import { useScheduledTrips } from '../hooks/use-scheduled-trips';
-import { useTripHistory } from '../hooks/use-trip-history';
-import { statusLabel, stopLabel, getTripChargeValue, getMonthlyDriverPayout, type MobileTrip, type TripStatus } from '@mercon/mobile-shared/lib/trips';
+import { useDriverCharges } from '../hooks/use-driver-charges';
+import { stopLabel, getTripChargeValue, type DriverChargeMonth, type MobileTrip } from '@mercon/mobile-shared/lib/trips';
 import { useLanguage, formatCurrency, LanguageMode } from '@mercon/mobile-shared/lib/language-context';
 import { fileOrigin } from '@mercon/mobile-shared/lib/api';
-import { formatDay, formatDayTime, formatTime } from '@mercon/mobile-shared/lib/dates';
+import { formatDay, formatDayTime, formatMonth, formatTime } from '@mercon/mobile-shared/lib/dates';
 import { flipInRTL } from '@mercon/mobile-shared/lib/rtl';
 import { brandText } from '@mercon/mobile-shared/lib/brand';
 
@@ -151,67 +149,59 @@ const ChargeRowItem = ({
   );
 };
 
-const DriverChargesScreen = ({ navigation }: any) => {
+/** A finished trip in a month: the day, customer, route and what it paid. */
+const MonthTripRow = ({ item, onPress, t, language }: { item: DriverChargeMonth['items'][number]; onPress?: () => void; t: any; language: LanguageMode }) => (
+  <TouchableOpacity style={styles.rowWrapper} activeOpacity={0.85} onPress={onPress} disabled={!onPress}>
+    <View style={styles.dayBox}>
+      <Text style={styles.dayNum}>{Number(item.day.slice(8))}</Text>
+      <Text style={styles.dayMonth}>{formatMonth(item.day.slice(0, 7), true).split(' ')[0]}</Text>
+    </View>
+    <View style={styles.rowContentCol}>
+      <Text style={styles.rowCompanyName} numberOfLines={1}>{item.customer}</Text>
+      <Text style={styles.rowLane} numberOfLines={2}>{item.lane}</Text>
+      <Text style={styles.rowMetaText}>{item.ref_id ?? ''}{item.role === 'co_driver' ? ` · ${t('label_co_driver', 'Co-driver')}` : ''}</Text>
+    </View>
+    <Text style={[styles.rowChargeAmount, styles.rowChargeEarned, { writingDirection: 'ltr' }]}>{formatCurrency(item.amount, language)}</Text>
+  </TouchableOpacity>
+);
+
+/** What the driver earned, one month at a time (Mercon office, 31 Dec), then the trips still to come. */
+const DriverChargesScreen = () => {
   const router = useRouter();
   const { t, language } = useLanguage();
 
-  const { trip: currentTrip, loading: loadingCurrent, refetch: refetchCurrent } = useCurrentTrip();
-  const { trips: scheduledList, loading: loadingScheduled, refetch: refetchScheduled, refetchIfStale: refreshScheduledIfStale } = useScheduledTrips();
-  const { trips: historyList, loading: loadingHistory, refetch: refetchHistory, refetchIfStale: refreshHistoryIfStale } = useTripHistory();
+  const { trip: currentTrip, refetch: refetchCurrent } = useCurrentTrip();
+  const { trips: scheduledList, refetch: refetchScheduled, refetchIfStale: refreshScheduledIfStale } = useScheduledTrips();
+  const { months, loading, refreshing, error, refetch: refetchCharges, refetchIfStale: refreshChargesIfStale } = useDriverCharges();
+  const [picked, setPicked] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       refetchCurrent();
-      // Tab switch: only reload lists that are stale — the full history is
-      // the heaviest driver request. Pull-to-refresh still reloads everything.
       refreshScheduledIfStale();
-      refreshHistoryIfStale();
-    }, [refetchCurrent, refreshScheduledIfStale, refreshHistoryIfStale])
+      refreshChargesIfStale();
+    }, [refetchCurrent, refreshScheduledIfStale, refreshChargesIfStale])
   );
 
-  const loading = loadingCurrent || loadingScheduled || loadingHistory;
+  // Newest first; the first one is always this month.
+  const month = months.find((m) => m.month === picked) ?? months[0];
+  const isThisMonth = !!month && month === months[0];
 
-  // Filter Earned Trips (Completed / Invoiced)
-  const earnedTrips = useMemo(() => {
-    return historyList.filter((t) => t.status === 'Completed' || t.status === 'Invoiced');
-  }, [historyList]);
-
-  // Filter Upcoming Trips (Scheduled / Active)
+  // Upcoming trips (scheduled, and the one being driven)
   const upcomingTrips = useMemo(() => {
+    const done = ['Completed', 'Cancelled', 'Invoiced'];
     const map = new Map<string, MobileTrip>();
-    scheduledList.forEach((t) => {
-      if (t.status !== 'Completed' && t.status !== 'Cancelled' && t.status !== 'Invoiced') {
-        map.set(t.id, t);
-      }
-    });
-    if (currentTrip && currentTrip.status !== 'Completed' && currentTrip.status !== 'Cancelled' && currentTrip.status !== 'Invoiced') {
-      map.set(currentTrip.id, currentTrip);
-    }
+    for (const x of [...scheduledList, ...(currentTrip ? [currentTrip] : [])]) if (!done.includes(x.status)) map.set(x.id, x);
     return Array.from(map.values());
   }, [scheduledList, currentTrip]);
 
-  // Calculations
-  const monthlyEarnedTotal = useMemo(() => {
-    return getMonthlyDriverPayout(historyList);
-  }, [historyList]);
-
-  const earnedTotal = useMemo(() => {
-    return earnedTrips.reduce((sum, t) => sum + getTripChargeValue(t), 0);
-  }, [earnedTrips]);
-
-  const upcomingTotal = useMemo(() => {
-    return upcomingTrips.reduce((sum, t) => sum + getTripChargeValue(t), 0);
-  }, [upcomingTrips]);
-
-  const totalCharges = earnedTotal + upcomingTotal;
-
   const onRefresh = () => {
-    refetchCurrent();
-    refetchScheduled();
-    refetchHistory();
+    void refetchCurrent();
+    void refetchScheduled();
+    void refetchCharges();
   };
 
-  const handleCardPress = (tripId: string) => {
+  const openTrip = (tripId: string) => {
     router.push({ pathname: '/trip/details', params: { tripId } } as any);
   };
 
@@ -219,7 +209,6 @@ const DriverChargesScreen = ({ navigation }: any) => {
     <SafeAreaView style={styles.container}>
       <StatusBar barStyle="dark-content" backgroundColor="#EEF1F6" />
 
-      {/* 1. Header: Back Arrow + Page Title (NO balance pill, NO duplicate chip) */}
       <View style={styles.topHeaderBar}>
         <TouchableOpacity style={styles.backBtn} activeOpacity={0.8} onPress={() => router.back()}>
           <ArrowLeft size={22} color="#3E3C3D" strokeWidth={2.2} style={flipInRTL} />
@@ -230,105 +219,95 @@ const DriverChargesScreen = ({ navigation }: any) => {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={onRefresh} tintColor="#FA634E" />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#FA634E" />}
       >
-        {/* 2. Total Charges Summary Card (Coral Red #FA634E card with filled gray watermark Wallet icon & white sub-container) */}
-        <View style={styles.summaryCardOrange}>
-          {/* Bright, bold, filled white watermark Wallet icon */}
-          <View style={styles.watermarkIconBox} pointerEvents="none">
-            <Wallet size={170} color="#FFFFFF" fill="rgba(255, 255, 255, 0.35)" opacity={0.55} strokeWidth={2.8} />
+        {!month ? (
+          <View style={[styles.listContainerCard, styles.emptyRowBox]}>
+            {loading ? <ActivityIndicator color="#FA634E" /> : (
+              <>
+                <Text style={styles.emptyRowTitle}>{t('err_charges_load', 'Could not load your charges.')}</Text>
+                {error ? <Text style={styles.emptyRowSub}>{error}</Text> : null}
+                <TouchableOpacity onPress={onRefresh} style={styles.viewAllBtn}><Text style={styles.viewAllText}>{t('action_retry', 'Try again')}</Text></TouchableOpacity>
+              </>
+            )}
           </View>
+        ) : (
+          <>
+            {/* Every month with its total: tap one to open it */}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.monthStrip} contentContainerStyle={styles.monthStripContent}>
+              {months.map((m) => {
+                const on = m.month === month.month;
+                return (
+                  <TouchableOpacity
+                    key={m.month}
+                    style={[styles.monthChip, on && styles.monthChipOn]}
+                    activeOpacity={0.85}
+                    onPress={() => setPicked(m.month)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on }}
+                  >
+                    <Text style={[styles.monthChipName, on && styles.monthChipTextOn]}>{formatMonth(m.month, true)}</Text>
+                    <Text style={[styles.monthChipTotal, on && styles.monthChipTextOn, { writingDirection: 'ltr' }]}>{Math.round(m.earned).toLocaleString('en-US')}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
 
-          <Text style={styles.totalLabelOrange}>{t('label_total_driver_charges', 'Total Driver Charges')}</Text>
-          <Text style={[styles.totalAmountOrange, { writingDirection: 'ltr' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-            {formatCurrency(totalCharges, language)}
-          </Text>
-
-          {/* White Sub-container for Earned & Upcoming with Icons */}
-          <View style={styles.whiteSubContainer}>
-            {/* Earned Column */}
-            <View style={styles.subColWithIcon}>
-              <View style={[styles.subIconBadge, { backgroundColor: '#DCFCE7' }]}>
-                <CheckCircle2 size={16} color="#15803D" strokeWidth={2.2} />
+            <View style={styles.summaryCardOrange}>
+              <View style={styles.watermarkIconBox} pointerEvents="none">
+                <Wallet size={150} color="#FFFFFF" fill="rgba(255, 255, 255, 0.35)" opacity={0.3} strokeWidth={2.4} />
               </View>
-              <View style={styles.subColTextCol}>
-                <Text style={styles.subLabelWhiteBox} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{t('label_earned', 'Earned')}</Text>
-                <Text style={[styles.earnedAmountWhiteBox, { writingDirection: 'ltr' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-                  {formatCurrency(earnedTotal, language)}
-                </Text>
-              </View>
+              <Text style={styles.totalLabelOrange}>{formatMonth(month.month)}</Text>
+              <Text style={[styles.totalAmountOrange, { writingDirection: 'ltr' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
+                {formatCurrency(month.earned, language)}
+              </Text>
+              <Text style={styles.totalTripsOrange}>{month.trips} {month.trips === 1 ? t('label_trip', 'Trip').toLowerCase() : t('label_trips_count', 'trips')}</Text>
             </View>
 
-            <View style={styles.whiteBoxDivider} />
-
-            {/* Upcoming Column */}
-            <View style={styles.subColWithIcon}>
-              <View style={[styles.subIconBadge, { backgroundColor: '#FFF0ED' }]}>
-                <CalendarClock size={16} color="#FA634E" strokeWidth={2.2} />
-              </View>
-              <View style={styles.subColTextCol}>
-                <Text style={styles.subLabelWhiteBox} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>{t('label_upcoming', 'Upcoming')}</Text>
-                <Text style={[styles.upcomingAmountWhiteBox, { writingDirection: 'ltr' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-                  {formatCurrency(upcomingTotal, language)}
-                </Text>
-              </View>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>{t('title_trips_in_month', 'Trips in this month')}</Text>
             </View>
-          </View>
-        </View>
-
-        {/* 3. Section 1: Earned Driver Charges */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionTitle}>{t('title_earned_driver_charges', 'Earned Driver Charges')}</Text>
-          <TouchableOpacity onPress={() => router.push('/trips?tab=Completed')} activeOpacity={0.8} style={styles.viewAllBtn}>
-            <Text style={styles.viewAllText}>{t('action_view_all', 'View All')} {language === 'ur' ? '←' : '→'}</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.listContainerCard}>
-          {earnedTrips.length === 0 ? (
-            <View style={styles.emptyRowBox}>
-              <View style={[styles.emptyIconCircle, { backgroundColor: '#DCFCE7' }]}>
-                <CheckCircle2 size={26} color="#15803D" strokeWidth={2} />
-              </View>
-              <Text style={styles.emptyRowTitle}>{t('title_no_earned_charges', 'No Earned Charges Yet')}</Text>
-              <Text style={styles.emptyRowSub}>{t('msg_no_earned_charges', 'Completed trip charges will appear here.')}</Text>
+            <View style={styles.listContainerCard}>
+              {month.items.length === 0 ? (
+                <View style={styles.emptyRowBox}>
+                  <View style={[styles.emptyIconCircle, { backgroundColor: '#DCFCE7' }]}>
+                    <CheckCircle2 size={26} color="#15803D" strokeWidth={2} />
+                  </View>
+                  <Text style={styles.emptyRowTitle}>{t('title_no_charges_month', 'No finished trips yet')}</Text>
+                  <Text style={styles.emptyRowSub}>{t('msg_no_charges_month', 'Trips you finish in this month appear here.')}</Text>
+                </View>
+              ) : (
+                month.items.map((item, idx) => (
+                  <React.Fragment key={`${item.trip_id}-${item.role}`}>
+                    {idx > 0 && <View style={styles.rowDivider} />}
+                    {/* The app opens only the driver's own trips, not ones they were co-driver on */}
+                    <MonthTripRow item={item} onPress={item.role === 'driver' ? () => openTrip(item.trip_id) : undefined} t={t} language={language} />
+                  </React.Fragment>
+                ))
+              )}
             </View>
-          ) : (
-            earnedTrips.slice(0, 5).map((trip, idx) => (
-              <React.Fragment key={trip.id}>
-                {idx > 0 && <View style={styles.rowDivider} />}
-                <ChargeRowItem item={trip} isUpcoming={false} onPress={() => handleCardPress(trip.id)} t={t} language={language} />
-              </React.Fragment>
-            ))
-          )}
-        </View>
+          </>
+        )}
 
-        {/* 4. Section 2: Upcoming Driver Charges */}
-        <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionTitle}>{t('title_upcoming_driver_charges', 'Upcoming Driver Charges')}</Text>
-          <TouchableOpacity onPress={() => router.push('/trips?tab=Scheduled')} activeOpacity={0.8} style={styles.viewAllBtn}>
-            <Text style={styles.viewAllText}>{t('action_view_all', 'View All')} {language === 'ur' ? '←' : '→'}</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.listContainerCard}>
-          {upcomingTrips.length === 0 ? (
-            <View style={styles.emptyRowBox}>
-              <View style={styles.emptyIconCircle}>
-                <CalendarClock size={26} color="#FA634E" strokeWidth={2} />
-              </View>
-              <Text style={styles.emptyRowTitle}>{t('title_no_upcoming_charges', 'No Upcoming Charges')}</Text>
-              <Text style={styles.emptyRowSub}>{t('msg_no_upcoming_charges', 'Your upcoming trip earnings will appear here.')}</Text>
+        {/* Still to come: only beside this month */}
+        {(isThisMonth || !month) && upcomingTrips.length > 0 ? (
+          <>
+            <View style={styles.sectionHeaderRow}>
+              <Text style={styles.sectionTitle}>{t('title_upcoming_driver_charges', 'Upcoming Driver Charges')}</Text>
+              <TouchableOpacity onPress={() => router.push('/trips?tab=Scheduled')} activeOpacity={0.8} style={styles.viewAllBtn}>
+                <Text style={styles.viewAllText}>{t('action_view_all', 'View All')} {language === 'ur' ? '←' : '→'}</Text>
+              </TouchableOpacity>
             </View>
-          ) : (
-            upcomingTrips.slice(0, 5).map((trip, idx) => (
-              <React.Fragment key={trip.id}>
-                {idx > 0 && <View style={styles.rowDivider} />}
-                <ChargeRowItem item={trip} isUpcoming={true} onPress={() => handleCardPress(trip.id)} t={t} language={language} />
-              </React.Fragment>
-            ))
-          )}
-        </View>
+            <View style={styles.listContainerCard}>
+              {upcomingTrips.slice(0, 5).map((trip, idx) => (
+                <React.Fragment key={trip.id}>
+                  {idx > 0 && <View style={styles.rowDivider} />}
+                  <ChargeRowItem item={trip} isUpcoming onPress={() => openTrip(trip.id)} t={t} language={language} />
+                </React.Fragment>
+              ))}
+            </View>
+          </>
+        ) : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -404,60 +383,19 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     writingDirection: 'ltr',
   },
-  whiteSubContainer: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    flexDirection: 'row',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  subColWithIcon: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  subIconBadge: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  subColTextCol: {
-    flex: 1,
-  },
-  subLabelWhiteBox: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#9898A4',
-  },
-  earnedAmountWhiteBox: {
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: '#15803D',
-    marginTop: 1,
-    writingDirection: 'ltr',
-  },
-  upcomingAmountWhiteBox: {
-    fontSize: 15.5,
-    fontWeight: '700',
-    color: '#FA634E',
-    marginTop: 1,
-    writingDirection: 'ltr',
-  },
-  whiteBoxDivider: {
-    width: 1,
-    height: 34,
-    backgroundColor: '#EEF1F6',
-    marginHorizontal: 10,
-  },
+
+  totalTripsOrange: { fontSize: 14, fontWeight: '600', color: '#FFFFFF', marginTop: 4 },
+  monthStrip: { marginHorizontal: -20, flexGrow: 0 },
+  monthStripContent: { paddingHorizontal: 20, gap: 10 },
+  monthChip: { backgroundColor: '#FFFFFF', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10, minWidth: 92, borderWidth: 1.5, borderColor: '#E2E8F0' },
+  monthChipOn: { backgroundColor: '#3E3C3D', borderColor: '#3E3C3D' },
+  monthChipName: { fontSize: 13, fontWeight: '600', color: '#64748B' },
+  monthChipTotal: { fontSize: 17, fontWeight: '800', color: '#3E3C3D', marginTop: 2 },
+  monthChipTextOn: { color: '#FFFFFF' },
+  dayBox: { width: 44, height: 46, borderRadius: 12, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  dayNum: { fontSize: 17, fontWeight: '800', color: '#3E3C3D', lineHeight: 20 },
+  dayMonth: { fontSize: 11, fontWeight: '600', color: '#64748B' },
+  rowLane: { fontSize: 13, fontWeight: '600', color: '#57534E', marginTop: 2, marginBottom: 2 },
 
   /* Section Header */
   sectionHeaderRow: {

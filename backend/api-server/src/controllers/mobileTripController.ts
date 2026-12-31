@@ -19,6 +19,7 @@ import { calculateBackendTripFinancials } from '../utils/tripFinancials';
 import { splitDelayReason } from '../utils/delayReason';
 import { isUuid } from '../utils/uuid';
 import { deliveryPunctuality, historyFinishedAt } from '../services/driverPerformance';
+import { loadDriverChargeMonths } from '../services/driverPayouts';
 import { canResumeTripLog, countLogSends, knockedOffTripLog, runsAsTripLog, stopPhotosAsSends } from '../services/tripLogState';
 import { isDelayReport } from '../services/timesToCheck';
 import { TRIP_LOG_OPERATION, TRIP_LOG_STATE, TRIP_LOG_UNDO_MINUTES, canUndoTripLogEntry, tripLogEntries, usesTripLog } from '@mercon/shared-types';
@@ -296,6 +297,18 @@ export const getScheduledTrips = async (req: Request, res: Response) => {
 };
 
 /** Fetch details for a specific trip by ID for the logged-in driver. */
+/** GET /mobile/trips/charges — what the logged-in driver earned, month by month, newest first. */
+export const getDriverCharges = async (req: Request, res: Response) => {
+  const driverId = (req as any).user?.driver_id;
+  if (!driverId) return res.status(403).json({ success: false, error: { message: 'Driver not authenticated' } });
+  try {
+    res.json({ success: true, data: { months: await loadDriverChargeMonths(driverId) } });
+  } catch (error) {
+    logger.error({ err: error }, 'getDriverCharges error:');
+    res.status(500).json({ success: false, error: { message: 'Internal server error' } });
+  }
+};
+
 export const getMobileTripDetails = async (req: Request, res: Response) => {
   const driverId = (req as any).user?.driver_id;
   if (!driverId) return res.status(403).json({ success: false, error: { message: 'Driver not authenticated' } });

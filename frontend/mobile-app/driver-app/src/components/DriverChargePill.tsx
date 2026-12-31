@@ -1,9 +1,9 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ViewStyle } from 'react-native';
 import { Wallet, ChevronRight, ChevronLeft } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
-import { useTripHistory } from '../hooks/use-trip-history';
-import { getTripChargeValue, getMonthlyDriverPayout } from '@mercon/mobile-shared/lib/trips';
+import { useDriverCharges } from '../hooks/use-driver-charges';
+import { companyDayKey } from '@mercon/mobile-shared/lib/dates';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 
 interface DriverChargePillProps {
@@ -40,21 +40,18 @@ function DriverChargePillContent({ amount, style }: { amount: number; style?: Vi
   );
 }
 
-function DriverChargePillWithFetchedHistory({ style }: { style?: ViewStyle }) {
-  const { trips: historyList } = useTripHistory();
-
-  const totalEarnings = useMemo(() => {
-    return getMonthlyDriverPayout(historyList);
-  }, [historyList]);
-
-  return <DriverChargePillContent amount={totalEarnings} style={style} />;
+function DriverChargePillThisMonth({ style }: { style?: ViewStyle }) {
+  // This month's total, the same number the charges page opens on.
+  const { months } = useDriverCharges();
+  const month = companyDayKey(new Date()).slice(0, 7);
+  return <DriverChargePillContent amount={months.find((m) => m.month === month)?.earned ?? 0} style={style} />;
 }
 
 export function DriverChargePill({ amount, style }: DriverChargePillProps) {
   if (typeof amount === 'number') {
     return <DriverChargePillContent amount={amount} style={style} />;
   }
-  return <DriverChargePillWithFetchedHistory style={style} />;
+  return <DriverChargePillThisMonth style={style} />;
 }
 
 const styles = StyleSheet.create({

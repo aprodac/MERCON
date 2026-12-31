@@ -87,6 +87,13 @@ export function formatCalendarDate(value: DateInput, empty = '—'): string {
   return d.toLocaleDateString(locale(), { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
+/** "September 2026" (or "Sep 2026") from a "2026-09" month key. */
+export function formatMonth(key: string, short = false): string {
+  const d = toDate(`${key}-01T00:00:00Z`);
+  if (!d) return key;
+  return d.toLocaleDateString(locale(), { month: short ? 'short' : 'long', year: 'numeric', timeZone: 'UTC' });
+}
+
 /** The day something happened, in the company's time zone ("09 Aug 2026"). */
 export function formatDay(value: DateInput, empty = '—'): string {
   const d = toDate(value);
