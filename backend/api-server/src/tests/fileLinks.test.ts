@@ -31,7 +31,7 @@ const NOW = Date.UTC(2026, 9, 4, 8, 20, 0); // 13:50 IST
 
 /** Stub the tables the private-file lookup reads; returns a call counter. */
 function stubPrivate(t: any, privateUrls: string[]) {
-  const orig = { d: prisma.document.findMany, f: prisma.documentFile.findMany, i: prisma.documentImportItem.findMany, fb: prisma.feedback.findMany, lv: prisma.learningVideo.findMany };
+  const orig = { d: prisma.document.findMany, f: prisma.documentFile.findMany, i: prisma.documentImportItem.findMany, fb: prisma.feedback.findMany, fm: prisma.feedbackMessage.findMany, lv: prisma.learningVideo.findMany };
   let calls = 0;
   const match = (args: any) =>
     privateUrls.filter((u) => args.where.OR.some((o: any) => u.endsWith(o.file_url.endsWith))).map((file_url) => ({ file_url }));
@@ -43,7 +43,9 @@ function stubPrivate(t: any, privateUrls: string[]) {
   prisma.documentFile.findMany = (async () => []) as any;
   prisma.documentImportItem.findMany = (async () => []) as any;
   prisma.feedback.findMany = (async (args: any) =>
-    privateUrls.filter((u) => args.where.screenshots.hasSome.includes(u) && u.includes('/feedback-')).map((u) => ({ screenshots: [u] }))) as any;
+    privateUrls.filter((u) => args.where.screenshots.hasSome.includes(u) && u.includes('/feedback-') && !u.includes('/feedback-reply-')).map((u) => ({ screenshots: [u] }))) as any;
+  prisma.feedbackMessage.findMany = (async (args: any) =>
+    privateUrls.filter((u) => args.where.screenshots.hasSome.includes(u) && u.includes('/feedback-reply-')).map((u) => ({ screenshots: [u] }))) as any;
   prisma.learningVideo.findMany = (async (args: any) =>
     privateUrls.filter((u) => args.where.OR[0].video_url.in.includes(u) && u.includes('/training-')).map((video_url) => ({ video_url, thumbnail_url: null }))) as any;
   t.after(() => {
@@ -51,6 +53,7 @@ function stubPrivate(t: any, privateUrls: string[]) {
     prisma.documentFile.findMany = orig.f;
     prisma.documentImportItem.findMany = orig.i;
     prisma.feedback.findMany = orig.fb;
+    prisma.feedbackMessage.findMany = orig.fm;
     prisma.learningVideo.findMany = orig.lv;
     clearPrivateFileCache();
   });
@@ -71,9 +74,10 @@ test('signed links keep the file name last and live 1–2 hours', () => {
 
 test('feedback screenshots are private', async (t) => {
   const shot = 'feedback-6f1c1c1e-0000-4000-8000-000000000001.jpg';
-  stubPrivate(t, [`/uploads/${shot}`]);
+  const inReply = 'feedback-reply-6f1c1c1e-0000-4000-8000-000000000002.jpg';
+  stubPrivate(t, [`/uploads/${shot}`, `/uploads/${inReply}`]);
   prisma.document.findMany = (async () => []) as any;
-  assert.deepEqual([...(await privateFileNames([shot, POD]))], [shot]);
+  assert.deepEqual([...(await privateFileNames([shot, inReply, POD]))].sort(), [shot, inReply].sort());
 });
 
 test('training videos are private', async (t) => {

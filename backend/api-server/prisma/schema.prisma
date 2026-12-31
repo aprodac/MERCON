@@ -2925,15 +2925,36 @@ model Feedback {
   created_by_id  String?   @db.Uuid
   created_by     String
   status         String    @default("Open") // Open | Acknowledged | Fixed
-  reply          String?   @db.Text // Linaul's answer, shown to everyone
+  reply          String?   @db.Text // no longer written: answers are FeedbackMessage rows (old ones were copied there)
   status_by      String?
   acknowledged_at DateTime? @db.Timestamptz
   fixed_at       DateTime? @db.Timestamptz
+  confirmed_at   DateTime? @db.Timestamptz // the sender said the fix works
+  errors         Json? // failed requests and script errors just before sending; superadmins only
   createdAt      DateTime  @default(now()) @db.Timestamptz
   updatedAt      DateTime  @updatedAt @db.Timestamptz
 
+  messages FeedbackMessage[]
+
   @@index([status, createdAt])
   @@index([createdAt])
+}
+
+// The conversation under a feedback: replies from both sides, and each status step.
+model FeedbackMessage {
+  id            String   @id @default(uuid()) @db.Uuid
+  feedbackId    String   @db.Uuid
+  message       String   @default("") @db.Text // empty when it is only a status step or pictures
+  screenshots   String[] @default([])
+  event         String? // Open | Acknowledged | Fixed (Linaul) · Confirmed | Reopened (the sender)
+  from_team     Boolean  @default(false) // written by Linaul
+  created_by_id String?  @db.Uuid
+  created_by    String
+  createdAt     DateTime @default(now()) @db.Timestamptz
+
+  feedback Feedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+
+  @@index([feedbackId, createdAt])
 }
 
 // Training videos: shown in the Help panel of the pages they explain and on /learning.

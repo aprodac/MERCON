@@ -1,4 +1,5 @@
 import axios, { AxiosError } from 'axios';
+import { rememberRequestError } from '@/lib/feedback/recentErrors';
 import { authStore } from '@/store/authStore';
 
 const BASE_URL = import.meta.env.VITE_API_URL || '/api';
@@ -96,6 +97,7 @@ api.interceptors.response.use(
   (error: AxiosError<ApiError>) => {
     const userMessage = extractApiErrorMessage(error);
     (error as any).userMessage = userMessage;
+    rememberRequestError(error);
 
     const errCode = error.response?.data?.error?.code;
     const errMsg = (error.response?.data?.error?.message || '').toLowerCase();

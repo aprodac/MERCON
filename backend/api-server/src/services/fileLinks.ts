@@ -118,12 +118,14 @@ export async function privateFileNames(names: string[], nowMs: number = Date.now
     const batch = unknown.slice(i, i + 200);
     const endsWith = batch.map((n) => ({ file_url: { endsWith: `/${n}` } }));
     const notPublic = { entity_type: { notIn: PUBLIC_DOCUMENT_ENTITY_TYPES } };
-    const [docs, pages, imports, feedback, learning] = await Promise.all([
+    const shots = { screenshots: { hasSome: batch.map((n) => `/uploads/${n}`) } };
+    const [docs, pages, imports, feedback, replies, learning] = await Promise.all([
       prisma.document.findMany({ where: { ...notPublic, OR: endsWith }, select: { file_url: true } }),
       prisma.documentFile.findMany({ where: { document: notPublic, OR: endsWith }, select: { file_url: true } }),
       prisma.documentImportItem.findMany({ where: { OR: endsWith }, select: { file_url: true } }),
       // Feedback screenshots show whatever was on the sender's screen (customers, money).
-      prisma.feedback.findMany({ where: { screenshots: { hasSome: batch.map((n) => `/uploads/${n}`) } }, select: { screenshots: true } }),
+      prisma.feedback.findMany({ where: shots, select: { screenshots: true } }),
+      prisma.feedbackMessage.findMany({ where: shots, select: { screenshots: true } }),
       // Training videos are recorded on real screens (customers, prices).
       prisma.learningVideo.findMany({
         where: { OR: [{ video_url: { in: batch.map((n) => `/uploads/${n}`) } }, { thumbnail_url: { in: batch.map((n) => `/uploads/${n}`) } }] },
@@ -135,7 +137,7 @@ export async function privateFileNames(names: string[], nowMs: number = Date.now
       const name = uploadFileName(row.file_url) ?? row.file_url.split('/').pop() ?? '';
       if (name) found.add(name);
     }
-    for (const url of [...feedback.flatMap((f) => f.screenshots), ...learning.flatMap((v) => [v.video_url, v.thumbnail_url ?? ''])]) {
+    for (const url of [...[...feedback, ...replies].flatMap((f) => f.screenshots), ...learning.flatMap((v) => [v.video_url, v.thumbnail_url ?? ''])]) {
       const name = uploadFileName(url);
       if (name) found.add(name);
     }
