@@ -128,7 +128,7 @@ export function HoverPeek({ unit }: { unit: LiveUnit }) {
           </p>
         )}
         <div className="mt-2 flex gap-3 border-t border-black/[0.06] pt-2 text-[11px] dark:border-white/10">
-          <FeedDot icon={Truck} label="Tracker" fix={unit.vehicle_gps} />
+          <FeedDot icon={Truck} label="Tracker" fix={unit.vehicle_gps && unit.tracker_doubt ? { ...unit.vehicle_gps, fresh: false } : unit.vehicle_gps} />
           <FeedDot icon={Smartphone} label="Phone" fix={unit.driver_gps} />
         </div>
         <p className="mt-1.5 text-[11px] font-medium text-blue-600 dark:text-blue-400">Click for details</p>

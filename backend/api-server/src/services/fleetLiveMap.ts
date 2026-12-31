@@ -139,6 +139,8 @@ export interface LiveUnit {
    * the trip has no phone history to tell.
    */
   stopped_since: string | null;
+  /** The tracker says one place, the trip another (see trackerDoubt); null when they agree. */
+  tracker_doubt: TrackerDoubt | null;
   /** The truck is also on these running trips, with another driver: one of them has the wrong truck. */
   also_on: LiveTripRef[];
   /** This truck has no trip and its usual driver is out in another truck. */
@@ -338,17 +340,71 @@ function tripRank(t: LiveTripRow): number {
   return t.status === 'Scheduled' ? 0 : 1;
 }
 
+/** Still "at the pickup" within this of it. */
+const AT_START_KM = 40;
+/** Only for trips whose next stop is at least this far from the pickup. */
+const FAR_STOP_KM = 100;
+/** No phone to compare with: how long a truck may sit at the pickup before the map asks. */
+const DOUBT_AFTER_H = 4;
+/** No truck covers more than this in an hour, in a straight line. */
+const MAX_TRUCK_KPH = 120;
+
+export interface TrackerDoubt {
+  /** The pickup the tracker is still at. */
+  near: string | null;
+  /** When the trip set off. */
+  started_at: string;
+  /** The driver's phone has left it, so the phone places the truck. */
+  phone_moved: boolean;
+}
+
+/**
+ * A tracker that reports happily from the pickup while the trip is hours down
+ * the road (30 Dec: DSA-3078 "Live" in Riyadh, 14 h into TRP-0801 to Al Bahah).
+ * Either the tracker is stuck, or the trip has the wrong truck on it.
+ *  - The phone was last somewhere the truck could not have driven back from: the phone is right.
+ *  - No word from the phone: we can't tell, so only say so. Not when the phone was
+ *    lately at the pickup too, nor once there was time to go and come back.
+ */
+export function trackerDoubt(trip: LiveTripRow | undefined, vehicle: LiveGpsFix | null, driver: LiveGpsFix | null, now: number): TrackerDoubt | null {
+  if (!trip || !vehicle || !isOnTheRoad(trip as LiveTripRow & { status: TripStatus })) return null;
+  const stops = [...trip.stops].sort((a, b) => a.stop_sequence - b.stop_sequence);
+  const first = stops[0];
+  const next = stops.find((s) => !s.actual_arrival);
+  if (!first || !next || !validCoord(first.location_lat, first.location_lng) || !validCoord(next.location_lat, next.location_lng)) return null;
+  const setOff = first.actual_departure ?? trip.actual_start ?? first.actual_arrival;
+  if (!setOff) return null;
+
+  const start = { lat: first.location_lat!, lng: first.location_lng! };
+  const legKm = haversineMeters(start, { lat: next.location_lat!, lng: next.location_lng! }) / 1000;
+  if (legKm < FAR_STOP_KM || haversineMeters(start, vehicle) / 1000 > AT_START_KM) return null;
+
+  const left = new Date(setOff).getTime();
+  const out = { near: first.location_name, started_at: iso(new Date(setOff))! };
+  const phoneAt = driver ? new Date(driver.recorded_at).getTime() : 0;
+  if (driver && phoneAt >= left) {
+    const apartKm = haversineMeters(vehicle, driver) / 1000;
+    const apartH = Math.abs(new Date(vehicle.recorded_at).getTime() - phoneAt) / 3_600_000;
+    if (apartKm > 2 * AT_START_KM) return apartKm > MAX_TRUCK_KPH * apartH ? { ...out, phone_moved: true } : null;
+    if (now - phoneAt < DOUBT_AFTER_H * 3_600_000) return null;
+  }
+  const hours = (now - left) / 3_600_000;
+  const thereAndBackH = (2 * legKm) / 80;
+  return hours >= DOUBT_AFTER_H && hours < thereAndBackH ? { ...out, phone_moved: false } : null;
+}
+
 function finishUnit(
   base: Pick<LiveUnit, 'key' | 'vehicle' | 'driver' | 'trip'>,
   vehicle_gps: LiveGpsFix | null,
   driver_gps: LiveGpsFix | null,
   stoppedSince: Date | null = null,
-  extra: { also_on?: LiveTripRef[]; driver_away?: LiveTripRef | null } = {},
+  extra: { also_on?: LiveTripRef[]; driver_away?: LiveTripRef | null; doubt?: TrackerDoubt | null } = {},
 ): LiveUnit {
   const also_on = extra.also_on ?? [];
   // On two trips we don't know which phone is in the cab: only the truck's own tracker places it.
-  const position = pickPosition(vehicle_gps, also_on.length && vehicle_gps ? null : driver_gps);
-  const vLive = !!vehicle_gps?.fresh;
+  const doubt = also_on.length ? null : extra.doubt ?? null;
+  const position = pickPosition(doubt?.phone_moved ? null : vehicle_gps, also_on.length && vehicle_gps ? null : driver_gps);
+  const vLive = !!vehicle_gps?.fresh && !doubt?.phone_moved;
   const dLive = !!driver_gps?.fresh;
   const feed: LiveFeed = vLive && dLive ? 'both' : vLive ? 'vehicle' : dLive ? 'driver' : 'none';
   const motion: LiveMotion = !position
@@ -362,7 +418,7 @@ function finishUnit(
   // Only a running trip standing still has a stop worth timing.
   const running = !!base.trip && base.trip.phase !== 'upcoming';
   const stopped_since = running && motion === 'idle' && stoppedSince ? iso(stoppedSince) : null;
-  return { ...base, vehicle_gps, driver_gps, position, feed, motion, feeds_gap_m, stopped_since, also_on, driver_away: extra.driver_away ?? null };
+  return { ...base, vehicle_gps, driver_gps, position, feed, motion, feeds_gap_m, stopped_since, tracker_doubt: doubt, also_on, driver_away: extra.driver_away ?? null };
 }
 
 export function buildLiveUnits(
@@ -398,6 +454,8 @@ export function buildLiveUnits(
 
   for (const v of input.vehicles) {
     const trip = tripByVehicle.get(v.id);
+    const vFix = vehicleFix(v, now);
+    const dFix = trip ? driverFix(locByTrip.get(trip.id), now) : null;
     // The trip's driver is who is actually in the cab; the standing assignment is the fallback.
     const driver = trip?.driver ?? v.assignedDriver ?? null;
     const away = !trip && v.assignedDriver ? outWith.get(v.assignedDriver.id) : undefined;
@@ -418,10 +476,10 @@ export function buildLiveUnits(
           driver: driverOut(driver),
           trip: tripOut(trip),
         },
-        vehicleFix(v, now),
-        trip ? driverFix(locByTrip.get(trip.id), now) : null,
+        vFix,
+        dFix,
         trip ? locByTrip.get(trip.id)?.stoppedSince ?? null : null,
-        { also_on: (shared.get(v.id) ?? []).slice(1).map(refOf), driver_away: away ? refOf(away) : null },
+        { also_on: (shared.get(v.id) ?? []).slice(1).map(refOf), driver_away: away ? refOf(away) : null, doubt: trackerDoubt(trip, vFix, dFix, now) },
       ),
     );
   }

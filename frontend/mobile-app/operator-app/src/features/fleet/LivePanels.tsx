@@ -27,7 +27,7 @@ import type { ViewerItem } from '../trips/details/components/MediaViewer';
 import { initialsOf, niceName } from '../trips/create/components/ui';
 import type { makeTime } from '../trips/list/tripListModel';
 import { TONE, unitTone } from './FleetMap';
-import { agoText, formatDuration, formatKm, liveStopLabel, MOTION_LABEL, nextStop, phoneMissing, punctuality, trackerMissing, type EtaInfo } from './fleetModel';
+import { agoText, formatDuration, formatKm, liveStopLabel, MOTION_LABEL, nextStop, phoneMissing, punctuality, trackerDoubtText, trackerMissing, type EtaInfo } from './fleetModel';
 import type { MapTheme } from './mapStyle';
 
 type Time = ReturnType<typeof makeTime>;
@@ -255,10 +255,15 @@ export function UnitDetails({ unit, now, f, theme, halts, media, onOpenMedia, on
   return (
     <View style={{ gap: 10, marginTop: 10 }}>
       <View style={x.feeds}>
-        <FeedTile g={g} icon={Truck} label="Truck tracker" fix={unit.vehicle_gps} missing={trackerMissing(unit)} now={now} />
+        <FeedTile g={g} icon={Truck} label="Truck tracker" fix={unit.vehicle_gps} missing={trackerMissing(unit)} now={now} doubt={!!unit.tracker_doubt} />
         <FeedTile g={g} icon={Smartphone} label="Driver app" fix={unit.driver_gps} missing={phoneMissing(unit)} now={now} />
       </View>
-      {unit.feeds_gap_m != null && unit.feeds_gap_m > 1000 ? (
+      {unit.tracker_doubt ? (
+        <View style={x.apart}>
+          <TriangleAlert size={14} color="#B45309" />
+          <Text style={[x.apartText, { flexShrink: 1 }]}>{trackerDoubtText(unit.tracker_doubt, now)}</Text>
+        </View>
+      ) : unit.feeds_gap_m != null && unit.feeds_gap_m > 1000 ? (
         <View style={x.apart}>
           <TriangleAlert size={14} color="#B45309" />
           <Text style={x.apartText}>Tracker and phone are {formatKm(unit.feeds_gap_m / 1000)} apart</Text>
@@ -450,8 +455,8 @@ function Thumbs({ items, title, f, g, onOpenMedia }: { items: TripMediaItem[]; t
   );
 }
 
-function FeedTile({ icon: Icon, label, fix, missing, now, g }: { icon: typeof Truck; label: string; fix: LiveGpsFix | null; missing: string; now: number; g: Glass }) {
-  const state = !fix ? 'none' : fix.fresh ? 'live' : 'stale';
+function FeedTile({ icon: Icon, label, fix, missing, now, g, doubt }: { icon: typeof Truck; label: string; fix: LiveGpsFix | null; missing: string; now: number; g: Glass; doubt?: boolean }) {
+  const state = !fix ? 'none' : doubt ? 'doubt' : fix.fresh ? 'live' : 'stale';
   return (
     <View style={[x.feed, { borderColor: g.border }]}>
       <View style={x.feedHead}>
@@ -459,8 +464,8 @@ function FeedTile({ icon: Icon, label, fix, missing, now, g }: { icon: typeof Tr
         <Text style={[x.feedLabel, { color: g.muted }]}>{label}</Text>
       </View>
       <View style={x.feedHead}>
-        <View style={[x.chipDot, { backgroundColor: state === 'live' ? '#10B981' : state === 'stale' ? '#F59E0B' : '#CBD5E1' }]} />
-        <Text style={[x.feedValue, { color: state === 'none' ? g.muted : g.fg }]}>{state === 'live' ? 'Live' : state === 'stale' ? agoText(fix!.recorded_at, now) : missing}</Text>
+        <View style={[x.chipDot, { backgroundColor: state === 'live' ? '#10B981' : state === 'none' ? '#CBD5E1' : '#F59E0B' }]} />
+        <Text style={[x.feedValue, { color: state === 'none' ? g.muted : g.fg }]}>{state === 'live' ? 'Live' : state === 'doubt' ? 'Check tracker' : state === 'stale' ? agoText(fix!.recorded_at, now) : missing}</Text>
       </View>
     </View>
   );

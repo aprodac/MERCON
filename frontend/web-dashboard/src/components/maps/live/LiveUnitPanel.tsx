@@ -5,9 +5,10 @@ import { Button } from '@/components/ui/button';
 import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
 import { resolveFileUrl } from '@/lib/documents';
 import { cn } from '@/lib/utils';
-import { formatDuration, formatKm, MOTION_LABEL, nextStop, phoneMissing, punctuality, stopLabel, timeAgo, trackerMissing, unitNote, unitTitle, type EtaInfo } from '@/lib/fleetLive';
+import { formatDuration, formatKm, MOTION_LABEL, nextStop, offSince, phoneMissing, punctuality, stopLabel, timeAgo, trackerMissing, unitNote, unitTitle, type EtaInfo } from '@/lib/fleetLive';
 import { fleetLiveService, type LiveGpsFix, type LiveMediaItem, type LiveUnit } from '@/services/fleetLiveService';
 import { liveStopDue } from '@mercon/shared-types';
+import { formatInDeploymentTz, useDeploymentTimezone } from '@/lib/datetime';
 import { MediaViewer, StopMediaStrip } from './TripMedia';
 import { TONE, unitTone } from './liveMapStyle';
 
@@ -33,6 +34,8 @@ interface Props {
 export function LiveUnitPanel({ unit, eta, formatTime, compact, onClose, onShare, onShowRoute, expanded, onToggleExpand, pov, onTogglePov }: Props) {
   const tone = TONE[unitTone(unit)];
   const stop = nextStop(unit);
+  const tz = useDeploymentTimezone();
+  const since = (iso: string) => offSince(iso, (d, pattern) => formatInDeploymentTz(d, tz, pattern));
   const p = punctuality(eta?.lateByMin ?? null);
   const [viewer, setViewer] = useState<{ items: LiveMediaItem[]; index: number; title: string } | null>(null);
 
@@ -61,7 +64,9 @@ export function LiveUnitPanel({ unit, eta, formatTime, compact, onClose, onShare
           <MotionChip unit={unit} />
         </div>
         <p className="truncate text-xs text-muted-foreground">
-          {unit.vehicle?.asset_type ?? 'Driver phone'} · {unit.position ? `GPS ${timeAgo(unit.position.recorded_at)}` : 'no GPS yet'}
+          {unit.motion === 'stale' && unit.position
+            ? <span className="font-medium text-amber-700 dark:text-amber-300">GPS off since {since(unit.position.recorded_at)} · {timeAgo(unit.position.recorded_at)}</span>
+            : <>{unit.vehicle?.asset_type ?? 'Driver phone'} · {unit.position ? `GPS ${timeAgo(unit.position.recorded_at)}` : 'no GPS yet'}</>}
           {unit.motion === 'moving' && unit.position?.speed_kph != null && ` · ${Math.round(unit.position.speed_kph)} km/h`}
         </p>
       </div>
@@ -158,8 +163,8 @@ export function LiveUnitPanel({ unit, eta, formatTime, compact, onClose, onShare
 
         {/* GPS feeds */}
         <div className="grid grid-cols-2 gap-2">
-          <FeedTile icon={Truck} label="Truck tracker" fix={unit.vehicle_gps} missing={trackerMissing(unit)} />
-          <FeedTile icon={Smartphone} label="Driver app" fix={unit.driver_gps} missing={phoneMissing(unit)} />
+          <FeedTile icon={Truck} label="Truck tracker" fix={unit.vehicle_gps} missing={trackerMissing(unit)} since={since} doubt={!!unit.tracker_doubt} />
+          <FeedTile icon={Smartphone} label="Driver app" fix={unit.driver_gps} missing={phoneMissing(unit)} since={since} />
         </div>
         {unit.feeds_gap_m != null && unit.feeds_gap_m > 1000 && (
           <p className="flex items-center gap-1.5 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-300">
@@ -276,17 +281,17 @@ export function MotionChip({ unit }: { unit: LiveUnit }) {
   );
 }
 
-function FeedTile({ icon: Icon, label, fix, missing }: { icon: typeof Truck; label: string; fix: LiveGpsFix | null; missing: string }) {
-  const state = !fix ? 'none' : fix.fresh ? 'live' : 'stale';
+function FeedTile({ icon: Icon, label, fix, missing, since, doubt }: { icon: typeof Truck; label: string; fix: LiveGpsFix | null; missing: string; since: (iso: string) => string; doubt?: boolean }) {
+  const state = !fix ? 'none' : doubt ? 'doubt' : fix.fresh ? 'live' : 'stale';
   return (
     <div className="rounded-xl border border-black/[0.06] px-2.5 py-2 dark:border-white/10">
       <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
         <Icon className="size-3.5" /> {label}
       </div>
       <div className="mt-0.5 flex items-center gap-1.5 text-xs font-medium">
-        <span className={cn('size-1.5 rounded-full', state === 'live' ? 'bg-emerald-500' : state === 'stale' ? 'bg-amber-500' : 'bg-slate-300 dark:bg-slate-600')} />
+        <span className={cn('size-1.5 rounded-full', state === 'live' ? 'bg-emerald-500' : state === 'none' ? 'bg-slate-300 dark:bg-slate-600' : 'bg-amber-500')} />
         <span className={state === 'none' ? 'text-muted-foreground' : 'text-foreground'}>
-          {state === 'live' ? 'Live' : state === 'stale' ? timeAgo(fix!.recorded_at) : missing}
+          {state === 'live' ? 'Live' : state === 'doubt' ? 'Check tracker' : state === 'stale' ? `Off since ${since(fix!.recorded_at)}` : missing}
         </span>
       </div>
     </div>

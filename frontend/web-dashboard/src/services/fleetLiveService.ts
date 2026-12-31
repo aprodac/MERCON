@@ -1,3 +1,4 @@
+import type { TrackerDoubt } from '@mercon/shared-types';
 import { api, ApiResponse } from '@/lib/api';
 
 /** Mirrors `LiveUnit` in backend/api-server/src/services/fleetLiveMap.ts. */
@@ -71,6 +72,8 @@ export interface LiveUnit {
   feed: LiveFeed;
   motion: LiveMotion;
   feeds_gap_m: number | null;
+  /** The tracker is still at the pickup while the trip is on the road. Absent from an older API. */
+  tracker_doubt?: TrackerDoubt | null;
   /** The truck is also on these running trips with another driver: one has the wrong truck. Absent from an older API. */
   also_on?: LiveTripRef[];
   /** This truck has no trip and its usual driver is out in another truck. */

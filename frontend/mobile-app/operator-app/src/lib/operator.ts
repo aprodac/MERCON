@@ -428,6 +428,8 @@ export interface LiveUnit {
   vehicle_gps: LiveGpsFix | null;
   driver_gps: LiveGpsFix | null;
   position: (LiveGpsFix & { source: 'vehicle' | 'driver' }) | null;
+  /** The tracker is still at the pickup while the trip is on the road (servers from 30 Dec; absent before). */
+  tracker_doubt?: { near: string | null; started_at: string; phone_moved: boolean } | null;
   feeds_gap_m?: number | null;
   /** Which GPS feeds are live, and whether the truck is moving (same as the web live map). */
   feed?: 'both' | 'vehicle' | 'driver' | 'none';
