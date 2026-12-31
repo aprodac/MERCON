@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isValidDriverLicence, isValidDriverPhone, normalizeSaudiPlate } from '@mercon/shared-types';
+import { isValidDriverLicence, isValidDriverPhone, LEARNING_APPS, normalizeSaudiPlate } from '@mercon/shared-types';
 
 /** Heaviest payload a truck in this fleet can carry (40 ft trailer ≈ 30 t) — anything above is a typo. */
 const MAX_PAYLOAD_KG = 60000;
@@ -880,6 +880,30 @@ export const feedbackMessageBody = z.object({
   message: z.string().trim().max(4000).default(''),
   event: z.enum(['Open', 'Acknowledged', 'Fixed', 'Confirmed', 'Reopened']).optional(),
 });
+
+const learningFields = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(2000),
+  app: z.enum(LEARNING_APPS),
+  pages: z.array(z.string().regex(/^[a-z0-9-]{1,60}$/)).max(40),
+  steps: z.array(z.object({ at: z.number().int().min(0).max(86400), title: z.string().trim().min(1).max(200) })).max(60),
+});
+
+/** A multipart field holding JSON. */
+const jsonField = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((v) => { try { return typeof v === 'string' ? JSON.parse(v) : v; } catch { return v; } }, schema);
+
+/** Multipart fields of POST /learning; the video comes as a file. */
+export const createLearningVideoBody = z.object({
+  title: learningFields.shape.title,
+  description: learningFields.shape.description.default(''),
+  app: learningFields.shape.app.default('web'),
+  pages: jsonField(learningFields.shape.pages.default([])),
+  steps: jsonField(learningFields.shape.steps.default([])),
+});
+
+export const updateLearningVideoBody = learningFields.partial();
+export const watchLearningVideoBody = z.object({ watched: z.boolean() });
 
 export const clientErrorBody = z.object({
   message: z.string().trim().min(1).max(2000),

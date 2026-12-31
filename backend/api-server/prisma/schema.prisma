@@ -2957,6 +2957,33 @@ model FeedbackMessage {
   @@index([feedbackId, createdAt])
 }
 
+// Training videos: shown in the Help panel of the pages they explain and on /learning.
+model LearningVideo {
+  id               String          @id @default(uuid()) @db.Uuid
+  title            String
+  description      String          @default("") @db.Text
+  app              String          @default("web") // web | operator | driver: the app it shows
+  pages            String[]        @default([]) // dashboard page ids from the web navigation
+  steps            Json            @default("[]") // [{ at: seconds, title }]
+  video_url        String // "/uploads/<file>", served through signed links only
+  thumbnail_url    String?
+  duration_seconds Int             @default(0)
+  created_by       String
+  createdAt        DateTime        @default(now()) @db.Timestamptz
+  updatedAt        DateTime        @updatedAt @db.Timestamptz
+  watches          LearningWatch[]
+}
+
+model LearningWatch {
+  video_id   String        @db.Uuid
+  user_id    String        @db.Uuid
+  watched_at DateTime      @default(now()) @db.Timestamptz
+  video      LearningVideo @relation(fields: [video_id], references: [id], onDelete: Cascade)
+
+  @@id([video_id, user_id])
+  @@index([user_id])
+}
+
 // -----------------------------------------
 // 22. MASTER DATA TAXONOMY & VEHICLE COMPATIBILITY
 // -----------------------------------------

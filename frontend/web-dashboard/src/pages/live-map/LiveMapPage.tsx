@@ -8,6 +8,8 @@ import { toast } from 'sonner';
 import FleetCommandMap, { type MapArea, type PreviewTrip } from '@/components/maps/live/FleetCommandMap';
 import { GLASS } from '@/components/maps/live/LiveUnitPanel';
 import { TONE } from '@/components/maps/live/liveMapStyle';
+import HelpButton from '@/components/learning/HelpButton';
+import HelpPanel from '@/components/learning/HelpPanel';
 import FeedbackDialog from '@/components/feedback/FeedbackDialog';
 import { openFeedback } from '@/lib/feedback/feedback';
 import ConfirmModal from '@/components/ui/ConfirmModal';
@@ -731,6 +733,7 @@ export default function LiveMapPage() {
           areas={findTruckTrip ? findTruckArea : placeResults?.areas}
           insetLeft={insetLeft}
           topRight={<>
+            <HelpButton className={cn('text-xs font-medium hover:bg-white dark:hover:bg-slate-900', GLASS)} />
             <button
               type="button"
               onClick={openFeedback}
@@ -847,6 +850,7 @@ export default function LiveMapPage() {
         trip={manualAssignTrip}
         onSaved={() => { invalidateTrips(); endAssign(); }}
       />
+      <HelpPanel floating />
       <FeedbackDialog />
     </div>
   );
