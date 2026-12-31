@@ -19,7 +19,8 @@ import { getUploadDir } from '../middlewares/upload';
 import { splitDetails } from '../utils/invoiceLineText';
 
 export interface TaxInvoiceLine {
-  date: Date | null;
+  /** A Date, or the day itself as YYYY-MM-DD. */
+  date: Date | string | null;
   description: string;
   awb: string | null;
   rate: number;
@@ -64,6 +65,8 @@ export interface TaxInvoiceInput {
   };
   banks: { name: string; accountNumber: string | null; iban: string | null }[];
   lines: TaxInvoiceLine[];
+  /** First and last day billed (YYYY-MM-DD): "Invoice for the period of 01-March-2026 to 31-March-2026". */
+  period?: { from: string; to: string } | null;
   timezone: string;
 }
 
@@ -99,12 +102,13 @@ function parts(d: Date, tz: string) {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d).map((x) => [x.type, x.value]));
   return { y: p.year, m: p.month, d: p.day };
 }
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 /** 27/Jul/2026 — the invoice date as on their invoice. */
 const longDay = (d: Date, tz: string) => { const p = parts(d, tz); return `${p.d}/${MONTHS[Number(p.m) - 1]}/${p.y}`; };
 /** 27/07/2026 */
 const slashDay = (d: Date, tz: string) => { const p = parts(d, tz); return `${p.d}/${p.m}/${p.y}`; };
 /** 01-06-2026 — the line dates. */
-const dashDay = (d: Date, tz: string) => { const p = parts(d, tz); return `${p.d}-${p.m}-${p.y}`; };
+const dashDay = (d: Date | string, tz: string) => { if (typeof d === 'string') return d.split('-').reverse().join('-'); const p = parts(d, tz); return `${p.d}-${p.m}-${p.y}`; };
 
 /**
  * ZATCA's QR (tags 1–5, TLV, base64): seller name, VAT number, timestamp, total with VAT, VAT.
@@ -300,9 +304,26 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
     doc.font(EN).fontSize(DETAIL_SIZE);
     return Math.min(DETAIL_MAX_H, doc.heightOfString(details, { width: descW }));
   };
+  /** A long description gets smaller (to 7.5pt), then takes a second line: never cut short. */
+  const DESC_LINE = 9.5;
+  const mainText = (main: string) => {
+    const text = main.toUpperCase();
+    let size = 8.8;
+    doc.font(EN).fontSize(size);
+    while (size > 7.5 && doc.widthOfString(text) > descW) doc.fontSize((size -= 0.1));
+    if (doc.widthOfString(text) <= descW) return { size, lines: [text] };
+    const out: string[] = [];
+    let cur = '';
+    for (const w of text.split(' ')) {
+      if (cur && doc.widthOfString(`${cur} ${w}`) > descW) { out.push(cur); cur = w; } else cur = cur ? `${cur} ${w}` : w;
+    }
+    out.push(cur);
+    return { size, lines: out.length > 3 ? [...out.slice(0, 2), out.slice(2).join(' ')] : out };
+  };
+  const extraH = (main: string) => (mainText(main).lines.length - 1) * DESC_LINE;
   const rowH = (l: TaxInvoiceLine) => {
-    const { details } = splitDetails(l.description);
-    return details ? Math.ceil(15.5 + detailH(details) + 3) : ROW_H;
+    const { main, details } = splitDetails(l.description);
+    return (details ? Math.ceil(15.5 + detailH(details) + 3) : ROW_H) + extraH(main);
   };
 
   const tableHead = (y: number) => {
@@ -321,7 +342,7 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
     const cells: Record<string, string> = {
       no: String(n),
       date: l.date ? dashDay(l.date, tz) : '',
-      desc: main.toUpperCase(),
+      desc: '',
       awb: l.awb ?? '',
       rate: num(l.rate),
       qty: num(l.quantity, Number.isInteger(l.quantity) ? 0 : 2),
@@ -332,19 +353,26 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
     COLS.forEach((c, i) => {
       doc.font(EN).fontSize(8.8).fillColor(INK);
       const text = cells[c.key];
-      if (c.key === 'desc' || c.key === 'awb') doc.text(text, xs[i] + 4, y + 4, { width: c.w - 8, align: 'left', lineBreak: false, ellipsis: true, height: ROW_H });
+      if (c.key === 'desc') {
+        const t = mainText(main);
+        t.lines.forEach((part, k) => line(part, xs[i] + 4, y + 12 + k * DESC_LINE, t.size, { width: c.w - 8 }));
+      } else if (c.key === 'awb') doc.text(text, xs[i] + 4, y + 4, { width: c.w - 8, align: 'left', lineBreak: false, ellipsis: true, height: ROW_H });
       // Figures shrink to fit their column rather than lose digits
       else line(text, xs[i] + 4, y + 12, 8.8, { width: c.w - 8, align: c.align });
     });
     if (details) {
       const d = COLS.findIndex((c) => c.key === 'desc');
-      doc.font(EN).fontSize(DETAIL_SIZE).fillColor('#555555').text(details, xs[d] + 4, y + 15.5, { width: descW, ellipsis: true, height: detailH(details) + 1 });
+      doc.font(EN).fontSize(DETAIL_SIZE).fillColor('#555555').text(details, xs[d] + 4, y + 15.5 + extraH(main), { width: descW, ellipsis: true, height: detailH(details) + 1 });
       doc.fillColor(INK);
     }
   };
 
   /* ───────── Totals and the bottom boxes ───────── */
   const TOTALS_H = 236;
+  /** Under the last row, in the description column, as on their invoices. */
+  const longDate = (d: string) => { const [yy, mm, dd] = d.split('-'); return `${dd}-${MONTH_NAMES[Number(mm) - 1]}-${yy}`; };
+  const periodText = input.period ? [`Invoice for the period of ${longDate(input.period.from)}`, `to ${longDate(input.period.to)}`] : [];
+  const PERIOD_H = periodText.length ? 30 : 0;
   const totalsBlock = (y: number) => {
     // "Total" row with the amount before VAT ending under the Rate column, like their sheet
     box(L, y, R - L, 18);
@@ -448,7 +476,7 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
       return k;
     };
     const rowsRoom = fit(bottomLimit);
-    const lastRoom = fit(bottomLimit - TOTALS_H);
+    const lastRoom = fit(bottomLimit - TOTALS_H - PERIOD_H);
     const remaining = lines.length - i;
     const isLast = remaining <= lastRoom;
     // Keep at least one row for the page with the totals, so it never shows an empty table.
@@ -457,6 +485,7 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
     for (let k = 0; k < take; k++, i++) { lineRow(i + 1, lines[i], rowY); rowY += rowH(lines[i]); }
     const tableBottom = isLast ? bottomLimit - TOTALS_H : bottomLimit;
     columnRules(top + HEAD_H, tableBottom);
+    if (isLast) periodText.forEach((t, k) => line(t, xs[2] + 4, rowY + 15 + k * 11, 8.5, { bold: true, width: descW }));
     if (!isLast) rule(L, tableBottom, R, tableBottom);
     else totalsBlock(tableBottom);
     drawRules();
@@ -465,24 +494,4 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
     if (page > 60) break;
   }
   doc.end();
-}
-
-/* ───────── Description in their style ───────── */
-
-/** "10 TON RUH TO JED", "10 TON RUH TO RUH (ROUND TRIP)", "10 TON RUH TO BUR & HAIL". */
-export function tripLineDescription(trip: {
-  size: string | null;
-  stops: { type: string; code: string | null; name: string | null }[];
-}): string | null {
-  const place = (s: { code: string | null; name: string | null }) => (s.code || s.name || '').trim();
-  const stops = trip.stops.filter((s) => place(s));
-  if (stops.length < 2) return null;
-  const from = place(stops[0]);
-  const drops = stops.slice(1).filter((s) => s.type !== 'Rest' && s.type !== 'Refuel').map(place);
-  const last = drops[drops.length - 1];
-  const round = last && last.toUpperCase() === from.toUpperCase();
-  const between = (round ? drops.slice(0, -1) : drops).filter((d, idx, a) => d.toUpperCase() !== from.toUpperCase() && a.indexOf(d) === idx);
-  const to = round ? (between.length ? `${between.join(' & ')}` : from) : between.join(' & ');
-  const size = (trip.size ?? '').trim();
-  return `${size ? `${size} ` : ''}${from} TO ${to}${round ? ' (ROUND TRIP)' : ''}`.toUpperCase();
 }

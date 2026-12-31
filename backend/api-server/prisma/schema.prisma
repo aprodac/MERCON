@@ -198,6 +198,8 @@ model Customer {
   vat_number               String?
   billing_address          String?  @db.Text
   attention                String?
+  /// How this customer's invoices print their trips, as last chosen: TRIPS | MONTHLY | EACH (utils/invoiceRows.ts).
+  invoice_style            String?
   // National address and CR for ZATCA e-invoices (buyer address is mandatory on B2B invoices: BR-KSA-63)
   cr_number                String?
   building_number          String?
@@ -1760,6 +1762,10 @@ model Invoice {
   terms        String?
   // The customer's purchase order number, printed as "PO No" on the tax invoice.
   po_number    String?
+  /// How the trips are printed: TRIPS | MONTHLY | EACH (utils/invoiceRows.ts). Null on older invoices.
+  line_style   String?
+  /// Trucks / monthly price typed for a quotation's month: { "<quotationId>|2026-10": { trucks, price } }
+  line_options Json?
   // ZATCA e-invoice: what was sent and what ZATCA answered (null until submitted)
   zatca_uuid         String?   @db.Uuid
   zatca_icv          Int?
@@ -1822,6 +1828,11 @@ model InvoiceLine {
   // VAT on this line (e.g. 15, or 0 for zero-rated international freight)
   tax_rate    Decimal  @default(0) @db.Decimal(5, 2)
   tax_amount  Decimal  @default(0) @db.Decimal(12, 2)
+
+  /// The printed row this trip is on: lines with the same number print (and go to ZATCA) as one.
+  row_no    Int?
+  row_label String?
+  row_qty   Float?
 
   createdAt   DateTime @default(now()) @db.Timestamptz
 

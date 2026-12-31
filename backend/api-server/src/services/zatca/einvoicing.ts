@@ -14,6 +14,8 @@
  */
 import crypto from 'crypto';
 import { Prisma, type Customer, type ZatcaConfig } from '@prisma/client';
+import { loadPrintedRows } from '../invoiceRows';
+import type { PrintedRow } from '../../utils/invoiceRows';
 import { prisma } from '../../db';
 import { openSecret } from '../secrets/secretBox';
 import { signDocument, qrFromXml } from './signing';
@@ -200,8 +202,9 @@ const zatcaFields = (o: Outcome) => ({
   zatca_messages: o.messages as unknown as Prisma.InputJsonValue, zatca_submitted_at: new Date(),
 });
 
-function linesFrom(rows: { description: string; quantity: number | Prisma.Decimal; rate: Prisma.Decimal; amount: Prisma.Decimal; tax_rate: Prisma.Decimal; tax_amount: Prisma.Decimal }[]): ZatcaLine[] {
-  return rows.map((l) => ({ name: l.description, quantity: Number(l.quantity), price: Number(l.rate), net: Number(l.amount), taxPercent: Number(l.tax_rate), tax: Number(l.tax_amount) }));
+/** The rows on the printed invoice, so the e-invoice and the paper always say the same. */
+function linesFrom(rows: PrintedRow[]): ZatcaLine[] {
+  return rows.map((l) => ({ name: l.description, quantity: l.quantity, price: l.rate, net: l.amount, taxPercent: l.taxRate, tax: l.taxAmount }));
 }
 
 /**
@@ -222,11 +225,13 @@ export async function submitInvoiceToZatca(invoiceId: string): Promise<Outcome |
   if (!simplified && live.invoiceTypes[0] !== '1') throw new ZatcaRejectedError('This ZATCA certificate only covers simplified (B2C) invoices.', []);
   const supply = inv.lines.map((l) => l.trip?.actual_end ?? l.trip?.actual_start ?? l.trip?.planned_start).filter((d): d is Date => !!d).sort((a, b) => b.getTime() - a.getTime())[0];
 
+  const printed = await loadPrintedRows(inv.id);
+
   try {
     const outcome = await submitChained((icv, pih, uuid) => ({
       kind: 'invoice', simplified, number: inv.ref_id ?? inv.id.slice(0, 8), uuid, issuedAt: new Date(), supplyDate: supply ?? inv.invoice_date,
       currency: 'SAR', icv, previousHash: pih, purchaseOrder: inv.po_number, note: inv.notes,
-      seller: sellerParty(live), buyer: buyerParty(inv.customer), lines: linesFrom(inv.lines),
+      seller: sellerParty(live), buyer: buyerParty(inv.customer), lines: linesFrom(printed.rows),
     }));
     await prisma.invoice.update({ where: { id: inv.id }, data: zatcaFields(outcome) });
     return outcome;

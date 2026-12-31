@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, Loader2, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
-import type { AccountingPeriod, Invoice } from '@mercon/shared-types';
+import type { AccountingPeriod, Invoice, InvoiceRow } from '@mercon/shared-types';
 
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
@@ -63,7 +63,7 @@ export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | 
   const split = splitCredit(figures.total, balance);
   const creditedKeys = new Set(lines.map((l) => l.description));
 
-  const addFromInvoiceLine = (l: NonNullable<Invoice['lines']>[number]) =>
+  const addFromInvoiceLine = (l: InvoiceRow) =>
     setLines((cur) => [...cur, { key: newKey(), description: l.description, amount: String(Number(l.amount)), taxRate: String(Number(l.tax_rate ?? rate)) }]);
   const change = (key: string, patch: Partial<CreditLineDraft>) => setLines((cur) => cur.map((l) => (l.key === key ? { ...l, ...patch } : l)));
 
@@ -96,7 +96,7 @@ export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | 
     }
   };
 
-  const invLines = inv?.lines ?? [];
+  const invLines = inv?.rows ?? [];
   return (
     <Sheet open={open} onOpenChange={(o) => !saving && onOpenChange(o)}>
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-[600px]">
@@ -131,16 +131,16 @@ export function CreditNoteSheet({ invoice, onOpenChange }: { invoice: Invoice | 
                   Everything left · {formatMoney(creditable)}
                 </button>
               )}
-              {invLines.slice(0, 12).map((l) => (
+              {invLines.slice(0, 12).map((l, i) => (
                 <button
-                  key={l.id}
+                  key={i}
                   type="button"
                   disabled={creditedKeys.has(l.description)}
                   onClick={() => addFromInvoiceLine(l)}
                   className="max-w-[260px] truncate rounded-md border px-2 py-1 text-muted-foreground hover:bg-muted/60 hover:text-foreground disabled:opacity-40"
                   title={l.description}
                 >
-                  + {l.trip?.ref_id ?? l.description} · <span className="fin-num">{formatMoney(l.amount)}</span>
+                  + {l.description} · <span className="fin-num">{formatMoney(l.amount)}</span>
                 </button>
               ))}
             </div>

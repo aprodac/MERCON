@@ -498,7 +498,7 @@ async function resolveRun(spec: RunSpec, body: unknown) {
       select: {
         id: true, ref_id: true, customerId: true, invoice_date: true, due_date: true, total_amount: true,
         customer: { select: { name: true } },
-        lines: { select: { tripId: true } },
+        lines: { select: { tripId: true, tripChargeId: true, amount: true } },
         trips: { select: { id: true } },
       },
     });
@@ -510,7 +510,14 @@ async function resolveRun(spec: RunSpec, body: unknown) {
     const tripIds = [...new Set([...invoice.lines.map((l) => l.tripId), ...invoice.trips.map((t) => t.id)].filter((x): x is string => !!x))];
     if (tripIds.length === 0) throw new RunError(400, 'NO_TRIPS', 'This invoice has no trip lines to put in a trip sheet');
 
-    filters = { tripIds, lineType };
+    const billed = new Map<string, { freight: number; charges: number }>();
+    for (const l of invoice.lines) {
+      if (!l.tripId) continue;
+      const b = billed.get(l.tripId) ?? { freight: 0, charges: 0 };
+      b[l.tripChargeId ? 'charges' : 'freight'] += Number(l.amount);
+      billed.set(l.tripId, b);
+    }
+    filters = { tripIds, lineType, billed };
     customerName = invoice.customer.name;
     fileLabel = invoice.ref_id || invoice.id.slice(0, 8);
     Object.assign(tokens, {

@@ -142,6 +142,21 @@ export interface InvoiceLine {
   trip: { id: string; ref_id: string | null; vehicle_type: string | null; awb_number: string | null; actual_start: string | null } | null;
 }
 
+export type InvoiceStyle = 'TRIPS' | 'MONTHLY' | 'EACH';
+export type LayoutOptions = Record<string, { trucks?: number; price?: number }>;
+/** One row of the invoice as printed. */
+export interface PrintedRow {
+  date: string | null; description: string; awb: string | null; quantity: number; rate: number; amount: number; tax_rate: number; tax_amount: number;
+  charge: boolean; trips: { id: string; ref: string; day: string | null }[];
+}
+/** What the ticked trips print as; totals are of the trips only. */
+export interface InvoiceLayout {
+  style: InvoiceStyle;
+  groups: { key: string; label: string; billed: number; amount: number }[];
+  rows: { description: string; quantity: number; rate: number; amount: number; trips: number }[];
+  totals: { subtotal: number; tax_amount: number };
+}
+
 export interface InvoicePayment {
   id: string;
   amount: number;
@@ -163,6 +178,9 @@ export interface InvoiceDetail extends InvoiceRow {
   terms: string | null;
   customer: (InvoiceRow['customer'] & { payment_terms?: string | null; whatsapp_number?: string | null; contact_phone?: string | null }) | null;
   lines: InvoiceLine[];
+  /** The invoice as printed: what the screens show. */
+  rows: PrintedRow[];
+  line_style: InvoiceStyle | null;
   payments: InvoicePayment[];
 }
 
@@ -209,6 +227,7 @@ export interface InvoiceInput {
   /** Extra charges left off this invoice, by trip (every charge of a ticked trip is billed otherwise). */
   tripOptions?: Record<string, { exclude_charges?: string[] }>;
   lines: NewLine[];
+  line_style?: InvoiceStyle;
   notes?: string | null;
   terms?: string | null;
   po_number?: string | null;
@@ -286,6 +305,7 @@ export const financeApi = {
       tax_rate: n(i.tax_rate),
       credited_amount: n(i.credited_amount),
       lines: (i.lines ?? []).map((l: any) => ({ ...l, quantity: n(l.quantity), rate: n(l.rate), discount_pct: n(l.discount_pct), amount: n(l.amount), tax_rate: n(l.tax_rate), tax_amount: n(l.tax_amount), trip: l.trip ?? null })),
+      rows: i.rows ?? (i.lines ?? []).map((l: any) => ({ date: null, description: l.description, awb: l.trip?.awb_number ?? null, quantity: n(l.quantity), rate: n(l.rate), amount: n(l.amount), tax_rate: n(l.tax_rate), tax_amount: n(l.tax_amount), charge: !!l.tripChargeId, trips: l.trip ? [{ id: l.trip.id, ref: l.trip.ref_id ?? 'Trip', day: null }] : [] })),
       payments: (i.payments ?? []).map((p: any) => ({ ...p, amount: n(p.amount), account: p.account ?? null })),
     };
   },
@@ -317,6 +337,10 @@ export const financeApi = {
       if (rows.length < PER_PAGE || (Number.isFinite(pages) && page >= pages)) break;
     }
     return all.map(toTrip).filter((t) => !t.invoiceId || t.invoiceId === draftId);
+  },
+  /** The rows the ticked trips would print as; saves nothing. */
+  async layout(body: { customerId: string; invoiceId?: string; tripIds: string[]; tax_rate: number; line_style?: InvoiceStyle }): Promise<InvoiceLayout> {
+    try { const { data } = await api.post('/invoices/layout', body); return data.data as InvoiceLayout; } catch (e) { return problem(e); }
   },
   async createDraft(body: InvoiceInput): Promise<InvoiceRow> {
     try { const { data } = await api.post('/invoices', body); return toInvoice(data.data); } catch (e) { return problem(e); }

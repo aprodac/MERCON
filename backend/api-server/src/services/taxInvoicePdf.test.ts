@@ -2,27 +2,7 @@ import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { describe, test } from 'node:test';
 import { inflateSync } from 'node:zlib';
-import { renderTaxInvoicePdf, tripLineDescription, zatcaQrPayload } from './taxInvoicePdf';
-
-const stop = (code: string | null, name: string | null = null, type = 'Dropoff') => ({ type, code, name });
-
-describe('tax invoice line description (their "10 TON RUH TO JED")', () => {
-  test('one leg: size, origin code TO destination code', () => {
-    assert.equal(tripLineDescription({ size: '10 TON', stops: [stop('RUH', 'Riyadh', 'Pickup'), stop('JED')] }), '10 TON RUH TO JED');
-  });
-  test('back to the start is a round trip', () => {
-    assert.equal(tripLineDescription({ size: '10 TON', stops: [stop('RUH', null, 'Pickup'), stop('RUH')] }), '10 TON RUH TO RUH (ROUND TRIP)');
-  });
-  test('several drops are joined with &', () => {
-    assert.equal(tripLineDescription({ size: '10 TON', stops: [stop('RUH', null, 'Pickup'), stop('BUR'), stop('HAIL')] }), '10 TON RUH TO BUR & HAIL');
-  });
-  test('falls back to place names, and skips rest / refuel stops', () => {
-    assert.equal(tripLineDescription({ size: null, stops: [stop(null, 'Riyadh', 'Pickup'), stop(null, 'Fuel', 'Refuel'), stop(null, 'Jeddah')] }), 'RIYADH TO JEDDAH');
-  });
-  test('no route, no description (the stored line text is used)', () => {
-    assert.equal(tripLineDescription({ size: '10 TON', stops: [stop('RUH', null, 'Pickup')] }), null);
-  });
-});
+import { renderTaxInvoicePdf, zatcaQrPayload } from './taxInvoicePdf';
 
 describe('ZATCA QR payload', () => {
   test('TLV tags 1–5: seller, VAT number, time, total, VAT', () => {

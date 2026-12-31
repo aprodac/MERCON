@@ -891,6 +891,10 @@ export interface Invoice {
   trip_count?: number;
   /** The customer's purchase order number. */
   po_number?: string | null;
+  /** The invoice as printed (single invoice only). */
+  rows?: InvoiceRow[];
+  line_style?: InvoiceStyle | null;
+  line_options?: Record<string, { trucks?: number; price?: number }> | null;
   /** Shown on the printed invoice. */
   notes?: string | null;
   terms?: string | null;
@@ -918,6 +922,25 @@ export interface InvoiceLine {
   tax_rate?: number | string;
   tax_amount?: number | string;
   createdAt: string;
+}
+
+/** How an invoice prints its trips: price per trip × trips, the monthly price per truck, or a row per trip. */
+export type InvoiceStyle = 'TRIPS' | 'MONTHLY' | 'EACH';
+
+/** One row of the invoice as printed (PDF, ZATCA and every screen show the same rows). */
+export interface InvoiceRow {
+  /** YYYY-MM-DD */
+  date: string | null;
+  description: string;
+  awb: string | null;
+  quantity: number;
+  rate: number;
+  amount: number;
+  tax_rate: number;
+  tax_amount: number;
+  /** A trip's extra charge. */
+  charge: boolean;
+  trips: { id: string; ref: string; day: string | null }[];
 }
 
 export interface InvoicePayment {

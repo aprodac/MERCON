@@ -4,7 +4,7 @@
  * figures on screen are the ones that get stored.
  */
 import type { Invoice } from '@mercon/shared-types';
-import type { CreateInvoiceDTO } from '@/services/financeService';
+import type { CreateInvoiceDTO, InvoiceLayout } from '@/services/financeService';
 
 export interface DraftLine {
   /** Stable React key; the trip id for trip lines, `charge-<id>` for extra-charge lines. */
@@ -98,6 +98,24 @@ export function draftTotals(allLines: DraftLine[], defaultTaxRate: number): Draf
   t.total = round2(t.subtotal + t.tax);
   t.vat = [...byRate.values()].sort((a, b) => b.rate - a.rate);
   return t;
+}
+
+/** Billed lines that are not a trip's own price: extra charges and typed lines. */
+export const otherLines = (lines: DraftLine[]): DraftLine[] => billedLines(lines).filter((l) => l.kind === 'charge' || keptManual(l));
+
+/** Totals with the trips priced as they print (monthly price, VAT per row), plus every other line. */
+export function layoutTotals(lines: DraftLine[], defaultTaxRate: number, layout: InvoiceLayout['totals']): DraftTotals {
+  const plain = draftTotals(lines, defaultTaxRate);
+  const rest = draftTotals(otherLines(lines).map((l) => ({ ...l, kind: 'manual' as const })), defaultTaxRate);
+  const vat = new Map(rest.vat.map((v) => [v.rate, { ...v }]));
+  layout.vat.forEach((v) => {
+    const had = vat.get(v.rate) ?? { rate: v.rate, taxable: 0, tax: 0 };
+    vat.set(v.rate, { rate: v.rate, taxable: round2(had.taxable + v.taxable), tax: round2(had.tax + v.tax) });
+  });
+  const subtotal = round2(rest.subtotal + layout.subtotal);
+  const tax = round2(rest.tax + layout.tax_amount);
+  const gross = round2(rest.gross + layout.gross);
+  return { gross, discount: round2(gross - subtotal), subtotal, tax, total: round2(subtotal + tax), vat: [...vat.values()].sort((a, b) => b.rate - a.rate), tripCount: plain.tripCount, manualCount: plain.manualCount };
 }
 
 export interface DraftHeader {

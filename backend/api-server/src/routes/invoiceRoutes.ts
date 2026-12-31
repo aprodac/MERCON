@@ -24,6 +24,7 @@ import {
   listRefunds,
   voidRefundHandler,
   getInvoicePdf,
+  previewInvoiceLayout,
   getInvoiceNumbering,
   updateInvoiceNumbering,
   reverseInvoicePaymentHandler,
@@ -61,6 +62,8 @@ router.post('/payments/:paymentId/reverse', reverseInvoicePaymentHandler);
 // The Excel sheet the customer confirmed → invoice lines
 router.post('/sheet/match', matchInvoiceSheet);
 router.post('/sheet/prices', applySheetPrices);
+// The rows the chosen trips would print as (nothing is saved)
+router.post('/layout', previewInvoiceLayout);
 router.post('/', createDraftInvoice);
 router.get('/:id', getInvoiceById);
 router.get('/:id/pdf', getInvoicePdf);

@@ -16,7 +16,9 @@ import { invoiceTotals, lineAmounts, type LineAmounts } from '../utils/invoiceMa
 import { invoicePeriods, NO_TRIPS } from '../utils/invoicePeriod';
 import { withDetails } from '../utils/invoiceLineText';
 import { specsText, type SpecValue } from '../services/jobOrders/catalogue';
-import { renderTaxInvoicePdf, tripLineDescription } from '../services/taxInvoicePdf';
+import { renderTaxInvoicePdf } from '../services/taxInvoicePdf';
+import { alreadyBilled, dayIn, loadPrintedRows, rowTripSelect, toRowTrip } from '../services/invoiceRows';
+import { asInvoiceStyle, autoStyle, INVOICE_STYLES, planRows, qtyRate, rowLabel, round2, type InvoiceStyle, type PlannedLine, type RowGroup, type RowOptions } from '../utils/invoiceRows';
 import { submitCreditNoteToZatca, submitInvoiceToZatca, ZatcaRejectedError } from '../services/zatca/einvoicing';
 import { ZatcaApiError } from '../services/zatca/zatcaApi';
 
@@ -106,7 +108,7 @@ export const updateInvoiceNumbering = async (req: Request, res: Response) => {
 };
 
 /** A stored invoice line: description, trip or job-order work, plus the computed amounts. */
-type StoredLine = LineAmounts & { tripId: string | null; jobOrderWorkId?: string | null; tripChargeId?: string | null; description: string };
+type StoredLine = LineAmounts & { tripId: string | null; jobOrderWorkId?: string | null; tripChargeId?: string | null; description: string; row_no?: number | null; row_label?: string | null; row_qty?: number | null };
 
 /**
  * Per-trip overrides sent with `tripIds`: VAT (e.g. 0% on an international trip), a discount, and
@@ -137,13 +139,21 @@ export function chargeLineQuantityRate(c: { quantity: number; rate: number | str
  * from the browser); VAT is the invoice's default unless the trip has an override.
  */
 export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate = 0, options: TripOptions = {}): Promise<StoredLine[]> {
-  if (!tripIds || tripIds.length === 0) return [];
+  return (await linesFromTrips(tripIds, defaultTaxRate, options)).lines;
+}
+
+/** How the trips go on the invoice's rows: the style (null = by the trips) and what was typed per quotation. */
+interface RowLayout { style: InvoiceStyle | null; options: RowOptions; invoiceId: string | null }
+
+/** The lines, and with a `layout` the printed row of each trip (utils/invoiceRows.ts). */
+async function linesFromTrips(tripIds: string[], defaultTaxRate: number, options: TripOptions = {}, layout?: RowLayout): Promise<{ lines: StoredLine[]; style: InvoiceStyle | null; groups: RowGroup[] }> {
+  if (!tripIds || tripIds.length === 0) return { lines: [], style: layout?.style ?? null, groups: [] };
 
   const trips = await prisma.trip.findMany({
     where: { id: { in: tripIds } },
-    include: {
-      customer: true,
-      stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' }, select: { stop_type: true, location_name: true, location: { select: { code: true, name: true } } } },
+    select: {
+      ...rowTripSelect,
+      billing_amount: true,
       // Job orders: the answers to the catalogue type's questions go on the line too
       jobOrderLine: { select: { specs: true } },
       // Extra charges (waiting, labour, extra stops…) are billed as lines of their own
@@ -152,18 +162,40 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
   });
 
   const lines: StoredLine[] = [];
+  const day = dayIn(await deploymentTimezone());
+  const rowTrips = new Map(trips.map((t) => [t.id, toRowTrip(t, day)]));
+  /** The company's own wording from the quotation ("10 TON RUH TO JED (MONTHLY)"); the old text when no route is known. */
+  const describe = (trip: (typeof trips)[number]) =>
+    withDetails(
+      rowLabel(rowTrips.get(trip.id)!) ?? `Freight Service: Trip ${trip.ref_id || trip.id.slice(0, 8)} (${trip.vehicle_type || 'Standard'})`,
+      specsText(trip.jobOrderLine?.specs as unknown as SpecValue[] | null, { forInvoice: true }),
+    );
+
+  const planned = new Map<string, PlannedLine>();
+  let style: InvoiceStyle | null = null;
+  let groups: RowGroup[] = [];
+  if (layout) {
+    const items = trips.map((t) => {
+      const row = rowTrips.get(t.id)!;
+      // Order trips carry the customer's own answers, so each keeps its row
+      if (t.jobOrderLineId) row.ownText = describe(t);
+      const o = options[t.id] ?? {};
+      return { trip: row, ...pickMoney(lineAmounts({ quantity: 1, rate: Number(t.billing_amount) || 0, discount_pct: o.discount_pct, tax_rate: o.tax_rate ?? defaultTaxRate })) };
+    });
+    style = layout.style ?? autoStyle(items.map((i) => i.trip));
+    const plan = planRows(items, style, layout.options, style === 'MONTHLY' ? await alreadyBilled(items.map((i) => i.trip), layout.invoiceId, day) : undefined);
+    plan.lines.forEach((p) => planned.set(p.tripId, p));
+    groups = plan.groups;
+  }
 
   for (const trip of trips) {
     const o = options[trip.id] ?? {};
+    const p = planned.get(trip.id);
     lines.push({
       tripId: trip.id,
-      // The company's own wording ("10 TON RUH TO JED"), as printed on their tax invoice; the old text when the trip has no route
-      description: withDetails(
-        tripLineDescription({ size: trip.vehicle_type, stops: trip.stops.map((st) => ({ type: st.stop_type, code: st.location?.code ?? null, name: st.location_name || st.location?.name || null })) })
-          ?? `Freight Service: Trip ${trip.ref_id || trip.id.slice(0, 8)} (${trip.vehicle_type || 'Standard'})`,
-        specsText(trip.jobOrderLine?.specs as unknown as SpecValue[] | null, { forInvoice: true }),
-      ),
-      ...lineAmounts({ quantity: 1, rate: Number(trip.billing_amount) || 0, discount_pct: o.discount_pct, tax_rate: o.tax_rate ?? defaultTaxRate }),
+      ...(p
+        ? { description: p.row_label, quantity: 1, rate: p.rate, discount_pct: p.discount_pct, amount: p.amount, tax_rate: p.tax_rate, tax_amount: p.tax_amount, row_no: p.row_no, row_label: p.row_label, row_qty: p.row_qty }
+        : { description: describe(trip), ...lineAmounts({ quantity: 1, rate: Number(trip.billing_amount) || 0, discount_pct: o.discount_pct, tax_rate: o.tax_rate ?? defaultTaxRate }) }),
     });
 
     // Each extra charge on its own line under the trip, at the trip's VAT rate (no discount: the
@@ -180,7 +212,22 @@ export async function populateLinesFromTrips(tripIds: string[], defaultTaxRate =
     }
   }
 
-  return lines;
+  return { lines, style, groups };
+}
+
+const pickMoney = (a: LineAmounts) => ({ rate: a.rate, discount_pct: a.discount_pct, tax_rate: a.tax_rate });
+
+/** New VAT on saved lines: worked out per printed row, as when they were made. */
+function reRate<T extends StoredLine>(lines: T[]): T[] {
+  const done = new Map<number, { net: number; tax: number }>();
+  return lines.map((l) => {
+    if (l.row_no == null || l.tripChargeId) return l;
+    const d = done.get(l.row_no) ?? { net: 0, tax: 0 };
+    const net = round2(d.net + l.amount);
+    const tax = round2((net * l.tax_rate) / 100);
+    done.set(l.row_no, { net, tax });
+    return { ...l, tax_amount: round2(tax - d.tax) };
+  });
 }
 
 /** Manual lines as sent, recomputed on the server (VAT defaults to the invoice's rate). */
@@ -205,6 +252,9 @@ const lineCreate = (l: StoredLine) => ({
   amount: l.amount,
   tax_rate: l.tax_rate,
   tax_amount: l.tax_amount,
+  row_no: l.row_no ?? null,
+  row_label: l.row_label ?? null,
+  row_qty: l.row_qty ?? null,
 });
 
 const pct = z.number().min(0).max(100);
@@ -227,6 +277,10 @@ const tripOptionsSchema = z
   .record(z.string().uuid(), z.object({ tax_rate: pct.optional(), discount_pct: pct.optional(), exclude_charges: z.array(z.string().uuid()).max(200).optional() }))
   .optional();
 const textField = z.string().max(4000).nullable().optional();
+const lineStyle = z.enum(INVOICE_STYLES).optional();
+const lineOptions = z
+  .record(z.string().regex(/^[0-9a-f-]{36}\|\d{4}-\d{2}$/i), z.object({ trucks: z.number().int().min(1).max(200).optional(), price: z.number().min(0).max(10_000_000).optional() }))
+  .optional();
 
 const createInvoiceSchema = z.object({
   customerId: z.string().uuid('Invalid customer ID'),
@@ -236,6 +290,9 @@ const createInvoiceSchema = z.object({
   currency: z.string().default('SAR'),
   tripIds: z.array(z.string().uuid()).optional(),
   tripOptions: tripOptionsSchema,
+  /** How the trips are printed; left out: the customer's own way. Trucks / monthly price per quotation month. */
+  line_style: lineStyle,
+  line_options: lineOptions,
   lines: z.array(invoiceLineSchema).optional(),
   notes: textField,
   terms: textField,
@@ -250,6 +307,9 @@ const updateInvoiceSchema = z.object({
   /** Trips to bill; their lines are rebuilt from the trips, as on create. Sent with `lines` (manual lines only). */
   tripIds: z.array(z.string().uuid()).optional(),
   tripOptions: tripOptionsSchema,
+  /** How the trips are printed; left out: the customer's own way. Trucks / monthly price per quotation month. */
+  line_style: lineStyle,
+  line_options: lineOptions,
   lines: z.array(invoiceLineSchema).optional(),
   notes: textField,
   terms: textField,
@@ -532,8 +592,12 @@ export const getInvoiceById = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Invoice not found' } });
     }
 
-    const period = (await invoicePeriods([invoice.id])).get(invoice.id) ?? NO_TRIPS;
-    return res.json({ success: true, data: { ...invoice, ...period } });
+    const [periods, printed] = await Promise.all([invoicePeriods([invoice.id]), loadPrintedRows(invoice.id)]);
+    // `rows`: the invoice as printed. Screens show these, so they always read like the PDF.
+    const rows = printed.rows.map((r) => ({
+      date: r.day, description: r.description, awb: r.awb, quantity: r.quantity, rate: r.rate, amount: r.amount, tax_rate: r.taxRate, tax_amount: r.taxAmount, charge: r.charge, trips: r.trips,
+    }));
+    return res.json({ success: true, data: { ...invoice, ...(periods.get(invoice.id) ?? NO_TRIPS), rows, period: printed.period } });
   } catch (error: any) {
     logger.error({ err: error }, 'Failed to fetch invoice');
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
@@ -542,8 +606,7 @@ export const getInvoiceById = async (req: Request, res: Response) => {
 
 /**
  * The printed tax invoice as a PDF, in the company's own layout (`services/taxInvoicePdf`).
- * Trip lines are described the way the company writes them ("10 TON RUH TO JED"), dated by the
- * trip, with its AWB; other lines print as entered.
+ * Trips print as rows in the quotation's words (`services/invoiceRows`); other lines as entered.
  */
 export const getInvoicePdf = async (req: Request, res: Response) => {
   try {
@@ -553,59 +616,16 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
       include: {
         customer: true,
         journalEntry: { select: { createdAt: true } },
-        lines: {
-          orderBy: { createdAt: 'asc' },
-          include: {
-            trip: {
-              select: {
-                ref_id: true, awb_number: true, vehicle_type: true, actual_start: true, planned_start: true,
-                stops: {
-                  where: { deletedAt: null },
-                  orderBy: { stop_sequence: 'asc' },
-                  select: { stop_type: true, location_name: true, location: { select: { code: true, name: true } } },
-                },
-              },
-            },
-          },
-        },
       },
     });
     if (!invoice) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Invoice not found' } });
 
-    const [settings, zatca, banks] = await Promise.all([
+    const [settings, zatca, banks, printed] = await Promise.all([
       prisma.settings.findFirst(),
       prisma.zatcaConfig.findUnique({ where: { id: 'singleton' }, select: { sellerNameAr: true, vatNumber: true } }),
       prisma.bankAccount.findMany({ where: { deletedAt: null, isActive: true, is_cash: false }, include: { account: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }),
+      loadPrintedRows(id),
     ]);
-
-    // Trip lines first by trip date, as on their sheet; manual lines after, as entered.
-    const rows = invoice.lines
-      .map((l, order) => {
-        const t = l.trip;
-        const date = t ? t.actual_start ?? t.planned_start : null;
-        const described = t
-          ? tripLineDescription({ size: t.vehicle_type, stops: t.stops.map((s) => ({ type: s.stop_type, code: s.location?.code ?? null, name: s.location_name || s.location?.name || null })) })
-          : null;
-        return {
-          order,
-          line: {
-            date: date ?? null,
-            description: described ?? l.description,
-            awb: t?.awb_number ?? null,
-            rate: Number(l.rate),
-            quantity: Number(l.quantity),
-            taxRate: Number(l.tax_rate),
-            taxAmount: Number(l.tax_amount),
-            amount: Number(l.amount),
-          },
-        };
-      })
-      .sort((a, b) => {
-        const da = a.line.date?.getTime() ?? Infinity;
-        const db = b.line.date?.getTime() ?? Infinity;
-        return da - db || a.order - b.order;
-      })
-      .map((r) => r.line);
 
     const number = invoice.ref_id ?? 'DRAFT';
     const safe = number.replace(/[^A-Za-z0-9-]+/g, '-');
@@ -654,7 +674,9 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
           website: settings?.companyWebsite ?? null,
         },
         banks: banks.map((b) => ({ name: b.bank_name || b.account.name, accountNumber: b.account_number, iban: b.iban })),
-        lines: rows,
+        // One row per quotation or truck, in the quotation's words; the same rows ZATCA gets
+        lines: printed.rows.map((r) => ({ date: r.day, description: r.description, awb: r.awb, rate: r.rate, quantity: r.quantity, taxRate: r.taxRate, taxAmount: r.taxAmount, amount: r.amount })),
+        period: printed.period,
         timezone: settings?.timezone || 'Asia/Riyadh',
       },
       res,
@@ -663,6 +685,49 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
     logger.error({ err: error }, 'Failed to build tax invoice PDF');
     if (!res.headersSent) res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to build the PDF' } });
     else res.end();
+  }
+};
+
+/** The way last chosen for a customer is what their next invoice starts with, in the web and the app. */
+async function rememberStyle(customer: { id: string; invoice_style: string | null }, style: InvoiceStyle) {
+  if (customer.invoice_style !== style) await prisma.customer.update({ where: { id: customer.id }, data: { invoice_style: style } });
+}
+
+const layoutSchema = z.object({
+  customerId: z.string().uuid(),
+  invoiceId: z.string().uuid().nullable().optional(),
+  tripIds: z.array(z.string().uuid()).max(5000),
+  tripOptions: tripOptionsSchema,
+  tax_rate: pct.default(0),
+  line_style: lineStyle,
+  line_options: lineOptions,
+});
+
+/** POST /invoices/layout — the rows these trips would print as, and what they come to. Saves nothing. */
+export const previewInvoiceLayout = async (req: Request, res: Response) => {
+  try {
+    const parsed = layoutSchema.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message } });
+    const { customerId, invoiceId, tripIds, tripOptions, tax_rate, line_style, line_options } = parsed.data;
+    const [customer, draft] = await Promise.all([
+      prisma.customer.findUnique({ where: { id: customerId }, select: { invoice_style: true } }),
+      invoiceId ? prisma.invoice.findUnique({ where: { id: invoiceId }, select: { line_style: true, line_options: true } }) : null,
+    ]);
+    const { lines, style, groups } = await linesFromTrips(tripIds, tax_rate, tripOptions, {
+      style: line_style ?? asInvoiceStyle(draft?.line_style) ?? asInvoiceStyle(customer?.invoice_style),
+      options: line_options ?? (draft?.line_options as RowOptions | null) ?? {},
+      invoiceId: invoiceId ?? null,
+    });
+    const freight = lines.filter((l) => !l.tripChargeId);
+    const rows = [...new Set(freight.map((l) => l.row_no))].map((no) => {
+      const ls = freight.filter((l) => l.row_no === no);
+      const amount = round2(ls.reduce((s, l) => s + l.amount, 0));
+      return { description: ls[0].row_label, ...qtyRate(amount, ls[0].row_qty ?? 1), amount, trips: ls.length };
+    });
+    return res.json({ success: true, data: { style, groups, rows, options: line_options ?? draft?.line_options ?? {}, totals: { ...invoiceTotals(freight), gross: round2(freight.reduce((s, l) => s + l.quantity * l.rate, 0)) } } });
+  } catch (error: any) {
+    logger.error({ err: error }, 'Failed to lay out invoice rows');
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not work out the invoice rows' } });
   }
 };
 
@@ -681,7 +746,7 @@ export const createDraftInvoice = async (req: Request, res: Response) => {
       });
     }
 
-    const { customerId, invoice_date, due_date, tax_rate, currency, tripIds, tripOptions, lines, notes, terms, po_number } = parseResult.data;
+    const { customerId, invoice_date, due_date, tax_rate, currency, tripIds, tripOptions, lines, notes, terms, po_number, line_style, line_options } = parseResult.data;
 
     // Verify customer exists
     const customer = await prisma.customer.findUnique({ where: { id: customerId } });
@@ -693,7 +758,12 @@ export const createDraftInvoice = async (req: Request, res: Response) => {
     }
 
     // Build line items (manual lines plus lines generated from the trips)
-    const finalLines: StoredLine[] = [...(await populateLinesFromTrips(tripIds ?? [], tax_rate, tripOptions)), ...manualLines(lines, tax_rate)];
+    const fromTrips = await linesFromTrips(tripIds ?? [], tax_rate, tripOptions, {
+      // The monthly price is only used when asked for: an older app that doesn't know it shows trips × price, and must save that
+      style: line_style ?? (customer.invoice_style === 'MONTHLY' ? null : asInvoiceStyle(customer.invoice_style)),
+      options: line_options ?? {}, invoiceId: null,
+    });
+    const finalLines: StoredLine[] = [...fromTrips.lines, ...manualLines(lines, tax_rate)];
 
     if (finalLines.length === 0) {
       return res.status(400).json({
@@ -723,6 +793,8 @@ export const createDraftInvoice = async (req: Request, res: Response) => {
         notes: notes ?? null,
         terms: terms ?? null,
         po_number: po_number || null,
+        line_style: fromTrips.style,
+        line_options: line_options && Object.keys(line_options).length ? line_options : undefined,
         created_by: userId,
         updated_by: userId,
         lines: { create: finalLines.map(lineCreate) },
@@ -732,6 +804,8 @@ export const createDraftInvoice = async (req: Request, res: Response) => {
         lines: true,
       },
     });
+
+    if (line_style) await rememberStyle(customer, line_style);
 
     await logAuditEvent({
       req,
@@ -758,7 +832,7 @@ export const updateDraftInvoice = async (req: Request, res: Response) => {
 
     const existing = await prisma.invoice.findUnique({
       where: { id },
-      include: { lines: true },
+      include: { lines: true, customer: { select: { id: true, invoice_style: true } } },
     });
 
     if (!existing) {
@@ -789,17 +863,22 @@ export const updateDraftInvoice = async (req: Request, res: Response) => {
     const taxRate = data.tax_rate !== undefined ? data.tax_rate : Number(existing.tax_rate);
     // Lines are rebuilt when sent: manual lines as given, trip lines from the trips (same as create).
     // A VAT change on its own re-rates the existing lines.
+    const options = data.line_options ?? (existing.line_options as RowOptions | null) ?? {};
+    const fromTrips = data.lines || data.tripIds
+      ? await linesFromTrips(data.tripIds ?? [], taxRate, data.tripOptions, { style: data.line_style ?? asInvoiceStyle(existing.line_style) ?? asInvoiceStyle(existing.customer.invoice_style), options, invoiceId: id })
+      : null;
     const newLines: StoredLine[] | undefined =
-      data.lines || data.tripIds
-        ? [...(await populateLinesFromTrips(data.tripIds ?? [], taxRate, data.tripOptions)), ...manualLines(data.lines, taxRate)]
+      fromTrips
+        ? [...fromTrips.lines, ...manualLines(data.lines, taxRate)]
         : data.tax_rate !== undefined
-          ? existing.lines.map((l) => ({
+          ? reRate(existing.lines.map((l) => ({
               tripId: l.tripId,
               jobOrderWorkId: l.jobOrderWorkId,
               tripChargeId: l.tripChargeId,
               description: l.description,
               ...lineAmounts({ quantity: l.quantity, rate: Number(l.rate), discount_pct: Number(l.discount_pct), tax_rate: taxRate }),
-            }))
+              row_no: l.row_no, row_label: l.row_label, row_qty: l.row_qty,
+            })))
           : undefined;
     if (newLines && newLines.length === 0) {
       return res.status(400).json({
@@ -829,6 +908,8 @@ export const updateDraftInvoice = async (req: Request, res: Response) => {
           notes: data.notes !== undefined ? data.notes : undefined,
           terms: data.terms !== undefined ? data.terms : undefined,
           po_number: data.po_number !== undefined ? data.po_number || null : undefined,
+          line_style: fromTrips ? fromTrips.style : undefined,
+          line_options: fromTrips ? options : undefined,
           updated_by: userId,
           lines: newLines ? { create: newLines.map(lineCreate) } : undefined,
         },
@@ -838,6 +919,8 @@ export const updateDraftInvoice = async (req: Request, res: Response) => {
         },
       });
     });
+
+    if (data.line_style) await rememberStyle(existing.customer, data.line_style);
 
     await logAuditEvent({
       req,

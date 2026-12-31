@@ -1,3 +1,4 @@
+import { dutyStopName } from '@mercon/shared-types';
 import { Request, Response } from 'express';
 import { logger } from '../utils/logger';
 import { prisma } from '../db';
@@ -405,7 +406,7 @@ export const getCustomReport = async (req: Request, res: Response) => {
             vehicle_type: vehicleTypeLabel,
             carrier_name: t.carrier_name || 'MERCON LOGISTICS',
             customer: t.customer?.name || 'N/A',
-            receiver: dropoff?.location_name || dropoff?.location_address || 'N/A',
+            receiver: dutyStopName(dropoff?.location_name)?.place || dropoff?.location_name || dropoff?.location_address || 'N/A',
             total_charges: chargesTotal,
             charges: t.charges,
             billing_amount: billing,
