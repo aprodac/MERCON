@@ -2,7 +2,7 @@ import { TripStatus, StopType, Role } from '@prisma/client';
 import { prisma } from '../../db';
 import { logger } from '../../utils/logger';
 import { DELAY_THRESHOLD_MINUTES } from '../tripLifecycle';
-import { nextStopVerdict, tripDutyCategory } from '@mercon/shared-types';
+import { nextStopVerdict, routeStops, tripDutyCategory } from '@mercon/shared-types';
 import { notifyOperatorsOfDelay, createNotification, createDriverNotification } from '../../controllers/notificationController';
 import { TRIP_LOG_STATE } from '@mercon/shared-types';
 
@@ -298,20 +298,19 @@ export async function checkTripsForDelay(now: Date = new Date()): Promise<number
       } else if (stage === TripStatus.InTransit) {
         // Judged by the transit time (shared-types tripTransit, owner 15 Nov): the next stop not
         // reached yet — the loading by its booked time, the leg's last stop by leaving the loading +
-        // the TT. A stop in between is a pace, not a deadline: the trip is late only when the leg's
-        // last stop is projected late (behind pace by as much). A stop the truck left counts as
+        // the TT. A stop in between has no deadline, and a projection is only a delay chance: the trip
+        // is Delayed once the last stop's due time passes (TestFlight 27 Dec, TRP-0732). A stop the truck left counts as
         // reached even without an arrival time (TestFlight 24 Oct, TRP-0013).
         let reached = -1;
         trip.stops.forEach((s, i) => { if (s.actual_arrival !== null || s.actual_departure !== null) reached = i; });
         const pendingStop = trip.stops.slice(reached + 1).find((s) => s.actual_arrival === null) ?? null;
         const next = nextStopVerdict(trip, now.getTime());
         if (next && next.verdict.state !== 'no_plan') {
-          const { verdict, projection } = next;
-          const minutes = verdict.role === 'pace' ? projection?.lateMin ?? null : verdict.state === 'late' ? verdict.minutes : null;
-          if (minutes != null && minutes >= DELAY_THRESHOLD_MINUTES) {
+          if (next.late && next.late.minutes >= DELAY_THRESHOLD_MINUTES) {
             isDelayed = true;
-            delayMinutes = minutes;
-            targetStop = pendingStop;
+            delayMinutes = next.late.minutes;
+            // The stop it is late to: the leg's last one, also with a stop in between still ahead.
+            targetStop = routeStops(trip.stops)[next.late.index] ?? pendingStop;
           }
         } else if (pendingStop && (pendingStop.leg_index ?? 0) === 0 && trip.planned_end) {
           // No plan for the stop at all: the trip's planned end is the last word, way out only

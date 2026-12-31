@@ -111,6 +111,7 @@ import { clientErrorBody } from './schemas';
 import { authenticateJWT } from './middlewares/auth';
 import { initFleetTracking } from './services/icces/fleetPoller';
 import { normalizeMobileLocationUpdate } from './services/tracking/locationUpdate';
+import { initTruckHandovers } from './services/truckHandover';
 import { initTripDelayMonitor } from './services/tracking/tripDelayMonitor';
 import { initDriverWatch } from './services/tracking/driverWatch';
 import { initTripMediaRetention } from './services/media/tripMediaRetention';
@@ -358,6 +359,7 @@ app.use((err: Error, req: Request, res: Response, next: express.NextFunction) =>
 // Initialize Background Workers
 initFleetTracking();
 initTripDelayMonitor();
+initTruckHandovers();
 initDriverWatch();
 initTripMediaRetention();
 initDocumentTrashPurge();

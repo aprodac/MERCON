@@ -174,12 +174,13 @@ export default function EditDriverPage() {
     }
   };
 
+  const [afterTrip, setAfterTrip] = useState<string | null>(null);
   const updateMutation = useMutation({
     // Profile first (the phone is the app username), then the password onto that login.
     mutationFn: async ({ truck, ...payload }: any) => {
       await driverService.update(id!, payload);
       // The truck goes through the assignment rule: the other driver / truck are freed in the same step.
-      if (truck !== undefined) await driverService.applyTruckAssignment({ driver_id: id!, vehicle_id: truck });
+      if (truck !== undefined) await driverService.applyTruckAssignment({ driver_id: id!, vehicle_id: truck, ...(truck && afterTrip ? { after_trip_id: afterTrip } : {}) });
       if (!appPassword.trim()) return { passwordError: null as string | null };
       try {
         await driverService.setDriverPassword(id!, appPassword.trim());
@@ -610,6 +611,8 @@ export default function EditDriverPage() {
                     driverId={id ?? null}
                     vehicleId={formData.assigned_vehicle_id || null}
                     changed={truckChanged}
+                    afterTripId={afterTrip}
+                    onAfterTrip={setAfterTrip}
                   />
                 </div>
 

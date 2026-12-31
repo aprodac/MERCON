@@ -8,7 +8,7 @@ import { TRACKING_OFF_MESSAGE, featureOn } from '@mercon/mobile-shared/lib/modul
 import { useCallback, useEffect, useState } from 'react';
 import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import type { TripStatus } from '@mercon/mobile-shared/lib/trips';
-import type { MonthlyBoardCompany, AssignmentPreview, DriverGroup, DriverReason, SameDayConflict, StopsAfterEnd, TruckChangeTrips } from '@mercon/shared-types';
+import type { MonthlyBoardCompany, AssignmentPreview, PlannedHandover, DriverGroup, DriverReason, SameDayConflict, StopsAfterEnd, TruckChangeTrips } from '@mercon/shared-types';
 import { mergeMonthlyBoards, normalizeLineTypeToken } from '@mercon/shared-types';
 import { wayOut } from '@/lib/wayOut';
 import { liveStopDue as sharedLiveStopDue } from '@mercon/shared-types';
@@ -199,6 +199,7 @@ export interface OperatorTripDetail {
   third_party_vehicle_plate?: string | null;
   third_party_vehicle_type?: string | null;
   third_party_cost?: number | null;
+  third_party_provider_name?: string | null;
 }
 
 type TripSubcontract = {
@@ -222,6 +223,7 @@ function withThirdPartyFields(raw: OperatorTripDetail & { subcontract?: TripSubc
     third_party_vehicle_plate: raw.third_party_vehicle_plate ?? sc.vehiclePlate ?? null,
     third_party_vehicle_type: raw.third_party_vehicle_type ?? sc.vehicleType ?? null,
     third_party_cost: raw.third_party_cost ?? (Number.isFinite(cost) ? cost : null),
+    third_party_provider_name: raw.third_party_provider_name ?? sc.provider?.name ?? null,
   };
 }
 
@@ -1622,9 +1624,15 @@ export const operatorService = {
     return data.data as AssignmentPreview;
   },
 
-  async applyTruckAssignment(body: { driver_id: string | null; vehicle_id: string | null }): Promise<AssignmentPreview> {
+  /** `after_trip_id`: wait for that trip to end. */
+  async applyTruckAssignment(body: { driver_id: string | null; vehicle_id: string | null; after_trip_id?: string | null }): Promise<AssignmentPreview> {
     const { data } = await api.post('/drivers/truck-assignment', body);
     return data.data as AssignmentPreview;
+  },
+
+  /** Stop a handover that waits for its trip to end. */
+  async stopTruckHandover(id: string): Promise<void> {
+    await api.delete(`/drivers/truck-handover/${id}`);
   },
 
   /** Every driver with its login account, for User management. */
@@ -1758,6 +1766,11 @@ export const operatorService = {
   async replaceVehicle(id: string, newVehicleId: string): Promise<OperatorTripDetail> {
     const { data } = await api.post(`/trips/${id}/dispatch`, { vehicle_id: newVehicleId });
     return data.data as OperatorTripDetail;
+  },
+
+  /** Change truck → Other: a truck rented from a 3PL partner, with the trip's own driver. */
+  async rentTruck(id: string, body: { provider_id: string | null; plate: string; cost: number | null }): Promise<void> {
+    await api.post(`/trips/${id}/rented-truck`, body);
   },
 
   /** The driver's trips just before this one that are still on its truck (GET /trips/:id/truck-change). */
@@ -2141,6 +2154,8 @@ export interface OperatorVehicle {
   icces_device_id?: string | null;
   has_tailgate?: boolean;
   assignedDriver?: { id: string; first_name: string; last_name: string; phone_primary?: string | null } | null;
+  /** Changes driver when its trip ends (GET /vehicles/:id only). */
+  planned_handover?: PlannedHandover | null;
 }
 
 export interface OperatorDriver {

@@ -124,7 +124,7 @@ export function buildTransitRows(trips: TripIn[], companyName: string): TransitR
     const st = routeStops(t.stops);
     const sub = t.is_third_party ? t.subcontract : null;
     const driver = sub ? sub.driverName || 'Third party' : t.driver ? `${t.driver.first_name} ${t.driver.last_name}`.trim() : 'Unassigned';
-    const vehicle = (sub ? sub.vehiclePlate : t.vehicle?.plate_number) || 'Unassigned';
+    const vehicle = (sub ? sub.vehiclePlate : t.vehicle?.plate_number ?? t.subcontract?.vehiclePlate) || 'Unassigned';
     const vehicleType = sub
       ? sub.vehicleType || t.vehicle_type || ''
       : t.vehicle_type || (t.vehicle?.capacity_kg ? `${Math.round(t.vehicle.capacity_kg / 1000)} TON` : '');

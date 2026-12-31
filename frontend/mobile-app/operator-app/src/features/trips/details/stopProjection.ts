@@ -41,7 +41,7 @@ export function projectStop(trip: TransitTrip, stopId: string, live: LiveArrival
   if (paced == null && between != null) {
     // Not at a stop in between yet but already behind its pace: the last stop slips by as much.
     const v = stopVerdict(trip, between, now, plan);
-    if (v.state === 'behind' && v.minutes != null) paced = due + v.minutes * 60_000;
+    if (v.minutes != null) paced = due + v.minutes * 60_000;
   }
 
   const useLive = !!live && live.stopId === stopId && (between == null || paced == null || live.at >= paced);

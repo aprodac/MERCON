@@ -48,6 +48,7 @@ import { tripLogEntryId, truckChangeChoices, updateHeadline, usesTripLog } from 
 import { PinSheet } from './components/PinSheet';
 import { ActivitySheet, ChargesSheet, MoreSheet, UploadSheet } from './components/Sheets';
 import { StepBackSheet } from './components/StepBackSheet';
+import { RentTruckSheet } from './components/RentTruckSheet';
 import { ACTION, INK, MUTED, PAGE, WA, WA_INK, WA_LIGHT, tap } from './components/parts';
 import { askDeleteTrip, canDeleteTrip } from '../edit/movePlan';
 import { shareTextToWhatsApp } from '../../dashboard/components/ActiveTripsSection';
@@ -61,6 +62,7 @@ function trackingSub(opens: number, last: string | null): string {
 type Tab = 'stops' | 'details';
 /** The picker's "No driver" row. */
 const NO_DRIVER = 'none';
+const RENT_TRUCK = 'rent-truck';
 const MAP_H = 320;
 
 export default function TripDetailsScreen() {
@@ -437,8 +439,12 @@ export default function TripDetailsScreen() {
     }
   };
 
+  /** Change truck → "Other": opens once the truck list has closed (iOS). */
+  const [renting, setRenting] = useState(false);
+
   /** A truck picked for a trip with no driver: offer the truck's own driver too. */
   const pickValue = (value: string) => {
+    if (value === RENT_TRUCK) { setTimeout(() => setRenting(true), 400); return; }
     if (value === NO_DRIVER) {
       Alert.alert('No driver?', `${niceName(`${trip.driver?.first_name ?? ''} ${trip.driver?.last_name ?? ''}`)} is taken off this trip. You can assign a driver later.`, [
         { text: 'Keep', style: 'cancel' },
@@ -1068,7 +1074,7 @@ export default function TripDetailsScreen() {
       <ChargesSheet visible={sheet === 'charges'} trip={trip} onClose={() => setSheet(null)} onSaved={reload} />
       <PickerSheet
         visible={!!picker}
-        title={picker?.kind === 'driver' ? (trip.driver ? 'Change driver' : 'Assign driver') : (trip.vehicle ? 'Change truck' : 'Assign truck')}
+        title={picker?.kind === 'driver' ? (trip.driver ? 'Change driver' : 'Assign driver') : (trip.vehicle || trip.third_party_vehicle_plate ? 'Change truck' : 'Assign truck')}
         options={
           picker?.kind === 'driver'
             // Everyone, free ones first: one who is busy says so instead of being missing (TestFlight 23 Dec).
@@ -1076,10 +1082,10 @@ export default function TripDetailsScreen() {
             ? [...(canTakeDriverOff(trip) ? [{ value: NO_DRIVER, label: 'No driver', sub: 'Take the driver off this trip' }] : []), ...(picker.drivers ?? []).map((d) => withState(d.status, trip.status, d.id === trip.driver?.id, booked.get(`d:${d.id}`), tz,
                 { value: d.id, label: niceName(`${d.first_name} ${d.last_name}`), sub: [d.ref_id, d.phone_primary].filter(Boolean).join(' · ') }))
                 .sort(freeFirst)]
-            : (picker?.vehicles ?? []).map((v) => withState(v.status, trip.status, v.id === trip.vehicle?.id, booked.get(`v:${v.id}`), tz,
+            : [{ value: RENT_TRUCK, label: 'Other · rented truck', sub: 'Rent one from a 3PL partner for this trip' }, ...(picker?.vehicles ?? []).map((v) => withState(v.status, trip.status, v.id === trip.vehicle?.id, booked.get(`v:${v.id}`), tz,
                 { value: v.id, label: v.plate_number, sub: [v.capacity_kg ? `${Math.round(v.capacity_kg / 1000)} ton` : null, v.asset_type].filter(Boolean).join(' · ') }))
                 // Free trucks first; booked ones stay listed (greyed) so the operator sees why.
-                .sort(freeFirst)
+                .sort(freeFirst)]
         }
         value={picker?.kind === 'driver' ? trip.driver?.id : trip.vehicle?.id}
         onSelect={pickValue}
@@ -1088,6 +1094,7 @@ export default function TripDetailsScreen() {
         emptyText={picker?.kind === 'driver' ? 'No drivers found' : 'No trucks found'}
       />
 
+      {renting ? <RentTruckSheet visible trip={trip} onClose={() => setRenting(false)} onDone={() => { invalidateOperatorTrips(); reload(); }} /> : null}
       <PickerSheet
         visible={!!truckFrom}
         title="Change truck from which trip?"

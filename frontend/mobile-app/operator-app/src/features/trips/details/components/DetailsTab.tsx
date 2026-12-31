@@ -292,9 +292,11 @@ function Assignment({ trip, phase, overview, f, onChange }: { trip: OperatorTrip
   const tp = !!trip.is_third_party;
   const phone = tp ? trip.third_party_driver_phone : d?.phone_primary;
   const driverName = tp ? trip.third_party_driver_name || 'Third-party driver' : d ? niceName(`${d.first_name} ${d.last_name}`) : 'No driver assigned';
-  const plate = tp ? trip.third_party_vehicle_plate || 'Subcontractor truck' : v?.plate_number || 'No truck assigned';
+  const rented = !tp && !v ? trip.third_party_vehicle_plate || null : null;
+  const plate = tp ? trip.third_party_vehicle_plate || 'Subcontractor truck' : v?.plate_number || rented || 'No truck assigned';
   const truckSub = tp
     ? ['Third-party', trip.third_party_vehicle_type].filter(Boolean).join(' · ')
+    : rented ? ['Rented truck', niceName(trip.third_party_provider_name)].filter(Boolean).join(' · ')
     : [v?.capacity_kg ? `${Math.round(v.capacity_kg / 1000)} ton` : null, v?.asset_type, v?.trailer_number ? `Trailer ${v.trailer_number}` : null].filter(Boolean).join(' · ');
   const truckImg = resolveMediaUrl(v?.image_url);
   const unit = overview?.unit;
@@ -302,7 +304,7 @@ function Assignment({ trip, phase, overview, f, onChange }: { trip: OperatorTrip
 
   const changeBtn = (w: 'driver' | 'truck') => canChange ? (
     <TouchableOpacity style={s.change} onPress={() => onChange(w)} hitSlop={6}>
-      <Text style={s.changeText}>{(w === 'driver' ? d : v) ? 'Change' : 'Assign'}</Text>
+      <Text style={s.changeText}>{(w === 'driver' ? d : v || rented) ? 'Change' : 'Assign'}</Text>
     </TouchableOpacity>
   ) : null;
 
@@ -382,6 +384,7 @@ function MoneyCard({ trip, onCharges }: { trip: OperatorTripDetail; onCharges: (
 
       {/* What it costs, and what's left */}
       <Line label={m.is3PL ? 'Subcontractor cost' : m.coDriverPayout ? 'Driver and co-driver pay' : 'Driver pay'} value={`− ${sar(payout)}`} />
+      {m.truckRent ? <Line label="Rented truck" value={`− ${sar(m.truckRent)}`} /> : null}
       <Line
         label={`Margin · ${m.marginPercent.toFixed(0)}%`}
         value={sar(m.margin)}

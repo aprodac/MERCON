@@ -788,6 +788,8 @@ export const truckAssignmentBody = z
   .object({
     driver_id: z.string().uuid().nullable(),
     vehicle_id: z.string().uuid().nullable(),
+    /** Wait for this trip to end (both ids set). */
+    after_trip_id: z.string().uuid().nullable().optional(),
   })
   .refine((b) => b.driver_id || b.vehicle_id, { message: 'Choose a driver or a truck' });
 

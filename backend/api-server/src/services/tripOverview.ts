@@ -16,7 +16,7 @@ import {
   DRIVER_SELECT, buildLiveUnits, haversineMeters, tripOut,
   type LiveStop, type LiveTripRow, type LiveUnit, type LiveVehicleRow,
 } from './fleetLiveMap';
-import { DOC_TYPE_LABEL, daysUntil, latestPerSlot, type ExpiryDocRow } from './operatorInbox';
+import { daysUntil, docLabel, latestPerSlot, type ExpiryDocRow } from './operatorInbox';
 import { detectHalts, mergeFeeds, type TripHalt, type TripTimeSplit } from './tracking/tripHalts';
 import { namesFor, placeKey } from './geo/placeNames';
 import { ON_THE_ROAD_STATUSES, isOnTheRoad } from './sameDayTrips';
@@ -104,6 +104,7 @@ export async function loadTripOverview(db: PrismaClient, tripId: string, now = n
       customer: { select: { name: true } },
       driver: { select: { ...DRIVER_SELECT, license_expiry: true } },
       vehicle: { select: VEHICLE_SELECT },
+      subcontract: { select: { vehiclePlate: true } },
       stops: {
         where: { deletedAt: null },
         select: {
@@ -193,7 +194,7 @@ async function truckElsewhere(
 async function preTripChecks(
   db: PrismaClient,
   trip: {
-    vehicleId: string | null; driverId: string | null; is_third_party: boolean; planned_start: Date | null;
+    vehicleId: string | null; driverId: string | null; is_third_party: boolean; planned_start: Date | null; subcontract?: { vehiclePlate: string | null } | null;
     vehicle: { plate_number: string } | null;
     driver: { first_name: string; last_name: string; license_expiry: Date | null } | null;
   },
@@ -220,7 +221,7 @@ async function preTripChecks(
   const expiring: PreTripCheck[] = [];
   let licenceDocSeen = false;
   for (const d of latestPerSlot(docs as ExpiryDocRow[])) {
-    const label = d.documentType?.name || (d.doc_type ? DOC_TYPE_LABEL[d.doc_type] ?? d.doc_type : 'Document');
+    const label = docLabel(d);
     if (d.entity_type === 'Driver' && (d.doc_type === 'DriverLicense' || /licen[cs]e/i.test(label))) licenceDocSeen = true;
     if (new Date(d.expiry_date!) >= mustBeValidOn) continue;
     expiring.push({
@@ -243,7 +244,8 @@ async function preTripChecks(
 
   return {
     driver_assigned: !!trip.driverId,
-    truck_assigned: !!trip.vehicleId,
+    // A rented truck is a truck.
+    truck_assigned: !!trip.vehicleId || !!trip.subcontract?.vehiclePlate,
     third_party: trip.is_third_party,
     expiring,
   };

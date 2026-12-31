@@ -366,6 +366,8 @@ export interface Money {
   billing: number;
   driverPayout: number;
   coDriverPayout: number;
+  /** A truck rented for our driver. */
+  truckRent: number;
   charges: number;
   chargesCount: number;
   margin: number;
@@ -411,7 +413,9 @@ export function moneyOf(t: OperatorTripDetail): Money {
     primary = rawPrimary > 0 ? rawPrimary : quotePayout;
     coPayout = 0;
   }
-  const payout = Math.max(0, primary) + Math.max(0, coPayout) + num(t.extra_driver_payment);
+  // A truck rented for our own driver is on top of his pay.
+  const rent = !is3PL && !t.vehicle ? Math.max(0, num(t.third_party_cost)) : 0;
+  const payout = rent + Math.max(0, primary) + Math.max(0, coPayout) + num(t.extra_driver_payment);
 
   const chargesList = t.charges ?? [];
   const charges = chargesList.reduce((s, c) => s + num(c.amount), 0);
@@ -423,6 +427,7 @@ export function moneyOf(t: OperatorTripDetail): Money {
     billing: total,
     driverPayout: Math.max(0, primary),
     coDriverPayout: Math.max(0, coPayout),
+    truckRent: rent,
     charges,
     chargesCount: chargesList.length,
     margin,
@@ -655,7 +660,7 @@ export function statusTripOf(
     lineType: lineType(trip),
     driverName: driver,
     driverPhone: trip.is_third_party ? trip.third_party_driver_phone : trip.driver?.phone_primary,
-    plate: trip.is_third_party ? trip.third_party_vehicle_plate : trip.vehicle?.plate_number,
+    plate: trip.is_third_party ? trip.third_party_vehicle_plate : trip.vehicle?.plate_number ?? trip.third_party_vehicle_plate,
     status: trip.status,
     setNo: trip.set_no ?? null,
     startsAt: trip.planned_start ? f.dayTime(trip.planned_start) : null,
@@ -702,7 +707,7 @@ export function quickMessage(kind: QuickKind, { trip, phase, f, position, remain
   const nextIdx = stops.findIndex((s) => !s.actual_arrival);
   const next = nextIdx >= 0 ? stops[nextIdx] : null;
   const ref = trip.ref_id || trip.id.slice(0, 8);
-  const truck = trip.is_third_party ? trip.third_party_vehicle_plate : trip.vehicle?.plate_number;
+  const truck = trip.is_third_party ? trip.third_party_vehicle_plate : trip.vehicle?.plate_number ?? trip.third_party_vehicle_plate;
   const driver = trip.is_third_party
     ? trip.third_party_driver_name
     : trip.driver ? `${trip.driver.first_name} ${trip.driver.last_name}`.trim() : null;
@@ -819,7 +824,7 @@ export function stopDueIso(trip: OperatorTripDetail, st: Stop): string | null {
 
 /**
  * A stop against the transit time: a deadline (the loading, the leg's last stop) is late past the
- * grace; a stop in between is only behind pace (TestFlight 14 Nov, TRP-0344). Also its time there,
+ * grace; a stop in between has no TT of its own and is never judged (TestFlight 27 Dec, TRP-0732). Also its time there,
  * and when it was due when that isn't its booked time.
  */
 export function stopTiming(trip: OperatorTripDetail, st: Stop) {
@@ -838,8 +843,6 @@ export function stopTiming(trip: OperatorTripDetail, st: Stop) {
     ttFrom,
     /** Minutes past due at a deadline (negative = early); null for a stop in between. */
     late: role === 'pace' ? null : minutes,
-    /** Minutes behind pace at a stop in between (negative = ahead). */
-    behind: role === 'pace' ? minutes : null,
     due: due?.toISOString() ?? null,
     dwell,
     movedDue,
@@ -864,11 +867,14 @@ export function liveArrivalOf(trip: OperatorTripDetail, gps: { fresh: boolean; r
 export const stopProjection = (trip: OperatorTripDetail, st: Stop, live: LiveArrival | null = null, now = Date.now()): StopProjection | null =>
   projectStop(transitTripOf(trip), st.id, live, now);
 
-/** The projection's line: "Projected ~19:05 · on time · live", or that its time is over. */
+/** The projection's line: "Projected ~19:05 · on time · live", "Delay chance · …" past the TT, or that its time is over. */
 export function projectionLine(p: StopProjection, f: Pick<Formatters, 'smart'>): { text: string; tone: 'good' | 'warn' | 'bad' } {
   const late = p.lateMin > ON_TIME_GRACE_MIN;
   if (p.passed) return { text: `Was projected ${f.smart(p.projected)} · not arrived yet`, tone: late ? 'bad' : 'warn' };
-  return { text: `Projected ${p.approx ? '~' : ''}${f.smart(p.projected)} · ${late ? `${minutesText(p.lateMin)} late` : 'on time'}${p.live ? ' · live' : ''}`, tone: late ? 'bad' : 'good' };
+  const at = `${p.approx ? '~' : ''}${f.smart(p.projected)}`;
+  // Over the TT but not there yet: a chance, not a delay (TestFlight 27 Dec: "show delay chance").
+  if (late) return { text: `Delay chance · projected ${at} · ${minutesText(p.lateMin)} over TT${p.live ? ' · live' : ''}`, tone: 'warn' };
+  return { text: `Projected ${at} · on time${p.live ? ' · live' : ''}`, tone: 'good' };
 }
 
 /** A finished trip against its TT: "Completed · 1 h over TT" (TestFlight 11 Nov, TRP-0214). */

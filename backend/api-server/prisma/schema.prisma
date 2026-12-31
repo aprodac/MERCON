@@ -301,6 +301,8 @@ model Driver {
   @@index([first_name, last_name])
   @@index([deletedAt, license_expiry])
   @@index([deletedAt, createdAt])
+
+  truckHandovers TruckHandover[]
 }
 
 model DriverVehicleAssignment {
@@ -462,6 +464,7 @@ model Vehicle {
   expenses           Expense[]
   assignedDriver     Driver?                   @relation("DriverAssignedVehicle")
   driverAssignments  DriverVehicleAssignment[]
+  handovers          TruckHandover[]
   fixedCosts         VehicleFixedCost[]
   billLines          BillLine[]
 
@@ -587,6 +590,8 @@ model Trip {
   @@index([vehicleId, deletedAt])
   @@index([driverId, status, deletedAt])
   @@index([co_driver_id, status, deletedAt])
+
+  truckHandovers TruckHandover[]
 }
 
 model TripAssignmentEvent {
@@ -3313,4 +3318,25 @@ model UserInvite {
   createdAt   DateTime  @default(now()) @db.Timestamptz
 
   @@index([userId])
+}
+
+// "Hand the truck over when this trip ends" (Edit vehicle / Edit driver → After the trip): the
+// driver who takes the truck once the trip is finished. Open while appliedAt and cancelledAt are
+// both empty; services/truckHandover.ts applies it, at most one open per truck and per driver.
+model TruckHandover {
+  id          String    @id @default(uuid()) @db.Uuid
+  vehicleId   String    @db.Uuid
+  vehicle     Vehicle   @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  driverId    String    @db.Uuid
+  driver      Driver    @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  afterTripId String    @db.Uuid
+  afterTrip   Trip      @relation(fields: [afterTripId], references: [id], onDelete: Cascade)
+  createdBy   String?   @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz
+  appliedAt   DateTime? @db.Timestamptz
+  cancelledAt DateTime? @db.Timestamptz
+
+  @@index([vehicleId])
+  @@index([driverId])
+  @@index([afterTripId])
 }

@@ -1,3 +1,4 @@
+import type { PlannedHandover } from '@mercon/shared-types';
 import { api, ApiResponse } from '@/lib/api';
 import type { ImportSummary } from '@/components/fleet/ExcelImportDialog';
 
@@ -80,6 +81,8 @@ export interface Vehicle {
   documents?: import('./documentService').MerconDocument[];
   trips?: any[];
   assignedDriver?: any;
+  /** Changes driver when its trip ends (GET /vehicles/:id only). */
+  planned_handover?: PlannedHandover | null;
   active_maintenance?: ActiveMaintenance | null;
   image_url?: string | null;
 }

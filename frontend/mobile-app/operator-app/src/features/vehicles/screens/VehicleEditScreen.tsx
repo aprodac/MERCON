@@ -77,6 +77,8 @@ function VehicleForm({ vehicle, onDone }: { vehicle?: OperatorVehicle; onDone: (
   const [trailerType, setTrailerType] = useState<AssetType>((vehicle?.trailer_type as AssetType) ?? 'Flatbed');
   const [trailerCapacity, setTrailerCapacity] = useState(vehicle?.trailer_capacity_kg ? String(vehicle.trailer_capacity_kg) : '');
   const [driverId, setDriverId] = useState<string | null>(originalDriverId);
+  const [afterTrip, setAfterTrip] = useState<string | null>(null);
+  const [planned, setPlanned] = useState(vehicle?.planned_handover ?? null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
@@ -123,7 +125,7 @@ function VehicleForm({ vehicle, onDone }: { vehicle?: OperatorVehicle; onDone: (
         // new driver's old truck are freed together.
         if (driverId !== originalDriverId) {
           try {
-            await operatorService.applyTruckAssignment({ vehicle_id: vehicle.id, driver_id: driverId });
+            await operatorService.applyTruckAssignment({ vehicle_id: vehicle.id, driver_id: driverId, ...(afterTrip ? { after_trip_id: afterTrip } : {}) });
           } catch (err) {
             Alert.alert('Vehicle saved, driver not changed', getApiErrorMessage(err));
           }
@@ -141,6 +143,17 @@ function VehicleForm({ vehicle, onDone }: { vehicle?: OperatorVehicle; onDone: (
       Alert.alert(isNew ? 'Could not add the vehicle' : 'Could not save the vehicle', getApiErrorMessage(err));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const stopHandover = async () => {
+    if (!planned) return;
+    try {
+      await operatorService.stopTruckHandover(planned.id);
+      setPlanned(null);
+      invalidateOperatorVehicles();
+    } catch (err) {
+      Alert.alert('Could not stop the handover', getApiErrorMessage(err));
     }
   };
 
@@ -199,7 +212,15 @@ function VehicleForm({ vehicle, onDone }: { vehicle?: OperatorVehicle; onDone: (
         {!isNew ? (
           <Section title="Driver" Icon={UserRound}>
             <Field label="Assigned driver" value={driverLabel} placeholder="No driver" onPressBox={() => { setPickerOpen(true); void drivers.refetch(); }} />
-            <AssignmentImpact vehicleId={vehicle?.id ?? null} driverId={driverId} changed={driverId !== originalDriverId} />
+            <AssignmentImpact vehicleId={vehicle?.id ?? null} driverId={driverId} changed={driverId !== originalDriverId} afterTripId={afterTrip} onAfterTrip={setAfterTrip} />
+            {planned && driverId === originalDriverId ? (
+              <View style={s.planned}>
+                <Text style={s.plannedText}>{`${niceName(planned.driver.name)} takes over when ${planned.after_trip.ref ?? 'the trip'} finishes`}</Text>
+                <TouchableOpacity onPress={stopHandover} hitSlop={8} accessibilityRole="button" accessibilityLabel="Stop the planned handover">
+                  <Text style={s.plannedStop}>Stop</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
           </Section>
         ) : null}
 
@@ -310,6 +331,9 @@ function DriverPicker({ visible, drivers, loading, selectedId, vehicleId, onPick
 }
 
 const s = StyleSheet.create({
+  planned: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 10, padding: 12, borderRadius: 12, backgroundColor: '#EEF2FF' },
+  plannedText: { flex: 1, fontSize: 13.5, fontWeight: '600', color: '#27272A' },
+  plannedStop: { fontSize: 13.5, fontWeight: '800', color: '#B42318' },
   label: { fontSize: 13, fontWeight: '600', color: Colors.gray700, marginBottom: 6 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   pick: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: '#F1F1F3' },
