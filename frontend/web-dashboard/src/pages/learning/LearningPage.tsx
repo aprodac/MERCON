@@ -257,16 +257,8 @@ export default function LearningPage() {
   return (
     <DashboardLayout active="learning" title="Learning Hub">
       <div className="space-y-6">
-        {/* Page Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-[#3E3C3D]">MERCON Learning Hub</h1>
-            <p className="text-sm text-slate-500 mt-1">
-              Operational video tutorials, driver payout rules, and system guides
-            </p>
-          </div>
           {canManage && (
-            <div>
+            <div className="flex justify-end">
               <Btn
                 label="Upload Video"
                 icon={<Plus className="w-4 h-4" />}
@@ -275,7 +267,6 @@ export default function LearningPage() {
               />
             </div>
           )}
-        </div>
 
         {/* Metric Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

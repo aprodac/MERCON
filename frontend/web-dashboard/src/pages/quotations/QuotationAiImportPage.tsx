@@ -554,22 +554,6 @@ export default function QuotationAiImportPage() {
       active="quotations"
       title="Import Commercial Quotations"
       breadcrumb="Quotations / Import"
-      pageTitle={
-        <div className="flex items-center gap-3">
-          <Sparkles className="w-7 h-7 text-[#FA634E] shrink-0" />
-          <div>
-            <h1 className="text-xl font-black text-slate-900 dark:text-slate-100 flex items-center gap-2.5">
-              Import Commercial Quotations
-              <Badge className="bg-orange-500 text-white border-none font-bold text-[10px]">
-                Commercial Workspace
-              </Badge>
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Upload a quotation, review extracted routes, and import.
-            </p>
-          </div>
-        </div>
-      }
       actions={
         <div className="flex items-center gap-2">
           <Button

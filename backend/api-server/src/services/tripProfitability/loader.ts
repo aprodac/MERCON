@@ -5,7 +5,7 @@
 import { Prisma, PrismaClient, StopType } from '@prisma/client';
 
 import { prisma as defaultPrisma } from '../../db';
-import { calculateBackendTripFinancials } from '../../utils/tripFinancials';
+import { calculateBackendTripFinancials, rentedTruckCost } from '../../utils/tripFinancials';
 import { localDay } from '../vehicleFinancials/engine';
 import { resolveRange, tripDateWhere } from '../vehicleFinancials/loader';
 import { groupTrips, sortRows, totals, tripMargin, marginPct, type GroupBy, type ProfitTrip, type SortKey } from './engine';
@@ -91,7 +91,7 @@ export async function fetchProfitTrips(q: ProfitabilityQuery, db: Db = defaultPr
       revenue: fin.totalCustomerBilling,
       // A third-party trip's cost is the subcontractor, not driver pay
       driverPay: t.is_third_party ? 0 : fin.totalDriverPayout,
-      subcontract: t.is_third_party ? fin.totalDriverPayout : 0,
+      subcontract: t.is_third_party ? fin.totalDriverPayout : rentedTruckCost(t),
       expenses: expenseByTrip.get(t.id) ?? 0,
     };
   });

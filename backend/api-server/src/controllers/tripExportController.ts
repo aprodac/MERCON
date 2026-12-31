@@ -201,7 +201,7 @@ function getDriverPhone(t: any): string {
 
 function getVehicleLabel(t: any): string {
   if (t.is_third_party) return t.subcontract?.vehiclePlate || t.third_party_vehicle_plate || '3PL Vehicle';
-  return t.vehicle?.plate_number ?? 'Unassigned';
+  return t.vehicle?.plate_number ?? t.subcontract?.vehiclePlate ?? 'Unassigned';
 }
 
 function getCarrierLabel(t: any): string {

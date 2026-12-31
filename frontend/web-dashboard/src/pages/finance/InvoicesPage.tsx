@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowUpRight, BellRing, BookOpenCheck, ChevronLeft, ChevronRight, Download, CalendarDays, FileCheck2, FileSpreadsheet, Hash, Plus, Search, Truck, X } from 'lucide-react';
+import { ArrowUpRight, BellRing, BookOpenCheck, ChevronLeft, ChevronRight, Download, CalendarDays, FileCheck2, FileSpreadsheet, Hash, Plus, ReceiptText, Search, Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Invoice } from '@mercon/shared-types';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
@@ -17,7 +17,7 @@ import { ScrollTableCard } from '@/components/finance/kit/ScrollTableCard';
 import { PeriodControl } from '@/components/finance/kit/PeriodControl';
 import { asOfPresetDate } from '@/components/finance/kit/AsOfControl';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
-import { Figure, FigureStrip } from '@/components/finance/kit/FigureStrip';
+import { InvoiceKpis } from '@/components/finance/invoices/InvoiceKpis';
 import { PartyAvatar } from '@/components/finance/ageing/PartyAvatar';
 import { InvoiceActions, InvoiceStateChip } from '@/components/finance/invoices/InvoiceActions';
 import { InvoiceRecord } from '@/components/finance/invoices/InvoiceRecord';
@@ -36,13 +36,13 @@ import { cur } from '@/lib/currency';
 
 const PER_PAGE = 25;
 
-const TABS: { value: InvoiceListStatus; label: string; count: 'all' | 'Draft' | 'unpaid' | 'overdue' | 'Paid' | 'Void' }[] = [
+const TABS: { value: InvoiceListStatus; label: string; dot?: string; count: 'all' | 'Draft' | 'unpaid' | 'overdue' | 'Paid' | 'Void' }[] = [
   { value: 'all', label: 'All', count: 'all' },
-  { value: 'Draft', label: 'Drafts', count: 'Draft' },
-  { value: 'unpaid', label: 'Unpaid', count: 'unpaid' },
-  { value: 'overdue', label: 'Overdue', count: 'overdue' },
-  { value: 'Paid', label: 'Paid', count: 'Paid' },
-  { value: 'Void', label: 'Void', count: 'Void' },
+  { value: 'Draft', dot: TONE_CLASSES.violet.dot, label: 'Drafts', count: 'Draft' },
+  { value: 'unpaid', dot: TONE_CLASSES.info.dot, label: 'Unpaid', count: 'unpaid' },
+  { value: 'overdue', dot: TONE_CLASSES.negative.dot, label: 'Overdue', count: 'overdue' },
+  { value: 'Paid', dot: TONE_CLASSES.positive.dot, label: 'Paid', count: 'Paid' },
+  { value: 'Void', dot: TONE_CLASSES.neutral.dot, label: 'Void', count: 'Void' },
 ];
 
 const SORTS: { value: InvoiceSort; label: string }[] = [
@@ -66,7 +66,6 @@ const exportColumns: ExportColumn<Invoice>[] = [
   { id: 'balance', label: `Balance due (${cur()})`, accessor: (i) => Number(i.balance_due) },
 ];
 
-const DISMISS_KEY = 'mercon_ready_to_bill_dismissed';
 const th = 'h-9 px-3 text-xs font-semibold text-foreground whitespace-nowrap';
 const td = 'px-3 py-2 text-xs align-middle';
 
@@ -193,16 +192,7 @@ export default function InvoicesPage() {
   };
 
   const [readyOpen, setReadyOpen] = useState(false);
-  const [dismissed, setDismissed] = useState(() => {
-    try {
-      return localStorage.getItem(DISMISS_KEY) === today;
-    } catch {
-      return false;
-    }
-  });
   const ub = unbilled.data?.data;
-  const showReady = !dismissed && (ub?.trip_count ?? 0) > 0;
-  const billableCustomers = ub?.customers.filter((c) => c.trip_ids.length > 0).length ?? 0;
 
   const allChecked = invoices.length > 0 && invoices.every((i) => selected.has(i.id));
 
@@ -214,66 +204,15 @@ export default function InvoicesPage() {
       <InvoiceLedgerSetupSheet open={ledgerOpen} onOpenChange={setLedgerOpen} />
       <InvoiceNumberingDialog open={numberingOpen} onOpenChange={setNumberingOpen} />
       <div className="mx-auto flex h-full w-full max-w-7xl min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4 max-md:h-auto max-md:overflow-y-auto">
-        <div className="flex shrink-0 flex-col gap-3 lg:flex-row lg:items-center">
-          <FigureStrip>
-            <Figure label="Unpaid" value={formatMoney(s?.unpaid_balance ?? 0)} count={counts?.unpaid} onClick={() => set({ tab: 'unpaid' })} />
-            <Figure label="Overdue" value={formatMoney(s?.overdue_balance ?? 0)} count={counts?.overdue} tone={(s?.overdue_balance ?? 0) > 0 ? TONE_CLASSES.negative.fg : null} onClick={() => set({ tab: 'overdue' })} />
-            <Figure label="Received this month" value={formatMoney(s?.paid_this_month ?? 0)} count={s?.payments_this_month} tone={TONE_CLASSES.positive.fg} onClick={() => set({ tab: 'Paid' })} />
-            <Figure label="Drafts" value={String(counts?.Draft ?? 0)} onClick={() => set({ tab: 'Draft' })} />
-          </FigureStrip>
-          {isAdmin && (
-            <Button variant="ghost" size="sm" className="h-9 shrink-0 gap-1.5 text-xs text-muted-foreground" onClick={() => setLedgerOpen(true)} title="Which accounts invoices post to">
-              <BookOpenCheck className="size-3.5" /> Ledger setup
-            </Button>
-          )}
-          {isAdmin && (
-            <Button variant="ghost" size="sm" className="h-9 shrink-0 gap-1.5 text-xs text-muted-foreground" onClick={() => setNumberingOpen(true)} title="The number the next invoice gets">
-              <Hash className="size-3.5" /> Next number
-            </Button>
-          )}
-          <Button variant="outline" onClick={() => navigate('/finance/invoices/new?import=1')} className="h-9 shrink-0 gap-1.5">
-            <FileSpreadsheet className="size-4" /> Import from Excel
-          </Button>
-          <Button variant="outline" onClick={() => navigate('/finance/invoices/new')} className="h-9 shrink-0 gap-1.5">
-            <Plus className="size-4" /> New invoice
-          </Button>
-          <Button onClick={() => setReadyOpen(true)} disabled={!ub} className="h-9 shrink-0 gap-1.5 bg-brand text-white hover:bg-brand-hover">
-            <CalendarDays className="size-4" /> Bill a month
-          </Button>
-        </div>
-
-        {showReady && ub && (
-          <div className={cn('flex shrink-0 flex-wrap items-center gap-3 rounded-xl border px-3 py-2 text-xs', TONE_CLASSES.info.bg, TONE_CLASSES.info.border, TONE_CLASSES.info.fg)}>
-            <Truck className="size-4 shrink-0" />
-            <span>
-              <span className="font-semibold">
-                {ub.trip_count} completed trip{ub.trip_count === 1 ? '' : 's'} not invoiced
-              </span>{' '}
-              · {cur()} {formatMoney(ub.amount)} · {billableCustomers} customer{billableCustomers === 1 ? '' : 's'}
-            </span>
-            <span className="flex-1" />
-            <Button size="sm" variant="outline" className="h-7 bg-background text-xs text-foreground" onClick={() => setReadyOpen(true)}>
-              Bill a month
-            </Button>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="size-7"
-              aria-label="Hide until tomorrow"
-              title="Hide until tomorrow"
-              onClick={() => {
-                setDismissed(true);
-                try {
-                  localStorage.setItem(DISMISS_KEY, today);
-                } catch {
-                  /* per-browser convenience only */
-                }
-              }}
-            >
-              <X className="size-4" />
-            </Button>
-          </div>
-        )}
+        <InvoiceKpis
+          summary={s}
+          unbilled={ub}
+          loading={summary.isLoading}
+          loadingUnbilled={unbilled.isLoading}
+          tab={tab}
+          onTab={(t) => set({ tab: t === 'all' ? null : t })}
+          onBill={() => setReadyOpen(true)}
+        />
 
         <ScrollTableCard
           className="max-h-full flex-initial max-md:max-h-[80vh]"
@@ -290,17 +229,46 @@ export default function InvoicesPage() {
                       onClick={() => set({ tab: t.value === 'all' ? null : t.value })}
                       aria-pressed={active}
                       className={cn(
-                        'flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
+                        'flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
                         active ? 'bg-muted font-semibold text-foreground' : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground',
                       )}
                     >
+                      {t.dot && <span className={cn('size-1.5 rounded-full', t.dot)} />}
                       {t.label}
                       {count !== undefined && (
-                        <span className={cn('tabular-nums', t.value === 'overdue' && count > 0 ? TONE_CLASSES.negative.fg : 'text-muted-foreground')}>{count}</span>
+                        <span className={cn('tabular-nums', t.value === 'overdue' && count > 0 ? TONE_CLASSES.negative.fg : 'text-muted-foreground', active && 'rounded-md bg-background px-1.5 shadow-xs')}>{count}</span>
                       )}
                     </button>
                   );
                 })}
+                <span className="flex flex-wrap items-center gap-2 lg:ml-auto">
+                  {isAdmin && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="sm" className="h-8 gap-1.5 text-xs text-muted-foreground"><Settings2 className="size-3.5" /> Setup</Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-64">
+                        <DropdownMenuItem className="items-start gap-2 text-xs" onClick={() => setLedgerOpen(true)}>
+                          <BookOpenCheck className="mt-0.5 size-3.5" />
+                          <span><span className="block font-medium">Ledger setup</span><span className="block text-[11px] text-muted-foreground">Which accounts invoices post to</span></span>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem className="items-start gap-2 text-xs" onClick={() => setNumberingOpen(true)}>
+                          <Hash className="mt-0.5 size-3.5" />
+                          <span><span className="block font-medium">Next number</span><span className="block text-[11px] text-muted-foreground">The number the next invoice gets</span></span>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
+                  <Button variant="outline" size="sm" onClick={() => navigate('/finance/invoices/new?import=1')} className="h-8 gap-1.5 text-xs">
+                    <FileSpreadsheet className={cn('size-3.5', TONE_CLASSES.positive.fg)} /> Import from Excel
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={() => navigate('/finance/invoices/new')} className="h-8 gap-1.5 text-xs">
+                    <Plus className="size-3.5" /> New invoice
+                  </Button>
+                  <Button size="sm" onClick={() => setReadyOpen(true)} disabled={!ub} className="h-8 gap-1.5 bg-brand text-xs text-white shadow-sm hover:bg-brand-hover">
+                    <CalendarDays className="size-3.5" /> Bill a month
+                  </Button>
+                </span>
               </div>
               {selectedRows.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted px-2.5 py-1.5">
@@ -348,7 +316,7 @@ export default function InvoicesPage() {
                     <SelectContent>
                       <SelectItem value="all" className="text-xs">All customers</SelectItem>
                       {(customersRes?.data ?? []).map((c: any) => (
-                        <SelectItem key={c.id} value={c.id} className="text-xs">{c.name}</SelectItem>
+                        <SelectItem key={c.id} value={c.id} className="text-xs"><span className="flex items-center gap-2"><PartyAvatar name={c.name} logo={c.logo_url} className="size-5 text-[9px]" />{c.name}</span></SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
@@ -421,6 +389,7 @@ export default function InvoicesPage() {
               {!list.isLoading && invoices.length === 0 && (
                 <tr>
                   <td colSpan={9} className="py-14 text-center text-xs text-muted-foreground">
+                    <span className="mx-auto mb-3 flex size-10 items-center justify-center rounded-full bg-muted"><ReceiptText className="size-5" /></span>
                     {search || customerId || dateFrom ? 'No invoices match these filters.' : tab === 'overdue' ? 'Nothing overdue. Nice.' : 'No invoices here yet.'}
                   </td>
                 </tr>
@@ -435,7 +404,7 @@ export default function InvoicesPage() {
                     onClick={() => set({ invoice: inv.id }, false)}
                     className={cn('cursor-pointer border-b border-border/60 transition-colors hover:bg-muted/40', panelId === inv.id && 'bg-muted/60', state === 'void' && 'text-muted-foreground')}
                   >
-                    <td className={td} onClick={(e) => e.stopPropagation()}>
+                    <td className={cn(td, state === 'overdue' && 'shadow-[inset_3px_0_0_var(--chip-negative-dot)]')} onClick={(e) => e.stopPropagation()}>
                       <Checkbox
                         aria-label={`Select ${inv.ref_id}`}
                         checked={selected.has(inv.id)}
@@ -455,7 +424,7 @@ export default function InvoicesPage() {
                     </td>
                     <td className={td}>
                       <span className="flex items-center gap-2">
-                        <PartyAvatar name={inv.customer?.name ?? '?'} />
+                        <PartyAvatar name={inv.customer?.name ?? '?'} logo={inv.customer?.logo_url} />
                         <span className="truncate font-medium text-foreground">{inv.customer?.name}</span>
                       </span>
                     </td>

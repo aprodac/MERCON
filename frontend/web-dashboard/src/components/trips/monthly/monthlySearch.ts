@@ -1,3 +1,4 @@
+import { boardCrew } from '@mercon/shared-types';
 import type { MonthlyBoardTrip } from '@/services/tripService';
 
 const ROUTE_CONNECTOR_SET = new Set(['to', 'from', 'via', 'ret', 'return', '-', '->', '>', ',']);
@@ -97,8 +98,8 @@ export const computeMonthlyTripSearchRelevance = (trip: MonthlyBoardTrip, search
   }
 
   // Driver name / Vehicle plate match
-  const driverName = trip.driver?.name || '';
-  const vehiclePlate = trip.vehicle?.plate_number || '';
+  const driverName = [boardCrew(trip).driverName, boardCrew(trip).partner].filter(Boolean).join(' ');
+  const vehiclePlate = boardCrew(trip).plate || '';
 
   if (effectiveTokens.every(tok => matchesText(driverName, tok))) {
     score += 1500;

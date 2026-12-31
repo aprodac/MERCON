@@ -99,7 +99,11 @@ export function withDriver(t: SourceTrip, c: { driver_id: string; vehicle_id?: s
 
 /** The create-trip request for a copy of `t` on `targetDay`. */
 export function copyTripBody(t: SourceTrip, o: { targetDay: string; shiftMin: number; tz: string }) {
-  const move = (d: Date) => shiftToDay(d, o.targetDay, o.shiftMin, o.tz).toISOString();
+  // Every time moves by the same number of days, counted from the start: a trip that runs past
+  // midnight keeps its end (and its later stops) on the day after. Each one put on the target day
+  // itself ended before it started, and was refused (TestFlight 28 Dec, TRP-0734 / TRP-0735).
+  const days = daysBetween(dateInZone(t.planned_start!.getTime(), o.tz), o.targetDay);
+  const move = (d: Date) => shiftToDay(d, addDays(dateInZone(d.getTime(), o.tz), days), o.shiftMin, o.tz).toISOString();
   const stops = [...t.stops].sort((a, b) => a.stop_sequence - b.stop_sequence);
   return {
     customer_id: t.customerId,

@@ -33,11 +33,13 @@ import {
   Maximize,
   Minimize,
   Search,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 import { isTopLevelPath } from '@/config/navigation';
 import { openCommandPalette } from '@/lib/navigation/navStore';
+import { openFeedback } from '@/lib/feedback/feedback';
 import PinnedBar from './PinnedBar';
 
 interface HeaderProps {
@@ -46,6 +48,9 @@ interface HeaderProps {
   breadcrumb?: string;
   hideBackButton?: boolean;
   onBackClick?: () => void;
+  /** Parent page: the top bar's Back button shows its name and always goes there. */
+  backTo?: string;
+  backLabel?: string;
   /** Opens the off-canvas sidebar — only rendered below lg */
   onMenuClick?: () => void;
   /** Slimmer row (≈56 px) and smaller title, for pages that need the height. */
@@ -160,6 +165,8 @@ function getRouteIcon(pathname: string, title?: string): RouteIconInfo | null {
     return { icon: Settings, colorClass: 'text-slate-600 dark:text-slate-400' };
   }
 
+  if (path.startsWith('/feedback')) return { icon: MessageSquarePlus, colorClass: 'text-brand' };
+
   // 14. Notifications
   if (path.includes('/notifications') || t.includes('notification')) {
     return { icon: Bell, colorClass: 'text-amber-500 dark:text-amber-400' };
@@ -174,13 +181,15 @@ function getRouteIcon(pathname: string, title?: string): RouteIconInfo | null {
   return { icon: Truck, colorClass: 'text-orange-500 dark:text-orange-400' };
 }
 
-export default function Header({ title, icon, breadcrumb, hideBackButton, onBackClick, onMenuClick, compact = false }: HeaderProps) {
+export default function Header({ title, icon, breadcrumb, hideBackButton, onBackClick, backTo, backLabel, onMenuClick, compact = false }: HeaderProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const isMainPage = isTopLevelPath(location.pathname);
-  const shouldHideBack = hideBackButton ?? (isMainPage || title === 'Dashboard' || location.pathname === '/');
+  const shouldHideBack = hideBackButton ?? (!backTo && (isMainPage || title === 'Dashboard' || location.pathname === '/'));
+  const goBack = () => (onBackClick ? onBackClick() : backTo ? navigate(backTo) : navigate(-1));
+  const backTitle = backLabel ? `Back to ${backLabel}` : 'Go Back';
   const resolved = getRouteIcon(location.pathname, title);
   const ResolvedIcon = resolved?.icon;
 
@@ -232,9 +241,10 @@ export default function Header({ title, icon, breadcrumb, hideBackButton, onBack
           </button>
           {!shouldHideBack && (
             <button
-              onClick={() => onBackClick ? onBackClick() : navigate(-1)}
+              onClick={goBack}
               className="p-1.5 rounded-lg text-brand dark:text-orange-400 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-all shrink-0 cursor-pointer shadow-2xs"
-              title="Go Back"
+              title={backTitle}
+              aria-label={backTitle}
             >
               <ArrowLeft size={18} />
             </button>
@@ -262,12 +272,13 @@ export default function Header({ title, icon, breadcrumb, hideBackButton, onBack
         <div className="hidden lg:flex items-center gap-2.5 min-w-0">
           {!shouldHideBack && (
             <button
-              onClick={() => onBackClick ? onBackClick() : navigate(-1)}
+              onClick={goBack}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/80 hover:text-brand dark:hover:text-brand transition-all cursor-pointer border border-slate-200 dark:border-slate-700 hover:border-brand/40 dark:hover:border-brand/40 shadow-2xs shrink-0 group"
-              title="Go Back"
+              title={backTitle}
+              aria-label={backTitle}
             >
               <ArrowLeft size={14} className="text-brand dark:text-orange-400 transition-transform group-hover:-translate-x-0.5 shrink-0" />
-              <span>Back</span>
+              <span className="max-w-[180px] truncate">{backLabel ?? 'Back'}</span>
             </button>
           )}
           <div className="flex items-center gap-2.5 min-w-0">
@@ -304,6 +315,18 @@ export default function Header({ title, icon, breadcrumb, hideBackButton, onBack
 
           {/* Extra-charges assistant: show / hide */}
           <AssistantToggle />
+
+          {/* Send feedback: the one button that is also there on phones */}
+          <button
+            type="button"
+            onClick={openFeedback}
+            aria-label="Send feedback (Alt+F)"
+            title="Send feedback (Alt+F)"
+            className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl text-[13px] font-bold text-brand bg-brand/10 hover:bg-brand/20 transition-colors shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <MessageSquarePlus size={16} />
+            <span className="hidden xl:inline">Feedback</span>
+          </button>
 
           {/* Fullscreen toggle */}
           <button

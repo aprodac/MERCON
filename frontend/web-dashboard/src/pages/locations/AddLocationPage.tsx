@@ -476,10 +476,6 @@ export default function AddLocationPage() {
         {/* ── Top Header Row ── */}
         <div className="flex items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-3">
           <div className="flex items-center gap-3">
-            <MapPin className="w-6 h-6 text-indigo-600 dark:text-indigo-400 shrink-0" />
-            <h1 className="text-xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
-              Create Customer Location
-            </h1>
             {isCustomerLocked && (
               <Badge variant="outline" className="text-[10px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300 border-indigo-200">
                 Locked Context

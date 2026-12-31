@@ -86,6 +86,15 @@ describe('repeat trips: the copy', () => {
     assert.equal(b.co_driver_payout, 150);
   });
 
+  it('keeps a trip past midnight ending on the day after (TestFlight 28 Dec, TRP-0734)', () => {
+    const src = source();
+    const b: any = copyTripBody({ ...src, planned_start: new Date('2026-12-27T19:00:00Z'), planned_end: new Date('2026-12-28T02:00:00Z'),
+      stops: src.stops.map((x: any) => ({ ...x, planned_arrival: new Date(x.stop_type === 'Pickup' ? '2026-12-27T19:00:00Z' : '2026-12-28T02:00:00Z') })) }, { targetDay: '2026-12-29', shiftMin: 0, tz: TZ });
+    assert.equal(b.planned_start, '2026-12-29T19:00:00.000Z');
+    assert.equal(b.planned_end, '2026-12-30T02:00:00.000Z');
+    assert.equal(b.stops[b.stops.length - 1].planned_arrival, '2026-12-30T02:00:00.000Z');
+  });
+
   it('copies a subcontracted trip’s carrier', () => {
     const b = copyTripBody(source({ is_third_party: true, driverId: null, vehicleId: null, subcontract: { providerId: 'p1', driverName: 'Sami', driverPhone: '0500000000', vehiclePlate: 'ABC 123', vehicleType: '5 TON', cost: '900' } }), { targetDay: '2026-10-28', shiftMin: 0, tz: TZ });
     assert.equal(b.is_third_party, true);

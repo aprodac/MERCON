@@ -365,13 +365,7 @@ export default function UserManagementPage() {
   return (
     <DashboardLayout active="Users" title="Users">
       <div className="w-full px-4 sm:px-6 pt-5 pb-8 space-y-4 animate-fade-in">
-        <header className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="w-9 h-9 rounded-lg bg-[#EEEDFE] text-[#534AB7] dark:bg-[#3C3489]/40 dark:text-[#CECBF6] flex items-center justify-center">
-              <Users size={18} />
-            </span>
-            <h1 className="text-xl font-bold tracking-tight text-foreground">Users</h1>
-          </div>
+        <header className="flex items-center justify-end gap-3">
           {tab === 'team' ? (
             <Btn label="Add user" icon={<Plus size={14} />} onClick={() => openForm(null)} />
           ) : (

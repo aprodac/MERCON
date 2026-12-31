@@ -6,7 +6,7 @@ import {
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
   ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, FileMinus2, ClipboardList, ListChecks, ClipboardCheck, ClipboardX,
-  CalendarOff, LifeBuoy, Timer,
+  CalendarOff, LifeBuoy, Timer, MessageSquarePlus, Settings2,
 } from 'lucide-react';
 import { OPT_IN_MODULE_KEYS, type ModuleKey } from '@mercon/shared-types';
 
@@ -136,6 +136,7 @@ export const SETTINGS_GROUPS: { id: SettingsGroupId; label: string }[] = [
   { id: 'aprodac', label: 'Shared with Aprodac' },
 ];
 
+const VEHICLE_COST_SETUP = '/vehicles/financials/setup';
 const isVehicleFinancials = (p: string) => p === '/vehicles/financials' || p.startsWith('/vehicles/financials/') || /^\/vehicles\/[^/]+\/financials$/.test(p);
 
 export const NAV_PAGES: NavPage[] = [
@@ -211,7 +212,11 @@ export const NAV_PAGES: NavPage[] = [
   { id: 'cash-flow', label: 'Cash flow', path: '/finance/cash-flow', icon: Coins, section: 'finance', group: 'reports', moduleKey: 'finance' },
   {
     id: 'vehicle-pnl', label: 'Vehicle P&L', path: '/vehicles/financials', icon: TrendingUp, section: 'finance', group: 'reports', moduleKey: 'vehicles', permissionKey: 'fleet.financials',
-    keywords: ['vehicle profitability', 'truck p&l'], match: isVehicleFinancials,
+    keywords: ['vehicle profitability', 'truck p&l'], match: (p) => isVehicleFinancials(p) && p !== VEHICLE_COST_SETUP,
+  },
+  {
+    id: 'vehicle-cost-setup', label: 'Cost setup', path: VEHICLE_COST_SETUP, icon: Settings2, section: 'finance', group: 'reports', moduleKey: 'vehicles', permissionKey: 'fleet.financials',
+    keywords: ['vehicle cost setup', 'ownership costs', 'truck costs', 'driver salaries', 'salary'],
   },
 
   // Workspace
@@ -227,6 +232,7 @@ export const NAV_PAGES: NavPage[] = [
   },
   { id: 'users', label: 'Users', path: '/settings/users', icon: UserCog, section: 'workspace', adminOnly: true, keywords: ['user management', 'roles', 'accounts', 'team', 'admins', 'operators', 'driver app password'] },
   { id: 'learning', label: 'Learning', path: '/learning', icon: GraduationCap, section: 'workspace', moduleKey: 'learning', keywords: ['academy', 'tutorials'] },
+  { id: 'feedback', label: 'Feedback', path: '/feedback', icon: MessageSquarePlus, section: 'workspace', keywords: ['bug', 'problem', 'issue', 'idea', 'suggestion', 'report a problem', 'fixed'] },
   { id: 'notifications', label: 'Notifications', path: '/notifications', icon: Bell, section: 'workspace', keywords: ['alerts', 'inbox'], hiddenInSidebar: true },
 ];
 

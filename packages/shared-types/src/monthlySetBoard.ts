@@ -29,6 +29,10 @@ export interface MonthlyBoardTrip {
   date_is_inferred: boolean;
   driver: { id: string; ref_id: string | null; name: string; phone_primary: string | null; avatar_url?: string | null } | null;
   vehicle: { id: string; ref_id: string | null; plate_number: string; asset_type: string } | null;
+  /** Run by a 3PL partner with their own driver and truck. */
+  is_third_party?: boolean;
+  /** The 3PL partner: their driver and truck, or only the truck rented for our driver. Absent on older servers. */
+  partner?: { name: string | null; driver_name: string | null; driver_phone: string | null; plate: string | null } | null;
   vehicle_type: string | null;
   rate_category: string | null;
   billing_type: string | null;
@@ -302,6 +306,27 @@ export function setHeadline(t: MonthlyBoardTrip): string {
   });
 }
 
+/**
+ * Who runs a trip and in which truck: ours, a 3PL partner's, or our driver in a rented truck.
+ * `partner` is the words for its tag ("3PL · Barakat", "Rented · Barakat"), null for our own.
+ */
+export function boardCrew(t: Pick<MonthlyBoardTrip, 'driver' | 'vehicle' | 'is_third_party' | 'partner'>): {
+  driverName: string | null; driverPhone: string | null; plate: string | null; partner: string | null; hired: boolean;
+} {
+  const p = t.partner ?? null;
+  if (t.is_third_party) {
+    return {
+      driverName: p?.driver_name || p?.name || '3PL partner', driverPhone: p?.driver_phone ?? null, plate: p?.plate ?? null,
+      partner: p?.name ? `3PL · ${p.name}` : '3PL', hired: true,
+    };
+  }
+  const rented = !t.vehicle && p ? p : null;
+  return {
+    driverName: t.driver?.name ?? null, driverPhone: t.driver?.phone_primary ?? null, plate: t.vehicle?.plate_number ?? rented?.plate ?? null,
+    partner: rented ? (rented.name ? `Rented · ${rented.name}` : 'Rented') : null, hired: false,
+  };
+}
+
 /** The shared dispatch/status message for exactly these trips. */
 export function setWhatsAppMessage(trips: MonthlyBoardTrip[], customerName: string, tz: string): string {
   const entries: StatusTrip[] = trips.map((t) => ({
@@ -311,9 +336,9 @@ export function setWhatsAppMessage(trips: MonthlyBoardTrip[], customerName: stri
     local: !!t.origin && t.origin === t.destination,
     vehicleClass: t.vehicle_type,
     lineType: t.rate_category && /round/i.test(t.rate_category) ? 'Round trip' : t.rate_category && /single/i.test(t.rate_category) ? 'Single trip' : t.rate_category,
-    driverName: t.driver?.name ?? null,
-    driverPhone: t.driver?.phone_primary ?? null,
-    plate: t.vehicle?.plate_number ?? null,
+    driverName: boardCrew(t).driverName,
+    driverPhone: boardCrew(t).driverPhone,
+    plate: boardCrew(t).plate,
     status: t.status,
     startsAt: t.planned_start ? fmtClock(t.planned_start, tz) : null,
     deliveredAt: t.actual_end ? fmtClock(t.actual_end, tz) : null,

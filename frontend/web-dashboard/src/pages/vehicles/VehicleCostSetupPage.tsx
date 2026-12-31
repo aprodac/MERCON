@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
@@ -108,15 +108,9 @@ export default function VehicleCostSetupPage() {
   const monthlyOwnership = (data?.vehicles ?? []).reduce((s, v) => s + depreciationNow(v, today) + v.fixed_monthly, 0);
 
   return (
-    <DashboardLayout active="Vehicle P&L" title="Vehicle cost setup" fixedViewport>
+    <DashboardLayout active="Vehicle P&L" backTo="/vehicles/financials" backLabel="Vehicle P&L" title="Vehicle cost setup" fixedViewport>
       <div className="mx-auto flex h-full w-full max-w-[1400px] min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4 max-md:h-auto max-md:overflow-y-auto">
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Button variant="ghost" size="sm" asChild className="h-8 gap-1.5 px-2 text-xs text-muted-foreground">
-            <Link to="/vehicles/financials">
-              <ArrowLeft className="size-3.5" /> Vehicle P&L
-            </Link>
-          </Button>
-          <h1 className="text-sm font-semibold">Cost setup</h1>
           <p className="text-xs text-muted-foreground max-lg:hidden">Costs that aren’t on any trip or expense: what each truck cost to buy and keep, and each driver’s monthly salary.</p>
         </div>
 

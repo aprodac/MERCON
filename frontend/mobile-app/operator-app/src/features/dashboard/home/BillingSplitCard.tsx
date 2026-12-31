@@ -23,7 +23,7 @@ import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { safeSecureStore } from '@mercon/mobile-shared/lib/secure-store';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
 import {
-  dayInZone, extraTripsOn, fmtClock, monthlySetSummaries, previousSetBanner, setStatusChip, setStatusKind, shiftDay, tripsInSet,
+  boardCrew, dayInZone, extraTripsOn, fmtClock, monthlySetSummaries, previousSetBanner, setStatusChip, setStatusKind, shiftDay, tripsInSet,
   type MonthlyBoardCompany, type MonthlyBoardTrip, type SetChipTone, type SetStatusKind,
 } from '@mercon/shared-types';
 import { operatorService } from '../../../lib/operator';
@@ -181,8 +181,8 @@ function Faces({ trips, onOpenTrip }: { trips: MonthlyBoardTrip[]; onOpenTrip: (
       {shown.map((t, i) => (
         <TouchableOpacity key={t.id} onPress={() => { tap(); onOpenTrip(t.id); }} hitSlop={4} activeOpacity={0.7}
           style={[s.face, { borderColor: COLOR[setStatusKind(t)], marginLeft: i ? -8 : 0, zIndex: FACES - i }]}
-          accessibilityRole="button" accessibilityLabel={`${t.driver?.name ?? 'No driver'}, ${t.vehicle?.plate_number ?? t.ref_id ?? 'trip'}. Open the trip`}>
-          <DriverAvatar initials={t.driver ? initialsOf(t.driver.name) : '?'} avatarUrl={t.driver?.avatar_url ?? null} size={26} />
+          accessibilityRole="button" accessibilityLabel={`${boardCrew(t).driverName ?? 'No driver'}, ${boardCrew(t).plate ?? t.ref_id ?? 'trip'}. Open the trip`}>
+          <DriverAvatar initials={initialsOf(boardCrew(t).driverName) || '?'} avatarUrl={t.driver?.avatar_url ?? null} size={26} />
         </TouchableOpacity>
       ))}
       {rest > 0 ? <View style={[s.face, s.faceMore, { marginLeft: -8 }]}><Text style={s.faceMoreText}>+{rest}</Text></View> : null}
@@ -225,15 +225,15 @@ function ExtraRow({ t, tz, customer, line, onPress }: {
   const time = t.planned_start ? fmtClock(t.planned_start, tz) : null;
   return (
     <TouchableOpacity style={[s.xrow, line && s.rowLine]} onPress={() => { tap(); onPress(); }} activeOpacity={0.8} accessibilityRole="button"
-      accessibilityLabel={`${route}, ${t.driver?.name ?? 'no driver'}, ${chip.label}`}>
-      <DriverAvatar initials={t.driver ? initialsOf(t.driver.name) : '?'} avatarUrl={t.driver?.avatar_url ?? null} size={40} />
+      accessibilityLabel={`${route}, ${boardCrew(t).driverName ?? 'no driver'}, ${chip.label}`}>
+      <DriverAvatar initials={initialsOf(boardCrew(t).driverName) || '?'} avatarUrl={t.driver?.avatar_url ?? null} size={40} />
       <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
         <Text style={s.xroute} numberOfLines={1}>{route}</Text>
         <View style={s.xmeta}>
           {/* A tiny initial says nothing, so the small logo shows only when there is one. */}
           {customer && logoOf(customer) ? <CompanyLogo name={customer.name} uri={logoOf(customer)} size={16} /> : null}
           <Text style={s.xsub} numberOfLines={1}>
-            {[niceName(customer?.name) || null, t.vehicle?.plate_number, t.driver?.name.split(/\s+/)[0]].filter(Boolean).join(' · ') || 'No driver or truck yet'}
+            {[niceName(customer?.name) || null, boardCrew(t).plate, t.is_third_party ? boardCrew(t).partner : boardCrew(t).driverName?.split(/\s+/)[0]].filter(Boolean).join(' · ') || 'No driver or truck yet'}
           </Text>
         </View>
       </View>

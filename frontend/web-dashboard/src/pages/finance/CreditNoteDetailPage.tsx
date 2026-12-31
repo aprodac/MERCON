@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRightLeft, Banknote, FileMinus2, Printer, Undo2, XCircle } from 'lucide-react';
+import { ArrowRightLeft, Banknote, FileMinus2, Printer, Undo2, XCircle } from 'lucide-react';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
@@ -52,17 +52,10 @@ export default function CreditNoteDetailPage() {
   });
   const je = jeRes?.data;
 
-  const back = (
-    <Link to="/finance/credit-notes" className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-      <ArrowLeft className="size-3.5" /> Credit notes & refunds
-    </Link>
-  );
-
   if (isLoading) {
     return (
-      <DashboardLayout active="finance" title="Credit note">
+      <DashboardLayout active="finance" backTo="/finance/credit-notes" backLabel="Credit notes" title="Credit note">
         <div className="mx-auto w-full max-w-[1400px] space-y-3 p-4">
-          {back}
           <Skeleton className="h-20 w-full rounded-xl" />
           <Skeleton className="h-12 w-full rounded-xl" />
           <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -75,9 +68,8 @@ export default function CreditNoteDetailPage() {
   }
   if (isError || !note) {
     return (
-      <DashboardLayout active="finance" title="Credit note">
+      <DashboardLayout active="finance" backTo="/finance/credit-notes" backLabel="Credit notes" title="Credit note">
         <div className="mx-auto w-full max-w-[1400px] space-y-3 p-4">
-          {back}
           <FinanceEmptyState icon={FileMinus2} title="This credit note could not be loaded" description="It may have been removed, or the connection dropped." action={{ label: 'Retry', onClick: () => refetch() }} />
         </div>
       </DashboardLayout>
@@ -91,10 +83,8 @@ export default function CreditNoteDetailPage() {
   const elsewhere = note.applications.filter((a) => a.invoice_id !== note.invoice_id);
 
   return (
-    <DashboardLayout active="finance" title={`Credit note ${note.ref_id ?? ''}`.trim()}>
+    <DashboardLayout active="finance" backTo="/finance/credit-notes" backLabel="Credit notes" title={`Credit note ${note.ref_id ?? ''}`.trim()}>
       <div className="mx-auto w-full max-w-[1400px] space-y-3 p-4 animate-fade-in">
-        {back}
-
         {/* Identity + actions */}
         <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs md:flex-row md:items-center md:justify-between">
           <div className="min-w-0 space-y-1">

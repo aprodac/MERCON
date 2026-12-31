@@ -1,3 +1,4 @@
+import { plannedHandover } from '../services/truckHandover';
 import { linkInlineImage } from '../services/inlineImages';
 import { getValidUuid } from '../utils/uuid';
 import { Request, Response } from 'express';
@@ -357,7 +358,7 @@ export const getVehicleById = async (req: Request, res: Response) => {
 
     const { maintenanceRecords: _mr, ...vehicleData } = vehicle as any;
     const resolved_location = await resolveVehicleLocation(vehicle, prisma);
-    res.json({ success: true, data: { ...vehicleData, documents, active_maintenance: active ?? null, resolved_location } });
+    res.json({ success: true, data: { ...vehicleData, documents, active_maintenance: active ?? null, resolved_location, planned_handover: await plannedHandover(vehicle.id) } });
   } catch (error) {
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to fetch vehicle' } });
   }

@@ -158,6 +158,14 @@ export default function EditVehiclePage() {
 
   const driverChanged = assignedDriverId !== ((vehicle?.assignedDriver || (vehicle as any)?.driver)?.id || 'unassigned');
 
+  const [afterTrip, setAfterTrip] = useState<string | null>(null);
+  const planned = vehicle?.planned_handover ?? null;
+  const stopHandover = useMutation({
+    mutationFn: (handoverId: string) => driverService.stopTruckHandover(handoverId),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['vehicle', id] }); toast.success('Handover stopped'); },
+    onError: (err: any) => toast.error(err.response?.data?.error?.message || 'Could not stop the handover'),
+  });
+
   const updateMutation = useMutation({
     mutationFn: async (payload: any) => {
       const updatedVehicle = await vehicleService.update(id!, payload);
@@ -167,6 +175,7 @@ export default function EditVehiclePage() {
         await driverService.applyTruckAssignment({
           vehicle_id: id!,
           driver_id: assignedDriverId === 'unassigned' ? null : assignedDriverId,
+          ...(afterTrip ? { after_trip_id: afterTrip } : {}),
         });
       }
       return updatedVehicle;
@@ -176,7 +185,7 @@ export default function EditVehiclePage() {
       queryClient.invalidateQueries({ queryKey: ['vehicles'] });
       queryClient.invalidateQueries({ queryKey: ['drivers'] });
       queryClient.invalidateQueries({ queryKey: ['drivers-lookup'] });
-      toast.success(driverChanged ? 'Vehicle and driver updated' : 'Vehicle updated successfully');
+      toast.success(driverChanged && afterTrip ? 'Vehicle updated, the driver changes when the trip finishes' : driverChanged ? 'Vehicle and driver updated' : 'Vehicle updated successfully');
       navigate(`/vehicles/${id}`);
     },
     onError: (err: any) => {
@@ -272,16 +281,7 @@ export default function EditVehiclePage() {
       <div className="px-3 sm:px-5 pb-4 space-y-3 animate-fade-in max-w-[1350px] mx-auto">
         
         {/* Slim Top Action Strip */}
-        <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-400 font-bold border-none text-[11px] px-2 py-0.5">
-              <Truck className="w-3 h-3 mr-1 inline text-amber-600" /> Edit truck
-            </Badge>
-            <span className="text-xs text-slate-400 font-mono font-medium hidden sm:inline">
-              Plate: {plateTitle}
-            </span>
-          </div>
-
+        <div className="flex items-center justify-end gap-3 pb-2 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-1.5">
             <Button 
               variant="outline" 
@@ -476,7 +476,15 @@ export default function EditVehiclePage() {
                         vehicleId={id ?? null}
                         driverId={assignedDriverId === 'unassigned' ? null : assignedDriverId}
                         changed={driverChanged}
+                        afterTripId={afterTrip}
+                        onAfterTrip={setAfterTrip}
                       />
+                      {planned && !driverChanged && (
+                        <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                          {planned.driver.name} takes over when {planned.after_trip.ref ?? 'the trip'} finishes
+                          <button type="button" className="font-semibold text-rose-700 hover:underline dark:text-rose-400" disabled={stopHandover.isPending} onClick={() => stopHandover.mutate(planned.id)}>Stop</button>
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>

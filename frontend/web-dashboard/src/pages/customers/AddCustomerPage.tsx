@@ -263,14 +263,7 @@ export default function AddCustomerPage() {
       <div className="px-3 sm:px-5 pb-4 space-y-3 animate-fade-in max-w-[1350px] mx-auto">
         
         {/* Slim Top Action Strip */}
-        <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <Badge className="bg-orange-100 text-brand dark:bg-orange-950/50 dark:text-orange-400 font-bold border-none text-[11px] px-2 py-0.5">
-              <Building2 className="w-3 h-3 mr-1 inline" /> New Customer
-            </Badge>
-            <span className="text-xs text-slate-400 font-medium hidden sm:inline">• Registration</span>
-          </div>
-
+        <div className="flex items-center justify-end gap-3 pb-2 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-1.5">
             <Button 
               variant="ghost" 

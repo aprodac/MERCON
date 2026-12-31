@@ -7,18 +7,22 @@
  *                      worded by the shared `describeAssignment` (same as the web).
  *   TruckPicker      — bottom sheet of trucks, each saying who drives it now.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, StyleSheet } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowRightLeft, Check, Info } from 'lucide-react-native';
-import { describeAssignment } from '@mercon/shared-types';
+import { describeAssignment, describeHandover } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { ListSearch } from '@/components/ListSearch';
 import { niceName } from '@/features/trips/create/components/ui';
 import { operatorService, type OperatorVehicleOption } from '../../../lib/operator';
 
-export function AssignmentImpact({ driverId, vehicleId, changed }: { driverId: string | null; vehicleId: string | null; changed: boolean }) {
+export function AssignmentImpact({ driverId, vehicleId, changed, afterTripId, onAfterTrip }: {
+  driverId: string | null; vehicleId: string | null; changed: boolean;
+  /** Set together: offers "After TRP-0782 finishes" when the truck is out on a trip (TestFlight 29 Dec). */
+  afterTripId?: string | null; onAfterTrip?: (tripId: string | null) => void;
+}) {
   const enabled = changed && Boolean(driverId || vehicleId);
   const { data, isFetching, isError } = useQuery({
     queryKey: ['truck-assignment-preview', driverId, vehicleId],
@@ -26,6 +30,13 @@ export function AssignmentImpact({ driverId, vehicleId, changed }: { driverId: s
     enabled,
     staleTime: 10_000,
   });
+
+  const trip = onAfterTrip ? data?.after_trip ?? null : null;
+  const waits = !!trip && afterTripId === trip.id;
+  // The trip ended, or another truck or driver was picked: that choice no longer stands.
+  useEffect(() => {
+    if (afterTripId && !isFetching && (!enabled || (data && !waits))) onAfterTrip?.(null);
+  }, [afterTripId, enabled, isFetching, data, waits, onAfterTrip]);
 
   if (!enabled) return null;
   if (isFetching && !data) {
@@ -38,7 +49,7 @@ export function AssignmentImpact({ driverId, vehicleId, changed }: { driverId: s
   }
   if (isError || !data || data.no_change) return null;
 
-  const lines = describeAssignment(data);
+  const lines = waits ? describeHandover(data) : describeAssignment(data);
   const knockOn = lines.some((l) => l.tone === 'knock-on');
   return (
     <View style={[s.box, knockOn ? s.boxAmber : s.boxIndigo]} accessibilityRole="summary">
@@ -46,6 +57,18 @@ export function AssignmentImpact({ driverId, vehicleId, changed }: { driverId: s
         <ArrowRightLeft size={13} color="#52525B" strokeWidth={2.4} />
         <Text style={s.headText}>WHEN YOU SAVE</Text>
       </View>
+      {trip ? (
+        <View style={s.when}>
+          {([[null, 'Now'], [trip.id, `After ${trip.ref ?? 'the trip'} finishes`]] as const).map(([v, label]) => {
+            const on = v ? waits : !waits;
+            return (
+              <TouchableOpacity key={label} style={[s.whenBtn, on && s.whenOn]} onPress={() => onAfterTrip?.(v)} accessibilityRole="radio" accessibilityState={{ selected: on }}>
+                <Text style={[s.whenText, on && s.whenTextOn]}>{label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      ) : null}
       {lines.map((l, i) => (
         <View key={i} style={s.line}>
           {l.tone === 'warning' ? (
@@ -117,6 +140,11 @@ const s = StyleSheet.create({
   boxAmber: { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
   boxIndigo: { backgroundColor: '#EEF2FF', borderColor: '#C7D2FE' },
   head: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  when: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  whenBtn: { flexGrow: 1, minHeight: 40, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: '#D4D4D8', backgroundColor: Colors.white, alignItems: 'center', justifyContent: 'center' },
+  whenOn: { backgroundColor: '#18181B', borderColor: '#18181B' },
+  whenText: { fontSize: 13, fontWeight: '700', color: '#3F3F46' },
+  whenTextOn: { color: Colors.white },
   headText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.6, color: '#52525B' },
   line: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
   icon: { marginTop: 2 },

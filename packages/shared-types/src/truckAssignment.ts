@@ -29,10 +29,26 @@ export interface AssignmentPreview {
   driver: (AssignmentDriverRef & { current_vehicle: AssignmentVehicleRef | null }) | null;
   effects: AssignmentEffect[];
   warnings: AssignmentWarning[];
+  /** The trip the truck is out on now: the change can wait for its end. Absent on older servers. */
+  after_trip?: { id: string; ref: string | null } | null;
 }
+
+/** A truck that changes driver when its trip ends (GET /vehicles/:id). */
+export interface PlannedHandover { id: string; driver: { id: string; name: string }; after_trip: { id: string; ref: string | null } }
 
 export type AssignmentLineTone = 'main' | 'knock-on' | 'warning';
 export interface AssignmentLine { tone: AssignmentLineTone; text: string }
+
+/** The same change, made when the truck's trip ends: "Umair takes over SRA-6706 when TRP-0782 finishes." */
+export function describeHandover(p: AssignmentPreview): AssignmentLine[] {
+  const now = describeAssignment({ ...p, warnings: [] });
+  if (p.no_change || !p.driver || !p.vehicle || !p.after_trip) return now;
+  const until = p.vehicle.current_driver ? ` Until then ${p.vehicle.current_driver.name} keeps it.` : '';
+  return [
+    { tone: 'main', text: `${p.driver.name} takes over ${p.vehicle.plate} when ${p.after_trip.ref ?? 'its trip'} finishes.${until}` },
+    ...now.filter((l) => l.tone === 'knock-on'),
+  ];
+}
 
 /** The preview as sentences, main change first, then knock-on effects, then warnings. */
 export function describeAssignment(p: AssignmentPreview): AssignmentLine[] {

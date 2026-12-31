@@ -280,13 +280,6 @@ export default function ReconciliationPage() {
   return (
     <DashboardLayout active="finance" title="Bank Reconciliation">
       <div className="p-6 space-y-6 max-w-[1400px] mx-auto">
-        {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-foreground tracking-tight">Bank Reconciliation</h1>
-          </div>
-        </div>
-
         {/* Bank Account Selection Banner */}
         <div className="bg-card p-5 rounded-xl border border-border shadow-xs space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Copy, Trash2 } from 'lucide-react';
@@ -505,7 +505,7 @@ export default function CreateOrderPage() {
   const busy = save.isPending;
 
   return (
-    <DashboardLayout active="/orders" title={editId ? 'Edit order' : 'New order'}>
+    <DashboardLayout active="/orders" backTo={editId ? `/orders/${editId}` : '/orders'} backLabel={editId ? existing?.ref_id ?? 'Order' : 'Orders'} title={editId ? `Edit ${existing?.ref_id ?? 'order'}` : 'New order'}>
       <datalist id="dl-requested-by">{(suggestions?.requested_by ?? []).map((v) => <option key={v} value={v} />)}</datalist>
       <datalist id="dl-division">{(suggestions?.division ?? []).map((v) => <option key={v} value={v} />)}</datalist>
       <datalist id="dl-equipment">{[...new Set([...(suggestions?.equipment ?? []), ...EQUIPMENT_PRESETS])].map((v) => <option key={v} value={v} />)}</datalist>
@@ -513,13 +513,7 @@ export default function CreateOrderPage() {
       <datalist id="dl-sites">{(suggestions?.sites ?? []).map((v) => <option key={v} value={v} />)}</datalist>
 
       <div className="px-4 sm:px-6 pb-10 w-full flex flex-col gap-5 animate-fade-in">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <Link to={editId ? `/orders/${editId}` : '/orders'} className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-brand">
-              <ArrowLeft className="h-3.5 w-3.5" /> {editId ? existing?.ref_id ?? 'Order' : 'Orders'}
-            </Link>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-50">{editId ? `Edit ${existing?.ref_id ?? 'order'}` : 'New order'}</h1>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <ol className="flex items-center gap-2 text-sm" aria-label="Steps">
             {(['edit', 'review'] as const).map((s, i) => (
               <li key={s} className="flex items-center gap-2">

@@ -437,6 +437,18 @@ ScrollTableCard
 - Sticky table footers must use `border-separate border-spacing-0` with row lines on the cells (`[&>td]:border-b`):
   with `border-collapse`, Chrome lets scrolled rows show through a sticky `tfoot`.
 
+### 4.4c Trial Balance (built 2026-12-31)
+
+Files: `lib/finance/trialBalance.ts` (model + tests), `components/finance/trial-balance/*`, `pages/finance/TrialBalancePage.tsx`.
+
+- Toolbar: `‹ period ›` (with its Open / Closed / Locked chip) · compare with another period · what the figures cover · Refresh · Print · Export.
+- Headline: Debits and Credits as two bars on one scale, split by account type. They end level when balanced; when not, the
+  shorter bar shows the gap. The type tiles under them are the legend and filter the table.
+- With one period selected the API returns that period's postings only, so the column reads **Net movement**, not Balance.
+- "Opposite side" (all periods only) marks balances on the other side from normal. It states a fact: contra accounts such as
+  accumulated depreciation belong there. Debits and credits are not coloured, so colour in the table always means something.
+- Row click opens `AccountLedgerSheet`. URL state: `period_id`, `compare_to`, `type`, `sort`, `opposite`. Export is always the full report.
+
 ### 4.5 Banking pages
 
 - Bank Accounts: grid of account cards (bank name, masked number, GL account code, current balance in `fin-num`, "Reconciled to <date>" line) + "Transfer funds" action in header.

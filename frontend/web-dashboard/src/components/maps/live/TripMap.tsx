@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import MapGL, { Layer, Source, type MapRef } from 'react-map-gl/maplibre';
+import { rememberMap } from '@/lib/feedback/maps';
 import type { StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { Focus, Map as MapIcon, Minus, Moon, Navigation, Plus, Route, Sun, Truck } from 'lucide-react';
@@ -245,7 +246,7 @@ export default function TripMap({ tripId, className, overlay, onEta }: {
           maxZoom={19}
           maxPitch={75}
           attributionControl={false}
-          onLoad={onStyleLoad}
+          onLoad={(e) => { rememberMap(e.target); onStyleLoad(); }}
           onStyleData={onStyleLoad}
           onMove={syncCamera}
           onDragStart={() => setFollow(false)}

@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
-import { fmtClock, setStatusChip } from '@mercon/shared-types';
+import { boardCrew, fmtClock, setStatusChip } from '@mercon/shared-types';
 
 import { CHIP, Face, Logo, niceName } from '@/components/dashboard/MonthlyExtraCard';
 import { cn } from '@/lib/utils';
@@ -80,10 +80,11 @@ function Row({ trip, customer, today, tz, clash }: ExtraTrip & { today: string; 
         <span className="block text-[11px] break-words text-slate-500">{[trip.vehicle_type, trip.rate_category].filter(Boolean).join(' · ')}</span>
       </span>
       <span className="order-5 col-span-2 flex min-w-0 items-center gap-2 sm:col-span-1 xl:order-none">
-        <Face name={trip.driver?.name ?? '?'} src={trip.driver?.avatar_url} className="size-7 shrink-0" />
+        <Face name={boardCrew(trip).driverName ?? '?'} src={trip.driver?.avatar_url} className="size-7 shrink-0" />
         <span className="min-w-0">
-          <span className="block break-words">{trip.driver?.name ?? missing('No driver')}</span>
-          <span className="block text-[11px] break-words text-slate-500">{trip.vehicle?.plate_number ?? missing('No truck')}</span>
+          <span className="block break-words">{boardCrew(trip).driverName ?? missing('No driver')}</span>
+          <span className="block text-[11px] break-words text-slate-500">{boardCrew(trip).plate ?? missing('No truck')}</span>
+          {boardCrew(trip).partner && <span className="block text-[11px] font-semibold break-words text-violet-700 dark:text-violet-300">{boardCrew(trip).partner}</span>}
         </span>
       </span>
       <span className="order-6 col-span-2 flex flex-wrap items-center gap-x-3 gap-y-1 xl:order-none xl:col-span-1 xl:flex-col xl:items-start">
