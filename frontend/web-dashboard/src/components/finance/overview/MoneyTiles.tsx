@@ -73,7 +73,7 @@ export function MoneyTiles({ d }: { d: FinanceDashboard }) {
         )}
       </Tile>
       <Tile
-        icon={HandCoins} tone="info" label="Customers owe us" value={receivable.total} to="/finance/ar-ageing"
+        icon={HandCoins} tone="info" label="Owed to us" value={receivable.total} to="/finance/ar-ageing"
         foot={<><Late amount={receivable.overdue} none="Nothing late" /><span>{receivable.count} unpaid invoice{receivable.count === 1 ? '' : 's'}</span></>}
       >
         <AgeBar buckets={receivable.buckets} />
@@ -95,7 +95,7 @@ export function MoneyTiles({ d }: { d: FinanceDashboard }) {
         {to_bill.amount > 0 && (
           <span className="w-full text-[11px] text-muted-foreground">
             <span className="flex h-2 w-full overflow-hidden rounded-full bg-chip-info-bg"><span className="bg-chip-brand-dot" style={{ width: `${(to_bill.amount / (to_bill.amount + receivable.total)) * 100}%` }} /></span>
-            <span className="mt-1 block truncate">{Math.round((to_bill.amount / (to_bill.amount + receivable.total)) * 100)}% of all money still to come in</span>
+            <span className="mt-1 block truncate">{Math.round((to_bill.amount / (to_bill.amount + receivable.total)) * 100)}% of money to come</span>
           </span>
         )}
       </Tile>

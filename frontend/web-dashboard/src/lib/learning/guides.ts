@@ -248,7 +248,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     about: 'The company’s money on one page: what there is, what is owed, and what to do about it.',
     parts: [
       { find: 'Cash and bank', text: 'All the money in your bank and cash accounts today. Click any card to open its page.' },
-      { find: 'Customers owe us', text: 'Unpaid invoices. The redder the bar, the later they are.' },
+      { find: 'Owed to us', text: 'Unpaid invoices. The redder the bar, the later they are.' },
       { find: 'Not billed yet', text: 'Finished trips with no invoice. Click to bill them.' },
       { find: 'What needs you', text: 'The most pressing things first. Click one to settle it.' },
       { find: 'Last 6 months', text: 'What you billed each month, and how much of it you kept.' },
