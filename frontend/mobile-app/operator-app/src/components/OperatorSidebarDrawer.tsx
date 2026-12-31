@@ -18,7 +18,7 @@ import { useRouter, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Map as MapIcon, MessageSquarePlus,
+  CircleHelp, Map as MapIcon, MessageSquarePlus,
   BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, HandCoins, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, TrendingUp, Truck, UserCog, Users, Wallet, Wrench, X,
   type LucideIcon,
   Trash2, CalendarDays
@@ -30,41 +30,8 @@ import { isOnRoad, operatorService } from '@/lib/operator';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TONE, type Tone } from '@/features/trips/details/tripDetailsModel';
 import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
-import { MODULE_STATE_KEY, allows, fetchModuleState, type ModuleGate } from '@mercon/mobile-shared/lib/modules';
-
-/**
- * Menu routes that belong to a module or a feature (shared-types MODULES); hidden while it is off for
- * the deployment (Settings → Modules on the web). Routes not listed always show.
- */
-const ROUTE_GATES: Record<string, ModuleGate> = {
-  '/': { module: 'dashboard' },
-  '/trips': { module: 'trips' },
-  '/orders': { module: 'job-orders' },
-  '/drivers': { module: 'drivers' },
-  '/leave': { module: 'driver-leave' },
-  '/fleet-map': { module: 'trips' },
-  '/fuel': { module: 'expenses', feature: 'expenses:fuel-log' },
-  '/transit': { module: 'quotations' },
-  '/vehicles': { module: 'vehicles' },
-  '/third-party': { module: 'third-party' },
-  '/maintenance': { module: 'maintenance' },
-  '/quotations': { module: 'quotations' },
-  '/invoices': { module: 'finance' },
-  '/invoice-layout': { module: 'finance' },
-  '/zatca': { module: 'zatca' },
-  '/profit': { module: 'finance' },
-  '/finance-reports': { module: 'finance' },
-  '/bills': { module: 'finance' },
-  '/driver-pay': { module: 'finance' },
-  '/advances': { module: 'finance' },
-  '/bank': { module: 'finance' },
-  '/expenses': { module: 'expenses' },
-  '/reports': { module: 'reports' },
-  '/documents': { module: 'documents' },
-  '/customers': { module: 'customers' },
-  '/links': { module: 'trips', feature: 'trips:tracking-links' },
-  '/recycle-bin': { module: 'recycle-bin' },
-};
+import { MODULE_STATE_KEY, allows, fetchModuleState } from '@mercon/mobile-shared/lib/modules';
+import { ROUTE_GATES } from '@/navigation/routeGates';
 
 const ZINC = {
   fg: '#3E3C3D',
@@ -111,6 +78,7 @@ const GROUPS: MenuGroup[] = [
       { Icon: Users, label: 'Drivers', route: '/drivers', tone: 'green' },
       { Icon: CalendarDays, label: 'Driver leave', route: '/leave', keywords: 'leave vacation holiday sick off days requests', tone: 'violet' },
       { Icon: Bell, label: 'Notifications', route: '/notifications', badges: ['notifications'], keywords: 'alerts', tone: 'amber' },
+      { Icon: CircleHelp, label: 'Help', route: '/help', keywords: 'help training videos guide learn how to tutorial show me around', tone: 'sky' },
       { Icon: MessageSquarePlus, label: 'Feedback', route: '/feedback', badges: ['feedback'], keywords: 'bug problem issue idea suggestion report fixed support', tone: 'brand' },
     ],
   },

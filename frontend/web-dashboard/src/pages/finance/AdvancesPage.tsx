@@ -524,7 +524,7 @@ export default function AdvancesPage() {
             title="No advances found"
             description={searchTerm ? "No advances match your current search and filters." : "Record money held on account or paid ahead to providers and employees."}
             action={
-              <Button onClick={() => navigate('/finance/advances/new')} className="bg-[#FA634E] hover:bg-[#E54D38] text-white">
+              <Button onClick={() => navigate(`/finance/advances/new${categoryParam === 'all' ? '' : `?type=${categoryParam.toLowerCase()}`}`)} className="bg-[#FA634E] hover:bg-[#E54D38] text-white">
                 <Plus className="w-4 h-4 mr-2" />
                 New advance
               </Button>

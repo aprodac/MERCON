@@ -18,6 +18,7 @@ import { Toast } from '@mercon/mobile-shared/components/Toast';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import type { AppNotification } from '@mercon/mobile-shared/lib/notifications';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
+import { TourPart } from '@/features/help/tourParts';
 import { AppTopBar } from '@/components/AppTopBar';
 import { useActionInbox } from '../../dashboard/actions/useActionInbox';
 import { useActionIntent } from '../../dashboard/actions/useActionIntent';
@@ -115,7 +116,7 @@ export default function NotificationsScreen() {
     <SafeAreaView style={{ flex: 1, backgroundColor: BG }} edges={['top']}>
       <AppTopBar title="Notifications" hideBell />
 
-      <View style={s.tabs} accessibilityRole="tablist">
+      <TourPart name="note-tabs" style={s.tabs} accessibilityRole="tablist">
         {tabs.map((t) => {
           const on = tab === t.value;
           return (
@@ -137,7 +138,7 @@ export default function NotificationsScreen() {
             </TouchableOpacity>
           );
         })}
-      </View>
+      </TourPart>
 
       <View style={{ flex: 1 }}>
         {tab === 'drivers' ? (

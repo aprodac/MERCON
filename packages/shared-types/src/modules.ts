@@ -115,7 +115,7 @@ export const MODULES: ModuleDef[] = [
   // Platform
   { key: 'taxonomy', label: 'Taxonomy', description: 'Truck classes, trip line types and billing types.', group: 'Platform', tier: 'standard', defaultOn: true, apps: ['web'] },
   { key: 'aprodac-documents', label: 'Aprodac vault', description: 'Contracts and documents shared with Aprodac.', group: 'Platform', tier: 'standard', defaultOn: true, apps: ['web'] },
-  { key: 'learning', label: 'Learning', description: 'Training videos and guides.', group: 'Platform', tier: 'standard', defaultOn: true, apps: ['web'] },
+  { key: 'learning', label: 'Learning', description: 'Training videos and guides.', group: 'Platform', tier: 'standard', defaultOn: true, apps: ['web', 'operator'] },
   { key: 'recycle-bin', label: 'Recycle bin', description: 'Restore deleted records.', group: 'Platform', tier: 'core', defaultOn: true, apps: ['web', 'operator'], internal: true },
 ];
 
@@ -263,4 +263,14 @@ export function packSelection(pack: BusinessPack): { enabledModules: ModuleKey[]
   const on = new Set<ModuleKey>([...CORE_KEYS, ...pack.modules]);
   for (const k of [...on]) for (const r of requirementsOf(k)) on.add(r);
   return { enabledModules: MODULE_KEYS.filter((k) => on.has(k)), disabledFeatures: [...pack.featuresOff] };
+}
+
+/**
+ * The list to save, without names of modules that no longer exist: clients send the whole saved list
+ * back, so an old name (`rate-cards`) must not block every change. A name that was never saved is `unknown`.
+ */
+export function cleanModules(next: readonly string[], saved: readonly string[]): { modules: string[]; unknown: string[] } {
+  const known = (k: string) => (MODULE_KEYS as readonly string[]).includes(k);
+  const all = [...new Set(next)];
+  return { modules: all.filter(known), unknown: all.filter((k) => !known(k) && !saved.includes(k)) };
 }

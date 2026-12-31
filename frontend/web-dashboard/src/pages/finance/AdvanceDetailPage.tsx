@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Printer, Ban, CheckCircle2, ArrowDownLeft, ArrowUpRight, ExternalLink, Info, MoreHorizontal, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -52,7 +52,9 @@ export default function AdvanceDetailPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  const [isApplySheetOpen, setIsApplySheetOpen] = useState(false);
+  // "Save & apply credits" on New advance lands here with ?apply=true
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [isApplySheetOpen, setIsApplySheetOpen] = useState(searchParams.get('apply') === 'true');
   const [isPrintModalOpen, setIsPrintModalOpen] = useState(false);
   const [isVoidDialogOpen, setIsVoidDialogOpen] = useState(false);
   const [sideTab, setSideTab] = useState<'journal' | 'timeline' | 'other'>('journal');
@@ -492,8 +494,11 @@ export default function AdvanceDetailPage() {
 
         {/* Apply Sheet */}
         <AdvanceApplySheet
-          open={isApplySheetOpen}
-          onOpenChange={setIsApplySheetOpen}
+          open={isApplySheetOpen && canApply && remaining > 0 && advance.status !== 'Void'}
+          onOpenChange={(open) => {
+            setIsApplySheetOpen(open);
+            if (!open && searchParams.has('apply')) setSearchParams({}, { replace: true });
+          }}
           advance={advance}
         />
 

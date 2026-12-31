@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { useNavAccess } from '@/hooks/useNavAccess';
 import { extractApiErrorMessage } from '@/lib/api';
-import { APP_LABELS, HELP_PAGES, pageArea, parseSteps, stepsToText } from '@/lib/learning/learning';
+import { APP_LABELS, HELP_PAGES, pageArea, parseSteps, stepsToText, unknownParts } from '@/lib/learning/learning';
 import { LEARNING_KEY } from '@/lib/learning/useLearningVideos';
 import { learningService, type LearningApp, type LearningVideo } from '@/services/learningService';
 
@@ -36,6 +36,8 @@ export default function VideoFormDialog({ video, pages: startPages = [], onClose
   const [percent, setPercent] = useState(0);
 
   const steps = parseSteps(stepsText);
+  // Links work on the dashboard only: the phone app has its own guides.
+  const unknown = steps && app === 'web' ? unknownParts(steps, pages) : [];
   const tooBig = !!file && file.size > MAX_MB * 1024 * 1024;
   const areas = useMemo(() => {
     const byArea = new Map<string, typeof HELP_PAGES>();
@@ -119,8 +121,9 @@ export default function VideoFormDialog({ video, pages: startPages = [], onClose
             <Label htmlFor="lv-steps">Steps to jump to (optional)</Label>
             <Textarea id="lv-steps" rows={4} value={stepsText} onChange={(e) => setStepsText(e.target.value)} placeholder={'0:10 Choose the customer\n0:45 Pick the truck and driver'} aria-invalid={!steps} />
             {steps
-              ? <p className="text-xs text-muted-foreground">One per line: the time, then what happens.</p>
+              ? <p className="text-xs text-muted-foreground">One per line: the time, then what happens. End with a button’s name, like [New invoice], to add “Show me”.</p>
               : <p className="text-xs text-destructive">Start every line with a time, like 0:45 Pick the truck.</p>}
+            {unknown.length > 0 && <p className="text-xs text-amber-700 dark:text-amber-400">Not in the walkthrough of the ticked pages, so “Show me” will not appear: {unknown.join(', ')}.</p>}
           </div>
           {save.isPending && !video && (
             <p role="status" className="text-xs text-muted-foreground">{percent < 100 ? `Uploading: ${percent}%. Keep this window open.` : 'Uploaded. Preparing the video…'}</p>

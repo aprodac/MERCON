@@ -19,6 +19,8 @@ import { ThemeProvider } from '@mercon/mobile-shared/lib/theme-context';
 import { OPERATOR_APP_ROLES, signInOperator } from '@/lib/auth';
 import { registerOperatorPush, unregisterOperatorPush } from '@/lib/push';
 import { OperatorPushManager } from '@/components/OperatorPushManager';
+import { HelpSheet } from '@/features/help/HelpSheet';
+import { Walkthrough } from '@/features/help/Walkthrough';
 import { BRAND } from '@mercon/mobile-shared/lib/brand';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -107,6 +109,7 @@ function RootNavigator() {
         <Stack.Screen name="link-details" />
         <Stack.Screen name="feedback" options={{ animation: 'none' }} />
         <Stack.Screen name="feedback-details" />
+        <Stack.Screen name="help" />
         <Stack.Screen name="tracking-eta" />
         <Stack.Screen name="user-edit" />
         <Stack.Screen name="quotation-details" />
@@ -129,6 +132,7 @@ function RootNavigator() {
           <OperatorBottomNav />
         </View>
       )}
+      {isLoggedIn ? <><HelpSheet /><Walkthrough /></> : null}
     </View>
   );
 }

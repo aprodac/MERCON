@@ -85,12 +85,12 @@ test('training videos', async (t) => {
     assert.deepEqual(onDisk(), []);
   });
   await t.test('an admin adds one: length, picture, pages and steps are there', async () => {
-    const r = await call(admin, 'POST', '/learning', form(good, { app: 'operator', pages: '["trips","live-map"]', steps: '[{"at":2,"title":"Pick the truck"}]' }));
+    const r = await call(admin, 'POST', '/learning', form(good, { app: 'operator', pages: '["trips","live-map"]', steps: '[{"at":2,"title":"Pick the truck","part":"New Trip"}]' }));
     assert.equal(r.status, 201, JSON.stringify(r.body));
     const v = r.body.data;
     id = v.id;
     assert.equal(v.duration_seconds, 4);
-    assert.deepEqual([v.app, v.pages, v.steps, v.watched], ['operator', ['trips', 'live-map'], [{ at: 2, title: 'Pick the truck' }], false]);
+    assert.deepEqual([v.app, v.pages, v.steps, v.watched], ['operator', ['trips', 'live-map'], [{ at: 2, title: 'Pick the truck', part: 'New Trip' }], false]);
     assert.equal(onDisk().length, 2);
   });
   await t.test('the video plays from its signed link only, also from the middle', async () => {

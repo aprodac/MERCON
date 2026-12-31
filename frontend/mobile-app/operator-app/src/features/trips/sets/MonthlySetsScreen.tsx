@@ -19,6 +19,7 @@ import { ErrorState } from '@mercon/mobile-shared/ui';
 import { safeSecureStore } from '@mercon/mobile-shared/lib/secure-store';
 import { shiftDay } from '@mercon/shared-types';
 import { operatorService } from '../../../lib/operator';
+import { TourPart } from '@/features/help/tourParts';
 import { AppTopBar } from '@/components/AppTopBar';
 import { useTripSheetAction } from '../../reports/useTripSheetAction';
 import { useNow } from '../list/useTripList';
@@ -314,16 +315,16 @@ export default function MonthlySetsScreen() {
       {/* Plain, readable controls (owner, 11 Nov: no gradient band). */}
       <View style={s.controls}>
         {/* Monthly | Extra (Lazin, 9 Nov: "Extra is one category, Monthly another"). */}
-        <View style={s.seg} accessibilityRole="radiogroup">
+        <TourPart name="set-mode" style={s.seg} accessibilityRole="radiogroup">
           {([['monthly', 'Monthly', CalendarDays], ['extra', 'Extra', Zap]] as const).map(([m, label, Icon]) => (
             <TouchableOpacity key={m} style={[s.segBtn, mode === m && s.segOn]} onPress={() => switchMode(m)} accessibilityRole="radio" accessibilityState={{ selected: mode === m }}>
               <Icon size={15} color={mode === m ? '#fff' : MUTED} />
               <Text style={[s.segText, mode === m && { color: '#fff' }]}>{label}</Text>
             </TouchableOpacity>
           ))}
-        </View>
+        </TourPart>
         {/* Customer and day in one bar (22 Nov redesign). */}
-        <View style={s.bar}>
+        <TourPart name="set-bar" style={s.bar}>
           <TouchableOpacity style={s.picker} onPress={() => { tap(); setPickerOpen(true); }} accessibilityRole="button" accessibilityLabel={`Customer: ${customerName}. Change`}>
             {pickedCustomer ? <CompanyAvatar name={pickedCustomer.name} url={(pickedCustomer as { logo_url?: string | null }).logo_url ?? null} size={30} /> : null}
             <Text style={s.pickerText} numberOfLines={1}>{niceName(customerName) || customerName}</Text>
@@ -335,7 +336,7 @@ export default function MonthlySetsScreen() {
             <Text style={s.dayText} numberOfLines={1}>{dayTitle(day)}</Text>
             <TouchableOpacity style={s.dayBtn} onPress={() => go(1)} hitSlop={6} accessibilityLabel="Next day"><ChevronRight size={18} color={INK} /></TouchableOpacity>
           </View>
-        </View>
+        </TourPart>
       </View>
 
       {q.isLoading ? <ActivityIndicator style={{ marginTop: 40 }} color={Colors.primary} /> : q.isError ? (

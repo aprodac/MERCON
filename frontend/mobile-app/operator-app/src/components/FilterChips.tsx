@@ -6,6 +6,7 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
+import { TourPart } from '@/features/help/tourParts';
 import { Colors, Radius } from '@mercon/mobile-shared/theme/tokens';
 
 export interface FilterChip<K> {
@@ -18,7 +19,8 @@ export interface FilterChip<K> {
 
 export function FilterChips<K extends string | null>({ items, value, onChange }: { items: FilterChip<K>[]; value: K; onChange: (key: K) => void }) {
   return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row} style={s.bleed} keyboardShouldPersistTaps="handled">
+    <TourPart name="filters" style={s.bleed}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.row} keyboardShouldPersistTaps="handled">
       {items.map((item) => {
         const active = item.key === value;
         return (
@@ -37,6 +39,7 @@ export function FilterChips<K extends string | null>({ items, value, onChange }:
         );
       })}
     </ScrollView>
+    </TourPart>
   );
 }
 

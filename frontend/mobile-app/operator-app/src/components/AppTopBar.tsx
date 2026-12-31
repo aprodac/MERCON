@@ -17,6 +17,8 @@ import { ArrowLeft, Bell, Menu, type LucideIcon } from 'lucide-react-native';
 import { useNotifications } from '@/features/notifications/hooks/useNotifications';
 import { OperatorSidebarDrawer } from './OperatorSidebarDrawer';
 import { PageIconTile } from './pageCues';
+import { HelpDot } from '@/features/help/HelpDot';
+import { TourPart } from '@/features/help/tourParts';
 import { BRAND, brandText } from '@mercon/mobile-shared/lib/brand';
 
 const FG = '#3E3C3D';
@@ -45,6 +47,8 @@ interface AppTopBarProps {
 }
 
 export function AppTopBar({ title, actions = [], hideBell, urgent = 0, onBack, subtitle }: AppTopBarProps) {
+  // Three buttons and a bell leave little room for the title on a narrow phone.
+  const tight = actions.length >= 3;
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const notifications = useNotifications();
@@ -53,26 +57,30 @@ export function AppTopBar({ title, actions = [], hideBell, urgent = 0, onBack, s
   return (
     <>
       <View style={s.bar}>
-        {onBack ? <IconBtn icon={ArrowLeft} label="Back" onPress={onBack} /> : <IconBtn icon={Menu} label="Open menu" onPress={() => setMenuOpen(true)} />}
+        {onBack ? <IconBtn icon={ArrowLeft} label="Back" onPress={onBack} /> : <IconBtn part="menu" icon={Menu} tight={tight} label="Open menu" onPress={() => setMenuOpen(true)} />}
 
         {title ? (
           <View style={s.titleRow}>
-            {actions.length >= 3 ? null : <PageIconTile title={title} />}
+            {tight ? null : <PageIconTile title={title} />}
             <View style={{ flexShrink: 1, minWidth: 0 }}>
-              <Text style={s.title} numberOfLines={1}>{title}</Text>
+              <Text style={[s.title, tight && { fontSize: 17 }]} numberOfLines={1}>{title}</Text>
               {subtitle ? <Text style={s.subtitle} numberOfLines={1}>{subtitle}</Text> : null}
             </View>
+            <HelpDot style={{ marginLeft: -4 }} />
           </View>
         ) : (
           <View style={s.brand}>
             <Image source={BRAND.mark} style={s.mark} resizeMode="contain" accessibilityLabel={brandText("MERCON")} />
             <Text style={s.word}>{BRAND.wordmark}</Text>
+            <HelpDot />
           </View>
         )}
 
-        {actions.map((a) => <IconBtn key={a.label} icon={a.icon} label={a.label} onPress={a.onPress} dot={a.active} />)}
+        {actions.map((a) => <IconBtn key={a.label} part={`action:${a.label}`} icon={a.icon} label={a.label} onPress={a.onPress} dot={a.active} tight={tight} />)}
         {hideBell ? null : (
           <IconBtn
+            part="bell"
+            tight={tight}
             icon={Bell}
             label={['Notifications', urgent ? `${urgent} urgent` : '', unread ? `${unread} unread` : ''].filter(Boolean).join(', ')}
             onPress={() => router.push('/notifications')}
@@ -86,13 +94,14 @@ export function AppTopBar({ title, actions = [], hideBell, urgent = 0, onBack, s
   );
 }
 
-function IconBtn({ icon: Icon, label, onPress, dot, dotColor = FG }: { icon: LucideIcon; label: string; onPress: () => void; dot?: boolean; dotColor?: string }) {
-  return (
-    <TouchableOpacity style={s.btn} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} activeOpacity={0.7} hitSlop={4}>
+function IconBtn({ part, tight, icon: Icon, label, onPress, dot, dotColor = FG }: { /** Smaller, on a crowded bar. */ tight?: boolean; /** Its name for walkthroughs. */ part?: string; icon: LucideIcon; label: string; onPress: () => void; dot?: boolean; dotColor?: string }) {
+  const button = (
+    <TouchableOpacity style={[s.btn, tight && { width: 34, marginHorizontal: -1 }]} onPress={onPress} accessibilityRole="button" accessibilityLabel={label} activeOpacity={0.7} hitSlop={4}>
       <Icon size={19} color={FG} strokeWidth={2} />
       {dot ? <View style={[s.dot, { backgroundColor: dotColor }]} /> : null}
     </TouchableOpacity>
   );
+  return part ? <TourPart name={part}>{button}</TourPart> : button;
 }
 
 const s = StyleSheet.create({

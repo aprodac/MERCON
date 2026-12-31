@@ -13,7 +13,7 @@ import {
 import { cn } from '@/lib/utils';
 import { PAGE_GUIDES } from '@/lib/learning/guides';
 import { openHelp } from '@/lib/learning/helpStore';
-import { HELP_PAGES } from '@/lib/learning/learning';
+import { HELP_PAGES, dashboardVideos } from '@/lib/learning/learning';
 import { useLearningVideos } from '@/lib/learning/useLearningVideos';
 import { COMMAND_PALETTE_EVENT, navStore, usePinnedIds, useRecentIds } from '@/lib/navigation/navStore';
 
@@ -62,7 +62,8 @@ export default function CommandPalette() {
   const recent = resolveVisible(recentIds);
   const pinned = resolveVisible(pinnedIds);
 
-  const { videos, enabled: helpOn } = useLearningVideos();
+  const { videos: allVideos, enabled: helpOn } = useLearningVideos();
+  const videos = dashboardVideos(allVideos);
   const howTo = useMemo(
     () => (helpOn ? HELP_PAGES.filter((p) => access(p) === 'visible') : []).flatMap((p) => (PAGE_GUIDES[p.id]?.tasks ?? []).map((t) => ({ page: p, title: t.title }))),
     [helpOn, access],

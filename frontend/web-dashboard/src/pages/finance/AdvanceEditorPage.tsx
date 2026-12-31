@@ -1,70 +1,118 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { useSearchParams, useNavigate, Link } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowDownLeft, ArrowUpRight, User, Building2, Truck, Check, Wallet, Landmark, Info } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { format } from 'date-fns';
+import { Building2, ChevronDown, Landmark, Truck, User, Wallet } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { toast } from 'sonner';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { MoneyText } from '@/components/finance/kit';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Label } from '@/components/ui/label';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Combobox } from '@/components/ui/combobox';
 import { DatePicker } from '@/components/ui/date-picker';
-import { Command, CommandInput, CommandList, CommandEmpty, CommandGroup, CommandItem } from '@/components/ui/command';
-import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover';
-import { Badge } from '@/components/ui/badge';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 
-import { AdvanceReadinessRail } from '@/components/finance/advances/AdvanceReadinessRail';
-import { formatDate, formatMoney } from '@/lib/finance/format';
+import {
+  AdvanceFormStatus,
+  AdvancePostPreview,
+  advanceBlockers,
+  defaultAdvanceAccountId,
+} from '@/components/finance/advances/AdvanceReadiness';
 import { DirectionChip } from '@/lib/finance/chips';
+import { cn } from '@/lib/utils';
 import { financeService } from '@/services/financeService';
 import { customerService } from '@/services/customerService';
 import { thirdPartyService } from '@/services/thirdPartyService';
 import { driverService } from '@/services/driverService';
 import { settingsService } from '@/services/settingsService';
-import type { AdvancePartyType, AdvanceDirection, BankAccount, Account, AccountingPeriod } from '@mercon/shared-types';
+import type { Account, AccountingPeriod, AdvanceDirection, AdvancePartyType, BankAccount } from '@mercon/shared-types';
 import { appCurrency, cur } from '@/lib/currency';
+
+interface AdvanceKind {
+  /** The `?type=` value. */
+  param: string;
+  label: string;
+  hint: string;
+  /** Who the money is from or to. */
+  party: string;
+  direction: AdvanceDirection;
+  icon: LucideIcon;
+  tint: string;
+}
+
+// The engine only allows these three combinations, so the direction follows from the kind.
+const KINDS: Record<AdvancePartyType, AdvanceKind> = {
+  Customer: {
+    param: 'customer', label: 'Customer advance', hint: 'Money a customer paid you before the invoice.',
+    party: 'customer', direction: 'Received', icon: Building2,
+    tint: 'bg-chip-info-bg text-chip-info-fg border-chip-info-border',
+  },
+  Provider: {
+    param: 'provider', label: 'Supplier advance', hint: 'Money you pay a supplier before their bill.',
+    party: 'supplier', direction: 'Paid', icon: Truck,
+    tint: 'bg-chip-violet-bg text-chip-violet-fg border-chip-violet-border',
+  },
+  Employee: {
+    param: 'employee', label: 'Employee advance', hint: 'Salary or trip money a driver gets early.',
+    party: 'driver', direction: 'Paid', icon: User,
+    tint: 'bg-chip-teal-bg text-chip-teal-fg border-chip-teal-border',
+  },
+};
+const KIND_ORDER: AdvancePartyType[] = ['Customer', 'Provider', 'Employee'];
+
+const kindFromParam = (param: string | null): AdvancePartyType =>
+  KIND_ORDER.find((k) => KINDS[k].param === param?.toLowerCase()) ?? 'Customer';
+
+function KindIcon({ kind, className }: { kind: AdvanceKind; className?: string }) {
+  const Icon = kind.icon;
+  return (
+    <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-xl border', kind.tint, className)}>
+      <Icon className="size-4" />
+    </span>
+  );
+}
 
 export default function AdvanceEditorPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const typeParam = searchParams.get('type')?.toLowerCase();
-  const partyIdParam = searchParams.get('party_id');
+  // The URL holds the kind: it was already chosen on the way here.
+  const partyType = kindFromParam(searchParams.get('type'));
+  const kind = KINDS[partyType];
+  const { direction } = kind;
 
-  // Initial Party Type based on query parameter
-  const initialType: AdvancePartyType =
-    typeParam === 'provider' ? 'Provider' : typeParam === 'employee' ? 'Employee' : 'Customer';
+  // Kept with its kind, so a customer can never be left selected on a supplier advance.
+  const [party, setParty] = useState({ type: partyType, id: searchParams.get('party_id') || '' });
+  const partyId = party.type === partyType ? party.id : '';
 
-  const [partyType, setPartyType] = useState<AdvancePartyType>(initialType);
-  const [partyId, setPartyId] = useState<string>(partyIdParam || '');
-  const [partyName, setPartyName] = useState<string>('');
-  const [amount, setAmount] = useState<number>(0);
-  const [advanceDate, setAdvanceDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [accountId, setAccountId] = useState<string>('');
-  const [memo, setMemo] = useState<string>('');
-
-  const [isPartyPopoverOpen, setIsPartyPopoverOpen] = useState(false);
+  const [amountText, setAmountText] = useState('');
+  const amount = Number(amountText) || 0;
+  const [advanceDate, setAdvanceDate] = useState(() => format(new Date(), 'yyyy-MM-dd'));
+  const [chosenAccountId, setChosenAccountId] = useState('');
+  const [memo, setMemo] = useState('');
   const [apiError, setApiError] = useState<string | null>(null);
 
-  // Direction derived from partyType (engine rules: Customer -> Received, Provider/Employee -> Paid)
-  const direction: AdvanceDirection = partyType === 'Customer' ? 'Received' : 'Paid';
+  const changeKind = (next: string) => {
+    setApiError(null);
+    setSearchParams({ type: KINDS[next as AdvancePartyType].param }, { replace: true });
+  };
 
-  // Synchronize direction / settings defaults when partyType changes
-  useEffect(() => {
-    setPartyId('');
-    setPartyName('');
-  }, [partyType]);
-
-  // Fetch Bank Accounts & Accounts
-  const { data: bankAccountsRes } = useQuery({
+  const bankAccountsQuery = useQuery({
     queryKey: ['bankAccounts'],
     queryFn: () => financeService.getBankAccounts(),
   });
-  const bankAccounts: BankAccount[] = bankAccountsRes?.data || [];
+  const bankAccounts: BankAccount[] = bankAccountsQuery.data?.data || [];
+  const accountId = chosenAccountId || bankAccounts[0]?.accountId || '';
 
   const { data: accountsRes } = useQuery({
     queryKey: ['accounts'],
@@ -72,94 +120,87 @@ export default function AdvanceEditorPage() {
   });
   const accounts: Account[] = accountsRes?.data || [];
 
-  // Auto-select first bank account if none selected
-  useEffect(() => {
-    if (!accountId && bankAccounts.length > 0) {
-      setAccountId(bankAccounts[0].accountId);
-    }
-  }, [bankAccounts, accountId]);
-
-  // Fetch Accounting Periods
-  const { data: periodsRes } = useQuery({
+  const periodsQuery = useQuery({
     queryKey: ['accounting-periods'],
     queryFn: () => financeService.getAccountingPeriods(),
   });
-  const periods = periodsRes?.data || [];
+  const periods: AccountingPeriod[] = periodsQuery.data?.data || [];
 
-  // Fetch Settings for default advance accounts
-  const { data: settings } = useQuery({
+  const settingsQuery = useQuery({
     queryKey: ['settings'],
     queryFn: () => settingsService.get(),
   });
+  const advanceAccountId = defaultAdvanceAccountId(settingsQuery.data, partyType);
 
-  // Fetch Party Options per partyType
   const { data: customersRes } = useQuery({
     queryKey: ['customers', 'lookup'],
     queryFn: () => customerService.getAll({ mode: 'lookup' }),
     enabled: partyType === 'Customer',
   });
-  const customers = customersRes?.data || [];
-
   const { data: providersRes } = useQuery({
     queryKey: ['thirdPartyProviders'],
     queryFn: () => thirdPartyService.getAll(),
     enabled: partyType === 'Provider',
   });
-  const providers = (providersRes as any)?.data?.data || (providersRes as any)?.data || [];
-
   const { data: driversRes } = useQuery({
     queryKey: ['drivers', 'lookup'],
     queryFn: () => driverService.getAll({ mode: 'lookup' }),
     enabled: partyType === 'Employee',
   });
-  const drivers = (driversRes as any)?.data || [];
 
-  // Party stats for inline hint
+  const partyOptions = useMemo(() => {
+    let people: { id: string; name: string }[];
+    if (partyType === 'Customer') people = customersRes?.data || [];
+    else if (partyType === 'Provider') people = (providersRes as any)?.data?.data || (providersRes as any)?.data || [];
+    else {
+      people = ((driversRes as any)?.data || []).map((d: any) => ({
+        id: d.id,
+        name: `${d.first_name || ''} ${d.last_name || ''}`.trim() || 'Driver',
+      }));
+    }
+    return [
+      { value: '', label: 'General / not linked' },
+      ...people.map((p) => ({
+        value: p.id,
+        label: p.name,
+        icon: (
+          <span className={cn('flex size-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-bold', KINDS[partyType].tint)}>
+            {p.name.slice(0, 2).toUpperCase()}
+          </span>
+        ),
+      })),
+    ];
+  }, [partyType, customersRes, providersRes, driversRes]);
+
+  const accountOptions = bankAccounts.map((b) => {
+    const ledger = accounts.find((a) => a.id === b.accountId);
+    const name = b.bank_name || ledger?.name || (b.is_cash ? 'Cash' : 'Bank account');
+    const detail = [b.account_number && `•••• ${b.account_number.slice(-4)}`, ledger?.account_code].filter(Boolean).join(' · ');
+    const Icon = b.is_cash ? Wallet : Landmark;
+    return {
+      value: b.accountId,
+      label: detail ? `${name} (${detail})` : name,
+      icon: <Icon className="size-4 shrink-0 text-muted-foreground" />,
+    };
+  });
+
+  // What the chosen party already owes / is owed
   const { data: customerInvoicesRes } = useQuery({
     queryKey: ['invoices', 'unpaid', partyId],
     queryFn: () => financeService.getInvoices({ customer_id: partyId, status: 'unpaid' as any }),
     enabled: partyType === 'Customer' && Boolean(partyId),
   });
-
   const { data: providerBillsRes } = useQuery({
     queryKey: ['bills', 'unpaid', partyId],
     queryFn: () => financeService.getBills({ provider_id: partyId, status: 'unpaid' as any }),
     enabled: partyType === 'Provider' && Boolean(partyId),
   });
+  const openDocs: any[] | undefined = !partyId || partyType === 'Employee'
+    ? undefined
+    : (partyType === 'Customer' ? customerInvoicesRes : providerBillsRes)?.data;
 
-  const partyHint = useMemo(() => {
-    if (!partyId) return null;
-
-    if (partyType === 'Customer') {
-      const invs = customerInvoicesRes?.data || [];
-      const totalDue = invs.reduce((sum: number, i: any) => sum + Number(i.balance_due || 0), 0);
-      return { count: invs.length, totalDue, typeLabel: 'invoices' };
-    } else if (partyType === 'Provider') {
-      const blls = providerBillsRes?.data || [];
-      const totalDue = blls.reduce((sum: number, b: any) => sum + Number(b.balance_due || 0), 0);
-      return { count: blls.length, totalDue, typeLabel: 'bills' };
-    }
-    return null;
-  }, [partyType, partyId, customerInvoicesRes, providerBillsRes]);
-
-  // Create Mutation
   const createMutation = useMutation({
     mutationFn: financeService.createAdvance,
-    onSuccess: (res, variables, context) => {
-      toast.success('Advance created successfully');
-      queryClient.invalidateQueries({ queryKey: ['advances'] });
-
-      const newAdvance = res.data;
-      const autoApply = (context as any)?.shouldApply;
-
-      if (autoApply && newAdvance?.id) {
-        navigate(`/finance/advances/${newAdvance.id}?apply=true`);
-      } else if (newAdvance?.id) {
-        navigate(`/finance/advances/${newAdvance.id}`);
-      } else {
-        navigate('/finance/advances');
-      }
-    },
     onError: (err: any) => {
       const msg = err?.response?.data?.error || err?.message || 'Failed to create advance';
       setApiError(msg);
@@ -167,17 +208,17 @@ export default function AdvanceEditorPage() {
     },
   });
 
-  const handleSave = (shouldApply = false) => {
-    setApiError(null);
-    if (!accountId) {
-      toast.error('Please select a Bank / Cash account');
-      return;
-    }
-    if (amount <= 0) {
-      toast.error('Please enter a valid amount');
-      return;
-    }
+  const loaded = bankAccountsQuery.isSuccess && periodsQuery.isSuccess && settingsQuery.isSuccess;
+  const loadFailed = bankAccountsQuery.isError || periodsQuery.isError || settingsQuery.isError;
+  const blockers = loaded
+    ? advanceBlockers({ partyLabel: kind.party, advanceDate, advanceAccountId, bankAccounts, periods })
+    : [];
+  const missing = [amount <= 0 && 'the amount', !advanceDate && 'the date'].filter(Boolean) as string[];
+  const canSave = loaded && blockers.length === 0 && missing.length === 0 && Boolean(accountId) && !createMutation.isPending;
 
+  const handleSave = (thenApply: boolean) => {
+    if (!canSave) return;
+    setApiError(null);
     createMutation.mutate(
       {
         party_type: partyType,
@@ -190,378 +231,181 @@ export default function AdvanceEditorPage() {
         currency: appCurrency(),
       },
       {
-        context: { shouldApply },
-      } as any
+        onSuccess: (res) => {
+          toast.success('Advance created successfully');
+          queryClient.invalidateQueries({ queryKey: ['advances'] });
+          const id = res.data?.id;
+          navigate(id ? `/finance/advances/${id}${thenApply ? '?apply=true' : ''}` : '/finance/advances');
+        },
+      },
     );
   };
 
-  // Readiness Check for Footer Button State
-  const dateObj = new Date(advanceDate);
-  const openPeriodCoversDate = periods.some(
-    (p: any) => p.status === 'Open' && new Date(p.start_date) <= dateObj && new Date(p.end_date) >= dateObj
-  );
-  let defaultAdvAccountId: string | null | undefined = null;
-  if (direction === 'Received' && partyType === 'Customer') {
-    defaultAdvAccountId = settings?.defaultCustomerAdvanceAccountId;
-  } else if (direction === 'Paid' && partyType === 'Provider') {
-    defaultAdvAccountId = settings?.defaultProviderAdvanceAccountId;
-  } else if (direction === 'Paid' && partyType === 'Employee') {
-    defaultAdvAccountId = settings?.defaultEmployeeAdvanceAccountId;
-  }
-
-  const isFormValid = openPeriodCoversDate && Boolean(defaultAdvAccountId) && Boolean(accountId) && amount > 0;
-
   return (
     <DashboardLayout active="finance" backTo="/finance/advances" backLabel="Advances" title="New Advance">
-      <div className="p-6 max-w-[1400px] mx-auto space-y-6 pb-24">
-        {/* 2-Column Layout */}
-        <div className="flex flex-col lg:flex-row items-start gap-6">
-          {/* Main Form (Left Column) */}
-          <div className="flex-1 space-y-6 w-full">
-            {/* Card 1: What kind of advance? */}
-            <div className="p-6 rounded-xl border border-border dark:border-border bg-card space-y-4">
-              <div>
-                <h2 className="text-sm font-bold text-foreground">
-                  1. What kind of advance?
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  Select the party and flow direction. Invalid combinations are automatically prevented.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {/* Customer Advance */}
-                <div
-                  onClick={() => setPartyType('Customer')}
-                  className={`p-4 rounded-xl border-2 cursor-pointer transition-all space-y-2 relative ${
-                    partyType === 'Customer'
-                      ? 'border-[#FA634E] bg-chip-info-bg/40 shadow-xs'
-                      : 'border-border dark:border-border hover:border-border dark:hover:border-border bg-card '
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="w-8 h-8 rounded-lg bg-chip-info-bg text-chip-info-fg border border-chip-info-border flex items-center justify-center font-bold">
-                      <Building2 className="w-4 h-4" />
-                    </div>
-                    <DirectionChip direction="In" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-foreground">Customer Advance</h3>
-                    <p className="text-[11.5px] text-muted-foreground leading-snug">
-                      Money received from a customer before invoicing.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Provider Advance */}
-                <div
-                  onClick={() => setPartyType('Provider')}
-                  className={`p-4 rounded-xl border-2 cursor-pointer transition-all space-y-2 relative ${
-                    partyType === 'Provider'
-                      ? 'border-[#FA634E] bg-chip-violet-bg/40 shadow-xs'
-                      : 'border-border dark:border-border hover:border-border dark:hover:border-border bg-card '
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="w-8 h-8 rounded-lg bg-chip-violet-bg text-chip-violet-fg border border-chip-violet-border flex items-center justify-center font-bold">
-                      <Building2 className="w-4 h-4" />
-                    </div>
-                    <DirectionChip direction="Out" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-foreground">Provider Advance</h3>
-                    <p className="text-[11.5px] text-muted-foreground leading-snug">
-                      Money paid to a provider ahead of their bill.
-                    </p>
-                  </div>
-                </div>
-
-                {/* Employee Advance */}
-                <div
-                  onClick={() => setPartyType('Employee')}
-                  className={`p-4 rounded-xl border-2 cursor-pointer transition-all space-y-2 relative ${
-                    partyType === 'Employee'
-                      ? 'border-[#FA634E] bg-chip-teal-bg/40 shadow-xs'
-                      : 'border-border dark:border-border hover:border-border dark:hover:border-border bg-card '
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="w-8 h-8 rounded-lg bg-chip-teal-bg text-chip-teal-fg border border-chip-teal-border flex items-center justify-center font-bold">
-                      <User className="w-4 h-4" />
-                    </div>
-                    <DirectionChip direction="Out" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-foreground">Employee Advance</h3>
-                    <p className="text-[11.5px] text-muted-foreground leading-snug">
-                      Salary or trip advance paid to a driver.
-                    </p>
-                  </div>
-                </div>
-              </div>
+      <div className="mx-auto flex w-full max-w-[1120px] flex-col items-start gap-4 px-4 pb-6 sm:px-6 lg:flex-row">
+        <form
+          className="w-full min-w-0 flex-1 rounded-2xl border border-border bg-card shadow-xs"
+          onSubmit={(e) => { e.preventDefault(); handleSave(false); }}
+        >
+          {/* Kind: already chosen, changeable from here */}
+          <div className="flex items-center gap-3 border-b border-border px-4 py-3 sm:px-5">
+            <KindIcon kind={kind} />
+            <div className="min-w-0 flex-1">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    aria-label={`${kind.label}. Change the kind of advance`}
+                    className="-ml-2 h-7 gap-1.5 rounded-lg px-2 text-sm font-bold text-foreground"
+                  >
+                    {kind.label}
+                    <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand">
+                      Change <ChevronDown className="size-3" />
+                    </span>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-[300px] max-w-[calc(100vw-2rem)]">
+                  <DropdownMenuRadioGroup value={partyType} onValueChange={changeKind}>
+                    {KIND_ORDER.map((k) => (
+                      <DropdownMenuRadioItem key={k} value={k} className="gap-2.5 py-2">
+                        <KindIcon kind={KINDS[k]} className="size-8" />
+                        <span className="min-w-0">
+                          <span className="block text-xs font-bold text-foreground">{KINDS[k].label}</span>
+                          <span className="block text-[11px] leading-snug text-muted-foreground">{KINDS[k].hint}</span>
+                        </span>
+                      </DropdownMenuRadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <p className="text-xs text-muted-foreground">{kind.hint}</p>
             </div>
+            <DirectionChip direction={direction === 'Received' ? 'In' : 'Out'} className="shrink-0" />
+          </div>
 
-            {/* Card 2: Party & Advance Amount */}
-            <div className="p-6 rounded-xl border border-border dark:border-border bg-card space-y-4">
-              <h2 className="text-sm font-bold text-foreground">
-                2. Party & Advance Details
-              </h2>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Party Combobox Picker */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-foreground">
-                    {partyType} Party
-                  </Label>
-                  <Popover open={isPartyPopoverOpen} onOpenChange={setIsPartyPopoverOpen}>
-                    <PopoverTrigger asChild>
-                      <Button
-                        variant="outline"
-                        role="combobox"
-                        aria-expanded={isPartyPopoverOpen}
-                        className="w-full justify-between h-10 text-xs font-medium border-border dark:border-border bg-muted/50"
-                      >
-                        {partyName || 'General / not linked'}
-                      </Button>
-                    </PopoverTrigger>
-                    <PopoverContent className="w-72 p-0" align="start">
-                      <Command>
-                        <CommandInput placeholder={`Search ${partyType.toLowerCase()}s...`} />
-                        <CommandList>
-                          <CommandEmpty>No {partyType.toLowerCase()} found.</CommandEmpty>
-                          <CommandGroup>
-                            <CommandItem
-                              onSelect={() => {
-                                setPartyId('');
-                                setPartyName('General / not linked');
-                                setIsPartyPopoverOpen(false);
-                              }}
-                            >
-                              <span className="font-semibold text-muted-foreground">General / not linked</span>
-                            </CommandItem>
-
-                            {partyType === 'Customer' &&
-                              customers.map((c) => (
-                                <CommandItem
-                                  key={c.id}
-                                  onSelect={() => {
-                                    setPartyId(c.id);
-                                    setPartyName(c.name);
-                                    setIsPartyPopoverOpen(false);
-                                  }}
-                                  className="flex items-center gap-2"
-                                >
-                                  <div className="w-6 h-6 rounded-full bg-chip-info-bg text-chip-info-fg border border-chip-info-border font-bold text-[10px] flex items-center justify-center">
-                                    {c.name.slice(0, 2).toUpperCase()}
-                                  </div>
-                                  <span>{c.name}</span>
-                                </CommandItem>
-                              ))}
-
-                            {partyType === 'Provider' &&
-                              providers.map((p: any) => (
-                                <CommandItem
-                                  key={p.id}
-                                  onSelect={() => {
-                                    setPartyId(p.id);
-                                    setPartyName(p.name);
-                                    setIsPartyPopoverOpen(false);
-                                  }}
-                                  className="flex items-center gap-2"
-                                >
-                                  <div className="w-6 h-6 rounded-full bg-chip-violet-bg text-chip-violet-fg border border-chip-violet-border font-bold text-[10px] flex items-center justify-center">
-                                    {p.name.slice(0, 2).toUpperCase()}
-                                  </div>
-                                  <span>{p.name}</span>
-                                </CommandItem>
-                              ))}
-
-                            {partyType === 'Employee' &&
-                              drivers.map((d: any) => {
-                                const fullName = `${d.first_name || ''} ${d.last_name || ''}`.trim() || 'Driver';
-                                return (
-                                  <CommandItem
-                                    key={d.id}
-                                    onSelect={() => {
-                                      setPartyId(d.id);
-                                      setPartyName(fullName);
-                                      setIsPartyPopoverOpen(false);
-                                    }}
-                                    className="flex items-center gap-2"
-                                  >
-                                    <div className="w-6 h-6 rounded-full bg-chip-teal-bg text-chip-teal-fg border border-chip-teal-border font-bold text-[10px] flex items-center justify-center">
-                                      {fullName.slice(0, 2).toUpperCase()}
-                                    </div>
-                                    <span>{fullName}</span>
-                                  </CommandItem>
-                                );
-                              })}
-                          </CommandGroup>
-                        </CommandList>
-                      </Command>
-                    </PopoverContent>
-                  </Popover>
-
-                  {/* Inline Party Hint */}
-                  {partyHint && (
-                    <div className="p-2.5 rounded-xl bg-muted border border-border dark:border-border text-xs text-muted-foreground flex items-center justify-between">
-                      <span>Open {partyHint.typeLabel}: <strong>{partyHint.count}</strong></span>
-                      <span>Total due: <MoneyText value={partyHint.totalDue} className="font-bold text-foreground" /></span>
-                    </div>
+          <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 p-4 sm:grid-cols-2 sm:p-5">
+            <div className="space-y-1.5">
+              <Label htmlFor="advance-party" className="block text-xs font-semibold capitalize">{kind.party}</Label>
+              <Combobox
+                id="advance-party"
+                options={partyOptions}
+                value={partyId}
+                onChange={(id) => setParty({ type: partyType, id })}
+                placeholder={`Choose the ${kind.party}`}
+                searchPlaceholder={`Search ${kind.party}s...`}
+                emptyText={`No ${kind.party} found.`}
+              />
+              {openDocs && (
+                <p className="text-[11px] text-muted-foreground">
+                  {openDocs.length === 0 ? (
+                    <>No open {partyType === 'Customer' ? 'invoices' : 'bills'}</>
+                  ) : (
+                    <>
+                      {openDocs.length} open {partyType === 'Customer' ? 'invoice' : 'bill'}{openDocs.length === 1 ? '' : 's'} · due{' '}
+                      <MoneyText
+                        value={openDocs.reduce((sum, d) => sum + Number(d.balance_due || 0), 0)}
+                        className="font-semibold text-foreground"
+                      />
+                    </>
                   )}
-                </div>
-
-                {/* Advance Date */}
-                <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-foreground">
-                    Advance Date
-                  </Label>
-                  <DatePicker
-                    value={advanceDate ? new Date(advanceDate) : undefined}
-                    onChange={(d) => setAdvanceDate(d ? d.toISOString().split('T')[0] : '')}
-                  />
-                </div>
-              </div>
-
-              {/* Amount Input */}
-              <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-foreground">
-                  Advance Amount ({cur()})
-                </Label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 fin-num font-semibold text-sm text-muted-foreground">
-                    {cur()}
-                  </span>
-                  <Input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={amount || ''}
-                    onChange={(e) => setAmount(parseFloat(e.target.value) || 0)}
-                    className="pl-14 h-12 fin-num font-bold text-xl text-foreground focus-visible:ring-[#FA634E]"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Card 3: Account Selection (Deposit to / Paid from) */}
-            <div className="p-6 rounded-xl border border-border dark:border-border bg-card space-y-4">
-              <div>
-                <h2 className="text-sm font-bold text-foreground">
-                  3. {direction === 'Received' ? 'Deposit To (Money In)' : 'Paid From (Money Out)'}
-                </h2>
-                <p className="text-xs text-muted-foreground">
-                  Choose the bank account or cash drawer where funds are deposited or paid from.
                 </p>
-              </div>
+              )}
+            </div>
 
-              {/* Radio cards for bank accounts */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {bankAccounts.map((b) => {
-                  const selected = accountId === b.accountId;
-                  const glAcc = accounts.find((a) => a.id === b.accountId);
-
-                  return (
-                    <div
-                      key={b.id}
-                      onClick={() => setAccountId(b.accountId)}
-                      className={`p-3.5 rounded-xl border-2 cursor-pointer transition-all flex items-center justify-between ${
-                        selected
-                          ? 'border-[#FA634E] bg-amber-500/10 dark:bg-orange-950/20 shadow-xs'
-                          : 'border-border dark:border-border hover:border-border dark:hover:border-border bg-card '
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div
-                          className={`w-9 h-9 rounded-lg flex items-center justify-center ${
-                            b.is_cash
-                              ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 ring-1 ring-inset ring-amber-600/20 text-amber-700 dark:bg-amber-900 dark:text-amber-300'
-                              : 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300'
-                          }`}
-                        >
-                          {b.is_cash ? <Wallet className="w-4 h-4" /> : <Landmark className="w-4 h-4" />}
-                        </div>
-                        <div>
-                          <div className="font-bold text-xs text-foreground">
-                            {b.is_cash ? 'Cash Drawer' : b.bank_name || 'Bank Account'}
-                          </div>
-                          <div className="text-[11px] font-mono text-muted-foreground">
-                            {b.account_number ? `•••• ${b.account_number.slice(-4)}` : 'Cash'} · {glAcc?.account_code || 'GL'}
-                          </div>
-                        </div>
-                      </div>
-
-                      {selected && (
-                        <div className="w-5 h-5 rounded-full bg-[#FA634E] text-white flex items-center justify-center">
-                          <Check className="w-3 h-3 stroke-[3]" />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+            <div className="space-y-1.5">
+              <Label htmlFor="advance-amount" className="text-xs font-semibold">Amount</Label>
+              <div className="relative">
+                <span className="fin-num pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-muted-foreground">
+                  {cur()}
+                </span>
+                <Input
+                  id="advance-amount"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.01"
+                  min="0"
+                  placeholder="0.00"
+                  value={amountText}
+                  onChange={(e) => setAmountText(e.target.value)}
+                  className="fin-num h-10 rounded-xl pl-14 text-base font-bold focus-visible:ring-[#FA634E]"
+                />
               </div>
             </div>
 
-            {/* Card 4: Memo & Reference */}
-            <div className="p-6 rounded-xl border border-border dark:border-border bg-card space-y-3">
-              <h2 className="text-sm font-bold text-foreground">
-                4. Memo & Reference
-              </h2>
-              <Textarea
-                rows={3}
-                placeholder="Enter memo, payment terms, or reference notes..."
+            <div className="space-y-1.5">
+              <Label htmlFor="advance-account" className="text-xs font-semibold">
+                {direction === 'Received' ? 'Deposit to' : 'Paid from'}
+              </Label>
+              <Combobox
+                id="advance-account"
+                options={accountOptions}
+                value={accountId}
+                onChange={setChosenAccountId}
+                placeholder="Choose a bank or cash account"
+                searchPlaceholder="Search accounts..."
+                emptyText="No bank or cash account found."
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="advance-date" className="text-xs font-semibold">Date</Label>
+              <DatePicker
+                id="advance-date"
+                value={advanceDate}
+                onChange={(_, value) => setAdvanceDate(value)}
+                clearable={false}
+                buttonClassName="h-10"
+              />
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="advance-memo" className="text-xs font-semibold">
+                Note <span className="font-normal text-muted-foreground">(optional)</span>
+              </Label>
+              <Input
+                id="advance-memo"
+                placeholder="Reference, payment terms..."
                 value={memo}
                 onChange={(e) => setMemo(e.target.value)}
-                className="text-xs bg-muted/50 border-border dark:border-border"
+                className="h-10 rounded-xl text-xs focus-visible:ring-[#FA634E]"
               />
             </div>
           </div>
 
-          {/* Sticky Right Rail (~360px) */}
-          <AdvanceReadinessRail
-            partyType={partyType}
-            direction={direction}
-            amount={amount}
-            advanceDate={advanceDate}
-            accountId={accountId}
-            bankAccounts={bankAccounts}
-            accounts={accounts}
-            periods={periods}
-            settings={settings}
-            apiError={apiError}
-          />
-        </div>
-
-        {/* Sticky Footer Bar */}
-        <div className="fixed bottom-0 left-0 right-0 z-20 bg-card/90 backdrop-blur border-t border-border dark:border-border px-6 py-3 shadow-lg">
-          <div className="max-w-[1400px] mx-auto flex items-center justify-between">
-            <Button variant="ghost" onClick={() => navigate('/finance/advances')}>
-              Cancel
-            </Button>
-
-            <div className="flex items-center gap-3">
-              {partyType !== 'Employee' && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => handleSave(true)}
-                  disabled={!isFormValid || createMutation.isPending}
-                  className="border-border dark:border-border font-semibold"
-                >
+          <div className="flex flex-col gap-3 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+            <div className="min-w-0">
+              {loaded || apiError ? (
+                <AdvanceFormStatus blockers={blockers} missing={missing} apiError={apiError} />
+              ) : loadFailed ? (
+                <AdvanceFormStatus blockers={[]} missing={[]} apiError="Could not load the accounts. Refresh the page." />
+              ) : null}
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={() => navigate('/finance/advances')}>
+                Cancel
+              </Button>
+              {/* An advance can only be used on its own party's invoices or bills. */}
+              {partyType !== 'Employee' && partyId && (
+                <Button type="button" variant="outline" onClick={() => handleSave(true)} disabled={!canSave} className="font-semibold">
                   Save & apply credits
                 </Button>
               )}
-
-              <Button
-                type="button"
-                onClick={() => handleSave(false)}
-                disabled={!isFormValid || createMutation.isPending}
-                className="bg-[#FA634E] hover:bg-[#E54D38] text-white font-semibold"
-              >
+              <Button type="submit" disabled={!canSave} className="bg-[#FA634E] font-semibold text-white hover:bg-[#E54D38]">
                 {createMutation.isPending ? 'Saving...' : 'Save advance'}
               </Button>
             </div>
           </div>
+        </form>
+
+        <div className="w-full shrink-0 lg:w-[320px]">
+          <AdvancePostPreview
+            direction={direction}
+            amount={amount}
+            bankAccount={accounts.find((a) => a.id === accountId)}
+            advanceAccount={accounts.find((a) => a.id === advanceAccountId)}
+          />
         </div>
       </div>
     </DashboardLayout>

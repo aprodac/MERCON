@@ -1,8 +1,10 @@
 /** Which training videos belong to which page, and opening the Help panel. */
+import { GraduationCap, type LucideIcon } from 'lucide-react';
 import type { LearningApp, LearningStep, LearningVideo } from '@mercon/shared-types';
 import {
-  FINANCE_GROUPS, NAV_PAGES, NAV_SECTIONS, SETTINGS_PAGES, findActiveEntry, type NavPage, type SettingsNavPage,
+  FINANCE_GROUPS, NAV_PAGES, NAV_SECTIONS, SETTINGS_PAGES, findActiveEntry, iconToneOnLight, type NavPage, type SettingsNavPage,
 } from '@/config/navigation';
+import { PAGE_GUIDES } from './guides';
 
 export type HelpPage = NavPage | SettingsNavPage;
 
@@ -27,11 +29,14 @@ export const pagesOf = (video: LearningVideo): HelpPage[] => video.pages.flatMap
 /** Not about any one page: the way in for new people. */
 export const GENERAL_AREA = 'Getting started';
 
-/** Videos about this page, dashboard ones first, and others from the same part of the software. */
-export function videosFor(page: HelpPage | undefined, videos: LearningVideo[]): { own: LearningVideo[]; related: LearningVideo[] } {
+/** Help on the dashboard shows the dashboard: phone app videos are on the Learning page and in the app itself. */
+export const dashboardVideos = (videos: LearningVideo[]) => videos.filter((v) => v.app === 'web');
+
+/** Dashboard videos about this page, and others from the same part of the software. */
+export function videosFor(page: HelpPage | undefined, all: LearningVideo[]): { own: LearningVideo[]; related: LearningVideo[] } {
+  const videos = dashboardVideos(all);
   if (!page) return { own: [], related: videos.filter((v) => pagesOf(v).length === 0) };
   const own = videos.filter((v) => v.pages.includes(page.id));
-  own.sort((a, b) => Number(b.app === 'web') - Number(a.app === 'web'));
   const area = pageArea(page);
   return { own, related: videos.filter((v) => !own.includes(v) && pagesOf(v).some((p) => pageArea(p) === area)) };
 }
@@ -47,15 +52,48 @@ export function videosByArea(videos: LearningVideo[]): { area: string; videos: L
 /** 83 → "1:23" */
 export const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
-/** One step per line, "1:23 Pick the truck". Null when a line can't be read. */
+/** One step per line, "1:23 Pick the truck", with the button it is about at the end: "[New trip]". Null when a line can't be read. */
 export function parseSteps(text: string): LearningStep[] | null {
   const steps: LearningStep[] = [];
   for (const line of text.split('\n').map((l) => l.trim()).filter(Boolean)) {
     const m = /^(\d{1,3}):([0-5]\d)\s+(?:[-–]\s*)?(.+)$/.exec(line);
     if (!m) return null;
-    steps.push({ at: Number(m[1]) * 60 + Number(m[2]), title: m[3] });
+    const link = /^(.+?)\s*\[([^[\]]+)\]$/.exec(m[3]);
+    steps.push({ at: Number(m[1]) * 60 + Number(m[2]), title: link ? link[1] : m[3], ...(link && { part: link[2].trim() }) });
   }
   return steps.sort((a, b) => a.at - b.at);
 }
 
-export const stepsToText = (steps: LearningStep[]) => steps.map((s) => `${clock(s.at)} ${s.title}`).join('\n');
+export const stepsToText = (steps: LearningStep[]) => steps.map((s) => `${clock(s.at)} ${s.title}${s.part ? ` [${s.part}]` : ''}`).join('\n');
+
+const hasPart = (page: HelpPage, part: string) => !!PAGE_GUIDES[page.id]?.parts?.some((p) => p.find === part);
+
+/** The page where a step's button is: the open page when it has it, else the first of the video's pages that does. */
+export function pageOfStep(video: LearningVideo, step: LearningStep, here?: HelpPage): HelpPage | undefined {
+  const { part } = step;
+  if (!part) return undefined;
+  const pages = pagesOf(video).filter((p) => hasPart(p, part));
+  return pages.find((p) => p.id === here?.id) ?? pages[0];
+}
+
+/** Linked buttons that no ticked page has: a typing mistake, or the page changed. */
+export const unknownParts = (steps: LearningStep[], pages: string[]) =>
+  [...new Set(steps.flatMap((s) => s.part ?? []))].filter((part) => !pages.some((id) => PAGE_BY_ID.has(id) && hasPart(PAGE_BY_ID.get(id)!, part)));
+
+export interface Clip { video: LearningVideo; from: number; to: number }
+
+/** The piece of a dashboard video that shows this button: from its step until the next one. */
+export function clipFor(pageId: string, part: string, videos: LearningVideo[]): Clip | undefined {
+  for (const video of dashboardVideos(videos)) {
+    const i = video.pages.includes(pageId) ? video.steps.findIndex((s) => s.part === part) : -1;
+    if (i >= 0) return { video, from: video.steps[i].at, to: video.steps[i + 1]?.at ?? (video.duration_seconds || Infinity) };
+  }
+  return undefined;
+}
+
+/** The colour and icon of an area, as in the sidebar. */
+export function areaLook(area: string): { icon: LucideIcon; tone: string } {
+  const page = HELP_PAGES.find((p) => pageArea(p) === area);
+  const group = FINANCE_GROUPS.find((g) => area === `Finance: ${g.label}`);
+  return { icon: group?.icon ?? page?.icon ?? GraduationCap, tone: page ? iconToneOnLight(page) : 'text-brand' };
+}

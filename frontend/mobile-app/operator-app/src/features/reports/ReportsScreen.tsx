@@ -14,6 +14,7 @@ import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Building2, Fuel, Table2, Tag, ChevronRight, Clock3, FileSpreadsheet, Layers, Timer, TrendingUp, Users, type LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
+import { TourPart } from '@/features/help/tourParts';
 import { AppTopBar } from '@/components/AppTopBar';
 import { costsApi } from '../costs/costsApi';
 import { Section, TONES, type Tone } from '../costs/formUi';
@@ -106,7 +107,7 @@ export default function ReportsScreen() {
     <SafeAreaView style={s.safe} edges={['top']}>
       <AppTopBar title="Reports" />
       <ScrollView contentContainerStyle={s.body} refreshControl={<RefreshControl refreshing={qy.isRefetching} onRefresh={() => { qy.refetch(); qw.refetch(); void client.invalidateQueries({ queryKey: ['profit'] }); }} />}>
-        <View style={s.hero}>
+        <TourPart name="report-day" style={s.hero}>
           <TouchableOpacity activeOpacity={0.85} onPress={() => { tap(); router.push({ pathname: '/report-delays', params: { period: 'yesterday' } }); }} accessibilityRole="button" accessibilityLabel="Open yesterday's delay report">
             <View style={s.heroHead}>
               <Text style={s.heroKicker}>{`Yesterday · ${rangeText(y.start, y.end)}`}</Text>
@@ -130,7 +131,7 @@ export default function ReportsScreen() {
             <QuickButton icon={FileSpreadsheet} title="Trip sheet" sub="All companies" disabled={!sheetChoice} onPress={() => setQuick('sheet')} />
             <QuickButton icon={BarChart3} title="Delay report" sub="Yesterday" onPress={() => setQuick('delays')} />
           </View>
-        </View>
+        </TourPart>
 
         <Trend rows={qw.data?.rows} week={w} onOpen={() => router.push({ pathname: '/report-delays', params: { period: 'week' } })} />
 

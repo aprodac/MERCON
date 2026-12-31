@@ -20,6 +20,8 @@ import { ReviewSheet } from './components/ReviewSheet';
 import { PayoutMissingSheet } from './components/PayoutMissingSheet';
 import { getQuotationRoute, operatorService, type OperatorQuotation, type OperatorTrip } from '../../../lib/operator';
 import { SkeletonRows, fmtSar } from './components/ui';
+import { HelpDot } from '@/features/help/HelpDot';
+import { TourPart } from '@/features/help/tourParts';
 import { WA } from '../details/components/parts';
 
 const STEPS: Record<CreateTripStep, { title: string; short: string; next: string }> = {
@@ -192,12 +194,13 @@ export default function CreateTripScreen() {
           <TouchableOpacity onPress={back} hitSlop={10} style={styles.back}>
             <ChevronLeft size={24} color={Colors.charcoal} />
           </TouchableOpacity>
-          <View>
+          <View style={{ flex: 1 }}>
             <Text style={styles.title}>{STEPS[form.step].title}</Text>
             <Text style={styles.stepText}>New trip · step {form.step} of 3</Text>
           </View>
+          <HelpDot size={22} />
         </View>
-        <View style={styles.progress}>
+        <TourPart name="steps" style={styles.progress}>
           {([1, 2, 3] as CreateTripStep[]).map((s) => {
             const done = s <= form.step;
             return (
@@ -207,7 +210,7 @@ export default function CreateTripScreen() {
               </TouchableOpacity>
             );
           })}
-        </View>
+        </TourPart>
       </View>
 
       {form.loading ? (
@@ -228,25 +231,25 @@ export default function CreateTripScreen() {
             {form.loadError ? <Text style={styles.error}>{form.loadError}</Text> : null}
             {/* No Reanimated entering/layout animations here: on iOS they could leave the
                 step parked off-screen, so the form opened blank (iPhone 14 Pro). */}
-            <View key={form.step}>
+            <TourPart name="form" key={form.step}>
               {form.step === 1 ? <StepJob form={form} showErrors={showErrors[1]} onSetPayout={() => setPayoutOpen(true)} /> : null}
               {form.step === 2 ? <StepSchedule form={form} showErrors={showErrors[2]} /> : null}
               {form.step === 3 ? (
                 form.fleetLoading ? <SkeletonRows rows={3} height={96} /> : <StepAssign form={form} showErrors={showErrors[3]} />
               ) : null}
-            </View>
+            </TourPart>
           </ScrollView>
           </ScrollLock.Provider>
 
           <View style={styles.bar}>
-            <View style={styles.moneyRow}>
+            <TourPart name="money" style={styles.moneyRow}>
               <MoneyCell label={form.isMonthly ? 'Per trip' : 'Billing'} value={money.billing > 0 ? `SAR ${fmtSar(money.billing)}` : '—'} />
               <MoneyCell label={form.assignmentType === 'third_party' ? 'Partner' : 'Driver'} value={money.costKnown ? `SAR ${fmtSar(money.cost)}` : '—'} />
               {form.isMonthly ? <MoneyCell label="Trips" value={String(money.trips)} /> : null}
               <View style={[styles.pill, styles[`pill_${marginTone}`]]}>
                 <Text style={[styles.pillText, styles[`pillText_${marginTone}`]]}>{marginKnown ? `${Math.round(money.marginPct)}% margin` : 'Margin —'}</Text>
               </View>
-            </View>
+            </TourPart>
             <TouchableOpacity style={styles.next} onPress={next} activeOpacity={0.85}>
               <Text style={styles.nextText}>{fromReview ? 'Back to review' : STEPS[form.step].next}</Text>
             </TouchableOpacity>

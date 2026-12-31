@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BUSINESS_PACKS, DEFAULT_MODULE_KEYS, MODULES, MODULE_KEYS, OPT_IN_MODULE_KEYS, checkModules, dependentsOf, isFeatureOn, packSelection, requirementsOf,
+  BUSINESS_PACKS, DEFAULT_MODULE_KEYS, MODULES, MODULE_KEYS, OPT_IN_MODULE_KEYS, checkModules, cleanModules, dependentsOf, isFeatureOn, packSelection, requirementsOf,
 } from '@mercon/shared-types';
 
 test('every module key has exactly one registry entry, and requirements point at real modules', () => {
@@ -41,4 +41,10 @@ test('every pack gives a valid set', () => {
     assert.ok(sel.enabledModules.includes('recycle-bin'));
   }
   assert.ok(packSelection(BUSINESS_PACKS.find((p) => p.key === 'multi-service')!).enabledModules.includes('job-orders'));
+});
+
+test('a saved name that no longer exists does not block a change; a new unknown one does', () => {
+  const saved = ['trips', 'rate-cards'];
+  assert.deepEqual(cleanModules([...saved, 'learning'], saved), { modules: ['trips', 'learning'], unknown: [] });
+  assert.deepEqual(cleanModules(['trips', 'nonsense'], saved).unknown, ['nonsense']);
 });
