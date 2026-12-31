@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import * as c from '../controllers/payrollController';
+import * as p from '../controllers/payrollPeopleController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 import { upload } from '../middlewares/upload';
@@ -43,5 +44,25 @@ router.get('/runs/:id/payslips.pdf', c.payslipsPdf);
 router.post('/payments/:paymentId/undo', c.undoPay);
 
 router.get('/payslips', c.listPayslips);
+
+router.get('/leave', p.getLeave);
+router.post('/employees/:id/leaves', p.putLeave);
+router.put('/employees/:id/leaves/:leaveId', p.putLeave);
+router.delete('/employees/:id/leaves/:leaveId', p.deleteLeave);
+router.put('/employees/:id/leave-terms', p.putLeaveTerms);
+
+router.get('/loans', p.getLoans);
+router.post('/loans', p.postLoan);
+router.put('/loans/:id/plan', p.putPlan);
+router.delete('/loans/:id', p.deleteLoan);
+
+router.get('/service', p.getService);
+router.post('/service/provision', p.postProvision);
+router.get('/employees/:id/settlement', p.getSettlementFigures);
+router.post('/employees/:id/settlement', p.postSettlement);
+router.post('/settlements/:id/pay', p.postSettlementPayment);
+router.post('/settlements/:id/undo', p.postSettlementUndo);
+
+router.get('/reports', p.getReport);
 
 export default router;

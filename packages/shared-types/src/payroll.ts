@@ -52,6 +52,8 @@ export interface PayInputs {
   overtime_hours: number;
   bonus: number;
   absent_days: number;
+  /** Days of pay lost to leave, from the leave page. */
+  leave_days?: number;
   other_deduction: number;
   advance_recovery: number;
 }
@@ -125,7 +127,9 @@ export function computePay(p: {
   const hours = Math.max(basis * p.rules.hours_per_day, 1);
   const hourly = monthly / hours + ((last?.base_salary ?? 0) / hours) * (p.rules.overtime_percent / 100);
   const overtime = payR2(hourly * p.inputs.overtime_hours);
-  const absence = Math.min(fixed, payR2((monthly / basis) * p.inputs.absent_days));
+  const onLeave = p.inputs.leave_days ?? 0;
+  // Away the whole month is no pay at all, also in February on a 30-day basis
+  const absence = onLeave > 0 && onLeave >= paid ? fixed : Math.min(fixed, payR2((monthly / basis) * (p.inputs.absent_days + onLeave)));
 
   const rate = p.gosi_type in p.rules.gosi_rates ? p.rules.gosi_rates[p.gosi_type as keyof GosiRates] : { employee: 0, employer: 0 };
   const gosiWage = Math.min(base + housing, p.rules.gosi_wage_cap || Infinity); // 0 = no limit

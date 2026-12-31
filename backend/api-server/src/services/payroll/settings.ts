@@ -12,6 +12,9 @@ export const PAYROLL_ACCOUNTS = {
   salaryPayableAccountId: { type: 'Liability', label: 'Salaries payable', create: 'Salaries payable', like: /(salar|wage).*(payable|accru)|accru.*(salar|wage)/i, required: true },
   gosiExpenseAccountId: { type: 'Expense', label: 'GOSI cost', create: 'GOSI (company share)', like: /gosi|social insurance/i, required: true },
   gosiPayableAccountId: { type: 'Liability', label: 'GOSI payable', create: 'GOSI payable', like: /gosi|social insurance/i, required: true },
+  serviceExpenseAccountId: { type: 'Expense', label: 'End of service cost', create: 'End of service benefits', like: /end.of.service|gratuity|indemnity/i, required: false },
+  serviceProvisionAccountId: { type: 'Liability', label: 'Set aside for end of service', create: 'End of service provision', like: /end.of.service|gratuity|indemnity/i, required: false },
+  leaveProvisionAccountId: { type: 'Liability', label: 'Set aside for unused leave', create: 'Leave provision', like: /leave.*(provision|accru|payable)|(provision|accru).*leave/i, required: false },
   deductionAccountId: { type: null, label: 'Fines and other deductions', required: false },
 } as const satisfies Record<string, { type: AccountType | null; label: string; create?: string; like?: RegExp; required: boolean }>;
 export type PayrollAccountKey = keyof typeof PAYROLL_ACCOUNTS;

@@ -10,14 +10,15 @@
  * other void) and gives advances their balance back. What was typed in the run is kept.
  */
 import { Prisma, type PayrollRun } from '@prisma/client';
-import { computePay, monthEnd, monthStart, payR2, payrollPosting, type PayRules, type PayrollPostingLine } from '@mercon/shared-types';
+import { computePay, monthEnd, monthStart, payR2, payrollPosting, unpaidLeaveDays, type LeaveSpan, type PayRules, type PayrollPostingLine } from '@mercon/shared-types';
 import { prisma } from '../../db';
 import { AccountingError, postJournalEntryTx, voidJournalEntryTx } from '../../utils/accountingEngine';
+import { holdingAccounts } from '../../utils/advanceEngine';
 import { nextJournalEntryRefId } from '../../utils/refId';
 import { getPayrollSettings, rulesOf } from './settings';
 import { companyTz, salariesOf, toPackage } from './salaries';
 
-type Tx = Prisma.TransactionClient;
+export type Tx = Prisma.TransactionClient;
 export const PAYROLL_SOURCE = 'Payroll';
 export const PAYROLL_PAYMENT_SOURCE = 'PayrollPayment';
 const num = (v: unknown) => Number(v ?? 0);
@@ -28,7 +29,7 @@ export const monthName = (m: string) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.s
 export const employeeSelect = {
   id: true, ref_id: true, full_name: true, full_name_ar: true, job_title: true, department: true, joining_date: true, leaving_date: true,
   gosi_type: true, pay_method: true, bank_name: true, iban: true, id_number: true, driverId: true,
-  driver: { select: { first_name: true, last_name: true } },
+  driver: { select: { first_name: true, last_name: true, avatar_url: true } },
 } satisfies Prisma.EmployeeSelect;
 type EmployeeRow = Prisma.EmployeeGetPayload<{ select: typeof employeeSelect }>;
 
@@ -49,19 +50,34 @@ export const employedIn = (db: Tx | typeof prisma, month: string) =>
     orderBy: { full_name: 'asc' },
   });
 
-type Inputs = { overtime_hours: unknown; bonus: unknown; absent_days: unknown; other_deduction: unknown; advance_recovery: unknown };
+/** Advances and loans hang on the driver when there is one, so driver pay sees the same ones. */
+export const partyOf = (e: { id: string; driverId: string | null }) => e.driverId ?? e.id;
+
+type Inputs = { leave_days?: unknown; overtime_hours: unknown; bonus: unknown; absent_days: unknown; other_deduction: unknown; advance_recovery: unknown };
 const NO_INPUTS: Inputs = { overtime_hours: 0, bonus: 0, absent_days: 0, other_deduction: 0, advance_recovery: 0 };
 
 const figures = (e: EmployeeRow, packages: ReturnType<typeof toPackage>[], i: Inputs, month: string, rules: PayRules) =>
   computePay({
     month, rules, packages, gosi_type: e.gosi_type, joining_date: day(e.joining_date), leaving_date: day(e.leaving_date),
     inputs: {
-      overtime_hours: num(i.overtime_hours), bonus: num(i.bonus), absent_days: num(i.absent_days),
+      overtime_hours: num(i.overtime_hours), bonus: num(i.bonus), absent_days: num(i.absent_days), leave_days: num(i.leave_days),
       other_deduction: num(i.other_deduction), advance_recovery: num(i.advance_recovery),
     },
   });
 
-async function draftRun(tx: Tx, id: string): Promise<PayrollRun> {
+/** Days of pay each person loses to leave in the month. */
+async function leaveIn(db: Tx, month: string, employeeIds: string[]): Promise<Map<string, number>> {
+  const rows = await db.employeeLeave.findMany({ where: { employeeId: { in: employeeIds }, pay_percent: { lt: 100 }, start_date: { lte: new Date(monthEnd(month)) }, end_date: { gte: new Date(monthStart(month)) } } });
+  const spans = (id: string): LeaveSpan[] => rows.filter((r) => r.employeeId === id).map((r) => ({ type: r.type, start_date: day(r.start_date)!, end_date: day(r.end_date)!, pay_percent: r.pay_percent }));
+  return new Map(employeeIds.map((id) => [id, unpaidLeaveDays(spans(id), month)]));
+}
+
+type OpenAdvance = Prisma.AdvanceGetPayload<{ include: { loan: true } }>;
+/** What the loan plans take back this month, per advance. */
+const planned = (rows: OpenAdvance[], month: string) =>
+  rows.filter((a) => a.loan && a.loan.start_month <= month).map((a) => ({ advance: a, amount: payR2(Math.min(num(a.loan!.installment), num(a.remaining_amount))) }));
+
+export async function draftRun(tx: Tx, id: string): Promise<PayrollRun> {
   // FOR UPDATE: two people editing or approving the same month take turns
   await tx.$queryRaw`SELECT id FROM "PayrollRun" WHERE id = ${id}::uuid FOR UPDATE`;
   const run = await tx.payrollRun.findUnique({ where: { id } });
@@ -76,10 +92,15 @@ async function fillRun(tx: Tx, run: PayrollRun, tz: string) {
   const people = await employedIn(tx, run.month);
   const salaries = await salariesOf(tx, people);
   const items = new Map((await tx.payrollItem.findMany({ where: { runId: run.id } })).map((i) => [i.employeeId, i]));
+  const [leave, advances] = await Promise.all([leaveIn(tx, run.month, people.map((e) => e.id)), openAdvances(tx, people.map(partyOf))]);
   const keep = new Set<string>();
   for (const e of people) {
     const old = items.get(e.id);
-    const f = figures(e, (salaries.get(e.id) ?? []).map((s) => toPackage(s, tz)), old ?? NO_INPUTS, run.month, rules);
+    const plan = payR2(planned(advances.filter((a) => a.party_id === partyOf(e)), run.month).reduce((t, p) => t + p.amount, 0));
+    // The plan fills the box; a figure typed over it stays
+    const typed = old && Math.abs(num(old.advance_recovery) - num(old.planned_recovery)) > 0.005;
+    const auto = { leave_days: leave.get(e.id) ?? 0, planned_recovery: plan, advance_recovery: typed ? num(old.advance_recovery) : plan };
+    const f = { ...auto, ...figures(e, (salaries.get(e.id) ?? []).map((s) => toPackage(s, tz)), { ...(old ?? NO_INPUTS), ...auto }, run.month, rules) };
     if (!f.days_paid) continue; // no salary in this month: listed on the page as missing
     keep.add(e.id);
     if (old) await tx.payrollItem.update({ where: { id: old.id }, data: f });
@@ -117,10 +138,11 @@ export interface ItemInput {
   note?: string | null;
 }
 
-/** Open advances of these drivers, oldest first. */
-const openAdvances = (db: Tx | typeof prisma, driverIds: string[]) =>
+/** Open advances of these people (`partyOf`), oldest first. */
+export const openAdvances = (db: Tx | typeof prisma, parties: string[]): Promise<OpenAdvance[]> =>
   db.advance.findMany({
-    where: { party_type: 'Employee', direction: 'Paid', party_id: { in: driverIds }, status: { in: ['Open', 'PartiallyApplied'] }, remaining_amount: { gt: 0 } },
+    include: { loan: true },
+    where: { party_type: 'Employee', direction: 'Paid', party_id: { in: parties }, status: { in: ['Open', 'PartiallyApplied'] }, remaining_amount: { gt: 0 } },
     orderBy: { advance_date: 'asc' },
   });
 
@@ -132,7 +154,7 @@ export async function updateItem(runId: string, itemId: string, input: ItemInput
     if (!item) throw new AccountingError('This person is not in the payroll any more', 'NOT_FOUND', 404);
     const next = { ...item, ...input };
     if (num(next.advance_recovery) > 0) {
-      const left = item.employee.driverId ? payR2((await openAdvances(tx, [item.employee.driverId])).reduce((t, a) => t + num(a.remaining_amount), 0)) : 0;
+      const left = payR2((await openAdvances(tx, [partyOf(item.employee)])).reduce((t, a) => t + num(a.remaining_amount), 0));
       if (num(next.advance_recovery) - left > 0.005) throw new AccountingError(`${employeeName(item.employee)} has ${left.toFixed(2)} in open advances.`, 'DEDUCTION_TOO_HIGH', 400);
     }
     const packages = ((await salariesOf(tx, [item.employee])).get(item.employeeId) ?? []).map((s) => toPackage(s, tz));
@@ -141,7 +163,7 @@ export async function updateItem(runId: string, itemId: string, input: ItemInput
   });
 }
 
-async function postEntry(tx: Tx, p: { date: string; memo: string; source: string; sourceId: string; reference?: string | null; lines: PayrollPostingLine[]; userId?: string | null }) {
+export async function postEntry(tx: Tx, p: { date: string; memo: string; source: string; sourceId: string | null; reference?: string | null; lines: PayrollPostingLine[]; userId?: string | null }) {
   const date = new Date(p.date);
   const period = await tx.accountingPeriod.findFirst({ where: { status: 'Open', start_date: { lte: date }, end_date: { gte: date } } });
   if (!period) throw new AccountingError(`No open accounting period covers ${p.date}. Open one in Finance → Period close.`, 'NO_OPEN_PERIOD', 400);
@@ -156,10 +178,47 @@ async function postEntry(tx: Tx, p: { date: string; memo: string; source: string
 }
 
 /** Reverses an entry; one someone already voided by hand is left as it is. */
-async function reverseEntry(tx: Tx, entryId: string | null, userId: string | null | undefined, memo: string) {
+export async function reverseEntry(tx: Tx, entryId: string | null, userId: string | null | undefined, memo: string) {
   if (!entryId) return;
   const entry = await tx.journalEntry.findUnique({ where: { id: entryId }, select: { status: true } });
   if (entry?.status === 'Posted') await voidJournalEntryTx(tx, entryId, userId, memo);
+}
+
+/** Which advances an amount comes out of. */
+export function takeBack(open: OpenAdvance[], amount: number, name: string, month?: string) {
+  let left = amount;
+  const uses = new Map<string, { advance: OpenAdvance; amount: number }>();
+  const take = (advance: OpenAdvance, most: number) => {
+    const used = uses.get(advance.id)?.amount ?? 0;
+    const n = payR2(Math.min(left, most, num(advance.remaining_amount) - used));
+    if (n <= 0) return;
+    uses.set(advance.id, { advance, amount: payR2(used + n) });
+    left = payR2(left - n);
+  };
+  if (month) for (const p of planned(open, month)) take(p.advance, p.amount);
+  for (const a of open) take(a, Infinity);
+  if (left > 0.005) throw new AccountingError(`${name} no longer has enough in open advances to take back ${amount.toFixed(2)}.`, 'DEDUCTION_TOO_HIGH', 400);
+  return [...uses.values()];
+}
+
+export async function useAdvance(tx: Tx, advance: OpenAdvance, amount: number, by: { payrollItemId: string } | { employeeSettlementId: string }, entry: { id: string; entry_date: Date }, userId?: string | null) {
+  await tx.advanceApplication.create({ data: { advanceId: advance.id, ...by, amount, applied_date: entry.entry_date, journalEntryId: entry.id, created_by: userId } });
+  const remaining = payR2(num(advance.remaining_amount) - amount);
+  const changed = await tx.advance.updateMany({
+    where: { id: advance.id, remaining_amount: advance.remaining_amount },
+    data: { applied_amount: payR2(num(advance.applied_amount) + amount), remaining_amount: remaining, status: remaining <= 0 ? 'FullyApplied' : 'PartiallyApplied' },
+  });
+  if (!changed.count) throw new AccountingError('An advance changed at the same time; try again.', 'CONCURRENCY_ERROR', 409);
+}
+
+/** Gives advances back what these uses took. */
+export async function giveBackAdvances(tx: Tx, where: Prisma.AdvanceApplicationWhereInput) {
+  for (const u of await tx.advanceApplication.findMany({ where })) {
+    const a = await tx.advance.findUniqueOrThrow({ where: { id: u.advanceId } });
+    const applied = payR2(num(a.applied_amount) - num(u.amount));
+    await tx.advance.update({ where: { id: a.id }, data: { applied_amount: applied, remaining_amount: payR2(num(a.amount) - applied), status: applied <= 0 ? 'Open' : 'PartiallyApplied' } });
+    await tx.advanceApplication.delete({ where: { id: u.id } });
+  }
 }
 
 export async function approveRun(id: string, expectedNet: number, userId?: string | null) {
@@ -182,20 +241,12 @@ export async function approveRun(id: string, expectedNet: number, userId?: strin
       throw new AccountingError('Choose the ledger accounts in Payroll settings first.', 'SETTINGS_NOT_CONFIGURED', 400);
     }
 
-    // Advances: this person's own, oldest first
+    // Advances: this person's own. First what their loan plans take this month, then the oldest
     const recover = items.filter((i) => num(i.advance_recovery) > 0);
-    const open = await openAdvances(tx, recover.map((i) => i.employee.driverId).filter((d): d is string => !!d));
-    const uses: { itemId: string; advance: (typeof open)[number]; amount: number }[] = [];
-    for (const i of recover) {
-      let left = num(i.advance_recovery);
-      for (const a of open.filter((x) => x.party_id === i.employee.driverId)) {
-        const take = payR2(Math.min(left, num(a.remaining_amount)));
-        if (take <= 0) break;
-        uses.push({ itemId: i.id, advance: a, amount: take });
-        left = payR2(left - take);
-      }
-      if (left > 0.005) throw new AccountingError(`${employeeName(i.employee)} no longer has enough in open advances to take back ${num(i.advance_recovery).toFixed(2)}.`, 'DEDUCTION_TOO_HIGH', 400);
-    }
+    const open = await openAdvances(tx, recover.map((i) => partyOf(i.employee)));
+    const uses: { itemId: string; advance: OpenAdvance; amount: number }[] = [];
+    for (const i of recover) uses.push(...takeBack(open.filter((a) => a.party_id === partyOf(i.employee)), num(i.advance_recovery), employeeName(i.employee), run.month).map((u) => ({ itemId: i.id, ...u })));
+    const held = await holdingAccounts(tx, uses.map((u) => u.advance.id));
 
     const label = monthName(run.month);
     const lines = payrollPosting({
@@ -204,7 +255,7 @@ export async function approveRun(id: string, expectedNet: number, userId?: strin
         driver: !!i.employee.driverId, gross: num(i.gross), net: num(i.net), gosi_employee: num(i.gosi_employee), gosi_employer: num(i.gosi_employer),
         deductions: payR2(num(i.fixed_deduction) + num(i.other_deduction)),
       })),
-      advances: uses.map((u) => ({ accountId: u.advance.accountId, amount: u.amount })),
+      advances: uses.map((u) => ({ accountId: held.get(u.advance.id)!, amount: u.amount })),
       accounts: {
         salaryExpense: s.salaryExpenseAccountId, driverExpense: s.driverExpenseAccountId ?? s.salaryExpenseAccountId, salaryPayable: s.salaryPayableAccountId,
         gosiExpense: s.gosiExpenseAccountId, gosiPayable: s.gosiPayableAccountId, deduction: s.deductionAccountId,
@@ -213,15 +264,7 @@ export async function approveRun(id: string, expectedNet: number, userId?: strin
     if (lines.length < 2) throw new AccountingError('There is nothing to pay in this payroll.', 'EMPTY_PAYROLL', 400);
     const entry = await postEntry(tx, { date: monthEnd(run.month), memo: `Payroll ${label}: ${items.length} ${items.length === 1 ? 'person' : 'people'}`, source: PAYROLL_SOURCE, sourceId: run.id, reference: run.ref_id, lines, userId });
 
-    for (const u of uses) {
-      await tx.advanceApplication.create({ data: { advanceId: u.advance.id, payrollItemId: u.itemId, amount: u.amount, applied_date: entry.entry_date, journalEntryId: entry.id, created_by: userId } });
-      const remaining = payR2(num(u.advance.remaining_amount) - u.amount);
-      const changed = await tx.advance.updateMany({
-        where: { id: u.advance.id, remaining_amount: u.advance.remaining_amount },
-        data: { applied_amount: payR2(num(u.advance.applied_amount) + u.amount), remaining_amount: remaining, status: remaining <= 0 ? 'FullyApplied' : 'PartiallyApplied' },
-      });
-      if (!changed.count) throw new AccountingError('An advance changed while approving; try again.', 'CONCURRENCY_ERROR', 409);
-    }
+    for (const u of uses) await useAdvance(tx, u.advance, u.amount, { payrollItemId: u.itemId }, entry, userId);
     return tx.payrollRun.update({
       where: { id },
       data: {
@@ -241,13 +284,7 @@ export async function reopenRun(id: string, userId?: string | null) {
     if (run.status === 'Draft') throw new AccountingError('This payroll is already a draft.', 'NOT_APPROVED', 409);
     if (run.payments.length) throw new AccountingError('Undo its payments first.', 'HAS_PAYMENTS', 409);
     await reverseEntry(tx, run.journalEntryId, userId, `Payroll ${monthName(run.month)} reopened`);
-    const uses = await tx.advanceApplication.findMany({ where: { payrollItem: { runId: id } } });
-    for (const u of uses) {
-      const a = await tx.advance.findUniqueOrThrow({ where: { id: u.advanceId } });
-      const applied = payR2(num(a.applied_amount) - num(u.amount));
-      await tx.advance.update({ where: { id: a.id }, data: { applied_amount: applied, remaining_amount: payR2(num(a.amount) - applied), status: applied <= 0 ? 'Open' : 'PartiallyApplied' } });
-      await tx.advanceApplication.delete({ where: { id: u.id } });
-    }
+    await giveBackAdvances(tx, { payrollItem: { runId: id } });
     return tx.payrollRun.update({ where: { id }, data: { status: 'Draft', journalEntryId: null, approved_at: null, approved_by: null, salaryPayableAccountId: null, gosiPayableAccountId: null } });
   });
 }
@@ -319,10 +356,9 @@ export async function runDetail(id: string) {
   if (!run) throw new AccountingError('Payroll not found', 'NOT_FOUND', 404);
   const tz = await companyTz();
   const draft = run.status === 'Draft';
-  const drivers = run.items.map((i) => i.employee.driverId).filter((d): d is string => !!d);
   const end = new Date(monthEnd(run.month));
   const [advances, people, settings, period, accounts, salaryExpenses, entry] = await Promise.all([
-    draft ? openAdvances(prisma, drivers) : [],
+    draft ? openAdvances(prisma, run.items.map((i) => partyOf(i.employee))) : [],
     draft ? employedIn(prisma, run.month) : [],
     getPayrollSettings(),
     prisma.accountingPeriod.findFirst({ where: { status: 'Open', start_date: { lte: end }, end_date: { gte: end } }, select: { id: true } }),
@@ -338,9 +374,9 @@ export async function runDetail(id: string) {
   const items = run.items
     .map((i) => ({
       id: i.id, employee_id: i.employeeId, name: employeeName(i.employee), ref_id: i.employee.ref_id, job_title: i.employee.job_title, department: i.employee.department,
-      is_driver: !!i.employee.driverId, pay_method: i.employee.pay_method, has_iban: !!i.employee.iban, included: i.included, note: i.note,
+      photo: i.employee.driver?.avatar_url ?? null, is_driver: !!i.employee.driverId, pay_method: i.employee.pay_method, has_iban: !!i.employee.iban, included: i.included, note: i.note,
       ...Object.fromEntries(ITEM_NUMBERS.map((k) => [k, num(i[k])])) as Record<(typeof ITEM_NUMBERS)[number], number>,
-      open_advances: payR2(advances.filter((a) => a.party_id && a.party_id === i.employee.driverId).reduce((t, a) => t + num(a.remaining_amount), 0)),
+      open_advances: payR2(advances.filter((a) => a.party_id === partyOf(i.employee)).reduce((t, a) => t + num(a.remaining_amount), 0)),
       payment_id: i.paymentId,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -359,7 +395,7 @@ export async function runDetail(id: string) {
   };
 }
 export const ITEM_NUMBERS = [
-  'overtime_hours', 'bonus', 'absent_days', 'other_deduction', 'advance_recovery', 'days_paid', 'base_salary', 'housing_allowance', 'transport_allowance',
+  'overtime_hours', 'bonus', 'absent_days', 'leave_days', 'other_deduction', 'advance_recovery', 'planned_recovery', 'days_paid', 'base_salary', 'housing_allowance', 'transport_allowance',
   'food_allowance', 'other_allowance', 'overtime_amount', 'absence_amount', 'fixed_deduction', 'gosi_employee', 'gosi_employer', 'gross', 'net',
 ] as const;
 

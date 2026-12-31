@@ -1397,6 +1397,7 @@ export * from './tripEndTimes';
 export * from './quotationPricing';
 export * from './transitRoutes';
 export * from './payroll';
+export * from './payrollPeople';
 export * from './financeDashboard';
 export * from './bankFee';
 

@@ -77,6 +77,11 @@ export const attachPartyNames = async (advances: any[]) => {
     drivers.map((d) => [d.id, `${d.first_name || ''} ${d.last_name || ''}`.trim() || 'Driver']),
   );
 
+  // Not a driver: on the payroll list. By number, as salaries and staff loans are for Admins only
+  const others = employeeIds.filter((id) => !driverMap.has(id as string)) as string[];
+  const staff = others.length ? await prisma.employee.findMany({ where: { id: { in: others } }, select: { id: true, ref_id: true } }) : [];
+  for (const e of staff) driverMap.set(e.id, `Employee ${e.ref_id ?? ''}`.trim());
+
   return advances.map((a) => {
     let partyObj: { id: string; name: string; type: any } | null = null;
     if (a.party_id) {

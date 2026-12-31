@@ -1,7 +1,7 @@
 /** The monthly pay arithmetic and the entry it posts (packages/shared-types/src/payroll.ts). Run: npm run test:payroll */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_GOSI_RATES, computePay, payrollPosting, type PayInputs, type PayPackage, type PayRules } from '@mercon/shared-types';
+import { DEFAULT_GOSI_RATES, computePay, endOfService, leaveBalance, leaveValue, loanEnds, payrollPosting, serviceYears, sickPayPercent, unpaidLeaveDays, type PayInputs, type PayPackage, type PayRules } from '@mercon/shared-types';
 
 const rules: PayRules = { gosi_rates: DEFAULT_GOSI_RATES, gosi_wage_cap: 45000, day_basis: '30', hours_per_day: 8, overtime_percent: 50 };
 const pack = (p: Partial<PayPackage> = {}): PayPackage => ({ base_salary: 2400, allowances: 600, housing_allowance: 400, transport_allowance: 100, food_allowance: 0, fixed_deduction: 0, effective_from: '2026-01-01', effective_to: null, ...p });
@@ -70,4 +70,50 @@ test('the entry balances, splits drivers, and reduces the cost by deductions unl
     const by = Object.fromEntries(lines.map((l) => [l.accountId, l.debit || -l.credit]));
     assert.deepEqual(by, { drv: deduction ? 3000 : 2850, exp: 8000.1, gexp: 996, pay: -9570.1, gpay: -1776, adv: -500, ...(deduction ? { ded: -150 } : {}) });
   }
+});
+
+test('unpaid leave comes off like absence; a whole month away pays nothing, also in February', () => {
+  assert.equal(pay({ inputs: { ...none, leave_days: 3 } }).absence_amount, 300);
+  assert.equal(pay({ inputs: { ...none, absent_days: 1, leave_days: 2.5 } }).absence_amount, 350);
+  assert.equal(pay({ month: '2026-02', inputs: { ...none, leave_days: 28 } }).gross, 0);
+  assert.equal(unpaidLeaveDays([
+    { type: 'Unpaid', start_date: '2026-11-28', end_date: '2026-12-03', pay_percent: 0 },
+    { type: 'Sick', start_date: '2026-12-10', end_date: '2026-12-13', pay_percent: 75 },
+    { type: 'Annual', start_date: '2026-12-20', end_date: '2026-12-31', pay_percent: 100 },
+  ], '2026-12'), 4);
+});
+
+test('service years count whole anniversaries', () => {
+  assert.equal(serviceYears('2020-01-01', '2024-12-31'), 5);
+  assert.equal(serviceYears('2024-02-29', '2025-02-28'), 1);
+  assert.equal(Math.round(serviceYears('2026-01-01', '2026-07-01') * 1000), 499);
+  assert.equal(serviceYears('2026-01-01', '2025-01-01'), 0);
+});
+
+test('end of service: half a month a year for five years, then a month; less on resigning', () => {
+  const eos = (joined: string, reason: 'Ended' | 'Resigned' | 'Dismissed') => endOfService({ joined, last_day: '2026-12-31', monthly_wage: 6000, reason }).amount;
+  assert.equal(eos('2023-01-01', 'Ended'), 12000); // 4 years
+  assert.equal(eos('2019-01-01', 'Ended'), 33000); // 8 years: 2.5 + 3 months
+  assert.equal(eos('2025-07-01', 'Resigned'), 0);
+  assert.equal(eos('2023-01-01', 'Resigned'), 4000);
+  assert.equal(eos('2019-01-01', 'Resigned'), 22000);
+  assert.equal(eos('2017-01-01', 'Resigned'), 45000); // 10 years: the whole award
+  assert.equal(eos('2019-01-01', 'Dismissed'), 0);
+});
+
+test('annual leave: 21 days a year, 30 after five years, less what was taken', () => {
+  const base = { joined: '2025-01-01', since: '2026-01-01', brought_in: 5, agreed: null, on: '2026-12-31', leaves: [{ type: 'Annual', start_date: '2026-06-01', end_date: '2026-06-10' }, { type: 'Sick', start_date: '2026-07-01', end_date: '2026-07-05' }, { type: 'Annual', start_date: '2027-01-05', end_date: '2027-01-06' }] };
+  const b = leaveBalance(base);
+  assert.deepEqual([b.earned, b.taken, b.booked, b.left, b.per_year], [26, 10, 2, 16, 21]);
+  assert.equal(leaveBalance({ ...base, joined: '2015-01-01' }).earned, 35);
+  assert.equal(leaveBalance({ ...base, agreed: 30 }).earned, 35);
+  assert.equal(leaveBalance({ ...base, joined: '2026-12-31' }).since, '2026-12-31');
+  assert.equal(leaveValue(15, 6000), 3000);
+  assert.deepEqual([0, 29, 30, 89, 90].map(sickPayPercent), [100, 100, 75, 75, 0]);
+});
+
+test('a loan of 1,000 at 300 a month ends in the fourth month', () => {
+  assert.equal(loanEnds(1000, 300, '2026-11'), '2027-02');
+  assert.equal(loanEnds(900, 300, '2026-11'), '2027-01');
+  assert.equal(loanEnds(0, 300, '2026-11'), null);
 });

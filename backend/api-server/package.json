@@ -52,6 +52,7 @@
     "test:profit-insights": "node -r ts-node/register --test src/services/reports/profitInsights.test.ts",
     "test:payroll": "node -r ts-node/register --test src/tests/payroll.test.ts",
     "test:payroll-db": "node -r ts-node/register --test src/tests/payrollDb.test.ts",
+    "test:payroll-people-db": "node -r ts-node/register --test src/tests/payrollPeopleDb.test.ts",
     "test:driver-settlement": "node -r ts-node/register --test src/tests/driverSettlement.test.ts",
     "test:credit-notes": "node -r ts-node/register --test src/tests/creditNote.test.ts",
     "test:sales-return-db": "node -r ts-node/register --test src/tests/salesReturnRefund.test.ts",

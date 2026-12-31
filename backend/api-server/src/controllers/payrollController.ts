@@ -15,7 +15,7 @@ import { clearPrivateFileCache } from '../services/fileLinks';
 import { compressUploadedImage } from '../services/imageCompressor';
 import { addSalary, companyTz, salariesOf, salaryOwner, serializePackage } from '../services/payroll/salaries';
 import {
-  approveRun, createRun, deleteRun, employeeName, employeeSelect, payRun, refreshRun, reopenRun, runDetail, undoPayment, updateItem,
+  approveRun, createRun, deleteRun, employeeName, employeeSelect, openAdvances, payRun, refreshRun, reopenRun, runDetail, undoPayment, updateItem,
 } from '../services/payroll/runs';
 import { PAYROLL_ACCOUNTS, PAYROLL_ACCOUNT_KEYS, checkPayrollAccounts, getPayrollSettings, ratesOf, setUpPayrollAccounts } from '../services/payroll/settings';
 import { renderPayslips } from '../services/payroll/payslipPdf';
@@ -42,15 +42,15 @@ export const payroll = (what: string, fn: Handler) => async (req: Request, res: 
   }
 };
 const UUID = /^[0-9a-f-]{36}$/i;
-const userOf = (req: Request): string | null => { const id = (req as any).user?.id; return typeof id === 'string' && UUID.test(id) ? id : null; };
-const idOf = (req: Request, key = 'id') => {
+export const userOf = (req: Request): string | null => { const id = (req as any).user?.id; return typeof id === 'string' && UUID.test(id) ? id : null; };
+export const idOf = (req: Request, key = 'id') => {
   const id = String(req.params[key]);
   if (!UUID.test(id)) throw new AccountingError('Not found', 'NOT_FOUND', 404);
   return id;
 };
-const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Dates must be real days').refine((d) => { const t = new Date(d); return !isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d; }, 'Dates must be real days');
-const money = z.coerce.number().min(0, 'Amounts can’t be negative').max(10_000_000, 'This amount is too large');
-const text = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
+export const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Dates must be real days').refine((d) => { const t = new Date(d); return !isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d; }, 'Dates must be real days');
+export const money = z.coerce.number().min(0, 'Amounts can’t be negative').max(10_000_000, 'This amount is too large');
+export const text = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
 
 /* ── Employees ─────────────────────────────────────────────────────────── */
 
@@ -71,7 +71,7 @@ function employeeData(b: z.infer<typeof employeeBody>) {
   return { ...b, ...days } as Prisma.EmployeeUncheckedCreateInput;
 }
 
-const include = { driver: { select: { first_name: true, last_name: true, phone_primary: true, ref_id: true, deletedAt: true } }, files: { orderBy: { createdAt: 'desc' as const } } };
+const include = { driver: { select: { first_name: true, last_name: true, phone_primary: true, ref_id: true, avatar_url: true, deletedAt: true } }, files: { orderBy: { createdAt: 'desc' as const } } };
 type EmployeeFull = Prisma.EmployeeGetPayload<{ include: typeof include }>;
 
 async function serializeEmployees(rows: EmployeeFull[]) {
@@ -82,12 +82,12 @@ async function serializeEmployees(rows: EmployeeFull[]) {
     .map((e) => {
       const history = (salaries.get(e.id) ?? []).map((s) => serializePackage(s, tz));
       const current = history.find((s) => s.effective_from <= today && (!s.effective_to || s.effective_to >= today)) ?? null;
-      const { driver, files, driverId, deletedAt: _d, created_by: _c, updated_by: _u, deleted_by: _x, ...rest } = e;
+      const { driver, files, driverId, deletedAt: _d, created_by: _c, updated_by: _u, deleted_by: _x, annual_leave_days: _al, leave_opening_days: _ld, leave_opening_date: _lo, ...rest } = e;
       const days = Object.fromEntries(DAY_FIELDS.map((k) => [k, e[k] ? e[k]!.toISOString().slice(0, 10) : null])) as Record<(typeof DAY_FIELDS)[number], string | null>;
       return {
         ...rest, ...days,
         name: employeeName(e), phone: driver?.phone_primary ?? e.phone,
-        driver_id: driverId, driver_ref: driver?.ref_id ?? null, driver_removed: !!driver?.deletedAt,
+        driver_id: driverId, driver_ref: driver?.ref_id ?? null, driver_removed: !!driver?.deletedAt, photo: driver?.avatar_url ?? null,
         has_left: !!days.leaving_date && days.leaving_date < today,
         files: files.map((f) => ({ id: f.id, name: f.name, file_url: f.file_url, added: f.createdAt })),
         salary: current,
@@ -159,6 +159,8 @@ export const deleteEmployee = payroll('remove the employee', async (req) => {
   await prisma.$transaction(async (tx) => {
     const paid = await tx.payrollItem.count({ where: { employeeId: e.id, run: { status: { not: 'Draft' } } } });
     if (paid) throw new AccountingError('This person is in past payrolls. Set their last day instead of removing them.', 'IN_PAYROLL', 409);
+    if (await tx.employeeSettlement.count({ where: { employeeId: e.id } })) throw new AccountingError('This person has a final settlement. Undo it first.', 'IN_USE', 409);
+    if (!e.driverId && (await openAdvances(tx, [e.id])).length) throw new AccountingError('This person still owes a loan. It has to be paid back or cancelled first.', 'IN_USE', 409);
     await tx.payrollItem.deleteMany({ where: { employeeId: e.id } });
     // The driver keeps the salary history and can be added again
     await tx.employee.update({ where: { id: e.id }, data: { deletedAt: new Date(), deleted_by: userOf(req), driverId: null } });
@@ -317,11 +319,11 @@ export const setUpAccounts = payroll('set up the accounts', async (req) => {
 
 /* ── Payroll runs ──────────────────────────────────────────────────────── */
 
-const monthField = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Choose a month');
+export const monthField = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Choose a month');
 
 export const listRuns = payroll('load the payrolls', async () => {
   const [runs, s, tz] = await Promise.all([
-    prisma.payrollRun.findMany({ orderBy: { month: 'desc' }, include: { items: { where: { included: true }, select: { gross: true, net: true, gosi_employer: true, paymentId: true } } } }),
+    prisma.payrollRun.findMany({ orderBy: { month: 'desc' }, include: { items: { where: { included: true }, select: { gross: true, net: true, gosi_employee: true, gosi_employer: true, paymentId: true } } } }),
     getPayrollSettings(), companyTz(),
   ]);
   const today = localDay(new Date(), tz);
@@ -335,6 +337,7 @@ export const listRuns = payroll('load the payrolls', async () => {
       return {
         id: r.id, ref_id: r.ref_id, month: r.month, status: r.status, people: r.items.length, pay_day: payDay(r.month),
         gross: sum((i) => Number(i.gross)), net: sum((i) => Number(i.net)), cost: sum((i) => Number(i.gross) + Number(i.gosi_employer)),
+        gosi: sum((i) => Number(i.gosi_employee) + Number(i.gosi_employer)),
         paid: sum((i) => (i.paymentId ? Number(i.net) : 0)), unpaid_people: owed.filter((i) => !i.paymentId).length,
       };
     }),
@@ -414,7 +417,8 @@ export const listPayslips = payroll('load the payslips', async (req) => {
     months: months.map((m) => m.month),
     slips: rows
       .map((i) => ({
-        id: i.id, run_id: i.run.id, month: i.run.month, employee_id: i.employeeId, name: employeeName(i.employee), ref_id: i.employee.ref_id, job_title: i.employee.job_title,
+        id: i.id, run_id: i.run.id, month: i.run.month, employee_id: i.employeeId, name: employeeName(i.employee), ref_id: i.employee.ref_id, job_title: i.employee.job_title, photo: i.employee.driver?.avatar_url ?? null, is_driver: !!i.employee.driverId,
+        base_salary: Number(i.base_salary), allowances: payR2(Number(i.housing_allowance) + Number(i.transport_allowance) + Number(i.food_allowance) + Number(i.other_allowance)), extra: payR2(Number(i.overtime_amount) + Number(i.bonus)), taken_off: payR2(Number(i.absence_amount) + Number(i.gross) - Number(i.net)),
         gross: Number(i.gross), net: Number(i.net), paid_date: i.payment ? i.payment.paid_date.toISOString().slice(0, 10) : null,
       }))
       .sort((a, b) => b.month.localeCompare(a.month) || a.name.localeCompare(b.name)),
@@ -452,7 +456,7 @@ export const payslipsPdf = payroll('make the payslips', async (req, res) => {
         [`Overtime (${n(i.overtime_hours)} h)`, 'عمل إضافي', n(i.overtime_amount)], ['Bonus', 'مكافأة', n(i.bonus)],
       ] as [string, string, number][],
       deductions: [
-        [`Absence (${n(i.absent_days)} days)`, 'غياب', n(i.absence_amount)], ['GOSI', 'التأمينات الاجتماعية', n(i.gosi_employee)], ['Monthly deduction', 'خصم شهري', n(i.fixed_deduction)],
+        [`Absence and unpaid leave (${n(i.absent_days) + n(i.leave_days)} days)`, 'غياب', n(i.absence_amount)], ['GOSI', 'التأمينات الاجتماعية', n(i.gosi_employee)], ['Monthly deduction', 'خصم شهري', n(i.fixed_deduction)],
         ['Other deduction', 'خصم آخر', n(i.other_deduction)], ['Advance taken back', 'سداد سلفة', n(i.advance_recovery)],
       ] as [string, string, number][],
     };
