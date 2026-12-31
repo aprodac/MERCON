@@ -8,10 +8,9 @@ import { openFeedback } from '@/lib/feedback/feedback';
 import { PAGE_GUIDES } from '@/lib/learning/guides';
 import { closeHelp, openHelp, startTour, useHelp } from '@/lib/learning/helpStore';
 import { resolveFileUrl } from '@/lib/documents';
-import { clock, helpPageFor, videosFor } from '@/lib/learning/learning';
+import { LANGUAGE_LABELS, clock, helpPageFor, videosFor, type HelpVideo } from '@/lib/learning/learning';
 import { useLearningVideos } from '@/lib/learning/useLearningVideos';
 import { cn } from '@/lib/utils';
-import type { LearningVideo } from '@/services/learningService';
 import AreaIcon from './AreaIcon';
 import { GuideTasks, GuideWords } from './GuideText';
 import VideoFormDialog from './VideoFormDialog';
@@ -36,7 +35,7 @@ export default function HelpPanel({ floating = false }: { floating?: boolean }) 
 
   const page = helpPageFor(pathname);
   const { own, related } = videosFor(page, videos);
-  const video = videos.find((v) => v.id === videoId);
+  const video = videos.find((v) => v.versions.some((x) => x.id === videoId));
   const guide = page && PAGE_GUIDES[page.id];
   // The one to see first: not watched yet, else the first.
   const hero = own.find((v) => !v.watched) ?? own[0];
@@ -118,7 +117,7 @@ export default function HelpPanel({ floating = false }: { floating?: boolean }) 
 }
 
 /** The page's video, large: the picture is the button. */
-function Hero({ video }: { video: LearningVideo }) {
+function Hero({ video }: { video: HelpVideo }) {
   return (
     <button type="button" onClick={() => openHelp(video.id)} className="group block w-full cursor-pointer overflow-hidden rounded-xl border border-black/[0.06] text-left transition-colors hover:border-brand/40 dark:border-white/10">
       <span className="relative grid aspect-video w-full place-items-center overflow-hidden bg-charcoal">
@@ -128,7 +127,7 @@ function Hero({ video }: { video: LearningVideo }) {
       </span>
       <span className="block p-3">
         <span className="block text-sm font-bold text-foreground group-hover:text-brand">{video.title}</span>
-        <span className="block text-xs text-muted-foreground">{video.watched ? 'Watched' : video.steps.length > 0 ? `${video.steps.length} steps` : 'Watch the video'}</span>
+        <span className="block text-xs text-muted-foreground">{video.watched ? 'Watched' : video.steps.length > 0 ? `${video.steps.length} steps` : 'Watch the video'}{video.versions.length > 1 && ` · ${video.versions.map((v) => LANGUAGE_LABELS[v.language]).join(', ')}`}</span>
       </span>
     </button>
   );

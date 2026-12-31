@@ -1288,6 +1288,10 @@ export interface BalanceSheetReport {
 export const LEARNING_APPS = ['web', 'operator', 'driver'] as const;
 export type LearningApp = (typeof LEARNING_APPS)[number];
 
+/** Languages a training video can be in. */
+export const LEARNING_LANGUAGES = ['en', 'ar', 'hi', 'ml'] as const;
+export type LearningLanguage = (typeof LEARNING_LANGUAGES)[number];
+
 /** A moment in a training video people can jump to. */
 export interface LearningStep {
   /** Seconds from the start. */
@@ -1308,6 +1312,9 @@ export interface LearningVideo {
   video_url: string;
   thumbnail_url: string | null;
   duration_seconds: number;
+  language: LearningLanguage;
+  /** The video this one is another language of. */
+  translation_of: string | null;
   created_by: string;
   createdAt: string;
   /** Watched by the signed-in user. */

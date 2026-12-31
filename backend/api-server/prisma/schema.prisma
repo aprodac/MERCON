@@ -2972,7 +2972,13 @@ model LearningVideo {
   created_by       String
   createdAt        DateTime        @default(now()) @db.Timestamptz
   updatedAt        DateTime        @updatedAt @db.Timestamptz
+  language         String          @default("en") // en | ar | hi | ml
+  translation_of   String?         @db.Uuid // the video this one is another language of
+  original         LearningVideo?  @relation("LearningVideoLanguages", fields: [translation_of], references: [id], onDelete: SetNull)
+  translations     LearningVideo[] @relation("LearningVideoLanguages")
   watches          LearningWatch[]
+
+  @@index([translation_of])
 }
 
 model LearningWatch {
