@@ -1055,7 +1055,7 @@ export default function GeneralLedgerPage() {
 
         {/* ── VIEW 3: MONTHLY SUMMARY (Tally Style) ────────────────────────────── */}
         {viewParam === 'monthly' && (
-          <div className="space-y-6 max-w-[1240px] mx-auto">
+          <div className="min-h-0 w-full flex-1 space-y-4 overflow-y-auto pb-4 max-md:flex-none max-md:overflow-visible print:overflow-visible">
             {/* Header info */}
             <div className="p-4 bg-card rounded-xl border border-border shadow-xs flex items-center justify-between">
               <div className="text-xs font-medium text-foreground">

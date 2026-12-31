@@ -5,7 +5,6 @@ import { ArrowLeft, Printer, Ban, CheckCircle2, ArrowDownLeft, ArrowUpRight, Ext
 import { toast } from 'sonner';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import BackLink from '@/components/ui/BackLink';
 import {
   RecordLayout,
   DocStatusBar,
@@ -98,7 +97,7 @@ export default function AdvanceDetailPage() {
 
   if (isLoading) {
     return (
-      <DashboardLayout active="finance" title="Advance Details">
+      <DashboardLayout active="finance" backTo="/finance/advances" backLabel="Advances" title="Advance Details">
         <div className="p-6 max-w-[1400px] mx-auto space-y-6">
           <Skeleton className="h-8 w-48 rounded-lg" />
           <Skeleton className="h-24 w-full rounded-xl" />
@@ -113,7 +112,7 @@ export default function AdvanceDetailPage() {
 
   if (error || !advance) {
     return (
-      <DashboardLayout active="finance" title="Advance Not Found">
+      <DashboardLayout active="finance" backTo="/finance/advances" backLabel="Advances" title="Advance Not Found">
         <div className="p-6 max-w-[1400px] mx-auto">
           <FinanceEmptyState
             title="Advance not found"
@@ -205,9 +204,8 @@ export default function AdvanceDetailPage() {
   }));
 
   return (
-    <DashboardLayout active="finance" title={`Advance ${advance.ref_id || advance.id.slice(0, 8)}`}>
+    <DashboardLayout active="finance" backTo="/finance/advances" backLabel="Advances" title={`Advance ${advance.ref_id || advance.id.slice(0, 8)}`}>
       <div className="p-6 max-w-[1400px] mx-auto space-y-4">
-        <BackLink to="/finance/advances" label="Advances" />
         <RecordLayout
           title={
             <div className="flex items-center gap-2 flex-wrap">

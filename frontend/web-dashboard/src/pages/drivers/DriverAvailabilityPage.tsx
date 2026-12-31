@@ -7,7 +7,6 @@ import {
 } from 'lucide-react';
 import { DRIVER_LEAVE_TYPES, DRIVER_LEAVE_TYPE_LABEL, type DriverLeaveType } from '@mercon/shared-types';
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import BackLink from '@/components/ui/BackLink';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -105,10 +104,9 @@ export default function DriverAvailabilityPage() {
   }, [openLeaveId, list.data, allLeave.data]);
 
   return (
-    <DashboardLayout active="/driver-availability" title="Driver availability">
+    <DashboardLayout active="/driver-availability" backTo="/drivers" backLabel="Drivers" title="Driver availability">
       <div className="px-4 sm:px-6 pb-10 w-full flex flex-col gap-5 animate-fade-in">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <BackLink to="/drivers" label="Drivers" />
+        <div className="flex flex-wrap items-center justify-end gap-3">
           <Button className="gap-1.5" onClick={() => setEditor({})}><Plus className="h-4 w-4" /> Add leave</Button>
         </div>
 

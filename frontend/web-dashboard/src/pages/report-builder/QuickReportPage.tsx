@@ -27,7 +27,6 @@ import {
   ChevronRight
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import BackLink from '@/components/ui/BackLink';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
@@ -649,11 +648,10 @@ export default function QuickReportPage() {
   };
 
   return (
-    <DashboardLayout active="Report Builder" title="Quick Report Wizard">
+    <DashboardLayout active="Report Builder" backTo="/report-builder" backLabel="Report builder" title="Quick Report Wizard">
       <div className="px-4 sm:px-6 lg:px-8 max-w-[1600px] mx-auto space-y-6 pb-16">
         {/* Top Header Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
-          <BackLink to="/report-builder" label="Report builder" />
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-4 border-b border-slate-200 pb-4">
           <div className="flex items-center gap-2">
             <Button
               variant="outline"

@@ -5,7 +5,6 @@ import { ArrowLeft, ArrowDownLeft, ArrowUpRight, User, Building2, Truck, Check, 
 import { toast } from 'sonner';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import BackLink from '@/components/ui/BackLink';
 import { MoneyText } from '@/components/finance/kit';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -213,10 +212,8 @@ export default function AdvanceEditorPage() {
   const isFormValid = openPeriodCoversDate && Boolean(defaultAdvAccountId) && Boolean(accountId) && amount > 0;
 
   return (
-    <DashboardLayout active="finance" title="New Advance">
+    <DashboardLayout active="finance" backTo="/finance/advances" backLabel="Advances" title="New Advance">
       <div className="p-6 max-w-[1400px] mx-auto space-y-6 pb-24">
-        <BackLink to="/finance/advances" label="Advances" />
-
         {/* 2-Column Layout */}
         <div className="flex flex-col lg:flex-row items-start gap-6">
           {/* Main Form (Left Column) */}

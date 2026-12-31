@@ -752,7 +752,8 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ### 🔄 No repeated page titles + "fix it" links — built 2026-12-31, on `claude/wizardly-lamport-bf0v3i`, not yet released (web only, no migration)
 - The page name shows once, in the top bar. The second title, breadcrumb and description under it are gone from finance, orders, quotations, reports, documents, drivers, trucks, customers, notifications, users and learning pages. Record cards (number + status) stay.
-- A plain "← Orders" / "← Advances" link (`components/ui/BackLink.tsx`) leads back to the parent list.
+- The top bar's Back button names the parent list and always goes there ("← Advances", "← Orders": `backTo` / `backLabel` on `DashboardLayout`). The small back rows inside pages are gone, also on bill, invoice, credit note, order and truck P&L pages.
+- General Ledger → Monthly summary scrolls; locked-height pages also scroll on phones (`AppShell`).
 - "No open accounting period covers this date" now has an **Open a period** link (`components/finance/kit/FixLink.tsx`) on New advance, payments, refunds, supplier credits and journal entries. It opens in a new tab and the check refreshes on return.
 - ⬜ Open: Settings has no field for the default customer / provider advance account, so that check's Settings link leads nowhere useful.
 

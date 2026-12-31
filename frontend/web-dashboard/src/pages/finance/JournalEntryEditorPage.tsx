@@ -5,7 +5,6 @@ import { Plus, Trash2, CheckCircle2, AlertCircle, Save, Send } from 'lucide-reac
 import { toast } from 'sonner';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import BackLink from '@/components/ui/BackLink';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -277,7 +276,7 @@ export default function JournalEntryEditorPage() {
 
   if (isEditMode && isEntryLoading) {
     return (
-      <DashboardLayout active="finance" title="Edit Journal Entry">
+      <DashboardLayout active="finance" backTo="/finance/journal-entries" backLabel="Journal entries" title="Edit Journal Entry">
         <div className="p-8 max-w-5xl mx-auto space-y-4">
           <div className="h-8 w-48 bg-muted rounded-lg animate-pulse" />
           <div className="h-40 bg-muted rounded-xl animate-pulse" />
@@ -287,10 +286,8 @@ export default function JournalEntryEditorPage() {
   }
 
   return (
-    <DashboardLayout active="finance" title={isEditMode ? 'Edit Journal Entry' : 'New Journal Entry'}>
+    <DashboardLayout active="finance" backTo="/finance/journal-entries" backLabel="Journal entries" title={isEditMode ? 'Edit Journal Entry' : 'New Journal Entry'}>
       <div className="p-6 space-y-6 max-w-6xl mx-auto pb-24">
-        <BackLink to="/finance/journal-entries" label="Journal entries" />
-
         {/* Header Card */}
         <div className="bg-card rounded-xl border border-border shadow-xs p-6 space-y-4">
           <h3 className="text-xs font-bold text-foreground uppercase tracking-wider">

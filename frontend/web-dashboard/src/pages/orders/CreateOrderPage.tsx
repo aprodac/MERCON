@@ -5,7 +5,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronUp, Copy, Trash2 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import BackLink from '@/components/ui/BackLink';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Combobox, type ComboboxOption } from '@/components/ui/combobox';
@@ -506,7 +505,7 @@ export default function CreateOrderPage() {
   const busy = save.isPending;
 
   return (
-    <DashboardLayout active="/orders" title={editId ? `Edit ${existing?.ref_id ?? 'order'}` : 'New order'}>
+    <DashboardLayout active="/orders" backTo={editId ? `/orders/${editId}` : '/orders'} backLabel={editId ? existing?.ref_id ?? 'Order' : 'Orders'} title={editId ? `Edit ${existing?.ref_id ?? 'order'}` : 'New order'}>
       <datalist id="dl-requested-by">{(suggestions?.requested_by ?? []).map((v) => <option key={v} value={v} />)}</datalist>
       <datalist id="dl-division">{(suggestions?.division ?? []).map((v) => <option key={v} value={v} />)}</datalist>
       <datalist id="dl-equipment">{[...new Set([...(suggestions?.equipment ?? []), ...EQUIPMENT_PRESETS])].map((v) => <option key={v} value={v} />)}</datalist>
@@ -515,7 +514,6 @@ export default function CreateOrderPage() {
 
       <div className="px-4 sm:px-6 pb-10 w-full flex flex-col gap-5 animate-fade-in">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <BackLink to={editId ? `/orders/${editId}` : '/orders'} label={editId ? existing?.ref_id ?? 'Order' : 'Orders'} />
           <ol className="flex items-center gap-2 text-sm" aria-label="Steps">
             {(['edit', 'review'] as const).map((s, i) => (
               <li key={s} className="flex items-center gap-2">

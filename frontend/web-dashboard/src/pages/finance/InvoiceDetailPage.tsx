@@ -1,5 +1,4 @@
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router-dom';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Card } from '@/components/ui/card';
 import { asOfPresetDate } from '@/components/finance/kit/AsOfControl';
@@ -13,11 +12,8 @@ export default function InvoiceDetailPage() {
   const { run, sheets, busy } = useInvoiceWorkflow({ onDeleted: () => navigate('/finance/invoices') });
 
   return (
-    <DashboardLayout active="finance" title="Invoice" fixedViewport>
+    <DashboardLayout active="finance" backTo="/finance/invoices" backLabel="Invoices" title="Invoice" fixedViewport>
       <div className="mx-auto flex h-full w-full max-w-4xl min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4 max-md:h-auto max-md:overflow-y-auto">
-        <Link to="/finance/invoices" className="inline-flex w-fit shrink-0 items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-          <ArrowLeft className="size-3.5" /> Invoices
-        </Link>
         <Card className="flex min-h-0 flex-1 flex-col gap-0 overflow-hidden rounded-xl py-0 shadow-xs">
           <InvoiceRecord id={id} today={asOfPresetDate('today')} run={run} busy={busy} />
         </Card>

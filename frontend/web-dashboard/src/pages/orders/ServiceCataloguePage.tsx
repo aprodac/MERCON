@@ -6,7 +6,6 @@ import {
   Pencil, Plus, Power, Receipt, Search, Sparkles, ToggleLeft, Trash2, Type as TypeIcon, X,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import BackLink from '@/components/ui/BackLink';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -241,11 +240,10 @@ export default function ServiceCataloguePage() {
   };
 
   return (
-    <DashboardLayout active="/orders" title="Service catalogue">
+    <DashboardLayout active="/orders" backTo="/orders" backLabel="Orders" title="Service catalogue">
       <div className="px-4 sm:px-6 pb-10 w-full flex flex-col gap-5 animate-fade-in">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <BackLink to="/orders" label="Orders" />
+        <div className="flex flex-wrap items-center justify-end gap-3">
           {services.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <div className="relative flex-1 sm:w-64">

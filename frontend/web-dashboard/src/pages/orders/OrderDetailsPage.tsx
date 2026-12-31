@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
-  AlertTriangle, ArrowLeft, CheckCircle2, Copy, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, XCircle,
+  AlertTriangle, CheckCircle2, Copy, Pencil, Play, Plus, RefreshCw, RotateCcw, Square, XCircle,
   CircleDot, Flag, Truck, Ban, PackageCheck, UserPlus, ReceiptText,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -392,14 +392,14 @@ export default function OrderDetailsPage() {
 
   if (isLoading) {
     return (
-      <DashboardLayout active="/orders" title="Order">
+      <DashboardLayout active="/orders" backTo="/orders" backLabel="Orders" title="Order">
         <div className="px-6 py-6 flex flex-col gap-4">{[120, 90, 260].map((h) => <div key={h} className="rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" style={{ height: h }} />)}</div>
       </DashboardLayout>
     );
   }
   if (isError || !order) {
     return (
-      <DashboardLayout active="/orders" title="Order">
+      <DashboardLayout active="/orders" backTo="/orders" backLabel="Orders" title="Order">
         <div className="px-6 py-16 text-center">
           <p className="font-semibold text-slate-800 dark:text-slate-100">Order not found</p>
           <Link to="/orders" className="text-sm font-semibold text-brand hover:underline">Back to orders</Link>
@@ -419,12 +419,8 @@ export default function OrderDetailsPage() {
   ].filter(Boolean);
 
   return (
-    <DashboardLayout active="/orders" title={order.ref_id}>
+    <DashboardLayout active="/orders" backTo="/orders" backLabel="Orders" title={order.ref_id}>
       <div className="px-4 sm:px-6 pb-10 w-full flex flex-col gap-5 animate-fade-in">
-        <Link to="/orders" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-brand w-fit">
-          <ArrowLeft className="h-3.5 w-3.5" /> Orders
-        </Link>
-
         <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-wrap gap-4 justify-between">
           <div className="flex flex-col gap-3 min-w-0">
             <div className="flex flex-wrap items-center gap-2.5">
