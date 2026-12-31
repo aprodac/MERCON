@@ -126,6 +126,12 @@ const SupplierCreditsPage     = lazyWithRetry(() => import('@/pages/finance/Supp
 const BankAccountsPage        = lazyWithRetry(() => import('@/pages/finance/BankAccountsPage'));
 const ContraEntriesPage       = lazyWithRetry(() => import('@/pages/finance/ContraEntriesPage'));
 const TripProfitabilityPage   = lazyWithRetry(() => import('@/pages/finance/TripProfitabilityPage'));
+const PayrollPage = lazyWithRetry(() => import('@/pages/payroll/PayrollPage'));
+const PayrollRunPage = lazyWithRetry(() => import('@/pages/payroll/PayrollRunPage'));
+const EmployeesPage = lazyWithRetry(() => import('@/pages/payroll/EmployeesPage'));
+const SalarySetupPage = lazyWithRetry(() => import('@/pages/payroll/SalarySetupPage'));
+const PayslipsPage = lazyWithRetry(() => import('@/pages/payroll/PayslipsPage'));
+const PayrollSettingsPage = lazyWithRetry(() => import('@/pages/payroll/PayrollSettingsPage'));
 const DriverPayPage           = lazyWithRetry(() => import('@/pages/finance/DriverPayPage'));
 const VatReturnPage           = lazyWithRetry(() => import('@/pages/finance/VatReturnPage'));
 const BankAccountDetailPage   = lazyWithRetry(() => import('@/pages/finance/BankAccountDetailPage'));
@@ -447,6 +453,12 @@ export default function AppRouter() {
             <Route path="/finance/contra"                 element={<RequireModule moduleKey="finance"><ContraEntriesPage /></RequireModule>} />
             <Route path="/finance/trip-profitability"     element={<RequireModule moduleKey="finance"><TripProfitabilityPage /></RequireModule>} />
             <Route path="/finance/driver-pay"             element={<RequireModule moduleKey="finance"><DriverPayPage /></RequireModule>} />
+            <Route path="/payroll/runs" element={<RequireRole roles={['Admin']}><RequireModule moduleKey="payroll"><PayrollPage /></RequireModule></RequireRole>} />
+            <Route path="/payroll/runs/:id" element={<RequireRole roles={['Admin']}><RequireModule moduleKey="payroll"><PayrollRunPage /></RequireModule></RequireRole>} />
+            <Route path="/payroll/employees" element={<RequireRole roles={['Admin']}><RequireModule moduleKey="payroll"><EmployeesPage /></RequireModule></RequireRole>} />
+            <Route path="/payroll/salaries" element={<RequireRole roles={['Admin']}><RequireModule moduleKey="payroll"><SalarySetupPage /></RequireModule></RequireRole>} />
+            <Route path="/payroll/payslips" element={<RequireRole roles={['Admin']}><RequireModule moduleKey="payroll"><PayslipsPage /></RequireModule></RequireRole>} />
+            <Route path="/payroll/settings" element={<RequireRole roles={['Admin']}><RequireModule moduleKey="payroll"><PayrollSettingsPage /></RequireModule></RequireRole>} />
             <Route path="/finance/vat-return"             element={<RequireModule moduleKey="finance"><VatReturnPage /></RequireModule>} />
             <Route path="/finance/advances"          element={<RequireModule moduleKey="finance"><AdvancesPage /></RequireModule>} />
             <Route path="/finance/advances/new"      element={<RequireModule moduleKey="finance"><AdvanceEditorPage /></RequireModule>} />

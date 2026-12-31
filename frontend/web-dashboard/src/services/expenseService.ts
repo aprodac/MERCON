@@ -155,6 +155,8 @@ export interface ExpenseLedgerSetup {
   /** Driver / employee advances (Asset). */
   employee_advance_account_id?: string | null;
   unposted_count: number;
+  /** A month's payroll is approved: salaries are entered in HR & Payroll from now on. */
+  payroll_in_use?: boolean;
 }
 
 export interface PostUnpostedResult {

@@ -322,7 +322,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     words: [['Overhead', 'A cost that belongs to no single trip or truck, such as office rent.'], ['Not in ledger', 'The cost is saved, but not in the accounts yet. Open it to see why.']],
   },
   'driver-pay': {
-    about: 'What you owe drivers for the trips they finished. Monthly salaries are in Expenses, not here.',
+    about: 'What you owe drivers for the trips they finished. Monthly salaries are in HR & Payroll, not here.',
     parts: [
       { find: 'Trip pay owed', text: 'All trip pay that is not paid yet.' },
       { find: 'To pay', text: 'The drivers waiting for money.' },
@@ -334,6 +334,66 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { title: 'Undo a payment', steps: ['Open Paid.', 'Open the settlement.', 'Click Void settlement. The trips are owed again.'] },
     ],
     words: [['Settlement', 'One payment to a driver, covering several trips.'], ['Advance', 'Money the driver already got and owes back.']],
+  },
+  payroll: {
+    about: 'Pay everyone their monthly salary. Each month goes from draft, to approved, to paid.',
+    parts: [
+      { find: 'Salaries still to pay', text: 'Approved salaries you have not paid yet.' },
+      { find: 'Month', text: 'Choose the month, then start it.' },
+      { find: 'Pay day', text: 'When salaries are due. Red means it is late.' },
+    ],
+    tasks: [
+      { title: 'Do a month', steps: ['Choose the month and click Start. Everyone with a salary is filled in.', 'Type overtime hours, bonuses, days absent, fines, and advances to take back.', 'Click Approve. The cost goes into the ledger on the last day of the month.', 'Click Pay, choose the bank or cash account and the date. To pay only some people, tick them first.'] },
+      { title: 'Pay GOSI', steps: ['Open the approved month.', 'Click Pay GOSI and choose the account.'] },
+      { title: 'Fix a mistake after approving', steps: ['Click Undo beside each payment at the bottom.', 'Open the ⋯ menu and click Reopen for changes.', 'Correct it and approve again. What you typed is still there.'] },
+    ],
+    words: [['Net pay', 'What the person really gets.'], ['GOSI', 'Social insurance. The company pays a part; for Saudis a part also comes from the salary.'], ['Draft', 'Not in the ledger yet. You can still change everything.']],
+  },
+  employees: {
+    about: 'Everyone the company pays: drivers, office and workshop. They do not need a login.',
+    parts: [
+      { find: 'Add drivers', text: 'Bring in drivers who are not on the list. Nothing is typed again.' },
+      { find: 'Add employee', text: 'Add someone who is not a driver.' },
+      { find: 'No salary set', text: 'People the payroll will skip until they have a salary.' },
+      { find: 'Iqama ending', text: 'Iqamas to renew soon.' },
+    ],
+    tasks: [
+      { title: 'Add someone', steps: ['Click Add employee.', 'Fill in the name, job, joining date, iqama and IBAN, then save.', 'Open the person again to upload the contract or iqama copy.'] },
+      { title: 'Someone left', steps: ['Open the person.', 'Set Last day and save. Their last month is paid up to that day.'] },
+    ],
+  },
+  'salary-setup': {
+    about: 'What each person earns every month: basic salary, housing, transport, food and more.',
+    parts: [
+      { find: 'Salaries per month', text: 'All monthly salaries added up.' },
+      { find: 'Presets', text: 'Ready salaries, like Heavy driver, to fill the form quickly.' },
+      { find: 'Set salary', text: 'Tick people first, then give them all the same salary.' },
+    ],
+    tasks: [
+      { title: 'Give a raise', steps: ['Click the person.', 'Type the new amounts.', 'Choose the day it starts and save. Months before that day keep the old salary.'] },
+      { title: 'Set many people at once', steps: ['Tick the people.', 'Click Set salary.', 'Pick a preset or type the amounts, choose the start day and save.'] },
+      { title: 'Fix a wrong amount', steps: ['Click the person.', 'Under History, click the pencil beside the wrong salary.', 'Correct it and save.'] },
+    ],
+  },
+  payslips: {
+    about: 'A payslip for each person and month, in English and Arabic.',
+    parts: [
+      { find: 'Month', text: 'Choose which month to see.' },
+      { find: 'Open payslip', text: 'Opens the PDF. Print it or send it.' },
+      { find: 'Print', text: 'One PDF with a page for each person.' },
+    ],
+    tasks: [{ title: 'Print a month', steps: ['Choose the month.', 'Click Print. One page a person opens.', 'Print it and let everyone sign theirs.'] }],
+  },
+  'payroll-settings': {
+    about: 'Where payroll goes in your books, the GOSI rates, and how a day and overtime are worked out.',
+    parts: [
+      { find: 'Ledger accounts', text: 'The accounts payroll uses in the ledger.' },
+      { find: 'Rates and rules', text: 'GOSI rates, working hours, overtime and pay day.' },
+    ],
+    tasks: [
+      { title: 'Set it up the first time', steps: ['Click Set up the accounts for me.', 'Check the GOSI rates with your accountant.', 'Set the pay day and save.'] },
+    ],
+    words: [['Payable', 'Money the company owes but has not paid yet.']],
   },
   'supplier-credits': {
     about: 'Money suppliers owe back to you, for example for something you returned.',

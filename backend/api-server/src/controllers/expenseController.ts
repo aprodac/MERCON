@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
+import { salaryExpenseProblem } from '../services/payroll/runs';
 import { expenseLinkProblem, FIXED_COST_EXPENSE_CATEGORIES } from '@mercon/shared-types';
 import { buildExpenseWhere, expenseOrderBy, filterDate, previousRange, summarizeExpenses } from '../utils/expenseSummary';
 import { expenseLedgerStatus, inLedgerExpenseIds, syncExpenseLedger } from '../utils/expenseLedger';
@@ -328,6 +329,8 @@ export const createExpense = async (req: Request, res: Response) => {
     if (vatProblem) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: vatProblem } });
 
     const expenseDate = toDate(expense_date) ?? new Date();
+    const salaryProblem = await salaryExpenseProblem(category, expenseDate);
+    if (salaryProblem) return res.status(409).json({ success: false, error: { code: 'IN_PAYROLL', message: salaryProblem } });
     const links = await resolveExpenseLinks({
       category,
       status: status || 'Paid',
@@ -445,6 +448,12 @@ export const updateExpense = async (req: Request, res: Response) => {
 
     // Check the links as they will be after the update, not just the fields sent
     const nextDate = 'expense_date' in data ? toDate(data.expense_date) ?? existing.expense_date : existing.expense_date;
+    // Only when it becomes a salary of an already paid month: old ones stay editable
+    const nextCategory = data.category ?? existing.category;
+    if (nextCategory !== existing.category || nextDate.getTime() !== existing.expense_date.getTime()) {
+      const salaryProblem = await salaryExpenseProblem(nextCategory, nextDate);
+      if (salaryProblem) return res.status(409).json({ success: false, error: { code: 'IN_PAYROLL', message: salaryProblem } });
+    }
     const links = await resolveExpenseLinks({
       category: data.category ?? existing.category,
       status: data.status ?? existing.status,
@@ -748,6 +757,8 @@ export const getExpenseLedgerSetup = async (_req: Request, res: Response) => {
         vat_input_account_id: s?.defaultVatInputAccountId ?? null,
         employee_advance_account_id: s?.defaultEmployeeAdvanceAccountId ?? null,
         unposted_count: ids.length - posted.size,
+        // Salaries go through HR & Payroll from the first approved month
+        payroll_in_use: (await prisma.payrollRun.count({ where: { status: { not: 'Draft' } } })) > 0,
       },
     });
   } catch (error: any) {

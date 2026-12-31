@@ -91,7 +91,7 @@ const CACHE_TTL_MS = 5 * 60_000;
 const CACHE_MAX = 20_000;
 const privateCache = new Map<string, { isPrivate: boolean; at: number }>();
 
-/** For tests. */
+/** After a file becomes private: its earlier "not private" answer must not live on. Also for tests. */
 export function clearPrivateFileCache(): void {
   privateCache.clear();
 }
@@ -99,7 +99,7 @@ export function clearPrivateFileCache(): void {
 /**
  * The file names (of those given) that belong to a private document: a
  * Document — or one of its extra pages, or a bulk-import item — that is not a
- * Trip document, or that are feedback screenshots or training videos. Deleted documents stay private. Answers are cached for five
+ * Trip document, or that are employee files (HR & Payroll), feedback screenshots or training videos. Deleted documents stay private. Answers are cached for five
  * minutes; a lookup failure is thrown so callers can fail closed.
  */
 export async function privateFileNames(names: string[], nowMs: number = Date.now()): Promise<Set<string>> {
@@ -119,10 +119,11 @@ export async function privateFileNames(names: string[], nowMs: number = Date.now
     const endsWith = batch.map((n) => ({ file_url: { endsWith: `/${n}` } }));
     const notPublic = { entity_type: { notIn: PUBLIC_DOCUMENT_ENTITY_TYPES } };
     const shots = { screenshots: { hasSome: batch.map((n) => `/uploads/${n}`) } };
-    const [docs, pages, imports, feedback, replies, learning] = await Promise.all([
+    const [docs, pages, imports, staff, feedback, replies, learning] = await Promise.all([
       prisma.document.findMany({ where: { ...notPublic, OR: endsWith }, select: { file_url: true } }),
       prisma.documentFile.findMany({ where: { document: notPublic, OR: endsWith }, select: { file_url: true } }),
       prisma.documentImportItem.findMany({ where: { OR: endsWith }, select: { file_url: true } }),
+      prisma.employeeFile.findMany({ where: { OR: endsWith }, select: { file_url: true } }),
       // Feedback screenshots show whatever was on the sender's screen (customers, money).
       prisma.feedback.findMany({ where: shots, select: { screenshots: true } }),
       prisma.feedbackMessage.findMany({ where: shots, select: { screenshots: true } }),
@@ -133,7 +134,7 @@ export async function privateFileNames(names: string[], nowMs: number = Date.now
       }),
     ]);
     const found = new Set<string>();
-    for (const row of [...docs, ...pages, ...imports]) {
+    for (const row of [...docs, ...pages, ...imports, ...staff]) {
       const name = uploadFileName(row.file_url) ?? row.file_url.split('/').pop() ?? '';
       if (name) found.add(name);
     }

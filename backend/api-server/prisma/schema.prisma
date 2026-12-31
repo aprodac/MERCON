@@ -292,6 +292,7 @@ model Driver {
   tripAcks           TripAcknowledgement[]
   expenses           Expense[]
   salaries           DriverSalary[]
+  employee           Employee?
   settlements        DriverSettlement[]
   executedTripStops  TripStop[]                @relation("TripStopExecutorDriver")
   executedDocuments  Document[]                @relation("DocumentExecutorDriver")
@@ -370,15 +371,24 @@ model VehicleFixedCost {
 /// trucks the driver drove each month, split by trip count. Kept as history
 /// rows so a raise doesn't rewrite past months.
 model DriverSalary {
-  id       String @id @default(uuid()) @db.Uuid
-  driverId String @db.Uuid
-  driver   Driver @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  id         String    @id @default(uuid()) @db.Uuid
+  // Whose salary: a driver, or (HR & Payroll) an employee who is not a driver. Exactly one is set.
+  driverId   String?   @db.Uuid
+  driver     Driver?   @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  employeeId String?   @db.Uuid
+  employee   Employee? @relation(fields: [employeeId], references: [id], onDelete: Cascade)
 
-  base_salary    Decimal @db.Decimal(12, 2)
+  base_salary         Decimal @db.Decimal(12, 2)
   // Housing, food, transport and similar monthly allowances.
-  allowances     Decimal @default(0.0) @db.Decimal(12, 2)
+  allowances          Decimal @default(0.0) @db.Decimal(12, 2)
+  // The parts of `allowances` that are named (payslip, GOSI on basic + housing); the rest is "other".
+  housing_allowance   Decimal @default(0.0) @db.Decimal(12, 2)
+  transport_allowance Decimal @default(0.0) @db.Decimal(12, 2)
+  food_allowance      Decimal @default(0.0) @db.Decimal(12, 2)
+  // Taken off every month in payroll, e.g. company housing or a phone plan
+  fixed_deduction     Decimal @default(0.0) @db.Decimal(12, 2)
   // Employer-side costs per month: GOSI, iqama, medical insurance.
-  employer_costs Decimal @default(0.0) @db.Decimal(12, 2)
+  employer_costs      Decimal @default(0.0) @db.Decimal(12, 2)
 
   effective_from DateTime  @db.Timestamptz
   effective_to   DateTime? @db.Timestamptz
@@ -391,6 +401,7 @@ model DriverSalary {
   deletedAt  DateTime? @db.Timestamptz
 
   @@index([driverId, deletedAt])
+  @@index([employeeId, deletedAt])
 }
 
 model Vehicle {
@@ -2283,17 +2294,21 @@ model Advance {
 }
 
 model AdvanceApplication {
-  id         String   @id @default(uuid()) @db.Uuid
-  advanceId  String   @db.Uuid
-  advance    Advance  @relation(fields: [advanceId], references: [id], onDelete: Cascade)
+  id        String  @id @default(uuid()) @db.Uuid
+  advanceId String  @db.Uuid
+  advance   Advance @relation(fields: [advanceId], references: [id], onDelete: Cascade)
 
-  invoiceId  String?  @db.Uuid
-  invoice    Invoice? @relation(fields: [invoiceId], references: [id])
-  billId     String?  @db.Uuid
-  bill       Bill?    @relation(fields: [billId], references: [id])
+  invoiceId          String?           @db.Uuid
+  invoice            Invoice?          @relation(fields: [invoiceId], references: [id])
+  billId             String?           @db.Uuid
+  bill               Bill?             @relation(fields: [billId], references: [id])
   // An employee advance recovered from a driver's trip-pay settlement
   driverSettlementId String?           @db.Uuid
   driverSettlement   DriverSettlement? @relation(fields: [driverSettlementId], references: [id])
+
+  // An employee advance taken back from a month's salary
+  payrollItemId String?      @db.Uuid
+  payrollItem   PayrollItem? @relation(fields: [payrollItemId], references: [id])
 
   amount         Decimal       @db.Decimal(12, 2)
   applied_date   DateTime      @db.Timestamptz
@@ -2307,6 +2322,7 @@ model AdvanceApplication {
   @@index([invoiceId])
   @@index([billId])
   @@index([driverSettlementId])
+  @@index([payrollItemId])
 }
 
 /// Paying a driver the trip pay they earned (Trip.driver_payout / co_driver_payout), less any
@@ -3431,4 +3447,200 @@ model TruckHandover {
   @@index([vehicleId])
   @@index([driverId])
   @@index([afterTripId])
+}
+
+// ─── HR & Payroll (module `payroll`) ─────────────────────────────────────────
+// Everyone the company pays. An employee is not a user role: most have no login. A driver's
+// employee record points at the Driver, whose name and phone stay the ones used.
+
+model Employee {
+  id       String  @id @default(uuid()) @db.Uuid
+  ref_id   String? @unique
+  driverId String? @unique @db.Uuid
+  driver   Driver? @relation(fields: [driverId], references: [id], onDelete: SetNull)
+
+  full_name    String
+  full_name_ar String?
+  phone        String?
+  email        String?
+  job_title    String?
+  department   String?
+  nationality  String?
+  joining_date DateTime? @db.Date
+  // Last working day; set = has left (or will)
+  leaving_date DateTime? @db.Date
+
+  // Which GOSI rates apply: Expat | SaudiOld | SaudiNew | None (rates in PayrollSettings)
+  gosi_type       String    @default("Expat")
+  // Iqama, or national ID for Saudis
+  id_number       String?
+  id_expiry       DateTime? @db.Date
+  passport_number String?
+  passport_expiry DateTime? @db.Date
+
+  // 'Bank' | 'Cash'
+  pay_method String  @default("Bank")
+  bank_name  String?
+  iban       String?
+  notes      String? @db.Text
+
+  created_by String?   @db.Uuid
+  updated_by String?   @db.Uuid
+  deleted_by String?   @db.Uuid
+  createdAt  DateTime  @default(now()) @db.Timestamptz
+  updatedAt  DateTime  @default(now()) @updatedAt @db.Timestamptz
+  deletedAt  DateTime? @db.Timestamptz
+
+  salaries     DriverSalary[]
+  files        EmployeeFile[]
+  payrollItems PayrollItem[]
+
+  @@index([deletedAt, full_name])
+}
+
+/// A contract, iqama copy, certificate… Kept apart from the Documents Center: only Admins see it.
+model EmployeeFile {
+  id         String   @id @default(uuid()) @db.Uuid
+  employeeId String   @db.Uuid
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  name       String
+  file_url   String
+  created_by String?  @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz
+
+  @@index([employeeId])
+}
+
+/// A preset pay package ("Heavy driver", "Office staff"). Applying it copies the figures.
+model SalaryTemplate {
+  id                  String   @id @default(uuid()) @db.Uuid
+  name                String   @unique
+  base_salary         Decimal  @db.Decimal(12, 2)
+  housing_allowance   Decimal  @default(0.0) @db.Decimal(12, 2)
+  transport_allowance Decimal  @default(0.0) @db.Decimal(12, 2)
+  food_allowance      Decimal  @default(0.0) @db.Decimal(12, 2)
+  other_allowance     Decimal  @default(0.0) @db.Decimal(12, 2)
+  fixed_deduction     Decimal  @default(0.0) @db.Decimal(12, 2)
+  updated_by          String?  @db.Uuid
+  createdAt           DateTime @default(now()) @db.Timestamptz
+  updatedAt           DateTime @default(now()) @updatedAt @db.Timestamptz
+}
+
+/// One row ("singleton"). Kept out of Settings, which every signed-in user can read.
+model PayrollSettings {
+  id String @id @default("singleton")
+
+  salaryExpenseAccountId String? @db.Uuid
+  // Drivers' salaries, when they post apart from the others; null = the same account
+  driverExpenseAccountId String? @db.Uuid
+  salaryPayableAccountId String? @db.Uuid
+  gosiExpenseAccountId   String? @db.Uuid
+  gosiPayableAccountId   String? @db.Uuid
+  // Fines and other deductions; null = they reduce the salary cost
+  deductionAccountId     String? @db.Uuid
+
+  // GOSI percentages: { Expat: { employee, employer }, SaudiOld: …, SaudiNew: … }; null = defaults
+  gosi_rates       Json?
+  gosi_wage_cap    Decimal @default(45000) @db.Decimal(12, 2)
+  // '30' = every month counts as 30 days; 'calendar' = the real number of days
+  day_basis        String  @default("30")
+  hours_per_day    Decimal @default(8) @db.Decimal(4, 2)
+  // Added to the hourly wage for overtime, as a percentage of the basic hourly wage
+  overtime_percent Decimal @default(50) @db.Decimal(5, 2)
+  // Day of the month salaries are paid; 0 = the last day
+  pay_day          Int     @default(0)
+
+  updated_by String?  @db.Uuid
+  updatedAt  DateTime @default(now()) @updatedAt @db.Timestamptz
+}
+
+model PayrollRun {
+  id     String @id @default(uuid()) @db.Uuid
+  ref_id String @unique
+  // YYYY-MM; one run a month
+  month  String @unique
+  // Draft · Approved (in the ledger, not all paid) · Paid
+  status String @default("Draft")
+
+  journalEntryId String?   @db.Uuid
+  approved_by    String?   @db.Uuid
+  approved_at    DateTime? @db.Timestamptz
+  // The accounts the approval owed the money to: paying clears these, whatever the settings say later
+  salaryPayableAccountId String? @db.Uuid
+  gosiPayableAccountId   String? @db.Uuid
+
+  items    PayrollItem[]
+  payments PayrollPayment[]
+
+  created_by String?  @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz
+  updatedAt  DateTime @default(now()) @updatedAt @db.Timestamptz
+}
+
+/// One person in one month. Every figure is a copy, so a later raise never changes an old payslip.
+model PayrollItem {
+  id         String     @id @default(uuid()) @db.Uuid
+  runId      String     @db.Uuid
+  run        PayrollRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employeeId String     @db.Uuid
+  employee   Employee   @relation(fields: [employeeId], references: [id])
+  // Left out of this month (on hold, long leave): keeps its row, counts for nothing
+  included   Boolean    @default(true)
+
+  // What the office types
+  overtime_hours   Decimal @default(0.0) @db.Decimal(7, 2)
+  bonus            Decimal @default(0.0) @db.Decimal(12, 2)
+  absent_days      Decimal @default(0.0) @db.Decimal(5, 2)
+  other_deduction  Decimal @default(0.0) @db.Decimal(12, 2)
+  advance_recovery Decimal @default(0.0) @db.Decimal(12, 2)
+  note             String?
+
+  // Worked out (packages/shared-types/src/payroll.ts)
+  days_paid           Decimal @default(0.0) @db.Decimal(5, 2)
+  base_salary         Decimal @default(0.0) @db.Decimal(12, 2)
+  housing_allowance   Decimal @default(0.0) @db.Decimal(12, 2)
+  transport_allowance Decimal @default(0.0) @db.Decimal(12, 2)
+  food_allowance      Decimal @default(0.0) @db.Decimal(12, 2)
+  other_allowance     Decimal @default(0.0) @db.Decimal(12, 2)
+  overtime_amount     Decimal @default(0.0) @db.Decimal(12, 2)
+  absence_amount      Decimal @default(0.0) @db.Decimal(12, 2)
+  fixed_deduction     Decimal @default(0.0) @db.Decimal(12, 2)
+  gosi_employee       Decimal @default(0.0) @db.Decimal(12, 2)
+  gosi_employer       Decimal @default(0.0) @db.Decimal(12, 2)
+  gross               Decimal @default(0.0) @db.Decimal(12, 2)
+  net                 Decimal @default(0.0) @db.Decimal(12, 2)
+
+  paymentId           String?              @db.Uuid
+  payment             PayrollPayment?      @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+  advanceApplications AdvanceApplication[]
+
+  createdAt DateTime @default(now()) @db.Timestamptz
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  @@unique([runId, employeeId])
+  @@index([employeeId])
+  @@index([paymentId])
+}
+
+/// Money leaving the bank for a run: salaries to chosen people, or the month's GOSI.
+model PayrollPayment {
+  id               String     @id @default(uuid()) @db.Uuid
+  runId            String     @db.Uuid
+  run              PayrollRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+  // 'Salary' | 'GOSI'
+  kind             String     @default("Salary")
+  amount           Decimal    @db.Decimal(12, 2)
+  paid_date        DateTime   @db.Timestamptz
+  paymentAccountId String     @db.Uuid
+  reference        String?
+  journalEntryId   String?    @db.Uuid
+  // Set = undone (its entry is reversed)
+  undone_at        DateTime?  @db.Timestamptz
+
+  items PayrollItem[]
+
+  created_by String?  @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz
+
+  @@index([runId])
 }

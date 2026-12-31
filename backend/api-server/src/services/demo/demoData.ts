@@ -36,7 +36,7 @@ export const demoDataEnabled = () => process.env.DEMO_DATA === 'on';
 // Account, the plan or audit_logs). Listed explicitly so the reset reads as what it does.
 const BUSINESS_TABLES = [
   'Trip', 'Customer', 'Driver', 'Vehicle', 'Location', 'Quotation',
-  'Invoice', 'Bill', 'Expense', 'Advance', 'JournalEntry', 'DriverSettlement',
+  'Invoice', 'Bill', 'Expense', 'Advance', 'JournalEntry', 'DriverSettlement', 'PayrollRun', 'Employee',
 ];
 
 async function present(tables: string[]): Promise<string[]> {

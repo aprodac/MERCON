@@ -76,7 +76,7 @@ const MUTED = '#555555';
 const LINE = '#222222';
 
 const FONT_DIRS = [path.resolve(__dirname, '../../assets/fonts'), path.resolve(process.cwd(), 'assets/fonts')];
-function fontFile(name: string): string | null {
+export function fontFile(name: string): string | null {
   for (const d of FONT_DIRS) {
     const f = path.join(d, name);
     if (fs.existsSync(f)) return f;
@@ -87,7 +87,7 @@ function fontFile(name: string): string | null {
 /** MERCON's own letterhead and stamp, shipped with the API (assets/letterhead). */
 export const BUNDLED = 'bundled:';
 /** An uploaded image (`/uploads/x.png`) or a bundled one as a local file pdfkit can embed, or null. */
-function localImage(url: string | null): string | null {
+export function localImage(url: string | null): string | null {
   if (!url) return null;
   if (url.startsWith(BUNDLED)) return FONT_DIRS.map((d) => path.join(d, '../letterhead', path.basename(url.slice(BUNDLED.length)))).find((f) => fs.existsSync(f)) ?? null;
   const m = /\/uploads\/(?:s\/\d+\/[A-Za-z0-9_-]+\/)?([A-Za-z0-9._~ -]+)$/.exec(url.split('?')[0]);

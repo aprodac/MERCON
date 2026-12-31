@@ -108,6 +108,8 @@ export const SOURCE_TYPES_REGISTRY: Record<string, RegistryItem> = {
   CustomerRefund: { label: 'Customer Refund', tone: 'negative', icon: BadgeDollarSign },
   SupplierCredit: { label: 'Supplier Credit', tone: 'violet', icon: ReceiptText },
   SupplierRefund: { label: 'Supplier Refund', tone: 'positive', icon: BadgeDollarSign },
+  Payroll: { label: 'Payroll', tone: 'violet', icon: HandCoins },
+  PayrollPayment: { label: 'Payroll Payment', tone: 'violet', icon: Wallet },
   TripSubcontract: { label: 'Trip Subcontract', tone: 'orange', icon: Truck },
   FiscalYearClosing: { label: 'Year Closing', tone: 'neutral', icon: Lock },
   IMPORT: { label: 'Import', tone: 'violet', icon: Upload },

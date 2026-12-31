@@ -3,6 +3,8 @@ import { enterFullscreen, exitFullscreen, fullscreenElement } from '@/utils/full
 import AssistantToggle from '@/components/assistant/AssistantToggle';
 import { 
   Bell, 
+  Banknote,
+  Coins,
   Truck, 
   Timer,
   Users, 
@@ -68,6 +70,10 @@ function getRouteIcon(pathname: string, title?: string): RouteIconInfo | null {
   const path = pathname.toLowerCase();
   const t = (title || '').toLowerCase();
 
+  if (path.startsWith('/payroll')) {
+    const icon = path.includes('/employees') ? Users : path.includes('/payslips') ? FileText : path.includes('/settings') ? Settings : path.includes('/salaries') ? Coins : Banknote;
+    return { icon, colorClass: 'text-[#A83253] dark:text-[#F4A6B7]' };
+  }
   if (path.startsWith('/transit-times')) return { icon: Timer, colorClass: 'text-orange-500 dark:text-orange-400' };
 
   // 1. Trips

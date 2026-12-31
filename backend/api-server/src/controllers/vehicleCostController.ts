@@ -7,10 +7,12 @@
 import { Request, Response } from 'express';
 
 import { prisma } from '../db';
+import { addSalary } from '../services/payroll/salaries';
+import { AccountingError } from '../utils/accountingEngine';
 import { logger } from '../utils/logger';
 import { localDateToUtc } from './financeReportsController';
 import { buildFleetFinancials, buildVehicleFinancials, type FinancialsQuery } from '../services/vehicleFinancials/loader';
-import { dayNumber, dayString, localDay } from '../services/vehicleFinancials/engine';
+import { localDay } from '../services/vehicleFinancials/engine';
 
 const FALLBACK_TZ = 'Asia/Riyadh';
 
@@ -244,34 +246,10 @@ export const createDriverSalary = async (req: Request, res: Response) => {
     if (!driver) return notFound(res, 'Driver');
     const tz = await companyTz();
     const b = req.body;
-    const from = await dayToInstant(b.effective_from, tz);
-
-    const clash = await prisma.driverSalary.findFirst({ where: { driverId: driver.id, deletedAt: null, effective_from: from } });
-    if (clash) {
-      return res.status(409).json({ success: false, error: { code: 'CONFLICT', message: 'A salary already starts on that date — edit it instead.' } });
-    }
-
-    const created = await prisma.$transaction(async (tx) => {
-      const open = await tx.driverSalary.findMany({
-        where: { driverId: driver.id, deletedAt: null, effective_from: { lt: from }, OR: [{ effective_to: null }, { effective_to: { gte: from } }] },
-      });
-      const dayBefore = await dayToInstant(dayString(dayNumber(b.effective_from) - 1), tz);
-      for (const o of open) await tx.driverSalary.update({ where: { id: o.id }, data: { effective_to: dayBefore, updated_by: (req as any).user?.id } });
-      return tx.driverSalary.create({
-        data: {
-          driverId: driver.id,
-          base_salary: b.base_salary,
-          allowances: b.allowances ?? 0,
-          employer_costs: b.employer_costs ?? 0,
-          effective_from: from,
-          effective_to: b.effective_to ? await dayToInstant(b.effective_to, tz) : null,
-          notes: b.notes || null,
-          created_by: (req as any).user?.id,
-        },
-      });
-    });
+    const created = await prisma.$transaction((tx) => addSalary(tx, { driverId: driver.id }, { ...b, allowances: b.allowances ?? 0, employer_costs: b.employer_costs ?? 0 }, tz, (req as any).user?.id));
     res.status(201).json({ success: true, data: serializeSalary(created, tz) });
   } catch (err) {
+    if (err instanceof AccountingError) return res.status(err.statusCode).json({ success: false, error: { code: err.code, message: err.message } });
     serverError(res, err, 'Failed to add the salary');
   }
 };
@@ -291,7 +269,10 @@ export const updateDriverSalary = async (req: Request, res: Response) => {
       where: { id: existing.id },
       data: {
         ...(b.base_salary !== undefined ? { base_salary: b.base_salary } : {}),
-        ...(b.allowances !== undefined ? { allowances: b.allowances } : {}),
+        // Changed here as one figure: the housing / transport / food split no longer adds up, so it is "other"
+        ...(b.allowances !== undefined && Number(b.allowances) !== Number(existing.allowances)
+          ? { allowances: b.allowances, housing_allowance: 0, transport_allowance: 0, food_allowance: 0 }
+          : {}),
         ...(b.employer_costs !== undefined ? { employer_costs: b.employer_costs } : {}),
         ...(b.notes !== undefined ? { notes: b.notes || null } : {}),
         effective_from: await dayToInstant(from, tz),
