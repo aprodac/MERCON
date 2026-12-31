@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { prisma } from '../db';
-import { DEFAULT_MODULE_KEYS, COMMON_TIMEZONES, FEATURE_KEYS, MODULE_KEYS, checkModules, isFeatureOn, moduleDef, featureDef, normalizeAssistantConfig, type FeatureKey } from '@mercon/shared-types';
+import { DEFAULT_MODULE_KEYS, COMMON_TIMEZONES, FEATURE_KEYS, MODULE_KEYS, checkModules, cleanModules, isFeatureOn, moduleDef, featureDef, normalizeAssistantConfig, type FeatureKey } from '@mercon/shared-types';
 import { AccountingError } from '../utils/accountingEngine';
 import { saveAdvanceAccounts } from '../services/advanceAccounts';
 import { logAuditEvent } from '../services/auditService';
@@ -401,8 +401,7 @@ export const updateSettings = async (req: Request, res: Response) => {
     // Module rules (shared-types MODULES): known keys only, core modules stay on, requirements met;
     // a module can't be on and hidden at once.
     if (enabledModules !== undefined || hiddenModules !== undefined) {
-      const nextEnabled: string[] = [...new Set((data.enabledModules as string[] | undefined) ?? (before.enabledModules as string[]))];
-      const unknown = nextEnabled.filter((k) => !(MODULE_KEYS as readonly string[]).includes(k));
+      const { modules: nextEnabled, unknown } = cleanModules((data.enabledModules as string[] | undefined) ?? (before.enabledModules as string[]), before.enabledModules as string[]);
       if (unknown.length) {
         return res.status(400).json({ success: false, error: { code: 'UNKNOWN_MODULE', message: `Unknown module: ${unknown.join(', ')}` } });
       }

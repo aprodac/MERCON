@@ -264,3 +264,13 @@ export function packSelection(pack: BusinessPack): { enabledModules: ModuleKey[]
   for (const k of [...on]) for (const r of requirementsOf(k)) on.add(r);
   return { enabledModules: MODULE_KEYS.filter((k) => on.has(k)), disabledFeatures: [...pack.featuresOff] };
 }
+
+/**
+ * The list to save, without names of modules that no longer exist: clients send the whole saved list
+ * back, so an old name (`rate-cards`) must not block every change. A name that was never saved is `unknown`.
+ */
+export function cleanModules(next: readonly string[], saved: readonly string[]): { modules: string[]; unknown: string[] } {
+  const known = (k: string) => (MODULE_KEYS as readonly string[]).includes(k);
+  const all = [...new Set(next)];
+  return { modules: all.filter(known), unknown: all.filter((k) => !known(k) && !saved.includes(k)) };
+}
