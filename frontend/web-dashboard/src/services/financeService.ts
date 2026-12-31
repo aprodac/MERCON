@@ -19,6 +19,8 @@ import type {
   AdvanceDirection,
   AdvanceStatus,
   ReconciliationStatus,
+  FinanceDashboard,
+  ProfitOverview,
 } from '@mercon/shared-types';
 
 export interface GetAccountsParams {
@@ -880,6 +882,11 @@ export const financeService = {
     const response = await api.get('/finance/reports/trial-balance', { params });
     return response.data;
   },
+
+  /** Money today, for the finance overview. */
+  getFinanceDashboard: async (): Promise<FinanceDashboard> => (await api.get('/finance/dashboard')).data.data,
+
+  getFinanceProfit: async (startDate: string, endDate: string): Promise<ProfitOverview> => (await api.get('/finance/dashboard/profit', { params: { startDate, endDate } })).data.data,
 
   getProfitAndLoss: async (params?: { date_from?: string; date_to?: string }): Promise<ApiResponse<ProfitAndLossData>> => {
     const response = await api.get('/finance/reports/profit-and-loss', { params });

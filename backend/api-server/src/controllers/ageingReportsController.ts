@@ -276,15 +276,12 @@ export const getARAgeing = async (req: Request, res: Response) => {
   }
 };
 
-export const getAPAgeing = async (req: Request, res: Response) => {
-  try {
-    const asOfRaw = (req.query.as_of || req.query.as_of_date) as string | undefined;
-    const asOf = parseAsOfDate(asOfRaw);
-    const basis = (req.query.basis === 'bill' ? 'bill' : 'due') as 'due' | 'bill';
-    const includeBills =
-      req.query.include_bills === 'true' ||
-      req.query.include_documents === 'true';
-    const providerIdParam = req.query.provider_id as string | undefined;
+/** Payables ageing as of a point in time. Shared by the AP ageing report and the finance dashboard. */
+export async function computeAPAgeing(opts: { asOf: Date; basis?: 'due' | 'bill'; includeBills?: boolean; providerId?: string }) {
+    const { asOf } = opts;
+    const basis = opts.basis ?? 'due';
+    const includeBills = Boolean(opts.includeBills);
+    const providerIdParam = opts.providerId;
 
     // Limitation: Bills voided after as_of are excluded as no void_date is stored on Bill.
     const whereClause: Prisma.BillWhereInput = {
@@ -447,18 +444,27 @@ export const getAPAgeing = async (req: Request, res: Response) => {
       total_outstanding: grand_total.total,
     };
 
-    return res.json({
-      success: true,
-      data: {
-        as_of: asOf.toISOString(),
-        as_of_date: asOf.toISOString(),
-        basis,
-        summary,
-        grand_total,
-        bucket_counts: bucketCounts,
-        rows,
-      },
+    return {
+      as_of: asOf.toISOString(),
+      as_of_date: asOf.toISOString(),
+      basis,
+      summary,
+      grand_total,
+      bucket_counts: bucketCounts,
+      rows,
+    };
+}
+
+export const getAPAgeing = async (req: Request, res: Response) => {
+  try {
+    const asOfRaw = (req.query.as_of || req.query.as_of_date) as string | undefined;
+    const data = await computeAPAgeing({
+      asOf: parseAsOfDate(asOfRaw),
+      basis: req.query.basis === 'bill' ? 'bill' : 'due',
+      includeBills: req.query.include_bills === 'true' || req.query.include_documents === 'true',
+      providerId: req.query.provider_id as string | undefined,
     });
+    return res.json({ success: true, data });
   } catch (error: any) {
     logger.error({ err: error }, 'Failed to generate AP Ageing Report');
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
