@@ -72,6 +72,8 @@ export default function TripDetailsScreen() {
   // a driver's update (push or Activity) opens on its stop (`stop`) or on the photos it sent (`photo`).
   const params = useLocalSearchParams<{ id: string; tab?: string; share?: string; update?: string; assign?: string; times?: string; stop?: string; photo?: string; from?: string }>();
   const { id } = params;
+  /** Change truck → "Other": opens once the truck list has closed (iOS). */
+  const [renting, setRenting] = useState(false);
   const { trip, overview, updates, whatsappApi, tz, phase, remaining, tracking, trackingUrl, refreshTracking, loading, refreshing, error, deleted, refresh, reload } = useTripDetails(id);
   const f = useMemo(() => makeFormatters(tz), [tz]);
   const queryClient = useQueryClient();
@@ -438,9 +440,6 @@ export default function TripDetailsScreen() {
       setBusy(false);
     }
   };
-
-  /** Change truck → "Other": opens once the truck list has closed (iOS). */
-  const [renting, setRenting] = useState(false);
 
   /** A truck picked for a trip with no driver: offer the truck's own driver too. */
   const pickValue = (value: string) => {
