@@ -7,8 +7,8 @@ import Btn from '@/components/ui/Btn';
 import { extractApiErrorMessage } from '@/lib/api';
 import { resolveFileUrl } from '@/lib/documents';
 import { isTopLevelPath } from '@/config/navigation';
-import { showSpot, startTour } from '@/lib/learning/helpStore';
-import { APP_LABELS, clock, helpPageFor, pageOfStep, type HelpPage } from '@/lib/learning/learning';
+import { openHelp, setVideoLanguage, showSpot, startTour } from '@/lib/learning/helpStore';
+import { APP_LABELS, LANGUAGE_LABELS, clock, helpPageFor, pageOfStep, type HelpPage, type HelpVideo } from '@/lib/learning/learning';
 import { LEARNING_KEY, useLearningVideos } from '@/lib/learning/useLearningVideos';
 import { cn } from '@/lib/utils';
 import { learningService, type LearningStep, type LearningVideo } from '@/services/learningService';
@@ -17,7 +17,7 @@ import { learningService, type LearningStep, type LearningVideo } from '@/servic
 const WATCHED_AT = 0.9;
 
 /** Give it `key={video.id}`. `floating`: the player covers the page, so "Show me" closes it and offers the way back. */
-export default function VideoPlayer({ video, startAt = 0, floating = false }: { video: LearningVideo; startAt?: number; floating?: boolean }) {
+export default function VideoPlayer({ video, startAt = 0, floating = false }: { video: HelpVideo; startAt?: number; floating?: boolean }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const { access } = useLearningVideos();
@@ -29,10 +29,12 @@ export default function VideoPlayer({ video, startAt = 0, floating = false }: { 
   const [failed, setFailed] = useState(false);
   const marked = useRef(video.watched);
 
+  // Watched in one language is watched; taking it back takes back every language.
+  const changing = (watched: boolean) => (watched ? [video.id] : video.versions.map((v) => v.id));
   const watch = useMutation({
-    mutationFn: (watched: boolean) => learningService.setWatched(video.id, watched),
+    mutationFn: (watched: boolean) => Promise.all(changing(watched).map((id) => learningService.setWatched(id, watched))),
     onSuccess: (_r, watched) =>
-      queryClient.setQueryData<LearningVideo[]>(LEARNING_KEY, (all) => all?.map((v) => (v.id === video.id ? { ...v, watched } : v))),
+      queryClient.setQueryData<LearningVideo[]>(LEARNING_KEY, (all) => all?.map((v) => (changing(watched).includes(v.id) ? { ...v, watched } : v))),
     onError: (err) => { toast.error(extractApiErrorMessage(err)); },
   });
 
@@ -69,8 +71,24 @@ export default function VideoPlayer({ video, startAt = 0, floating = false }: { 
 
   const current = video.steps.reduce((found, s, i) => (s.at <= now ? i : found), -1);
 
+  /** The same step in the other language: the voice is slower or faster, so the time differs. */
+  const speak = (to: LearningVideo) => {
+    setVideoLanguage(to.language);
+    openHelp(to.id, to.steps.length === video.steps.length ? to.steps[current]?.at ?? 0 : 0);
+  };
+
   return (
     <div className="space-y-4">
+      {video.versions.length > 1 && (
+        <div role="radiogroup" aria-label="Language of the video" className="inline-flex flex-wrap rounded-lg bg-muted p-0.5">
+          {video.versions.map((v) => (
+            <button key={v.id} type="button" role="radio" lang={v.language} aria-checked={v.id === video.id} onClick={() => { if (v.id !== video.id) speak(v); }}
+              className={cn('h-8 cursor-pointer rounded-md px-3 text-xs font-bold', v.id === video.id ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}>
+              {LANGUAGE_LABELS[v.language]}
+            </button>
+          ))}
+        </div>
+      )}
       {failed ? (
         <p className="rounded-xl bg-muted px-4 py-8 text-center text-sm text-muted-foreground">This video could not be played. Reload the page and try again.</p>
       ) : (

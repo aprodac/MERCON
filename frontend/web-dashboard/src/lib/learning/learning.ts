@@ -1,6 +1,6 @@
 /** Which training videos belong to which page, and opening the Help panel. */
 import { GraduationCap, type LucideIcon } from 'lucide-react';
-import type { LearningApp, LearningStep, LearningVideo } from '@mercon/shared-types';
+import type { LearningApp, LearningLanguage, LearningStep, LearningVideo } from '@mercon/shared-types';
 import {
   FINANCE_GROUPS, NAV_PAGES, NAV_SECTIONS, SETTINGS_PAGES, findActiveEntry, iconToneOnLight, type NavPage, type SettingsNavPage,
 } from '@/config/navigation';
@@ -26,14 +26,29 @@ export function pageArea(page: HelpPage): string {
 const PAGE_BY_ID = new Map(HELP_PAGES.map((p) => [p.id, p]));
 export const pagesOf = (video: LearningVideo): HelpPage[] => video.pages.flatMap((id) => PAGE_BY_ID.get(id) ?? []);
 
+export const LANGUAGE_LABELS: Record<LearningLanguage, string> = { en: 'English', ar: 'العربية', hi: 'हिन्दी', ml: 'മലയാളം' };
+
+/** One video in the language shown, with the same video in every language it exists in, the original first. */
+export interface HelpVideo extends LearningVideo { versions: LearningVideo[] }
+
+/** Each video once, in this language when it exists. Its pages are those of the original, and watching it in any language counts. */
+export function inLanguage(all: LearningVideo[], language: LearningLanguage): HelpVideo[] {
+  const originals = new Set(all.filter((v) => !v.translation_of).map((v) => v.id));
+  return all.filter((v) => !v.translation_of || !originals.has(v.translation_of)).map((original) => {
+    const versions = [original, ...all.filter((v) => v.translation_of === original.id)];
+    const shown = versions.find((v) => v.language === language) ?? original;
+    return { ...shown, app: original.app, pages: original.pages, watched: versions.some((v) => v.watched), versions };
+  });
+}
+
 /** Not about any one page: the way in for new people. */
 export const GENERAL_AREA = 'Getting started';
 
 /** Help on the dashboard shows the dashboard: phone app videos are on the Learning page and in the app itself. */
-export const dashboardVideos = (videos: LearningVideo[]) => videos.filter((v) => v.app === 'web');
+export const dashboardVideos = <V extends LearningVideo>(videos: V[]) => videos.filter((v) => v.app === 'web');
 
 /** Dashboard videos about this page, the one that shows most of its buttons first. Videos from the same part of the software only when it has none: they are about other pages. */
-export function videosFor(page: HelpPage | undefined, all: LearningVideo[]): { own: LearningVideo[]; related: LearningVideo[] } {
+export function videosFor<V extends LearningVideo>(page: HelpPage | undefined, all: V[]): { own: V[]; related: V[] } {
   const videos = dashboardVideos(all);
   if (!page) return { own: [], related: videos.filter((v) => pagesOf(v).length === 0) };
   const links = (v: LearningVideo) => new Set(v.steps.flatMap((s) => (s.part && hasPart(page, s.part) ? s.part : []))).size;
@@ -43,7 +58,7 @@ export function videosFor(page: HelpPage | undefined, all: LearningVideo[]): { o
 }
 
 /** Under one heading each, in menu order; general videos first. */
-export function videosByArea(videos: LearningVideo[]): { area: string; videos: LearningVideo[] }[] {
+export function videosByArea<V extends LearningVideo>(videos: V[]): { area: string; videos: V[] }[] {
   const areas = [GENERAL_AREA, ...new Set(HELP_PAGES.map(pageArea))];
   return areas
     .map((area) => ({ area, videos: videos.filter((v) => (pagesOf(v)[0] ? pageArea(pagesOf(v)[0]) : GENERAL_AREA) === area) }))

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isValidDriverLicence, isValidDriverPhone, LEARNING_APPS, normalizeSaudiPlate } from '@mercon/shared-types';
+import { isValidDriverLicence, isValidDriverPhone, LEARNING_APPS, LEARNING_LANGUAGES, normalizeSaudiPlate } from '@mercon/shared-types';
 
 /** Heaviest payload a truck in this fleet can carry (40 ft trailer ≈ 30 t) — anything above is a typo. */
 const MAX_PAYLOAD_KG = 60000;
@@ -887,6 +887,8 @@ const learningFields = z.object({
   app: z.enum(LEARNING_APPS),
   pages: z.array(z.string().regex(/^[a-z0-9-]{1,60}$/)).max(40),
   steps: z.array(z.object({ at: z.number().int().min(0).max(86400), title: z.string().trim().min(1).max(200), part: z.string().trim().min(1).max(100).optional() })).max(60),
+  language: z.enum(LEARNING_LANGUAGES),
+  translation_of: z.string().uuid().nullable(),
 });
 
 /** A multipart field holding JSON. */
@@ -900,6 +902,8 @@ export const createLearningVideoBody = z.object({
   app: learningFields.shape.app.default('web'),
   pages: jsonField(learningFields.shape.pages.default([])),
   steps: jsonField(learningFields.shape.steps.default([])),
+  language: learningFields.shape.language.default('en'),
+  translation_of: learningFields.shape.translation_of.optional(),
 });
 
 export const updateLearningVideoBody = learningFields.partial();

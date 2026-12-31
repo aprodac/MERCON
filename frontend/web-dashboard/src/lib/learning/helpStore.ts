@@ -1,5 +1,6 @@
 /** What Help is showing. Kept outside React so it survives going to the live map, which has its own frame. */
 import { useSyncExternalStore } from 'react';
+import { LEARNING_LANGUAGES, type LearningLanguage } from '@mercon/shared-types';
 import { authStore } from '@/store/authStore';
 
 interface HelpState {
@@ -32,6 +33,22 @@ export const startTour = (pageId: string, tourPart: string | null = null, tourFr
 export const endTour = () => set({ tour: null, tourPart: null, tourFrom: null });
 export const showSpot = (page: string, part: string) => set({ spot: { page, part } });
 export const hideSpot = () => set({ spot: null });
+
+// ── Language of the videos, on this browser ──
+const LANGUAGE_KEY = 'mercon_video_language';
+let language: LearningLanguage | null = null;
+const readLanguage = (): LearningLanguage => {
+  if (language) return language;
+  let saved: string | null = null;
+  try { saved = localStorage.getItem(LANGUAGE_KEY); } catch { /* private mode */ }
+  return (language = LEARNING_LANGUAGES.find((l) => l === saved) ?? 'en');
+};
+export const useVideoLanguage = () => useSyncExternalStore(subscribe, readLanguage);
+export const setVideoLanguage = (next: LearningLanguage) => {
+  language = next;
+  try { localStorage.setItem(LANGUAGE_KEY, next); } catch { /* private mode: kept for this visit */ }
+  listeners.forEach((l) => l());
+};
 
 // ── First steps, per user on this browser (like pins and recent pages) ──
 const key = () => `mercon_first_steps_${(authStore.getUser() as { id?: string } | null)?.id ?? 'anon'}`;

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Languages, Pencil, Play, Plus, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import AreaIcon from '@/components/learning/AreaIcon';
@@ -19,7 +19,7 @@ import { extractApiErrorMessage } from '@/lib/api';
 import { resolveFileUrl } from '@/lib/documents';
 import { PAGE_GUIDES } from '@/lib/learning/guides';
 import { openHelp } from '@/lib/learning/helpStore';
-import { APP_LABELS, GENERAL_AREA, HELP_PAGES, areaLook, clock, dashboardVideos, pageArea, pagesOf, videosByArea, type HelpPage } from '@/lib/learning/learning';
+import { APP_LABELS, GENERAL_AREA, HELP_PAGES, areaLook, clock, dashboardVideos, pageArea, LANGUAGE_LABELS, pagesOf, videosByArea, type HelpPage, type HelpVideo } from '@/lib/learning/learning';
 import { LEARNING_KEY, useLearningVideos } from '@/lib/learning/useLearningVideos';
 import { matchesSearch } from '@/lib/search';
 import { cn } from '@/lib/utils';
@@ -27,9 +27,9 @@ import { learningService, type LearningApp, type LearningVideo } from '@/service
 
 const CARD = 'rounded-2xl border border-black/[0.06] bg-card shadow-sm dark:border-white/10';
 
-interface Area { name: string; videos: LearningVideo[]; guides: HelpPage[] }
+interface Area { name: string; videos: HelpVideo[]; guides: HelpPage[] }
 
-type Form = { video?: LearningVideo; pages?: string[] };
+type Form = { video?: LearningVideo; original?: HelpVideo; pages?: string[] };
 
 export default function LearningPage() {
   const queryClient = useQueryClient();
@@ -41,7 +41,7 @@ export default function LearningPage() {
   const [app, setApp] = useState<LearningApp>('web');
   const [picked, setPicked] = useState<string | null>(null);
   const [form, setForm] = useState<Form | null>(null);
-  const [deleting, setDeleting] = useState<LearningVideo | null>(null);
+  const [deleting, setDeleting] = useState<HelpVideo | null>(null);
 
   const remove = useMutation({
     mutationFn: (id: string) => learningService.remove(id),
@@ -150,6 +150,7 @@ export default function LearningPage() {
                         <VideoRow video={v} onOpen={() => openHelp(v.id)} />
                         {canManage && (
                           <>
+                            {v.versions.length < Object.keys(LANGUAGE_LABELS).length && <IconButton label={`Add another language of ${v.title}`} onClick={() => setForm({ original: v })}><Languages size={14} /></IconButton>}
                             <IconButton label={`Edit ${v.title}`} onClick={() => setForm({ video: v })}><Pencil size={14} /></IconButton>
                             <IconButton label={`Delete ${v.title}`} onClick={() => setDeleting(v)}><Trash2 size={14} /></IconButton>
                           </>
@@ -205,7 +206,7 @@ export default function LearningPage() {
         onClose={() => setDeleting(null)}
         onConfirm={() => deleting && remove.mutate(deleting.id)}
         title="Delete this video?"
-        message={`"${deleting?.title ?? ''}" is removed for everyone. This cannot be undone.`}
+        message={`"${deleting?.title ?? ''}"${deleting && deleting.versions.length > 1 ? ` in ${LANGUAGE_LABELS[deleting.language]}` : ''} is removed for everyone. This cannot be undone.`}
         confirmLabel="Delete video"
         isDestructive
         isLoading={remove.isPending}

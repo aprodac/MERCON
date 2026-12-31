@@ -1,7 +1,7 @@
-import type { LearningApp, LearningStep, LearningVideo } from '@mercon/shared-types';
+import type { LearningApp, LearningLanguage, LearningStep, LearningVideo } from '@mercon/shared-types';
 import { api, ApiResponse } from '@/lib/api';
 
-export type { LearningApp, LearningStep, LearningVideo };
+export type { LearningApp, LearningLanguage, LearningStep, LearningVideo };
 
 export interface LearningVideoInput {
   title: string;
@@ -9,6 +9,8 @@ export interface LearningVideoInput {
   app: LearningApp;
   pages: string[];
   steps: LearningStep[];
+  language?: LearningLanguage;
+  translation_of?: string;
 }
 
 export const learningService = {
@@ -21,6 +23,8 @@ export const learningService = {
     form.append('app', input.app);
     form.append('pages', JSON.stringify(input.pages));
     form.append('steps', JSON.stringify(input.steps));
+    if (input.language) form.append('language', input.language);
+    if (input.translation_of) form.append('translation_of', input.translation_of);
     form.append('video', file);
     const res = await api.post<ApiResponse<LearningVideo>>('/learning', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
