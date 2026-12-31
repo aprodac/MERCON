@@ -226,6 +226,16 @@ export function tripPayShares(trip: BackendTripFinancialInputs): { driver: numbe
 }
 
 /** Comprehensive financial calculation for trip controllers and reports. */
+/**
+ * What a truck rented for our own driver costs (Change truck → "Other · rented truck"). 0 for one of
+ * our trucks, and for a 3PL trip, whose whole cost is already its payout.
+ */
+export function rentedTruckCost(t: { is_third_party?: boolean | null; vehicleId?: string | null; subcontract?: { cost?: unknown } | null }): number {
+  if (t.is_third_party || t.vehicleId || !t.subcontract) return 0;
+  const n = Number(t.subcontract.cost ?? 0);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 export function calculateBackendTripFinancials(trip: BackendTripFinancialInputs): ComputedBackendFinancials {
   const pb = String(trip.pricing_basis || trip.quotation?.pricing_basis || '').toUpperCase();
   const bt = String(trip.billing_type || '').toLowerCase();

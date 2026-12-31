@@ -1818,6 +1818,8 @@ export const dispatchTrip = async (req: Request, res: Response) => {
         if (trip.vehicleId) {
           await releaseVehiclesIfFree(tx, [trip.vehicleId], [trip.id]);
         }
+        // One of our trucks takes over from a rented one: its rent goes with it.
+        if (!trip.is_third_party) await tx.tripSubcontract.deleteMany({ where: { tripId: trip.id } });
       }
 
       const finalDriverId = driver_id || trip.driverId;
@@ -3162,6 +3164,8 @@ export const bulkAssignTrips = async (req: Request, res: Response) => {
       where: { id: { in: trip_ids }, deletedAt: null },
       data: updateData,
     });
+    // One of our trucks takes over from a rented one: its rent goes with it.
+    if (updateData.vehicleId) await prisma.tripSubcontract.deleteMany({ where: { tripId: { in: trip_ids }, trip: { is_third_party: false } } });
 
     res.json({
       success: true,
@@ -3682,6 +3686,7 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         customer: { select: { id: true, name: true, contact_phone: true, logo_url: true } },
         driver: { select: { id: true, ref_id: true, first_name: true, last_name: true, phone_primary: true, avatar_url: true } },
         vehicle: { select: { id: true, ref_id: true, plate_number: true, asset_type: true } },
+        subcontract: { select: { driverName: true, driverPhone: true, vehiclePlate: true, provider: { select: { name: true } } } },
         quotation: {
           select: {
             id: true, name: true, rate: true, currency: true,
@@ -3769,6 +3774,16 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
         // Last stop reached, next stop and its due time (owner 21 Dec: "which stop completed, which stop going, loaded, due time").
         progress: boardProgress({ ...trip, rate_category: trip.rate_category ?? trip.quotation?.line_type ?? null }, boardNow),
         vehicle: trip.vehicle,
+        // The 3PL partner's name, driver and truck: a hired trip read "No driver yet" (TestFlight 30 Dec: "Show its 3dp").
+        is_third_party: trip.is_third_party,
+        partner: trip.subcontract && (trip.is_third_party || !trip.vehicle)
+          ? {
+              name: trip.subcontract.provider?.name ?? null,
+              driver_name: trip.subcontract.driverName?.trim() || null,
+              driver_phone: trip.subcontract.driverPhone?.trim() || null,
+              plate: trip.subcontract.vehiclePlate?.trim() || null,
+            }
+          : null,
         vehicle_type: trip.vehicle_type ?? trip.quotation?.source_vehicle_label ?? trip.quotation?.vehicle_class ?? null,
         rate_category: trip.rate_category ?? trip.quotation?.line_type ?? null,
         operation_type: trip.operation_type ?? trip.quotation?.operation_type ?? null,
@@ -3853,7 +3868,8 @@ export const getMonthlyTripBoard = async (req: Request, res: Response) => {
       totalBilled += boardTrip.billing_amount ?? 0;
       // A monthly commitment is only covered once both a driver and a truck
       // are on the day — either one missing is a gap the operator must fill.
-      if (!boardTrip.driver || !boardTrip.vehicle) unassigned += 1;
+      // A 3PL trip is the partner's to crew; a rented truck counts as a truck.
+      if (!boardTrip.is_third_party && (!boardTrip.driver || !(boardTrip.vehicle || boardTrip.partner))) unassigned += 1;
     }
 
     const payload = [...companies.values()]

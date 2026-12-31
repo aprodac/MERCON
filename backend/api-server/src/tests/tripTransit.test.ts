@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  STOP_ALLOWANCE_MIN, TRANSIT_GRACE_MIN, lateMin, liveTripLateMin, nextStopVerdict, plannedTTMin, projectLeg, roadShares, stopVerdict, transitLegs, transitPlan, tripTransitVerdict,
+  STOP_ALLOWANCE_MIN, TRANSIT_GRACE_MIN, lateMin, liveTripLateMin, monthlyBoardTransit, nextStopVerdict, plannedTTMin, projectLeg, roadShares, stopVerdict, transitLegs, transitPlan, tripTransitVerdict,
 } from '@mercon/shared-types';
 
 const R = (s: string) => new Date(`${s}:00+03:00`).toISOString(); // Riyadh wall time
@@ -49,12 +49,12 @@ test('stops in between are paced by distance from the TT, less 30 min at each', 
   assert.notEqual(plan[1].due!.toISOString(), R('2026-11-15T00:57'));
 });
 
-test('behind pace at a stop in between is a warning, never late; the last stop is projected', () => {
+test('over the pace at a stop in between is never late or behind; the last stop is projected', () => {
   const pace = transitPlan(trp0344())[1].due!;
   const taif = new Date(pace.getTime() + 70 * 60000).toISOString(); // 70 min behind
   const t = trp0344({ taif });
   const v = stopVerdict(t, 1);
-  assert.equal(v.state, 'behind');
+  assert.equal(v.state, 'on_time');
   assert.equal(v.minutes, 70);
   const p = projectLeg(t, 0)!;
   assert.equal(p.lateMin, 70);
@@ -76,7 +76,12 @@ test('not reached yet: overdue against now; the next stop in between only by the
   const t = trp0344();
   const n = nextStopVerdict(t, new Date(R('2026-11-15T09:00')).getTime())!;
   assert.equal(n.index, 1);
-  assert.equal(n.verdict.state, 'behind');
+  assert.equal(n.verdict.state, 'not_yet');
+  // Projected over the TT is a chance: Jeddah's own due time (10:40) has not passed.
+  assert.ok(n.projection!.lateMin > TRANSIT_GRACE_MIN);
+  assert.equal(n.late, null);
+  // Past it, the trip is late to Jeddah even with Ta'if still ahead.
+  assert.deepEqual(nextStopVerdict(t, new Date(R('2026-11-15T11:30')).getTime())!.late, { index: 3, minutes: 50 });
   const j = stopVerdict(t, 3, new Date(R('2026-11-15T11:30')).getTime());
   assert.equal(j.state, 'late');
   assert.equal(j.minutes, 50);
@@ -261,4 +266,22 @@ test('due is left + TT, not the booked time; the way back counts from when the t
   assert.equal(plan[3].due!.toISOString(), R('2026-12-22T12:57'));
   // The return loading left last (the usual order): its own Left counts.
   assert.equal(transitPlan(najranTrip(R('2026-12-22T08:30')))[3].due!.toISOString(), R('2026-12-22T13:30'));
+});
+
+// TRP-0732 (TestFlight 27 Dec 20:55): Khamis → Muhayil → Al Qunfudhah, 6 h in all, no TT to Muhayil.
+test('a stop on the way with no TT of its own: no delay, only a delay chance at the final stop', () => {
+  const t = {
+    rate_category: 'Single trip',
+    stops: [
+      { stop_sequence: 1, stop_type: 'Pickup', planned_arrival: R('2026-12-27T17:30'), actual_arrival: R('2026-12-27T17:40'), actual_departure: R('2026-12-27T17:55') },
+      { stop_sequence: 2, stop_type: 'Dropoff', planned_arrival: R('2026-12-27T20:00'), actual_arrival: null as string | null },
+      { stop_sequence: 3, stop_type: 'Dropoff', planned_arrival: R('2026-12-27T23:30'), actual_arrival: null as string | null },
+    ],
+  };
+  const now = Date.parse(R('2026-12-27T23:00'));
+  const board = monthlyBoardTransit({ ...t, status: 'InTransit' } as any, now)!;
+  assert.equal(board.late, null);
+  assert.ok(board.chance!.minutes > TRANSIT_GRACE_MIN);
+  const over = monthlyBoardTransit({ ...t, status: 'InTransit' } as any, Date.parse(R('2026-12-28T00:30')))!;
+  assert.equal(over.late!.minutes, 35);
 });

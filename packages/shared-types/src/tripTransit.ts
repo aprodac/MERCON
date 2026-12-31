@@ -15,11 +15,14 @@
  *  - The loading itself is due at its booked time.
  *  - A stop in between has a PACE, not a deadline: the TT, less 30 min at each stop in between,
  *    split over the road in proportion to the distance (the map's hours are wrong for a truck, its
- *    proportions are not). Behind pace is a warning ("1 h behind"), never "late". TestFlight 14 Nov,
+ *    proportions are not). It says when to expect the truck there and nothing else: no "late", no
+ *    "behind", and it never marks the trip Delayed (TestFlight 27 Dec, TRP-0732: "don't show the tt
+ *    late of extra stop if tt not mentioned for that"). TestFlight 14 Nov,
  *    TRP-0344: "the TT given for the whole trip was 14 hours, in between stops no time was
  *    mentioned, but it shows due … which will show delay".
- *  - Once the truck reaches a stop in between, the leg's last stop is projected from there:
- *    "Projected Jeddah 15:10 · 1 h 10 late" — the warning that matters while there is time to act.
+ *  - The leg's last stop is projected from the stops in between; past the TT it is a DELAY CHANCE,
+ *    said at the last stop ("if to the final stop projected tt becomes more than 6, show delay
+ *    chance"). The trip is late once the last stop's due time has really passed.
  *  - The way back starts when the truck really leaves the turning point: when the offload there has a
  *    later "Left" than the return loading (its two stops at one place, saved the other way round),
  *    the later one counts (owner 22 Dec: left Najran 07:57, + TT 5 h, due 12:57 — not from 04:56).
@@ -274,19 +277,22 @@ export function roadShares(legStops: TransitStop[]): number[] {
   return legStops.map((_, i) => (n > 1 ? i / (n - 1) : 0));
 }
 
-export type StopState = 'on_time' | 'late' | 'behind' | 'early' | 'no_plan' | 'not_yet';
+export type StopState = 'on_time' | 'late' | 'early' | 'no_plan' | 'not_yet';
 
 export interface StopVerdict {
   role: TransitRole;
   state: StopState;
-  /** Minutes past due (negative = early); null without a due time. For a stop not reached: minutes overdue now. */
+  /**
+   * Minutes past due (negative = early); null without a due time. For a stop not reached: minutes overdue now.
+   * At a stop in between ('pace') it only feeds the projection of the last stop — never show it as lateness.
+   */
   minutes: number | null;
   due: Date | null;
 }
 
 /**
- * A stop's verdict: a deadline or the loading is late past the grace, a stop in between is only
- * behind pace. Not reached yet: overdue counts against now.
+ * A stop's verdict: a deadline or the loading is late past the grace, a stop in between never is.
+ * Not reached yet: overdue counts against now.
  */
 export function stopVerdict(trip: TransitTrip, index: number, now: number = Date.now(), plan: StopPlan[] = transitPlan(trip)): StopVerdict {
   const p = plan[index];
@@ -297,8 +303,8 @@ export function stopVerdict(trip: TransitTrip, index: number, now: number = Date
   const when = arrived ?? now;
   const minutes = Math.round((when - p.due.getTime()) / MIN);
   const over = minutes > TRANSIT_GRACE_MIN;
-  if (arrived == null) return { role: p.role, state: over ? (p.role === 'pace' ? 'behind' : 'late') : 'not_yet', minutes: over ? minutes : null, due: p.due };
-  const state: StopState = over ? (p.role === 'pace' ? 'behind' : 'late') : minutes < -TRANSIT_GRACE_MIN ? 'early' : 'on_time';
+  if (arrived == null) return { role: p.role, state: over && p.role !== 'pace' ? 'late' : 'not_yet', minutes: over ? minutes : null, due: p.due };
+  const state: StopState = over ? (p.role === 'pace' ? 'on_time' : 'late') : minutes < -TRANSIT_GRACE_MIN ? 'early' : 'on_time';
   return { role: p.role, state, minutes, due: p.due };
 }
 
@@ -356,9 +362,13 @@ export function plannedTTMin(trip: TransitTrip, leg: 0 | 1 = 0): number | null {
 
 /**
  * The trip's next stop not reached yet and whether it is overdue now — what a list, a map card or
- * the delay monitor flags. A stop in between counts only when the projected last stop is late.
+ * the delay monitor flags. `late`: the deadline ahead has passed — the next stop's own, or, going to a
+ * stop in between, the leg's last stop's. `projection`: where the leg ends up; late there, with the
+ * deadline still ahead, is only a delay chance.
  */
-export function nextStopVerdict(trip: TransitTrip, now: number = Date.now()): { index: number; verdict: StopVerdict; projection: LegProjection | null } | null {
+export function nextStopVerdict(trip: TransitTrip, now: number = Date.now()): {
+  index: number; verdict: StopVerdict; projection: LegProjection | null; late: { index: number; minutes: number } | null;
+} | null {
   const st = routeStops(trip.stops);
   let reached = -1;
   st.forEach((s, i) => { if (s.actual_arrival || s.actual_departure) reached = i; });
@@ -367,16 +377,16 @@ export function nextStopVerdict(trip: TransitTrip, now: number = Date.now()): { 
   const plan = transitPlan(trip);
   const verdict = stopVerdict(trip, index, now, plan);
   let projection = projectLeg(trip, plan[index].leg, plan);
-  // Not at the stop in between yet and already behind its pace: the last stop slips by as much.
-  if (verdict.role === 'pace' && verdict.state === 'behind' && verdict.minutes != null) {
-    const L = transitLegs(trip).find((x) => x.leg === plan[index].leg);
-    const lastIndex = L ? L.indexes[L.indexes.length - 1] : -1;
-    const lastDue = lastIndex >= 0 ? plan[lastIndex]?.due : null;
-    if (lastDue && (!projection || projection.lateMin < verdict.minutes)) {
-      projection = { leg: plan[index].leg, lastIndex, projected: new Date(lastDue.getTime() + verdict.minutes * MIN), lateMin: verdict.minutes };
-    }
+  const lateAt = (i: number, v: StopVerdict) => (v.state === 'late' && v.minutes != null ? { index: i, minutes: v.minutes } : null);
+  if (verdict.role !== 'pace') return { index, verdict, projection, late: lateAt(index, verdict) };
+  const L = transitLegs(trip).find((x) => x.leg === plan[index].leg);
+  const lastIndex = L ? L.indexes[L.indexes.length - 1] : -1;
+  const lastDue = lastIndex >= 0 ? plan[lastIndex]?.due : null;
+  // Not at the stop in between yet and already past the time it was expected: the last stop slips by as much.
+  if (lastDue && verdict.minutes != null && (!projection || projection.lateMin < verdict.minutes)) {
+    projection = { leg: plan[index].leg, lastIndex, projected: new Date(lastDue.getTime() + verdict.minutes * MIN), lateMin: verdict.minutes };
   }
-  return { index, verdict, projection };
+  return { index, verdict, projection, late: lastIndex >= 0 ? lateAt(lastIndex, stopVerdict(trip, lastIndex, now, plan)) : null };
 }
 
 /** What the Monthly sets card shows about the transit time (GET /trips/monthly `transit`). */
@@ -385,12 +395,14 @@ export interface BoardTransit {
   late: { leg: 0 | 1; minutes: number } | null;
   /** The trip finished over its TT by this many minutes (past the grace) — "completed (delayed)". */
   finished_late_min: number | null;
+  /** Not late yet, but the leg's last stop is projected over the TT by this much. Absent: no such sign. */
+  chance?: { leg: 0 | 1; minutes: number };
 }
 
 /**
  * Late against the transit time, for a roster card (TestFlight 19 Dec: "first leg is delayed ..
  * show it", "trip was delayed, show it as completed (delayed)"). Finished: any leg over its TT.
- * Running: the next stop is overdue, or a stop in between already puts the leg's end late.
+ * Running: the deadline ahead has passed (`late`), or the leg's end is projected past it (`chance`).
  */
 export function monthlyBoardTransit(trip: TransitTrip & { status?: string | null; actual_end?: When }, now: number = Date.now()): BoardTransit | null {
   const finished = trip.status === 'Completed' || trip.status === 'Invoiced';
@@ -402,13 +414,12 @@ export function monthlyBoardTransit(trip: TransitTrip & { status?: string | null
   // A leg already over its TT (it finished late) stays late while the trip goes on.
   const done = tripTransitVerdict(trip).legs.filter((l) => l.overMin > TRANSIT_GRACE_MIN).pop();
   const next = nextStopVerdict(trip, now);
-  let late: BoardTransit['late'] = null;
-  if (next && next.verdict.role !== 'load') {
-    const leg = transitPlan(trip)[next.index]?.leg ?? 0;
-    const minutes = next.verdict.role === 'pace' ? next.projection?.lateMin ?? null : next.verdict.state === 'late' ? next.verdict.minutes : null;
-    if (minutes != null && minutes > TRANSIT_GRACE_MIN) late = { leg, minutes };
-  }
+  const leg = next ? transitPlan(trip)[next.index]?.leg ?? 0 : 0;
+  let late: BoardTransit['late'] = next && next.verdict.role !== 'load' && next.late ? { leg, minutes: next.late.minutes } : null;
   if (!late && done) late = { leg: done.leg, minutes: done.overMin };
+  if (!late && next?.projection && next.projection.lateMin > TRANSIT_GRACE_MIN) {
+    return { late: null, finished_late_min: null, chance: { leg, minutes: next.projection.lateMin } };
+  }
   return late ? { late, finished_late_min: null } : null;
 }
 

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
 import { ArrowRight, CalendarDays, ChevronRight, Clock3, MoonStar, Truck, Zap } from 'lucide-react';
 import {
-  dayInZone, extraTripsOn, fmtClock, mergeMonthlyBoards, monthlySetDay, monthlySetSummaries, previousSetBanner,
+  boardCrew, dayInZone, extraTripsOn, fmtClock, mergeMonthlyBoards, monthlySetDay, monthlySetSummaries, previousSetBanner,
   setStatusChip, setStatusKind, shiftDay, tripsInSet, type SetChipTone, type SetStatusKind,
 } from '@mercon/shared-types';
 import { cn } from '@/lib/utils';
@@ -299,13 +299,13 @@ function Faces({ trips, onOpenTrip }: { trips: MonthlyBoardTrip[]; onOpenTrip: (
               onClick={(e) => { e.stopPropagation(); onOpenTrip(t.id); }}
               className={cn('relative rounded-full border-2 bg-white p-px ring-2 ring-white transition-transform hover:z-20 hover:-translate-y-0.5 dark:bg-slate-900 dark:ring-slate-900', k.border, i > 0 && '-ml-2')}
               style={{ zIndex: FACES - i }}
-              aria-label={`${t.driver?.name ?? 'No driver'}, ${t.vehicle?.plate_number ?? t.ref_id ?? 'trip'}. Open the trip`}
+              aria-label={`${boardCrew(t).driverName ?? 'No driver'}, ${boardCrew(t).plate ?? t.ref_id ?? 'trip'}. Open the trip`}
             >
-              <Face name={t.driver?.name ?? '?'} src={t.driver?.avatar_url} className="size-8" />
+              <Face name={boardCrew(t).driverName ?? '?'} src={t.driver?.avatar_url} className="size-8" />
             </TooltipTrigger>
             <TooltipContent side="bottom" className="text-xs">
-              <p className="font-bold">{t.driver?.name ?? 'No driver yet'}</p>
-              <p className="opacity-75">{[t.vehicle?.plate_number, t.ref_id, k.label].filter(Boolean).join(' · ')}</p>
+              <p className="font-bold">{boardCrew(t).driverName ?? 'No driver yet'}</p>
+              <p className="opacity-75">{[boardCrew(t).plate, t.ref_id, k.label].filter(Boolean).join(' · ')}</p>
             </TooltipContent>
           </Tooltip>
         );
@@ -331,14 +331,14 @@ function ExtraRow({ t, tz, customer, onClick }: { t: MonthlyBoardTrip; tz: strin
       className="group flex items-center gap-3 rounded-2xl border border-slate-200/80 p-3 text-left transition-all hover:border-slate-300 hover:shadow-sm dark:border-slate-800 dark:hover:border-slate-700"
     >
       <span className={cn('rounded-full border-2 p-px', k.border)}>
-        <Face name={t.driver?.name ?? '?'} src={t.driver?.avatar_url} className="size-10 text-xs" />
+        <Face name={boardCrew(t).driverName ?? '?'} src={t.driver?.avatar_url} className="size-10 text-xs" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-extrabold text-slate-900 dark:text-slate-100">{route}</p>
         <div className="mt-0.5 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
           {customer?.logo_url && <Logo name={customer.name} src={customer.logo_url} size="size-4" />}
           <span className="truncate">
-            {[niceName(customer?.name) || null, t.vehicle?.plate_number, t.driver?.name.split(/\s+/)[0]].filter(Boolean).join(' · ') || 'No driver or truck yet'}
+            {[niceName(customer?.name) || null, boardCrew(t).plate, t.is_third_party ? boardCrew(t).partner : boardCrew(t).driverName?.split(/\s+/)[0]].filter(Boolean).join(' · ') || 'No driver or truck yet'}
           </span>
         </div>
       </div>

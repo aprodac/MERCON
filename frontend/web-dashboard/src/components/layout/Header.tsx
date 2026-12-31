@@ -33,11 +33,13 @@ import {
   Maximize,
   Minimize,
   Search,
+  MessageSquarePlus,
 } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 
 import { isTopLevelPath } from '@/config/navigation';
 import { openCommandPalette } from '@/lib/navigation/navStore';
+import { openFeedback } from '@/lib/feedback/feedback';
 import PinnedBar from './PinnedBar';
 
 interface HeaderProps {
@@ -162,6 +164,8 @@ function getRouteIcon(pathname: string, title?: string): RouteIconInfo | null {
     if (path.includes('health')) return { icon: Activity, colorClass: 'text-emerald-500 dark:text-emerald-400' };
     return { icon: Settings, colorClass: 'text-slate-600 dark:text-slate-400' };
   }
+
+  if (path.startsWith('/feedback')) return { icon: MessageSquarePlus, colorClass: 'text-brand' };
 
   // 14. Notifications
   if (path.includes('/notifications') || t.includes('notification')) {
@@ -311,6 +315,18 @@ export default function Header({ title, icon, breadcrumb, hideBackButton, onBack
 
           {/* Extra-charges assistant: show / hide */}
           <AssistantToggle />
+
+          {/* Send feedback: the one button that is also there on phones */}
+          <button
+            type="button"
+            onClick={openFeedback}
+            aria-label="Send feedback (Alt+F)"
+            title="Send feedback (Alt+F)"
+            className="inline-flex items-center gap-1.5 h-9 px-2.5 rounded-xl text-[13px] font-bold text-brand bg-brand/10 hover:bg-brand/20 transition-colors shrink-0 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <MessageSquarePlus size={16} />
+            <span className="hidden xl:inline">Feedback</span>
+          </button>
 
           {/* Fullscreen toggle */}
           <button

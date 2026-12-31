@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDriverUpdates, buildShareMessage, daysUntil, latestPerSlot, needsSending, routeOf } from '../services/operatorInbox';
+import { buildDriverUpdates, buildShareMessage, daysUntil, docLabel, latestPerSlot, needsSending, routeOf } from '../services/operatorInbox';
 
 const NOW = Date.parse('2026-09-26T10:00:00Z');
 const ago = (s: number) => new Date(NOW - s * 1000);
@@ -114,4 +114,10 @@ test('a photo set stops waiting once one of its photos was sent', () => {
   assert.equal(needsSending({ items, sent_ids: [] }), true);
   assert.equal(needsSending({ items, sent_ids: ['x'] }), false);
   assert.equal(needsSending({ items: [], sent_ids: [] }), false);
+});
+
+test('a truck paper filed as "Contract" says no type was picked (TestFlight 30 Dec: "What is contract")', () => {
+  assert.equal(docLabel({ entity_type: 'Vehicle', doc_type: 'Contract' }), 'Paper with no type set');
+  assert.equal(docLabel({ entity_type: 'Vehicle', doc_type: 'Contract', documentType: { name: 'Tamm' } }), 'Tamm');
+  assert.equal(docLabel({ entity_type: 'Customer', doc_type: 'Contract' }), 'Contract');
 });

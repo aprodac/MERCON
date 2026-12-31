@@ -6,7 +6,7 @@ import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { getValidUuid } from '../utils/uuid';
 import { logAuditEvent } from '../services/auditService';
-import { releaseDriversIfFree } from '../services/tripLifecycle';
+import { releaseDriversIfFree, releaseVehiclesIfFree } from '../services/tripLifecycle';
 import { driverWasTold } from '../services/driverPhone/assignmentNotice';
 import { createDriverNotification } from './notificationController';
 import { resolveLocation } from './locationController';
@@ -29,6 +29,13 @@ export const setTripBillingBody = z.object({
   quotation_id: z.string().uuid('Invalid quotation').nullable(),
   /** What the customer pays for this trip. Left out: the quotation's price. */
   billing_amount: z.number().positive('Enter the amount').max(10_000_000).optional(),
+});
+
+export const rentTruckBody = z.object({
+  /** The 3PL partner the truck is rented from; null when it isn't one of the partners. */
+  provider_id: z.string().uuid('Invalid partner').nullable().optional(),
+  plate: z.string().trim().min(2, 'Enter the truck plate').max(40),
+  cost: z.number().min(0, 'Enter the rent').max(1_000_000).nullable().optional(),
 });
 
 class Refused extends Error {
@@ -181,6 +188,49 @@ export const setTripBilling = async (req: Request, res: Response) => {
     return res.json({ success: true, data: { ...out.updated, billing_amount: Number(out.updated.billing_amount) } });
   } catch (err) {
     return answer(res, err, 'setTripBilling failed');
+  }
+};
+
+/**
+ * POST /trips/:id/rented-truck — "Other" in Change truck: this trip runs in a truck rented from a 3PL
+ * partner, with the driver it has (TestFlight 23 Dec, TRP-0639: "Other (add option-3dp rent)"). Our
+ * truck is let go, and the rent is the trip's hired-truck cost. Picking one of our trucks later
+ * (POST /trips/:id/dispatch) ends the rent. A whole trip given to a partner stays a 3PL trip.
+ */
+export const rentTruck = async (req: Request, res: Response) => {
+  try {
+    const tripId = await tripIdOf(req);
+    const userId = getValidUuid((req as any).user?.id);
+    const { provider_id, cost } = req.body as z.infer<typeof rentTruckBody>;
+    const plate = (req.body.plate as string).toUpperCase();
+    if (provider_id && !await prisma.thirdPartyProvider.findFirst({ where: { id: provider_id, deletedAt: null }, select: { id: true } })) {
+      refuse(404, 'NOT_FOUND', 'Partner not found');
+    }
+    const own = await prisma.vehicle.findFirst({ where: { plate_number: { equals: plate, mode: 'insensitive' }, deletedAt: null }, select: { plate_number: true } });
+    if (own) refuse(409, 'OWN_TRUCK', `${own.plate_number} is one of our trucks. Pick it from the list.`);
+    const from = await prisma.$transaction(async (tx) => {
+      const trip = await tx.trip.findFirst({
+        where: { id: tripId, deletedAt: null },
+        select: { id: true, status: true, vehicleId: true, driverId: true, vehicle_type: true, is_third_party: true },
+      }) ?? refuse(404, 'NOT_FOUND', 'Trip not found');
+      if (['Completed', 'Invoiced', 'Cancelled'].includes(trip.status)) refuse(409, 'TRIP_CLOSED', "This trip is finished — its truck can't be changed.");
+      if (trip.is_third_party) refuse(409, 'THIRD_PARTY_TRIP', "This is a 3PL partner's trip: it already runs with their truck.");
+      const rent = { providerId: provider_id ?? null, vehiclePlate: plate, vehicleType: trip.vehicle_type, driverName: null, driverPhone: null, cost: cost ?? 0 };
+      await tx.tripSubcontract.upsert({ where: { tripId }, create: { tripId, ...rent }, update: rent });
+      await tx.trip.update({
+        where: { id: tripId },
+        data: { vehicleId: null, updated_by: userId, ...(trip.status === 'Draft' && trip.driverId ? { status: 'Scheduled' as const } : {}) },
+      });
+      await tx.tripAssignmentEvent.create({
+        data: { tripId, entityType: AssignmentEntityType.VEHICLE, fromId: trip.vehicleId, toId: null, reason: `Rented truck ${plate}`, changedBy: userId },
+      });
+      await releaseVehiclesIfFree(tx, [trip.vehicleId], [tripId]);
+      return trip.vehicleId;
+    });
+    void logAuditEvent({ req, action: 'TRIP_TRUCK_RENTED', entityType: 'Trip', entityId: tripId, metadata: { from_vehicle_id: from, plate, provider_id: provider_id ?? null, cost: cost ?? 0 } });
+    return res.json({ success: true, data: { id: tripId, plate } });
+  } catch (err) {
+    return answer(res, err, 'rentTruck failed');
   }
 };
 

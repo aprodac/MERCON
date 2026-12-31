@@ -86,5 +86,5 @@ export function formatLocationClean(loc: string | null | undefined): string {
   return str;
 }
 
-/** A trip is only covered when both a driver and a truck are on it. */
-export const isUnassigned = (trip: MonthlyBoardTrip): boolean => !trip.driver || !trip.vehicle;
+/** A trip is only covered when both a driver and a truck are on it, ours or a 3PL partner's. */
+export const isUnassigned = (trip: MonthlyBoardTrip): boolean => !trip.is_third_party && (!trip.driver || !(trip.vehicle || trip.partner));

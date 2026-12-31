@@ -205,7 +205,7 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
         const load = timing.role === 'load';
         const late = load ? null : timing.late;
         const afterPlan = load && timing.late != null && timing.late > ON_TIME_GRACE_MIN ? timing.late : null;
-        const behind = timing.behind;
+        const pace = timing.role === 'pace';
         const pr = phase === 'done' ? null : stopProjection(trip, st, live);
         const projection = pr ? projectionLine(pr, f) : null;
         const delay = delayText(st);
@@ -272,16 +272,14 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
               <View style={s.titleRow}>
                 <Text style={[s.name, isNext && { fontWeight: '800' }]} numberOfLines={2}>{stopName(st, i)}</Text>
                 {/* Never green beside a delay (TestFlight 1 Nov 15:40: "it's delayed but showing in green"):
-                    a delay the driver reported here, or the trip flagged Delayed on its way to this stop. */}
-                {isNext ? <Chip label={tripDelayed ? 'Next · delayed' : 'Next'} tone={tripDelayed ? 'red' : 'blue'} solid /> : late != null ? (
+                    a delay the driver reported here, or the trip flagged Delayed on its way to this stop. A stop
+                    in between has no TT of its own: just "Next" (TestFlight 27 Dec, TRP-0732). */}
+                {isNext ? <Chip label={tripDelayed && !pace ? 'Next · delayed' : 'Next'} tone={tripDelayed && !pace ? 'red' : 'blue'} solid /> : late != null ? (
                   // A few minutes over the TT is shown, in amber; late (red) only past the margin (TestFlight 16 Dec, TRP-0521).
                   <Chip
                     label={late > ON_TIME_GRACE_MIN ? `${minutesText(late)} late` : delay ? 'Delayed' : late > 0 && timing.role === 'deadline' ? `${minutesText(late)} over TT` : 'On time'}
                     tone={late > ON_TIME_GRACE_MIN || delay ? 'red' : late > 0 && timing.role === 'deadline' ? 'amber' : 'green'}
                   />
-                ) : behind != null ? (
-                  // A stop in between is never "late": behind pace is a warning (owner, 15 Nov).
-                  <Chip label={behind > ON_TIME_GRACE_MIN ? `${minutesText(behind)} behind pace` : delay ? 'Delayed' : 'On pace'} tone={behind > ON_TIME_GRACE_MIN ? 'amber' : delay ? 'red' : 'green'} />
                 ) : delay ? <Chip label="Delayed" tone="red" /> : load && timing.late != null && afterPlan == null ? <Chip label="On time" tone="green" /> : null}
               </View>
               {/* What happens here, at a glance (Lazin 21 Oct: "can't tell what happened where"). */}
@@ -296,23 +294,22 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
                 </Text>
               ) : null}
               {st.actual_arrival ? (() => {
-                const { behind: behindMin, role, due, dwell, movedDue, ttFrom } = timing;
+                const { role, due, dwell, movedDue, ttFrom } = timing;
                 const lateMin = afterPlan != null ? null : timing.late;
                 const byTT = ttFrom === 'saved' ? "by the customer's saved TT" : ttFrom === 'way_out' ? "by the way out's TT" : 'by transit time';
-                const pace = role === 'pace';
                 return (
                   <>
-                    {/* Planned vs real, side by side. A stop in between shows when it was expected on pace. */}
+                    {/* Planned vs real, side by side. A stop in between has nothing planned to hold it to. */}
                     <View style={s.timeGrid}>
                       {/* The leg's last stop is due by the TT from leaving the loading, not at its booked time
                           (TestFlight 20 Dec, TRP-0608: "planned time should be calculated as TT .. 4:26"). */}
-                      <TimeCell label={pace && due ? 'EXPECTED' : role === 'deadline' && due ? 'DUE' : 'PLANNED'} f={f} iso={pace || role === 'deadline' ? due ?? st.planned_arrival : st.planned_arrival} />
-                      <TimeCell label="ARRIVED" f={f} iso={st.actual_arrival} tone={(lateMin != null && lateMin > ON_TIME_GRACE_MIN) || delay ? 'red' : behindMin != null && behindMin > ON_TIME_GRACE_MIN ? undefined : lateMin != null || behindMin != null ? 'green' : undefined} />
+                      {pace ? null : <TimeCell label={role === 'deadline' && due ? 'DUE' : 'PLANNED'} f={f} iso={role === 'deadline' ? due ?? st.planned_arrival : st.planned_arrival} />}
+                      <TimeCell label="ARRIVED" f={f} iso={st.actual_arrival} tone={(lateMin != null && lateMin > ON_TIME_GRACE_MIN) || delay ? 'red' : lateMin != null ? 'green' : undefined} />
                       {isDropoff(st) ? null : <TimeCell label="LEFT" f={f} iso={st.actual_departure} empty={phase === 'active' ? 'Still there' : '—'} />}
                     </View>
                     <Text style={s.timeNote}>
                       {pace
-                        ? behindMin == null ? 'No transit time to pace by' : behindMin > ON_TIME_GRACE_MIN ? `${minutesText(behindMin)} behind pace` : delay ? 'Delay reported' : behindMin < -ON_TIME_GRACE_MIN ? `${minutesText(behindMin)} ahead of pace` : 'On pace'
+                        ? delay ? 'Delay reported' : 'Stop on the way'
                         : afterPlan != null ? `${minutesText(afterPlan)} after the planned time${delay ? ' · delay reported' : ''}`
                         : lateMin == null ? 'No planned time' : lateMin > ON_TIME_GRACE_MIN ? `${minutesText(lateMin)} late` : delay ? 'Delay reported'
                         : lateMin > 0 && role === 'deadline' ? `${minutesText(lateMin)} over TT · within the ${ON_TIME_GRACE_MIN} min margin`
@@ -379,7 +376,7 @@ export function StopsTab({ trip, phase, updates, f, live = null, onOpenPhotos, o
                     <Text style={s.linkText}>Change pin</Text>
                   </TouchableOpacity>
                 ) : null}
-                {onDelayReason && st.actual_arrival && phase !== 'cancelled' && ((late != null && late > ON_TIME_GRACE_MIN) || (behind != null && behind > ON_TIME_GRACE_MIN) || delay || (tripDelayed && !load)) ? (
+                {onDelayReason && st.actual_arrival && phase !== 'cancelled' && ((late != null && late > ON_TIME_GRACE_MIN) || delay || (tripDelayed && !load)) ? (
                   <TouchableOpacity style={s.link} onPress={() => onDelayReason(st)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Why ${stopName(st, i)} was late`}>
                     <TriangleAlert size={13} color="#B42318" />
                     <Text style={[s.linkText, { color: '#B42318' }]}>{delay ? 'Delay reason' : 'Add delay reason'}</Text>

@@ -10,6 +10,7 @@ import OperationsAssistant from '../assistant/OperationsAssistant';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { KeyboardShortcutsModal } from '@/components/ui/KeyboardShortcutsModal';
 import CommandPalette from './CommandPalette';
+import FeedbackDialog from '@/components/feedback/FeedbackDialog';
 import { NAV_PAGES, SETTINGS_PAGES, findActiveEntry } from '@/config/navigation';
 import { navStore } from '@/lib/navigation/navStore';
 
@@ -184,6 +185,8 @@ function ShellInner() {
       <KeyboardShortcutsModal />
       {/* ⌘K / Ctrl+K navigation palette */}
       <CommandPalette />
+      {/* Send feedback (header button, user menu, Alt+F) */}
+      <FeedbackDialog />
     </div>
   );
 }
