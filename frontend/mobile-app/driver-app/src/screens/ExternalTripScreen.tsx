@@ -19,11 +19,11 @@
  */
 import React, { useMemo, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator, RefreshControl, Linking, Modal, TextInput, Image,
+  View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert, ActivityIndicator, RefreshControl, Modal, TextInput, Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, Camera, Check, ChevronRight, Flag, ImagePlus, LocateFixed, MapPin, Navigation, Plus, RotateCcw, X } from 'lucide-react-native';
+import { ArrowLeft, Camera, Check, ChevronRight, Flag, ImagePlus, LocateFixed, MapPin, Plus, RotateCcw, X } from 'lucide-react-native';
 import { canUndoTripLogEntry, driverSilence, dutyHours, isDutyCategory, tripLogEntries, TRIP_LOG_OPERATION, TRIP_LOG_STATE } from '@mercon/shared-types';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { tripService, stopLabel, type MobileTrip, type TripStop } from '@mercon/mobile-shared/lib/trips';
@@ -486,19 +486,12 @@ function NextStopView({ m, newStop, onCancelNew, onAdd }: { m: Model; newStop: N
     <>
       {card ? (
         <View style={s.nextCard}>
-          {/* TestFlight 29 Oct: "make the load and offload highlighted". Directions sit on the card. */}
+          {/* TestFlight 29 Oct: "make the load and offload highlighted". */}
           <View style={s.eyebrowRow}>
             <Text style={s.eyebrow}>{card.eyebrow}</Text>
             <View style={[s.kindPill, card.drop ? s.kindPillDrop : s.kindPillLoad]}>
               <Text style={s.kindPillText}>{kindText}</Text>
             </View>
-            <View style={{ flex: 1 }} />
-            {r && !newStop && hasPin(r.stop) ? (
-              <TouchableOpacity style={s.dirBtn} onPress={() => openMaps(r.stop)} activeOpacity={0.8} accessibilityRole="button">
-                <Navigation size={14} color={KIND_DROP} />
-                <Text style={s.dirBtnText}>{t('ext_directions', 'Directions')}</Text>
-              </TouchableOpacity>
-            ) : null}
           </View>
           <Text style={s.nextName} numberOfLines={2}>{card.name}</Text>
           {r && !newStop && r.stop.planned_arrival ? (
@@ -905,14 +898,8 @@ function Bubble({ done, next, n }: { done: boolean; next: boolean; n: number }) 
   );
 }
 
-const hasPin = (st: TripStop) => Number.isFinite(st.location_lat) && !!(st.location_lat || st.location_lng);
 /** "15 Nov", in the company's time zone. */
 const dayShort = (iso: string) => new Date(iso).toLocaleDateString('en-GB', inCompanyZone({ day: 'numeric', month: 'short' }));
-
-function openMaps(st: TripStop) {
-  if (!Number.isFinite(st.location_lat) || !(st.location_lat || st.location_lng)) return;
-  Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${st.location_lat},${st.location_lng}`).catch(() => {});
-}
 
 const s = StyleSheet.create({
   shotAdd: { alignItems: 'center', justifyContent: 'center', gap: 4, paddingVertical: 26, borderRadius: 16, borderWidth: 1.5, borderStyle: 'dashed', borderColor: Colors.primary, backgroundColor: '#FFF6F3', marginTop: 8 },
@@ -960,8 +947,6 @@ const s = StyleSheet.create({
   dutyTitle: { fontSize: 22, fontWeight: '800', color: Colors.gray900, marginTop: 2 },
   removeText: { fontSize: 13, fontWeight: '800', color: '#B42318' },
   oneShot: { fontSize: 12.5, color: Colors.gray500, textAlign: 'center', marginTop: 4 },
-  dirBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#EEF2FF', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
-  dirBtnText: { fontSize: 13, fontWeight: '800', color: KIND_DROP },
   addRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#fff', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, borderWidth: 1, borderColor: Colors.gray200 },
   tlRow: { flexDirection: 'row', gap: 10 },
   tlRail: { alignItems: 'center', width: 26, paddingTop: 10 },

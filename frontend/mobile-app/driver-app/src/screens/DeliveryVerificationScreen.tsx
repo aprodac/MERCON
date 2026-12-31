@@ -5,8 +5,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import Svg, { Path, Rect, Circle, Line, G, Polygon, Ellipse } from 'react-native-svg';
-import { Info, Camera, MapPin, Trash2, CircleCheckBig, ArrowRight, Clock, Check, MessageSquare, ClipboardList, Send, Navigation, RotateCcw } from 'lucide-react-native';
+import Svg, { Path, Circle, Line, Polygon, Ellipse } from 'react-native-svg';
+import { Info, Camera, MapPin, Trash2, CircleCheckBig, ArrowRight, Clock, Check, MessageSquare, ClipboardList, RotateCcw } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { GoogleMapsGeotagPreview } from '../components/GoogleMapsGeotagPreview';
 import { GeotagPhotoModal } from '../components/GeotagPhotoModal';
@@ -23,7 +23,6 @@ import { PhotoCaptureModal } from '../components/PhotoCaptureModal';
 import { UploadProgressBar } from '../components/UploadProgressBar';
 import { usePhotoUploads } from '../hooks/use-photo-uploads';
 import { showToast } from '../components/AppToast';
-import { isValidCoordinate } from '../utils/geo';
 import { fileOrigin, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { safeSecureStore as SecureStore } from '@mercon/mobile-shared/lib/secure-store';
 import { triggerGPayHapticsAndSound } from '../services/sound';
@@ -52,48 +51,6 @@ const GreenCameraPlusIcon = () => (
   </View>
 );
 
-
-// Side Map Tile Box Component (matching Screenshot 2 reference)
-const SideMapTileBox = () => (
-  <View style={styles.sideMapTileContainer}>
-    <Svg width={92} height={92} viewBox="0 0 92 92">
-      {/* Light Greenish Map Land Background */}
-      <Rect width="92" height="92" fill="#E2F4E5" rx={18} />
-
-      {/* Grid Lines & White Road Patterns */}
-      <Path d="M 0 32 L 92 32" stroke="#FFFFFF" strokeWidth={6} />
-      <Path d="M 0 64 L 92 64" stroke="#FFFFFF" strokeWidth={5} />
-      <Path d="M 32 0 L 32 92" stroke="#FFFFFF" strokeWidth={6} />
-      <Path d="M 68 0 L 68 92" stroke="#FFFFFF" strokeWidth={5} />
-      <Path d="M 0 12 L 92 78" stroke="#FFFFFF" strokeWidth={4} />
-
-      {/* Park & Lawn Green Blocks */}
-      <Rect x={6} y={6} width={20} height={20} fill="#C6F6D5" rx={4} />
-      <Rect x={38} y={6} width={24} height={20} fill="#BBF7D0" rx={4} />
-      <Rect x={74} y={6} width={12} height={20} fill="#C6F6D5" rx={3} />
-      <Rect x={6} y={38} width={20} height={20} fill="#BBF7D0" rx={4} />
-      <Rect x={38} y={38} width={24} height={20} fill="#C6F6D5" rx={4} />
-      <Rect x={74} y={38} width={12} height={20} fill="#BBF7D0" rx={3} />
-
-      {/* Soft Pulse Ring Overlay around Location Pin */}
-      <Circle cx={46} cy={44} r={16} fill="rgba(249, 115, 22, 0.12)" />
-      <Circle cx={46} cy={44} r={10} fill="rgba(249, 115, 22, 0.20)" />
-
-      {/* Red/Orange Location Pin Marker */}
-      <G transform="translate(37, 27)">
-        <Path d="M9 0C4.03 0 0 4.03 0 9C0 15.5 9 22 9 22C9 22 18 15.5 18 9C18 4.03 13.97 0 9 0Z" fill="#F95738" />
-        <Circle cx={9} cy={9} r={3.5} fill="#FFFFFF" />
-      </G>
-    </Svg>
-
-    {/* Bottom Left Navigation Arrow Circle Badge Overlay */}
-    <View style={styles.mapTileArrowBadge}>
-      <Svg width={12} height={12} viewBox="0 0 12 12" fill="none" style={{ transform: [{ rotate: '65deg' }] }}>
-        <Path d="M6 1L10.5 10.5L6 8.4L1.5 10.5L6 1Z" fill="#0F172A" />
-      </Svg>
-    </View>
-  </View>
-);
 
 const DeliveryVerificationScreen = () => {
   const router = useRouter();
@@ -422,22 +379,6 @@ const DeliveryVerificationScreen = () => {
     }
   };
 
-  const openNavigation = () => {
-    // Real stop data only (a hard-coded city used to be the fallback, which
-    // sent drivers to the wrong place when a stop had no address).
-    const address = stopAddress(dropoffStop) || stopLabel(dropoffStop) || (dropoffStop && isValidCoordinate(dropoffStop.location_lat, dropoffStop.location_lng) ? `${dropoffStop.location_lat},${dropoffStop.location_lng}` : null);
-    if (!address) {
-      showToast(t('err_no_stop_address', 'This stop has no address yet. Ask your operator.'), 'error');
-      return;
-    }
-    const url = Platform.OS === 'ios'
-      ? `maps://0,0?q=${encodeURIComponent(address)}`
-      : `geo:0,0?q=${encodeURIComponent(address)}`;
-    Linking.openURL(url).catch(() => {
-      Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`);
-    });
-  };
-
   const deliveryLocationName = stopLabel(dropoffStop) || 'Delivery';
   const deliveryLocationAddr = stopAddress(dropoffStop) || '';
 
@@ -459,17 +400,11 @@ const DeliveryVerificationScreen = () => {
           style={{ marginHorizontal: -14 }}
         />
 
-        {/* Location Card (Horizontal Side-by-Side matching Screenshot 2) */}
+        {/* Where this step is: the place only, no map or directions (Mercon office, 31 Dec) */}
         <View style={styles.locationCardHorizontal}>
-          <SideMapTileBox />
-
           <View style={styles.locationRightColumn}>
             <View style={styles.locationTopRow}>
               <Text style={styles.locationSubLabel}>{isReturnDelivery ? t('label_return_delivery_point', 'Return Delivery Point') : t('label_delivery_point', 'Delivery Point')}</Text>
-              <TouchableOpacity style={styles.navigateBlueBtn} activeOpacity={0.8} onPress={openNavigation}>
-                <Send size={12} color="#2563EB" strokeWidth={2.2} />
-                <Text style={styles.navigateBlueBtnText}>{t('action_navigate', 'Navigate')}</Text>
-              </TouchableOpacity>
             </View>
 
             <Text style={styles.locationTitle} numberOfLines={2}>
@@ -653,32 +588,8 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 2,
   },
-  sideMapTileContainer: {
-    position: 'relative',
-    width: 92,
-    height: 92,
-    borderRadius: 18,
-    overflow: 'hidden',
-  },
-  mapTileArrowBadge: {
-    position: 'absolute',
-    bottom: 6,
-    left: 6,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#FFFFFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.15,
-    shadowRadius: 2,
-    elevation: 3,
-  },
   locationRightColumn: {
     flex: 1,
-    marginLeft: 12,
   },
   locationTopRow: {
     flexDirection: 'row',
@@ -702,20 +613,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: '#64748B',
     lineHeight: 15,
-  },
-  navigateBlueBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#EEF2FF',
-    borderRadius: 16,
-    paddingVertical: 5,
-    paddingHorizontal: 12,
-  },
-  navigateBlueBtnText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-    color: '#2563EB',
   },
   mapBoxContainer: {
     borderRadius: 14,

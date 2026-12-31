@@ -9,6 +9,7 @@ export const driverKeys = {
   currentTrip: ['driver', 'trip', 'current'] as const,
   scheduledTrips: ['driver', 'trips', 'scheduled'] as const,
   tripHistory: (limit: number) => ['driver', 'trips', 'history', limit] as const,
+  charges: ['driver', 'trips', 'charges'] as const,
   profile: ['driver', 'profile'] as const,
   notifications: ['driver', 'notifications'] as const,
 };

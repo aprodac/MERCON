@@ -265,6 +265,14 @@ export function getMonthlyDriverPayout(trips: (MobileTrip | null | undefined)[],
   }, 0);
 }
 
+/** One month of the driver's trip pay (GET /mobile/trips/charges); `month` is "2026-09". */
+export interface DriverChargeMonth {
+  month: string;
+  earned: number;
+  trips: number;
+  items: { trip_id: string; ref_id: string | null; day: string; customer: string; lane: string; role: 'driver' | 'co_driver'; amount: number }[];
+}
+
 /** Which proof step a trip screen is collecting. */
 export type EvidenceStage = 'loading' | 'stop' | 'delivery';
 
@@ -354,6 +362,12 @@ export const tripService = {
   async getHistory(limit = 30): Promise<MobileTrip[]> {
     const { data } = await api.get('/mobile/trips/history', { params: { limit } });
     return (data.data ?? []) as MobileTrip[];
+  },
+
+  /** What the driver earned, month by month, newest first (this month is always there). */
+  async getCharges(): Promise<DriverChargeMonth[]> {
+    const { data } = await api.get('/mobile/trips/charges');
+    return (data.data?.months ?? []) as DriverChargeMonth[];
   },
 
   /** Scheduled / assigned trips for the driver. */
