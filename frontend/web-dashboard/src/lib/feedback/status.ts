@@ -1,0 +1,6 @@
+import type { FeedbackItem } from '@/services/feedbackService';
+
+export const feedbackWhen = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+/** Marked fixed, and the sender hasn't said yet whether it works. */
+export const waitsForSender = (f: Pick<FeedbackItem, 'status' | 'confirmed_at'>) => f.status === 'Fixed' && !f.confirmed_at;

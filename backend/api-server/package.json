@@ -117,6 +117,7 @@
     "test:charge-driver-share": "node -r ts-node/register --test src/tests/chargeDriverShare.test.ts",
     "test:overall-trip-sheet": "node -r ts-node/register --test src/tests/overallTripSheet.test.ts",
     "test:truck-search-db": "node -r ts-node/register --test src/tests/truckSearchDb.test.ts",
+    "test:feedback-db": "node -r ts-node/register --test --test-force-exit src/tests/feedbackDb.test.ts",
     "test:truck-handover-db": "node -r ts-node/register --test src/tests/truckHandoverDb.test.ts",
     "test:truck-change-db": "node -r ts-node/register --test src/tests/truckChangeDb.test.ts",
     "test:trip-list-db": "node -r ts-node/register --test src/tests/tripListDb.test.ts"

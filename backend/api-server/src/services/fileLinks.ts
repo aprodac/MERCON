@@ -118,19 +118,21 @@ export async function privateFileNames(names: string[], nowMs: number = Date.now
     const batch = unknown.slice(i, i + 200);
     const endsWith = batch.map((n) => ({ file_url: { endsWith: `/${n}` } }));
     const notPublic = { entity_type: { notIn: PUBLIC_DOCUMENT_ENTITY_TYPES } };
-    const [docs, pages, imports, feedback] = await Promise.all([
+    const shots = { screenshots: { hasSome: batch.map((n) => `/uploads/${n}`) } };
+    const [docs, pages, imports, feedback, replies] = await Promise.all([
       prisma.document.findMany({ where: { ...notPublic, OR: endsWith }, select: { file_url: true } }),
       prisma.documentFile.findMany({ where: { document: notPublic, OR: endsWith }, select: { file_url: true } }),
       prisma.documentImportItem.findMany({ where: { OR: endsWith }, select: { file_url: true } }),
       // Feedback screenshots show whatever was on the sender's screen (customers, money).
-      prisma.feedback.findMany({ where: { screenshots: { hasSome: batch.map((n) => `/uploads/${n}`) } }, select: { screenshots: true } }),
+      prisma.feedback.findMany({ where: shots, select: { screenshots: true } }),
+      prisma.feedbackMessage.findMany({ where: shots, select: { screenshots: true } }),
     ]);
     const found = new Set<string>();
     for (const row of [...docs, ...pages, ...imports]) {
       const name = uploadFileName(row.file_url) ?? row.file_url.split('/').pop() ?? '';
       if (name) found.add(name);
     }
-    for (const url of feedback.flatMap((f) => f.screenshots)) {
+    for (const url of [...feedback, ...replies].flatMap((f) => f.screenshots)) {
       const name = uploadFileName(url);
       if (name) found.add(name);
     }

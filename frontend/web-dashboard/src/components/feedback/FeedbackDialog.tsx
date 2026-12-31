@@ -13,6 +13,7 @@ import { extractApiErrorMessage } from '@/lib/api';
 import {
   FEEDBACK_EVENT, MAX_SHOTS, canvasFromFile, captureScreen, newShot, shotToBlob, type Point, type Shot,
 } from '@/lib/feedback/feedback';
+import { recentErrors, type RecentError } from '@/lib/feedback/recentErrors';
 import { cn } from '@/lib/utils';
 import { feedbackService } from '@/services/feedbackService';
 import ShotCanvas from './ShotCanvas';
@@ -33,6 +34,7 @@ export default function FeedbackDialog() {
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [page, setPage] = useState({ path: '', title: '' });
+  const [errors, setErrors] = useState<RecentError[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const busy = useRef(false);
@@ -43,6 +45,7 @@ export default function FeedbackDialog() {
     if (busy.current) return;
     busy.current = true;
     setPage({ path: window.location.pathname + window.location.search, title: title.current || findActiveEntry([...NAV_PAGES, ...SETTINGS_PAGES], window.location.pathname)?.label || '' });
+    setErrors(recentErrors());
     setPhase('capturing');
     const picture = await captureScreen();
     const first = picture ? newShot(picture) : null;
@@ -109,6 +112,7 @@ export default function FeedbackDialog() {
         page_path: page.path,
         page_title: page.title,
         screenshots: await Promise.all(shots.map(shotToBlob)),
+        errors,
       });
       qc.invalidateQueries({ queryKey: ['feedback'] });
       toast.success(`Thank you! Feedback #${item.number} sent.`, { action: { label: 'See status', onClick: () => navigate('/feedback') } });
@@ -191,6 +195,8 @@ export default function FeedbackDialog() {
             placeholder="What happened, or what would you like?"
             className="min-h-20 max-h-40"
           />
+
+          {errors.length > 0 && <p className="text-xs text-muted-foreground">Something failed here a moment ago. The error details are sent along, so you don't have to explain them.</p>}
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />

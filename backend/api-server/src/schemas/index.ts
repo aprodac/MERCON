@@ -847,6 +847,15 @@ export const updateErrorEventBody = z.object({
 
 const optionalText = (max: number) => z.string().trim().max(max).optional().transform((v) => v || undefined);
 
+const feedbackError = z.object({
+  at: z.string().datetime(),
+  route: z.string().max(300),
+  message: z.string().max(500),
+  request: z.string().max(300).optional(),
+  status: z.number().int().optional(),
+  ref: z.string().max(100).optional(),
+});
+
 /** Multipart fields of POST /feedback; the screenshots come as files. */
 export const createFeedbackBody = z.object({
   message: z.string().trim().min(1).max(4000),
@@ -854,6 +863,8 @@ export const createFeedbackBody = z.object({
   page_title: optionalText(200),
   browser: optionalText(300),
   screen_size: optionalText(40),
+  // JSON text. Extra help only, so anything unreadable is dropped and the feedback still goes through.
+  errors: z.preprocess((v) => { try { return JSON.parse(String(v)); } catch { return undefined; } }, z.array(feedbackError).max(10).optional()).catch(undefined),
 });
 
 export const feedbackStatus = z.enum(['Open', 'Acknowledged', 'Fixed']);
@@ -864,9 +875,11 @@ export const feedbackListQuery = z.object({
   status: feedbackStatus.optional(),
 });
 
-export const updateFeedbackBody = z
-  .object({ status: feedbackStatus.optional(), reply: z.string().trim().max(2000).optional() })
-  .refine((b) => b.status !== undefined || b.reply !== undefined, 'Nothing to change');
+/** A reply, a status step, or both. Open/Acknowledged/Fixed are Linaul's; Confirmed/Reopened the sender's. */
+export const feedbackMessageBody = z.object({
+  message: z.string().trim().max(4000).default(''),
+  event: z.enum(['Open', 'Acknowledged', 'Fixed', 'Confirmed', 'Reopened']).optional(),
+});
 
 export const clientErrorBody = z.object({
   message: z.string().trim().min(1).max(2000),
