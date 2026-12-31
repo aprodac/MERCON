@@ -3,6 +3,7 @@ import { AlertCircle, AlertTriangle, BookOpenCheck, Building2, CalendarClock, Ch
 
 import { Card } from '@/components/ui/card';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
+import { periodDays, periodMonths, type TripPeriod } from '@/lib/finance/billPeriod';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import type { DraftIssue, DraftTotals } from '@/lib/finance/invoiceDraft';
 import { cn } from '@/lib/utils';
@@ -64,6 +65,7 @@ function Row({ label, value, dot, className, strong }: { label: ReactNode; value
  */
 export function InvoiceEditorRail({
   totals,
+  period,
   dueDate,
   dueInDays,
   customer,
@@ -71,6 +73,8 @@ export function InvoiceEditorRail({
   issues,
 }: {
   totals: DraftTotals;
+  /** The days the trips on the invoice cover. */
+  period: TripPeriod;
   dueDate: string;
   dueInDays: number | null;
   customer: CustomerPosition | null;
@@ -108,6 +112,13 @@ export function InvoiceEditorRail({
             )}
           </p>
         </div>
+
+        {periodMonths(period) && (
+          <div className="text-xs">
+            <p className="font-medium text-foreground">{periodMonths(period)}</p>
+            <p className="text-[11px] text-muted-foreground">Trips {periodDays(period)}</p>
+          </div>
+        )}
 
         {/* What the total is made of: freight vs VAT */}
         {totals.total > 0.005 && (

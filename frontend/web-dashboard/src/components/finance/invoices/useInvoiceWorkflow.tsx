@@ -16,6 +16,7 @@ import { useAgeingDocuments } from '@/hooks/useAgeingWorkspace';
 import { financeService } from '@/services/financeService';
 import { settingsService } from '@/services/settingsService';
 import { dueDateFor, duplicableLines } from '@/lib/finance/invoices';
+import { invoiceDocument } from '@/lib/finance/settlement';
 import { formatMoney } from '@/lib/finance/format';
 import { SendInvoiceSheet, type InvoiceContact } from './SendInvoiceSheet';
 import { IssueInvoiceDialog } from './InvoiceLedgerSetup';
@@ -65,7 +66,7 @@ export function useInvoiceWorkflow(opts: { onDeleted?: (id: string) => void } = 
   const today = asOfPresetDate('today');
 
   const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const [collectFor, setCollectFor] = useState<string | null>(null);
+  const [collectFor, setCollectFor] = useState<Invoice | null>(null);
   const [remindFor, setRemindFor] = useState<ReminderCustomer | null>(null);
   const [sendInvoice, setSendInvoice] = useState<Invoice | null>(null);
   const [printInvoice, setPrintInvoice] = useState<Invoice | null>(null);
@@ -122,7 +123,7 @@ export function useInvoiceWorkflow(opts: { onDeleted?: (id: string) => void } = 
           setCreditFor(inv);
           return;
         case 'record_payment':
-          setCollectFor(inv.customerId);
+          setCollectFor(inv);
           return;
         case 'remind': {
           const c = contactOf(inv);
@@ -213,7 +214,7 @@ export function useInvoiceWorkflow(opts: { onDeleted?: (id: string) => void } = 
         open={collectFor !== null}
         onOpenChange={(o) => !o && setCollectFor(null)}
         documents={docs}
-        initialPartyId={collectFor ?? undefined}
+        invoice={collectFor && invoiceDocument(collectFor, today)}
         onSuccess={refresh}
       />
 

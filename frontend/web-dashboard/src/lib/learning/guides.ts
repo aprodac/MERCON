@@ -260,7 +260,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     tasks: [
       { title: 'Bill a month of trips', steps: ['Click Bill a month.', 'Pick the month, and Monthly, Extra or Both.', 'Choose the customers. Click Trips to leave out single trips.', 'Create the drafts, check each one and approve it.'] },
-      { title: 'Record a payment', steps: ['Open the invoice.', 'Click Record payment.', 'Enter the amount, the date and the bank or cash account.', 'Save. The balance goes down.'] },
+      { title: 'Record a payment', steps: ['Open the invoice and click Record payment. It shows that invoice only.', 'Enter less if the customer paid a part.', 'If they paid more invoices together, click Add another invoice.', 'Choose the date and the bank or cash account, and save.'] },
       { title: 'Fix an approved invoice', steps: ['An approved invoice can’t be edited.', 'To take back part or all of it, make a credit note from the invoice.'] },
     ],
     words: [['Draft', 'Not final yet. You can still change or delete it.'], ['Approve', 'Makes the invoice final and records it in the accounts.'], ['Balance', 'What is still to be paid.'], ['Void', 'Cancelled, but kept in the list.'], ['VAT', 'Value added tax, 15% in Saudi Arabia.']],

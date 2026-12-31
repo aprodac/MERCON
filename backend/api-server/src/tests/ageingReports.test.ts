@@ -11,6 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { prisma } from '../db';
 import { getAPAgeing, getARAgeing } from '../controllers/ageingReportsController';
+import { getInvoiceById, getInvoices } from '../controllers/invoiceController';
 
 test('Ageing Reports API Engine & Historical As-Of Test Suite', async (t) => {
   let provider: any;
@@ -18,6 +19,7 @@ test('Ageing Reports API Engine & Historical As-Of Test Suite', async (t) => {
   let bill1: any;
   let bill2: any;
   let invoice1: any;
+  const trips: string[] = [];
 
   t.before(async () => {
     const ts = Date.now();
@@ -109,6 +111,9 @@ test('Ageing Reports API Engine & Historical As-Of Test Suite', async (t) => {
   });
 
   t.after(async () => {
+    if (invoice1) await prisma.creditNote.deleteMany({ where: { invoiceId: invoice1.id } });
+    if (trips.length) await prisma.invoiceLine.deleteMany({ where: { invoiceId: invoice1.id } });
+    if (trips.length) await prisma.trip.deleteMany({ where: { id: { in: trips } } });
     if (bill1) await prisma.billPayment.deleteMany({ where: { billId: bill1.id } });
     if (bill1) await prisma.bill.delete({ where: { id: bill1.id } });
     if (bill2) await prisma.bill.delete({ where: { id: bill2.id } });
@@ -197,5 +202,45 @@ test('Ageing Reports API Engine & Historical As-Of Test Suite', async (t) => {
     assert.ok(resData.data.summary);
     assert.ok(resData.data.grand_total);
     assert.equal(resData.data.grand_total.total, 1500);
+  });
+
+  await t.test('an invoice says which days its trips cover, by the day they loaded in Riyadh', async () => {
+    // 21:30 UTC on 31 July is 1 August in Riyadh
+    for (const [i, start] of ['2026-07-31T21:30:00Z', '2026-06-10T08:00:00Z'].entries()) {
+      const trip = await prisma.trip.create({ data: { customerId: customer.id, ref_id: `TRP-AG-${Date.now()}-${i}`, status: 'Completed', planned_start: new Date(start), billing_amount: 100 } });
+      trips.push(trip.id);
+      // Two lines for one trip (freight and an extra charge) count it once
+      await prisma.invoiceLine.createMany({ data: [1, 2].map(() => ({ invoiceId: invoice1.id, tripId: trip.id, description: 'Trip', rate: 50, amount: 50 })) });
+    }
+    let r: any = null;
+    await getARAgeing({ query: { as_of: '2026-08-31', customer_id: customer.id, include_invoices: 'true' } } as any, { json: (d: any) => (r = d) } as any);
+    const inv = r.data.rows[0].invoices[0];
+    assert.deepEqual([inv.trips_from, inv.trips_to, inv.trip_count], ['2026-06-10', '2026-08-01', 2]);
+    assert.deepEqual([inv.invoice_total, inv.paid, inv.credited], [1500, 0, 0]);
+
+    let one: any = null;
+    await getInvoiceById({ params: { id: invoice1.id } } as any, { json: (d: any) => (one = d) } as any);
+    assert.deepEqual([one.data.trips_from, one.data.trips_to, one.data.trip_count], ['2026-06-10', '2026-08-01', 2]);
+
+    let list: any = null;
+    await getInvoices({ query: { customer_id: customer.id } } as any, { json: (d: any) => (list = d) } as any);
+    assert.deepEqual([list.data[0].trips_from, list.data[0].trips_to, list.data[0].trip_count], ['2026-06-10', '2026-08-01', 2]);
+  });
+
+  await t.test('a credit note used on the invoice lowers what it still owes, from its date on', async () => {
+    await prisma.creditNote.create({
+      data: {
+        ref_id: `CN-${Date.now()}`, invoiceId: invoice1.id, customerId: customer.id, credit_date: new Date('2026-08-20T00:00:00Z'), reason: 'test', status: 'Issued',
+        subtotal: 200, tax_amount: 0, total_amount: 200, applied_amount: 200, refunded_amount: 0, remaining_amount: 0,
+        applications: { create: { invoiceId: invoice1.id, amount: 200, applied_date: new Date('2026-08-20T00:00:00Z') } },
+      },
+    });
+    const total = async (as_of: string) => {
+      let r: any = null;
+      await getARAgeing({ query: { as_of, customer_id: customer.id } } as any, { json: (d: any) => (r = d) } as any);
+      return r.data.grand_total.total;
+    };
+    assert.equal(await total('2026-08-19'), 1500);
+    assert.equal(await total('2026-08-31'), 1300);
   });
 });

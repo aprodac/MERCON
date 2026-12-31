@@ -885,6 +885,12 @@ export interface Invoice {
   trips?: any[];
   journalEntryId?: string | null;
   journalEntry?: JournalEntry | null;
+  /** First and last loading day (YYYY-MM-DD) of the trips it bills, and how many; null / 0 without trips. */
+  trips_from?: string | null;
+  trips_to?: string | null;
+  trip_count?: number;
+  /** The customer's purchase order number. */
+  po_number?: string | null;
   /** Shown on the printed invoice. */
   notes?: string | null;
   terms?: string | null;

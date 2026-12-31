@@ -10,6 +10,7 @@ import { JournalLinesTable } from '@/components/finance/kit/JournalLinesTable';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
 import { financeService, type CreditNote, type InvoiceActivity } from '@/services/financeService';
 import { dueText, invoiceState, paidShare } from '@/lib/finance/invoices';
+import { periodDays, periodMonths, tripDay, tripsText } from '@/lib/finance/billPeriod';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
 import { InvoiceActions, InvoiceStateChip } from './InvoiceActions';
@@ -170,6 +171,11 @@ export function InvoiceRecord({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <Link to={`/customers/${inv.customerId}`} className="text-sm font-medium text-foreground hover:underline">{inv.customer?.name}</Link>
+            {periodMonths(inv) && (
+              <p className="text-xs text-muted-foreground">
+                <span className="font-medium text-foreground">{periodMonths(inv)}</span> · trips {periodDays(inv)} · {tripsText(inv.trip_count ?? 0)}
+              </p>
+            )}
             <p className="fin-num text-xl font-semibold leading-tight">
               <span className="mr-1 text-xs font-medium text-muted-foreground">{cur()}</span>
               {formatMoney(state === 'paid' || state === 'draft' || state === 'void' ? inv.total_amount : inv.balance_due)}
@@ -200,6 +206,9 @@ export function InvoiceRecord({
               <Info label="Due date">{inv.due_date ? formatDate(inv.due_date) : '—'}</Info>
               <Info label="Terms">{inv.customer?.payment_terms || '—'}</Info>
               <Info label="VAT rate">{n(inv.tax_rate)}%</Info>
+              {inv.trips_from && <Info label="First trip">{formatDate(inv.trips_from)}</Info>}
+              {inv.trips_to && <Info label="Last trip">{formatDate(inv.trips_to)}</Info>}
+              {inv.po_number && <Info label="PO number">{inv.po_number}</Info>}
             </div>
             {lines.some((l) => l.tripId) && (
               <div className="flex justify-end">
@@ -224,6 +233,7 @@ export function InvoiceRecord({
                         {l.trip && (
                           <Link to={`/trips/${l.trip.id}`} className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:underline">
                             <Truck className="size-3" /> {l.trip.ref_id}
+                            {tripDay(l.trip) && ` · ${formatDate(tripDay(l.trip))}`}
                             {l.trip.awb_number && ` · AWB ${l.trip.awb_number}`}
                           </Link>
                         )}
