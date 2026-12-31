@@ -11,6 +11,9 @@ export interface LayoutMeta {
   hideBackButton?: boolean;
   hideHeader?: boolean;
   onBackClick?: () => void;
+  /** Parent page: the top bar's Back button shows its name and always goes there. */
+  backTo?: string;
+  backLabel?: string;
   /** When true, the AppShell content area switches to overflow-hidden for a locked one-page viewport */
   fixedViewport?: boolean;
   /** A slimmer header (≈56 px) for pages that need the height, e.g. Create Trip. */
@@ -71,6 +74,8 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
         prev.pageTitle === m.pageTitle &&
         prev.actions === m.actions &&
         prev.onBackClick === m.onBackClick &&
+        prev.backTo === m.backTo &&
+        prev.backLabel === m.backLabel &&
         prev.fixedViewport === m.fixedViewport &&
         prev.compactHeader === m.compactHeader
       ) {

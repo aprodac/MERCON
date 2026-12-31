@@ -17,6 +17,9 @@ interface DashboardLayoutProps {
   hideBackButton?: boolean;
   hideHeader?: boolean;
   onBackClick?: () => void;
+  /** Parent page: the top bar's Back button shows its name and always goes there. */
+  backTo?: string;
+  backLabel?: string;
   fixedViewport?: boolean;
   compactHeader?: boolean;
   children: React.ReactNode;
@@ -33,6 +36,8 @@ export default function DashboardLayout({
   hideBackButton,
   hideHeader,
   onBackClick,
+  backTo,
+  backLabel,
   fixedViewport,
   compactHeader,
   children,
@@ -44,9 +49,9 @@ export default function DashboardLayout({
   // eslint-disable-next-line react-hooks/rules-of-hooks
   useEffect(() => {
     if (isInsideShell) {
-      setMeta({ active, title, icon, breadcrumb, pageTitle, pageSub, actions, hideBackButton, hideHeader, onBackClick, fixedViewport, compactHeader });
+      setMeta({ active, title, icon, breadcrumb, pageTitle, pageSub, actions, hideBackButton, hideHeader, onBackClick, backTo, backLabel, fixedViewport, compactHeader });
     }
-  }, [isInsideShell, active, title, icon, breadcrumb, pageSub, hideBackButton, hideHeader, onBackClick, fixedViewport, compactHeader]);
+  }, [isInsideShell, active, title, icon, breadcrumb, pageSub, hideBackButton, hideHeader, onBackClick, backTo, backLabel, fixedViewport, compactHeader]);
 
   if (isInsideShell) {
     // Shell is already rendering the sidebar/header — just return the content.
@@ -54,7 +59,7 @@ export default function DashboardLayout({
   }
 
   // ── Standalone mode (fallback): render the full shell inline ────────────
-  return <StandaloneShell {...{ active, title, icon, breadcrumb, pageTitle, pageSub, actions, hideBackButton, onBackClick, children }} />;
+  return <StandaloneShell {...{ active, title, icon, breadcrumb, pageTitle, pageSub, actions, hideBackButton, onBackClick, backTo, backLabel, children }} />;
 }
 
 /** Full standalone shell — only used when AppShell is not the parent route. */
@@ -65,6 +70,8 @@ function StandaloneShell({
   breadcrumb,
   hideBackButton,
   onBackClick,
+  backTo,
+  backLabel,
   children,
 }: DashboardLayoutProps) {
   const location = useLocation();
@@ -107,6 +114,8 @@ function StandaloneShell({
           breadcrumb={breadcrumb}
           hideBackButton={hideBackButton}
           onBackClick={onBackClick}
+          backTo={backTo}
+          backLabel={backLabel}
           onMenuClick={() => setSidebarOpen(true)}
         />
         <div className="flex-1 overflow-y-auto overflow-x-hidden min-h-0 relative pt-4 sm:pt-6 bg-[#F8FAFC]">

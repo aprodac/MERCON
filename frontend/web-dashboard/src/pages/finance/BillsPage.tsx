@@ -237,11 +237,7 @@ export default function BillsPage() {
   return (
     <DashboardLayout active="finance" title="Bills" fixedViewport>
       <div className="p-4 flex flex-col flex-1 min-h-0 gap-3 overflow-hidden h-full max-md:overflow-y-auto max-md:h-auto max-w-7xl mx-auto w-full">
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-[#3E3C3D]">Bills</h1>
-            <p className="text-sm text-muted-foreground">Vendor/provider costs, approvals & accounts payable</p>
-          </div>
+        <div className="flex flex-col sm:flex-row sm:justify-end items-start sm:items-center gap-4">
           <Button onClick={() => navigate('/finance/bills/new')} className="bg-[#FA634E] hover:bg-[#e0523d] text-white shadow-xs font-medium">
             <Plus className="w-4 h-4 mr-2" />
             New Bill

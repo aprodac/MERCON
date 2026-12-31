@@ -123,7 +123,7 @@ export function PeriodDetailsCard({
         {/* Quick Navigation Links */}
         <div className="pt-2 border-t border-border dark:border-border space-y-1">
           <Link
-            to={`/finance/reports/trial-balance?period_id=${selectedPeriod.id}`}
+            to={`/finance/trial-balance?period_id=${selectedPeriod.id}`}
             className="flex items-center justify-between text-xs text-[#FA634E] hover:underline font-semibold py-1"
           >
             <span>Trial balance for this period</span>

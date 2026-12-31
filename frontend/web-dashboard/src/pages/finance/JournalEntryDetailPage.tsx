@@ -147,7 +147,7 @@ export default function JournalEntryDetailPage() {
 
   if (isLoading) {
     return (
-      <DashboardLayout active="finance" title="Journal Entry Details">
+      <DashboardLayout active="finance" backTo="/finance/journal-entries" backLabel="Journal entries" title="Journal Entry Details">
         <div className="p-8 max-w-6xl mx-auto space-y-4">
           <div className="h-8 w-64 bg-muted rounded-lg animate-pulse" />
           <div className="h-32 bg-muted rounded-xl animate-pulse" />
@@ -159,7 +159,7 @@ export default function JournalEntryDetailPage() {
 
   if (isError || !entry) {
     return (
-      <DashboardLayout active="finance" title="Journal Entry Details">
+      <DashboardLayout active="finance" backTo="/finance/journal-entries" backLabel="Journal entries" title="Journal Entry Details">
         <div className="p-12 max-w-xl mx-auto text-center space-y-4">
           <AlertTriangle className="w-12 h-12 text-rose-500 mx-auto" />
           <h2 className="text-xl font-bold text-foreground">Journal Entry Not Found</h2>
@@ -192,18 +192,11 @@ export default function JournalEntryDetailPage() {
   const isClosedPeriod = entry.period?.status !== 'Open';
 
   return (
-    <DashboardLayout active="finance" title={`JE - ${entry.ref_id || entry.id}`}>
-      <div className="p-6 max-w-7xl mx-auto">
+    <DashboardLayout active="finance" backTo="/finance/journal-entries" backLabel="Journal entries" title={`JE - ${entry.ref_id || entry.id}`}>
+      <div className="p-6 max-w-7xl mx-auto space-y-4">
         <RecordLayout
-          crumbs={[
-            { label: 'Journal Entries', to: '/finance/journal-entries' },
-            { label: entry.ref_id || `JE-${entry.id.slice(0, 6)}` },
-          ]}
           title={
             <div className="flex items-center gap-3">
-              <span className="font-mono text-2xl font-bold text-foreground .fin-num">
-                {entry.ref_id || `JE-${entry.id.slice(0, 6)}`}
-              </span>
               <StatusPill kind="journal" status={entry.status} />
               {renderSourceBadge(entry.source_type, entry.source_id)}
             </div>

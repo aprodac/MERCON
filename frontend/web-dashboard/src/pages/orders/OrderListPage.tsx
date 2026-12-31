@@ -125,11 +125,7 @@ export default function OrderListPage() {
   return (
     <DashboardLayout active="/orders" title="Orders">
       <div className="px-4 sm:px-6 pb-8 w-full flex flex-col gap-5 animate-fade-in">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-50">Orders</h1>
-            <p className="text-sm text-slate-500">One customer order, several services: trucks, equipment and people.</p>
-          </div>
+        <div className="flex flex-wrap items-center justify-end gap-3">
           <div className="flex gap-2">
             <Button variant="outline" className="gap-1.5" onClick={exportCsv}><Download className="h-4 w-4" /> Export</Button>
             <Button onClick={() => navigate('/orders/new')} className="gap-1.5"><Plus className="h-4 w-4" /> New order</Button>
