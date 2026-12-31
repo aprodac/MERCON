@@ -1293,6 +1293,8 @@ export interface LearningStep {
   /** Seconds from the start. */
   at: number;
   title: string;
+  /** The button or box on the page it is about: a `find` of that page's guide. */
+  part?: string;
 }
 
 export interface LearningVideo {

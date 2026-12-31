@@ -886,7 +886,7 @@ const learningFields = z.object({
   description: z.string().trim().max(2000),
   app: z.enum(LEARNING_APPS),
   pages: z.array(z.string().regex(/^[a-z0-9-]{1,60}$/)).max(40),
-  steps: z.array(z.object({ at: z.number().int().min(0).max(86400), title: z.string().trim().min(1).max(200) })).max(60),
+  steps: z.array(z.object({ at: z.number().int().min(0).max(86400), title: z.string().trim().min(1).max(200), part: z.string().trim().min(1).max(100).optional() })).max(60),
 });
 
 /** A multipart field holding JSON. */

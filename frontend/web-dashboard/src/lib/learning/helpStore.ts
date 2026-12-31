@@ -5,23 +5,33 @@ import { authStore } from '@/store/authStore';
 interface HelpState {
   open: boolean;
   videoId: string | null;
+  /** Second to start the open video at. */
+  videoAt: number;
   /** Page being walked through; starts once the user is on it. */
   tour: string | null;
+  /** Begin the walkthrough at this button, and offer the way back to the video it came from. */
+  tourPart: string | null;
+  tourFrom: { videoId: string; at: number } | null;
+  /** One button lit up beside the open panel. A new object each time, so asking twice lights it twice. */
+  spot: { page: string; part: string } | null;
 }
 
-let state: HelpState = { open: false, videoId: null, tour: null };
+let state: HelpState = { open: false, videoId: null, videoAt: 0, tour: null, tourPart: null, tourFrom: null, spot: null };
 const listeners = new Set<() => void>();
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 const set = (next: Partial<HelpState>) => { state = { ...state, ...next }; listeners.forEach((l) => l()); };
 
 export const useHelp = () => useSyncExternalStore(subscribe, () => state);
 
-export const openHelp = (videoId: string | null = null) => set({ open: true, videoId });
-export const closeHelp = () => set({ open: false, videoId: null });
+export const openHelp = (videoId: string | null = null, videoAt = 0) => set({ open: true, videoId, videoAt, spot: null });
+export const closeHelp = () => set({ open: false, videoId: null, spot: null });
 export const toggleHelp = () => (state.open ? closeHelp() : openHelp());
 /** The panel makes the page narrower and covers it on phones, so it closes for the walkthrough. */
-export const startTour = (pageId: string) => set({ open: false, videoId: null, tour: pageId });
-export const endTour = () => set({ tour: null });
+export const startTour = (pageId: string, tourPart: string | null = null, tourFrom: HelpState['tourFrom'] = null) =>
+  set({ open: false, videoId: null, spot: null, tour: pageId, tourPart, tourFrom });
+export const endTour = () => set({ tour: null, tourPart: null, tourFrom: null });
+export const showSpot = (page: string, part: string) => set({ spot: { page, part } });
+export const hideSpot = () => set({ spot: null });
 
 // ── First steps, per user on this browser (like pins and recent pages) ──
 const key = () => `mercon_first_steps_${(authStore.getUser() as { id?: string } | null)?.id ?? 'anon'}`;

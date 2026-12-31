@@ -1,21 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
-import { X } from 'lucide-react';
+import { ArrowLeft, Play, X } from 'lucide-react';
 import Btn from '@/components/ui/Btn';
+import { cn } from '@/lib/utils';
 import { findPart } from '@/lib/learning/findPart';
 import { PAGE_GUIDES, type GuidePart } from '@/lib/learning/guides';
 import { endTour, markSeen, openHelp, useHelp } from '@/lib/learning/helpStore';
-import { helpPageFor } from '@/lib/learning/learning';
+import { clipFor, helpPageFor } from '@/lib/learning/learning';
+import { useLearningVideos } from '@/lib/learning/useLearningVideos';
+import { usePartBox } from '@/lib/learning/usePartBox';
+import ClipPlayer from './ClipPlayer';
 
-const CARD_WIDTH = 320;
+const CARD_WIDTH = 340;
+const CLIP_WIDTH = 480;
 const GAP = 14;
 const LOAD_WAIT = 4000;
 
 /** Goes round the open page: lights up one button at a time and says what it does. Nothing can be clicked by accident. */
 export default function Walkthrough() {
   const { pathname } = useLocation();
-  const { tour } = useHelp();
+  const { tour, tourPart } = useHelp();
   const page = helpPageFor(pathname);
   const here = !!tour && page?.id === tour && page.path === pathname;
   const started = useRef<string | null>(null);
@@ -30,15 +35,17 @@ export default function Walkthrough() {
     return () => clearTimeout(t);
   }, [here, tour]);
 
-  return here ? createPortal(<Tour key={tour} pageId={tour} label={page.label} />, document.body) : null;
+  return here ? createPortal(<Tour key={`${tour} ${tourPart}`} pageId={tour} label={page.label} />, document.body) : null;
 }
 
 function Tour({ pageId, label }: { pageId: string; label: string }) {
   const guide = PAGE_GUIDES[pageId];
+  const { tourPart, tourFrom } = useHelp();
+  const { videos } = useLearningVideos();
+  const [watching, setWatching] = useState(false);
   // Parts the user can see now: some buttons only show with data, or for some people.
   const [parts, setParts] = useState<GuidePart[] | null>(null);
   const [index, setIndex] = useState(-1);
-  const [box, setBox] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
   const card = useRef<HTMLDivElement>(null);
   const [cardHeight, setCardHeight] = useState(180);
 
@@ -47,34 +54,26 @@ function Tour({ pageId, label }: { pageId: string; label: string }) {
     const until = Date.now() + LOAD_WAIT;
     const look = () => {
       const found = all.filter((p) => findPart(p.find));
-      if (found.length < all.length && Date.now() < until) return;
+      const enough = tourPart ? found.some((p) => p.find === tourPart) : found.length === all.length;
+      if (!enough && Date.now() < until) return;
       setParts(found);
+      if (tourPart) setIndex(found.findIndex((p) => p.find === tourPart));
       clearInterval(timer);
     };
     const timer = setInterval(look, 200);
     return () => clearInterval(timer);
-  }, [guide]);
+  }, [guide, tourPart]);
 
   const total = parts?.length ?? 0;
   const done = index >= total;
   const part = parts?.[index];
+  const box = usePartBox(part?.find);
+  const clip = part && clipFor(pageId, part.find, videos);
 
-  // Follows the button while the page scrolls or loads.
-  useEffect(() => {
-    if (!part) { setBox(null); return; }
-    findPart(part.find)?.scrollIntoView({ block: 'center', inline: 'nearest' });
-    let last = '';
-    const follow = () => {
-      const r = findPart(part.find)?.getBoundingClientRect();
-      const next = r ? { top: r.top - 6, left: r.left - 6, width: r.width + 12, height: r.height + 12 } : null;
-      if (JSON.stringify(next) !== last) { last = JSON.stringify(next); setBox(next); }
-    };
-    follow();
-    const timer = setInterval(follow, 120);
-    return () => clearInterval(timer);
-  }, [part]);
+  useEffect(() => setWatching(false), [index]);
 
-  const finish = useCallback(() => { markSeen(pageId); endTour(); }, [pageId]);
+  // Someone who came to see one button has not been round the page.
+  const finish = useCallback(() => { if (!tourPart) markSeen(pageId); endTour(); }, [pageId, tourPart]);
   const next = useCallback(() => { if (parts) { if (index >= total) finish(); else setIndex(index + 1); } }, [parts, index, total, finish]);
   const back = useCallback(() => setIndex((i) => Math.max(-1, i - 1)), []);
 
@@ -94,9 +93,9 @@ function Tour({ pageId, label }: { pageId: string; label: string }) {
   useEffect(() => {
     card.current?.focus();
     if (card.current) setCardHeight(card.current.offsetHeight);
-  }, [index, box, parts]);
+  }, [index, box, parts, watching]);
 
-  const width = Math.min(CARD_WIDTH, window.innerWidth - 24);
+  const width = Math.min(watching ? CLIP_WIDTH : CARD_WIDTH, window.innerWidth - 24);
   const clamp = (n: number, max: number) => Math.max(12, Math.min(n, max));
   let place = { left: (window.innerWidth - width) / 2, top: (window.innerHeight - cardHeight) / 2 };
   if (box) {
@@ -113,9 +112,9 @@ function Tour({ pageId, label }: { pageId: string; label: string }) {
   return (
     <div data-tour className="fixed inset-0 z-[100000]">
       {box ? (
-        <div className="pointer-events-none absolute rounded-xl ring-2 ring-brand transition-all duration-200" style={{ ...box, boxShadow: '0 0 0 9999px rgba(15,23,42,.6)' }} />
+        <div className="pointer-events-none absolute rounded-xl ring-[3px] ring-brand transition-all duration-200" style={{ ...box, boxShadow: '0 0 0 9999px rgba(62,60,61,.7)' }} />
       ) : (
-        <div className="absolute inset-0 bg-slate-900/60" />
+        <div className="absolute inset-0 bg-charcoal/70" />
       )}
       <div
         ref={card}
@@ -126,6 +125,11 @@ function Tour({ pageId, label }: { pageId: string; label: string }) {
         style={{ ...place, width }}
         className="absolute rounded-2xl border border-black/[0.06] bg-card p-4 shadow-2xl outline-none dark:border-white/10"
       >
+        {total > 0 && (
+          <div aria-hidden="true" className="mb-3 flex gap-1">
+            {parts!.map((p, i) => <span key={p.find} className={cn('h-1 flex-1 rounded-full transition-colors', i <= index ? 'bg-brand' : 'bg-muted-foreground/20')} />)}
+          </div>
+        )}
         <div className="mb-1.5 flex items-start justify-between gap-2">
           <h2 className="text-base font-bold text-foreground">{index < 0 ? label : done ? 'That’s this page' : part?.find.replace(/[(,]\s*$/, '').trim()}</h2>
           <button type="button" onClick={endTour} aria-label="Stop the walkthrough" className="-mr-1 -mt-1 grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"><X size={16} /></button>
@@ -133,6 +137,19 @@ function Tour({ pageId, label }: { pageId: string; label: string }) {
         <p aria-live="polite" className="text-sm leading-relaxed text-muted-foreground">
           {index < 0 ? guide?.about : done ? 'Click Help at the top of any page for its steps, videos and word list.' : part?.text}
         </p>
+        {clip && (watching ? (
+          <div className="mt-3"><ClipPlayer key={part.find} clip={clip} /></div>
+        ) : (
+          <button type="button" onClick={() => setWatching(true)} className="mt-3 flex w-full cursor-pointer items-center gap-2.5 rounded-xl bg-brand/10 px-3 py-2 text-left text-sm font-bold text-brand transition-colors hover:bg-brand/15">
+            <span className="grid size-7 shrink-0 place-items-center rounded-full bg-brand text-white"><Play size={12} fill="currentColor" /></span>
+            Watch this part
+          </button>
+        ))}
+        {tourFrom && (
+          <button type="button" onClick={() => { endTour(); openHelp(tourFrom.videoId, tourFrom.at); }} className="mt-3 inline-flex cursor-pointer items-center gap-1.5 rounded-lg text-sm font-semibold text-brand hover:underline">
+            <ArrowLeft size={14} /> Back to the video
+          </button>
+        )}
         <div className="mt-4 flex items-center gap-2">
           <span className="flex-1 text-xs text-muted-foreground">{index >= 0 && !done ? `${index + 1} of ${total}` : ''}</span>
           {index >= 0 && !done && <Btn label="Back" variant="ghost" size="sm" onClick={back} />}

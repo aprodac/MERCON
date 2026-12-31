@@ -12,6 +12,7 @@ import { KeyboardShortcutsModal } from '@/components/ui/KeyboardShortcutsModal';
 import CommandPalette from './CommandPalette';
 import HelpPanel from '@/components/learning/HelpPanel';
 import Walkthrough from '@/components/learning/Walkthrough';
+import Spotlight from '@/components/learning/Spotlight';
 import FeedbackDialog from '@/components/feedback/FeedbackDialog';
 import { NAV_PAGES, SETTINGS_PAGES, findActiveEntry } from '@/config/navigation';
 import { navStore } from '@/lib/navigation/navStore';
@@ -185,6 +186,7 @@ function ShellInner() {
       {/* Guide and training videos beside the page (Help button in the header) */}
       <HelpPanel />
       <Walkthrough />
+      <Spotlight />
 
       {/* Floating Operations Assistant Overlay */}
       <OperationsAssistant />
