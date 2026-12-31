@@ -10,6 +10,7 @@ import {
   Copy,
   Pencil,
   Power,
+  Trash2,
   Calendar,
   ExternalLink,
   Search,
@@ -71,6 +72,7 @@ import {
   TransferSheet,
 } from '@/components/finance/banking/TransferSheet';
 import { formatDate, formatMoney, formatIban, renderSourceBadge } from '@/lib/finance';
+import DeleteBankAccountDialog from '@/components/finance/banking/DeleteBankAccountDialog';
 import { financeService } from '@/services/financeService';
 import type { BankAccount, BankTransactionRow, BankReconciliation } from '@mercon/shared-types';
 import { appCurrency, cur } from '@/lib/currency';
@@ -83,6 +85,7 @@ export default function BankAccountDetailPage() {
   const [activeTab, setActiveTab] = useState<'transactions' | 'reconciliations' | 'details'>('transactions');
   const [chartDays, setChartDays] = useState<number>(90);
   const [isTransferSheetOpen, setIsTransferSheetOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [isDeactivateDialogOpen, setIsDeactivateDialogOpen] = useState(false);
 
   // Transaction Filters State
@@ -352,6 +355,12 @@ export default function BankAccountDetailPage() {
                   <Power className="w-3.5 h-3.5 mr-2" />
                   <span>{account.isActive ? 'Deactivate account' : 'Activate account'}</span>
                 </DropdownMenuItem>
+                {!account.isActive && (
+                  <DropdownMenuItem onClick={() => setDeleting(true)} className="text-rose-600">
+                    <Trash2 className="w-3.5 h-3.5 mr-2" />
+                    <span>Delete account</span>
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -764,6 +773,12 @@ export default function BankAccountDetailPage() {
           open={isTransferSheetOpen}
           onOpenChange={setIsTransferSheetOpen}
           initialFromBankAccountId={account.id}
+        />
+
+        <DeleteBankAccountDialog
+          account={deleting ? account : null}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => navigate('/finance/bank-accounts')}
         />
 
         {/* Deactivate/Activate Dialog */}
