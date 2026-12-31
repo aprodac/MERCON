@@ -90,7 +90,9 @@ export function rowLabel(t: RowTrip, by: 'code' | 'name' = 'code'): string | nul
   const same = (a: string, b: string) => a.toUpperCase() === b.toUpperCase();
   const from = list[0];
   const between = list.slice(1).filter((p, i, all) => !same(p, from) && all.findIndex((x) => same(x, p)) === i);
-  const size = (t.quotation?.size || t.size || '').trim();
+  const plain = (t.quotation?.size || t.size || '').trim();
+  // Their monthly sheet writes "03 TON"
+  const size = by === 'code' ? plain.replace(/^(\d)(?= ?TON)/i, '0$1') : plain;
   const monthly = isMonthly(t);
   const local = !between.length && duty ? ` LOCAL ${/12/.test(duty) ? '12' : '10'}HRS` : '';
   const back = (list.length > 2 && same(list[list.length - 1], from)) || !between.length || /round/i.test(t.category || t.quotation?.category || '');
@@ -98,9 +100,12 @@ export function rowLabel(t: RowTrip, by: 'code' | 'name' = 'code'): string | nul
   return `${size ? `${size} ` : ''}${from} TO ${between.length ? between.join(' & ') : from}${local}${round}${monthly ? ' (MONTHLY)' : ''}`.toUpperCase();
 }
 
-/** "(MONTHLY)" → "(MONTHLY-2)", as on their sheet when one lane has several trucks. */
-const numbered = (label: string, n: number, of: number) =>
-  of < 2 ? label : label.endsWith('(MONTHLY)') ? label.replace(/\(MONTHLY\)$/, `(MONTHLY-${n})`) : `${label} ${n}`;
+/** Several rows of one lane, as on their sheets: "(MONTHLY-2)" by trip, "(MONTHLY) 2" by month. */
+const numbered = (label: string, n: number, of: number, style: InvoiceStyle) =>
+  of < 2 ? label : style === 'TRIPS' && label.endsWith('(MONTHLY)') ? label.replace(/\(MONTHLY\)$/, `(MONTHLY-${n})`) : `${label} ${n}`;
+
+/** Their sheets list rows by route, not by truck size. */
+const route = (label: string) => label.replace(/^[\d\s-]+TON\s+/i, '');
 
 /* ───────── Pricing ───────── */
 
@@ -204,7 +209,7 @@ export function planRows(items: RowItem[], style: InvoiceStyle, options: RowOpti
   }
 
   // Month by month, monthly work first, then by lane
-  const ordered = [...lanes.values()].sort((a, b) => a.month.localeCompare(b.month) || Number(!a.key) - Number(!b.key) || a.label.localeCompare(b.label));
+  const ordered = [...lanes.values()].sort((a, b) => a.month.localeCompare(b.month) || Number(!a.key) - Number(!b.key) || route(a.label).localeCompare(route(b.label)) || a.label.localeCompare(b.label));
   const usedKeys = new Set<string>();
   for (const lane of ordered) {
     const { key, label } = lane;
@@ -213,11 +218,17 @@ export function planRows(items: RowItem[], style: InvoiceStyle, options: RowOpti
     const o = options[key] ?? {};
     const before = billed.get(key) ?? { amount: 0, trips: 0 };
     const perTruck = tripsPerTruckMonth({ trips_per_truck_month: q.tripsPerTruck });
-    const count = lane.items.length + (style === 'MONTHLY' ? before.trips : 0);
+    // By month, all of the quotation's trips count, also those on a row with another VAT rate
+    const month = style === 'MONTHLY' ? items.filter((i) => contractKey(i.trip) === key).length : 0;
+    const count = Math.max(lane.items.length, month) + (style === 'MONTHLY' ? before.trips : 0);
     const trucks = o.trucks ?? (q.trucks && q.trucks > 0 ? q.trucks : Math.max(1, Math.round(count / perTruck)));
+    // Quoted at 15 trips a truck, two trucks take turns on one daily lane: that lane is one row
+    // (JDL 200: RUH TO MED & YNB, 2 × 26,055 = 52,110)
+    const team = Math.max(1, Math.round(30 / perTruck));
+    const rowCount = Math.ceil(trucks / team);
+    const rows = overTrucks(lane.items, rowCount);
     if (style === 'TRIPS') {
-      const rows = overTrucks(lane.items, trucks);
-      rows.forEach((r, n) => put(r, numbered(label, n + 1, rows.length), r.length));
+      rows.forEach((r, n) => put(r, numbered(label, n + 1, rows.length, style), r.length));
       continue;
     }
     const price = o.price ?? monthlyPrice(q, Math.max(...lane.items.map((i) => i.rate)));
@@ -225,11 +236,10 @@ export function planRows(items: RowItem[], style: InvoiceStyle, options: RowOpti
     const first = !usedKeys.has(key);
     usedKeys.add(key);
     const amount = first ? Math.max(0, round2(trucks * price - before.amount)) : 0;
-    if (first) groups.push({ key, label, month: lane.month, trips: lane.items.length, trucks, price, billed: before.amount, amount });
-    const rows = overTrucks(lane.items, trucks);
+    if (first) groups.push({ key, label, month: lane.month, trips: Math.max(lane.items.length, month), trucks, price, billed: before.amount, amount });
     // Part of the month is billed already, or fewer trips than trucks: one row with what is left
-    if (rows.length !== trucks || before.amount > 0 || !first) put(lane.items, label, 1, amount);
-    else rows.forEach((r, n) => put(r, numbered(label, n + 1, rows.length), 1, price));
+    if (rows.length !== rowCount || before.amount > 0 || !first) put(lane.items, label, 1, amount);
+    else rows.forEach((r, n) => put(r, numbered(label, n + 1, rows.length, style), 1, round2(price * Math.min(team, trucks - n * team))));
   }
   return { lines, groups };
 }

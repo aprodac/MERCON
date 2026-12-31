@@ -94,3 +94,9 @@ test('a banner sentence containing a generic word does not match at all (word-co
   // has 7 unrelated words.
   assert.equal(suggestField('IMILE VEHICLE RENTAL DETAILS OF MAY 2026'), null);
 });
+
+test('VAT columns are VAT, never a price', () => {
+  assert.deepEqual(['VAT', 'VAT 15%', 'Total VAT', 'INC VAT', 'Total incl. VAT', 'Amount with VAT', 'VAT No', 'VAT %'].map((h) => suggestField(h)),
+    ['vat_amount', 'vat_amount', 'vat_amount', 'total_with_vat', 'total_with_vat', 'total_with_vat', null, null]);
+  assert.equal(suggestField('VAT', 'statement'), null);
+});

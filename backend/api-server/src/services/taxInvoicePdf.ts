@@ -307,7 +307,7 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
   /** A long description gets smaller (to 7.5pt), then takes a second line: never cut short. */
   const DESC_LINE = 9.5;
   const mainText = (main: string) => {
-    const text = main.toUpperCase();
+    const text = main.toUpperCase().replace(/\b(1[02])HRS\b/g, '$1hrs');
     let size = 8.8;
     doc.font(EN).fontSize(size);
     while (size > 7.5 && doc.widthOfString(text) > descW) doc.fontSize((size -= 0.1));

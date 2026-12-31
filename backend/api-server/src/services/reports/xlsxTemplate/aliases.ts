@@ -33,8 +33,10 @@ export const TRIP_FIELD_ALIASES: Record<TripReportFieldKey, string[]> = {
   destination: ['destination', 'to', 'dropoff', 'drop off', 'delivery city', 'end', 'end point', 'unloading point'],
   total_charges: ['total charges', 'extra charges', 'surcharges', 'additional charges', 'waiting labor charges', 'additional stops'],
   billing_amount: ['billing amount', 'amount', 'price', 'rate', 'charges', 'charge', 'rental charges'],
-  // Mercon's amounts are before VAT: a VAT or "incl. VAT" column keeps the customer's own formula.
+  // Before VAT; VAT columns are told apart in suggestField (a formula of the customer's own is kept).
   total_amount: ['total amount', 'total'],
+  vat_amount: [],
+  total_with_vat: [],
   driver_payout: ['trip charges', 'trip charge', 'driver payout', 'driver charges'],
   balance_amount: ['balance amount', 'balance', 'net'],
   status: ['status', 'trip status'],
@@ -114,8 +116,11 @@ const GENERIC_TOKENS = new Set(['name', 'number', 'type', 'amount', 'charges']);
 export function suggestField(header: string, source: ReportSource = 'trips'): ReportFieldKey | null {
   const norm = normaliseHeader(header);
   if (!norm) return null;
-  // Never one of Mercon's amounts, whatever other words are with it
-  if (/\b(vat|tax)\b/.test(norm) && !/\b(excl|excluding|before|without)\b/.test(norm)) return null;
+  // Never one of the amounts before VAT, whatever other words are with it
+  if (/\b(vat|tax)\b/.test(norm) && !/\b(excl|excluding|before|without)\b/.test(norm)) {
+    if (source !== 'trips' || /\b(no|number|reg|registration|id|rate|invoice|type|code)\b/.test(norm) || /^\W*(vat|tax)\W*%\W*$/i.test(String(header))) return null;
+    return /\b(inc|incl|include|included|including|inclusive|with|after)\b/.test(norm) ? 'total_with_vat' : 'vat_amount';
+  }
   const table = ALIASES_BY_SOURCE[source];
 
   // Exact match (the whole header equals a whole alias) always wins outright.

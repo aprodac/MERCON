@@ -72,6 +72,8 @@ const TRIP_OPTIONS: ComboboxOption[] = [
   { value: 'field:billing_amount', label: 'Billing amount', group: 'Money', keywords: 'billing amount rate price base' },
   { value: 'field:total_charges', label: 'Extra charges', group: 'Money', keywords: 'extra surcharge waiting detention stop' },
   { value: 'field:total_amount', label: 'Total amount', group: 'Money', keywords: 'total amount sum grand' },
+  { value: 'field:vat_amount', label: 'VAT', group: 'Money', keywords: 'vat tax 15' },
+  { value: 'field:total_with_vat', label: 'Total with VAT', group: 'Money', keywords: 'total including inclusive incl vat tax' },
 
   // What MERCON pays and keeps — the sheet goes to the customer, so these are rarely wanted.
   { value: 'field:driver_payout', label: 'Driver payout', group: 'Internal (MERCON only)', keywords: 'driver charge payout trip charge fee' },

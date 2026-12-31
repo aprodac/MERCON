@@ -53,42 +53,54 @@ describe('JDL: the full monthly price per truck', () => {
   const m = '2026-10';
   const duty = quote('d', '10 TON', 'RUH', ['RUH'], 11610, { basis: 'PER_TRIP', category: '10_HRS' });
   const items = [
-    ...trips(quote('a', '3 TON', 'HAIL', ['QUR'], 28500), 'DRA-645', 21, 950, m),
-    ...trips(quote('b', '5 TON', 'JED', ['MAK', 'TAIF', 'JED'], 15000), 'ESA-424', 26, 500, m),
-    ...trips(quote('c', '10 TON', 'RUH', ['MED', 'YNB'], 26055, { tripsPerTruck: 15 }), 'VSA-307', 15, 1737, m),
-    ...trips(quote('c', '10 TON', 'RUH', ['MED', 'YNB'], 26055, { tripsPerTruck: 15 }), 'BRA-401', 14, 1737, m),
-    ...trips(duty, 'SRA-670', 30, 387, m), ...trips(duty, 'SRA-671', 29, 387, m), ...trips(duty, 'NDA-508', 24, 387, m), ...trips(duty, 'XXX-1', 4, 387, m),
+    ...trips(quote('a', '3 TON', 'HAIL', ['QUR'], 14250, { tripsPerTruck: 15 }), 'DRA-6455', 15, 950, m),
+    ...trips(quote('a', '3 TON', 'HAIL', ['QUR'], 14250, { tripsPerTruck: 15 }), 'DRA-6485', 13, 950, m),
+    ...trips(quote('b', '5 TON', 'JED', ['MAK', 'TAIF', 'JED'], 15000), 'ESA-4244', 26, 500, m),
+    ...trips(quote('k', '3 TON', 'KHA', ['MUH', 'QUN'], 16500), 'DRA-6456', 25, 550, m),
+    ...trips(quote('j', '5 TON', 'KHA', ['NAJ'], 15900), 'DRA-6487', 27, 530, m),
+    ...trips(quote('w', '3 TON', 'RUH', ['DWD'], 15500), 'DRA-6484', 26, 516.67, m),
+    ...trips(quote('h', '10 TON', 'RUH', ['HOF'], 21950, { basis: 'PER_TRIP' }), 'ESA-4207', 26, 731.67, m),
+    ...trips(quote('c', '10 TON', 'RUH', ['MED', 'YNB'], 26055, { tripsPerTruck: 15 }), 'VSA-3071', 15, 1737, m),
+    ...trips(quote('c', '10 TON', 'RUH', ['MED', 'YNB'], 26055, { tripsPerTruck: 15 }), 'BRA-4012', 14, 1737, m),
+    ...trips(duty, 'SRA-6706', 30, 387, m), ...trips(duty, 'SRA-6708', 29, 387, m), ...trips(duty, 'NDA-5085', 24, 387, m), ...trips(duty, 'XXX-1', 4, 387, m),
   ];
   const inv = invoice(items, 'MONTHLY');
-  test('one row per truck at the month price, however many trips; a replacement plate adds no truck', () => {
-    assert.deepEqual(inv.rows.map((r) => [r.description, r.awb, r.rate, r.quantity, r.day]), [
-      ['10 TON RUH TO MED & YNB (MONTHLY-1)', 'VSA-307', 26055, 1, '2026-10-01'],
-      ['10 TON RUH TO MED & YNB (MONTHLY-2)', 'BRA-401', 26055, 1, '2026-10-01'],
-      ['10 TON RUH TO RUH LOCAL 10HRS (MONTHLY-1)', 'SRA-670', 11610, 1, '2026-10-01'],
-      ['10 TON RUH TO RUH LOCAL 10HRS (MONTHLY-2)', 'SRA-671', 11610, 1, '2026-10-01'],
-      ['10 TON RUH TO RUH LOCAL 10HRS (MONTHLY-3)', 'NDA-508', 11610, 1, '2026-10-01'],
-      ['3 TON HAIL TO QUR (MONTHLY)', 'DRA-645', 28500, 1, '2026-10-01'],
-      ['5 TON JED TO MAK & TAIF (MONTHLY)', 'ESA-424', 15000, 1, '2026-10-01'],
+  test('every row of invoice 200, in its order; a replacement plate adds no truck', () => {
+    assert.deepEqual(inv.rows.map((r) => [r.description, r.awb, ...brief(r).slice(1)]), [
+      ['03 TON HAIL TO QUR (MONTHLY)', 'DRA-6455', 28500, 1, 4275, 32775],
+      ['05 TON JED TO MAK & TAIF (MONTHLY)', 'ESA-4244', 15000, 1, 2250, 17250],
+      ['03 TON KHA TO MUH & QUN (MONTHLY)', 'DRA-6456', 16500, 1, 2475, 18975],
+      ['05 TON KHA TO NAJ (MONTHLY)', 'DRA-6487', 15900, 1, 2385, 18285],
+      ['03 TON RUH TO DWD (MONTHLY)', 'DRA-6484', 15500, 1, 2325, 17825],
+      ['10 TON RUH TO HOF (MONTHLY)', 'ESA-4207', 21950, 1, 3292.5, 25242.5],
+      ['10 TON RUH TO MED & YNB (MONTHLY)', 'VSA-3071', 52110, 1, 7816.5, 59926.5],
+      ['10 TON RUH TO RUH LOCAL 10HRS (MONTHLY) 1', 'SRA-6706', 11610, 1, 1741.5, 13351.5],
+      ['10 TON RUH TO RUH LOCAL 10HRS (MONTHLY) 2', 'SRA-6708', 11610, 1, 1741.5, 13351.5],
+      ['10 TON RUH TO RUH LOCAL 10HRS (MONTHLY) 3', 'NDA-5085', 11610, 1, 1741.5, 13351.5],
     ]);
-    assert.equal(inv.totals.subtotal, 52110 + 3 * 11610 + 28500 + 15000);
-    assert.equal(inv.totals.tax_amount, Math.round(inv.totals.subtotal * 15) / 100);
+    assert.deepEqual([...new Set(inv.rows.map((r) => r.day))], ['2026-10-01']);
     assert.deepEqual(inv.period, { from: '2026-10-01', to: '2026-10-31' });
   });
+  test('its totals: 200,290 + 30,043.50 = 230,333.50', () => assert.deepEqual([inv.totals.subtotal, inv.totals.tax_amount, inv.totals.total], [200290, 30043.5, 230333.5]));
+  test('three trucks taking turns: a full lane and a half one', () => {
+    const q = quote('c', '10 TON', 'RUH', ['MED'], 26055, { tripsPerTruck: 15 });
+    assert.deepEqual(invoice([...trips(q, 'A', 15, 1737, m), ...trips(q, 'B', 15, 1737, m), ...trips(q, 'C', 15, 1737, m)], 'MONTHLY').rows.map((r) => r.rate), [52110, 26055]);
+  });
   test('trucks and price can be typed', () => {
-    const r = invoice(items.slice(0, 21), 'MONTHLY', { 'a|2026-10': { trucks: 2, price: 14000 } });
+    const r = invoice(items.slice(28, 54), 'MONTHLY', { 'b|2026-10': { trucks: 2, price: 14000 } });
     assert.deepEqual(r.rows.map((x) => [x.rate, x.quantity]), [[14000, 1], [14000, 1]]);
   });
   test('a month partly on another invoice bills only the rest, never twice', () => {
     const half = items.slice(0, 10);
-    assert.equal(invoice(half, 'MONTHLY', {}, new Map([['a|2026-10', { amount: 10450, trips: 11 }]])).totals.subtotal, 18050);
-    assert.equal(invoice(half, 'MONTHLY', {}, new Map([['a|2026-10', { amount: 28500, trips: 21 }]])).totals.subtotal, 0);
+    assert.equal(invoice(half, 'MONTHLY', {}, new Map([['a|2026-10', { amount: 10450, trips: 18 }]])).totals.subtotal, 18050);
+    assert.equal(invoice(half, 'MONTHLY', {}, new Map([['a|2026-10', { amount: 28500, trips: 18 }]])).totals.subtotal, 0);
   });
   test('extra trips stay price × trips', () => {
     const extra = trips(quote('e', '5 TON', 'RUH', ['HBT'], 1327, { basis: 'PER_TRIP', operation: 'EXTRA' }), 'P', 3, 1327, m, { operation: 'Extra' });
-    assert.deepEqual(invoice(extra, 'MONTHLY').rows.map((r) => [r.description, r.rate, r.quantity]), [['5 TON RUH TO HBT (ROUND TRIP)', 1327, 3]]);
+    assert.deepEqual(invoice(extra, 'MONTHLY').rows.map((r) => [r.description, r.rate, r.quantity]), [['05 TON RUH TO HBT (ROUND TRIP)', 1327, 3]]);
   });
   test('two VAT rates in one month still charge the month once', () => {
-    const mixed = items.slice(0, 21).map((i, k) => ({ ...i, tax_rate: k < 5 ? 0 : 15 }));
+    const mixed = items.slice(0, 28).map((i, k) => ({ ...i, tax_rate: k < 5 ? 0 : 15 }));
     assert.equal(invoice(mixed, 'MONTHLY').totals.subtotal, 28500);
   });
 });

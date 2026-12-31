@@ -27,10 +27,13 @@ export interface TripReportFilters {
    */
   tripIds?: string[];
   /** The sheet of an invoice: what it bills per trip, so the sheet adds up to the invoice. */
-  billed?: Map<string, { freight: number; charges: number }>;
+  billed?: Map<string, { freight: number; charges: number; vat: number }>;
 }
 
 const PAGE_SIZE = 1000;
+const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+/** Saudi VAT, for a trip that is on no invoice yet. */
+const VAT_RATE = 0.15;
 
 /** "10 TON" / "05 TON", as customers write it, from any spelling ("6.5M-10TON"); null when it names no size. */
 export function truckSize(type: string | null | undefined): string | null {
@@ -105,6 +108,7 @@ export async function fetchTripRows(
         vehicle: { select: { plate_number: true, capacity_kg: true, asset_type: true } },
         stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' }, include: { location: { select: { city: true } } } },
         charges: true,
+        invoiceLines: { where: { invoice: { status: { not: 'Void' } } }, select: { amount: true, tax_amount: true } },
         subcontract: { include: { provider: { select: { name: true } } } },
         quotation: { select: { line_type: true, operation_type: true, stops: { orderBy: [{ leg_index: 'asc' }, { sequence: 'asc' }], select: { stop_type: true, source_label: true, location: { select: { name: true, city: true } } } } } },
       },
@@ -121,6 +125,10 @@ export async function fetchTripRows(
       const billing = onInvoice?.freight ?? Number(t.billing_amount ?? 0);
       const chargesTotal = onInvoice?.charges ?? computeTripChargesTotal(t.charges);
       const totalAmt = billing + chargesTotal;
+      // The invoice's own VAT; else at the rate the trip was billed with
+      const net = t.invoiceLines.reduce((s, l) => s + Number(l.amount), 0);
+      const vatRate = net > 0 ? t.invoiceLines.reduce((s, l) => s + Number(l.tax_amount), 0) / net : VAT_RATE;
+      const vat = onInvoice ? cents(onInvoice.vat) : cents(totalAmt * vatRate);
       const driverCharge = Number(t.driver_payout ?? 0);
       const balance = totalAmt - (chargesTotal + driverCharge);
       // A third-party trip is driven by the subcontractor's driver and truck,
@@ -165,6 +173,8 @@ export async function fetchTripRows(
         total_charges: chargesTotal,
         billing_amount: billing,
         total_amount: totalAmt,
+        vat_amount: vat,
+        total_with_vat: cents(totalAmt + vat),
         driver_payout: driverCharge,
         balance_amount: balance,
         status: t.status,

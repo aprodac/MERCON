@@ -35,6 +35,8 @@ const TRIP: FieldInfo[] = [
   { key: 'billing_amount', label: 'Trip price', group: 'Money', example: '1,850.00', words: 'billing amount rate price base freight' },
   { key: 'total_charges', label: 'Extra charges', group: 'Money', example: '150.00', words: 'extra surcharge waiting detention stop' },
   { key: 'total_amount', label: 'Total (price + extras)', group: 'Money', example: '2,000.00', words: 'total amount sum grand' },
+  { key: 'vat_amount', label: 'VAT', group: 'Money', example: '300.00', words: 'vat tax 15' },
+  { key: 'total_with_vat', label: 'Total with VAT', group: 'Money', example: '2,300.00', words: 'total including inclusive vat tax' },
   { key: 'driver_payout', label: 'Driver pay', group: 'Ours only — not for the customer', example: '900.00', words: 'driver payout pay charge', internal: true },
   { key: 'balance_amount', label: 'Our margin', group: 'Ours only — not for the customer', example: '1,100.00', words: 'balance margin net profit', internal: true },
 ];

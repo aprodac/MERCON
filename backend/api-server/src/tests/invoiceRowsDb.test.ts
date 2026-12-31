@@ -8,6 +8,8 @@ import assert from 'node:assert/strict';
 import { prisma } from '../db';
 import { fetchTripRows } from '../services/reports/xlsxTemplate/tripReportData';
 import { createDraftInvoice, getInvoiceById, previewInvoiceLayout, updateDraftInvoice } from '../controllers/invoiceController';
+import ExcelJS from 'exceljs';
+import { generateStandardExport } from '../controllers/reportTemplateController';
 import { loadPrintedRows } from '../services/invoiceRows';
 
 async function call(handler: (req: any, res: any) => Promise<unknown>, req: Record<string, unknown>) {
@@ -75,7 +77,30 @@ test('invoice styles', async (t) => {
     assert.equal(Number(old.subtotal), 1463.34);
     const seen = await call(getInvoiceById, { params: { id: inv.id } });
     assert.deepEqual(seen.rows.map((r: any) => [r.quantity, r.rate, r.trips.length]), [[2, 731.67, 2]]);
-    const sheet = await fetchTripRows({ tripIds: ids.slice(0, 1), billed: new Map([[ids[0], { freight: 5000, charges: 0 }]]) });
-    assert.deepEqual([sheet[0].origin, sheet[0].total_amount], [`Riyadh ${ts}`, 5000]);
+    const sheet = await fetchTripRows({ tripIds: ids.slice(0, 1), billed: new Map([[ids[0], { freight: 5000, charges: 0, vat: 750 }]]) });
+    assert.deepEqual([sheet[0].origin, sheet[0].total_amount, sheet[0].vat_amount, sheet[0].total_with_vat], [`Riyadh ${ts}`, 5000, 750, 5750]);
+  });
+  const excel = async (invoiceId: string) => {
+    const file = await new Promise<Buffer>((ok, no) => {
+      const res: any = { setHeader: () => res, status: () => res, json: (j: any) => no(new Error(JSON.stringify(j))), send: ok };
+      generateStandardExport({ params: { source: 'trips' }, body: { customerId, invoiceId }, query: {} } as any, res);
+    });
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(file as any);
+    const ws = wb.worksheets[0];
+    const heads = (ws.getRow(4).values as string[]);
+    const total = ws.getRow(ws.rowCount);
+    return ['Total amount', 'VAT', 'Total with VAT'].map((h) => Math.round(Number(total.getCell(heads.indexOf(h)).value) * 100) / 100);
+  };
+  await t.test('the Excel of a draft and of an approved invoice adds up to it, VAT included', async () => {
+    const check = async () => {
+      const i = await prisma.invoice.findUniqueOrThrow({ where: { id: first } });
+      assert.ok(Number(i.tax_amount) > 0);
+      assert.deepEqual(await excel(first), [Number(i.subtotal), Number(i.tax_amount), Number(i.total_amount)]);
+    };
+    await check();
+    await prisma.invoice.update({ where: { id: first }, data: { status: 'Issued' } });
+    await check();
+    await prisma.invoice.update({ where: { id: first }, data: { status: 'Draft' } });
   });
 });

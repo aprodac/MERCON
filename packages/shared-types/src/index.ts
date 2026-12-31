@@ -340,6 +340,8 @@ export const TRIP_REPORT_FIELDS = [
   { key: 'total_charges', label: 'Extra charges (waiting, stops, etc.)', type: 'money' },
   { key: 'billing_amount', label: 'Billing amount', type: 'money' },
   { key: 'total_amount', label: 'Total amount', type: 'money' },
+  { key: 'vat_amount', label: 'VAT', type: 'money' },
+  { key: 'total_with_vat', label: 'Total with VAT', type: 'money' },
   { key: 'driver_payout', label: 'Driver payout', type: 'money' },
   { key: 'balance_amount', label: 'Balance amount', type: 'money' },
   { key: 'status', label: 'Trip status', type: 'string' },
