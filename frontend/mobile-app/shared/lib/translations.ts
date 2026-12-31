@@ -170,6 +170,7 @@ export const TRANSLATIONS: Record<string, TranslationItem> = {
   label_total_driver_charges: { en: 'Total Driver Charges', ur: 'ڈرائیور کی کل آمدنی' },
   label_earned: { en: 'Earned', ur: 'کمایا گیا معاوضہ' },
   label_upcoming: { en: 'Upcoming', ur: 'متوقع آمدنی (طے شدہ)' },
+  label_month_charges: { en: '{month} charges', ur: '{month} کا معاوضہ' },
   title_trips_in_month: { en: 'Trips in this month', ur: 'اس مہینے کے ٹرپس' },
   label_trips_count: { en: 'trips', ur: 'ٹرپس' },
   label_co_driver: { en: 'Co-driver', ur: 'ساتھی ڈرائیور' },

@@ -1,9 +1,9 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ViewStyle } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ViewStyle, useWindowDimensions } from 'react-native';
 import { Wallet, ChevronRight, ChevronLeft } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { useDriverCharges } from '../hooks/use-driver-charges';
-import { companyDayKey } from '@mercon/mobile-shared/lib/dates';
+import { companyDayKey, formatMonth } from '@mercon/mobile-shared/lib/dates';
 import { useLanguage } from '@mercon/mobile-shared/lib/language-context';
 
 interface DriverChargePillProps {
@@ -11,10 +11,15 @@ interface DriverChargePillProps {
   style?: ViewStyle;
 }
 
-function DriverChargePillContent({ amount, style }: { amount: number; style?: ViewStyle }) {
+function DriverChargePillContent({ amount, month, style }: { amount: number; month?: string; style?: ViewStyle }) {
   const router = useRouter();
   const { t, language, formatCurrency } = useLanguage();
-
+  // Small phones: short month and no arrow, so the amount stays on one line.
+  const small = useWindowDimensions().width < 360;
+  // Named by month, so SAR 0 on the 1st doesn't look like lost money.
+  const label = month
+    ? t('label_month_charges', '{month} charges').replace('{month}', formatMonth(month, small).split(' ')[0])
+    : t('label_driver_charge', 'Driver Charge');
 
   return (
     <TouchableOpacity
@@ -26,12 +31,12 @@ function DriverChargePillContent({ amount, style }: { amount: number; style?: Vi
         <Wallet size={15} color="#FA634E" strokeWidth={2.2} />
       </View>
       <View style={styles.chargeTextCol}>
-        <Text style={[styles.chargeAmount, { writingDirection: 'ltr' }]}>
+        <Text style={[styles.chargeAmount, { writingDirection: 'ltr' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
           {formatCurrency(amount)}
         </Text>
-        <Text style={styles.chargeLabel} numberOfLines={1}>{t('label_driver_charge', 'Driver Charge')}</Text>
+        <Text style={styles.chargeLabel} numberOfLines={1}>{label}</Text>
       </View>
-      {language === 'ur' ? (
+      {small ? null : language === 'ur' ? (
         <ChevronLeft size={14} color="#9898A4" strokeWidth={2.2} />
       ) : (
         <ChevronRight size={14} color="#9898A4" strokeWidth={2.2} />
@@ -44,7 +49,7 @@ function DriverChargePillThisMonth({ style }: { style?: ViewStyle }) {
   // This month's total, the same number the charges page opens on.
   const { months } = useDriverCharges();
   const month = companyDayKey(new Date()).slice(0, 7);
-  return <DriverChargePillContent amount={months.find((m) => m.month === month)?.earned ?? 0} style={style} />;
+  return <DriverChargePillContent amount={months.find((m) => m.month === month)?.earned ?? 0} month={month} style={style} />;
 }
 
 export function DriverChargePill({ amount, style }: DriverChargePillProps) {
