@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3, FileSpreadsheet, MoonStar, RefreshCw, Truck } from 'lucide-react';
-import { firstAfterMidnightIndex, mergeMonthlyBoards, monthlySetDay, setKindCounts, setStatusKind, shiftDay, statusHeadline } from '@mercon/shared-types';
+import { boardCrew, firstAfterMidnightIndex, mergeMonthlyBoards, monthlySetDay, setKindCounts, setStatusKind, shiftDay, statusHeadline } from '@mercon/shared-types';
 
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -165,7 +165,7 @@ export default function DailySetsPanel() {
         >
           <span className="size-2 animate-pulse rounded-full bg-amber-500" />
           <span className="font-bold">{heading(banner.day)}’s set: {banner.counts.done} of {banner.counts.total} done</span>
-          <span className="text-amber-800/80 dark:text-amber-300/80">· still running: {banner.unfinished.map((t) => t.vehicle?.plate_number ?? t.ref_id ?? 'trip').join(', ')}</span>
+          <span className="text-amber-800/80 dark:text-amber-300/80">· still running: {banner.unfinished.map((t) => boardCrew(t).plate ?? t.ref_id ?? 'trip').join(', ')}</span>
           <span className="ml-auto flex items-center gap-1 font-bold">Open set <ChevronRight className="size-4" /></span>
         </button>
       )}
@@ -244,13 +244,14 @@ export default function DailySetsPanel() {
                   >
                     <span className="w-5 shrink-0 text-center text-xs font-bold tabular-nums text-slate-400">{t.set_no ?? i + 1}</span>
                     <span className={cn('shrink-0 rounded-full border-2 p-px', k.border)}>
-                      <Face name={t.driver?.name ?? '?'} src={t.driver?.avatar_url} className="size-11 text-xs" />
+                      <Face name={boardCrew(t).driverName ?? '?'} src={t.driver?.avatar_url} className="size-11 text-xs" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className={cn('text-sm font-extrabold break-words', t.driver ? 'text-slate-900 dark:text-slate-100' : 'text-amber-700')}>{t.driver?.name ?? 'No driver yet'}</p>
+                      <p className={cn('text-sm font-extrabold break-words', boardCrew(t).driverName ? 'text-slate-900 dark:text-slate-100' : 'text-amber-700')}>{boardCrew(t).driverName ?? 'No driver yet'}</p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                         <Truck className="size-3.5 shrink-0" />
-                        <span className={cn('font-mono', !t.vehicle && 'text-amber-700')}>{t.vehicle?.plate_number ?? 'No truck'}</span>
+                        <span className={cn('font-mono', !boardCrew(t).plate && 'text-amber-700')}>{boardCrew(t).plate ?? 'No truck'}</span>
+                        {boardCrew(t).partner && <span className="rounded bg-violet-100 px-1.5 text-[10px] font-bold text-violet-800 dark:bg-violet-950 dark:text-violet-300">{boardCrew(t).partner}</span>}
                         {t.vehicle_type && <span className="rounded bg-slate-100 px-1.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{t.vehicle_type}</span>}
                       </p>
                       <p className="mt-0.5 text-xs break-words text-slate-500 dark:text-slate-400">

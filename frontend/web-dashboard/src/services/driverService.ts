@@ -186,9 +186,14 @@ export const driverService = {
     return res.data.data;
   },
 
-  async applyTruckAssignment(body: { driver_id: string | null; vehicle_id: string | null }): Promise<AssignmentPreview> {
+  async applyTruckAssignment(body: { driver_id: string | null; vehicle_id: string | null; after_trip_id?: string | null }): Promise<AssignmentPreview> {
     const res = await api.post<ApiResponse<AssignmentPreview>>('/drivers/truck-assignment', body);
     return res.data.data;
+  },
+
+  /** Stop a handover that waits for the truck's trip to end. */
+  async stopTruckHandover(id: string): Promise<void> {
+    await api.delete(`/drivers/truck-handover/${id}`);
   },
 
   async delete(id: string, password?: string): Promise<void> {

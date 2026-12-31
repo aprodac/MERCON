@@ -13,7 +13,7 @@ import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { generateRefId } from '../utils/refId';
 import { isUuid } from '../utils/uuid';
-import { calculateBackendTripFinancials } from '../utils/tripFinancials';
+import { calculateBackendTripFinancials, rentedTruckCost } from '../utils/tripFinancials';
 import { createTrip, dispatchTrip, findScheduleClash, updateTripStatus } from './tripController';
 import { findLeaveClash } from '../services/driverLeave';
 import { nextInvoiceRefId, populateLinesFromTrips } from './invoiceController';
@@ -455,7 +455,7 @@ function tripMoney(t: LoadedTrip, expenses: Map<string, number>): MoneyTrip {
     status: t.status,
     price: fin.totalCustomerBilling,
     driverPay: t.is_third_party ? 0 : fin.totalDriverPayout,
-    subcontract: t.is_third_party ? fin.totalDriverPayout : 0,
+    subcontract: t.is_third_party ? fin.totalDriverPayout : rentedTruckCost(t),
     expenses: expenses.get(t.id) ?? 0,
   };
 }

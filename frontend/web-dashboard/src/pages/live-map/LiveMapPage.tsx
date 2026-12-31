@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Activity, AlertTriangle, ArrowLeft, CalendarClock, CheckCircle2, ChevronsLeft, List, MapPin, PanelLeftOpen, Plus, Search, Truck, X,
+  Activity, AlertTriangle, ArrowLeft, CalendarClock, CheckCircle2, ChevronsLeft, List, MapPin, MessageSquarePlus, PanelLeftOpen, Plus, Search, Truck, X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import FleetCommandMap, { type MapArea, type PreviewTrip } from '@/components/maps/live/FleetCommandMap';
 import { GLASS } from '@/components/maps/live/LiveUnitPanel';
 import { TONE } from '@/components/maps/live/liveMapStyle';
+import FeedbackDialog from '@/components/feedback/FeedbackDialog';
+import { openFeedback } from '@/lib/feedback/feedback';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import PostTripSettlementModal from '@/components/trips/PostTripSettlementModal';
 import QuickAssignModal from '@/components/trips/QuickAssignModal';
@@ -728,7 +730,16 @@ export default function LiveMapPage() {
           onlyKeys={mapOnlyKeys}
           areas={findTruckTrip ? findTruckArea : placeResults?.areas}
           insetLeft={insetLeft}
-          topRight={
+          topRight={<>
+            <button
+              type="button"
+              onClick={openFeedback}
+              aria-label="Send feedback (Alt+F)"
+              title="Send feedback (Alt+F)"
+              className={cn('flex h-9 items-center gap-1.5 rounded-xl px-3 text-xs font-medium text-foreground hover:bg-white dark:hover:bg-slate-900', GLASS)}
+            >
+              <MessageSquarePlus className="size-3.5 text-brand" /> <span className="hidden sm:inline">Feedback</span>
+            </button>
             <button
               type="button"
               onClick={exit}
@@ -737,7 +748,7 @@ export default function LiveMapPage() {
             >
               <ArrowLeft className="size-3.5" /> Exit
             </button>
-          }
+          </>}
         />
       </div>
 
@@ -836,6 +847,7 @@ export default function LiveMapPage() {
         trip={manualAssignTrip}
         onSaved={() => { invalidateTrips(); endAssign(); }}
       />
+      <FeedbackDialog />
     </div>
   );
 }

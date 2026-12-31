@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, StatusBar,
-  ScrollView, ActivityIndicator, Image, Linking, RefreshControl,
+  ScrollView, ActivityIndicator, Image, RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import {
-  ArrowLeft, Building2, Calendar, MapPin, Navigation, Truck,
+  ArrowLeft, Building2, Calendar, MapPin, Truck,
   CheckCircle2, Clock, Route, ShieldCheck, FileText, ChevronRight,
   House, Package, UserCheck, ChevronDown,
 } from 'lucide-react-native';
@@ -101,12 +101,6 @@ export default function DriverTripDetailsScreen() {
 
   const isCompleted = trip?.status === 'Completed' || trip?.status === 'Invoiced';
   const chargeAmount = trip ? getTripChargeValue(trip) : 0;
-
-  const openNavigation = (address?: string | null) => {
-    if (!address) return;
-    const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
-    Linking.openURL(url);
-  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -262,9 +256,6 @@ export default function DriverTripDetailsScreen() {
                           <Text style={styles.routePlaceName}>{st.name}</Text>
                           {st.address ? <Text style={styles.routeAddressText}>{st.address}</Text> : null}
                         </View>
-                        <TouchableOpacity style={styles.navCircleBtn} onPress={() => openNavigation(st.address || st.name)}>
-                          <Navigation size={16} color="#3E3C3D" strokeWidth={2.2} />
-                        </TouchableOpacity>
                       </View>
                     ))}
                   </View>
@@ -595,14 +586,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#9898A4',
     marginTop: 2,
-  },
-  navCircleBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#EEF1F6',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 
   /* Schedule */

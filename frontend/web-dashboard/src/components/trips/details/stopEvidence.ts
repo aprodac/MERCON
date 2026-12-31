@@ -94,18 +94,18 @@ export function minutesLate(planned: string | null, actual: string | null): numb
 
 /**
  * A stop against the transit time (shared-types tripTransit): minutes late at a deadline (the
- * loading, a leg's last stop — negative = early) and minutes behind pace at a stop in between,
- * which is never "late" on its own. Both null when there is nothing to judge by or it isn't reached.
+ * loading, a leg's last stop — negative = early). Null at a stop in between, which has no TT of its
+ * own, and when there is nothing to judge by or it isn't reached.
  */
-export function stopTransitTiming(trip: TransitTrip, stopId: string): { late: number | null; behind: number | null; due: string | null; pace: boolean } {
+export function stopTransitTiming(trip: TransitTrip, stopId: string): { late: number | null; due: string | null; pace: boolean } {
   const all = routeStops(trip.stops);
   const i = all.findIndex((x) => (x as { id?: string }).id === stopId);
-  if (i < 0) return { late: null, behind: null, due: null, pace: false };
+  if (i < 0) return { late: null, due: null, pace: false };
   const plan = transitPlan(trip);
   const v = stopVerdict(trip, i, Date.now(), plan);
   const pace = plan[i].role === 'pace';
   const minutes = all[i].actual_arrival && v.due ? v.minutes : null;
-  return { late: pace ? null : minutes, behind: pace ? minutes : null, due: plan[i].due?.toISOString() ?? null, pace };
+  return { late: pace ? null : minutes, due: plan[i].due?.toISOString() ?? null, pace };
 }
 
 export interface StopTT {

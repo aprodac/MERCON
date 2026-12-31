@@ -409,6 +409,16 @@ export const DOC_TYPE_LABEL: Record<string, string> = {
   Contract: 'Contract',
 };
 
+/**
+ * What a paper is called. "Contract" is not a truck or driver paper: it is only what an old upload
+ * was filed as when nobody picked its type (TestFlight 30 Dec: "What is contract"), so it says that.
+ */
+export function docLabel(d: { entity_type?: string | null; doc_type?: string | null; documentType?: { name: string } | null }): string {
+  if (d.documentType?.name) return d.documentType.name;
+  if (d.doc_type === 'Contract' && (d.entity_type === 'Vehicle' || d.entity_type === 'Driver')) return 'Paper with no type set';
+  return d.doc_type ? DOC_TYPE_LABEL[d.doc_type] ?? d.doc_type : 'Document';
+}
+
 export function daysUntil(date: Date, now: Date): number {
   const DAY = 86_400_000;
   const startOf = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
@@ -467,7 +477,7 @@ export async function loadDocumentExpiries(db: PrismaClient, now = new Date()): 
   const driversWithLicenceDoc = new Set<string>();
 
   for (const d of latestPerSlot(docs as ExpiryDocRow[])) {
-    const label = d.documentType?.name || (d.doc_type ? DOC_TYPE_LABEL[d.doc_type] ?? d.doc_type : 'Document');
+    const label = docLabel(d);
     if (d.entity_type === 'Driver' && (d.doc_type === 'DriverLicense' || /licen[cs]e/i.test(label))) driversWithLicenceDoc.add(d.entity_id);
     if (new Date(d.expiry_date!) > horizon) continue;
 

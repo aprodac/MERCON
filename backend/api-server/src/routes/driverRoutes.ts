@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { getDrivers, getDriverById, createDriver, updateDriver, deleteDriver , bulkDeleteDrivers, bulkUpdateDriverStatus, bulkImportDrivers, getDriverUsage, getDriverStats, setDriverPassword, exportDrivers, getDriverPayouts } from '../controllers/driverController';
 import { upsertDriverVehiclePreference } from '../controllers/fleetDispatchController';
-import { applyAssignment, previewAssignment } from '../controllers/truckAssignmentController';
+import { applyAssignment, previewAssignment, stopHandover } from '../controllers/truckAssignmentController';
 import { getDriverSalaries, createDriverSalary, updateDriverSalary, deleteDriverSalary } from '../controllers/vehicleCostController';
 import { getDriversPhoneStatus, getDriverPhone, sendTestPush } from '../controllers/driverPhoneController';
 import { authenticateJWT } from '../middlewares/auth';
@@ -28,6 +28,7 @@ router.post('/import', validate({ body: bulkImportDriversBody }), bulkImportDriv
 // Which truck a driver drives — preview the knock-on effects, then apply (services/truckAssignment).
 router.post('/truck-assignment/preview', validate({ body: truckAssignmentBody }), previewAssignment);
 router.post('/truck-assignment', validate({ body: truckAssignmentBody }), applyAssignment);
+router.delete('/truck-handover/:id', validate({ params: idParam }), stopHandover);
 router.get('/stats', getDriverStats);
 router.get('/export', exportDrivers);
 router.get('/payouts', getDriverPayouts);

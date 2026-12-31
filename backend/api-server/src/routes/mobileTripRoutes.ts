@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { getCurrentTrip, getTripHistory, getScheduledTrips, updateTripStatus, uploadTripPhoto, getTripRoute, getMobileTripDetails, recordDriverLocation, startTripLog, undoTripLogEntry } from '../controllers/mobileTripController';
+import { getCurrentTrip, getTripHistory, getDriverCharges, getScheduledTrips, updateTripStatus, uploadTripPhoto, getTripRoute, getMobileTripDetails, recordDriverLocation, startTripLog, undoTripLogEntry } from '../controllers/mobileTripController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles } from '../middlewares/rbac';
 import { upload } from '../middlewares/upload';
@@ -15,6 +15,7 @@ router.use(touchDriverDevice);
 
 router.get('/current', getCurrentTrip);
 router.get('/history', getTripHistory);
+router.get('/charges', getDriverCharges);
 router.get('/scheduled', getScheduledTrips);
 router.get('/pending-acknowledgements', getPendingAcknowledgements);
 router.get('/:id', getMobileTripDetails);

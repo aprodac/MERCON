@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { monthRange, summarisePayouts, type PayoutItem } from '../services/driverPayouts';
+import { driverChargeMonths, monthRange, summarisePayouts, type PayoutItem } from '../services/driverPayouts';
 
 const item = (p: Partial<PayoutItem>): PayoutItem => ({
   month: '2026-09', driverId: 'd1', tripId: 't', tripRef: 'TRP-1', day: '2026-09-10', customer: 'SHIPA', lane: 'Riyadh → Dammam',
@@ -38,4 +38,18 @@ test('items outside the months asked for are ignored', () => {
   const r = summarisePayouts([item({ month: '2026-01' })], ['2026-09']);
   assert.equal(r.months[0].earned, 0);
   assert.equal(r.drivers.length, 0);
+});
+
+test('driver app charges: months newest first, this month always there, trips newest first', () => {
+  const r = driverChargeMonths(
+    [
+      item({ tripId: 'a', day: '2026-09-02', amount: 100.1 }),
+      item({ tripId: 'b', day: '2026-09-20', amount: 200.2 }),
+      item({ tripId: 'b', day: '2026-09-20', amount: 50, role: 'co_driver' }),
+      item({ tripId: 'c', month: '2026-10', day: '2026-10-01', amount: 70 }),
+    ],
+    '2026-12',
+  );
+  assert.deepEqual(r.map((m) => [m.month, m.earned, m.trips]), [['2026-12', 0, 0], ['2026-10', 70, 1], ['2026-09', 350.3, 2]]);
+  assert.deepEqual(r[2].items.map((i) => i.trip_id), ['b', 'b', 'a']);
 });

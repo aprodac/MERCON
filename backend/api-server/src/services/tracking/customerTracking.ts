@@ -532,7 +532,7 @@ export function buildPublicTracking(input: {
     },
     customer: input.customer ?? null,
     vehicle: {
-      plate: !options.show_plate ? null : third ? third.vehiclePlate : meta.vehicle?.plate_number ?? null,
+      plate: !options.show_plate ? null : third ? third.vehiclePlate : meta.vehicle?.plate_number ?? meta.subcontract?.vehiclePlate ?? null,
       type: (third ? third.vehicleType : null) || meta.vehicle_type || meta.vehicle?.asset_type || null,
       photo_url: third || !options.show_plate ? null : meta.vehicle?.image_url ?? null,
     },

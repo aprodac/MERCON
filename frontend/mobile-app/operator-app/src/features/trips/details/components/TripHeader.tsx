@@ -44,7 +44,7 @@ export function TripHeader({ trip, phase, f, children, onEditEnd }: { trip: Oper
   const driverName = trip.is_third_party
     ? trip.third_party_driver_name
     : trip.driver ? niceName(`${trip.driver.first_name} ${trip.driver.last_name}`.trim()) : null;
-  const plate = trip.is_third_party ? trip.third_party_vehicle_plate : trip.vehicle?.plate_number;
+  const plate = trip.is_third_party ? trip.third_party_vehicle_plate : trip.vehicle?.plate_number ?? trip.third_party_vehicle_plate;
 
   return (
     <Card style={{ gap: 14 }}>

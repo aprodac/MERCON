@@ -370,6 +370,8 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
    * voice note 21 Dec): the offload time. Saving makes an Offload stop right after the Load.
    */
   const [offAlso, setOffAlso] = useState<string | null>(null);
+  /** ✕ on an offload time already on its stop: Save takes it off that stop (TestFlight 28 Dec). */
+  const [offGone, setOffGone] = useState(false);
   /** Normal trip: which load / offload pair the offload time above was opened for. */
   const [offFor, setOffFor] = useState('');
   const [pickStop, setPickStop] = useState(false);
@@ -509,9 +511,11 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
     // Not checked yet: a sure read of the offload's own line; else the time on the stop.
     const r = offStop && chosen && !row.checked ? readOffload(row.e.docs, chosen, offStop) : null;
     setOffFor(offKey);
+    setOffGone(false);
     setOffAlso(offStop ? (r && r.confidence >= TRIP_LOG_READ_SURE ? r.at : null) ?? offStop.actual_arrival ?? null : null);
     if (editing === 'off') setEditing(null);
   }
+  const offRemoved = !duty && loading && offGone && !offAlso && !!offStop?.actual_arrival;
   const withOff = loading && !!offAlso && (duty || !!offStop);
   const offBad = !!(withOff && offFrom && Math.floor(Date.parse(offAlso!) / 60_000) < Math.floor(Date.parse(offFrom) / 60_000));
   /** A time that hasn't happened yet is on the wrong day: it would push the stop out of order. */
@@ -525,6 +529,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
     ? stopOrderClash(stops.map((st, i) => {
       const base = { id: st.id, stop_type: st.stop_type, location_name: stopName(st, i), locationId: st.location?.id ?? null, actual_arrival: st.actual_arrival, actual_departure: st.actual_departure };
       if (st.id === chosen.id) return { ...base, stop_type: kind, actual_arrival: arrive, actual_departure: loading ? depart ?? st.actual_departure : arrive };
+      if (offRemoved && st.id === offStop?.id) return { ...base, actual_arrival: null, actual_departure: null };
       return withOff && st.id === offStop?.id ? { ...base, actual_arrival: offAlso } : base;
     }), [chosen.id])
     : null;
@@ -646,6 +651,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
           const leftEarlier = !!offStop.actual_departure && Date.parse(offStop.actual_departure) < Date.parse(offAlso!);
           await operatorService.confirmTripTimes(trip.id, [{ stop_id: offStop.id, actual_arrival: offAlso!, ...(leftEarlier ? { actual_departure: offAlso! } : {}) }], stops.map((x) => x.id));
         }
+        if (offRemoved && offStop) await operatorService.confirmTripTimes(trip.id, [{ stop_id: offStop.id, actual_arrival: null }], stops.map((x) => x.id));
         if (chosen && kindSwapped && !swapMakesNew) {
           // Nothing else is on the planned stop: it becomes the kind the screenshot shows, instead of a
           // second stop at the same place beside an empty planned one (Lazin, 21 Nov #10059: "double stop").
@@ -668,7 +674,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
             : { action: 'new', name: newName(), stop_type: kind, ...times });
         }
         onDone();
-        finish(`${kindWord(kind)} ${clock(arrive)}${loading && depart ? `–${clock(depart)}` : ''}${chosen ? ` · ${stopName(chosen, stops.indexOf(chosen))}` : ''}${withOff ? ` · Offload ${clock(offAlso)}` : ''}`, { advance });
+        finish(`${kindWord(kind)} ${clock(arrive)}${loading && depart ? `–${clock(depart)}` : ''}${chosen ? ` · ${stopName(chosen, stops.indexOf(chosen))}` : ''}${withOff ? ` · Offload ${clock(offAlso)}` : offRemoved ? ' · Offload time removed' : ''}`, { advance });
         return true;
       }
       const changed = !row.stop || row.kind !== kind || clock(row.arrive) !== clock(arrive) || clock(row.depart) !== clock(loading ? depart : null);
@@ -875,12 +881,9 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
             <View style={s.offRow}>
               <View style={[s.kind, { backgroundColor: OFF_C.bg }]}><Text style={[s.kindText, { color: OFF_C.fg }]}>Offload</Text></View>
               <View style={{ flex: 1 }}>{timeBox('off', offStop ? `ARRIVED · ${stopName(offStop, stops.indexOf(offStop)).toUpperCase()}` : 'OFFLOAD · SAME SCREENSHOT', offAlso)}</View>
-              {/* A time already on the stop is changed here, not taken away (that is in the stop's times). */}
-              {offStop?.actual_arrival ? null : (
-                <TouchableOpacity style={s.offX} onPress={() => { tap(); setOffAlso(null); if (editing === 'off') setEditing(null); }} accessibilityRole="button" accessibilityLabel={`No offload on this ${noun}`}>
-                  <Text style={s.offXText}>✕</Text>
-                </TouchableOpacity>
-              )}
+              <TouchableOpacity style={s.offX} onPress={() => { tap(); setOffAlso(null); setOffGone(true); if (editing === 'off') setEditing(null); }} accessibilityRole="button" accessibilityLabel={offStop?.actual_arrival ? 'Remove the offload time' : `No offload on this ${noun}`}>
+                <Text style={s.offXText}>✕</Text>
+              </TouchableOpacity>
             </View>
           ) : (
             <TouchableOpacity style={s.offAdd} onPress={() => { tap(); setOffAlso(offFrom); setEditing('off'); }} accessibilityRole="button">
@@ -888,6 +891,7 @@ export function DutyReview({ trip, rows, stops, queue, f, tz, duty, updates, onS
             </TouchableOpacity>
           )
         ) : null}
+        {offRemoved && offStop ? <Text style={s.swapNote}>{`Saving takes ${clock(offStop.actual_arrival)} off ${stopName(offStop, stops.indexOf(offStop))}`}</Text> : null}
         {!editing ? <Text style={[s.source, aiNote ? { color: AI } : null]}>{aiNote ?? `${source === 'Read off the screenshot' ? '✓ Read off the screenshot' : source} · tap a time to change it`}</Text> : null}
         {read ? (
           <TouchableOpacity style={s.readChip} activeOpacity={0.75} onPress={() => (editing === 'arrive' ? setArrive(read) : setDepart(read))} accessibilityRole="button">

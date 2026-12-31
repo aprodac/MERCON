@@ -53,6 +53,7 @@ function linkFor(n: UnifiedNotificationItem | Notification): string | undefined 
   if ('link' in n && n.link) return n.link;
   if (!n.entity_id || !n.entity_type) return undefined;
   if (n.entity_type === 'DriverLeave') return `/driver-availability?tab=requests&leave=${n.entity_id}`;
+  if (n.entity_type === 'Feedback') return '/feedback';
   const map: Record<string, string> = { Trip: 'trips', Driver: 'drivers', Vehicle: 'vehicles', MaintenanceRecord: 'maintenance' };
   const seg = map[n.entity_type];
   return seg ? `/${seg}/${n.entity_id}` : undefined;
@@ -350,22 +351,7 @@ export default function NotificationsPage() {
       <div className="px-4 sm:px-6 pb-6 h-full flex flex-col animate-fade-in gap-5 max-w-[1400px] mx-auto w-full">
         
         {/* Page Content Header Row */}
-        <div className="flex flex-wrap items-center justify-between gap-4 shrink-0 pb-1 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-3">
-            <Bell className="w-6 h-6 text-orange-500 dark:text-orange-400 shrink-0" />
-
-            <div className="flex flex-col">
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-                  Notifications & Compliance Center
-                </h1>
-              </div>
-              <p className="text-xs text-slate-500 font-medium">
-                Unified live stream of operational alerts, compliance deadlines, and important fleet reminders.
-              </p>
-            </div>
-          </div>
-
+        <div className="flex flex-wrap items-center justify-end gap-4 shrink-0 pb-3 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
             <Button
               variant="outline"

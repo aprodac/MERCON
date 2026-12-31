@@ -7,7 +7,7 @@
 import type { LiveStop, LiveUnit } from '@/services/fleetLiveService';
 import type { Trip, TripStop } from '@/services/tripService';
 import { isOffline } from '@/lib/fleetLive';
-import { TRANSIT_GRACE_MIN, nextStopVerdict } from '@mercon/shared-types';
+import { nextStopVerdict } from '@mercon/shared-types';
 
 export type OpsTab = 'active' | 'attention' | 'scheduled' | 'fleet' | 'done';
 
@@ -127,7 +127,8 @@ export function plateOf(t: Trip): string | null {
 }
 
 export function isThirdParty(t: Trip): boolean {
-  return !!(t.is_third_party || t.subcontract);
+  // A subcontract beside our own driver is only a rented truck (Change truck → Other in the operator app).
+  return !!(t.is_third_party || (t.subcontract && !t.driver));
 }
 
 export function stopName(s: Pick<TripStop, 'location_name' | 'location_address' | 'stop_sequence'> & { location?: { name?: string | null } | null }): string {
@@ -190,10 +191,9 @@ export function attentionReasons(t: Trip, unit: LiveUnit | null, now = Date.now(
   const start = t.planned_start ? new Date(t.planned_start).getTime() : null;
   if (t.status === 'Scheduled' && start != null && start < now) out.push('late_start');
   if (active) {
-    // Overdue by the transit time (shared-types tripTransit): a deadline past the grace, or a stop in
-    // between so far behind pace that the leg's last stop is projected late.
+    // Overdue by the transit time (shared-types tripTransit): the deadline ahead has passed.
     const n = nextStopVerdict(t as any, now);
-    if (n && (n.verdict.role === 'pace' ? (n.projection?.lateMin ?? 0) > TRANSIT_GRACE_MIN : n.verdict.state === 'late')) out.push('overdue_stop');
+    if (n?.late) out.push('overdue_stop');
   }
   const soon = start == null || start - now < UNASSIGNED_WINDOW_H * 3600_000;
   if ((active || (t.status === 'Scheduled' && soon)) && !isThirdParty(t) && (!t.driver || !t.vehicle)) out.push('unassigned');

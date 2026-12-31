@@ -51,6 +51,8 @@ export interface AssignmentPreview {
   driver: (DriverRef & { current_vehicle: VehicleRef | null }) | null;
   effects: AssignmentEffect[];
   warnings: AssignmentWarning[];
+  /** The trip this truck is out on now: the change can wait for its end (services/truckHandover.ts). */
+  after_trip: { id: string; ref: string | null } | null;
 }
 
 export class AssignmentError extends Error {
@@ -139,33 +141,53 @@ export async function previewTruckAssignment(req: AssignmentRequest, db: Db = pr
     }
   }
 
+  const out = driver && vehicle && !noChange
+    ? await db.trip.findFirst({
+        where: { deletedAt: null, vehicleId: vehicle.id, status: { in: RUNNING_TRIP_STATUSES } },
+        orderBy: { planned_start: { sort: 'desc', nulls: 'last' } },
+        select: { id: true, ref_id: true },
+      })
+    : null;
+
   return {
     no_change: noChange,
     vehicle: vehicle ? { ...vehicleRef(vehicle), current_driver: truckDriver } : null,
     driver: driver ? { ...driverRef(driver), current_vehicle: driverTruck } : null,
     effects,
     warnings,
+    after_trip: out ? { id: out.id, ref: out.ref_id } : null,
   };
 }
 
 export async function applyTruckAssignment(req: AssignmentRequest, userId: string | null): Promise<AssignmentPreview> {
-  return prisma.$transaction(async (tx) => {
-    const preview = await previewTruckAssignment(req, tx);
-    if (preview.no_change) return preview;
+  return prisma.$transaction((tx) => assignTruck(tx, req, userId));
+}
 
-    // Clear the old pairs first: assignedVehicleId is unique.
-    if (req.vehicle_id) {
-      await tx.driver.updateMany({
-        where: { assignedVehicleId: req.vehicle_id, ...(req.driver_id ? { id: { not: req.driver_id } } : {}) },
-        data: { assignedVehicleId: null, updated_by: userId },
-      });
-    }
-    if (req.driver_id) {
-      await tx.driver.update({
-        where: { id: req.driver_id },
-        data: { assignedVehicleId: req.vehicle_id, updated_by: userId },
-      });
-    }
-    return preview;
+/** The change itself, inside the caller's transaction. */
+export async function assignTruck(tx: Prisma.TransactionClient, req: AssignmentRequest, userId: string | null): Promise<AssignmentPreview> {
+  // Decided now: a handover still waiting for this truck or this driver no longer holds.
+  await tx.truckHandover.updateMany({
+    where: {
+      appliedAt: null, cancelledAt: null,
+      OR: [...(req.vehicle_id ? [{ vehicleId: req.vehicle_id }] : []), ...(req.driver_id ? [{ driverId: req.driver_id }] : [])],
+    },
+    data: { cancelledAt: new Date() },
   });
+  const preview = await previewTruckAssignment(req, tx);
+  if (preview.no_change) return preview;
+
+  // Clear the old pairs first: assignedVehicleId is unique.
+  if (req.vehicle_id) {
+    await tx.driver.updateMany({
+      where: { assignedVehicleId: req.vehicle_id, ...(req.driver_id ? { id: { not: req.driver_id } } : {}) },
+      data: { assignedVehicleId: null, updated_by: userId },
+    });
+  }
+  if (req.driver_id) {
+    await tx.driver.update({
+      where: { id: req.driver_id },
+      data: { assignedVehicleId: req.vehicle_id, updated_by: userId },
+    });
+  }
+  return preview;
 }

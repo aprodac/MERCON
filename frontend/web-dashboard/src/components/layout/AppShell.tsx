@@ -10,6 +10,7 @@ import OperationsAssistant from '../assistant/OperationsAssistant';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { KeyboardShortcutsModal } from '@/components/ui/KeyboardShortcutsModal';
 import CommandPalette from './CommandPalette';
+import FeedbackDialog from '@/components/feedback/FeedbackDialog';
 import { NAV_PAGES, SETTINGS_PAGES, findActiveEntry } from '@/config/navigation';
 import { navStore } from '@/lib/navigation/navStore';
 
@@ -121,6 +122,8 @@ function ShellInner() {
             breadcrumb={meta.breadcrumb}
             hideBackButton={meta.hideBackButton}
             onBackClick={meta.onBackClick}
+            backTo={meta.backTo}
+            backLabel={meta.backLabel}
             onMenuClick={() => setSidebarOpen(true)}
             compact={meta.compactHeader}
           />
@@ -145,7 +148,7 @@ function ShellInner() {
         {/* Content area — Suspense + ErrorBoundary ensures shell stays mounted and errors are isolated */}
         <div
           ref={contentRef}
-          className={`flex-1 min-h-0 relative ${meta.hideHeader || isHeaderCollapsed ? 'pt-2 px-2 sm:px-4 sm:pt-3' : meta.compactHeader ? 'pt-1.5' : 'pt-2 sm:pt-3.5'} bg-[#F8FAFC] ${meta.fixedViewport ? 'overflow-hidden' : 'overflow-y-auto overflow-x-hidden'}`}
+          className={`flex-1 min-h-0 relative ${meta.hideHeader || isHeaderCollapsed ? 'pt-2 px-2 sm:px-4 sm:pt-3' : meta.compactHeader ? 'pt-1.5' : 'pt-2 sm:pt-3.5'} bg-[#F8FAFC] ${meta.fixedViewport ? 'overflow-hidden max-md:overflow-x-hidden max-md:overflow-y-auto' : 'overflow-y-auto overflow-x-hidden'}`}
         >
           <ErrorBoundary resetKey={location.pathname}>
             <Suspense
@@ -182,6 +185,8 @@ function ShellInner() {
       <KeyboardShortcutsModal />
       {/* ⌘K / Ctrl+K navigation palette */}
       <CommandPalette />
+      {/* Send feedback (header button, user menu, Alt+F) */}
+      <FeedbackDialog />
     </div>
   );
 }

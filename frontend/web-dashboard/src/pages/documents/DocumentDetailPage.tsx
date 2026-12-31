@@ -298,8 +298,6 @@ export default function DocumentDetailPage() {
           <button onClick={() => navigate(owner.folder)} className="flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer">
             <ArrowLeft className="w-3.5 h-3.5" /> {owner.folderLabel}
           </button>
-          <span className="text-slate-300 dark:text-slate-700">/</span>
-          <h1 className="text-lg font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">{documentDisplayName(doc)}</h1>
           <span className={cn('px-2 py-0.5 rounded-full text-[11px] font-semibold', STATE_PILL[state])}>
             {state === 'none' ? 'No expiry' : relativeExpiry(days) || ROW_STATE_STYLE[state].label}
           </span>

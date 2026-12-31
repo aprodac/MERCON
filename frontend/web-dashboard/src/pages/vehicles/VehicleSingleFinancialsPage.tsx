@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Download, GitCompareArrows, Settings2, Truck, UserRound } from 'lucide-react';
+import { AlertTriangle, Download, GitCompareArrows, Settings2, Truck, UserRound } from 'lucide-react';
 import { Bar, CartesianGrid, ComposedChart, Line, ReferenceLine, XAxis, YAxis } from 'recharts';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -172,14 +172,9 @@ export default function VehicleSingleFinancialsPage() {
   const periodLabel = data ? `${formatDate(data.range.from)} – ${formatDate(data.range.to)}` : '';
 
   return (
-    <DashboardLayout active="Vehicle P&L" title={data ? `${data.vehicle.plate_number} · P&L` : 'Truck P&L'} fixedViewport>
+    <DashboardLayout active="Vehicle P&L" backTo="/vehicles/financials" backLabel="Vehicle P&L" title={data ? `${data.vehicle.plate_number} · P&L` : 'Truck P&L'} fixedViewport>
       <div className="mx-auto flex h-full w-full max-w-[1400px] min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4 max-lg:h-auto max-lg:overflow-y-auto">
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <Button variant="ghost" size="sm" asChild className="h-8 gap-1.5 px-2 text-xs text-muted-foreground">
-            <Link to="/vehicles/financials">
-              <ArrowLeft className="size-3.5" /> Vehicle P&L
-            </Link>
-          </Button>
           <PeriodControl
             preset={preset}
             from={from}

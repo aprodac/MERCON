@@ -12,6 +12,7 @@ export interface PickerCustomer {
   id: string;
   name: string;
   payment_terms?: string | null;
+  logo_url?: string | null;
 }
 
 /** Searchable customer choice; customers with completed, unbilled trips are listed first. */
@@ -47,7 +48,7 @@ export function CustomerPicker({
         }}
         className="flex items-center gap-2 text-xs"
       >
-        <PartyAvatar name={c.name} className="size-6 text-[10px]" />
+        <PartyAvatar name={c.name} logo={c.logo_url} className="size-6 text-[10px]" />
         <span className="min-w-0 flex-1 truncate">{c.name}</span>
         {u && u.count > 0 && (
           <span className="shrink-0 text-[11px] text-muted-foreground">
@@ -73,7 +74,7 @@ export function CustomerPicker({
         >
           {current ? (
             <span className="flex min-w-0 items-center gap-2">
-              <PartyAvatar name={current.name} className="size-6 text-[10px]" />
+              <PartyAvatar name={current.name} logo={current.logo_url} className="size-6 text-[10px]" />
               <span className="truncate text-sm font-medium text-foreground">{current.name}</span>
             </span>
           ) : (

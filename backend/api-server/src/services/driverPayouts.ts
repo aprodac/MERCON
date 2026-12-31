@@ -89,6 +89,34 @@ const lastDay = (month: string) => {
   return `${month}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`;
 };
 
+/** One month of one driver's trip pay, as the driver app lists it. */
+export interface DriverChargeMonth {
+  month: string;
+  earned: number;
+  trips: number;
+  items: { trip_id: string; ref_id: string | null; day: string; customer: string; lane: string; role: 'driver' | 'co_driver'; amount: number }[];
+}
+
+/** A driver's pay items as months, newest first, with `thisMonth` always there (0 when nothing is finished yet). Pure. */
+export function driverChargeMonths(items: PayoutItem[], thisMonth: string): DriverChargeMonth[] {
+  const months = new Map<string, DriverChargeMonth>([[thisMonth, { month: thisMonth, earned: 0, trips: 0, items: [] }]]);
+  for (const it of [...items].sort((a, b) => b.day.localeCompare(a.day))) {
+    const m = months.get(it.month) ?? { month: it.month, earned: 0, trips: 0, items: [] };
+    m.earned = r2(m.earned + it.amount);
+    if (!m.items.some((x) => x.trip_id === it.tripId)) m.trips += 1;
+    m.items.push({ trip_id: it.tripId, ref_id: it.tripRef, day: it.day, customer: it.customer, lane: it.lane, role: it.role, amount: it.amount });
+    months.set(it.month, m);
+  }
+  return [...months.values()].sort((a, b) => b.month.localeCompare(a.month));
+}
+
+/** The driver app's charges: every month the driver earned in — the same pay and dating as the office's Driver payouts. */
+export async function loadDriverChargeMonths(driverId: string, now = new Date(), db: Db = defaultPrisma): Promise<DriverChargeMonth[]> {
+  const s = await db.settings.findUnique({ where: { id: 'singleton' }, select: { timezone: true } }).catch(() => null);
+  const thisMonth = localDay(now, s?.timezone || 'Asia/Riyadh').slice(0, 7);
+  return driverChargeMonths(await loadPayoutItems('2000-01', thisMonth, { driverId }, db), thisMonth);
+}
+
 /** Every driver's trip pay for trips finished between the first and last month, with its paid status. */
 export async function loadPayoutItems(fromMonth: string, toMonth: string, opts: { driverId?: string } = {}, db: Db = defaultPrisma): Promise<PayoutItem[]> {
   const s = await db.settings.findUnique({ where: { id: 'singleton' }, select: { timezone: true } }).catch(() => null);

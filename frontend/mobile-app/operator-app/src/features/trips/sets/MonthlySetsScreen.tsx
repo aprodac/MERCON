@@ -120,6 +120,8 @@ function Card({ row, onOpen, onCheck, onAddTime, onActions, showCustomer, picked
       <View style={s.metaLine}>
       <View style={[s.metaRow, { flex: 1, marginTop: 0 }]}>
         {row.plate ? <View style={s.plate}><Truck size={12} color={MUTED} /><Text style={s.plateText} numberOfLines={1}>{row.plate}</Text></View> : null}
+        {/* The 3PL partner running it, or the one its truck is rented from (TestFlight 30 Dec: "Show its 3dp"). */}
+        {row.partner ? <View style={[s.statePill, { backgroundColor: '#F0EBFC' }]}><Text style={[s.stateText, { color: '#5B34B0' }]} numberOfLines={1}>{row.partner}</Text></View> : null}
         <View style={[s.statePill, { backgroundColor: `${k.color}18` }]}>
           <View style={[s.stateDot, { backgroundColor: k.color }]} />
           <Text style={[s.stateText, { color: k.color }]} numberOfLines={1}>{row.statusLine}</Text>
@@ -246,7 +248,7 @@ export default function MonthlySetsScreen() {
     ? buildSetView(rq.data ?? [], viewCustomer, repeat.from, tz, now, mode).rows.filter((r) => r.trip.status !== 'Cancelled' && r.trip.planned_start).map((r) => ({
       id: r.trip.id, ref: r.trip.ref_id, time: `${r.time}${r.afterMidnight ? ' (+1 day)' : ''}`, loadAt: r.trip.planned_start,
       route: `${extra && !extraCustomer && r.customerName ? `${niceName(r.customerName)} · ` : ''}${cleanRoute(r.headline)}`,
-      driverId: r.trip.driver?.id ?? null, driverName: r.driverName, plate: r.plate, hired: false,
+      driverId: r.trip.driver?.id ?? null, driverName: r.driverName, plate: r.plate, hired: r.hired,
     }))
     : []), [repeat, rq.data, viewCustomer, customerId, extra, extraCustomer, tz, now, mode]);
 

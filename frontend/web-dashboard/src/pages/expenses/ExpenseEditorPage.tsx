@@ -397,11 +397,7 @@ export default function ExpenseEditorPage() {
       <div className="mx-auto w-full max-w-[1200px] space-y-3 p-4">
         {/* Toolbar */}
         <div className="flex flex-wrap items-center gap-2 border-b pb-2.5">
-          <Chip tone={editing ? 'info' : 'neutral'} size="sm">
-            {editing ? 'Editing' : 'New'}
-          </Chip>
-          <span className="text-sm font-medium text-foreground">{title}</span>
-          {dirty && <span className="text-[11px] text-muted-foreground">· Unsaved changes</span>}
+          {dirty && <span className="text-[11px] text-muted-foreground">Unsaved changes</span>}
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             <Popover>
               <PopoverTrigger asChild>

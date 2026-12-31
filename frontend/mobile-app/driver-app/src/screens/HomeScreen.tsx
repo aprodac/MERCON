@@ -8,7 +8,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useRouter, useFocusEffect } from 'expo-router';
 import Svg, { Path, G, Circle } from 'react-native-svg';
 import {
-  MapPin, Globe, Clock, ChevronRight, ChevronDown, Building2, Navigation,
+  MapPin, Globe, Clock, ChevronRight, ChevronDown, Building2,
   Play, CheckCircle2, Wallet, MoreVertical, ArrowRight, ArrowLeft, Route, House, Camera, Settings, RotateCcw, Check,
 } from 'lucide-react-native';
 import { dutyHours, isDutyCategory, tripEnds, tripLogEntries, usesTripLog, TRIP_LOG_STATE, TRANSIT_GRACE_MIN } from '@mercon/shared-types';
@@ -871,9 +871,7 @@ const HomeScreen = () => {
                             <Text style={styles.routeAddressText} numberOfLines={1}>{nextStop.address}</Text>
                           ) : null}
                         </View>
-                        <View style={styles.navCircleBtn}>
-                          <Navigation size={15} color="#3E3C3D" strokeWidth={2} />
-                        </View>
+                        <ChevronRight size={18} color="#9898A4" strokeWidth={2.2} style={flipInRTL} />
                       </View>
                     </TouchableOpacity>
 
@@ -1547,14 +1545,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#6E6E80',
     marginTop: 2,
-  },
-  navCircleBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#F5F5F7',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
 
   /* Stop label — "STOP" text inside icon badge, no border */
