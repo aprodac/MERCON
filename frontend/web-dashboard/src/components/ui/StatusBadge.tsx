@@ -1,4 +1,4 @@
-import { Check, Clock, AlertTriangle, XCircle, Wrench, Send, FileText, MapPin, Truck, ShieldCheck } from 'lucide-react';
+import { Check, Clock, Eye, AlertTriangle, XCircle, Wrench, Send, FileText, MapPin, Truck, ShieldCheck } from 'lucide-react';
 import { Badge } from './badge';
 import { cn } from '@/lib/utils';
 
@@ -78,6 +78,25 @@ export default function StatusBadge({ status, label: labelOverride, className }:
     case 'paid':
       label = 'Invoiced';
       Icon = FileText;
+      styleClass = "bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800";
+      break;
+
+    // Feedback (pages/feedback)
+    case 'open':
+      label = 'Open';
+      Icon = Clock;
+      styleClass = "bg-amber-50 text-amber-800 border-amber-200/80 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800";
+      break;
+
+    case 'acknowledged':
+      label = 'Acknowledged';
+      Icon = Eye;
+      styleClass = "bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-sky-950/40 dark:text-sky-300 dark:border-sky-800";
+      break;
+
+    case 'fixed':
+      label = 'Fixed';
+      Icon = Check;
       styleClass = "bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800";
       break;
 
