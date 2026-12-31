@@ -40,6 +40,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { isTopLevelPath } from '@/config/navigation';
 import { openCommandPalette } from '@/lib/navigation/navStore';
 import { openFeedback } from '@/lib/feedback/feedback';
+import HelpButton from '@/components/learning/HelpButton';
 import PinnedBar from './PinnedBar';
 
 interface HeaderProps {
@@ -316,7 +317,8 @@ export default function Header({ title, icon, breadcrumb, hideBackButton, onBack
           {/* Extra-charges assistant: show / hide */}
           <AssistantToggle />
 
-          {/* Send feedback: the one button that is also there on phones */}
+          {/* Help and feedback are also there on phones */}
+          <HelpButton />
           <button
             type="button"
             onClick={openFeedback}

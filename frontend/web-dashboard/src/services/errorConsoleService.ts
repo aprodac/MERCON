@@ -1,4 +1,5 @@
 import { api, ApiResponse } from '@/lib/api';
+import { rememberError } from '@/lib/feedback/recentErrors';
 
 export interface ErrorEvent {
   id: string;
@@ -42,6 +43,7 @@ export const errorConsoleService = {
 
   /** Fire-and-forget: a failed error report must never block the UI it's reporting from. */
   async reportClientError(payload: { message: string; stack?: string; route: string }): Promise<void> {
+    rememberError({ message: payload.message });
     await api.post('/client-errors', payload);
   },
 };

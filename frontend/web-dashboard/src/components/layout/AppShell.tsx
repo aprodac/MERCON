@@ -10,6 +10,7 @@ import OperationsAssistant from '../assistant/OperationsAssistant';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { KeyboardShortcutsModal } from '@/components/ui/KeyboardShortcutsModal';
 import CommandPalette from './CommandPalette';
+import HelpPanel from '@/components/learning/HelpPanel';
 import FeedbackDialog from '@/components/feedback/FeedbackDialog';
 import { NAV_PAGES, SETTINGS_PAGES, findActiveEntry } from '@/config/navigation';
 import { navStore } from '@/lib/navigation/navStore';
@@ -178,6 +179,9 @@ function ShellInner() {
           </ErrorBoundary>
         </div>
       </div>
+
+      {/* Training videos beside the page (Help button in the header) */}
+      <HelpPanel />
 
       {/* Floating Operations Assistant Overlay */}
       <OperationsAssistant />

@@ -53,7 +53,7 @@ function linkFor(n: UnifiedNotificationItem | Notification): string | undefined 
   if ('link' in n && n.link) return n.link;
   if (!n.entity_id || !n.entity_type) return undefined;
   if (n.entity_type === 'DriverLeave') return `/driver-availability?tab=requests&leave=${n.entity_id}`;
-  if (n.entity_type === 'Feedback') return '/feedback';
+  if (n.entity_type === 'Feedback') return `/feedback?open=${n.entity_id}`;
   const map: Record<string, string> = { Trip: 'trips', Driver: 'drivers', Vehicle: 'vehicles', MaintenanceRecord: 'maintenance' };
   const seg = map[n.entity_type];
   return seg ? `/${seg}/${n.entity_id}` : undefined;

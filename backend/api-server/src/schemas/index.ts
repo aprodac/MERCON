@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { isValidDriverLicence, isValidDriverPhone, normalizeSaudiPlate } from '@mercon/shared-types';
+import { isValidDriverLicence, isValidDriverPhone, LEARNING_APPS, normalizeSaudiPlate } from '@mercon/shared-types';
 
 /** Heaviest payload a truck in this fleet can carry (40 ft trailer ≈ 30 t) — anything above is a typo. */
 const MAX_PAYLOAD_KG = 60000;
@@ -847,6 +847,15 @@ export const updateErrorEventBody = z.object({
 
 const optionalText = (max: number) => z.string().trim().max(max).optional().transform((v) => v || undefined);
 
+const feedbackError = z.object({
+  at: z.string().datetime(),
+  route: z.string().max(300),
+  message: z.string().max(500),
+  request: z.string().max(300).optional(),
+  status: z.number().int().optional(),
+  ref: z.string().max(100).optional(),
+});
+
 /** Multipart fields of POST /feedback; the screenshots come as files. */
 export const createFeedbackBody = z.object({
   message: z.string().trim().min(1).max(4000),
@@ -854,6 +863,8 @@ export const createFeedbackBody = z.object({
   page_title: optionalText(200),
   browser: optionalText(300),
   screen_size: optionalText(40),
+  // JSON text. Extra help only, so anything unreadable is dropped and the feedback still goes through.
+  errors: z.preprocess((v) => { try { return JSON.parse(String(v)); } catch { return undefined; } }, z.array(feedbackError).max(10).optional()).catch(undefined),
 });
 
 export const feedbackStatus = z.enum(['Open', 'Acknowledged', 'Fixed']);
@@ -864,9 +875,35 @@ export const feedbackListQuery = z.object({
   status: feedbackStatus.optional(),
 });
 
-export const updateFeedbackBody = z
-  .object({ status: feedbackStatus.optional(), reply: z.string().trim().max(2000).optional() })
-  .refine((b) => b.status !== undefined || b.reply !== undefined, 'Nothing to change');
+/** A reply, a status step, or both. Open/Acknowledged/Fixed are Linaul's; Confirmed/Reopened the sender's. */
+export const feedbackMessageBody = z.object({
+  message: z.string().trim().max(4000).default(''),
+  event: z.enum(['Open', 'Acknowledged', 'Fixed', 'Confirmed', 'Reopened']).optional(),
+});
+
+const learningFields = z.object({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(2000),
+  app: z.enum(LEARNING_APPS),
+  pages: z.array(z.string().regex(/^[a-z0-9-]{1,60}$/)).max(40),
+  steps: z.array(z.object({ at: z.number().int().min(0).max(86400), title: z.string().trim().min(1).max(200) })).max(60),
+});
+
+/** A multipart field holding JSON. */
+const jsonField = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((v) => { try { return typeof v === 'string' ? JSON.parse(v) : v; } catch { return v; } }, schema);
+
+/** Multipart fields of POST /learning; the video comes as a file. */
+export const createLearningVideoBody = z.object({
+  title: learningFields.shape.title,
+  description: learningFields.shape.description.default(''),
+  app: learningFields.shape.app.default('web'),
+  pages: jsonField(learningFields.shape.pages.default([])),
+  steps: jsonField(learningFields.shape.steps.default([])),
+});
+
+export const updateLearningVideoBody = learningFields.partial();
+export const watchLearningVideoBody = z.object({ watched: z.boolean() });
 
 export const clientErrorBody = z.object({
   message: z.string().trim().min(1).max(2000),
