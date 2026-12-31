@@ -15,10 +15,10 @@ describe('training videos', () => {
     expect(helpPageFor('/learning')).toBeUndefined();
   });
 
-  it('gives a page its own videos first, then those of the same part of the software', () => {
-    const all = [video('app', ['trips'], 'operator'), video('web', ['trips']), video('quote', ['quotations']), video('invoice', ['invoices']), video('credit', ['credit-notes']), video('ledger', ['general-ledger'])];
+  it('gives a page its own dashboard videos, then those of the same part of the software, never phone app ones', () => {
+    const all = [video('app', ['trips'], 'operator'), video('web', ['trips']), video('quote', ['quotations']), video('app-quote', ['quotations'], 'operator'), video('invoice', ['invoices']), video('credit', ['credit-notes']), video('ledger', ['general-ledger'])];
     const trips = videosFor(helpPageFor('/trips'), all);
-    expect([ids(trips.own), ids(trips.related)]).toEqual([['web', 'app'], ['quote']]);
+    expect([ids(trips.own), ids(trips.related)]).toEqual([['web'], ['quote']]);
     expect(ids(videosFor(helpPageFor('/finance/invoices'), all).related)).toEqual(['credit']);
   });
 

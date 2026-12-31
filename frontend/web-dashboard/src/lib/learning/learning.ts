@@ -27,11 +27,14 @@ export const pagesOf = (video: LearningVideo): HelpPage[] => video.pages.flatMap
 /** Not about any one page: the way in for new people. */
 export const GENERAL_AREA = 'Getting started';
 
-/** Videos about this page, dashboard ones first, and others from the same part of the software. */
-export function videosFor(page: HelpPage | undefined, videos: LearningVideo[]): { own: LearningVideo[]; related: LearningVideo[] } {
+/** Help on the dashboard shows the dashboard: phone app videos are on the Learning page and in the app itself. */
+export const dashboardVideos = (videos: LearningVideo[]) => videos.filter((v) => v.app === 'web');
+
+/** Dashboard videos about this page, and others from the same part of the software. */
+export function videosFor(page: HelpPage | undefined, all: LearningVideo[]): { own: LearningVideo[]; related: LearningVideo[] } {
+  const videos = dashboardVideos(all);
   if (!page) return { own: [], related: videos.filter((v) => pagesOf(v).length === 0) };
   const own = videos.filter((v) => v.pages.includes(page.id));
-  own.sort((a, b) => Number(b.app === 'web') - Number(a.app === 'web'));
   const area = pageArea(page);
   return { own, related: videos.filter((v) => !own.includes(v) && pagesOf(v).some((p) => pageArea(p) === area)) };
 }

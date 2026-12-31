@@ -16,7 +16,7 @@ import { usePermissions } from '@/hooks/usePermissions';
 import { extractApiErrorMessage } from '@/lib/api';
 import { PAGE_GUIDES } from '@/lib/learning/guides';
 import { openHelp } from '@/lib/learning/helpStore';
-import { APP_LABELS, HELP_PAGES, pagesOf, videosByArea } from '@/lib/learning/learning';
+import { APP_LABELS, HELP_PAGES, dashboardVideos, pagesOf, videosByArea } from '@/lib/learning/learning';
 import { LEARNING_KEY, useLearningVideos } from '@/lib/learning/useLearningVideos';
 import { matchesSearch } from '@/lib/search';
 import { learningService, type LearningApp, type LearningVideo } from '@/services/learningService';
@@ -32,7 +32,7 @@ export default function LearningPage() {
   const canManage = userRole === 'Admin' || isSuperAdmin;
   const { videos, access, isLoading, isError, refetch } = useLearningVideos();
   const [search, setSearch] = useState('');
-  const [app, setApp] = useState<'all' | LearningApp>('all');
+  const [app, setApp] = useState<LearningApp>('web');
   const [form, setForm] = useState<Form | null>(null);
   const [deleting, setDeleting] = useState<LearningVideo | null>(null);
 
@@ -46,11 +46,11 @@ export default function LearningPage() {
     onError: (err) => { toast.error(extractApiErrorMessage(err)); },
   });
 
-  const watched = videos.filter((v) => v.watched).length;
-  const apps = (Object.keys(APP_LABELS) as LearningApp[]).filter((a) => videos.some((v) => v.app === a));
-  const groups = useMemo(() => videosByArea(videos.filter((v) =>
-    (app === 'all' || v.app === app)
-    && matchesSearch(search, [v.title, v.description, ...v.steps.map((s) => s.title), ...pagesOf(v).map((p) => p.label)]))), [videos, app, search]);
+  const apps = (Object.keys(APP_LABELS) as LearningApp[]).filter((a) => a === app || videos.some((v) => v.app === a));
+  const shown = useMemo(() => videos.filter((v) => v.app === app), [videos, app]);
+  const watched = shown.filter((v) => v.watched).length;
+  const groups = useMemo(() => videosByArea(shown.filter((v) =>
+    matchesSearch(search, [v.title, v.description, ...v.steps.map((s) => s.title), ...pagesOf(v).map((p) => p.label)]))), [shown, search]);
 
   const guides = useMemo(() => HELP_PAGES.filter((p) => {
     const g = PAGE_GUIDES[p.id];
@@ -58,7 +58,7 @@ export default function LearningPage() {
   }), [access, search]);
 
   const missing = useMemo(() => {
-    const covered = new Set(videos.flatMap((v) => v.pages));
+    const covered = new Set(dashboardVideos(videos).flatMap((v) => v.pages));
     return HELP_PAGES.filter((p) => access(p) === 'visible' && !covered.has(p.id));
   }, [videos, access]);
 
@@ -71,9 +71,8 @@ export default function LearningPage() {
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="What do you want to do? For example: invoice" aria-label="Search videos and guides" className="pl-9" />
           </div>
           {apps.length > 1 && (
-            <Tabs value={app} onValueChange={(v) => setApp(v as typeof app)}>
+            <Tabs value={app} onValueChange={(v) => setApp(v as LearningApp)}>
               <TabsList>
-                <TabsTrigger value="all">All</TabsTrigger>
                 {apps.map((a) => <TabsTrigger key={a} value={a}>{APP_LABELS[a]}</TabsTrigger>)}
               </TabsList>
             </Tabs>
@@ -90,15 +89,15 @@ export default function LearningPage() {
             <p className="mb-3 text-sm text-muted-foreground">The videos could not be loaded.</p>
             <Btn label="Try again" variant="outline" size="sm" onClick={() => refetch()} />
           </div>
-        ) : videos.length === 0 ? (
+        ) : shown.length === 0 ? (
           <p className={`${CARD} px-5 py-10 text-center text-sm text-muted-foreground`}>
             {canManage ? 'No training videos yet. Add the first one, or pick a page below.' : 'No training videos yet.'}
           </p>
         ) : (
           <>
             <div className="flex items-center gap-3 text-sm text-muted-foreground">
-              <Progress value={(watched / videos.length) * 100} className="w-40 shrink-0 sm:w-60" aria-label="Videos watched" />
-              You have watched {watched} of {videos.length}
+              <Progress value={(watched / shown.length) * 100} className="w-40 shrink-0 sm:w-60" aria-label="Videos watched" />
+              You have watched {watched} of {shown.length}
             </div>
             {groups.length === 0 && <p className={`${CARD} px-5 py-10 text-center text-sm text-muted-foreground`}>No video matches. Try another word.</p>}
             {groups.map((g) => (
@@ -144,7 +143,7 @@ export default function LearningPage() {
 
         {canManage && !isLoading && !isError && missing.length > 0 && (
           <section>
-            <h2 className="text-sm font-bold text-foreground">Pages without a video ({missing.length})</h2>
+            <h2 className="text-sm font-bold text-foreground">Pages without a dashboard video ({missing.length})</h2>
             <p className="mb-2 text-xs text-muted-foreground">Only Admins see this list. Pick a page to add its video.</p>
             <div className={`${CARD} flex flex-wrap gap-2 p-4`}>
               {missing.map((p) => (
