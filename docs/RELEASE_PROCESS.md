@@ -55,11 +55,12 @@ dev.mercon.tech); a release is a PR that moves `main` forward to `dev`.
 - **Migration failed**: the live site still runs the previous version. Fix the
   migration on `dev` and release again; resolve the failed row with
   `prisma migrate resolve` if needed.
-- **Broken after migration**: restore the pre-deploy backup (command printed in
-  the failed run), then revert the release merge on `main` via a PR.
+- **Broken after migration**: restore the pre-deploy backup (Settings → Backups,
+  "Before an update"; or the command printed in the failed run), then revert the release merge on `main` via a PR.
 - Backups: `/var/backups/mercon/` on the server, kept 7 days (pre-deploy dumps
-  and the nightly `backup-db.yml` dumps; nightly ones are also stored as
-  GitHub artifacts for 14 days).
+  and the nightly `backup-db.yml` dumps), plus the 6-hourly ones of Settings →
+  Backups. Off the server: only the encrypted nightly bundle, once
+  `BACKUP_AGE_RECIPIENT` is set (`docs/infra/BACKUP_RESTORE.md`).
 
 ## Go-live: replace production with dev (one-off)
 

@@ -4,7 +4,8 @@
 
 | What | Where | How often | Kept | Protected by |
 |---|---|---|---|---|
-| Database dump (`pg_dump -Fc`) | VPS `/var/backups/mercon/` | nightly (`backup-db.yml`) + before every deploy (`ci-cd.yml`) | 7 days | the VPS itself only |
+| **Settings → Backups** (`backup-auto-*`, `backup-manual-*`, `backup-safety-*`) | VPS `/var/backups/<client>/` | every 6 h, by hand, and before every restore (`backup` container) | all for 2 days, then daily for 14 days, then weekly for 8 weeks (max 5 GB); by hand 90 days; safety 14 days | the VPS itself only |
+| Database dump (`mercon-db-*`) | VPS `/var/backups/mercon/` | nightly (`backup-db.yml`) + before every deploy (`ci-cd.yml`) | 7 days | the VPS itself only |
 | **Encrypted bundle**: database dump + uploaded documents (`/var/lib/mercon/mercon-*uploads`) + the data encryption key (`/etc/aprodac/clients/mercon/secrets.env`) | GitHub Actions artifact `mercon-backup-<run id>` (off the VPS) | nightly | 14 days | `age` encryption to the owner's public key. GitHub never sees the plaintext |
 | Whole VPS image | Hostinger weekly backups | weekly | 2 | Hostinger account |
 | Whole VPS snapshot | Hostinger snapshot (one at a time) | by hand before risky changes | 24 h | Hostinger account |
@@ -14,9 +15,45 @@ container (no network, data on tmpfs, removed afterwards). The run fails if
 the restored table or migration count differs from production. The run summary
 shows the result.
 
-Until `BACKUP_AGE_RECIPIENT` is set, the nightly artifact is the old one: the
-database dump **unencrypted** and **without** uploads or the key, plus a
-warning in the run.
+Until `BACKUP_AGE_RECIPIENT` is set, **nothing leaves the VPS** and the run
+warns about it. Only the encrypted bundle may ever leave the server.
+
+From 21 to 30 Dec 2026 every nightly run failed at the restore test: its data
+was on tmpfs, which counts against the container's 384 MB, and the database had
+outgrown it. The data now goes to a throwaway volume on disk.
+
+## Settings → Backups (superadmins)
+
+The page lists every backup on the server and can make one or **go back** to one.
+The work is done by the `backup` container (`scripts/backup/worker.sh`); it and
+the API only exchange small files in the `backupctl` volume, so the API needs no
+Docker access and never sees the dumps.
+
+Going back to a backup:
+
+1. Takes a safety backup of the data as it is now.
+2. Loads the chosen backup into a second database, `<db>_restoring`. The live
+   one is not touched and people can keep working.
+3. The API runs this release's migrations on that copy, so an older backup fits
+   the current code. A backup from a *newer* release is refused.
+4. Swaps the two names in one transaction. The API then restarts itself: about a
+   minute of downtime at most.
+
+Anything that fails before step 4 changes nothing. The replaced database stays
+as `<db>_before` for 3 days; **Undo** swaps it back (also bringing it up to the
+current release). Work saved between steps 1 and 4 is only in `<db>_before`.
+
+- The page counts what was added since the backup before it lets you confirm.
+- Refused when live ZATCA e-invoices were sent after that time: ZATCA keeps them,
+  and their numbering and hash chain can't be rolled back.
+- **Uploaded files are not part of it.** They stay as they are now.
+- It needs free disk for a second copy of the database, and says so if there isn't.
+- A production deploy refuses to start while a restore is running.
+- Late or stopped backups show red on the page and as an error in the Error console.
+
+Settings (compose env): `BACKUP_EVERY_HOURS` 6, `BACKUP_MAX_GB` 5,
+`BACKUP_UNDO_DAYS` 3, `BACKUP_DIR`. Tests: `scripts/backup/worker.test.sh`
+(real Postgres, needs its server binaries) and `npm run test:backups` in the API.
 
 ## One-time setup: the backup key (owner)
 
@@ -62,7 +99,8 @@ Code: `backend/api-server/src/services/hostinger/vpsSnapshot.ts`
 
 ### Database only (the usual case)
 
-On the VPS, from the newest local dump:
+Use **Settings → Backups → Go back to this**. If the dashboard itself is down, by hand
+on the VPS (this writes straight into the live database, with no undo), from the newest local dump:
 
 ```bash
 ls -lt /var/backups/mercon/ | head
@@ -99,4 +137,5 @@ above, open a few uploaded documents, and note the date here.
 
 | Date | By | Result |
 |---|---|---|
+| 2026-12-31 | Claude (sandbox) | Settings → Backups end to end on a database built from the real schema: back up, go back across a migration, undo, and every failure path. **Not yet run in the real containers or on production data: do it on dev first.** |
 | 2026-09-30 | Claude (sandbox) | Bundle step, `age` decrypt, and `pg_restore` of the decrypted dump verified against a database built from the repo's migrations (31 tables / 64 migrations, identical). **Not yet run against real production data.** |

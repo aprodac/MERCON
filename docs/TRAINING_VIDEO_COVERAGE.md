@@ -134,6 +134,7 @@ Every page that can have a video, including pages only some people see and pages
 | AI usage | ❌ No | – |
 | Error console | ❌ No | – |
 | System health | ❌ No | – |
+| Backups | ❌ No | – |
 | Clean up data | ❌ No | – |
 | Aprodac vault | ❌ No | – |
 

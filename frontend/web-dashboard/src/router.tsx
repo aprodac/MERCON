@@ -176,6 +176,7 @@ const DocumentTypeAdminPage   = lazyWithRetry(() => import('@/pages/settings/Doc
 const AssistantSettingsPage   = lazyWithRetry(() => import('@/pages/settings/AssistantSettingsPage'));
 const TaxonomySettingsPage    = lazyWithRetry(() => import('@/pages/settings/TaxonomySettingsPage'));
 const BrandingSettingsPage    = lazyWithRetry(() => import('@/pages/settings/BrandingSettingsPage'));
+const BackupsPage             = lazyWithRetry(() => import('@/pages/settings/BackupsPage'));
 const SystemHealthPage        = lazyWithRetry(() => import('@/pages/settings/SystemHealthPage'));
 const DataCleanupPage         = lazyWithRetry(() => import('@/pages/settings/DataCleanupPage'));
 const AuditLogPage            = lazyWithRetry(() => import('@/pages/settings/AuditLogPage'));
@@ -509,6 +510,7 @@ export default function AppRouter() {
               <Route path="/settings/taxonomy"        element={<RequireSuperAdmin><TaxonomySettingsPage /></RequireSuperAdmin>} />
               <Route path="/settings/branding"        element={<RequireSuperAdmin><BrandingSettingsPage /></RequireSuperAdmin>} />
               <Route path="/settings/system-health"   element={<RequireSuperAdmin><SystemHealthPage /></RequireSuperAdmin>} />
+              <Route path="/settings/backups"         element={<RequireSuperAdmin><BackupsPage /></RequireSuperAdmin>} />
               <Route path="/settings/data-cleanup"    element={<RequireSuperAdmin><DataCleanupPage /></RequireSuperAdmin>} />
               <Route path="/settings/audit-log"       element={<RequireSuperAdmin><AuditLogPage /></RequireSuperAdmin>} />
               <Route path="/settings/module-governance" element={<RequireSuperAdmin><ModuleGovernancePage /></RequireSuperAdmin>} />

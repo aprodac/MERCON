@@ -102,8 +102,11 @@ services:
       # HOSTINGER_VM is the VM id or its hPanel hostname. docs/infra/BACKUP_RESTORE.md.
       HOSTINGER_API_TOKEN: "${HOSTINGER_API_TOKEN:-}"
       HOSTINGER_VM: "${HOSTINGER_VM:-}"
+      # Settings → Backups: how the API talks to the `backup` service below.
+      BACKUP_CONTROL_DIR: /backup-control
       PORT: 3000
     volumes:
+      - backupctl:/backup-control
       # Persistent host directories under /var/lib/mercon, one pair per
       # CLIENT_NAME so two stacks on one host never share uploaded documents.
       # Never /tmp: Ubuntu empties /tmp at boot, which would delete every POD,
@@ -122,6 +125,37 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+
+  # Automatic backups, and the "go back to this backup" work behind Settings →
+  # Backups (scripts/backup/worker.sh). Same image as the database so the dump
+  # tools match it. No Docker access and no port; the API leaves requests in
+  # the `backupctl` volume and never sees the dumps themselves.
+  backup:
+    <<: *default-logging
+    image: postgres:15-alpine
+    container_name: "${CLIENT_NAME:-mercon}-backup"
+    restart: unless-stopped
+    mem_limit: "${BACKUP_MEM_LIMIT:-256m}"
+    cpus: "${BACKUP_CPU_LIMIT:-0.5}"
+    init: true
+    entrypoint: ["bash", "/backup-scripts/worker.sh"]
+    environment:
+      PGHOST: postgres-db
+      PGUSER: "${POSTGRES_USER:?POSTGRES_USER must be provided}"
+      PGPASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be provided}"
+      POSTGRES_DB: "${POSTGRES_DB:-mercon_db}"
+      BACKUP_EVERY_HOURS: "${BACKUP_EVERY_HOURS:-6}"
+      BACKUP_MAX_GB: "${BACKUP_MAX_GB:-5}"
+      BACKUP_UNDO_DAYS: "${BACKUP_UNDO_DAYS:-3}"
+      # Changes with every release, so a deploy restarts this with the new script.
+      APP_VERSION: "${APP_VERSION:-}"
+    volumes:
+      - ./scripts/backup:/backup-scripts:ro
+      - "${BACKUP_DIR:-/var/backups/${CLIENT_NAME:-mercon}}:/backups"
+      - backupctl:/control
+    depends_on:
+      postgres-db:
+        condition: service_healthy
 
   mercon-frontend:
     <<: *default-logging
@@ -187,3 +221,5 @@ volumes:
   # auto-generated for Mercon's existing deploy, which would look like a
   # fresh empty database on next deploy. Not worth that risk for no benefit.
   pgdata:
+  # Requests and status between the API and the `backup` service (no backups in here).
+  backupctl:

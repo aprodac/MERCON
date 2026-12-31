@@ -26,6 +26,7 @@
     "test:routing": "node -r ts-node/register --test src/services/routing/routeProvider.test.ts src/services/routing/routeAhead.test.ts",
     "test:fleet-rules": "node -r ts-node/register --test src/tests/fleetRules.test.ts src/services/tracking/tripHalts.test.ts",
     "test:server-snapshot": "node -r ts-node/register --test src/services/hostinger/vpsSnapshot.test.ts",
+    "test:backups": "node -r ts-node/register --test src/services/backups/backupControl.test.ts",
     "test:platform": "node -r ts-node/register --test src/tests/platformSignature.test.ts",
     "test:modules": "node -r ts-node/register --test src/tests/moduleRegistry.test.ts",
     "test:plans": "node -r ts-node/register --test src/tests/plans.test.ts",

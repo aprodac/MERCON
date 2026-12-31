@@ -7,6 +7,7 @@ import { authorizeRoles, requireSuperAdmin } from '../middlewares/rbac';
 import { updateDriverAppMinVersion } from '../controllers/driverPhoneController';
 import { getDataCleanupPreview, runDataCleanup } from '../controllers/dataCleanupController';
 import { getServerSnapshot, createServerSnapshot } from '../controllers/serverSnapshotController';
+import { createBackup, getBackupImpact, getBackups, restoreBackup, undoRestore } from '../controllers/backupController';
 import { getEtaAccuracy } from '../controllers/etaAccuracyController';
 import { planSummary } from '../services/plan/access';
 
@@ -35,6 +36,12 @@ router.post('/data-cleanup', requireSuperAdmin, runDataCleanup);
 // This server's Hostinger snapshot (one per VPS; a new one replaces it). Restore stays in hPanel.
 router.get('/server-snapshot', requireSuperAdmin, getServerSnapshot);
 router.post('/server-snapshot', requireSuperAdmin, createServerSnapshot);
+// Database backups and going back to one (scripts/backup/worker.sh does the work)
+router.get('/backups', requireSuperAdmin, getBackups);
+router.post('/backups', requireSuperAdmin, createBackup);
+router.post('/backups/undo', requireSuperAdmin, undoRestore);
+router.get('/backups/impact', requireSuperAdmin, getBackupImpact);
+router.post('/backups/:file/restore', requireSuperAdmin, restoreBackup);
 // How far ETAs were off, once trucks arrived (EtaPrediction vs actual arrival)
 router.get('/eta-accuracy', authorizeRoles('Admin', 'Operator'), getEtaAccuracy);
 

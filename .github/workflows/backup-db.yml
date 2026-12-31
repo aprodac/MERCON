@@ -3,9 +3,10 @@
 # sync-prod-from-dev.yml's pre-overwrite safety dump, but on a schedule and
 # with retention/off-host copy so it can stand alone as a real backup.
 #
-# Restore procedure (manual, intentionally not automated — see PROGRESS.md /
-# docs/progress entry for this change): copy the .dump file onto the host,
-# then:
+# The routine backups and restores are the `backup` service's job (Settings →
+# Backups, scripts/backup/worker.sh). This run is the independent check and the
+# off-server copy. Restoring one of its files by hand: copy the .dump file onto
+# the host, then:
 #   docker cp <file>.dump mercon-postgres:/tmp/restore.dump
 #   docker exec mercon-postgres pg_restore --clean --if-exists --no-owner \
 #     --no-privileges -U "$POSTGRES_USER" -d mercon_db /tmp/restore.dump
@@ -14,8 +15,8 @@
 # with no network and compares it with production, so a backup that can't be
 # restored fails the run, and (2) when the repository variable
 # BACKUP_AGE_RECIPIENT holds an age public key, uploads ONE encrypted bundle
-# (database dump + uploaded documents + this client's data encryption key)
-# instead of the plaintext dump. Only the matching private key, kept off
+# (database dump + uploaded documents + this client's data encryption key).
+# Without it nothing leaves the server. Only the matching private key, kept off
 # GitHub by the owner, can open it. Runbook: docs/infra/BACKUP_RESTORE.md.
 name: Backup Production Database
 
@@ -88,7 +89,9 @@ jobs:
           # incident this host has already had once. The off-host copy
           # (uploaded as a GitHub Actions artifact below) is the longer-term
           # copy; this directory is just a short local buffer.
-          find /var/backups/mercon -name '*.dump' -mtime +7 -delete 2>/dev/null || true
+          # Only this workflow's and the deploy's files (mercon-db-*): the backup
+          # service keeps its own (backup-*) by its own rules (scripts/backup/worker.sh).
+          find /var/backups/mercon -name 'mercon-db-*.dump' -mtime +7 -delete 2>/dev/null || true
           echo "--- Remaining local backups ---"
           ls -lh /var/backups/mercon/ || true
           df -h / || true
@@ -100,10 +103,18 @@ jobs:
           set -euo pipefail
           NAME="mercon-restore-test-$GITHUB_RUN_ID"
           PW=$(openssl rand -hex 16); echo "::add-mask::$PW"
-          # Same image as production, data on tmpfs, no ports, no network,
-          # capped memory. Removed again in the next step whatever happens.
-          docker run -d --rm --name "$NAME" --network none --memory 384m \
-            --tmpfs /var/lib/postgresql/data:size=2g \
+          # Same image as production, no ports, no network, capped memory. Data
+          # goes to a throwaway volume on disk, not tmpfs: tmpfs counts against
+          # --memory, so once the database outgrew 384 MB (21 Dec 2026) the
+          # server was killed half-way and every nightly run failed. `docker rm
+          # -v` in the next step removes the container and the volume.
+          FREE_MB=$(df -Pm /var/lib/docker | awk 'NR==2{print $4}')
+          NEED_MB=$(( $(docker exec mercon-postgres psql -U "$POSTGRES_USER" -d mercon_db -Atc "SELECT pg_database_size('mercon_db')/1048576") * 3 / 2 + 2048 ))
+          if [ "$FREE_MB" -lt "$NEED_MB" ]; then
+            echo "::error::Not enough disk for the restore test: $FREE_MB MB free, needs $NEED_MB MB." >&2
+            exit 1
+          fi
+          docker run -d --name "$NAME" --network none --memory 384m \
             -e POSTGRES_PASSWORD="$PW" postgres:15-alpine >/dev/null
           for i in $(seq 1 30); do docker exec "$NAME" pg_isready -U postgres -q && break; sleep 2; done
           docker exec "$NAME" pg_isready -U postgres
@@ -131,11 +142,13 @@ jobs:
 
       - name: Remove restore-test container
         if: always()
-        run: docker rm -f "mercon-restore-test-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
+        run: docker rm -fv "mercon-restore-test-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
 
       - name: Build encrypted bundle (database + uploads + encryption key)
         id: bundle
-        if: env.AGE_RECIPIENT != ''
+        # Also when the restore test failed: an unproven copy off the server
+        # beats none (the run still ends red).
+        if: ${{ !cancelled() && env.AGE_RECIPIENT != '' && env.DUMP_PATH != '' }}
         run: |
           set -euo pipefail
           W="$RUNNER_TEMP/backup-bundle"; rm -rf "$W"; mkdir -p "$W"
@@ -186,7 +199,7 @@ jobs:
           echo "path=$OUT" >> "$GITHUB_OUTPUT"
 
       - name: Upload encrypted bundle (off-host copy)
-        if: env.AGE_RECIPIENT != ''
+        if: ${{ !cancelled() && steps.bundle.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: mercon-backup-${{ github.run_id }}
@@ -202,17 +215,7 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/backup-bundle"
 
-      # Without an age recipient the old behaviour stays (plaintext dump),
-      # with a warning: that artifact is readable by anyone with read access
-      # to the repository and holds customer data.
-      - name: Warn — backup artifact is not encrypted
+      # Only the encrypted bundle may ever leave the server: never upload a dump.
+      - name: Warn — no off-server copy
         if: env.AGE_RECIPIENT == ''
-        run: echo "::warning::BACKUP_AGE_RECIPIENT is not set — uploading the database dump unencrypted and WITHOUT uploads or the encryption key. See docs/infra/BACKUP_RESTORE.md."
-
-      - name: Upload backup as workflow artifact (off-host copy)
-        if: env.AGE_RECIPIENT == ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: mercon-db-backup-${{ github.run_id }}
-          path: ${{ env.DUMP_PATH }}
-          retention-days: 14
+        run: echo "::warning::BACKUP_AGE_RECIPIENT is not set, so there is NO copy of this backup outside the server. See docs/infra/BACKUP_RESTORE.md."

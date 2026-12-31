@@ -79,6 +79,7 @@ import uploadRoutes from './routes/uploadRoutes';
 import userRoutes from './routes/userRoutes';
 import trashRoutes from './routes/trashRoutes';
 import settingsRoutes from './routes/settingsRoutes';
+import { startBackupWatcher } from './services/backups/backupWatcher';
 import thirdPartyRoutes from './routes/thirdPartyRoutes';
 import geocodingRoutes from './routes/geocodingRoutes';
 import vehicleCompatibilityRoutes from './routes/vehicleCompatibilityRoutes';
@@ -399,6 +400,7 @@ async function startServer() {
   checkDataEncryptionKey();
   httpServer.listen(port, '0.0.0.0', () => {
     logger.info(`🚀 MERCON API Server (with WebSockets) is running on port ${port}`);
+    startBackupWatcher();
     // Load / offload order on trips saved wrong before 22 Dec (TRP-0586). Here, not in the seed:
     // a deploy only starts this server. In the background, and a failure never stops the API.
     repairStopOrder(prisma)

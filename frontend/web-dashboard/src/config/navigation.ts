@@ -6,7 +6,7 @@ import {
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
   ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, FileMinus2, ClipboardList, ListChecks, ClipboardCheck, ClipboardX,
-  CalendarOff, LifeBuoy, Timer, MessageSquarePlus, Settings2,
+  CalendarOff, LifeBuoy, Timer, MessageSquarePlus, Settings2, DatabaseBackup,
 } from 'lucide-react';
 import { OPT_IN_MODULE_KEYS, type ModuleKey } from '@mercon/shared-types';
 
@@ -277,6 +277,7 @@ export const SETTINGS_PAGES: SettingsNavPage[] = [
   { id: 'taxonomy-settings', label: 'Taxonomy defaults', path: '/settings/taxonomy', icon: Tags, settingsGroup: 'master-data', superAdminOnly: true },
   { id: 'document-types', label: 'Document types', path: '/settings/document-types', icon: FileType, settingsGroup: 'master-data', adminOnly: true },
   { id: 'recycle-bin', label: 'Recycle bin', path: '/settings/recycle-bin', icon: Trash2, settingsGroup: 'safety', moduleKey: 'recycle-bin', keywords: ['trash', 'deleted', 'restore'] },
+  { id: 'backups', label: 'Backups', path: '/settings/backups', icon: DatabaseBackup, settingsGroup: 'safety', superAdminOnly: true, keywords: ['backup', 'restore', 'go back', 'undo', 'time machine', 'recover'] },
   { id: 'audit-log', label: 'Audit log', path: '/settings/audit-log', icon: ScrollText, settingsGroup: 'safety', superAdminOnly: true, keywords: ['audit trail', 'history'] },
   { id: 'ai-usage', label: 'AI usage', path: '/settings/ai-usage', icon: Sparkles, settingsGroup: 'safety', adminOnly: true, keywords: ['ai', 'gemini', 'cost', 'tokens', 'sar', 'inr', 'billing', 'ocr', 'screenshot'] },
   { id: 'error-console', label: 'Error console', path: '/settings/error-console', icon: AlertTriangle, settingsGroup: 'safety', adminOnly: true, keywords: ['errors', 'logs'] },

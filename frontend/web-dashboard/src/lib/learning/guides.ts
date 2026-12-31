@@ -709,6 +709,11 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     parts: [{ find: 'All statuses', text: 'Show only new, acknowledged or resolved errors.' }, { find: 'All sources', text: 'Show errors from the server or from the website.' }],
   },
   'system-health': { about: 'Shows if the system is up and how busy it is, and lets you announce maintenance.', tasks: [{ title: 'Announce maintenance', steps: ['Switch Maintenance mode on.', 'Write the message people should see.', 'Click Save. Switch it off when you are done.'] }] },
+  backups: {
+    about: 'Copies of the system’s data, made every few hours. You can take the whole system back to one of them.',
+    parts: [{ find: 'Back up now', text: 'Makes a copy right away, for example before a big change.' }, { find: 'Go back to this', text: 'Shows what would be lost, then takes the whole system back to that time.' }],
+    tasks: [{ title: 'Go back to an earlier time', steps: ['Ask everyone to stop working for a few minutes.', 'Click Go back to this beside the time you want.', 'Read what will be lost, type GO BACK and click Go back.', 'Wait until it finishes. If it was a mistake, click Undo.'] }],
+  },
   'data-cleanup': { about: 'Removes test data so real data can go in. It only works on a test database, and removed data does not come back.' },
   'aprodac-vault': {
     about: 'Documents shared between your company and Aprodac, who build this software.',

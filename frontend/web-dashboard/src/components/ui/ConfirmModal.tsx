@@ -14,6 +14,8 @@ interface ConfirmModalProps {
   isDestructive?: boolean;
   variant?: 'default' | 'destructive';
   isLoading?: boolean;
+  /** The confirm button waits (e.g. for typed words) while Cancel still works. */
+  confirmDisabled?: boolean;
   children?: React.ReactNode;
 }
 
@@ -29,6 +31,7 @@ export default function ConfirmModal({
   isDestructive = false,
   variant,
   isLoading = false,
+  confirmDisabled = false,
   children,
 }: ConfirmModalProps) {
   const actualDestructive = isDestructive || variant === 'destructive';
@@ -72,7 +75,7 @@ export default function ConfirmModal({
             label={confirmLabel}
             variant={actualDestructive ? 'primary' : 'secondary'}
             onClick={onConfirm}
-            disabled={isLoading}
+            disabled={isLoading || confirmDisabled}
             className={`flex-1 ${actualDestructive ? 'bg-[#DC2626] hover:bg-[#B91C1C] hover:shadow-red-500/10' : ''}`}
           />
         </div>

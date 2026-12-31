@@ -196,6 +196,14 @@ jobs:
           sudo bash scripts/provision/migrate-uploads.sh /tmp/mercon-uploads "$APP_UPLOADS_DIR"
           sudo bash scripts/provision/migrate-uploads.sh /tmp/uploads "$TMP_UPLOADS_DIR"
 
+          # Someone is going back to a backup (Settings → Backups): migrating or
+          # swapping containers now would leave the restored data on the wrong
+          # schema. It takes minutes; re-run this deploy afterwards.
+          if docker exec mercon-backup test -f /control/restoring 2>/dev/null; then
+            echo "::error::A backup is being restored right now (Settings → Backups). Nothing was changed — re-run this deploy when it has finished." >&2
+            exit 1
+          fi
+
           # Back up production right before the migration (after the slow
           # build, so the dump is as close as possible to the moment the schema
           # changes). A failed or empty dump aborts the deploy before anything
