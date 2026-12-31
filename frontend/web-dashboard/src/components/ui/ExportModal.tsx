@@ -66,6 +66,10 @@ export interface ExportModalProps<T = any> {
   dateRangeLabel?: string;
 }
 
+// Shared empty defaults: a new [] on every render would re-run the reset effect below without end
+const NO_FILTERS: ExportFilter<any>[] = [];
+const NO_ROWS: any[] = [];
+
 export default function ExportModal<T = any>({
   isOpen,
   onClose,
@@ -78,10 +82,10 @@ export default function ExportModal<T = any>({
   filteredData,
   data,
   allData,
-  selectedData = [],
+  selectedData = NO_ROWS,
   totalCount,
   columns,
-  filters = [],
+  filters = NO_FILTERS,
   formats = ['xlsx', 'pdf'],
   themes = [],
   rowDateAccessor,
