@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -54,9 +54,11 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 import ExpenseCategoryBadge from '@/components/expenses/ExpenseCategoryBadge';
-import { expenseService, Expense, ExpenseStatus } from '@/services/expenseService';
 import { PdfPreviewModal } from '@/components/ui/PdfPreviewModal';
 import { getPdf } from '@/lib/companyPdf';
+import { MarkPaidDialog } from '@/components/expenses/MarkPaidDialog';
+import { TRANSFER_WAY_LABEL } from '@mercon/shared-types';
+import { expenseService, Expense, ExpenseStatus, type UpdateExpensePayload } from '@/services/expenseService';
 import { exportExcelTable } from '@/utils/exportUtils';
 import { FileSpreadsheet } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -126,6 +128,7 @@ export default function ExpenseDetailsPage() {
   const queryClient = useQueryClient();
   const tz = useDeploymentTimezone();
 
+  const [payOpen, setPayOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [voucherOpen, setVoucherOpen] = useState(false);
 
@@ -135,9 +138,14 @@ export default function ExpenseDetailsPage() {
     enabled: !!id,
   });
 
+  // One array per record: the window refills when it changes
+  const payItems = useMemo(() => (record ? [record] : null), [record]);
+
   const updateMutation = useMutation({
-    mutationFn: (status: ExpenseStatus) => expenseService.update(id!, { status }),
-    onSuccess: () => {
+    mutationFn: (payload: UpdateExpensePayload) => expenseService.update(id!, payload),
+    onSuccess: (saved) => {
+      setPayOpen(false);
+      if (saved.ledger?.problem) toast.warning(`Saved, but not in the ledger: ${saved.ledger.problem}`);
       queryClient.invalidateQueries({ queryKey: ['expense-detail', id] });
       queryClient.invalidateQueries({ queryKey: ['expenses'] });
       queryClient.invalidateQueries({ queryKey: ['maintenance'] });
@@ -193,8 +201,10 @@ export default function ExpenseDetailsPage() {
   const expRef = record.ref_id || `EXP-${record.id.slice(0, 8)}`;
   const isPaid = record.status === 'Paid';
 
+
   const handleQuickStatusToggle = (newStatus: ExpenseStatus) => {
-    updateMutation.mutate(newStatus);
+    if (newStatus !== 'Paid') updateMutation.mutate({ status: newStatus });
+    else if (!isPaid) setPayOpen(true);
   };
 
   const handleExportSingle = () => {
@@ -218,6 +228,7 @@ export default function ExpenseDetailsPage() {
 
   return (
     <DashboardLayout active="Expenses" title={`Expense ${expRef}`}>
+      <MarkPaidDialog items={payOpen ? payItems : null} onClose={() => setPayOpen(false)} onConfirm={([p]) => updateMutation.mutate(p.payload)} saving={updateMutation.isPending} />
       <div className="px-4 sm:px-6 pb-6 space-y-4 animate-fade-in max-w-[1400px] mx-auto w-full">
         {/* ── HERO CARD: Header + Action Group + Key Stats ────────────────── */}
         <Card className="relative overflow-hidden border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-2xl shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.12)] py-0 gap-0 ring-0">
@@ -419,6 +430,12 @@ export default function ExpenseDetailsPage() {
                       </span>
                     }
                   />
+                  {Number(record.bank_fee) > 0 && (
+                    <Field
+                      label="Bank fee"
+                      value={`${formatCurrency(Number(record.bank_fee), record.currency)}${record.transfer_way ? ` · ${TRANSFER_WAY_LABEL[record.transfer_way]}` : ''}`}
+                    />
+                  )}
                   <Field label="Currency" value={cur(record.currency)} mono />
                   <Field label="Expense Date" value={formatDate(record.expense_date, tz)} mono />
                   <Field label="Payment Method" value={record.payment_method || EMPTY} />

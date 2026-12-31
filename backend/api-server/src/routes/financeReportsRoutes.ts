@@ -12,6 +12,8 @@ import { getARAgeing, getAPAgeing } from '../controllers/ageingReportsController
 import { getCustomerStatementLedger, getCustomerStatementPdf } from '../controllers/customerStatementController';
 import { getTripProfitability } from '../controllers/tripProfitabilityController';
 import { getVatReturn } from '../controllers/vatReturnController';
+import { getFinanceDashboard } from '../controllers/financeDashboardController';
+import { getProfitOverview } from '../controllers/profitReportsController';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireModuleEnabled } from '../middlewares/rbac';
 
@@ -21,6 +23,9 @@ router.use(authenticateJWT);
 router.use(authorizeRoles('Admin', 'Operator'));
 router.use(requireModuleEnabled('finance'));
 
+router.get('/dashboard', getFinanceDashboard);
+// The Profit page's overview, for companies with Finance on and Reports off too
+router.get('/dashboard/profit', getProfitOverview);
 router.get('/reports/trial-balance', getTrialBalance);
 router.get('/reports/profit-and-loss', getProfitAndLoss);
 router.get('/reports/balance-sheet', getBalanceSheet);

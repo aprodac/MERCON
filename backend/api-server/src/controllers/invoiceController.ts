@@ -422,79 +422,80 @@ export const getInvoiceSummary = async (req: Request, res: Response) => {
  * the "ready to bill" queue. `groups` splits a customer's trips by the month they loaded in (the date
  * printed on the invoice) and by monthly-contract or extra work, so one month can be billed at a time.
  */
+export async function loadUnbilledTrips() {
+  const trips = await prisma.trip.findMany({
+    where: {
+      status: 'Completed',
+      invoiceId: null,
+      deletedAt: null,
+      invoiceLines: { none: { invoice: { status: { not: 'Void' } } } },
+    },
+    select: {
+      id: true,
+      ref_id: true,
+      billing_amount: true,
+      customerId: true,
+      customer: { select: { id: true, name: true, payment_terms: true } },
+      charges: { select: { amount: true } },
+      actual_start: true,
+      planned_start: true,
+      operation_type: true,
+      quotation: { select: { operation_type: true } },
+    },
+    orderBy: { actual_end: 'asc' },
+  });
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: await deploymentTimezone() });
+  type Group = { month: string | null; kind: 'Monthly' | 'Extra'; trip_ids: string[]; amount: number; missing_amount: number };
+
+  const byCustomer = new Map<string, { customer_id: string; customer_name: string; logo_url: string | null; payment_terms: string | null; trip_ids: string[]; amount: number; missing_amount: number; groups: Group[] }>();
+  for (const t of trips) {
+    const row = byCustomer.get(t.customerId) ?? {
+      customer_id: t.customerId,
+      customer_name: t.customer?.name ?? 'Unknown customer',
+      logo_url: null,
+      payment_terms: t.customer?.payment_terms ?? null,
+      trip_ids: [],
+      amount: 0,
+      missing_amount: 0,
+      groups: [],
+    };
+    const start = t.actual_start ?? t.planned_start;
+    const month = start ? day.format(start).slice(0, 7) : null;
+    const kind = normalizeBillingTypeToken(t.operation_type || t.quotation?.operation_type);
+    let group = row.groups.find((g) => g.month === month && g.kind === kind);
+    if (!group) row.groups.push((group = { month, kind, trip_ids: [], amount: 0, missing_amount: 0 }));
+    const amount = Number(t.billing_amount ?? 0);
+    if (amount > 0) {
+      row.trip_ids.push(t.id);
+      // The trip's price plus its extra charges: both go on the invoice
+      const billable = amount + t.charges.reduce((sum, c) => sum + Math.max(0, Number(c.amount) || 0), 0);
+      row.amount += billable;
+      group.trip_ids.push(t.id);
+      group.amount += billable;
+    } else {
+      // Can't be invoiced until someone sets a billing amount
+      row.missing_amount += 1;
+      group.missing_amount += 1;
+    }
+    byCustomer.set(t.customerId, row);
+  }
+
+  // Logos once per customer, not once per trip: they are large inline pictures
+  const logos = await prisma.customer.findMany({ where: { id: { in: [...byCustomer.keys()] }, logo_url: { not: null } }, select: { id: true, logo_url: true } });
+  for (const c of logos) (byCustomer.get(c.id) as { logo_url: string | null }).logo_url = linkInlineImage(c, 'customer').logo_url;
+
+  const customers = [...byCustomer.values()].sort((a, b) => b.amount - a.amount);
+  return {
+    customers,
+    trip_count: customers.reduce((n, c) => n + c.trip_ids.length, 0),
+    amount: customers.reduce((n, c) => n + c.amount, 0),
+    missing_amount_count: customers.reduce((n, c) => n + c.missing_amount, 0),
+  };
+}
+
 export const getUnbilledTrips = async (_req: Request, res: Response) => {
   try {
-    const trips = await prisma.trip.findMany({
-      where: {
-        status: 'Completed',
-        invoiceId: null,
-        deletedAt: null,
-        invoiceLines: { none: { invoice: { status: { not: 'Void' } } } },
-      },
-      select: {
-        id: true,
-        ref_id: true,
-        billing_amount: true,
-        customerId: true,
-        customer: { select: { id: true, name: true, payment_terms: true } },
-        charges: { select: { amount: true } },
-        actual_start: true,
-        planned_start: true,
-        operation_type: true,
-        quotation: { select: { operation_type: true } },
-      },
-      orderBy: { actual_end: 'asc' },
-    });
-    const day = new Intl.DateTimeFormat('en-CA', { timeZone: await deploymentTimezone() });
-    type Group = { month: string | null; kind: 'Monthly' | 'Extra'; trip_ids: string[]; amount: number; missing_amount: number };
-
-    const byCustomer = new Map<string, { customer_id: string; customer_name: string; logo_url: string | null; payment_terms: string | null; trip_ids: string[]; amount: number; missing_amount: number; groups: Group[] }>();
-    for (const t of trips) {
-      const row = byCustomer.get(t.customerId) ?? {
-        customer_id: t.customerId,
-        customer_name: t.customer?.name ?? 'Unknown customer',
-        logo_url: null,
-        payment_terms: t.customer?.payment_terms ?? null,
-        trip_ids: [],
-        amount: 0,
-        missing_amount: 0,
-        groups: [],
-      };
-      const start = t.actual_start ?? t.planned_start;
-      const month = start ? day.format(start).slice(0, 7) : null;
-      const kind = normalizeBillingTypeToken(t.operation_type || t.quotation?.operation_type);
-      let group = row.groups.find((g) => g.month === month && g.kind === kind);
-      if (!group) row.groups.push((group = { month, kind, trip_ids: [], amount: 0, missing_amount: 0 }));
-      const amount = Number(t.billing_amount ?? 0);
-      if (amount > 0) {
-        row.trip_ids.push(t.id);
-        // The trip's price plus its extra charges: both go on the invoice
-        const billable = amount + t.charges.reduce((sum, c) => sum + Math.max(0, Number(c.amount) || 0), 0);
-        row.amount += billable;
-        group.trip_ids.push(t.id);
-        group.amount += billable;
-      } else {
-        // Can't be invoiced until someone sets a billing amount
-        row.missing_amount += 1;
-        group.missing_amount += 1;
-      }
-      byCustomer.set(t.customerId, row);
-    }
-
-    // Logos once per customer, not once per trip: they are large inline pictures
-    const logos = await prisma.customer.findMany({ where: { id: { in: [...byCustomer.keys()] }, logo_url: { not: null } }, select: { id: true, logo_url: true } });
-    for (const c of logos) (byCustomer.get(c.id) as { logo_url: string | null }).logo_url = linkInlineImage(c, 'customer').logo_url;
-
-    const customers = [...byCustomer.values()].sort((a, b) => b.amount - a.amount);
-    return res.json({
-      success: true,
-      data: {
-        customers,
-        trip_count: customers.reduce((n, c) => n + c.trip_ids.length, 0),
-        amount: customers.reduce((n, c) => n + c.amount, 0),
-        missing_amount_count: customers.reduce((n, c) => n + c.missing_amount, 0),
-      },
-    });
+    return res.json({ success: true, data: await loadUnbilledTrips() });
   } catch (error: any) {
     logger.error({ err: error }, 'Failed to list unbilled trips');
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });

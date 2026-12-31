@@ -1299,6 +1299,10 @@ model Expense {
   // The VAT inside `amount` that can be reclaimed (from the supplier's tax invoice); 0 = none.
   // Posts to the VAT input account; the cost is amount − vat_amount.
   vat_amount     Decimal  @default(0.0) @db.Decimal(12, 2)
+  // What the bank took on top of `amount` for paying it, and how it was sent (TransferWay in
+  // @mercon/shared-types). Only on expenses paid from a bank account; posts to bank charges.
+  bank_fee       Decimal  @default(0.0) @db.Decimal(12, 2)
+  transfer_way   String?
   currency       String   @default("SAR")
   expense_date   DateTime @db.Timestamptz
   payment_method String?
@@ -2471,6 +2475,10 @@ model Settings {
   // and the account for categories not in the map. Without a default, expenses don't post.
   expenseAccountMap         Json?
   defaultExpenseAccountId   String? @db.Uuid
+  // Bank fees on paid expenses post here (null = the default expense account), and each bank
+  // account's transfer prices, VAT included ({ "<gl account id>": TransferPrices, … })
+  defaultBankChargesAccountId String? @db.Uuid
+  bankTransferPrices        Json?
 
   // Invoice numbering: "INV-0001", or "INV-2026-0001" with the yearly option
   invoicePrefix        String  @default("INV")

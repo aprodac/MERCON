@@ -115,6 +115,7 @@ export async function profitOverview(q: PageQuery) {
     previous: prev.length ? { profit: p.margin, revenue: p.revenue, margin_pct: p.marginPct, trips: p.trips, after_all_costs: afterAllCosts(prev, fleetBefore, fleetBefore.summary.net_profit, fleetBefore.summary.unallocated_salary) } : null,
     months: monthlyProfit(trips, months).map((m) => ({
       ...m,
+      revenue: r2(trips.filter((x) => x.day.startsWith(m.month)).reduce((s, x) => s + x.revenue, 0)),
       after_all_costs: afterAllCosts(trips.filter((x) => x.day.startsWith(m.month)), half, half.monthly.find((x) => x.month === m.month)?.net_profit ?? 0,
         half.unallocated_salary.filter((u) => u.month === m.month).reduce((s, u) => s + u.amount, 0)),
     })),

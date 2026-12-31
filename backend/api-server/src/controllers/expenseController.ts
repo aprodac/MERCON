@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { prisma } from '../db';
 import { generateRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
-import { expenseLinkProblem, FIXED_COST_EXPENSE_CATEGORIES } from '@mercon/shared-types';
+import { expenseLinkProblem, FIXED_COST_EXPENSE_CATEGORIES, TRANSFER_PRICE_KEYS, TRANSFER_WAYS } from '@mercon/shared-types';
 import { buildExpenseWhere, expenseOrderBy, filterDate, previousRange, summarizeExpenses } from '../utils/expenseSummary';
 import { expenseLedgerStatus, inLedgerExpenseIds, syncExpenseLedger } from '../utils/expenseLedger';
 import { moveAdvanceSpend, resolveDriverPay } from '../utils/driverAdvanceSpend';
@@ -261,7 +261,35 @@ export function checkVat(amount: number, vat: number): string | null {
   return null;
 }
 
+/**
+ * The bank fee an expense keeps: only one paid from a bank account has any. A fee sent for
+ * anything else is refused rather than dropped; one left over from before is cleared.
+ */
+async function resolveBankFee(
+  sent: { bank_fee?: number | null; transfer_way?: string | null },
+  before: { bank_fee: number; transfer_way: string | null },
+  paid: { status: string; paymentAccountId: string | null; advanceId: string | null },
+): Promise<{ ok: true; bank_fee: number; transfer_way: string | null } | { ok: false; message: string }> {
+  const fee = sent.bank_fee === undefined ? before.bank_fee : sent.bank_fee ?? 0;
+  if (!Number.isFinite(fee) || fee < 0) return { ok: false, message: 'The bank fee must be zero or more.' };
+  const bank = paid.status === 'Paid' && paid.paymentAccountId && !paid.advanceId
+    ? await prisma.bankAccount.findFirst({ where: { accountId: paid.paymentAccountId, is_cash: false }, select: { id: true } })
+    : null;
+  if (!bank) {
+    if (sent.bank_fee) return { ok: false, message: 'A bank fee needs a paid expense and the bank account it was paid from.' };
+    return { ok: true, bank_fee: 0, transfer_way: null };
+  }
+  return { ok: true, bank_fee: Math.round((fee + Number.EPSILON) * 100) / 100, transfer_way: sent.transfer_way === undefined ? before.transfer_way : sent.transfer_way };
+}
+
+const bankFeeFields = {
+  /** What the bank took on top of `amount`. */
+  bank_fee: z.union([z.string(), z.number()]).transform((v) => (v === '' ? 0 : Number(v))).optional().nullable(),
+  transfer_way: z.enum(TRANSFER_WAYS).optional().nullable(),
+};
+
 const expenseSchema = z.object({
+  ...bankFeeFields,
   category: z.string().min(1, 'Category is required'),
   status: z.enum(['Paid', 'Pending']).default('Paid'),
   driver_id: z.string().uuid().optional().nullable(),
@@ -313,6 +341,7 @@ export const createExpense = async (req: Request, res: Response) => {
       category, status, driver_id, vehicle_id, trip_id, payee, amount, currency, expense_date,
       payment_method, description, bill_issued_date, bill_paid_date, payment_account_id, vat_amount,
       fuel_litres, fuel_price_per_litre, odometer_km, station, receipt_url, paid_by_driver, advance_id,
+      bank_fee, transfer_way,
     } = parseResult.data;
 
     const paymentProblem = await checkPaymentAccount(payment_account_id);
@@ -345,6 +374,12 @@ export const createExpense = async (req: Request, res: Response) => {
     const driverPay = await resolveDriverPay({ paid_by_driver, advance_id }, links.driverId);
     if (!driverPay.ok) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: driverPay.message } });
     const finalStatus = driverPay.forceStatus ?? (status || 'Paid');
+    const bankFee = await resolveBankFee(
+      { bank_fee, transfer_way },
+      { bank_fee: 0, transfer_way: null },
+      { status: finalStatus, paymentAccountId: payment_account_id || null, advanceId: driverPay.advanceId },
+    );
+    if (!bankFee.ok) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: bankFee.message } });
     const baseCurrency = (await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { baseCurrency: true } }))?.baseCurrency || 'SAR';
 
     // ref_id is unique; two operators saving at the same instant can pick the same
@@ -369,6 +404,8 @@ export const createExpense = async (req: Request, res: Response) => {
             payee: payee || null,
             amount,
             vat_amount: vat,
+            bank_fee: bankFee.bank_fee,
+            transfer_way: bankFee.transfer_way,
             currency: currency || baseCurrency,
             expense_date: expenseDate,
             payment_method: payment_method || null,
@@ -505,6 +542,19 @@ export const updateExpense = async (req: Request, res: Response) => {
       if (vatProblem) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: vatProblem } });
     }
 
+    const bankFee = await resolveBankFee(
+      { bank_fee: data.bank_fee, transfer_way: data.transfer_way },
+      { bank_fee: Number(existing.bank_fee), transfer_way: existing.transfer_way },
+      {
+        status: data.status ?? existing.status,
+        paymentAccountId: 'paymentAccountId' in data ? data.paymentAccountId : existing.paymentAccountId,
+        advanceId: data.advanceId,
+      },
+    );
+    if (!bankFee.ok) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: bankFee.message } });
+    data.bank_fee = bankFee.bank_fee;
+    data.transfer_way = bankFee.transfer_way;
+
     if ('expense_date' in data) {
       const parsed = toDate(data.expense_date);
       if (parsed) data.expense_date = parsed;
@@ -558,7 +608,7 @@ type FoundExpense = NonNullable<Awaited<ReturnType<typeof findExpenseByIdOrRef>>
 async function updateMaintenanceExpensePayment(req: Request, res: Response, existing: FoundExpense, link: { id: string; ref_id: string | null; status: string }) {
   const order = link.ref_id ?? 'this service order';
   const sent = Object.keys(req.body ?? {}).filter((k) => req.body[k] !== undefined);
-  if (!sent.every((k) => ['status', 'bill_paid_date', 'payment_account_id'].includes(k))) {
+  if (!sent.every((k) => ['status', 'bill_paid_date', 'payment_account_id', 'bank_fee', 'transfer_way'].includes(k))) {
     return res.status(409).json({
       success: false,
       error: { code: 'MAINTENANCE_LINKED', message: `This expense comes from service order ${order}. Edit the order; the expense follows it.`, maintenance_id: link.id },
@@ -575,7 +625,14 @@ async function updateMaintenanceExpensePayment(req: Request, res: Response, exis
   const problem = await checkPaymentAccount(account);
   if (problem) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: problem } });
 
+  const sentFee = z.object(bankFeeFields).safeParse(req.body);
+  if (!sentFee.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: sentFee.error.issues[0].message } });
+  const bankFee = await resolveBankFee(sentFee.data, { bank_fee: Number(existing.bank_fee), transfer_way: existing.transfer_way }, { status, paymentAccountId: account, advanceId: null });
+  if (!bankFee.ok) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: bankFee.message } });
+
   const userId = (req as any).user?.id;
+  // Before the sync below, which posts the payment
+  await prisma.expense.update({ where: { id: existing.id }, data: { bank_fee: bankFee.bank_fee, transfer_way: bankFee.transfer_way } });
   await prisma.maintenanceRecord.update({
     where: { id: link.id },
     data: { payment_status: status === 'Paid' ? 'Paid' : 'Pending', paymentAccountId: account, updated_by: userId },
@@ -750,6 +807,8 @@ export const getExpenseLedgerSetup = async (_req: Request, res: Response) => {
         payable_account_id: s?.defaultPayableAccountId ?? null,
         vat_input_account_id: s?.defaultVatInputAccountId ?? null,
         employee_advance_account_id: s?.defaultEmployeeAdvanceAccountId ?? null,
+        bank_charges_account_id: s?.defaultBankChargesAccountId ?? null,
+        bank_transfer_prices: s?.bankTransferPrices ?? {},
         unposted_count: ids.length - posted.size,
       },
     });
@@ -758,7 +817,12 @@ export const getExpenseLedgerSetup = async (_req: Request, res: Response) => {
   }
 };
 
+const priceSchema = z.number().min(0).max(1000);
 const setupSchema = z.object({
+  /** Expense account the bank fees on paid expenses post to; null = the default account. */
+  bank_charges_account_id: z.string().uuid().nullable().optional(),
+  /** Per bank GL account: what it takes per kind of transfer, VAT included. */
+  bank_transfer_prices: z.record(z.string().uuid(), z.object(Object.fromEntries(TRANSFER_PRICE_KEYS.map((k) => [k, priceSchema])))).optional(),
   default_expense_account_id: z.string().uuid().nullable(),
   category_accounts: z.record(z.string().min(1), z.string().uuid()),
   /** Accounts payable, used by to-pay expenses (the same account bills use). */
@@ -774,8 +838,8 @@ export const updateExpenseLedgerSetup = async (req: Request, res: Response) => {
   try {
     const parsed = setupSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ success: false, error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message } });
-    const { default_expense_account_id, category_accounts, payable_account_id, vat_input_account_id, employee_advance_account_id } = parsed.data;
-    const expenseIds = [...new Set([default_expense_account_id, ...Object.values(category_accounts)].filter((x): x is string => Boolean(x)))];
+    const { default_expense_account_id, category_accounts, payable_account_id, vat_input_account_id, employee_advance_account_id, bank_charges_account_id, bank_transfer_prices } = parsed.data;
+    const expenseIds = [...new Set([default_expense_account_id, bank_charges_account_id, ...Object.values(category_accounts)].filter((x): x is string => Boolean(x)))];
     const accounts = await prisma.account.findMany({ where: { id: { in: expenseIds } } });
     const bad = expenseIds.find((id) => {
       const a = accounts.find((x) => x.id === id);
@@ -802,6 +866,8 @@ export const updateExpenseLedgerSetup = async (req: Request, res: Response) => {
       where: { id: 'singleton' },
       data: {
         ...(employee_advance_account_id !== undefined ? { defaultEmployeeAdvanceAccountId: employee_advance_account_id } : {}),
+        ...(bank_charges_account_id !== undefined ? { defaultBankChargesAccountId: bank_charges_account_id } : {}),
+        ...(bank_transfer_prices !== undefined ? { bankTransferPrices: bank_transfer_prices } : {}),
         defaultExpenseAccountId: default_expense_account_id,
         expenseAccountMap: category_accounts,
         ...(payable_account_id !== undefined ? { defaultPayableAccountId: payable_account_id } : {}),

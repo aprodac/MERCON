@@ -21,7 +21,7 @@ import {
   CircleHelp, Map as MapIcon, MessageSquarePlus,
   BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, HandCoins, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, TrendingUp, Truck, UserCog, Users, Wallet, Wrench, X,
   type LucideIcon,
-  Trash2, CalendarDays
+  Trash2, CalendarDays, Gauge,
 } from 'lucide-react-native';
 import { useFeedbackCount } from '@/features/feedback/feedbackApi';
 import { useNotifications } from '@/features/notifications/hooks/useNotifications';
@@ -99,6 +99,7 @@ const GROUPS: MenuGroup[] = [
     title: 'Finance',
     tone: 'amber',
     items: [
+      { Icon: Gauge, label: 'Finance overview', route: '/finance', keywords: 'finance dashboard financial owner money cash profit owe unbilled summary' },
       { Icon: Tag, label: 'Quotations', route: '/quotations', keywords: 'rates lanes' },
       { Icon: FileText, label: 'Invoices', route: '/invoices', badges: ['invoices'], keywords: 'billing payments bill customers owe overdue ready to bill vat' },
       { Icon: Palette, label: 'Invoice layout', route: '/invoice-layout', adminOnly: true, keywords: 'tax invoice template letterhead header footer stamp logo pdf print bank' },

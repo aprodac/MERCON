@@ -14,6 +14,9 @@
  *
  *   Paid by the driver out of a cash advance (advanceId): Dr <expense account>  Cr Employee advances
  *
+ *   A bank fee on a paid expense adds Dr <bank charges> Cr <bank account> as lines of its own, so
+ *   the fee can be ticked against its own line on the statement.
+ *
  * Not posted: expenses on a supplier bill (the bill posts them), and everything until a default
  * expense account is set (Expenses → Ledger setup).
  */
@@ -53,6 +56,8 @@ export interface ExpenseForPlan {
   bill_paid_date: Date | null;
   payee: string | null;
   paymentAccountId: string | null;
+  /** What the bank took on top of `amount`; counts only once paid. */
+  bank_fee?: number;
 }
 
 export interface LedgerSetup {
@@ -63,6 +68,8 @@ export interface LedgerSetup {
   vatInputAccountId?: string | null;
   /** Employee advances asset: what an expense paid out of a driver's advance is credited to. */
   employeeAdvanceAccountId?: string | null;
+  /** Where bank fees go; the default expense account when not set. */
+  bankChargesAccountId?: string | null;
 }
 
 /** The account an expense was paid from: its bank/cash account, or employee advances when the driver paid it out of an advance. */
@@ -109,6 +116,15 @@ export function planExpenseEntries(
 
   if (!e.paymentAccountId) return { entries: [], problem: 'Choose the bank or cash account it was paid from.' };
 
+  const fee = r2(Number(e.bank_fee) || 0);
+  if (fee < 0) return { entries: [], problem: 'The bank fee can’t be negative.' };
+  const feeLines: PlannedLine[] = fee > 0
+    ? [
+        { accountId: setup.bankChargesAccountId ?? setup.expenseAccountId, debit: fee, credit: 0, description: `Bank fee · ${what}` },
+        { accountId: e.paymentAccountId, debit: 0, credit: fee, description: `Bank fee · ${what}` },
+      ]
+    : [];
+
   // Paid after being to-pay: keep the payable entry if it still matches, and clear it
   const incurred: PlannedEntry = { source: EXPENSE_SOURCE, day: dayOf(e.expense_date), memo: `${ref} ${e.category} (to pay)`, lines: setup.payableAccountId ? expenseLine(setup.payableAccountId) : [] };
   if (alreadyIncurred && setup.payableAccountId && sameLines(alreadyIncurred.lines, incurred.lines) && alreadyIncurred.day === incurred.day) {
@@ -123,13 +139,14 @@ export function planExpenseEntries(
           lines: [
             { accountId: setup.payableAccountId, debit: amount, credit: 0, description: what },
             { accountId: e.paymentAccountId, debit: 0, credit: amount, description: what },
+            ...feeLines,
           ],
         },
       ],
       problem: null,
     };
   }
-  return { entries: [{ source: EXPENSE_SOURCE, day: dayOf(e.expense_date), memo: `${ref} ${e.category}`, lines: expenseLine(e.paymentAccountId) }], problem: null };
+  return { entries: [{ source: EXPENSE_SOURCE, day: dayOf(e.expense_date), memo: `${ref} ${e.category}`, lines: [...expenseLine(e.paymentAccountId), ...feeLines] }], problem: null };
 }
 
 const lineKey = (l: { accountId: string; debit: number; credit: number }) => `${l.accountId}|${r2(Number(l.debit))}|${r2(Number(l.credit))}`;
@@ -191,6 +208,7 @@ async function loadSetup(tx: Tx | typeof prisma, category: string): Promise<Ledg
     payableAccountId: s?.defaultPayableAccountId ?? null,
     vatInputAccountId: s?.defaultVatInputAccountId ?? null,
     employeeAdvanceAccountId: s?.defaultEmployeeAdvanceAccountId ?? null,
+    bankChargesAccountId: s?.defaultBankChargesAccountId ?? s?.defaultExpenseAccountId ?? null,
   };
 }
 
@@ -198,7 +216,7 @@ async function loadSetup(tx: Tx | typeof prisma, category: string): Promise<Ledg
  * Bring an expense's ledger entries in line with the expense. Safe to call after every change;
  * does nothing when the entries already match.
  */
-export async function syncExpenseLedger(expenseId: string, userId?: string | null): Promise<LedgerSyncResult> {
+export async function syncExpenseLedger(expenseId: string, userId?: string | null, attempt = 0): Promise<LedgerSyncResult> {
   try {
     return await prisma.$transaction(async (tx) => {
       const e = await tx.expense.findUnique({ where: { id: expenseId } });
@@ -226,6 +244,7 @@ export async function syncExpenseLedger(expenseId: string, userId?: string | nul
           bill_paid_date: e.bill_paid_date,
           payee: e.payee,
           paymentAccountId: paidFromAccount(e, setup),
+          bank_fee: e.advanceId ? 0 : Number(e.bank_fee),
         },
         setup,
         incurredNow ? { day: dayOf(incurredNow.entry_date), lines: incurredNow.lines.map((l) => ({ accountId: l.accountId, debit: Number(l.debit), credit: Number(l.credit) })) } : null,
@@ -244,6 +263,8 @@ export async function syncExpenseLedger(expenseId: string, userId?: string | nul
       return { entries: toResultEntries(await postedEntries(tx, expenseId)), problem: null, viaBill: null };
     });
   } catch (err) {
+    // Another save took the same journal entry number at the same moment: nothing was posted, try again
+    if ((err as { code?: string })?.code === 'P2002' && attempt < 5) return syncExpenseLedger(expenseId, userId, attempt + 1);
     if (err instanceof AccountingError) {
       const existing = await postedEntries(prisma, expenseId);
       return { entries: toResultEntries(existing), problem: err.message, viaBill: null };
@@ -283,7 +304,7 @@ export async function expenseLedgerStatus(expenseId: string): Promise<LedgerSync
   if (!setup.enabled) return { entries: toResultEntries(existing), problem: 'Expenses are not posting to the ledger yet. Set the accounts in Expenses → Ledger setup.', viaBill: null, planned: [] };
   const incurredNow = existing.find((j) => j.source_type === EXPENSE_SOURCE);
   const plan = planExpenseEntries(
-    { ref_id: e.ref_id, category: e.category, status: e.status, amount: Number(e.amount), vat_amount: Number(e.vat_amount), expense_date: e.expense_date, bill_paid_date: e.bill_paid_date, payee: e.payee, paymentAccountId: paidFromAccount(e, setup) },
+    { ref_id: e.ref_id, category: e.category, status: e.status, amount: Number(e.amount), vat_amount: Number(e.vat_amount), expense_date: e.expense_date, bill_paid_date: e.bill_paid_date, payee: e.payee, paymentAccountId: paidFromAccount(e, setup), bank_fee: e.advanceId ? 0 : Number(e.bank_fee) },
     setup,
     incurredNow ? { day: dayOf(incurredNow.entry_date), lines: incurredNow.lines.map((l) => ({ accountId: l.accountId, debit: Number(l.debit), credit: Number(l.credit) })) } : null,
   );

@@ -53,6 +53,7 @@
     "test:driver-settlement": "node -r ts-node/register --test src/tests/driverSettlement.test.ts",
     "test:credit-notes": "node -r ts-node/register --test src/tests/creditNote.test.ts",
     "test:sales-return-db": "node -r ts-node/register --test src/tests/salesReturnRefund.test.ts",
+    "test:finance-dashboard": "node -r ts-node/register --test src/services/financeDashboard.test.ts",
     "test:audit-metadata": "node -r ts-node/register --test src/tests/auditMetadata.test.ts",
     "test:advance-accounts-db": "node -r ts-node/register --test src/tests/advanceAccountsDb.test.ts",
     "test:advance-settle-db": "node -r ts-node/register --test src/tests/advanceSettle.test.ts",

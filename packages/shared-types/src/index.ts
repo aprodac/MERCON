@@ -1396,6 +1396,8 @@ export * from './plans';
 export * from './tripEndTimes';
 export * from './quotationPricing';
 export * from './transitRoutes';
+export * from './financeDashboard';
+export * from './bankFee';
 
 /**
  * Converts a numeric amount to English words for payment/receipt vouchers.
