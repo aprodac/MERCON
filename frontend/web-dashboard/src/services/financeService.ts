@@ -7,7 +7,7 @@ import type {
   CashFlowCategory,
   PeriodStatus,
   JournalEntryStatus,
-  Invoice,
+  Invoice, InvoiceStyle,
   InvoiceStatus,
   Bill,
   BillStatus,
@@ -75,6 +75,18 @@ export interface InvoiceLineDTO {
   tax_rate?: number;
 }
 
+export type LayoutOptions = Record<string, { trucks?: number; price?: number }>;
+
+/** What the chosen trips print as (POST /invoices/layout). */
+export interface InvoiceLayout {
+  style: InvoiceStyle;
+  groups: { key: string; label: string; month: string; trips: number; trucks: number; price: number; billed: number; amount: number }[];
+  rows: { description: string; quantity: number; rate: number; amount: number; trips: number }[];
+  options: LayoutOptions;
+  /** The trips only, without extra charges and typed lines. */
+  totals: { gross: number; subtotal: number; tax_amount: number; total: number; vat: { rate: number; taxable: number; tax: number }[] };
+}
+
 export interface CreateInvoiceDTO {
   customerId: string;
   invoice_date: string;
@@ -85,6 +97,9 @@ export interface CreateInvoiceDTO {
   /** Per-trip VAT / discount overrides and extra charges left off (charge ids), keyed by trip id. */
   tripOptions?: Record<string, { tax_rate?: number; discount_pct?: number; exclude_charges?: string[] }>;
   lines?: InvoiceLineDTO[];
+  /** How the trips print, and the trucks / monthly price typed per quotation month. */
+  line_style?: InvoiceStyle;
+  line_options?: LayoutOptions;
   /** Shown on the printed invoice. */
   notes?: string | null;
   terms?: string | null;
@@ -750,6 +765,12 @@ export const financeService = {
   getInvoiceById: async (id: string) => {
     const response = await api.get(`/invoices/${id}`);
     return response.data;
+  },
+
+  /** The rows these trips would print as; saves nothing. */
+  getInvoiceLayout: async (body: Pick<CreateInvoiceDTO, 'customerId' | 'tax_rate' | 'tripIds' | 'tripOptions' | 'line_style' | 'line_options'> & { invoiceId?: string }): Promise<InvoiceLayout> => {
+    const response = await api.post('/invoices/layout', body);
+    return response.data.data;
   },
 
   createDraftInvoice: async (data: CreateInvoiceDTO) => {

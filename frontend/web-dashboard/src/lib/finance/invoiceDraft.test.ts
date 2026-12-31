@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Invoice } from '@mercon/shared-types';
-import { billedChargeIds, buildInvoicePayload, chargeQuantityRate, daysBetween, draftIssues, draftTotals, lineFigures, linesFromInvoice, mergeSheetLines, newManualLine, syncTripRates, withChargeLines, type DraftHeader, type DraftLine } from './invoiceDraft';
+import { billedChargeIds, buildInvoicePayload, chargeQuantityRate, daysBetween, draftIssues, draftTotals, layoutTotals, lineFigures, linesFromInvoice, mergeSheetLines, newManualLine, syncTripRates, withChargeLines, type DraftHeader, type DraftLine } from './invoiceDraft';
 
 const trip = (id: string, rate: number, extra: Partial<DraftLine> = {}): DraftLine => ({ key: id, kind: 'trip', tripId: id, description: `Trip ${id}`, quantity: 1, rate, discount_pct: 0, tax_rate: null, ...extra });
 const manual = (description: string, quantity: number, rate: number, extra: Partial<DraftLine> = {}): DraftLine => ({ ...newManualLine(description, rate), quantity, ...extra });
@@ -139,5 +139,14 @@ describe('trip extra charges', () => {
   it('chargeQuantityRate keeps quantity × rate only when it gives the amount', () => {
     expect(chargeQuantityRate({ quantity: 3, rate: 50, amount: 150 })).toEqual({ quantity: 3, rate: 50 });
     expect(chargeQuantityRate({ quantity: 0, rate: 50, amount: 75 })).toEqual({ quantity: 1, rate: 75 });
+  });
+});
+
+describe('layoutTotals', () => {
+  it('the monthly price replaces the trips’ own prices; charges and typed lines are added', () => {
+    const lines: DraftLine[] = [trip('a', 731.67), { ...trip('c', 0), key: 'charge-x', kind: 'charge', tripId: 'a', chargeId: 'x', rate: 100, included: true }, manual('Fuel', 1, 200)];
+    const t = layoutTotals(lines, 15, { gross: 21950, subtotal: 21950, tax_amount: 3292.5, total: 25242.5, vat: [{ rate: 15, taxable: 21950, tax: 3292.5 }] });
+    expect(t).toMatchObject({ gross: 22250, discount: 0, subtotal: 22250, tax: 3337.5, total: 25587.5, tripCount: 1, manualCount: 1 });
+    expect(t.vat).toEqual([{ rate: 15, taxable: 22250, tax: 3337.5 }]);
   });
 });

@@ -21,7 +21,7 @@ import React, { useMemo, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, TouchableOpacity, ActivityIndicator, TextInput } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle, CalendarClock, Check, ChevronRight, FileText, ListChecks, ListPlus, Percent, Plus, Receipt, Route as RouteIcon, SquareUserRound, StickyNote, Trash2, X,
 } from 'lucide-react-native';
@@ -30,7 +30,7 @@ import { operatorService } from '../../../lib/operator';
 import { niceName, tap, type PickerOption } from '../../trips/create/components/ui';
 import { Face } from '../../reports/reportUi';
 import { C, FormHeader, Label, NO_OUTLINE, PickField, Row, SaveBar, Section, TextField, f, sar } from '../../costs/formUi';
-import { financeApi, type BillableTrip, type InvoiceDetail, type NewLine } from '../../finance/financeApi';
+import { financeApi, type BillableTrip, type InvoiceDetail, type InvoiceStyle, type NewLine } from '../../finance/financeApi';
 import { DateField, MONO, Segments, addDaysYmd, daysBetween, money, riyadhYmd, todayYmd, ymdText } from '../../finance/financeUi';
 import { TripPickerSheet, monthLabel, tripMonth, tripRoute } from '../components/TripPickerSheet';
 
@@ -109,6 +109,8 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
   const draftBilled = useMemo(() => new Set(d?.lines.map((l) => l.tripChargeId).filter((x): x is string => !!x) ?? []), [d]);
   const [chargeOn, setChargeOn] = useState<Map<string, boolean>>(() => new Map());
   const [notes, setNotes] = useState(d?.notes ?? '');
+  /** Price per trip × trips, or the quotation's monthly price; null = the customer's own way. */
+  const [style, setStyle] = useState<InvoiceStyle | null>(d?.line_style ?? null);
   // Bill one period (TestFlight 15 Dec: "Date of the invoice included, eg Nov 1 to Nov 30 / Nov 5 to Nov 30"):
   // the trips finished in it are ticked, and the period goes in the note while the note is empty.
   const [tripFrom, setTripFrom] = useState('');
@@ -181,7 +183,18 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
     const lineRate = l.vat === '0' ? 0 : rate;
     return { ...l, q, r, disc, gross, net, lineRate, tax: r2((net * lineRate) / 100) };
   });
-  const tripsSum = r2(tripLines.reduce((a, t) => a + t.billing_amount, 0));
+  // The server lays the trips out as invoice rows: the totals here are what gets saved and printed.
+  const layoutIds = tripLines.map((t) => t.id);
+  const layoutQuery = useQuery({
+    queryKey: ['invoices', 'layout', customerId, editId, rate, style, layoutIds.join(), tripLines.map((t) => t.billing_amount).join()],
+    queryFn: () => financeApi.layout({ customerId, ...(editId ? { invoiceId: editId } : {}), tripIds: layoutIds, tax_rate: rate, ...(style ? { line_style: style } : {}) }),
+    enabled: !!customerId && layoutIds.length > 0,
+    placeholderData: keepPreviousData,
+  });
+  const layout = layoutIds.length ? layoutQuery.data : undefined;
+  const layoutPending = layoutIds.length > 0 && (layoutQuery.isFetching || !layout);
+  const shownStyle: InvoiceStyle = style ?? layout?.style ?? 'TRIPS';
+  const tripsSum = layout?.totals.subtotal ?? r2(tripLines.reduce((a, t) => a + t.billing_amount, 0));
   const extras = tripLines.flatMap((t) => t.charges.map((c) => ({
     ...c, tripId: t.id, tripRef: t.ref_id ?? 'Trip',
     on: chargeOn.get(c.id) ?? (editId && draftTrips.has(t.id) ? draftBilled.has(c.id) : true),
@@ -193,7 +206,7 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
   const subtotal = r2(grossSum - discount);
   // Each trip and each billed extra charge is its own line on the invoice, VAT rounded per line
   const tax = r2(
-    tripLines.reduce((a, t) => a + r2((t.billing_amount * rate) / 100), 0)
+    (layout?.totals.tax_amount ?? tripLines.reduce((a, t) => a + r2((t.billing_amount * rate) / 100), 0))
     + billedExtras.reduce((a, c) => a + r2((c.amount * rate) / 100), 0)
     + manual.reduce((a, l) => a + l.tax, 0),
   );
@@ -221,6 +234,8 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
 
   const save = async (issue: boolean) => {
     if (problems.length || busy || (issue && ledgerGap)) return;
+    // Never approve an amount that isn't on the screen yet
+    if (layoutPending) { if (layoutQuery.isError) layoutQuery.refetch(); setToast({ text: layoutQuery.isError ? 'The invoice rows could not be worked out. Trying again…' : 'Still working out the invoice rows. Try again in a moment.', error: layoutQuery.isError }); return; }
     setBusy(issue ? 'issue' : 'draft');
     const body = {
       invoice_date: `${invoiceDate}T12:00:00+03:00`,
@@ -229,6 +244,7 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
       currency: 'SAR',
       tripIds: tripLines.map((t) => t.id),
       ...(Object.keys(tripOptions).length ? { tripOptions } : {}),
+      ...(layoutIds.length ? { line_style: shownStyle } : {}),
       lines: usedLines.map<NewLine>((l) => ({
         ...(l.jobOrderWorkId ? { jobOrderWorkId: l.jobOrderWorkId } : {}),
         description: l.description.trim(), quantity: l.q, rate: l.r,
@@ -275,7 +291,7 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
         <ScrollView contentContainerStyle={[s.body, { paddingBottom: 210 + insets.bottom }]} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
           <Section icon={SquareUserRound} tone="violet" title="Customer">
             {!editId ? (
-              <PickField label="" title="Bill to" value={customerId} onChange={(v) => { setCustomerId(v); setTermsPick(null); setPicked(new Set()); }} options={customerOptions} placeholder={customers.isLoading ? 'Loading customers…' : 'Choose a customer'} />
+              <PickField label="" title="Bill to" value={customerId} onChange={(v) => { setCustomerId(v); setStyle(null); setTermsPick(null); setPicked(new Set()); }} options={customerOptions} placeholder={customers.isLoading ? 'Loading customers…' : 'Choose a customer'} />
             ) : null}
             {customerId ? (
               <View style={s.custCard}>
@@ -481,6 +497,24 @@ function InvoiceForm({ editId, draft: d, startCustomer, startTrips }: { editId: 
               <Text style={f.link}>Add your own charge</Text>
             </TouchableOpacity>
           </Section>
+
+          {pickedCount ? (
+            <Section icon={FileText} tone="blue" title="On the invoice" right={layoutQuery.isFetching ? <ActivityIndicator size="small" color={C.brand} /> : undefined}>
+              <Segments<InvoiceStyle> value={shownStyle} onChange={(v) => { tap(); setStyle(v); }} options={[{ value: 'TRIPS', label: 'Per trip' }, { value: 'MONTHLY', label: 'Monthly' }, { value: 'EACH', label: 'Each trip' }]} />
+              {(layout?.rows ?? []).slice(0, 8).map((r, i) => (
+                <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={s.custName} numberOfLines={2}>{r.description}</Text>
+                    <Text style={s.custSub}>{`${r.quantity} × ${sar(r.rate)}`}</Text>
+                  </View>
+                  <Text style={[s.lineAmt, MONO]}>{sar(r.amount)}</Text>
+                </View>
+              ))}
+              {(layout?.rows.length ?? 0) > 8 ? <Text style={f.hint}>{`and ${layout!.rows.length - 8} more rows`}</Text> : null}
+              {(layout?.groups ?? []).some((g) => g.billed > 0) ? <Text style={f.hint}>Part of a month is already on another invoice, so only the rest is billed.</Text> : null}
+              {shownStyle === 'MONTHLY' && layout?.groups.length ? <Text style={f.hint}>To change the trucks or the monthly price, open the draft on the web.</Text> : null}
+            </Section>
+          ) : null}
 
           <Section icon={StickyNote} tone="gray" title="PO, notes & terms">
             <TextField label="PO number (their purchase order)" value={po} onChange={setPo} placeholder="Optional — printed as “PO No”" />

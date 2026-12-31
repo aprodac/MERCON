@@ -1,4 +1,4 @@
-import { lineTypeLabel, normalizeBillingTypeToken, normalizeLineTypeToken, type TripReportFieldKey } from '@mercon/shared-types';
+import { dutyStopName, lineTypeLabel, normalizeBillingTypeToken, normalizeLineTypeToken, type TripReportFieldKey } from '@mercon/shared-types';
 import { prisma } from '../../../db';
 import { computeTripChargesTotal } from '../../../utils/tripFinancials';
 import { deploymentTimezone } from '../../sameDayTrips';
@@ -26,9 +26,14 @@ export interface TripReportFilters {
    * sheet must still match the invoice.
    */
   tripIds?: string[];
+  /** The sheet of an invoice: what it bills per trip, so the sheet adds up to the invoice. */
+  billed?: Map<string, { freight: number; charges: number; vat: number }>;
 }
 
 const PAGE_SIZE = 1000;
+const cents = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+/** Saudi VAT, for a trip that is on no invoice yet. */
+const VAT_RATE = 0.15;
 
 /** "10 TON" / "05 TON", as customers write it, from any spelling ("6.5M-10TON"); null when it names no size. */
 export function truckSize(type: string | null | undefined): string | null {
@@ -54,7 +59,7 @@ export function truckSize(type: string | null | undefined): string | null {
 export async function fetchTripRows(
   filters: TripReportFilters
 ): Promise<Record<TripReportFieldKey, unknown>[]> {
-  const { startDate, endDate, customerId, status, lineType, tripIds } = filters;
+  const { startDate, endDate, customerId, status, lineType, tripIds, billed } = filters;
   const wantedLineType = lineType ? normalizeLineTypeToken(lineType) : '';
 
   // Whole days in the deployment zone (Riyadh), not the server's clock: a trip loading at
@@ -103,8 +108,9 @@ export async function fetchTripRows(
         vehicle: { select: { plate_number: true, capacity_kg: true, asset_type: true } },
         stops: { where: { deletedAt: null }, orderBy: { stop_sequence: 'asc' }, include: { location: { select: { city: true } } } },
         charges: true,
+        invoiceLines: { where: { invoice: { status: { not: 'Void' } } }, select: { amount: true, tax_amount: true } },
         subcontract: { include: { provider: { select: { name: true } } } },
-        quotation: { select: { line_type: true, operation_type: true } },
+        quotation: { select: { line_type: true, operation_type: true, stops: { orderBy: [{ leg_index: 'asc' }, { sequence: 'asc' }], select: { stop_type: true, source_label: true, location: { select: { name: true, city: true } } } } } },
       },
     });
     if (page.length === 0) break;
@@ -115,9 +121,14 @@ export async function fetchTripRows(
 
       const pickup = t.stops.find((s) => s.stop_type === 'Pickup');
       const dropoff = t.stops.find((s) => s.stop_type === 'Dropoff');
-      const billing = Number(t.billing_amount ?? 0);
-      const chargesTotal = computeTripChargesTotal(t.charges);
+      const onInvoice = billed?.get(t.id);
+      const billing = onInvoice?.freight ?? Number(t.billing_amount ?? 0);
+      const chargesTotal = onInvoice?.charges ?? computeTripChargesTotal(t.charges);
       const totalAmt = billing + chargesTotal;
+      // The invoice's own VAT; else at the rate the trip was billed with
+      const net = t.invoiceLines.reduce((s, l) => s + Number(l.amount), 0);
+      const vatRate = net > 0 ? t.invoiceLines.reduce((s, l) => s + Number(l.tax_amount), 0) / net : VAT_RATE;
+      const vat = onInvoice ? cents(onInvoice.vat) : cents(totalAmt * vatRate);
       const driverCharge = Number(t.driver_payout ?? 0);
       const balance = totalAmt - (chargesTotal + driverCharge);
       // A third-party trip is driven by the subcontractor's driver and truck,
@@ -131,8 +142,16 @@ export async function fetchTripRows(
 
       // The trip's day in Riyadh, with no time: a trip loaded at 01:00 must not show the day before
       const day = dayOf.format(t.actual_start || t.planned_start || t.createdAt);
-      const to = dropoff?.location_name || dropoff?.location_address || 'N/A';
-      const city = (s: typeof pickup) => (s?.location?.city || s?.location_name || '').trim();
+      // The driver's "Riyadh load 2" is not a place for a customer's sheet: the quotation's place, else its city
+      const placeName = (s: typeof pickup): string => {
+        const duty = dutyStopName(s?.location_name);
+        if (!duty) return s?.location_name || s?.location_address || 'N/A';
+        const booked = t.quotation?.stops.find((q) => q.stop_type === s!.stop_type);
+        return booked?.location?.name || booked?.source_label || s!.location?.city || duty.place;
+      };
+      const from = placeName(pickup);
+      const to = placeName(dropoff);
+      const city = (s: typeof pickup) => (s?.location?.city || (s ? placeName(s) : '')).trim();
       const local = !!city(pickup) && city(pickup).toLowerCase() === city(dropoff).toLowerCase();
       const kind = tripLineType ? lineTypeLabel(normalizeLineTypeToken(tripLineType)).toLowerCase().replace(/hours? duty/, 'hrs') : null;
 
@@ -147,13 +166,15 @@ export async function fetchTripRows(
         vehicle_type: vehicleTypeLabel,
         carrier_name: t.carrier_name || sub?.provider?.name || defaultCarrierName,
         customer_name: t.customer?.name || 'N/A',
-        receiver: dropoff?.location_name || dropoff?.location_address || 'N/A',
-        origin: pickup?.location_name || pickup?.location_address || 'N/A',
+        receiver: to,
+        origin: from,
         destination: to,
         destination_local: local ? `${city(dropoff)} Local${kind ? ` (${kind})` : ''}` : to,
         total_charges: chargesTotal,
         billing_amount: billing,
         total_amount: totalAmt,
+        vat_amount: vat,
+        total_with_vat: cents(totalAmt + vat),
         driver_payout: driverCharge,
         balance_amount: balance,
         status: t.status,

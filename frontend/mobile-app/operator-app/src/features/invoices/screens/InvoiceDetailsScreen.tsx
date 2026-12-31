@@ -41,7 +41,7 @@ function shareText(i: InvoiceDetail) {
     `Invoice ${i.ref_id ?? ''} — ${i.customer?.name ?? ''}`.trim(),
     `Date: ${ymdText(riyadhYmd(i.invoice_date))}${i.due_date ? ` · Due: ${ymdText(riyadhYmd(i.due_date))}` : ''}`,
     '',
-    ...i.lines.map((l) => `• ${l.description}${l.quantity !== 1 ? ` × ${l.quantity}` : ''} — ${i.currency} ${sar(l.amount)}`),
+    ...i.rows.map((l) => `• ${l.description}${l.quantity !== 1 ? ` × ${l.quantity}` : ''} — ${i.currency} ${sar(l.amount)}`),
     '',
     `Subtotal: ${i.currency} ${sar(i.subtotal)}`,
     `VAT: ${i.currency} ${sar(i.tax_amount)}`,
@@ -188,20 +188,20 @@ export default function InvoiceDetailsScreen() {
           </View>
         ) : null}
 
-        <Heading title={`Lines · ${i.lines.length}`} />
+        <Heading title={`Lines · ${i.rows.length}`} />
         <Card style={{ paddingVertical: 4 }}>
-          {i.lines.map((l, n) => (
+          {i.rows.map((l, n) => (
             <TouchableOpacity
-              key={l.id}
+              key={n}
               style={[s.line, n > 0 && s.lineBorder]}
-              disabled={!l.tripId}
-              onPress={() => l.tripId && router.push({ pathname: '/trip-details', params: { id: l.tripId } })}
-              accessibilityRole={l.tripId ? 'button' : undefined}
+              disabled={l.trips.length !== 1}
+              onPress={() => l.trips.length === 1 && router.push({ pathname: '/trip-details', params: { id: l.trips[0].id } })}
+              accessibilityRole={l.trips.length === 1 ? 'button' : undefined}
             >
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text style={s.lineDesc} numberOfLines={2}>{l.description}</Text>
                 <Text style={s.lineSub}>
-                  {[l.quantity !== 1 ? `${l.quantity} × ${sar(l.rate)}` : null, l.discount_pct ? `${l.discount_pct}% off` : null, `VAT ${l.tax_rate}%`, l.trip?.awb_number ? `AWB ${l.trip.awb_number}` : null].filter(Boolean).join(' · ')}
+                  {[l.quantity !== 1 ? `${l.quantity} × ${sar(l.rate)}` : null, l.trips.length > 1 && l.quantity === 1 ? `${l.trips.length} trips` : null, `VAT ${l.tax_rate}%`, l.awb].filter(Boolean).join(' · ')}
                 </Text>
               </View>
               <Text style={[s.lineAmt, MONO]}>{sar(l.amount)}</Text>

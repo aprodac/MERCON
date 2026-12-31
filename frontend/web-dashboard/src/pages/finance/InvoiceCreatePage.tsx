@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileCheck2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -15,6 +15,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CustomerPicker } from '@/components/finance/invoices/editor/CustomerPicker';
+import { InvoiceRowsPanel } from '@/components/finance/invoices/editor/InvoiceRowsPanel';
+import { SegmentedControl } from '@/components/finance/kit/SegmentedControl';
 import { InvoiceLinesTable } from '@/components/finance/invoices/editor/InvoiceLinesTable';
 import { SheetImportDialog } from '@/components/finance/invoices/editor/SheetImportDialog';
 import { TripPickerSheet } from '@/components/finance/invoices/editor/TripPickerSheet';
@@ -22,7 +24,7 @@ import { InvoiceEditorRail, type CustomerPosition } from '@/components/finance/i
 import { IssueInvoiceDialog, useInvoiceLedger } from '@/components/finance/invoices/InvoiceLedgerSetup';
 import { ledgerGaps, SLOT_META } from '@/lib/finance/invoiceLedger';
 
-import { financeService, type CreateInvoiceDTO } from '@/services/financeService';
+import { financeService, type CreateInvoiceDTO, type LayoutOptions } from '@/services/financeService';
 import { customerService } from '@/services/customerService';
 import { tripService } from '@/services/tripService';
 import { settingsService } from '@/services/settingsService';
@@ -42,12 +44,14 @@ import {
   syncTripRates,
   withChargeLines,
   type DraftHeader,
+  layoutTotals,
+  otherLines,
   type DraftLine,
 } from '@/lib/finance/invoiceDraft';
 import { groupTrips, isPeriodNote, periodNote, periodOf, type BillKind } from '@/lib/finance/billPeriod';
 import type { SheetResult } from '@/lib/finance/invoiceSheet';
 import { tripAmount, tripBillable, tripCharges, tripLineDescription, tripRef } from '@/lib/finance/tripBilling';
-import type { Account, Invoice } from '@mercon/shared-types';
+import type { Account, Invoice, InvoiceStyle } from '@mercon/shared-types';
 import { cur } from '@/lib/currency';
 
 /** Days per payment-terms option; "custom" means a date picked by hand. */
@@ -61,6 +65,13 @@ const TERM_LABEL: Record<string, string> = {
   net90: 'Net 90',
   custom: 'Custom date',
 };
+
+const STYLE_OPTIONS: { value: InvoiceStyle; label: string }[] = [
+  { value: 'TRIPS', label: 'Price per trip' },
+  { value: 'MONTHLY', label: 'Monthly price' },
+  { value: 'EACH', label: 'A line per trip' },
+];
+const VIEW_OPTIONS = [{ value: 'printed' as const, label: 'As printed' }, { value: 'trips' as const, label: 'Trips & charges' }];
 
 const DEFAULT_NOTES = 'Thank you for your business!';
 const DEFAULT_TERMS = 'Payment is due within agreed credit terms. Late payments subject to standard service terms.';
@@ -92,6 +103,10 @@ export default function InvoiceCreatePage() {
   const [terms, setTerms] = useState(DEFAULT_TERMS);
   const [lines, setLines] = useState<DraftLine[]>([]);
   const [dirty, setDirty] = useState(false);
+  /** How the trips print; null until chosen: the draft's, else the customer's own way. */
+  const [style, setStyle] = useState<InvoiceStyle | null>(null);
+  const [rowOptions, setRowOptions] = useState<LayoutOptions>({});
+  const [view, setView] = useState<'printed' | 'trips'>('printed');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [confirmIssue, setConfirmIssue] = useState(false);
   // Opened straight from "Import from Excel" on the invoices list
@@ -125,6 +140,8 @@ export default function InvoiceCreatePage() {
     setTaxRate(Number(editInvoice.tax_rate) || 0);
     setNotes(editInvoice.notes ?? '');
     setTerms(editInvoice.terms ?? '');
+    setStyle(editInvoice.line_style ?? null);
+    setRowOptions(editInvoice.line_options ?? {});
     draftCharges.current = {
       trips: new Set((editInvoice.lines ?? []).map((l) => l.tripId).filter((id): id is string => Boolean(id))),
       billed: billedChargeIds(editInvoice),
@@ -224,6 +241,8 @@ export default function InvoiceCreatePage() {
     if (tripLines > 0) toast.info(`${tripLines} trip ${tripLines === 1 ? 'line was' : 'lines were'} removed: they belong to the previous customer.`);
     setLines((prev) => prev.filter((l) => l.kind === 'manual'));
     setCustomerId(id);
+    setStyle(null);
+    setRowOptions({});
     touch();
   };
 
@@ -278,7 +297,25 @@ export default function InvoiceCreatePage() {
 
   // ── Derived figures ─────────────────────────────────────────────────────
   const header: DraftHeader = { customerId, invoiceDate, dueDate, taxRate, notes, terms };
-  const totals = useMemo(() => draftTotals(lines, taxRate), [lines, taxRate]);
+  // The server lays the trips out as rows; what is shown is exactly what gets saved and printed
+  const layoutBody = useMemo(() => {
+    const p = buildInvoicePayload({ customerId, invoiceDate: '', dueDate: '', taxRate, notes: '', terms: '' }, lines);
+    return { customerId, invoiceId: editId, tax_rate: p.tax_rate, tripIds: p.tripIds, tripOptions: p.tripOptions, line_style: style ?? undefined, line_options: rowOptions };
+  }, [customerId, editId, taxRate, lines, style, rowOptions]);
+  const hasTrips = (layoutBody.tripIds?.length ?? 0) > 0 && Boolean(customerId);
+  // Rates are the server's, so a price changed on a trip has to ask again
+  const layoutPrices = lines.filter((l) => l.kind === 'trip').map((l) => l.rate).join();
+  const layoutQuery = useQuery({
+    queryKey: ['invoices', 'layout', layoutBody, layoutPrices],
+    queryFn: () => financeService.getInvoiceLayout(layoutBody),
+    enabled: hasTrips,
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  });
+  const layout = hasTrips ? layoutQuery.data : undefined;
+  const layoutPending = hasTrips && (layoutQuery.isFetching || !layout);
+  const shownStyle = style ?? layout?.style ?? 'TRIPS';
+  const totals = useMemo(() => (layout ? layoutTotals(lines, taxRate, layout.totals) : draftTotals(lines, taxRate)), [lines, taxRate, layout]);
   const ledger = useInvoiceLedger();
   const ledgerMissing = ledgerGaps(ledger.setup, totals.tax > 0.005);
   const issues = [
@@ -318,7 +355,7 @@ export default function InvoiceCreatePage() {
   // ── Save / issue ────────────────────────────────────────────────────────
   const saveMutation = useMutation({
     mutationFn: async ({ issue }: { issue: boolean }) => {
-      const payload: CreateInvoiceDTO = buildInvoicePayload(header, lines);
+      const payload: CreateInvoiceDTO = { ...buildInvoicePayload(header, lines), ...(hasTrips ? { line_style: shownStyle, line_options: rowOptions } : {}) };
       let id = editId as string | undefined;
       let ref: string | undefined = editInvoice?.ref_id ?? undefined;
       if (!editing) {
@@ -363,10 +400,14 @@ export default function InvoiceCreatePage() {
         toast.error(blocking[0].message);
         return;
       }
+      if (layoutPending) {
+        toast.info('Still working out the invoice rows. Try again in a moment.');
+        return;
+      }
       if (issue) setConfirmIssue(true);
       else saveMutation.mutate({ issue: false });
     },
-    [saving, blocking, saveMutation],
+    [saving, blocking, saveMutation, layoutPending],
   );
 
   // Ctrl/⌘+S saves the draft, Ctrl/⌘+Enter approves
@@ -539,6 +580,38 @@ export default function InvoiceCreatePage() {
                 </div>
               </div>
 
+              {hasTrips && (
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
+                  <SegmentedControl aria-label="What to show" value={view} onChange={setView} options={VIEW_OPTIONS} />
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-muted-foreground">Bill by</span>
+                    <SegmentedControl
+                      aria-label="How the trips are billed"
+                      value={shownStyle}
+                      onChange={(v) => {
+                        setStyle(v);
+                        touch();
+                      }}
+                      options={STYLE_OPTIONS}
+                    />
+                  </div>
+                </div>
+              )}
+              {hasTrips && view === 'printed' ? (
+                <InvoiceRowsPanel
+                  layout={layout}
+                  loading={layoutQuery.isFetching}
+                  failed={layoutQuery.isError}
+                  onRetry={() => layoutQuery.refetch()}
+                  options={rowOptions}
+                  onOptions={(o) => {
+                    setRowOptions(o);
+                    touch();
+                  }}
+                  others={otherLines(lines)}
+                  defaultTaxRate={taxRate}
+                />
+              ) : (
               <InvoiceLinesTable
                 lines={lines}
                 tripsById={tripsById}
@@ -555,6 +628,7 @@ export default function InvoiceCreatePage() {
                 customerChosen={Boolean(customerId)}
                 unbilled={remaining}
               />
+              )}
 
               <div className="grid shrink-0 gap-3 border-t bg-muted/20 px-4 py-3 md:grid-cols-2">
                 <div className="space-y-1">

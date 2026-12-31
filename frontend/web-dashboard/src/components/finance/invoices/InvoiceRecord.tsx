@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { FileCheck2, FilePlus2, HandCoins, Pencil, Send, Trash2, Truck, Undo2, XCircle, type LucideIcon } from 'lucide-react';
-import type { Invoice } from '@mercon/shared-types';
+import type { Invoice, InvoiceRow } from '@mercon/shared-types';
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -10,7 +10,7 @@ import { JournalLinesTable } from '@/components/finance/kit/JournalLinesTable';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
 import { financeService, type CreditNote, type InvoiceActivity } from '@/services/financeService';
 import { dueText, invoiceState, paidShare } from '@/lib/finance/invoices';
-import { periodDays, periodMonths, tripDay, tripsText } from '@/lib/finance/billPeriod';
+import { periodDays, periodMonths, tripsText } from '@/lib/finance/billPeriod';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
 import { InvoiceActions, InvoiceStateChip } from './InvoiceActions';
@@ -121,6 +121,15 @@ function CreditNotes({ invoice, canTakeCredit }: { invoice: Invoice; canTakeCred
   );
 }
 
+function TripLink({ trip }: { trip: InvoiceRow['trips'][number] }) {
+  return (
+    <Link to={`/trips/${trip.id}`} className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:underline">
+      <Truck className="size-3" /> {trip.ref}
+      {trip.day && ` · ${formatDate(trip.day)}`}
+    </Link>
+  );
+}
+
 /**
  * One invoice: who and how much, what to do next, then Details / Payments / Activity / Accounting.
  * Used in the list's side panel and on the invoice page.
@@ -226,21 +235,26 @@ export function InvoiceRecord({
                   </tr>
                 </thead>
                 <tbody>
-                  {lines.map((l) => (
-                    <tr key={l.id} className="border-b border-border/60 last:border-0">
+                  {/* The rows of the printed invoice, with the trips behind each one */}
+                  {(inv.rows ?? []).map((r, i) => (
+                    <tr key={i} className="border-b border-border/60 last:border-0">
                       <td className="px-3 py-2">
-                        <p className="text-foreground">{l.description}</p>
-                        {l.trip && (
-                          <Link to={`/trips/${l.trip.id}`} className="mt-0.5 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:underline">
-                            <Truck className="size-3" /> {l.trip.ref_id}
-                            {tripDay(l.trip) && ` · ${formatDate(tripDay(l.trip))}`}
-                            {l.trip.awb_number && ` · AWB ${l.trip.awb_number}`}
-                          </Link>
-                        )}
+                        <p className="text-foreground">{r.description}</p>
+                        {r.awb && <p className="text-[11px] text-muted-foreground">{r.awb}</p>}
+                        {r.trips.length > 1 && !r.charge ? (
+                          <details className="mt-0.5 text-[11px] text-muted-foreground">
+                            <summary className="w-fit cursor-pointer hover:text-foreground">{r.trips.length} trips</summary>
+                            <ul className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5">
+                              {r.trips.map((t) => (
+                                <li key={t.id}><TripLink trip={t} /></li>
+                              ))}
+                            </ul>
+                          </details>
+                        ) : r.trips[0] ? <p className="mt-0.5"><TripLink trip={r.trips[0]} /></p> : null}
                       </td>
-                      <td className="fin-num px-3 py-2 text-right">{Number(l.quantity)}</td>
-                      <td className="fin-num px-3 py-2 text-right">{formatMoney(l.rate)}</td>
-                      <td className="fin-num px-3 py-2 text-right text-foreground">{formatMoney(l.amount)}</td>
+                      <td className="fin-num px-3 py-2 text-right align-top">{r.quantity}</td>
+                      <td className="fin-num px-3 py-2 text-right align-top">{formatMoney(r.rate)}</td>
+                      <td className="fin-num px-3 py-2 text-right align-top text-foreground">{formatMoney(r.amount)}</td>
                     </tr>
                   ))}
                 </tbody>

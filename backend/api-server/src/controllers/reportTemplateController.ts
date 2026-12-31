@@ -1,3 +1,4 @@
+import { suggestField } from '../services/reports/xlsxTemplate/aliases';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { logger } from '../utils/logger';
@@ -28,6 +29,8 @@ import { fetchRateRows } from '../services/reports/xlsxTemplate/rateData';
 const fieldKeys = [...new Set(Object.values(REPORT_FIELDS_BY_SOURCE).flatMap((fields) => fields.map((f) => f.key)))] as [string, ...string[]];
 const fieldsOf = (source: ReportSource) => new Set<string>(REPORT_FIELDS_BY_SOURCE[source].map((f) => f.key));
 const INTERNAL_FIELDS = new Set(['driver_payout', 'balance_amount']);
+/** In the standard sheet of an invoice, or when picked. */
+const VAT_FIELDS = new Set(['vat_amount', 'total_with_vat']);
 const WORDED_FIELDS = new Set(['billing_type', 'month', 'vehicle_size', 'destination_local']);
 const sourceSchema = z.enum(REPORT_SOURCES);
 
@@ -498,7 +501,7 @@ async function resolveRun(spec: RunSpec, body: unknown) {
       select: {
         id: true, ref_id: true, customerId: true, invoice_date: true, due_date: true, total_amount: true,
         customer: { select: { name: true } },
-        lines: { select: { tripId: true } },
+        lines: { select: { tripId: true, tripChargeId: true, amount: true, tax_amount: true } },
         trips: { select: { id: true } },
       },
     });
@@ -510,7 +513,15 @@ async function resolveRun(spec: RunSpec, body: unknown) {
     const tripIds = [...new Set([...invoice.lines.map((l) => l.tripId), ...invoice.trips.map((t) => t.id)].filter((x): x is string => !!x))];
     if (tripIds.length === 0) throw new RunError(400, 'NO_TRIPS', 'This invoice has no trip lines to put in a trip sheet');
 
-    filters = { tripIds, lineType };
+    const billed = new Map<string, { freight: number; charges: number; vat: number }>();
+    for (const l of invoice.lines) {
+      if (!l.tripId) continue;
+      const b = billed.get(l.tripId) ?? { freight: 0, charges: 0, vat: 0 };
+      b[l.tripChargeId ? 'charges' : 'freight'] += Number(l.amount);
+      b.vat += Number(l.tax_amount);
+      billed.set(l.tripId, b);
+    }
+    filters = { tripIds, lineType, billed };
     customerName = invoice.customer.name;
     fileLabel = invoice.ref_id || invoice.id.slice(0, 8);
     Object.assign(tokens, {
@@ -604,6 +615,18 @@ async function previewTable(columns: PreviewColumn[], rows: ReportRow[]) {
   };
 }
 
+/** A format saved before VAT could be filled left the customer's VAT columns empty: fill them. */
+function withVat(layout: TemplateLayout, source: string): TemplateLayout {
+  if (source !== 'trips') return layout;
+  return {
+    ...layout,
+    columns: layout.columns.map((c) => {
+      const key = c.source.kind === 'blank' ? suggestField(c.headerText, 'trips') : null;
+      return key && VAT_FIELDS.has(key) ? { ...c, source: { kind: 'field' as const, key } } : c;
+    }),
+  };
+}
+
 /** The columns a saved layout fills: mapped fields and fixed values (formulas and blanks are left to Excel). */
 const layoutColumns = (layout: TemplateLayout): PreviewColumn[] =>
   layout.columns.flatMap((c): PreviewColumn[] => {
@@ -618,7 +641,7 @@ export const previewReportTemplate = async (req: Request, res: Response) => {
     const template = await prisma.reportTemplate.findFirst({ where: { id: req.params.id as string, deletedAt: null } });
     if (!template) return notFound(res);
     const { summary, rows, filename } = await resolveRun(specOf(template), req.body);
-    const layout = template.layout as unknown as TemplateLayout;
+    const layout = withVat(template.layout as unknown as TemplateLayout, specOf(template).source);
     const table = await previewTable(layoutColumns(layout), rows);
     res.json({ success: true, data: { ...summary, filename, layout: template.name, sheets: [{ name: layout.sheetName.trim() || 'Sheet', ...table }] } });
   } catch (error) {
@@ -632,7 +655,7 @@ export const generateReportTemplate = async (req: Request, res: Response) => {
     if (!template) return notFound(res);
 
     const { rows, tokens, months, filename } = await resolveRun(specOf(template), req.body);
-    const layout = template.layout as unknown as TemplateLayout;
+    const layout = withVat(template.layout as unknown as TemplateLayout, specOf(template).source);
     const buffer = generateFromTemplate(Buffer.from(template.file_data), layout, rows, { tokens: { ...layout.tokens, ...tokens }, months });
     sendXlsx(res, filename, buffer);
   } catch (error) {
@@ -685,10 +708,10 @@ const standardBody = z.object({
  * The standard sheet's columns: the ones picked, in the picked order, else all of them. Driver
  * payout and balance are MERCON-internal; a standard export goes to the customer.
  */
-function standardFields(source: ReportSource, columns?: string[]) {
+function standardFields(source: ReportSource, columns?: string[], forInvoice = false) {
   const open = REPORT_FIELDS_BY_SOURCE[source].filter((f) => !INTERNAL_FIELDS.has(f.key));
   // These say another field again in a customer's wording; only their own format or a pick wants them
-  if (!columns) return open.filter((f) => !WORDED_FIELDS.has(f.key));
+  if (!columns) return open.filter((f) => !WORDED_FIELDS.has(f.key) && (forInvoice || !VAT_FIELDS.has(f.key)));
   const picked = columns.map((k) => open.find((f) => f.key === k)).filter((f): f is (typeof open)[number] => !!f);
   if (!picked.length) throw new RunError(400, 'NO_COLUMNS', 'Pick at least one column');
   return [...new Map(picked.map((f) => [f.key, f])).values()];
@@ -725,7 +748,7 @@ export const generateStandardExport = async (req: Request, res: Response) => {
     const { customerId, startDate, endDate, columns } = parsed.data;
     if (!customerId && source !== 'trips') throw new RunError(400, 'NO_CUSTOMER', 'Pick a customer for a statement or rates');
 
-    const fields = standardFields(source, columns);
+    const fields = standardFields(source, columns, !!parsed.data.invoiceId);
     const { rows, tokens, filename } = await resolveRun({ source, customerId: customerId ?? null }, parsed.data.invoiceId ? { invoiceId: parsed.data.invoiceId } : startDate && endDate ? { startDate, endDate } : {});
     const buffer = await buildStandardWorkbook({
       totals: source === 'trips',
