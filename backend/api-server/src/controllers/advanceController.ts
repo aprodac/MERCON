@@ -4,6 +4,9 @@ import { recordAdvance, applyAdvance, voidAdvance } from '../utils/advanceEngine
 import { returnAdvance, reverseAdvanceApplication } from '../utils/advanceSettle';
 import { AccountingError } from '../utils/accountingEngine';
 import { logAuditEvent } from '../services/auditService';
+import { loadCompanyLetterhead, pdfHeaders } from '../services/companyLetterhead';
+import { dashDay } from '../services/letterheadKit';
+import { renderVoucherPdf } from '../services/voucherPdf';
 
 export const createAdvance = async (req: Request, res: Response) => {
   try {
@@ -228,5 +231,43 @@ export const returnAdvanceHandler = async (req: Request, res: Response) => {
   } catch (error: any) {
     if (error instanceof AccountingError) return res.status(error.statusCode).json({ success: false, error: { code: error.code, message: error.message } });
     res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
+  }
+};
+
+/** GET /advances/:id/pdf — receipt voucher (money received) or payment voucher (money paid out). */
+export const getAdvancePdf = async (req: Request, res: Response) => {
+  try {
+    const advance = await prisma.advance.findUnique({
+      where: { id: String(req.params.id) },
+      include: { account: { select: { name: true, account_code: true } }, trip: { select: { ref_id: true } } },
+    });
+    if (!advance) return res.status(404).json({ success: false, error: 'Advance not found' });
+    const [[withParty], { company, currency, timezone }] = await Promise.all([attachPartyNames([advance]), loadCompanyLetterhead()]);
+    const receipt = advance.direction === 'Received';
+    pdfHeaders(res, `${receipt ? 'receipt' : 'payment'}-voucher-${advance.ref_id ?? 'advance'}`);
+    renderVoucherPdf(
+      {
+        titleEn: receipt ? 'RECEIPT VOUCHER' : 'PAYMENT VOUCHER',
+        titleAr: receipt ? 'سند قبض' : 'سند صرف',
+        number: advance.ref_id ?? '',
+        date: dashDay(advance.advance_date, timezone),
+        rows: [
+          [receipt ? 'Received from' : 'Paid to', withParty.party?.name ?? 'Not specified'],
+          [receipt ? 'Deposited to' : 'Paid from', `${advance.account.name} (${advance.account.account_code})`],
+          ['For', receipt ? 'Advance payment' : 'Advance'],
+          ['Trip', advance.trip?.ref_id],
+        ],
+        amount: Number(advance.amount),
+        currency: advance.currency || currency,
+        notes: advance.memo,
+        signatures: ['Prepared by', 'Approved by', receipt ? 'Received by' : 'Receiver signature'],
+        voided: advance.status === 'Void',
+        company,
+      },
+      res,
+    );
+  } catch (error: any) {
+    if (!res.headersSent) res.status(500).json({ success: false, error: error.message });
+    else res.end();
   }
 };

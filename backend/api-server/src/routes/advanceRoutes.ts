@@ -3,6 +3,7 @@ import {
   createAdvance,
   listAdvances,
   getAdvanceById,
+  getAdvancePdf,
   applyAdvanceHandler,
   voidAdvanceHandler,
   reverseAdvanceApplicationHandler,
@@ -21,6 +22,7 @@ router.get('/', listAdvances);
 router.post('/', createAdvance);
 router.post('/applications/:applicationId/reverse', reverseAdvanceApplicationHandler);
 router.get('/:id', getAdvanceById);
+router.get('/:id/pdf', getAdvancePdf);
 router.post('/:id/return', returnAdvanceHandler);
 router.post('/:id/apply', applyAdvanceHandler);
 router.post('/:id/void', voidAdvanceHandler);

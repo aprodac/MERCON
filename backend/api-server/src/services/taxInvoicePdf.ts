@@ -11,12 +11,10 @@
  * bundled one, otherwise drawn from the logo, names and contact details. Arabic is set in Noto Sans Arabic one word at a
  * time, right to left (pdfkit shapes each word but drops the spaces between Arabic words).
  */
-import fs from 'fs';
-import path from 'path';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
-import { getUploadDir } from '../middlewares/upload';
 import { splitDetails } from '../utils/invoiceLineText';
+import { INK, MUTED, dashDay, dayParts as parts, letterheadKit, localImage, num, type LetterheadCompany } from './letterheadKit';
 
 export interface TaxInvoiceLine {
   /** A Date, or the day itself as YYYY-MM-DD. */
@@ -31,6 +29,8 @@ export interface TaxInvoiceLine {
 }
 
 export interface TaxInvoiceInput {
+  /** A credit note prints on the same form (owner, 31 Dec: their "TAX CREDIT NOTE" 44 to iMile). */
+  kind?: 'invoice' | 'creditNote';
   invoice: {
     number: string;
     status: string;
@@ -47,22 +47,11 @@ export interface TaxInvoiceInput {
     issuedAt: Date;
     /** The Phase-2 QR ZATCA cleared / we reported (base64 TLV); replaces the basic QR when present. */
     zatcaQr?: string | null;
+    /** Credit note: the invoice it corrects. */
+    againstInvoice?: string | null;
   };
   customer: { name: string; address: string | null; attention: string | null; vatNumber: string | null };
-  company: {
-    nameEn: string;
-    nameAr: string | null;
-    vatNumber: string | null;
-    crNumber: string | null;
-    logoUrl: string | null;
-    headerUrl: string | null;
-    footerUrl: string | null;
-    stampUrl: string | null;
-    address: string | null;
-    phone: string | null;
-    email: string | null;
-    website: string | null;
-  };
+  company: LetterheadCompany;
   banks: { name: string; accountNumber: string | null; iban: string | null }[];
   lines: TaxInvoiceLine[];
   /** First and last day billed (YYYY-MM-DD): "Invoice for the period of 01-March-2026 to 31-March-2026". */
@@ -70,49 +59,12 @@ export interface TaxInvoiceInput {
   timezone: string;
 }
 
-const ORANGE = '#F26B4F';
-const INK = '#111111';
-const MUTED = '#555555';
-const LINE = '#222222';
-
-const FONT_DIRS = [path.resolve(__dirname, '../../assets/fonts'), path.resolve(process.cwd(), 'assets/fonts')];
-function fontFile(name: string): string | null {
-  for (const d of FONT_DIRS) {
-    const f = path.join(d, name);
-    if (fs.existsSync(f)) return f;
-  }
-  return null;
-}
-
-/** MERCON's own letterhead and stamp, shipped with the API (assets/letterhead). */
-export const BUNDLED = 'bundled:';
-/** An uploaded image (`/uploads/x.png`) or a bundled one as a local file pdfkit can embed, or null. */
-function localImage(url: string | null): string | null {
-  if (!url) return null;
-  if (url.startsWith(BUNDLED)) return FONT_DIRS.map((d) => path.join(d, '../letterhead', path.basename(url.slice(BUNDLED.length)))).find((f) => fs.existsSync(f)) ?? null;
-  const m = /\/uploads\/(?:s\/\d+\/[A-Za-z0-9_-]+\/)?([A-Za-z0-9._~ -]+)$/.exec(url.split('?')[0]);
-  if (!m) return null;
-  for (const dir of [getUploadDir(), path.resolve(process.cwd(), 'uploads')]) {
-    const f = path.join(dir, m[1]);
-    if (fs.existsSync(f)) return f;
-  }
-  return null;
-}
-
-const num = (v: number, digits = 2) => v.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function parts(d: Date, tz: string) {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d).map((x) => [x.type, x.value]));
-  return { y: p.year, m: p.month, d: p.day };
-}
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 /** 27/Jul/2026 — the invoice date as on their invoice. */
 const longDay = (d: Date, tz: string) => { const p = parts(d, tz); return `${p.d}/${MONTHS[Number(p.m) - 1]}/${p.y}`; };
 /** 27/07/2026 */
 const slashDay = (d: Date, tz: string) => { const p = parts(d, tz); return `${p.d}/${p.m}/${p.y}`; };
-/** 01-06-2026 — the line dates. */
-const dashDay = (d: Date | string, tz: string) => { if (typeof d === 'string') return d.split('-').reverse().join('-'); const p = parts(d, tz); return `${p.d}-${p.m}-${p.y}`; };
-
 /**
  * ZATCA's QR (tags 1–5, TLV, base64): seller name, VAT number, timestamp, total with VAT, VAT.
  * The same five fields Phase 1 requires; Phase 2 adds signature tags once invoices are signed.
@@ -132,21 +84,12 @@ export function zatcaQrPayload(f: { seller: string; vatNumber: string; timestamp
 }
 
 export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.WritableStream) {
-  const doc = new PDFDocument({ size: 'A4', margin: 0, info: { Title: `Tax invoice ${input.invoice.number}`, Author: input.company.nameEn } });
+  const credit = input.kind === 'creditNote';
+  const doc = new PDFDocument({ size: 'A4', margin: 0, info: { Title: `${credit ? 'Tax credit note' : 'Tax invoice'} ${input.invoice.number}`, Author: input.company.nameEn } });
   doc.pipe(out);
 
-  const ar = fontFile('NotoSansArabic_400Regular.ttf');
-  const arBold = fontFile('NotoSansArabic_700Bold.ttf');
-  if (ar) doc.registerFont('ar', ar);
-  if (arBold) doc.registerFont('ar-bold', arBold);
-  const hasAr = Boolean(ar && arBold);
-  // The English font is embedded too, so the download, the screen and the print are the same page.
-  const latin = fontFile('LiberationSans-Regular.ttf');
-  const latinBold = fontFile('LiberationSans-Bold.ttf');
-  const EN = latin ? 'en' : 'Helvetica';
-  const EN_BOLD = latinBold ? 'en-bold' : 'Helvetica-Bold';
-  if (latin) doc.registerFont('en', latin);
-  if (latinBold) doc.registerFont('en-bold', latinBold);
+  const { EN, EN_BOLD, arText, en, line, rule, box, drawRules, header, footer, headerH: HEADER_H, footerH, titleBar, watermark } = letterheadKit(doc, input.company);
+  const FOOTER_H = footerH();
   const draft = input.invoice.status === 'Draft';
 
   const W = doc.page.width; // 595
@@ -158,94 +101,10 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
   const inv = input.invoice;
   const cur = inv.currency || 'SAR';
 
-  /** Arabic text on the baseline `y`, one word at a time from the right. `x` is the right edge for 'right', left edge for 'left', centre for 'center'. */
-  const arText = (text: string, x: number, y: number, size: number, opts: { bold?: boolean; align?: 'left' | 'right' | 'center'; color?: string } = {}) => {
-    if (!hasAr || !text.trim()) return 0;
-    doc.font(opts.bold ? 'ar-bold' : 'ar').fontSize(size).fillColor(opts.color ?? INK);
-    const words = text.trim().split(/\s+/);
-    const space = doc.widthOfString(' ') * 1.1;
-    const widths = words.map((w) => doc.widthOfString(w));
-    const total = widths.reduce((a, b) => a + b, 0) + space * (words.length - 1);
-    let right = opts.align === 'left' ? x + total : opts.align === 'center' ? x + total / 2 : x;
-    words.forEach((w, i) => {
-      right -= widths[i];
-      doc.text(w, right, y, { lineBreak: false, baseline: 'alphabetic' });
-      right -= space;
-    });
-    return total;
-  };
-  const en = (text: string, x: number, y: number, size: number, opts: { bold?: boolean; width?: number; align?: 'left' | 'right' | 'center'; color?: string } = {}) => {
-    doc.font(opts.bold ? EN_BOLD : EN).fontSize(size).fillColor(opts.color ?? INK)
-      .text(text, x, y, { width: opts.width, align: opts.align ?? 'left', lineBreak: Boolean(opts.width) });
-  };
-  /** One line of English on the baseline `y`, shrunk (to 6pt) to fit `width`. `x` is the left edge of the width. */
-  const line = (text: string, x: number, y: number, size: number, opts: { bold?: boolean; width?: number; align?: 'left' | 'right' | 'center'; color?: string } = {}) => {
-    doc.font(opts.bold ? EN_BOLD : EN).fontSize(size);
-    if (opts.width) while (size > 6 && doc.widthOfString(text) > opts.width) doc.fontSize((size -= 0.25));
-    const w = doc.widthOfString(text);
-    const left = !opts.width || !opts.align || opts.align === 'left' ? x : opts.align === 'right' ? x + opts.width - w : x + (opts.width - w) / 2;
-    doc.fillColor(opts.color ?? INK).text(text, left, y, { lineBreak: false, baseline: 'alphabetic' });
-    return w;
-  };
-  /**
-   * The page's ruled lines. They are collected and drawn together as one path, so a line shared by
-   * two boxes is one line: drawn box by box they were drawn twice and came out thicker than others.
-   */
-  let rules: [number, number, number, number][] = [];
-  const rule = (x1: number, y1: number, x2: number, y2: number) => rules.push([x1, y1, x2, y2]);
-  const box = (x: number, y: number, w: number, h: number) => { rule(x, y, x + w, y); rule(x, y + h, x + w, y + h); rule(x, y, x, y + h); rule(x + w, y, x + w, y + h); };
-  const drawRules = () => {
-    doc.save().lineWidth(0.75).lineCap('square').strokeColor(LINE);
-    for (const [x1, y1, x2, y2] of rules) doc.moveTo(x1, y1).lineTo(x2, y2);
-    doc.stroke().restore();
-    rules = [];
-  };
-
-  /* ───────── Letterhead and footer ───────── */
-  const HEADER_H = 93;
-  const FOOTER_H = 80;
-  const header = () => {
-    const img = localImage(input.company.headerUrl);
-    if (img) {
-      doc.image(img, 0, 4, { fit: [W, HEADER_H - 12], align: 'center' });
-      return;
-    }
-    const logo = localImage(input.company.logoUrl);
-    if (logo) doc.image(logo, W / 2 - 40, 10, { fit: [80, 58], align: 'center', valign: 'center' });
-    if (input.company.nameAr) arText(input.company.nameAr, W / 2 - 52, 40, 17, { bold: true, color: ORANGE });
-    en(input.company.nameEn.toUpperCase(), W / 2 + 52, 20, 16, { bold: true, color: ORANGE, width: R - (W / 2 + 52) });
-    const ids = [input.company.crNumber && `C.R NO. ${input.company.crNumber}`, input.company.vatNumber && `VAT NO.${input.company.vatNumber}`].filter(Boolean).join(' | ');
-    if (ids) en(ids, L, 78, 8.5, { bold: true, width: R - L, align: 'center' });
-  };
-  const footer = () => {
-    const img = localImage(input.company.footerUrl);
-    const top = H - FOOTER_H;
-    if (img) {
-      doc.image(img, 0, top, { fit: [W, FOOTER_H - 6], align: 'center' });
-      return;
-    }
-    // The orange swoosh of their letterhead, simplified: a band with a slanted end.
-    doc.save().moveTo(0, top + 18).lineTo(W * 0.36, top + 18).lineTo(W * 0.42, H).lineTo(0, H).closePath().fill(ORANGE).restore();
-    doc.save().moveTo(W * 0.36, top + 18).lineTo(W * 0.39, top + 18).lineTo(W * 0.45, H).lineTo(W * 0.42, H).closePath().fill('#333333').restore();
-    const lines = [input.company.address, [input.company.phone, input.company.website].filter(Boolean).join('   '), input.company.email].filter(Boolean) as string[];
-    lines.forEach((t, i) => en(t, W * 0.46, top + 18 + i * 13, 8, { color: MUTED, width: R - W * 0.46, align: 'center' }));
-  };
-
   /* ───────── Title bar + "Invoice To" box ───────── */
   const titleAndParties = (): number => {
     let y = HEADER_H + 4;
-    box(L, y, R - L, 20);
-    // "TAX INVOICE فاتورة الضريبة" centred as one phrase, both on one baseline
-    const titleEn = draft ? 'DRAFT INVOICE' : 'TAX INVOICE';
-    const titleAr = draft ? 'مسودة فاتورة' : 'فاتورة الضريبة';
-    const gap = 6;
-    doc.font(EN_BOLD).fontSize(16.5);
-    const enW = doc.widthOfString(titleEn);
-    let arW = 0;
-    if (hasAr) { doc.font('ar-bold').fontSize(15); arW = gap + titleAr.split(' ').reduce((a, w) => a + doc.widthOfString(w), 0) + doc.widthOfString(' ') * 1.1; }
-    const start = (L + R) / 2 - (enW + arW) / 2;
-    line(titleEn, start, y + 16, 16.5, { bold: true });
-    arText(titleAr, start + enW + gap, y + 15, 15, { bold: true, align: 'left' });
+    titleBar(draft ? 'DRAFT INVOICE' : credit ? 'TAX CREDIT NOTE' : 'TAX INVOICE', draft ? 'مسودة فاتورة' : credit ? 'إشعار دائن ضريبي' : 'فاتورة الضريبة', L, R, y);
     y += 23;
 
     const boxH = 131;
@@ -277,9 +136,10 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
 
     const row = (name: string, value: string, yy: number) => { label(name, rx, yy, 9.6); line(value, rv, yy, 9.4, { bold: true, width: R - rv - 5 }); };
     row('Date', longDay(inv.invoiceDate, tz), y + 25);
-    row('Invoice No.', inv.number, y + 39.5);
+    row(credit ? 'Credit Note No.' : 'Invoice No.', inv.number, y + 39.5);
     row('Due Date', inv.dueDate ? slashDay(inv.dueDate, tz) : '', y + 59.5);
-    row('PO No', inv.poNumber ?? '', y + 88);
+    if (credit) row('Against Inv.', inv.againstInvoice ?? '', y + 88);
+    else row('PO No', inv.poNumber ?? '', y + 88);
     row('Company VAT', input.company.vatNumber ?? '', y + 120);
     return y + boxH + 4;
   };
@@ -472,7 +332,7 @@ export function renderTaxInvoicePdf(input: TaxInvoiceInput, out: NodeJS.Writable
     footer();
     const mark = draft ? 'DRAFT' : inv.status === 'Void' ? 'VOID' : null;
     if (mark) {
-      doc.save().rotate(-30, { origin: [W / 2, H / 2] }).font(EN_BOLD).fontSize(90).fillColor('#E5E5E5').opacity(0.5).text(mark, 0, H / 2 - 50, { width: W, align: 'center' }).restore().opacity(1);
+      watermark(mark);
     }
     let y = titleAndParties();
     const top = y;

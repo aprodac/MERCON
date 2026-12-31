@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Download, Printer } from 'lucide-react';
@@ -13,17 +13,19 @@ import { financeService, type CustomerStatementLine } from '@/services/financeSe
 import { settingsService } from '@/services/settingsService';
 import { toDateOnly } from '@/lib/finance/ageing';
 import { formatDate, formatMoney } from '@/lib/finance/format';
-import { printElement } from '@/lib/share';
+import { PdfPreviewModal } from '@/components/ui/PdfPreviewModal';
+import { getPdf } from '@/lib/companyPdf';
 import { cn } from '@/lib/utils';
 import { cur } from '@/lib/currency';
 
-type Period = 'month' | 'last_month' | 'quarter' | 'year' | 'custom';
+type Period = 'month' | 'last_month' | 'quarter' | 'year' | 'all' | 'custom';
 
 const PERIODS: { value: Period; label: string }[] = [
   { value: 'month', label: 'This month' },
   { value: 'last_month', label: 'Last month' },
   { value: 'quarter', label: 'This quarter' },
   { value: 'year', label: 'This year' },
+  { value: 'all', label: 'All' },
   { value: 'custom', label: 'Custom' },
 ];
 
@@ -33,6 +35,8 @@ const utc = (y: number, m: number, d: number) => toDateOnly(new Date(Date.UTC(y,
 function periodRange(period: Exclude<Period, 'custom'>, asOf: string) {
   const [y, m] = asOf.split('-').map(Number);
   const month = m - 1;
+  // From the first invoice: a statement that starts at zero
+  if (period === 'all') return { from: '', to: asOf };
   if (period === 'last_month') return { from: utc(y, month - 1, 1), to: utc(y, month, 0) };
   if (period === 'quarter') return { from: utc(y, Math.floor(month / 3) * 3, 1), to: asOf };
   if (period === 'year') return { from: utc(y, 0, 1), to: asOf };
@@ -95,10 +99,10 @@ export function CustomerStatementSheet({
   customerId: string | null;
   asOf: string;
 }) {
-  const docRef = useRef<HTMLDivElement>(null);
   const [period, setPeriod] = useState<Period>('quarter');
   const [custom, setCustom] = useState(() => periodRange('quarter', asOf));
   const [exportOpen, setExportOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
 
   useEffect(() => {
     if (open) setCustom(periodRange('quarter', asOf));
@@ -111,7 +115,7 @@ export function CustomerStatementSheet({
     queryFn: () =>
       financeService.getCustomerStatementLedger({
         customer_id: customerId as string,
-        date_from: range.from,
+        date_from: range.from || undefined,
         date_to: range.to,
       }),
     enabled: open && Boolean(customerId) && range.from <= range.to,
@@ -164,9 +168,9 @@ export function CustomerStatementSheet({
                 size="sm"
                 className="gap-1.5"
                 disabled={!statement}
-                onClick={() => docRef.current && printElement(docRef.current, title)}
+                onClick={() => setPrintOpen(true)}
               >
-                <Printer className="size-3.5" /> Print
+                <Printer className="size-3.5" /> Print or PDF
               </Button>
             </div>
           </div>
@@ -183,7 +187,7 @@ export function CustomerStatementSheet({
                 {range.from > range.to ? 'The start date is after the end date.' : 'Could not load the statement.'}
               </p>
             ) : (
-              <div ref={docRef} className="mx-auto max-w-[210mm] space-y-5 rounded-xl border bg-card p-8 text-foreground shadow-xs">
+              <div className="mx-auto max-w-[210mm] space-y-5 rounded-xl border bg-card p-8 text-foreground shadow-xs">
                 <header className="flex items-start justify-between gap-6 border-b pb-4">
                   <div>
                     <p className="text-sm font-semibold">{company?.companyLegalName || company?.appName}</p>
@@ -193,7 +197,7 @@ export function CustomerStatementSheet({
                   <div className="text-right">
                     <p className="text-base font-semibold tracking-tight">Statement of account</p>
                     <p className="text-[11px] text-muted-foreground">
-                      {formatDate(statement.date_from)} – {formatDate(statement.date_to)}
+                      {statement.date_from ? `${formatDate(statement.date_from)} – ${formatDate(statement.date_to)}` : `Up to ${formatDate(statement.date_to)}`}
                     </p>
                   </div>
                 </header>
@@ -228,7 +232,7 @@ export function CustomerStatementSheet({
                     </thead>
                     <tbody className="divide-y">
                       <tr>
-                        <td className={cn(cell, 'text-muted-foreground')}>{formatDate(statement.date_from)}</td>
+                        <td className={cn(cell, 'text-muted-foreground')}>{statement.date_from ? formatDate(statement.date_from) : ''}</td>
                         <td className={cn(cell, 'font-medium')}>Opening balance</td>
                         <td className={cell} />
                         <td className={cell} />
@@ -298,12 +302,22 @@ export function CustomerStatementSheet({
         </SheetContent>
       </Sheet>
 
+      {statement && customerId && (
+        <PdfPreviewModal
+          open={printOpen}
+          onClose={() => setPrintOpen(false)}
+          title={title}
+          filename={`SOA-${statement.customer.name}-${range.to}`}
+          pdfKey={['customer-statement', customerId, range.from, range.to]}
+          load={() => getPdf('/finance/reports/customer-statement/pdf', { customer_id: customerId, date_from: range.from || undefined, date_to: range.to })}
+        />
+      )}
       {statement && (
         <ExportModal
           isOpen={exportOpen}
           onClose={() => setExportOpen(false)}
           title={title}
-          subtitle={`${formatDate(statement.date_from)} – ${formatDate(statement.date_to)} · opening ${formatMoney(statement.opening_balance)} · closing ${formatMoney(statement.closing_balance)}`}
+          subtitle={`${statement.date_from ? `${formatDate(statement.date_from)} – ` : 'Up to '}${formatDate(statement.date_to)} · opening ${formatMoney(statement.opening_balance)} · closing ${formatMoney(statement.closing_balance)}`}
           data={statement.lines}
           columns={exportColumns}
           fileNamePrefix={`Statement_${statement.customer.name.replace(/\W+/g, '_')}_${statement.date_to}`}

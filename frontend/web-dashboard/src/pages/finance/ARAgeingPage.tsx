@@ -9,6 +9,9 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import ExportModal, { type ExportColumn } from '@/components/ui/ExportModal';
+import { PdfPreviewModal } from '@/components/ui/PdfPreviewModal';
+import { companyTablePdf } from '@/lib/companyPdf';
+import { ageingTable } from '@/lib/finance/reportTables';
 import {
   AgeingFilterBar, AgeingForecast, AgeingSummary, AgeingToolbar, DocumentAgeingTable, PartyAgeingTable,
   PartyContact, SelectionBar, advanceInsight, dueThisWeekInsight, oldestOverdueInsight, type AgeingInsight, type AgeingView,
@@ -28,12 +31,12 @@ type View = 'customer' | 'invoice' | 'forecast';
 
 const exportColumns: ExportColumn<AgeingRow>[] = [
   { id: 'party_name', label: 'Customer', accessor: (r) => r.party_name },
-  { id: 'current', label: `Current (${cur()})`, accessor: (r) => formatMoney(r.current) },
-  { id: 'days_1_30', label: `1–30 days (${cur()})`, accessor: (r) => formatMoney(r.days_1_30) },
-  { id: 'days_31_60', label: `31–60 days (${cur()})`, accessor: (r) => formatMoney(r.days_31_60) },
-  { id: 'days_61_90', label: `61–90 days (${cur()})`, accessor: (r) => formatMoney(r.days_61_90) },
-  { id: 'days_90_plus', label: `90+ days (${cur()})`, accessor: (r) => formatMoney(r.days_90_plus) },
-  { id: 'total', label: `Total (${cur()})`, accessor: (r) => formatMoney(r.total) },
+  { id: 'current', label: `Current (${cur()})`, accessor: (r) => r.current },
+  { id: 'days_1_30', label: `1–30 days (${cur()})`, accessor: (r) => r.days_1_30 },
+  { id: 'days_31_60', label: `31–60 days (${cur()})`, accessor: (r) => r.days_31_60 },
+  { id: 'days_61_90', label: `61–90 days (${cur()})`, accessor: (r) => r.days_61_90 },
+  { id: 'days_90_plus', label: `90+ days (${cur()})`, accessor: (r) => r.days_90_plus },
+  { id: 'total', label: `Total (${cur()})`, accessor: (r) => r.total },
 ];
 
 export default function ARAgeingPage() {
@@ -44,6 +47,8 @@ export default function ARAgeingPage() {
 
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [exportOpen, setExportOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
+  const printTable = () => ageingTable(ws.filteredRows, { title: 'Receivables Ageing', party: 'Customer', currency: cur(), subtitle: `As of ${formatDate(url.asOf)}, by ${url.basis === 'due' ? 'due date' : 'invoice date'}` });
   const [collectFor, setCollectFor] = useState<string | null>(null);
   const [remindFor, setRemindFor] = useState<ReminderCustomer | null>(null);
   const [statementFor, setStatementFor] = useState<string | null>(null);
@@ -116,7 +121,7 @@ export default function ARAgeingPage() {
               <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setExportOpen(true)}>
                 <Download className="size-3.5" /> Export
               </Button>
-              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => window.print()}>
+              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" disabled={ws.filteredRows.length === 0} onClick={() => setPrintOpen(true)}>
                 <Printer className="size-3.5" /> Print
               </Button>
               <Button size="sm" className="h-8 gap-1.5 bg-brand text-xs text-white hover:bg-brand-hover" onClick={() => setCollectFor('')}>
@@ -233,7 +238,9 @@ export default function ARAgeingPage() {
         </ReportViewState>
       </div>
 
+      <PdfPreviewModal open={printOpen} onClose={() => setPrintOpen(false)} title="Receivables Ageing" filename={`AR_Ageing_${url.asOf}`} pdfKey={['ageing', 'AR', url.asOf, url.basis, url.bucket, url.overdueOnly, url.search, url.sort]} load={() => companyTablePdf(printTable())} />
       <ExportModal
+        pdfTable={printTable}
         isOpen={exportOpen}
         onClose={() => setExportOpen(false)}
         title="Export AR ageing"

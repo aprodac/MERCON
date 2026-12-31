@@ -165,6 +165,7 @@ import mediaRoutes from './routes/mediaRoutes';
 import pushReceiptRoutes from './routes/pushReceiptRoutes';
 import feedbackRoutes from './routes/feedbackRoutes';
 import learningRoutes from './routes/learningRoutes';
+import exportRoutes from './routes/exportRoutes';
 // Private documents (driver / vehicle / customer / company) need a signed link;
 // signed links are checked and handed to the static handlers below.
 app.use('/uploads', uploadsGuard);
@@ -219,6 +220,7 @@ apiRouter.use('/tracking-links', trackingLinkRoutes);
 apiRouter.use('/error-events', errorEventRoutes);
 apiRouter.use('/feedback', feedbackRoutes);
 apiRouter.use('/learning', learningRoutes);
+apiRouter.use('/exports', exportRoutes);
 apiRouter.use('/ai-usage', aiUsageRoutes);
 apiRouter.use('/accounts', accountRoutes);
 apiRouter.use('/accounting-periods', accountingPeriodRoutes);

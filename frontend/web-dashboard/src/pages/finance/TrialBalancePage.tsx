@@ -7,6 +7,9 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import ExportModal, { type ExportColumn } from '@/components/ui/ExportModal';
+import { PdfPreviewModal } from '@/components/ui/PdfPreviewModal';
+import { companyTablePdf } from '@/lib/companyPdf';
+import { trialBalanceTable } from '@/lib/finance/reportTables';
 import { ReportViewState } from '@/components/finance/kit/ReportViewState';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
 import { AccountLedgerSheet, type LedgerAccount } from '@/components/finance/ledger/AccountLedgerSheet';
@@ -51,6 +54,7 @@ export default function TrialBalancePage() {
   const [collapsed, setCollapsed] = useState<Set<GlAccountType>>(new Set());
   const [account, setAccount] = useState<LedgerAccount | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
 
   const periodsQuery = useQuery({ queryKey: ['accounting-periods', 'all'], queryFn: () => financeService.getAccountingPeriods() });
   const report = useQuery({
@@ -110,6 +114,13 @@ export default function TrialBalancePage() {
       : []),
   ];
 
+  const printTable = () =>
+    trialBalanceTable(rows, {
+      currency: cur(),
+      compare: comparing ? compareLabel : undefined,
+      subtitle: onePeriod ? `${periodLabel} (${formatDate(range.from)} to ${formatDate(range.to)}), postings in this period only` : `All postings to ${formatDate(asOfPresetDate('today'))}`,
+    });
+
   return (
     <DashboardLayout active="finance" title="Trial Balance" fixedViewport>
       <TooltipProvider>
@@ -135,7 +146,7 @@ export default function TrialBalancePage() {
               <Button variant="outline" size="icon" className="size-8" aria-label="Refresh" title="Refresh" disabled={report.isFetching} onClick={refresh}>
                 <RefreshCw className={cn('size-3.5', report.isFetching && 'animate-spin')} />
               </Button>
-              <Button variant="outline" size="icon" className="size-8" aria-label="Print" title="Print" onClick={() => window.print()}>
+              <Button variant="outline" size="icon" className="size-8" aria-label="Print" title="Print or PDF" disabled={rows.length === 0} onClick={() => setPrintOpen(true)}>
                 <Printer className="size-3.5" />
               </Button>
               <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" disabled={rows.length === 0} onClick={() => setExportOpen(true)}>
@@ -233,7 +244,9 @@ export default function TrialBalancePage() {
 
       <AccountLedgerSheet account={account} from={range.from} to={range.to} onClose={() => setAccount(null)} />
 
+      <PdfPreviewModal open={printOpen} onClose={() => setPrintOpen(false)} title="Trial balance" filename={`Trial_Balance_${periodLabel}`} pdfKey={['trial-balance', periodId, comparing ? compareId : null, report.dataUpdatedAt]} load={() => companyTablePdf(printTable())} />
       <ExportModal<TbRow>
+        pdfTable={printTable}
         isOpen={exportOpen}
         onClose={() => setExportOpen(false)}
         title="Export trial balance"

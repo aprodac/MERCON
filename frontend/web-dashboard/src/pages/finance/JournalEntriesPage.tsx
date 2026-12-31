@@ -762,7 +762,7 @@ export default function JournalEntriesPage() {
           subtitle="MERCON Logistics General Ledger Daybook"
           filteredData={entries}
           columns={EXPORT_COLUMNS}
-          formats={['xlsx', 'csv']}
+          formats={['xlsx', 'pdf']}
           totalCount={pagination.total}
         />
 

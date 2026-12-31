@@ -170,7 +170,7 @@ export function QuotationPrintModal({
 
               {/* Sub-header C.R & VAT NO. */}
               <div className="text-center text-[10px] font-mono font-bold text-slate-700 pt-1 border-t border-slate-300">
-                C.R NO. 1009152862 | VAT NO.31270921580003
+                C.R NO. 1009152862 | VAT NO.312709215800003
               </div>
             </div>
 

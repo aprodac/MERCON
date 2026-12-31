@@ -1051,7 +1051,7 @@ export default function DriverListPage() {
           totalCount={totalCount}
           columns={DRIVER_EXPORT_COLUMNS}
           filters={DRIVER_EXPORT_FILTERS}
-          formats={['xlsx', 'csv']}
+          formats={['xlsx', 'pdf']}
         />
 
         {/* ── Driver Preview & Quick-Add Modals ────────────────────────── */}

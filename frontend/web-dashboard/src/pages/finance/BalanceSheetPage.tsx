@@ -8,6 +8,9 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chip';
 import ExportModal, { type ExportColumn } from '@/components/ui/ExportModal';
+import { PdfPreviewModal } from '@/components/ui/PdfPreviewModal';
+import { companyTablePdf } from '@/lib/companyPdf';
+import { balanceSheetTable } from '@/lib/finance/reportTables';
 import { AsOfControl, asOfPresetDate } from '@/components/finance/kit/AsOfControl';
 import { ReportViewState } from '@/components/finance/kit/ReportViewState';
 import { AccountLedgerSheet, type LedgerAccount } from '@/components/finance/ledger/AccountLedgerSheet';
@@ -81,6 +84,7 @@ export default function BalanceSheetPage() {
   const [account, setAccount] = useState<LedgerAccount | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
   const [overrides, setOverrides] = useState<Record<string, string>>(() => getStoredOverrides());
 
   const report = useQuery({
@@ -199,6 +203,8 @@ export default function BalanceSheetPage() {
     ...(comparing ? [{ id: 'compare', label: `${compareLabel} (${cur()})`, accessor: (r: ExportRow) => r.compare ?? 0 }] : []),
   ];
 
+  const printTable = () => balanceSheetTable(tree!, { subtitle: `As of ${asOfLabel}`, asOf: asOfLabel, compare: comparing ? compareLabel : undefined, currency: cur() });
+
   return (
     <DashboardLayout active="finance" title="Balance Sheet" fixedViewport>
       <div className="mx-auto flex h-full w-full max-w-[1400px] min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4 max-md:h-auto max-md:overflow-y-auto print:h-auto print:overflow-visible print:p-0">
@@ -220,7 +226,7 @@ export default function BalanceSheetPage() {
             <Button variant="outline" size="icon" className="size-8" aria-label="Customize" title="Customize" onClick={() => setCustomizeOpen(true)}>
               <SlidersHorizontal className="size-3.5" />
             </Button>
-            <Button variant="outline" size="icon" className="size-8" aria-label="Print" title="Print" onClick={() => window.print()}>
+            <Button variant="outline" size="icon" className="size-8" aria-label="Print" title="Print or PDF" disabled={!tree} onClick={() => setPrintOpen(true)}>
               <Printer className="size-3.5" />
             </Button>
             <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" disabled={!tree} onClick={() => setExportOpen(true)}>
@@ -292,7 +298,9 @@ export default function BalanceSheetPage() {
         }}
       />
 
+      <PdfPreviewModal open={printOpen} onClose={() => setPrintOpen(false)} title="Balance sheet" filename={`Balance_Sheet_${asOf}`} pdfKey={['balance-sheet', asOf, comparing ? compareDate : null, report.dataUpdatedAt]} load={() => companyTablePdf(printTable())} />
       <ExportModal
+        pdfTable={printTable}
         isOpen={exportOpen}
         onClose={() => setExportOpen(false)}
         title="Export balance sheet"
