@@ -750,6 +750,12 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ## 3. 🔜 What's next (remaining work)
 
+### 🔄 New advance page: one short form — built 2026-12-31, not yet released (web only, no migration)
+- The kind picked in the "New advance" menu is no longer asked again: it is the form's heading, with a small **Change** menu. Four stacked cards became one (who, amount, account, date, note) with Save inside it; no scrolling at 1366×768 or 390×844.
+- The checks list is one line by the Save button: what is still needed, or the problem with its fix link (`components/finance/advances/AdvanceReadiness.tsx`, replaces `AdvanceReadinessRail`).
+- Fixed: a driver passed in the link (from Expenses) was cleared on opening; **Save & apply credits** never opened the Apply panel (now shown once a customer / supplier is chosen).
+- Checked in the browser against a local API and database: all three kinds saved, kind switched, Apply panel opened.
+
 ### 🔄 Advance accounts in Settings — built 2026-12-31 (on `ilan`; no migration)
 - Settings → Account & company → **Advance accounts** (Finance module on): the ledger account for customer (Liability), provider and driver advances (Asset). Admin edits, Operator reads. `PUT /settings/advance-accounts`, `services/advanceAccounts.ts`.
 - Refused: wrong type, group, inactive or bank/cash accounts, and changing an account while its advances still have money left (using an advance posts to the account set at that moment).
