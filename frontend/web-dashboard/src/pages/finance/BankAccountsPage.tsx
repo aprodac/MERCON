@@ -196,6 +196,7 @@ export default function BankAccountsPage() {
     }).length;
 
     return {
+      activeCount: activeOnly.length,
       totalBook,
       totalIn,
       totalOut,
@@ -462,7 +463,7 @@ export default function BankAccountsPage() {
             {
               label: 'Total cash & bank',
               value: formatMoney(summaryMetrics.totalBook, { currency: appCurrency() }),
-              sub: `${counts.all} active accounts`,
+              sub: `${summaryMetrics.activeCount} active account${summaryMetrics.activeCount === 1 ? '' : 's'}`,
             },
             {
               label: 'Money in this month',
