@@ -204,7 +204,8 @@ export function letterheadKit(doc: PDFKit.PDFDocument, company: LetterheadCompan
     const img = localImage(company.footerUrl);
     const top = H - footerH();
     if (img) {
-      doc.image(img, 0, top, { fit: [W, footerH() - 6], align: 'center' });
+      // Down to the edge of the paper
+      doc.image(img, 0, top + 6, { fit: [W, footerH() - 6], align: 'center', valign: 'bottom' });
       return;
     }
     // The orange swoosh of the letterhead, simplified: a band with a slanted end.
