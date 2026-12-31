@@ -941,3 +941,10 @@ export const logEntryToStopBody = z.object({
    */
   after_stop_id: z.string().uuid().optional(),
 }).refine((b) => b.action !== 'attach' || !!b.stop_id, { message: 'stop_id is needed to add to a stop', path: ['stop_id'] });
+
+/** PUT /settings/advance-accounts: a field left out is kept, null clears it. */
+export const advanceAccountsBody = z.object({
+  defaultCustomerAdvanceAccountId: z.string().uuid().nullable().optional(),
+  defaultProviderAdvanceAccountId: z.string().uuid().nullable().optional(),
+  defaultEmployeeAdvanceAccountId: z.string().uuid().nullable().optional(),
+});
