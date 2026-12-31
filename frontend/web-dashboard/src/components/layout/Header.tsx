@@ -329,6 +329,7 @@ export default function Header({ title, icon, breadcrumb, hideBackButton, onBack
           >
             <MessageSquarePlus size={16} />
             <span className="hidden xl:inline">Feedback</span>
+            <kbd className="hidden xl:inline text-[10px] font-medium border border-brand/40 rounded px-1">Alt F</kbd>
           </button>
           <FeedbackCount />
 
