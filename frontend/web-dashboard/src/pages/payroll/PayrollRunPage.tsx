@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ExternalLink, FileText, MoreHorizontal, RefreshCw, StickyNote } from 'lucide-react';
+import { AlertTriangle, Check, ExternalLink, FileText, MoreHorizontal, RefreshCw, StickyNote } from 'lucide-react';
 import { toast } from 'sonner';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
@@ -13,9 +13,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Figure, FigureStrip } from '@/components/finance/kit/FigureStrip';
 import { ScrollTableCard } from '@/components/finance/kit/ScrollTableCard';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
+import { Faces, Legend, PartsBar, Person, Steps } from '@/components/payroll/kit';
 import { PayDialog } from '@/components/payroll/PayDialog';
 import { STATUS_TONE, fail, monthLabel, openPayslips, usePayrollInvalidation } from '@/lib/payroll';
 import { cur } from '@/lib/currency';
@@ -55,7 +55,7 @@ function Cell({ item, field, label, onSave, max, disabled }: { item: PayrollItem
 function Breakdown({ i, children }: { i: PayrollItem; children: ReactNode }) {
   const rows: [string, number][] = [
     ['Basic salary', i.base_salary], ['Housing', i.housing_allowance], ['Transport', i.transport_allowance], ['Food', i.food_allowance], ['Other allowances', i.other_allowance],
-    [`Overtime, ${i.overtime_hours} hours`, i.overtime_amount], ['Bonus', i.bonus], [`Absent ${i.absent_days} days`, -i.absence_amount], ['GOSI, their share', -i.gosi_employee],
+    [`Overtime, ${i.overtime_hours} hours`, i.overtime_amount], ['Bonus', i.bonus], [`Absent or unpaid leave, ${i.absent_days + i.leave_days} days`, -i.absence_amount], ['GOSI, their share', -i.gosi_employee],
     ['Taken off every month', -i.fixed_deduction], ['Fine or other deduction', -i.other_deduction], ['Advance taken back', -i.advance_recovery],
   ];
   return (
@@ -126,7 +126,7 @@ export default function PayrollRunPage() {
   if (!run) {
     return (
       <DashboardLayout active="payroll" title="Payroll" backTo="/payroll/runs" backLabel="Payroll">
-        <div className="mx-auto max-w-6xl space-y-2 p-4">{q.isError ? <p className="py-12 text-center text-sm text-muted-foreground">This payroll could not be opened.</p> : Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-8 w-full" />)}</div>
+        <div className="mx-auto text-foreground max-w-6xl space-y-2 p-4">{q.isError ? <p className="py-12 text-center text-sm text-muted-foreground">This payroll could not be opened.</p> : Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-8 w-full" />)}</div>
       </DashboardLayout>
     );
   }
@@ -136,7 +136,13 @@ export default function PayrollRunPage() {
   const rows = draft ? run.items : inRun;
   const net = sum(inRun, (i) => i.net);
   const gosi = sum(inRun, (i) => i.gosi_employee + i.gosi_employer);
-  const taken = sum(inRun, (i) => i.gross - i.net);
+  const gross = sum(inRun, (i) => i.gross);
+  const flow = [
+    { label: 'Net pay', color: 'var(--pay-3)', value: net },
+    { label: 'GOSI from staff', color: 'var(--pay-1)', value: sum(inRun, (i) => i.gosi_employee) },
+    { label: 'Advances taken back', color: 'var(--pay-4)', value: sum(inRun, (i) => i.advance_recovery) },
+    { label: 'Fines and deductions', color: 'var(--pay-8)', value: sum(inRun, (i) => i.fixed_deduction + i.other_deduction) },
+  ];
   const paid = sum(inRun, (i) => (i.payment_id ? i.net : 0));
   const unpaid = inRun.filter((i) => !i.payment_id && i.net > 0);
   const chosen = unpaid.filter((i) => picked.has(i.id));
@@ -162,36 +168,50 @@ export default function PayrollRunPage() {
 
   return (
     <DashboardLayout active="payroll" title={label} backTo="/payroll/runs" backLabel="Payroll" fixedViewport>
-      <div className="mx-auto flex h-full w-full max-w-7xl min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4 max-md:h-auto max-md:overflow-y-auto">
-        <FigureStrip className="flex-none shrink-0">
-          <div className="px-2"><Chip tone={STATUS_TONE[run.status]}>{run.status}</Chip></div>
-          <Figure label="Net pay" count={inRun.length} value={`${cur()} ${formatMoney(net)}`} />
-          <Figure label="Pay before deductions" value={formatMoney(sum(inRun, (i) => i.gross))} />
-          <Figure label="Taken off" value={formatMoney(taken)} />
-          <Figure label="GOSI to pay" value={formatMoney(gosi)} tone={!draft && gosi > 0 && !gosiPaid ? TONE_CLASSES.warning.fg : null} />
-          {!draft && <Figure label="Still to pay" value={formatMoney(net - paid)} tone={net - paid > 0.005 ? TONE_CLASSES.warning.fg : TONE_CLASSES.positive.fg} />}
-          <div className="ml-auto flex items-center gap-2 pr-1">
+      <div className="mx-auto text-foreground flex h-full w-full max-w-7xl min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4 max-md:h-auto max-md:overflow-y-auto">
+        <section className="shrink-0 rounded-xl border bg-card p-4 shadow-xs">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div>
+              <div className="flex items-center gap-2 text-xs text-muted-foreground">{draft ? 'Net pay' : net - paid > 0.005 ? 'Still to pay' : 'All paid'} <Chip tone={STATUS_TONE[run.status]} size="sm">{run.status}</Chip></div>
+              <p className="text-3xl font-bold leading-tight tracking-tight"><span className="mr-1.5 text-sm font-medium text-muted-foreground">{cur()}</span><span className="fin-num">{formatMoney(draft || net - paid <= 0.005 ? net : net - paid)}</span></p>
+            </div>
+            <Faces people={draft ? inRun : unpaid.length ? unpaid : inRun} max={8} />
+            <div className="ml-auto flex flex-wrap items-center gap-2">
             {draft ? (
-              <>
-                <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" disabled={act.isPending || saving} onClick={() => act.mutate('refresh')}><RefreshCw className="size-3.5" /> Update from salary setup</Button>
-                <Button size="sm" className="h-8 bg-brand text-xs text-white hover:bg-brand-hover" disabled={blocked} onClick={() => setConfirm('approve')}>Approve</Button>
-              </>
-            ) : (
-              <>
-                <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => openPayslips(run.id)}><FileText className="size-3.5" /> Payslips</Button>
-                {gosi > 0 && !gosiPaid && <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setPaying('GOSI')}>Pay GOSI</Button>}
-                {unpaid.length > 0 && <Button size="sm" className="h-8 bg-brand text-xs text-white hover:bg-brand-hover" onClick={() => setPaying(toPay)}>Pay {chosen.length ? `${chosen.length} chosen` : `all ${unpaid.length}`}</Button>}
-              </>
-            )}
-            <DropdownMenu>
-              <DropdownMenuTrigger aria-label="More" className="flex size-8 items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"><MoreHorizontal className="size-4" /></DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56">
-                {draft ? <DropdownMenuItem className="text-xs text-chip-negative-fg" onClick={() => setConfirm('delete')}>Delete this draft</DropdownMenuItem>
-                  : <DropdownMenuItem className="text-xs" disabled={payments.length > 0} onClick={() => setConfirm('reopen')}>{payments.length ? 'Reopen (undo payments first)' : 'Reopen for changes'}</DropdownMenuItem>}
-              </DropdownMenuContent>
-            </DropdownMenu>
+                <>
+                  <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" disabled={act.isPending || saving} onClick={() => act.mutate('refresh')}><RefreshCw className="size-3.5" /> Update from salary setup</Button>
+                  <Button size="sm" className="h-8 bg-brand px-4 text-xs text-white hover:bg-brand-hover" disabled={blocked} onClick={() => setConfirm('approve')}>Approve</Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={() => openPayslips(run.id)}><FileText className="size-3.5" /> Payslips</Button>
+                  {gosi > 0 && !gosiPaid && <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => setPaying('GOSI')}>Pay GOSI</Button>}
+                  {unpaid.length > 0 && <Button size="sm" className="h-8 bg-brand px-4 text-xs text-white hover:bg-brand-hover" onClick={() => setPaying(toPay)}>Pay {chosen.length ? `${chosen.length} chosen` : `all ${unpaid.length}`}</Button>}
+                </>
+              )}
+              <DropdownMenu>
+                <DropdownMenuTrigger aria-label="More" className="flex size-8 items-center justify-center rounded-md outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"><MoreHorizontal className="size-4" /></DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56">
+                  {draft ? <DropdownMenuItem className="text-xs text-chip-negative-fg" onClick={() => setConfirm('delete')}>Delete this draft</DropdownMenuItem>
+                    : <DropdownMenuItem className="text-xs" disabled={payments.length > 0} onClick={() => setConfirm('reopen')}>{payments.length ? 'Reopen (undo payments first)' : 'Reopen for changes'}</DropdownMenuItem>}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
-        </FigureStrip>
+          <div className="mt-4 grid items-end gap-x-8 gap-y-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)]">
+            <div>
+              <p className="mb-1.5 flex justify-between text-[11px] text-muted-foreground"><span>Of {cur()} <span className="fin-num font-semibold text-foreground">{formatMoney(gross)}</span> earned</span>{gosi > 0 && <span className={cn(!draft && !gosiPaid && TONE_CLASSES.warning.fg)}>GOSI to pay <span className="fin-num font-semibold">{formatMoney(gosi)}</span>{!draft && gosiPaid && ', paid'}</span>}</p>
+              <PartsBar height="h-3" parts={flow} />
+              <Legend values className="mt-2" parts={flow.filter((p) => p.value > 0)} />
+            </div>
+            {draft ? <Steps at={1} steps={[{ label: 'Started' }, { label: 'Check' }, { label: 'Approve' }, { label: 'Pay' }]} /> : (
+              <div>
+                <p className="mb-1.5 flex justify-between text-[11px] text-muted-foreground"><span>{inRun.length - unpaid.length} of {inRun.length} people paid</span><span className="fin-num">{Math.round((net ? paid / net : 1) * 100)}%</span></p>
+                <span className="block h-3 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-chip-positive-dot" style={{ width: `${(net ? paid / net : 1) * 100}%` }} /></span>
+              </div>
+            )}
+          </div>
+        </section>
 
         {notes.length > 0 && (
           <ul className={cn('shrink-0 space-y-1 rounded-xl border px-4 py-2.5 text-xs text-foreground', TONE_CLASSES.warning.bg, TONE_CLASSES.warning.border)}>
@@ -216,7 +236,7 @@ export default function PayrollRunPage() {
             </div>
           ) : undefined}
         >
-          <table className="w-full min-w-[1020px] text-xs">
+          <table className="w-full min-w-[1080px] text-xs">
             <thead className="sticky top-0 z-20 bg-card text-[11px] text-muted-foreground">
               <tr className="border-b text-left">
                 <th className="w-8 px-3 py-2">
@@ -246,24 +266,23 @@ export default function PayrollRunPage() {
                         : !i.payment_id && i.net > 0 && <Checkbox checked={picked.has(i.id)} onCheckedChange={(c) => toggle(i.id, !!c)} aria-label={`Choose ${i.name}`} />}
                     </td>
                     <td className="sticky left-0 bg-card px-2 py-1.5">
-                      <span className={cn('font-medium', i.included && 'text-foreground')}>{i.name}</span>
-                      <span className="block text-[11px] text-muted-foreground">{i.job_title || i.ref_id}{i.pay_method === 'Cash' && ' · cash'}</span>
+                      <Person name={i.name} photo={i.photo} sub={`${i.job_title || i.ref_id || ''}${i.pay_method === 'Cash' ? ' · cash' : ''}`} />
                     </td>
                     <td className="px-2 py-1.5 text-right"><span className="fin-num">{formatMoney(salaryOf(i))}</span>{i.days_paid < wholeMonth && <span className="block text-[11px] text-muted-foreground">{i.days_paid} days</span>}</td>
-                    <td className="px-2 py-1.5 text-right">{num('overtime_hours', 'Overtime hours')}{i.overtime_amount > 0 && <span className="fin-num block text-[11px] text-muted-foreground">+{formatMoney(i.overtime_amount)}</span>}</td>
+                    <td className="px-2 py-1.5 text-right">{num('overtime_hours', 'Overtime hours')}{i.overtime_amount > 0 && <span className={cn('fin-num block text-[11px] font-medium', TONE_CLASSES.positive.fg)}>+{formatMoney(i.overtime_amount)}</span>}</td>
                     <td className="px-2 py-1.5 text-right">{num('bonus', 'Bonus')}</td>
-                    <td className="px-2 py-1.5 text-right">{num('absent_days', 'Days absent')}{i.absence_amount > 0 && <span className="fin-num block text-[11px] text-muted-foreground">−{formatMoney(i.absence_amount)}</span>}</td>
+                    <td className="px-2 py-1.5 text-right">{num('absent_days', 'Days absent')}{i.leave_days > 0 && <Link to={`/payroll/leave?month=${run.month}`} className={cn('block whitespace-nowrap text-[11px] underline underline-offset-2', TONE_CLASSES.info.fg)}>+{i.leave_days} from leave</Link>}{i.absence_amount > 0 && <span className={cn('fin-num block text-[11px] font-medium', TONE_CLASSES.negative.fg)}>−{formatMoney(i.absence_amount)}</span>}</td>
                     <td className="px-2 py-1.5 text-right">{num('other_deduction', 'Fine or other deduction')}</td>
                     <td className="px-2 py-1.5 text-right">
                       {draft && i.open_advances === 0 && !i.advance_recovery ? <span className="text-muted-foreground">—</span> : num('advance_recovery', 'Advance taken back', i.open_advances)}
-                      {draft && i.open_advances > 0 && <span className="fin-num block text-[11px] text-muted-foreground">owes {formatMoney(i.open_advances)}</span>}
+                      {draft && i.open_advances > 0 && <span className="fin-num block whitespace-nowrap text-[11px] text-muted-foreground">{i.planned_recovery > 0 && i.planned_recovery === i.advance_recovery ? 'plan, ' : ''}owes {formatMoney(i.open_advances)}</span>}
                     </td>
                     <td className="fin-num px-2 py-1.5 text-right text-muted-foreground">{i.gosi_employee + i.fixed_deduction > 0 ? formatMoney(i.gosi_employee + i.fixed_deduction) : '—'}</td>
-                    <td className="px-2 py-1.5 text-right">{i.included ? <Breakdown i={i}><span className={i.net < 0 ? TONE_CLASSES.negative.fg : undefined}>{formatMoney(i.net)}</span></Breakdown> : 'Left out'}</td>
+                    <td className="px-2 py-1.5 text-right">{i.included ? <Breakdown i={i}><span className={cn('text-sm', i.net < 0 && TONE_CLASSES.negative.fg)}>{formatMoney(i.net)}</span></Breakdown> : 'Left out'}</td>
                     <td className="whitespace-nowrap px-2 py-1.5">
                       {draft ? <Note i={i} onSave={save(i.id)} /> : (
                         <span className="flex items-center gap-2">
-                          {payment ? <span className={TONE_CLASSES.positive.fg}>{formatDate(payment.paid_date)}</span> : i.net > 0 ? <span className={TONE_CLASSES.warning.fg}>Not yet</span> : '—'}
+                          {payment ? <Chip tone="positive" size="sm" icon={Check}>{formatDate(payment.paid_date)}</Chip> : i.net > 0 ? <Chip tone="warning" size="sm">Not yet</Chip> : '—'}
                           <button type="button" aria-label={`Payslip of ${i.name}`} title="Payslip" className="rounded p-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={() => openPayslips(run.id, [i.id])}><FileText className="size-3.5" /></button>
                         </span>
                       )}

@@ -1,84 +1,92 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FileText, Printer, Search } from 'lucide-react';
+import { CheckCircle2, Clock, FileText, Printer } from 'lucide-react';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Chip } from '@/components/ui/chip';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ScrollTableCard } from '@/components/finance/kit/ScrollTableCard';
-import { TONE_CLASSES } from '@/components/finance/kit/tones';
-import { monthLabel, openPayslips } from '@/lib/payroll';
+import { Empty, Legend, PartsBar, Person, SearchBox, type Part } from '@/components/payroll/kit';
+import { monthLabel, openPayslips, plural } from '@/lib/payroll';
+import { cur } from '@/lib/currency';
 import { formatDate, formatMoney } from '@/lib/finance/format';
+import { whole } from '@/lib/finance/overview';
 import { cn } from '@/lib/utils';
-import { payrollService } from '@/services/payrollService';
+import { payrollService, type PayslipRow } from '@/services/payrollService';
 
-const ALL = 'all';
-const TH = 'px-3 py-2 font-medium';
+const LINES = { base: { label: 'Basic', color: 'var(--pay-1)' }, allow: { label: 'Allowances', color: 'var(--pay-2)' }, extra: { label: 'Overtime and bonus', color: 'var(--pay-3)' } };
+const earned = (s: PayslipRow): Part[] => [{ ...LINES.base, value: s.base_salary }, { ...LINES.allow, value: s.allowances }, { ...LINES.extra, value: s.extra }];
 
 /** Payslips of approved months, one a person, in English and Arabic. */
 export default function PayslipsPage() {
   const [pick, setPick] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const months = useQuery({ queryKey: ['payroll', 'payslips', 'all'], queryFn: () => payrollService.payslips({}) });
-  const month = pick ?? months.data?.months[0] ?? ALL;
+  const q = useQuery({ queryKey: ['payroll', 'payslips', 'all'], queryFn: () => payrollService.payslips({}) });
+  const slips = useMemo(() => q.data?.slips ?? [], [q.data]);
+  const months = q.data?.months ?? [];
+  const month = pick ?? months[0] ?? '';
+  const ofMonth = slips.filter((s) => s.month === month);
   const term = search.trim().toLowerCase();
-  const rows = (months.data?.slips ?? []).filter((s) => (month === ALL || s.month === month) && (!term || [s.name, s.ref_id, s.job_title].some((v) => v?.toLowerCase().includes(term))));
-  const oneRun = rows.length > 0 && rows.every((r) => r.run_id === rows[0].run_id);
+  // A name searches every month, so one person's payslips are together
+  const rows = term ? slips.filter((s) => [s.name, s.ref_id, s.job_title].some((v) => v?.toLowerCase().includes(term))) : ofMonth;
+  const paid = ofMonth.filter((s) => s.paid_date);
+
   return (
-    <DashboardLayout active="payroll" title="Payslips" fixedViewport>
-      <div className="mx-auto flex h-full w-full max-w-5xl min-h-0 flex-1 flex-col gap-3 overflow-hidden p-4 max-md:h-auto max-md:overflow-y-auto">
-        <ScrollTableCard
-          toolbar={
-            <>
-              <div className="flex flex-wrap items-center gap-2">
-                <Select value={month} onValueChange={(v) => v && setPick(v)}>
-                  <SelectTrigger className="h-8 w-44 text-xs" aria-label="Month"><SelectValue>{month === ALL ? 'All months' : monthLabel(month)}</SelectValue></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL} className="text-xs">All months</SelectItem>
-                    {months.data?.months.map((m) => <SelectItem key={m} value={m} className="text-xs">{monthLabel(m)}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                <div className="relative w-56 max-w-full">
-                  <Search className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-                  <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name…" aria-label="Search payslips" className="h-8 pl-8 text-xs" />
-                </div>
+    <DashboardLayout active="payroll" title="Payslips">
+      <div className="mx-auto text-foreground flex w-full max-w-7xl flex-col gap-4 p-4">
+        {q.isLoading && <Skeleton className="h-20 rounded-xl" />}
+        {months.length > 0 && (
+          <div className="-mx-1 flex gap-2.5 overflow-x-auto px-1 pb-1" role="group" aria-label="Month">
+            {months.map((m) => {
+              const all = slips.filter((s) => s.month === m);
+              const done = all.filter((s) => s.paid_date).length;
+              const on = !term && m === month;
+              return (
+                <button key={m} type="button" aria-pressed={on} onClick={() => { setPick(m); setSearch(''); }} className={cn('flex w-40 shrink-0 flex-col gap-1 rounded-xl border bg-card p-3 text-left text-xs shadow-xs outline-none transition hover:border-ring/40 focus-visible:ring-2 focus-visible:ring-ring', on && 'border-ring ring-1 ring-ring')}>
+                  <span className="font-semibold text-foreground">{monthLabel(m)}</span>
+                  <span className="fin-num text-[11px] text-muted-foreground">{cur()} {whole(all.reduce((t, s) => t + s.net, 0))}</span>
+                  <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-muted"><span className="block h-full rounded-full bg-chip-positive-dot" style={{ width: `${(done / all.length) * 100}%` }} /></span>
+                  <span className="text-[11px] text-muted-foreground">{done === all.length ? 'All paid' : `${done} of ${all.length} paid`}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {months.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <SearchBox value={search} onChange={setSearch} placeholder="Search a name in all months…" className="w-72" />
+            <Legend parts={Object.values(LINES)} className="px-1" />
+            <span className="flex-1" />
+            {!term && ofMonth.length > 0 && <Button size="sm" className="h-8 gap-1.5 bg-brand text-xs text-white hover:bg-brand-hover" onClick={() => openPayslips(ofMonth[0].run_id)}><Printer className="size-3.5" /> Print all {ofMonth.length}</Button>}
+          </div>
+        )}
+
+        {q.data && rows.length === 0 && (
+          <div className="rounded-xl border bg-card shadow-xs">
+            <Empty icon={FileText} tone="info" title={slips.length ? 'Nobody here' : 'No payslips yet'} text={slips.length ? 'Try another name.' : 'They are made when a month’s payroll is approved.'} />
+          </div>
+        )}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {rows.map((s) => (
+            <article key={s.id} className="flex flex-col rounded-xl border bg-card text-xs shadow-xs">
+              <div className="flex items-start gap-2 p-4 pb-3">
+                <Person size="md" name={s.name} photo={s.photo} sub={term ? monthLabel(s.month) : s.job_title || s.ref_id} className="flex-1 text-sm" />
+                {s.paid_date ? <Chip tone="positive" size="sm" icon={CheckCircle2}>{formatDate(s.paid_date)}</Chip> : <Chip tone="warning" size="sm" icon={Clock}>Not paid</Chip>}
               </div>
-              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs" disabled={!oneRun} title={oneRun ? undefined : 'Choose one month first'} onClick={() => openPayslips(rows[0].run_id, term ? rows.map((r) => r.id) : undefined)}>
-                <Printer className="size-3.5" /> Print {oneRun ? `these ${rows.length}` : 'all'}
-              </Button>
-            </>
-          }
-        >
-          <table className="w-full min-w-[640px] text-xs">
-            <thead className="sticky top-0 z-10 bg-card text-[11px] text-muted-foreground">
-              <tr className="border-b text-left"><th className={TH}>Name</th><th className={TH}>Month</th><th className={cn(TH, 'text-right')}>Pay before deductions</th><th className={cn(TH, 'text-right')}>Net pay</th><th className={TH}>Paid on</th><th className={TH} /></tr>
-            </thead>
-            <tbody>
-              {months.isLoading && Array.from({ length: 5 }, (_, i) => <tr key={i} className="border-b border-border/60"><td colSpan={6} className="px-3 py-2"><Skeleton className="h-5 w-full" /></td></tr>)}
-              {months.data && rows.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="px-3 py-12 text-center">
-                    <FileText className="mx-auto mb-2 size-5 text-muted-foreground" />
-                    <p className="text-sm font-medium text-foreground">{months.data.slips.length ? 'Nobody here' : 'No payslips yet'}</p>
-                    {!months.data.slips.length && <p className="mt-1 text-muted-foreground">They are made when a month&apos;s payroll is approved.</p>}
-                  </td>
-                </tr>
-              )}
-              {rows.map((s) => (
-                <tr key={s.id} className="border-b border-border/60 hover:bg-muted/40">
-                  <td className="px-3 py-2"><span className="font-medium text-foreground">{s.name}</span><span className="ml-1.5 text-muted-foreground">{s.job_title || s.ref_id}</span></td>
-                  <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{monthLabel(s.month)}</td>
-                  <td className="fin-num px-3 py-2 text-right">{formatMoney(s.gross)}</td>
-                  <td className="fin-num px-3 py-2 text-right font-semibold">{formatMoney(s.net)}</td>
-                  <td className="whitespace-nowrap px-3 py-2">{s.paid_date ? formatDate(s.paid_date) : <span className={TONE_CLASSES.warning.fg}>Not yet</span>}</td>
-                  <td className="px-3 py-2 text-right"><Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => openPayslips(s.run_id, [s.id])}>Open payslip</Button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </ScrollTableCard>
+              <div className="space-y-1.5 px-4">
+                <PartsBar plain parts={earned(s)} />
+                <p className="flex justify-between text-muted-foreground"><span>Earned</span><span className="fin-num">{formatMoney(s.gross)}</span></p>
+                <p className="flex justify-between text-muted-foreground"><span>Taken off</span><span className="fin-num">{s.taken_off > 0 ? `−${formatMoney(s.taken_off)}` : '—'}</span></p>
+              </div>
+              <div className="mt-3 flex items-end justify-between gap-2 rounded-b-xl border-t border-dashed bg-muted/40 px-4 py-3">
+                <span><span className="block text-[11px] text-muted-foreground">Net pay</span><span className="mr-1 text-[11px] text-muted-foreground">{cur()}</span><span className="fin-num text-lg font-semibold">{formatMoney(s.net)}</span></span>
+                <Button variant="outline" size="sm" className="h-8 gap-1.5 bg-card text-xs" onClick={() => openPayslips(s.run_id, [s.id])}><FileText className="size-3.5" />Open payslip</Button>
+              </div>
+            </article>
+          ))}
+        </div>
+        {ofMonth.length > 0 && !term && <p className="text-center text-[11px] text-muted-foreground">{plural(ofMonth.length, 'payslip')}, {paid.length} paid</p>}
       </div>
     </DashboardLayout>
   );

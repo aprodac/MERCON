@@ -52,6 +52,7 @@ const SheetContent = React.forwardRef<
     <SheetOverlay />
     <DialogPrimitive.Content
       ref={ref}
+      data-side-sheet={side ?? undefined}
       className={cn(sheetVariants({ side }), className)}
       {...props}
     >

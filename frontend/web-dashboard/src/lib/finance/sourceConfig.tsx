@@ -18,6 +18,8 @@ export function renderSourceBadge(sourceType?: string, sourceId?: string | null)
     SupplierRefund: '/finance/supplier-credits',
     Payroll: '/payroll/runs',
     PayrollPayment: '/payroll/runs',
+    PayrollProvision: '/payroll/service',
+    EmployeeSettlement: '/payroll/service',
     CustomerRefund: '/finance/credit-notes?tab=refunds',
   };
 

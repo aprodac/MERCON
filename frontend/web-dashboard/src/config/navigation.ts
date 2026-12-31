@@ -6,7 +6,7 @@ import {
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
   ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, FileMinus2, ClipboardList, ListChecks, ClipboardCheck, ClipboardX,
-  CalendarOff, Gauge, LifeBuoy, Timer, MessageSquarePlus, Settings2, IdCard, FileText,
+  CalendarOff, Gauge, LifeBuoy, Timer, MessageSquarePlus, Settings2, IdCard, FileText, Palmtree, DoorOpen,
 } from 'lucide-react';
 import { OPT_IN_MODULE_KEYS, type ModuleKey } from '@mercon/shared-types';
 
@@ -232,7 +232,11 @@ export const NAV_PAGES: NavPage[] = [
   { id: 'payroll', label: 'Payroll', path: '/payroll/runs', icon: Banknote, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['salary', 'salaries', 'pay staff', 'wages', 'monthly pay', 'gosi'] },
   { id: 'employees', label: 'Employees', path: '/payroll/employees', icon: IdCard, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['staff', 'hr', 'iqama', 'iban', 'people', 'joining date'] },
   { id: 'salary-setup', label: 'Salary setup', path: '/payroll/salaries', icon: Coins, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['raise', 'allowance', 'housing', 'basic salary', 'preset'] },
+  { id: 'leave', label: 'Leave', path: '/payroll/leave', icon: Palmtree, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['holiday', 'vacation', 'sick', 'absent', 'attendance', 'days off', 'annual leave'] },
+  { id: 'staff-loans', label: 'Loans & advances', path: '/payroll/loans', icon: HandCoins, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['staff loan', 'employee advance', 'instalment', 'salary advance'] },
   { id: 'payslips', label: 'Payslips', path: '/payroll/payslips', icon: FileText, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['salary slip', 'pay slip'] },
+  { id: 'end-of-service', label: 'End of service', path: '/payroll/service', icon: DoorOpen, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['final settlement', 'gratuity', 'eosb', 'resign', 'leaving', 'provision'] },
+  { id: 'payroll-reports', label: 'Payroll reports', path: '/payroll/reports', icon: BarChart3, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['payroll register', 'gosi report', 'bank list', 'wps', 'salary file', 'cost by department'] },
   { id: 'payroll-settings', label: 'Payroll settings', path: '/payroll/settings', icon: SlidersHorizontal, section: 'payroll', moduleKey: 'payroll', adminOnly: true, keywords: ['gosi rate', 'overtime', 'pay day', 'payroll accounts'] },
   // Workspace
   {

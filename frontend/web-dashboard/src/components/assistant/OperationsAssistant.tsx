@@ -385,7 +385,7 @@ export default function OperationsAssistant() {
   return (
     <div
       ref={rootRef}
-      className="pointer-events-none fixed z-[60]"
+      className="assistant-robot pointer-events-none fixed z-[60]"
       style={{ left: pos.x, top: pos.y, width: TILE, height: TILE }}
       aria-live="polite"
     >

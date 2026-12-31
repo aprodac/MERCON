@@ -10,6 +10,8 @@ import { Label } from '@/components/ui/label';
 import { formatMoney } from '@/lib/finance/format';
 import { payrollService, type SalaryTemplate } from '@/services/payrollService';
 import { fail, packageDraft, packageTotal, packageValues, usePayrollInvalidation } from '@/lib/payroll';
+import { cur } from '@/lib/currency';
+import { Legend, PartsBar, payParts } from './kit';
 import { PackageFields } from './PackageFields';
 
 /** Named salaries ("Heavy driver", "Office staff") to fill the form from. Changing one changes nobody's salary. */
@@ -26,30 +28,27 @@ export function PresetsPanel({ templates }: { templates: SalaryTemplate[] }) {
   });
   const remove = useMutation({ mutationFn: payrollService.deleteTemplate, onSuccess: () => { toast.success('Preset removed'); invalidate(); }, onError: fail });
   return (
-    <div className="p-4 text-xs">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <p className="text-muted-foreground">A preset fills the salary form for you. Changing it later does not change anyone&apos;s salary.</p>
-        <Button variant="outline" size="sm" className="h-8 shrink-0 gap-1.5 text-xs" onClick={() => edit('new')}><Plus className="size-3.5" /> New preset</Button>
+    <div className="text-xs">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {templates.map((t) => (
+          <div key={t.id} className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs">
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-sm font-semibold text-foreground">{t.name}</p>
+              <span className="-mr-1.5 -mt-1 flex">
+                <Button variant="ghost" size="icon" className="size-7" aria-label={`Change ${t.name}`} onClick={() => edit(t)}><Pencil className="size-3.5" /></Button>
+                <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-chip-negative-fg" aria-label={`Remove ${t.name}`} disabled={remove.isPending} onClick={() => remove.mutate(t.id)}><Trash2 className="size-3.5" /></Button>
+              </span>
+            </div>
+            <p><span className="mr-1 text-[11px] text-muted-foreground">{cur()}</span><span className="fin-num text-xl font-semibold">{formatMoney(packageTotal(t))}</span><span className="text-[11px] text-muted-foreground"> a month</span></p>
+            <PartsBar parts={payParts(t)} />
+            <Legend values parts={payParts(t).filter((x) => x.value > 0)} />
+          </div>
+        ))}
+        <button type="button" onClick={() => edit('new')} className="flex min-h-36 flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed p-4 text-center text-muted-foreground outline-none transition hover:border-brand hover:text-brand focus-visible:ring-2 focus-visible:ring-ring">
+          <Plus className="size-5" /><span className="font-medium">New preset</span>
+          <span className="max-w-52 text-[11px]">For example “Heavy driver”. It fills the salary form; changing it later changes nobody&apos;s salary.</span>
+        </button>
       </div>
-      {templates.length === 0 ? (
-        <p className="rounded-lg border border-dashed p-8 text-center text-muted-foreground">No presets yet. For example “Heavy driver” or “Office staff”.</p>
-      ) : (
-        <ul className="divide-y rounded-lg border">
-          {templates.map((t) => (
-            <li key={t.id} className="flex items-center gap-2 px-3 py-2">
-              <div className="min-w-0 flex-1">
-                <p className="font-medium text-foreground">{t.name}</p>
-                <p className="text-[11px] text-muted-foreground">
-                  {[['Basic', t.base_salary], ['housing', t.housing_allowance], ['transport', t.transport_allowance], ['food', t.food_allowance], ['other', t.other_allowance], ['taken off', t.fixed_deduction]].filter(([, v]) => Number(v) > 0).map(([l, v]) => `${l} ${formatMoney(v)}`).join(' · ')}
-                </p>
-              </div>
-              <span className="fin-num font-semibold">{formatMoney(packageTotal(t))}</span>
-              <Button variant="ghost" size="icon" className="size-7" aria-label={`Change ${t.name}`} onClick={() => edit(t)}><Pencil className="size-3.5" /></Button>
-              <Button variant="ghost" size="icon" className="size-7 text-muted-foreground hover:text-chip-negative-fg" aria-label={`Remove ${t.name}`} disabled={remove.isPending} onClick={() => remove.mutate(t.id)}><Trash2 className="size-3.5" /></Button>
-            </li>
-          ))}
-        </ul>
-      )}
       <Sheet open={open !== null} onOpenChange={(o) => !o && setOpen(null)}>
         <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-md">
           <SheetHeader className="border-b p-5 pr-14">
