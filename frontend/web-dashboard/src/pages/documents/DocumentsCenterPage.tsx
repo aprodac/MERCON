@@ -444,12 +444,9 @@ export default function DocumentsCenterPage() {
 
         {/* ── Header ─────────────────────────────────────────────────────── */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">Documents</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {current.length} documents · {vehicleFolders.length} vehicles · {driverFolders.length} drivers
-            </p>
-          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {current.length} documents · {vehicleFolders.length} vehicles · {driverFolders.length} drivers
+          </p>
           <div className="flex items-center gap-2 flex-wrap">
             {isAdmin && (
               <Button variant="ghost" size="sm" onClick={() => navigate('/settings/document-types')} className="h-9 gap-1.5 text-xs font-semibold text-slate-500">

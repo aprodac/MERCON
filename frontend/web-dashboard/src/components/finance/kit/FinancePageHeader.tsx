@@ -57,9 +57,9 @@ export function FinancePageHeader({
       {/* Main Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-foreground leading-snug">
+          <div className="text-xl font-semibold tracking-tight text-foreground leading-snug">
             {title}
-          </h1>
+          </div>
           {subtitle && (
             <p className="text-xs text-muted-foreground mt-0.5 max-w-2xl">
               {subtitle}

@@ -3,7 +3,7 @@ import { monthlyTripShare, tripsPerTruckMonth } from '@mercon/shared-types';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   ArrowLeft,
-  Calculator,
+  
   FileText,
   FileSpreadsheet,
   Building2,
@@ -117,28 +117,10 @@ export default function QuotationDocsPage() {
         
         {/* Page Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-slate-200/80 dark:border-slate-800">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-500">
-              <button
-                onClick={() => navigate(`/quotations/${id}`)}
-                className="hover:text-amber-600 flex items-center gap-1 transition-colors"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" /> Quotation Details
-              </button>
-              <span>/</span>
-              <span className="text-slate-900 dark:text-slate-100 font-bold">Documents & Traceability</span>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <Calculator className="w-6 h-6 text-[#FA634E] shrink-0" />
-              <h1 className="text-xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-                Quotation Documents
-              </h1>
+          <div className="flex flex-wrap items-center gap-3">
               <Badge className="bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800 text-[11px] font-semibold">
                 Commercial Source
               </Badge>
-            </div>
-
             <p className="text-xs text-slate-600 dark:text-slate-400 font-bold">
               {quotation.customer?.name || 'Customer'} · <span className="text-slate-900 dark:text-slate-100">{originName} → {destName}</span>
             </p>

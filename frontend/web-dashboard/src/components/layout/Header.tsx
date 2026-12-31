@@ -48,6 +48,9 @@ interface HeaderProps {
   breadcrumb?: string;
   hideBackButton?: boolean;
   onBackClick?: () => void;
+  /** Parent page: the top bar's Back button shows its name and always goes there. */
+  backTo?: string;
+  backLabel?: string;
   /** Opens the off-canvas sidebar — only rendered below lg */
   onMenuClick?: () => void;
   /** Slimmer row (≈56 px) and smaller title, for pages that need the height. */
@@ -178,13 +181,15 @@ function getRouteIcon(pathname: string, title?: string): RouteIconInfo | null {
   return { icon: Truck, colorClass: 'text-orange-500 dark:text-orange-400' };
 }
 
-export default function Header({ title, icon, breadcrumb, hideBackButton, onBackClick, onMenuClick, compact = false }: HeaderProps) {
+export default function Header({ title, icon, breadcrumb, hideBackButton, onBackClick, backTo, backLabel, onMenuClick, compact = false }: HeaderProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const isMainPage = isTopLevelPath(location.pathname);
-  const shouldHideBack = hideBackButton ?? (isMainPage || title === 'Dashboard' || location.pathname === '/');
+  const shouldHideBack = hideBackButton ?? (!backTo && (isMainPage || title === 'Dashboard' || location.pathname === '/'));
+  const goBack = () => (onBackClick ? onBackClick() : backTo ? navigate(backTo) : navigate(-1));
+  const backTitle = backLabel ? `Back to ${backLabel}` : 'Go Back';
   const resolved = getRouteIcon(location.pathname, title);
   const ResolvedIcon = resolved?.icon;
 
@@ -236,9 +241,10 @@ export default function Header({ title, icon, breadcrumb, hideBackButton, onBack
           </button>
           {!shouldHideBack && (
             <button
-              onClick={() => onBackClick ? onBackClick() : navigate(-1)}
+              onClick={goBack}
               className="p-1.5 rounded-lg text-brand dark:text-orange-400 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-all shrink-0 cursor-pointer shadow-2xs"
-              title="Go Back"
+              title={backTitle}
+              aria-label={backTitle}
             >
               <ArrowLeft size={18} />
             </button>
@@ -266,12 +272,13 @@ export default function Header({ title, icon, breadcrumb, hideBackButton, onBack
         <div className="hidden lg:flex items-center gap-2.5 min-w-0">
           {!shouldHideBack && (
             <button
-              onClick={() => onBackClick ? onBackClick() : navigate(-1)}
+              onClick={goBack}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/80 hover:text-brand dark:hover:text-brand transition-all cursor-pointer border border-slate-200 dark:border-slate-700 hover:border-brand/40 dark:hover:border-brand/40 shadow-2xs shrink-0 group"
-              title="Go Back"
+              title={backTitle}
+              aria-label={backTitle}
             >
               <ArrowLeft size={14} className="text-brand dark:text-orange-400 transition-transform group-hover:-translate-x-0.5 shrink-0" />
-              <span>Back</span>
+              <span className="max-w-[180px] truncate">{backLabel ?? 'Back'}</span>
             </button>
           )}
           <div className="flex items-center gap-2.5 min-w-0">

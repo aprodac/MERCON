@@ -318,11 +318,8 @@ export default function EditDriverPage() {
         {/* ── Slim Top Action Strip ── */}
         <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-200 dark:border-slate-800 shrink-0">
           <div className="flex items-center gap-2">
-            <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-400 font-bold border-none text-[11px] px-2 py-0.5">
-              <User className="w-3 h-3 mr-1 inline text-amber-600" /> Edit Driver
-            </Badge>
             <span className="text-xs text-slate-400 font-mono font-medium hidden sm:inline">
-              {driver?.ref_id || id?.slice(0, 8)} · {driverFullName}
+              {driver?.ref_id || id?.slice(0, 8)}
             </span>
           </div>
 

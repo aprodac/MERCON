@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { OpenPeriodLink } from '@/components/finance/kit/FixLink';
 import { AlertCircle, Loader2, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Account, AccountingPeriod, Bill } from '@mercon/shared-types';
@@ -18,6 +19,8 @@ import { creditableLeft, splitCredit } from '@/lib/finance/creditNote';
 import { formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
 import { cur } from '@/lib/currency';
+
+const NO_PERIOD = 'No open accounting period covers the date.';
 
 export const SUPPLIER_CREDIT_REASONS = ['Goods returned', 'Overcharged', 'Price correction', 'Damaged parts', 'Billed twice'] as const;
 const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -77,7 +80,7 @@ export function SupplierCreditSheet({ bill, onOpenChange }: { bill: Bill | null;
     rows.some((r) => !(Number(r.amount) > 0)) && 'Line amounts must be above zero.',
     fig.total - creditable > 0.005 && `The credit is more than is left to credit on this bill (${creditable.toFixed(2)}).`,
     !reason.trim() && 'Say why the supplier credit is issued.',
-    !periodOpen && 'No open accounting period covers the date.',
+    !periodOpen && NO_PERIOD,
   ].filter(Boolean) as string[];
 
   const fromLine = (l: NonNullable<Bill['lines']>[number]) =>
@@ -199,7 +202,7 @@ export function SupplierCreditSheet({ bill, onOpenChange }: { bill: Bill | null;
           )}
 
           {tried && problems.length > 0 && (
-            <ul className="space-y-1">{problems.map((p) => <li key={p} className={cn('flex items-start gap-1.5', TONE_CLASSES.negative.fg)}><AlertCircle className="mt-px size-3.5 shrink-0" /> {p}</li>)}</ul>
+            <ul className="space-y-1">{problems.map((p) => <li key={p} className={cn('flex items-start gap-1.5', TONE_CLASSES.negative.fg)}><AlertCircle className="mt-px size-3.5 shrink-0" /> <span>{p}{p === NO_PERIOD && <OpenPeriodLink />}</span></li>)}</ul>
           )}
         </div>
 

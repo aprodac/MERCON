@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { OpenPeriodLink } from '@/components/finance/kit/FixLink';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { AccountingPeriod, BankAccount } from '@mercon/shared-types';
@@ -20,6 +21,8 @@ import { apiError, useCreditRefresh } from './useCreditRefresh';
 import { cur } from '@/lib/currency';
 
 const METHODS = ['Bank transfer', 'Cheque', 'Cash', 'Card'];
+
+const NO_PERIOD = 'No open accounting period covers this date.';
 
 /** Pay a credit note's unused credit back to the customer: Dr receivable · Cr the bank / cash account. */
 export function RefundSheet({ note, onOpenChange }: { note: CreditNote | null; onOpenChange: (open: boolean) => void }) {
@@ -60,7 +63,7 @@ export function RefundSheet({ note, onOpenChange }: { note: CreditNote | null; o
     !(value > 0) ? 'Enter the amount to refund.'
     : value - left > 0.005 ? `Only ${formatMoney(left)} is left to refund.`
     : !accountId ? 'Pick the account the refund is paid from.'
-    : !periodOpen ? 'No open accounting period covers this date.'
+    : !periodOpen ? NO_PERIOD
     : null;
 
   const save = async () => {
@@ -138,7 +141,7 @@ export function RefundSheet({ note, onOpenChange }: { note: CreditNote | null; o
               ]}
             />
           )}
-          {problem && amount !== '' && <p className={cn('text-[11px]', TONE_CLASSES.negative.fg)}>{problem}</p>}
+          {problem && amount !== '' && <p className={cn('text-[11px]', TONE_CLASSES.negative.fg)}>{problem}{problem === NO_PERIOD && <OpenPeriodLink />}</p>}
         </div>
 
         <SheetFooter className="flex-row justify-end gap-2 border-t p-4">

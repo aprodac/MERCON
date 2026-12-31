@@ -36,12 +36,7 @@ export default function CashFlowPage() {
     <DashboardLayout active="finance" title="Cash Flow Statement">
       <div className="p-6 space-y-6 max-w-5xl mx-auto">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-[#3E3C3D]">Statement of Cash Flows</h1>
-            <p className="text-sm text-muted-foreground">Indirect cash flow statement (Operating, Investing, Financing)</p>
-          </div>
-
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-4">
           <div className="flex flex-wrap items-center gap-3">
             <div className="flex items-center gap-1.5">
               <label className="text-xs font-semibold text-muted-foreground">From:</label>
