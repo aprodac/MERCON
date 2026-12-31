@@ -47,16 +47,8 @@ export default function ReportsHeader({
   return (
     <div className="space-y-4 mb-4">
       {/* Top Scope & Action Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-200 dark:border-slate-800">
-        <div className="flex items-center gap-3">
-          <BarChart3 className="w-6 h-6 text-orange-500 dark:text-orange-400 shrink-0" />
-          <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-            Reports & Intelligence
-          </h1>
-        </div>
-
-        <div className="flex items-center gap-2">
           {onExport && (
+            <div className="flex justify-end">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -85,9 +77,8 @@ export default function ReportsHeader({
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+            </div>
           )}
-        </div>
-      </div>
 
       {/* Unified Navigation Switcher Bar */}
       <div className="bg-white dark:bg-slate-800 p-1.5 rounded-xl flex items-center gap-1 overflow-x-auto border border-slate-200/80 dark:border-slate-700/80">

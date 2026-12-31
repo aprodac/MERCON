@@ -22,6 +22,7 @@ import {
 import { toast } from 'sonner';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import BackLink from '@/components/ui/BackLink';
 import { Button } from '@/components/ui/button';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 
@@ -193,17 +194,11 @@ export default function JournalEntryDetailPage() {
 
   return (
     <DashboardLayout active="finance" title={`JE - ${entry.ref_id || entry.id}`}>
-      <div className="p-6 max-w-7xl mx-auto">
+      <div className="p-6 max-w-7xl mx-auto space-y-4">
+        <BackLink to="/finance/journal-entries" label="Journal entries" />
         <RecordLayout
-          crumbs={[
-            { label: 'Journal Entries', to: '/finance/journal-entries' },
-            { label: entry.ref_id || `JE-${entry.id.slice(0, 6)}` },
-          ]}
           title={
             <div className="flex items-center gap-3">
-              <span className="font-mono text-2xl font-bold text-foreground .fin-num">
-                {entry.ref_id || `JE-${entry.id.slice(0, 6)}`}
-              </span>
               <StatusPill kind="journal" status={entry.status} />
               {renderSourceBadge(entry.source_type, entry.source_id)}
             </div>

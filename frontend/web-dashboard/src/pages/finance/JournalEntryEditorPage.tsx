@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2, ArrowLeft, CheckCircle2, AlertCircle, Save, Send } from 'lucide-react';
+import { Plus, Trash2, CheckCircle2, AlertCircle, Save, Send } from 'lucide-react';
 import { toast } from 'sonner';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import BackLink from '@/components/ui/BackLink';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -13,7 +14,7 @@ import ConfirmModal from '@/components/ui/ConfirmModal';
 
 import { financeService, JournalLineDTO } from '@/services/financeService';
 import type { JournalEntry, Account, AccountingPeriod } from '@mercon/shared-types';
-import { FinancePageHeader, MoneyText, JournalLinesTable } from '@/components/finance/kit';
+import { MoneyText, JournalLinesTable, OpenPeriodLink } from '@/components/finance/kit';
 import { formatMoney } from '@/lib/finance';
 import { Chip } from '@/components/ui/chip';
 import { appCurrency, cur } from '@/lib/currency';
@@ -288,26 +289,7 @@ export default function JournalEntryEditorPage() {
   return (
     <DashboardLayout active="finance" title={isEditMode ? 'Edit Journal Entry' : 'New Journal Entry'}>
       <div className="p-6 space-y-6 max-w-6xl mx-auto pb-24">
-        {/* Page Header */}
-        <FinancePageHeader
-          crumbs={[
-            { label: 'Journal Entries', to: '/finance/journal-entries' },
-            { label: isEditMode ? 'Edit Draft' : 'New Entry' },
-          ]}
-          title={isEditMode ? 'Edit Draft Entry' : 'New Journal Entry'}
-          subtitle="Prepare double-entry general ledger postings."
-          actions={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate('/finance/journal-entries')}
-              className="h-9 text-xs font-semibold"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 mr-1.5" />
-              Back to List
-            </Button>
-          }
-        />
+        <BackLink to="/finance/journal-entries" label="Journal entries" />
 
         {/* Header Card */}
         <div className="bg-card rounded-xl border border-border shadow-xs p-6 space-y-4">
@@ -353,10 +335,13 @@ export default function JournalEntryEditorPage() {
                   ))}
                 </SelectContent>
               </Select>
+              {openPeriodsRes && openPeriods.length === 0 && (
+                <p className="text-[11px] text-chip-negative-fg mt-1">No accounting period is open. <OpenPeriodLink /></p>
+              )}
               {!periodCoversDate && (
                 <p className="text-[11px] text-amber-600 font-medium mt-1 flex items-center gap-1">
                   <AlertCircle className="w-3 h-3 shrink-0" />
-                  Entry date is outside selected period dates
+                  <span>Entry date is outside selected period dates. <OpenPeriodLink /></span>
                 </p>
               )}
             </div>

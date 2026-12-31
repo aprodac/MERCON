@@ -5,6 +5,7 @@ import { ArrowLeft, Printer, Ban, CheckCircle2, ArrowDownLeft, ArrowUpRight, Ext
 import { toast } from 'sonner';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import BackLink from '@/components/ui/BackLink';
 import {
   RecordLayout,
   DocStatusBar,
@@ -205,17 +206,11 @@ export default function AdvanceDetailPage() {
 
   return (
     <DashboardLayout active="finance" title={`Advance ${advance.ref_id || advance.id.slice(0, 8)}`}>
-      <div className="p-6 max-w-[1400px] mx-auto space-y-6">
+      <div className="p-6 max-w-[1400px] mx-auto space-y-4">
+        <BackLink to="/finance/advances" label="Advances" />
         <RecordLayout
-          crumbs={[
-            { label: 'Advances', href: '/finance/advances' },
-            { label: advance.ref_id || advance.id.slice(0, 8) },
-          ]}
           title={
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="fin-num font-bold text-2xl text-foreground">
-                {advance.ref_id || advance.id.slice(0, 8)}
-              </span>
               <StatusPill kind="advance" status={advance.status} />
               <DirectionChip direction={advance.direction === 'Received' ? 'In' : 'Out'} />
               <PartyChip type={advance.party_type} name={partyName} />

@@ -116,7 +116,6 @@ export default function VehicleCostSetupPage() {
               <ArrowLeft className="size-3.5" /> Vehicle P&L
             </Link>
           </Button>
-          <h1 className="text-sm font-semibold">Cost setup</h1>
           <p className="text-xs text-muted-foreground max-lg:hidden">Costs that aren’t on any trip or expense: what each truck cost to buy and keep, and each driver’s monthly salary.</p>
         </div>
 

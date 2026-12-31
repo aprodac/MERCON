@@ -299,9 +299,6 @@ export default function EditCustomerPage() {
         {/* Slim Top Action Strip */}
         <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-2">
-            <Badge className="bg-indigo-100 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-400 font-bold border-none text-[11px] px-2 py-0.5">
-              <Building2 className="w-3 h-3 mr-1 inline text-indigo-600" /> Customer Directory
-            </Badge>
             <span className="text-xs text-slate-400 font-mono font-medium hidden sm:inline">
               Ref ID: {customer.id.slice(0, 8)}
             </span>

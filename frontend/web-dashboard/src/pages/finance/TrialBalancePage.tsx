@@ -141,7 +141,6 @@ export default function TrialBalancePage() {
         {/* Sticky Header Bar */}
         <div className="bg-card rounded-xl border border-border p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 sticky top-0 z-10 backdrop-blur-md bg-card/95">
           <div className="flex items-center gap-3">
-            <h1 className="text-xl font-bold text-[#3E3C3D]">Trial Balance</h1>
             {report && (
               <Badge
                 variant="outline"

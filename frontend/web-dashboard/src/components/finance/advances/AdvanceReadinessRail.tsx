@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Check, X, AlertCircle } from 'lucide-react';
-import { JournalLinesTable } from '@/components/finance/kit';
+import { FixLink, JournalLinesTable, OpenPeriodLink } from '@/components/finance/kit';
 import type { Account, AdvancePartyType, AdvanceDirection, AccountingPeriod, Settings } from '@mercon/shared-types';
 import { cur } from '@/lib/currency';
 
@@ -11,6 +11,8 @@ interface ReadinessCheck {
   passed: boolean;
   errorMsg?: string;
   settingsLink?: boolean;
+  /** Where to put it right, shown when the check fails. */
+  fix?: React.ReactNode;
 }
 
 interface AdvanceReadinessRailProps {
@@ -81,6 +83,7 @@ export const AdvanceReadinessRail: React.FC<AdvanceReadinessRailProps> = ({
       label: `Open period covers ${advanceDate}`,
       passed: openPeriodCoversDate,
       errorMsg: 'No open accounting period covers this date',
+      fix: <OpenPeriodLink />,
     },
     {
       id: 'settings',
@@ -94,6 +97,7 @@ export const AdvanceReadinessRail: React.FC<AdvanceReadinessRailProps> = ({
       label: 'Bank or cash account selected',
       passed: Boolean(accountId),
       errorMsg: 'Select a deposit/payment account',
+      fix: bankAccounts.length === 0 ? <FixLink to="/finance/bank-accounts/new" label="Add an account" refresh="bankAccounts" /> : undefined,
     },
     {
       id: 'amount',
@@ -157,6 +161,7 @@ export const AdvanceReadinessRail: React.FC<AdvanceReadinessRailProps> = ({
                 >
                   {check.passed ? check.label : check.errorMsg}
                 </span>
+                {!check.passed && check.fix}
                 {!check.passed && check.settingsLink && (
                   <Link to="/settings" className="ml-1.5 text-brand underline font-bold hover:text-brand-dark">
                     Settings →

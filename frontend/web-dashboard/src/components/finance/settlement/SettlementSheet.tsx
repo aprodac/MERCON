@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { OpenPeriodLink } from '@/components/finance/kit/FixLink';
 import { AlertTriangle, CheckCircle2, HandCoins, Loader2, X, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import type { AccountingPeriod, Account, Advance, BankAccount } from '@mercon/shared-types';
@@ -433,7 +434,7 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                   <div className="space-y-1.5">
                     <Label htmlFor="settle-date" className="text-xs">Date</Label>
                     <Input id="settle-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} className="h-9 text-xs" />
-                    {!periodOpen && <p className="text-[11px] text-chip-negative-fg">No open accounting period covers this date.</p>}
+                    {!periodOpen && <p className="text-[11px] text-chip-negative-fg">No open accounting period covers this date. <OpenPeriodLink /></p>}
                   </div>
                   <div className="space-y-1.5">
                     <Label className="text-xs">Method</Label>

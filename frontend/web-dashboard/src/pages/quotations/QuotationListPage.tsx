@@ -18,7 +18,7 @@ import {
   MapPin,
   X,
   Truck,
-  Calculator,
+  
   Calendar,
   CheckCircle2,
   Zap,
@@ -537,19 +537,7 @@ export default function QuotationListPage() {
       <div className="px-4 sm:px-6 pb-10 w-full flex flex-col animate-fade-in gap-4">
         
         {/* 1. Page Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 shrink-0 pb-4 border-b border-slate-200/80 dark:border-slate-800/80">
-          <div className="flex items-center gap-3">
-            <Calculator className="w-7 h-7 text-[#FA634E] shrink-0" />
-            <div>
-              <h1 className="text-xl sm:text-2xl font-black text-[#3E3C3D] dark:text-slate-100 tracking-tight uppercase">
-                QUOTATIONS
-              </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-normal">
-                Customer rates, route terms, and surcharge rules.
-              </p>
-            </div>
-          </div>
-
+        <div className="flex flex-wrap items-center justify-end gap-4 shrink-0 pb-4 border-b border-slate-200/80 dark:border-slate-800/80">
           <div className="flex items-center gap-2.5">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

@@ -5,7 +5,8 @@ import { ArrowLeft, ArrowDownLeft, ArrowUpRight, User, Building2, Truck, Check, 
 import { toast } from 'sonner';
 
 import DashboardLayout from '@/components/layout/DashboardLayout';
-import { FinancePageHeader, MoneyText } from '@/components/finance/kit';
+import BackLink from '@/components/ui/BackLink';
+import { MoneyText } from '@/components/finance/kit';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -214,16 +215,7 @@ export default function AdvanceEditorPage() {
   return (
     <DashboardLayout active="finance" title="New Advance">
       <div className="p-6 max-w-[1400px] mx-auto space-y-6 pb-24">
-        {/* Header */}
-        <FinancePageHeader
-          crumbs={[
-            { label: 'Finance', href: '/finance' },
-            { label: 'Advances', href: '/finance/advances' },
-            { label: 'New advance' },
-          ]}
-          title="New Advance"
-          subtitle="Record money received ahead from a customer, or paid out to a provider or employee."
-        />
+        <BackLink to="/finance/advances" label="Advances" />
 
         {/* 2-Column Layout */}
         <div className="flex flex-col lg:flex-row items-start gap-6">

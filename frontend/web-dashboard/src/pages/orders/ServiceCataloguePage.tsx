@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
-  AlertCircle, ArrowDown, ArrowLeft, ArrowUp, CalendarDays, Copy, EyeOff, Hash, Layers, List, ListChecks, MoreHorizontal,
+  AlertCircle, ArrowDown, ArrowUp, CalendarDays, Copy, EyeOff, Hash, Layers, List, ListChecks, MoreHorizontal,
   Pencil, Plus, Power, Receipt, Search, Sparkles, ToggleLeft, Trash2, Type as TypeIcon, X,
 } from 'lucide-react';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import BackLink from '@/components/ui/BackLink';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -244,12 +244,8 @@ export default function ServiceCataloguePage() {
     <DashboardLayout active="/orders" title="Service catalogue">
       <div className="px-4 sm:px-6 pb-10 w-full flex flex-col gap-5 animate-fade-in">
         {/* Header */}
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-col gap-1 min-w-0">
-            <Link to="/orders" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-brand"><ArrowLeft className="h-3.5 w-3.5" /> Orders</Link>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-50">Service catalogue</h1>
-            <p className="text-sm text-slate-500">What you sell, its types and usual prices, and the questions each type asks on an order.</p>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <BackLink to="/orders" label="Orders" />
           {services.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
               <div className="relative flex-1 sm:w-64">

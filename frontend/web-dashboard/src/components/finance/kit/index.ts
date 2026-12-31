@@ -23,3 +23,4 @@ export * from './StatementCustomize';
 export * from './PeriodControl';
 export * from './HeadlineTerm';
 export * from './TwoColumnStatement';
+export * from './FixLink';
