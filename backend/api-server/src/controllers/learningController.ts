@@ -53,6 +53,7 @@ export const createLearningVideo = async (req: AuthenticatedRequest, res: Respon
     res.status(201).json({ success: true, data: present(video) });
   } catch (err) {
     await removeFiles(saved.file, saved.thumbnail);
+    if (isMissing(err)) return fail(res, 404, 'NOT_FOUND', 'The original video is no longer there.');
     if (err instanceof UnplayableVideo) return fail(res, 400, 'UNPLAYABLE_VIDEO', err.message);
     serverError(res, err, 'Could not save the training video');
   }

@@ -108,6 +108,21 @@ test('training videos', async (t) => {
     await call(operator, 'PUT', `/learning/${id}/watch`, { watched: false });
     assert.equal(await watched(operator), false);
   });
+  await t.test('another language points at the original, and outlives it', async () => {
+    const add = (fields: Record<string, string>) => call(admin, 'POST', '/learning', form(good, fields));
+    const first = (await add({})).body.data;
+    assert.deepEqual([first.language, first.translation_of], ['en', null]);
+    const ml = await add({ language: 'ml', translation_of: first.id });
+    assert.deepEqual([ml.status, ml.body.data.language, ml.body.data.translation_of], [201, 'ml', first.id]);
+    const files = onDisk().length;
+    assert.equal((await add({ language: 'fr' })).status, 400);
+    assert.equal((await add({ language: 'hi', translation_of: '00000000-0000-4000-8000-000000000000' })).status, 404);
+    assert.equal(onDisk().length, files);
+    await call(admin, 'DELETE', `/learning/${first.id}`);
+    const left = (await call(admin, 'GET', '/learning')).body.data.find((x: any) => x.id === ml.body.data.id);
+    assert.equal(left.translation_of, null);
+    await call(admin, 'DELETE', `/learning/${left.id}`);
+  });
   await t.test('only an admin edits or deletes; deleting removes the files', async () => {
     assert.equal((await call(operator, 'PATCH', `/learning/${id}`, { pages: [] })).status, 403);
     assert.equal((await call(operator, 'DELETE', `/learning/${id}`)).status, 403);

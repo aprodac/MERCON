@@ -10,29 +10,36 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Textarea } from '@/components/ui/textarea';
 import { useNavAccess } from '@/hooks/useNavAccess';
 import { extractApiErrorMessage } from '@/lib/api';
-import { APP_LABELS, HELP_PAGES, pageArea, parseSteps, stepsToText, unknownParts } from '@/lib/learning/learning';
+import { APP_LABELS, HELP_PAGES, LANGUAGE_LABELS, pageArea, parseSteps, stepsToText, unknownParts, type HelpVideo } from '@/lib/learning/learning';
+import { cn } from '@/lib/utils';
 import { LEARNING_KEY } from '@/lib/learning/useLearningVideos';
-import { learningService, type LearningApp, type LearningVideo } from '@/services/learningService';
+import { learningService, type LearningApp, type LearningLanguage, type LearningVideo } from '@/services/learningService';
 
 const MAX_MB = 240;
 
 interface Props {
   /** Edit this one; without it a new video is added. */
   video?: LearningVideo;
+  /** Add this video in another language: same pages, its own file and step times. */
+  original?: HelpVideo;
   /** Pages already ticked for a new video. */
   pages?: string[];
   onClose: () => void;
 }
 
-export default function VideoFormDialog({ video, pages: startPages = [], onClose }: Props) {
+export default function VideoFormDialog({ video, original, pages: startPages = original?.pages ?? [], onClose }: Props) {
   const queryClient = useQueryClient();
   const access = useNavAccess();
   const [file, setFile] = useState<File | null>(null);
-  const [title, setTitle] = useState(video?.title ?? '');
-  const [description, setDescription] = useState(video?.description ?? '');
-  const [app, setApp] = useState<LearningApp>(video?.app ?? 'web');
+  const [title, setTitle] = useState((video ?? original)?.title ?? '');
+  const [description, setDescription] = useState((video ?? original)?.description ?? '');
+  const [app, setApp] = useState<LearningApp>((video ?? original)?.app ?? 'web');
   const [pages, setPages] = useState<string[]>(video?.pages ?? startPages);
-  const [stepsText, setStepsText] = useState(stepsToText(video?.steps ?? []));
+  const [stepsText, setStepsText] = useState(stepsToText((video ?? original)?.steps ?? []));
+  const languages = (Object.keys(LANGUAGE_LABELS) as LearningLanguage[]).filter((l) => !original?.versions.some((v) => v.language === l));
+  const [language, setLanguage] = useState<LearningLanguage>(video?.language ?? languages[0]);
+  // Another language is shown on the pages of the original.
+  const sharesPages = !!original || !!video?.translation_of;
   const [percent, setPercent] = useState(0);
 
   const steps = parseSteps(stepsText);
@@ -51,7 +58,7 @@ export default function VideoFormDialog({ video, pages: startPages = [], onClose
 
   const save = useMutation({
     mutationFn: () => {
-      const input = { title: title.trim(), description: description.trim(), app, pages, steps: steps! };
+      const input = { title: title.trim(), description: description.trim(), app, pages, steps: steps!, language, ...(original && { translation_of: original.versions[0].id }) };
       return video ? learningService.update(video.id, input) : learningService.add(file!, input, setPercent);
     },
     onSuccess: () => {
@@ -69,8 +76,8 @@ export default function VideoFormDialog({ video, pages: startPages = [], onClose
     <Dialog open onOpenChange={(o) => { if (!o && !save.isPending) onClose(); }}>
       <DialogContent className="max-h-[90dvh] max-w-xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{video ? 'Edit video' : 'Add a training video'}</DialogTitle>
-          <DialogDescription>It shows in Help on the pages you tick, and on the Learning page.</DialogDescription>
+          <DialogTitle>{video ? 'Edit video' : original ? 'Add another language' : 'Add a training video'}</DialogTitle>
+          <DialogDescription>{original ? 'People choose the language above the video. Change the step times to fit this file.' : 'It shows in Help on the pages you tick, and on the Learning page.'}</DialogDescription>
         </DialogHeader>
         <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (ready && !save.isPending) save.mutate(); }}>
           {!video && (
@@ -80,12 +87,21 @@ export default function VideoFormDialog({ video, pages: startPages = [], onClose
               {tooBig && <p className="text-xs text-destructive">This file is {Math.round(file!.size / 1024 / 1024)} MB. Make it smaller than {MAX_MB} MB.</p>}
             </div>
           )}
-          <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
+          <div className="space-y-1.5">
+            <Label htmlFor="lv-language">Language</Label>
+            <Select value={language} onValueChange={(v) => setLanguage(v as LearningLanguage)}>
+              <SelectTrigger id="lv-language" className="sm:w-[180px]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {(original ? languages : (Object.keys(LANGUAGE_LABELS) as LearningLanguage[])).map((l) => <SelectItem key={l} value={l}>{LANGUAGE_LABELS[l]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className={cn('grid gap-4', !sharesPages && 'sm:grid-cols-[1fr_180px]')}>
             <div className="space-y-1.5">
               <Label htmlFor="lv-title">Title</Label>
               <Input id="lv-title" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} placeholder="How to create a trip" />
             </div>
-            <div className="space-y-1.5">
+            {!sharesPages && <div className="space-y-1.5">
               <Label htmlFor="lv-app">Shows the</Label>
               <Select value={app} onValueChange={(v) => setApp(v as LearningApp)}>
                 <SelectTrigger id="lv-app"><SelectValue /></SelectTrigger>
@@ -93,13 +109,13 @@ export default function VideoFormDialog({ video, pages: startPages = [], onClose
                   {Object.entries(APP_LABELS).map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}
                 </SelectContent>
               </Select>
-            </div>
+            </div>}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="lv-about">What it explains (optional)</Label>
             <Textarea id="lv-about" rows={2} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />
           </div>
-          <fieldset className="space-y-1.5">
+          {!sharesPages && <fieldset className="space-y-1.5">
             <legend className="text-sm font-medium">Pages it is for{pages.length > 0 && ` (${pages.length})`}</legend>
             <p className="text-xs text-muted-foreground">Tick none for a general video. It then shows under Getting started.</p>
             <div className="max-h-56 space-y-3 overflow-y-auto rounded-xl border border-black/[0.08] p-3 dark:border-white/10">
@@ -116,7 +132,7 @@ export default function VideoFormDialog({ video, pages: startPages = [], onClose
                 </div>
               ))}
             </div>
-          </fieldset>
+          </fieldset>}
           <div className="space-y-1.5">
             <Label htmlFor="lv-steps">Steps to jump to (optional)</Label>
             <Textarea id="lv-steps" rows={4} value={stepsText} onChange={(e) => setStepsText(e.target.value)} placeholder={'0:10 Choose the customer\n0:45 Pick the truck and driver'} aria-invalid={!steps} />

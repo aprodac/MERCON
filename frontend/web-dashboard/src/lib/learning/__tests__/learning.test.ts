@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { LearningVideo } from '@mercon/shared-types';
-import { GENERAL_AREA, clipFor, clock, helpPageFor, pageOfStep, parseSteps, stepsToText, unknownParts, videosByArea, videosFor } from '../learning';
+import { GENERAL_AREA, clipFor, clock, helpPageFor, inLanguage, pageOfStep, parseSteps, stepsToText, unknownParts, videosByArea, videosFor } from '../learning';
 
 const video = (id: string, pages: string[], app: LearningVideo['app'] = 'web'): LearningVideo => ({
-  id, title: id, description: '', app, pages, steps: [], video_url: '', thumbnail_url: null, duration_seconds: 0, created_by: '', createdAt: '', watched: false,
+  id, title: id, description: '', app, pages, steps: [], video_url: '', thumbnail_url: null, duration_seconds: 0, language: 'en', translation_of: null, created_by: '', createdAt: '', watched: false,
 });
 const ids = (list: LearningVideo[]) => list.map((v) => v.id);
 
@@ -25,6 +25,18 @@ describe('training videos', () => {
   it('lists general videos first and never loses one, also when its page is gone', () => {
     const groups = videosByArea([video('trip', ['trips']), video('intro', []), video('old', ['removed-page'])]);
     expect(groups.map((g) => [g.area, ids(g.videos)])).toEqual([[GENERAL_AREA, ['intro', 'old']], ['Operations', ['trip']]]);
+  });
+
+  it('shows each video once, in the chosen language when it exists', () => {
+    const ml: LearningVideo = { ...video('inv-ml', []), language: 'ml', translation_of: 'inv', watched: true };
+    const all = [video('inv', ['invoices']), ml, video('trip', ['trips'])];
+    const shown = inLanguage(all, 'ml');
+    expect(ids(shown)).toEqual(['inv-ml', 'trip']);
+    expect(shown[0]).toMatchObject({ pages: ['invoices'], watched: true });
+    expect(ids(shown[0].versions)).toEqual(['inv', 'inv-ml']);
+    expect(ids(inLanguage(all, 'hi'))).toEqual(['inv', 'trip']);
+    // The original is gone: the other language stays reachable.
+    expect(ids(inLanguage([ml], 'en'))).toEqual(['inv-ml']);
   });
 
   it('reads the steps as typed', () => {
