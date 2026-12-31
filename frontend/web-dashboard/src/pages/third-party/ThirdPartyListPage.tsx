@@ -721,6 +721,11 @@ export default function ThirdPartyListPage() {
             isLoading={isLoading}
             isError={isError}
             enableSelection={true}
+            searchPlaceholder="Search provider name, contact, phone, tax ID..."
+            searchValue={search}
+            onSearchChange={(val) => { setSearch(val); setCurrentPage(1); }}
+            filterElement={thirdPartyFilters}
+            actionsElement={thirdPartyHeaderActions}
             bulkActions={bulkActions}
             currentPage={currentPage}
             totalPages={totalPages}

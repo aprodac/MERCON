@@ -18,7 +18,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import {
   Activity, BarChart3, BookOpen, Clock, FileClock, Fuel, ImageUp, Send, Trash2, TrendingUp, Zap,
   Bell, Building2, CalendarDays, Link2, CircleAlert, CreditCard, Eye, FileText, FolderOpen, Gauge, IdCard, Inbox, Layers, LayoutGrid, Mail, Map as MapIcon, MapPin,
-  MessageCircle, Navigation, Phone, ReceiptText, Route, Satellite, Share2, SquareUserRound, Tag, Timer, Truck, User, UserCog, UserRound, UserRoundCog,
+  MessageCircle, MessageSquarePlus, Navigation, Phone, ReceiptText, Route, Satellite, Share2, SquareUserRound, Tag, Timer, Truck, User, UserCog, UserRound, UserRoundCog,
   Users, Wallet, Weight, Wrench, type LucideIcon,
   ArrowDownLeft, ArrowUpRight, Landmark, Percent, Scale,
 } from 'lucide-react-native';
@@ -48,6 +48,7 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
   users: UserCog,
   profile: User,
   notifications: Bell,
+  feedback: MessageSquarePlus,
   'customer links': Link2,
   'customer link': Link2,
   'transit times': Timer,

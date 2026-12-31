@@ -7,7 +7,7 @@
  */
 import type { Href } from 'expo-router';
 import {
-  AlarmClock, Bell, Camera, CircleCheckBig, Clock3, FileText, MessageSquareWarning, Settings, ShieldAlert, Siren, Smartphone, Tag, Truck,
+  AlarmClock, Bell, Camera, CircleCheckBig, Clock3, FileText, MessageSquarePlus, MessageSquareWarning, Settings, ShieldAlert, Siren, Smartphone, Tag, Truck,
   WifiOff,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -35,6 +35,7 @@ const STYLE: Record<string, { icon: LucideIcon; tone: Tone; category: Category }
 };
 
 export function notificationStyle(n: AppNotification) {
+  if (n.entity_type === 'Feedback') return { icon: MessageSquarePlus, tone: 'gray' as Tone, category: 'system' as Category };
   const type = (n.type || '').toLowerCase();
   const known = STYLE[type];
   if (known) return known;
@@ -69,6 +70,7 @@ export function targetFor(n: AppNotification): Href | null {
   // A driver asked for leave: the leave requests screen.
   if (n.entity_type === 'DriverLeave') return '/leave' as Href;
   if (!n.entity_id) return null;
+  if (n.entity_type === 'Feedback') return { pathname: '/feedback-details', params: { id: n.entity_id } } as unknown as Href;
   // "Trip delayed" and "Driver app silent" are about where a truck is — open the
   // Fleet map on it (it falls back to the trip page when the truck isn't on the map).
   const type = (n.type ?? '').toLowerCase();

@@ -1,0 +1,66 @@
+name: TestFlight → Feedback page
+
+# Every hour: new TestFlight feedback and crashes of both apps join the Feedback
+# page on mercon.tech (each only once). Runs on the VPS, so nothing needs a new
+# key: it uses the ASC_* secrets of the iOS build and `docker exec` into the API.
+# Older items: Actions → this workflow → Run workflow → more days.
+on:
+  schedule:
+    - cron: '37 * * * *'
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'How many days back'
+        type: number
+        default: 3
+
+permissions:
+  contents: read
+
+concurrency:
+  group: testflight-to-mercon
+
+jobs:
+  import:
+    name: ${{ matrix.bundle_id }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, prod]
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        bundle_id: [tech.merconapp.driver, tech.mercon.operator]
+    steps:
+      # In its own folder: the deploy job uses the workspace itself.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          path: testflight-import
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+      - name: Fetch from TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          OUT: ${{ runner.temp }}/testflight-out
+        run: |
+          rm -rf "$OUT"
+          node testflight-import/.github/scripts/testflight-feedback.mjs "${{ matrix.bundle_id }}" "${{ inputs.days || 3 }}" "$OUT"
+      - name: Add to the Feedback page
+        env:
+          OUT: ${{ runner.temp }}/testflight-out
+        run: |
+          IN=/tmp/testflight-in
+          docker exec -u root mercon-api rm -rf "$IN"
+          docker cp "$OUT" "mercon-api:$IN"
+          docker exec mercon-api node dist/scripts/importTestflight.js "$IN"
+      - name: Clean up
+        if: always()
+        env:
+          OUT: ${{ runner.temp }}/testflight-out
+        run: |
+          rm -rf "$OUT" testflight-import
+          docker exec -u root mercon-api rm -rf /tmp/testflight-in || true

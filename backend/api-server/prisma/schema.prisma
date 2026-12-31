@@ -2930,6 +2930,7 @@ model Feedback {
   acknowledged_at DateTime? @db.Timestamptz
   fixed_at       DateTime? @db.Timestamptz
   confirmed_at   DateTime? @db.Timestamptz // the sender said the fix works
+  external_id    String?   @unique // "testflight:<id>": came from TestFlight, not from MERCON
   errors         Json? // failed requests and script errors just before sending; superadmins only
   createdAt      DateTime  @default(now()) @db.Timestamptz
   updatedAt      DateTime  @updatedAt @db.Timestamptz

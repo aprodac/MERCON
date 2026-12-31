@@ -11,6 +11,7 @@ import ErrorBoundary from '@/components/ui/ErrorBoundary';
 import { KeyboardShortcutsModal } from '@/components/ui/KeyboardShortcutsModal';
 import CommandPalette from './CommandPalette';
 import HelpPanel from '@/components/learning/HelpPanel';
+import Walkthrough from '@/components/learning/Walkthrough';
 import FeedbackDialog from '@/components/feedback/FeedbackDialog';
 import { NAV_PAGES, SETTINGS_PAGES, findActiveEntry } from '@/config/navigation';
 import { navStore } from '@/lib/navigation/navStore';
@@ -149,6 +150,7 @@ function ShellInner() {
         {/* Content area — Suspense + ErrorBoundary ensures shell stays mounted and errors are isolated */}
         <div
           ref={contentRef}
+          data-page-content
           className={`flex-1 min-h-0 relative ${meta.hideHeader || isHeaderCollapsed ? 'pt-2 px-2 sm:px-4 sm:pt-3' : meta.compactHeader ? 'pt-1.5' : 'pt-2 sm:pt-3.5'} bg-[#F8FAFC] ${meta.fixedViewport ? 'overflow-hidden max-md:overflow-x-hidden max-md:overflow-y-auto' : 'overflow-y-auto overflow-x-hidden'}`}
         >
           <ErrorBoundary resetKey={location.pathname}>
@@ -180,8 +182,9 @@ function ShellInner() {
         </div>
       </div>
 
-      {/* Training videos beside the page (Help button in the header) */}
+      {/* Guide and training videos beside the page (Help button in the header) */}
       <HelpPanel />
+      <Walkthrough />
 
       {/* Floating Operations Assistant Overlay */}
       <OperationsAssistant />

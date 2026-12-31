@@ -18,11 +18,12 @@ import { useRouter, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import {
-  Map as MapIcon,
+  Map as MapIcon, MessageSquarePlus,
   BarChart3, Bell, BellRing, ClipboardList, FileClock, Landmark, Building2, Palette, ShieldCheck, CreditCard, FileBarChart, FileText, Fuel, FolderOpen, HandCoins, House, Link2, Plus, Route, Search, SquareUserRound, Tag, Timer, TrendingUp, Truck, UserCog, Users, Wallet, Wrench, X,
   type LucideIcon,
   Trash2, CalendarDays
 } from 'lucide-react-native';
+import { useFeedbackCount } from '@/features/feedback/feedbackApi';
 import { useNotifications } from '@/features/notifications/hooks/useNotifications';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
 import { isOnRoad, operatorService } from '@/lib/operator';
@@ -76,7 +77,7 @@ const ZINC = {
 };
 
 type BadgeTone = 'neutral' | 'red' | 'amber' | 'green' | 'solidRed';
-type BadgeKey = 'trips' | 'tripsLate' | 'notifications' | 'invoices' | 'documents' | 'fleetMap';
+type BadgeKey = 'feedback' | 'trips' | 'tripsLate' | 'notifications' | 'invoices' | 'documents' | 'fleetMap';
 type Badge = { text: string; tone: BadgeTone; dot?: boolean };
 
 interface MenuItem {
@@ -110,6 +111,7 @@ const GROUPS: MenuGroup[] = [
       { Icon: Users, label: 'Drivers', route: '/drivers', tone: 'green' },
       { Icon: CalendarDays, label: 'Driver leave', route: '/leave', keywords: 'leave vacation holiday sick off days requests', tone: 'violet' },
       { Icon: Bell, label: 'Notifications', route: '/notifications', badges: ['notifications'], keywords: 'alerts', tone: 'amber' },
+      { Icon: MessageSquarePlus, label: 'Feedback', route: '/feedback', badges: ['feedback'], keywords: 'bug problem issue idea suggestion report fixed support', tone: 'brand' },
     ],
   },
   {
@@ -175,6 +177,7 @@ interface FleetNow { onRoad: number; delayed: number; upcoming: number }
 /** Counts for the badges and the fleet strip, from data the home screen already loads (same query keys). */
 function useMenuBadges(enabled: boolean): { badges: Record<BadgeKey, Badge | null>; fleet: FleetNow | null } {
   const notifications = useNotifications();
+  const feedback = useFeedbackCount(enabled);
   const live = useQuery({ queryKey: ['dashboard', 'actions', 'live-map'], queryFn: () => operatorService.liveMap(), enabled, staleTime: 60_000 });
   const expiries = useQuery({ queryKey: ['dashboard', 'actions', 'expiries'], queryFn: () => operatorService.documentExpiries().catch(() => []), enabled, staleTime: 5 * 60_000 });
   const invoices = useQuery({ queryKey: ['dashboard', 'actions', 'invoices'], queryFn: () => operatorService.invoices().catch(() => []), enabled, staleTime: 5 * 60_000 });
@@ -194,6 +197,7 @@ function useMenuBadges(enabled: boolean): { badges: Record<BadgeKey, Badge | nul
     ).length;
     return {
       badges: {
+        feedback: feedback ? { text: feedback > 99 ? '99+' : String(feedback), tone: 'solidRed' } : null,
         notifications: unread ? { text: unread > 99 ? '99+' : String(unread), tone: 'solidRed' } : null,
         trips: running ? { text: `${running} live`, tone: 'green', dot: true } : null,
         tripsLate: delayed ? { text: `${delayed} late`, tone: 'red' } : null,
@@ -204,7 +208,7 @@ function useMenuBadges(enabled: boolean): { badges: Record<BadgeKey, Badge | nul
       // Hide the strip until the live map has answered, rather than flashing zeros.
       fleet: live.data ? { onRoad: running, delayed, upcoming } : null,
     };
-  }, [notifications.data, live.data, expiries.data, invoices.data, now]);
+  }, [feedback, notifications.data, live.data, expiries.data, invoices.data, now]);
 }
 
 export function OperatorSidebarDrawer({ visible, onClose, side = 'right' }: OperatorSidebarDrawerProps) {

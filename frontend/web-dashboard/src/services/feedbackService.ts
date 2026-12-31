@@ -32,6 +32,8 @@ export interface FeedbackItem {
   acknowledged_at: string | null;
   fixed_at: string | null;
   confirmed_at: string | null;
+  /** "testflight:…" when it came from TestFlight. */
+  external_id: string | null;
   /** Superadmins only; null for everyone else. */
   errors: RecentError[] | null;
   createdAt: string;
@@ -40,6 +42,8 @@ export interface FeedbackItem {
 export interface FeedbackListItem extends FeedbackItem {
   last_message: FeedbackMessage | null;
   message_count: number;
+  /** Something new to read, or waiting for this person's answer. */
+  needs_me: boolean;
 }
 
 export interface FeedbackThread extends FeedbackItem {
@@ -70,6 +74,9 @@ export const feedbackService = {
 
   list: async (params: { page?: number; per_page?: number; status?: FeedbackStatus }) =>
     (await api.get<ApiResponse<FeedbackList>>('/feedback', { params })).data,
+
+  /** How many need this person: the number on the menu item. */
+  count: async () => (await api.get<ApiResponse<{ count: number }>>('/feedback/count')).data.data.count,
 
   get: async (id: string) => (await api.get<ApiResponse<FeedbackThread>>(`/feedback/${id}`)).data.data,
 

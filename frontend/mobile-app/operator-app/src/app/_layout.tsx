@@ -27,7 +27,7 @@ const TAB_ROUTES = [
   '/', '/trips', '/ledger', '/drivers', '/vehicles', '/invoices',
   '/more', '/profile', '/customers',
   '/quotations', '/third-party', '/maintenance',
-  '/expenses', '/documents', '/notifications', '/user-management', '/push-log', '/links',
+  '/expenses', '/documents', '/notifications', '/user-management', '/push-log', '/links', '/feedback',
 ];
 
 function RootNavigator() {
@@ -105,6 +105,8 @@ function RootNavigator() {
         <Stack.Screen name="push-log" options={{ animation: 'none' }} />
         <Stack.Screen name="links" options={{ animation: 'none' }} />
         <Stack.Screen name="link-details" />
+        <Stack.Screen name="feedback" options={{ animation: 'none' }} />
+        <Stack.Screen name="feedback-details" />
         <Stack.Screen name="tracking-eta" />
         <Stack.Screen name="user-edit" />
         <Stack.Screen name="quotation-details" />

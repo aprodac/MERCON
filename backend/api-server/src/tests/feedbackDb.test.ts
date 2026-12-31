@@ -2,7 +2,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { prisma } from '../db';
-import { addFeedbackMessage, createFeedback, getFeedback, listFeedback } from '../controllers/feedbackController';
+import { addFeedbackMessage, countFeedback, createFeedback, getFeedback, listFeedback } from '../controllers/feedbackController';
 import { createFeedbackBody } from '../schemas';
 
 const tag = `fb${Date.now()}`;
@@ -55,6 +55,20 @@ describe('Feedback conversation (db)', () => {
     assert.deepEqual(messages.map((m: any) => [m.message, m.from_team]), [['Which trip?', true], ['TRP-1', false]]);
     assert.ok((await titles(sender)).some((t) => t.includes('replied on your feedback')));
     assert.deepEqual(await titles(colleague), [], 'not part of it');
+  });
+
+  it('counts what needs each person, and reading clears it', async () => {
+    const row = async (u: Who) => (await call(listFeedback, u, {}, { page: 1, per_page: 100 })).data.items.find((f: any) => f.id === id);
+    const count = async (u: Who) => (await call(countFeedback, u)).data.count;
+    await say(linaul, { message: 'Still there?' });
+    assert.equal((await row(sender)).needs_me, true);
+    const before = await count(sender);
+    await call(getFeedback, sender);
+    assert.equal(await count(sender), before - 1);
+    assert.equal((await row(sender)).needs_me, false);
+    await call(getFeedback, linaul);
+    assert.equal((await row(linaul)).needs_me, true, 'read, but still open');
+    assert.equal(await count(colleague), 0, 'not part of it');
   });
 
   it('only the superadmin moves the status, only the sender answers "is it fixed?"', async () => {

@@ -18,6 +18,7 @@ import {
   navStore, openCommandPalette, openShortcutsGuide, usePinnedIds, useSidebarTheme, type SidebarTheme,
 } from '@/lib/navigation/navStore';
 import { openFeedback } from '@/lib/feedback/feedback';
+import { useFeedbackCount } from '@/components/feedback/useFeedbackCount';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -159,7 +160,8 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
     refetchInterval: 120_000,
     staleTime: 60_000,
   });
-  const badgeOf = (id: string) => (id === 'check-timestamp' ? timesToCheck?.length ?? 0 : id === 'not-recorded' ? notRecorded?.length ?? 0 : 0);
+  const feedbackCount = useFeedbackCount(pages.some((x) => x.page.id === 'feedback' && x.state === 'visible'));
+  const badgeOf = (id: string) => (id === 'feedback' ? feedbackCount : id === 'check-timestamp' ? timesToCheck?.length ?? 0 : id === 'not-recorded' ? notRecorded?.length ?? 0 : 0);
 
   const activePage = findActiveEntry(NAV_PAGES, location.pathname);
   const inSettings = !activePage && isSettingsArea(location.pathname);

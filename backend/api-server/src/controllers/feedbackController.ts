@@ -1,12 +1,8 @@
-import { randomUUID } from 'crypto';
-import fs from 'fs/promises';
-import path from 'path';
 import type { Response } from 'express';
 import type { Feedback, Prisma } from '@prisma/client';
-import sharp from 'sharp';
 import { prisma } from '../db';
 import type { AuthenticatedRequest } from '../middlewares/auth';
-import { getUploadDir } from '../middlewares/upload';
+import { deletePictures, savePictures, superAdminIds } from '../services/feedbackPictures';
 import { logger } from '../utils/logger';
 import { createNotification } from './notificationController';
 
@@ -26,39 +22,42 @@ const short = (text: string) => (text.length > 140 ? `${text.slice(0, 139)}…` 
 const serverError = (res: Response, message: string) =>
   res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message } });
 
-/** Re-encodes the pictures (a file that isn't one is refused) and only then writes them. */
-async function saveScreenshots(files: Express.Multer.File[]): Promise<string[]> {
-  const pictures = await Promise.all(
-    files.map((f) =>
-      sharp(f.buffer).rotate().resize({ width: 2560, height: 2560, fit: 'inside', withoutEnlargement: true })
-        .flatten({ background: '#ffffff' }).jpeg({ quality: 82 }).toBuffer(),
-    ),
-  );
-  return Promise.all(
-    pictures.map(async (buf) => {
-      const name = `feedback-${randomUUID()}.jpg`;
-      await fs.writeFile(path.join(getUploadDir(), name), buf);
-      return `/uploads/${name}`;
-    }),
-  );
-}
-
-const deleteScreenshots = (urls: string[]) =>
-  Promise.all(urls.map((u) => fs.unlink(path.join(getUploadDir(), path.basename(u))).catch(() => {})));
-
-const superAdminIds = async () =>
-  (await prisma.user.findMany({ where: { isSuperAdmin: true, isActive: true, deletedAt: null }, select: { id: true } })).map((u) => u.id);
-
 /** The pictures of a request, saved; null when one couldn't be read (already answered). */
 async function readScreenshots(req: AuthenticatedRequest, res: Response): Promise<string[] | null> {
   try {
-    return await saveScreenshots((req.files as Express.Multer.File[] | undefined) ?? []);
+    return await savePictures(((req.files as Express.Multer.File[] | undefined) ?? []).map((f) => f.buffer));
   } catch (err) {
     logger.warn({ err }, 'Feedback screenshot could not be read');
     res.status(400).json({ success: false, error: { code: 'INVALID_IMAGE', message: 'A picture could not be read. Remove it and send again.' } });
     return null;
   }
 }
+
+/**
+ * The feedback that needs this person: something they haven't read yet, plus what waits for
+ * an answer from them (a superadmin: still open; the sender: marked fixed, "does it work?").
+ */
+async function needsMe(req: AuthenticatedRequest): Promise<string[]> {
+  const me = req.user!.id;
+  const [unread, waiting] = await Promise.all([
+    prisma.notification.findMany({ where: { userId: me, is_read: false, entity_type: 'Feedback', entity_id: { not: null } }, select: { entity_id: true }, distinct: ['entity_id'] }),
+    prisma.feedback.findMany({
+      where: { OR: [{ created_by_id: me, status: 'Fixed', confirmed_at: null }, ...(isTeam(req) ? [{ status: 'Open' }] : [])] },
+      select: { id: true },
+    }),
+  ]);
+  return [...new Set([...unread.map((n) => n.entity_id!), ...waiting.map((f) => f.id)])];
+}
+
+/** The number on the Feedback menu item. */
+export const countFeedback = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    res.json({ success: true, data: { count: (await needsMe(req)).length } });
+  } catch (err) {
+    logger.error({ err }, 'Failed to count feedback');
+    serverError(res, 'Failed to count feedback');
+  }
+};
 
 export const createFeedback = async (req: AuthenticatedRequest, res: Response) => {
   const screenshots = await readScreenshots(req, res);
@@ -77,7 +76,7 @@ export const createFeedback = async (req: AuthenticatedRequest, res: Response) =
   } catch (err) {
     logger.error({ err }, 'Failed to save feedback');
     if (res.headersSent) return;
-    await deleteScreenshots(screenshots);
+    await deletePictures(screenshots);
     serverError(res, 'Failed to save feedback');
   }
 };
@@ -86,7 +85,7 @@ export const listFeedback = async (req: AuthenticatedRequest, res: Response) => 
   try {
     const { page, per_page, status } = req.query as unknown as { page: number; per_page: number; status?: FeedbackStatus };
     const where = status ? { status } : {};
-    const [items, groups] = await Promise.all([
+    const [items, groups, mine] = await Promise.all([
       prisma.feedback.findMany({
         where,
         orderBy: { createdAt: 'desc' },
@@ -98,11 +97,12 @@ export const listFeedback = async (req: AuthenticatedRequest, res: Response) => 
         },
       }),
       prisma.feedback.groupBy({ by: ['status'], _count: { _all: true } }),
+      needsMe(req),
     ]);
     const counts: Record<FeedbackStatus, number> = { Open: 0, Acknowledged: 0, Fixed: 0 };
     for (const g of groups) counts[g.status as FeedbackStatus] = g._count._all;
     const total = status ? counts[status] : counts.Open + counts.Acknowledged + counts.Fixed;
-    res.json({ success: true, data: { items: items.map(({ messages, _count, ...f }) => ({ ...visible(f, req), last_message: messages[0] ?? null, message_count: _count.messages })), counts }, meta: { page, per_page, total, total_pages: Math.ceil(total / per_page) } });
+    res.json({ success: true, data: { items: items.map(({ messages, _count, ...f }) => ({ ...visible(f, req), needs_me: mine.includes(f.id), last_message: messages[0] ?? null, message_count: _count.messages })), counts }, meta: { page, per_page, total, total_pages: Math.ceil(total / per_page) } });
   } catch (err) {
     logger.error({ err }, 'Failed to fetch feedback');
     serverError(res, 'Failed to fetch feedback');
@@ -116,6 +116,8 @@ export const getFeedback = async (req: AuthenticatedRequest, res: Response) => {
       include: { messages: { orderBy: { createdAt: 'asc' } } },
     });
     if (!item) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Feedback not found' } });
+    // Reading the conversation is reading its notifications: the count and the bell go down.
+    await prisma.notification.updateMany({ where: { userId: req.user!.id, is_read: false, entity_type: 'Feedback', entity_id: item.id }, data: { is_read: true } });
     res.json({ success: true, data: visible(item, req) });
   } catch (err) {
     logger.error({ err }, 'Failed to fetch feedback item');
@@ -184,7 +186,7 @@ export const addFeedbackMessage = async (req: AuthenticatedRequest, res: Respons
       return true;
     });
     if (!done) {
-      await deleteScreenshots(screenshots);
+      await deletePictures(screenshots);
       return refuse(409, 'STATUS_CHANGED', 'The status has changed in the meantime. Check it and try again.');
     }
 
@@ -201,7 +203,7 @@ export const addFeedbackMessage = async (req: AuthenticatedRequest, res: Respons
   } catch (err) {
     logger.error({ err }, 'Failed to save feedback message');
     if (res.headersSent) return;
-    await deleteScreenshots(screenshots);
+    await deletePictures(screenshots);
     serverError(res, 'Failed to save the message');
   }
 };
