@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import DashboardLayout from '@/components/layout/DashboardLayout';
+import FirstSteps from '@/components/learning/FirstSteps';
 import VideoFormDialog from '@/components/learning/VideoFormDialog';
 import VideoRow from '@/components/learning/VideoRow';
 import Btn from '@/components/ui/Btn';
@@ -12,7 +14,9 @@ import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { usePermissions } from '@/hooks/usePermissions';
 import { extractApiErrorMessage } from '@/lib/api';
-import { APP_LABELS, HELP_PAGES, openHelp, pagesOf, videosByArea } from '@/lib/learning/learning';
+import { PAGE_GUIDES } from '@/lib/learning/guides';
+import { openHelp } from '@/lib/learning/helpStore';
+import { APP_LABELS, HELP_PAGES, pagesOf, videosByArea } from '@/lib/learning/learning';
 import { LEARNING_KEY, useLearningVideos } from '@/lib/learning/useLearningVideos';
 import { matchesSearch } from '@/lib/search';
 import { learningService, type LearningApp, type LearningVideo } from '@/services/learningService';
@@ -23,6 +27,7 @@ type Form = { video?: LearningVideo; pages?: string[] };
 
 export default function LearningPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const { userRole, isSuperAdmin } = usePermissions();
   const canManage = userRole === 'Admin' || isSuperAdmin;
   const { videos, access, isLoading, isError, refetch } = useLearningVideos();
@@ -47,6 +52,11 @@ export default function LearningPage() {
     (app === 'all' || v.app === app)
     && matchesSearch(search, [v.title, v.description, ...v.steps.map((s) => s.title), ...pagesOf(v).map((p) => p.label)]))), [videos, app, search]);
 
+  const guides = useMemo(() => HELP_PAGES.filter((p) => {
+    const g = PAGE_GUIDES[p.id];
+    return g && access(p) === 'visible' && matchesSearch(search, [p.label, g.about, ...(g.tasks ?? []).map((t) => t.title), ...(g.words ?? []).map(([w]) => w)]);
+  }), [access, search]);
+
   const missing = useMemo(() => {
     const covered = new Set(videos.flatMap((v) => v.pages));
     return HELP_PAGES.filter((p) => access(p) === 'visible' && !covered.has(p.id));
@@ -58,7 +68,7 @@ export default function LearningPage() {
         <div className="flex flex-wrap items-center gap-3">
           <div className="relative min-w-[200px] flex-1">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="What do you want to do? For example: invoice" aria-label="Search the videos" className="pl-9" />
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="What do you want to do? For example: invoice" aria-label="Search videos and guides" className="pl-9" />
           </div>
           {apps.length > 1 && (
             <Tabs value={app} onValueChange={(v) => setApp(v as typeof app)}>
@@ -70,6 +80,8 @@ export default function LearningPage() {
           )}
           {canManage && <Btn label="Add video" icon={<Plus size={14} />} onClick={() => setForm({})} />}
         </div>
+
+        {!search && <FirstSteps />}
 
         {isLoading ? (
           <div className="h-40 animate-pulse rounded-2xl bg-card" />
@@ -108,6 +120,26 @@ export default function LearningPage() {
               </section>
             ))}
           </>
+        )}
+
+        {guides.length > 0 && (
+          <section>
+            <h2 className="text-sm font-bold text-foreground">Page guides</h2>
+            <p className="mb-2 text-xs text-muted-foreground">What each page is for, with steps. Pick one to open the page with its guide.</p>
+            <ul className={`${CARD} grid gap-1 p-2 md:grid-cols-2`}>
+              {guides.map((p) => (
+                <li key={p.id}>
+                  <button type="button" onClick={() => { openHelp(); navigate(p.path); }} className="flex w-full cursor-pointer items-start gap-3 rounded-xl p-2.5 text-left transition-colors hover:bg-muted">
+                    <p.icon size={17} className="mt-0.5 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-foreground">{p.label}</span>
+                      <span className="line-clamp-2 text-xs text-muted-foreground">{PAGE_GUIDES[p.id].about}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         {canManage && !isLoading && !isError && missing.length > 0 && (

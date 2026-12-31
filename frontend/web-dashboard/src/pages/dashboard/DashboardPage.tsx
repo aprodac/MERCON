@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Activity, ChevronDown, FileText, Inbox, Receipt, Truck, Users } from 'lucide-react';
 
+import FirstSteps from '@/components/learning/FirstSteps';
 import DashboardLayout from '@/components/layout/DashboardLayout';
 import OperatorInbox, { type InboxTab } from '@/components/dashboard/inbox/OperatorInbox';
 import HomeKpiCards from '@/components/dashboard/HomeKpiCards';
@@ -148,9 +149,11 @@ export default function DashboardPage() {
             </div>
           </div>
 
+          <FirstSteps canHide />
+
           {/* ── Live map | KPI cards ─────────────────────────────────────── */}
           <div className="flex flex-col items-stretch gap-4 lg:flex-row">
-            <div id="dashboard-map" className="h-[400px] min-w-0 flex-1 overflow-hidden rounded-[22px] border border-black/[0.06] shadow-sm dark:border-white/10">
+            <div id="dashboard-map" className="h-[400px] min-w-0 shrink-0 lg:flex-1 lg:shrink overflow-hidden rounded-[22px] border border-black/[0.06] shadow-sm dark:border-white/10">
               <FleetCommandMap focusTripId={mapFocus?.tripId} focusNonce={mapFocus?.nonce} />
             </div>
             <div className="w-full shrink-0 lg:h-[400px] lg:w-[40%] xl:w-[36%]">

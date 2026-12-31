@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Clock, Pin, PinOff } from 'lucide-react';
+import { CircleHelp, CirclePlay, Clock, Pin, PinOff } from 'lucide-react';
 
 import {
   CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator, CommandShortcut,
@@ -11,6 +11,10 @@ import {
   type NavPage, type SettingsNavPage,
 } from '@/config/navigation';
 import { cn } from '@/lib/utils';
+import { PAGE_GUIDES } from '@/lib/learning/guides';
+import { openHelp } from '@/lib/learning/helpStore';
+import { HELP_PAGES } from '@/lib/learning/learning';
+import { useLearningVideos } from '@/lib/learning/useLearningVideos';
 import { COMMAND_PALETTE_EVENT, navStore, usePinnedIds, useRecentIds } from '@/lib/navigation/navStore';
 
 type Destination = NavPage | SettingsNavPage;
@@ -27,6 +31,7 @@ function contextLabel(entry: Destination): string {
 
 export default function CommandPalette() {
   const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState('');
   const navigate = useNavigate();
   const access = useNavAccess();
   const pinnedIds = usePinnedIds();
@@ -57,8 +62,15 @@ export default function CommandPalette() {
   const recent = resolveVisible(recentIds);
   const pinned = resolveVisible(pinnedIds);
 
+  const { videos, enabled: helpOn } = useLearningVideos();
+  const howTo = useMemo(
+    () => (helpOn ? HELP_PAGES.filter((p) => access(p) === 'visible') : []).flatMap((p) => (PAGE_GUIDES[p.id]?.tasks ?? []).map((t) => ({ page: p, title: t.title }))),
+    [helpOn, access],
+  );
+
   const go = (path: string) => {
     setOpen(false);
+    setSearch('');
     navigate(path);
   };
 
@@ -95,8 +107,8 @@ export default function CommandPalette() {
   };
 
   return (
-    <CommandDialog open={open} onOpenChange={setOpen}>
-      <CommandInput placeholder="Search pages, settings and actions…" />
+    <CommandDialog open={open} onOpenChange={(v) => { setOpen(v); setSearch(''); }}>
+      <CommandInput value={search} onValueChange={setSearch} placeholder="Search pages, actions and how-to…" />
       <CommandList className="max-h-[420px]">
         <CommandEmpty>No results.</CommandEmpty>
 
@@ -129,6 +141,26 @@ export default function CommandPalette() {
 
         {settingsPages.length > 0 && (
           <CommandGroup heading="Settings">{settingsPages.map((p) => renderDestination(p, 'settings'))}</CommandGroup>
+        )}
+
+        {/* Only while searching: the list is long. */}
+        {search && howTo.length + videos.length > 0 && (
+          <CommandGroup heading="How to">
+            {howTo.map(({ page, title }) => (
+              <CommandItem key={`${page.id}-${title}`} value={`how to ${title} ${page.label}`} onSelect={() => { openHelp(); go(page.path); }} className="gap-2.5">
+                <CircleHelp size={16} strokeWidth={1.75} className="shrink-0 text-muted-foreground" />
+                <span className="flex-1 truncate">{title}</span>
+                <span className="truncate text-xs text-muted-foreground">{page.label}</span>
+              </CommandItem>
+            ))}
+            {videos.map((v) => (
+              <CommandItem key={v.id} value={`video ${v.title} ${v.id}`} onSelect={() => { setOpen(false); setSearch(''); openHelp(v.id); }} className="gap-2.5">
+                <CirclePlay size={16} strokeWidth={1.75} className="shrink-0 text-muted-foreground" />
+                <span className="flex-1 truncate">{v.title}</span>
+                <span className="text-xs text-muted-foreground">Video</span>
+              </CommandItem>
+            ))}
+          </CommandGroup>
         )}
 
         {recent.length === 0 && (

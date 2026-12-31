@@ -59,9 +59,3 @@ export function parseSteps(text: string): LearningStep[] | null {
 }
 
 export const stepsToText = (steps: LearningStep[]) => steps.map((s) => `${clock(s.at)} ${s.title}`).join('\n');
-
-export const HELP_EVENT = 'mercon:help';
-/** Opens the Help panel for the current page, or on one video. */
-export function openHelp(videoId?: string) {
-  window.dispatchEvent(new CustomEvent(HELP_EVENT, { detail: videoId }));
-}

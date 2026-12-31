@@ -1,6 +1,7 @@
 import { CircleHelp } from 'lucide-react';
 import { useLocation } from 'react-router-dom';
-import { helpPageFor, openHelp, videosFor } from '@/lib/learning/learning';
+import { toggleHelp } from '@/lib/learning/helpStore';
+import { helpPageFor, videosFor } from '@/lib/learning/learning';
 import { useLearningVideos } from '@/lib/learning/useLearningVideos';
 import { cn } from '@/lib/utils';
 
@@ -14,7 +15,7 @@ export default function HelpButton({ className }: { className?: string }) {
   return (
     <button
       type="button"
-      onClick={() => openHelp()}
+      onClick={toggleHelp}
       aria-label={label}
       title={label}
       className={cn(
