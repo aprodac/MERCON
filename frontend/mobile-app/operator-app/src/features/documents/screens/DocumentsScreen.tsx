@@ -44,6 +44,7 @@ import { capturePhoto, pickFromGallery } from '@mercon/mobile-shared/lib/camera'
 import { AppModal } from '@mercon/mobile-shared/components/common/AppModal';
 import { DatePickerModal } from '@mercon/mobile-shared/components/common/DateTimePickerModal';
 import { EmptyState, ErrorState, SkeletonBlock } from '@mercon/mobile-shared/ui';
+import { TourPart } from '@/features/help/tourParts';
 import { AppTopBar } from '@/components/AppTopBar';
 import { ListSearch, listPage } from '@/components/ListSearch';
 import { CompanyAvatar, shortName } from '@/features/trips/create/components/ui';
@@ -400,11 +401,11 @@ export default function DocumentsScreen() {
             <View style={listPage.header}>
               {segment}
               {/* Four counts that are also the filter: tap one to see only those, again for all. */}
-              <View style={s.stats}>
+              <TourPart name="filters" style={s.stats}>
                 {(['expired', 'missing', 'expiring', 'valid'] as const).map((k) => (
                   <StatTile key={k} state={k} n={first ? null : counts[k]} on={filter === k} onPress={() => setFilter(filter === k ? 'all' : k)} />
                 ))}
-              </View>
+              </TourPart>
               <ListSearch value={query} onChangeText={setQuery} placeholder={kind === 'Vehicle' ? 'Search plate or document' : 'Search driver or document'} />
               {!first ? <Text style={listPage.count}>{filter === 'all' ? `${shown.length} ${kind === 'Vehicle' ? 'trucks' : 'drivers'}` : `${shown.length} with ${TONE[filter].label.toLowerCase()} documents`}</Text> : null}
             </View>

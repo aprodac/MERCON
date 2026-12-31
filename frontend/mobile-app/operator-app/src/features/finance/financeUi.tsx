@@ -13,6 +13,7 @@ import {
 import { DatePickerModal } from '@mercon/mobile-shared/components/common/DateTimePickerModal';
 import { tap } from '../trips/create/components/ui';
 import { C, Label, TONES, f, type Tone } from '../costs/formUi';
+import { TourPart } from '../help/tourParts';
 
 export const MONO = { fontVariant: ['tabular-nums'] as ('tabular-nums')[] };
 export const shadow = { shadowColor: '#1F1D1E', shadowOpacity: 0.05, shadowRadius: 12, shadowOffset: { width: 0, height: 3 }, elevation: 1 };
@@ -78,7 +79,7 @@ export function invoiceTag(status: string, overdue: boolean): { text: string; to
 
 /** The dark summary card at the top of a list page. */
 export function Hero({ children }: { children: React.ReactNode }) {
-  return <View style={u.hero}>{children}</View>;
+  return <TourPart name="hero" style={u.hero}>{children}</TourPart>;
 }
 
 /** Segmented control on the dark card (periods, views). */
@@ -108,7 +109,7 @@ export function HeroStat({ label, value, tone }: { label: string; value: string;
 /** Light segmented control on the grey page (Paid / Pending, VAT rate). */
 export function Segments<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: { value: T; label: string; icon?: LucideIcon }[] }) {
   return (
-    <View style={u.lsegs}>
+    <TourPart name="segments" style={u.lsegs}>
       {options.map((o) => {
         const on = o.value === value;
         return (
@@ -118,7 +119,7 @@ export function Segments<T extends string>({ value, onChange, options }: { value
           </TouchableOpacity>
         );
       })}
-    </View>
+    </TourPart>
   );
 }
 

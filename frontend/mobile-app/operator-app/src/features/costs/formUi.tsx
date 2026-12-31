@@ -14,6 +14,7 @@ import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { DatePickerModal, TimePickerModal } from '@mercon/mobile-shared/components/common/DateTimePickerModal';
 import { choosePhoto, type CapturedPhoto } from '@mercon/mobile-shared/lib/camera';
 import { resolveMediaUrl } from '@mercon/mobile-shared/lib/media';
+import { HelpDot } from '../help/HelpDot';
 import { PickerSheet, tap, type PickerOption } from '../trips/create/components/ui';
 
 export const C = {
@@ -62,6 +63,7 @@ export function FormHeader({ title, sub, onBack, right }: { title: string; sub?:
         <Text style={f.headerTitle} numberOfLines={1}>{title}</Text>
         {sub ? <Text style={f.headerSub} numberOfLines={1}>{sub}</Text> : null}
       </View>
+      <HelpDot size={22} />
       {right}
     </View>
   );

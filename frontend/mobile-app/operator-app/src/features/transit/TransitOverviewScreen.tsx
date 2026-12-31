@@ -17,6 +17,7 @@ import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
 import { Toast } from '@mercon/mobile-shared/components/Toast';
 import { useAuth } from '@mercon/mobile-shared/lib/auth-context';
+import { TourPart } from '@/features/help/tourParts';
 import { AppTopBar } from '@/components/AppTopBar';
 import { operatorService } from '../../lib/operator';
 import { Card, INK, MUTED, PAGE, tap } from '../trips/details/components/parts';
@@ -86,15 +87,15 @@ export default function TransitOverviewScreen() {
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={q.isRefetching} onRefresh={() => q.refetch()} />}
       >
-        <View style={s.kpis}>
+        <TourPart name="transit-kpis" style={s.kpis}>
           <Kpi value={q.data ? String(kpi.routes) : '—'} label="Routes" />
           <Kpi value={q.data ? String(kpi.set) : '—'} label="TT set" tone="#1F4FD1" />
           <Kpi value={q.data ? String(kpi.late) : '—'} label="Running late" tone={kpi.late ? TONE.red.fg : undefined} />
-        </View>
+        </TourPart>
 
         <Text style={s.hint}>Each card is the complete trip. Tap the way out or the way back to set its TT.</Text>
 
-        <View style={s.search}>
+        <TourPart name="search" style={s.search}>
           <Search size={16} color={MUTED} />
           <TextInput
             value={search}
@@ -106,7 +107,7 @@ export default function TransitOverviewScreen() {
             returnKeyType="search"
           />
           {search ? <TouchableOpacity onPress={() => setSearch('')} hitSlop={8} accessibilityLabel="Clear search"><X size={16} color={MUTED} /></TouchableOpacity> : null}
-        </View>
+        </TourPart>
 
         {customers.length > 1 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chips}>

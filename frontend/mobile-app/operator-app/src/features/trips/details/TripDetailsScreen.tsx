@@ -27,6 +27,8 @@ import {
 } from '../../../lib/operator';
 import { PickerSheet, niceName, type PickerOption } from '../create/components/ui';
 import { fmtClash } from '../create/assignModel';
+import { HelpDot } from '@/features/help/HelpDot';
+import { useTourPart } from '@/features/help/tourParts';
 import { useTripDetails } from './useTripDetails';
 import { ago, canTakeDriverOff, digits, distanceFromStop, makeFormatters, mapsLink, metersText, minutesText, finishedBar, nextActionFor, photoPinsForStop, sendStatus, shownStops, sortedStops, stopName, updateForLogEntry, liveArrivalOf, mapStatusOf, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
 import { needsPin } from './components/StopsTab';
@@ -68,6 +70,9 @@ const MAP_H = 320;
 export default function TripDetailsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const backPart = useTourPart('trip-back');
+  const morePart = useTourPart('trip-more');
+  const nextPart = useTourPart('trip-next');
   // Links from the home's "Needs action" cards can open a tab, a message or a picker straight away;
   // a driver's update (push or Activity) opens on its stop (`stop`) or on the photos it sent (`photo`).
   const params = useLocalSearchParams<{ id: string; tab?: string; share?: string; update?: string; assign?: string; times?: string; stop?: string; photo?: string; from?: string }>();
@@ -967,12 +972,13 @@ export default function TripDetailsScreen() {
       ) : null}
 
       {/* Back, floating over the map and content */}
-      <TouchableOpacity style={[s.back, { top: insets.top + 8 }]} onPress={() => router.back()} accessibilityLabel="Back">
+      <TouchableOpacity ref={backPart} style={[s.back, { top: insets.top + 8 }]} onPress={() => router.back()} accessibilityLabel="Back">
         <ArrowLeft size={20} color={INK} strokeWidth={2.4} />
       </TouchableOpacity>
 
       {/* More — top-right over the map, opposite Back */}
-      <TouchableOpacity style={[s.back, s.more, { top: insets.top + 8 }]} onPress={() => setSheet('more')} accessibilityLabel="More actions">
+      <HelpDot size={21} style={[s.back, s.more, { right: 66, top: insets.top + 8 }]} />
+      <TouchableOpacity ref={morePart} style={[s.back, s.more, { top: insets.top + 8 }]} onPress={() => setSheet('more')} accessibilityLabel="More actions">
         {uploading ? <ActivityIndicator color={INK} /> : <MoreHorizontal size={20} color={INK} strokeWidth={2.4} />}
       </TouchableOpacity>
 
@@ -992,7 +998,7 @@ export default function TripDetailsScreen() {
         </View>
       ) : next ? (
         <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 12) + 4 }]}>
-          <TouchableOpacity style={[s.primary, busy && { opacity: 0.7 }]} onPress={advance} disabled={busy} activeOpacity={0.85}>
+          <TouchableOpacity ref={nextPart} style={[s.primary, busy && { opacity: 0.7 }]} onPress={advance} disabled={busy} activeOpacity={0.85}>
             {busy ? <ActivityIndicator color={Colors.white} /> : (
               <>
                 <Check size={18} color={Colors.white} strokeWidth={2.6} />
@@ -1137,7 +1143,7 @@ const s = StyleSheet.create({
   errText: { fontSize: 13, color: MUTED, marginTop: 4, textAlign: 'center' },
   errBtn: { height: 44, borderRadius: 12, paddingHorizontal: 18, justifyContent: 'center', backgroundColor: Colors.white },
   errBtnText: { fontSize: 14, fontWeight: '800', color: INK },
-  topBar: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: PAGE, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: '#E9E9EC', paddingHorizontal: 70 },
+  topBar: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: PAGE, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1, borderBottomColor: '#E9E9EC', paddingHorizontal: 118 },
   topTitle: { fontSize: 16, fontWeight: '700', color: INK },
   topSub: { fontSize: 12, color: MUTED },
   back: { position: 'absolute', left: 14, width: 44, height: 44, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.96)', alignItems: 'center', justifyContent: 'center', ...shadow },
@@ -1168,7 +1174,7 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.98)', borderTopWidth: 1, borderTopColor: '#E9E9EC',
     shadowColor: '#14141E', shadowOpacity: 0.08, shadowRadius: 16, shadowOffset: { width: 0, height: -6 }, elevation: 12,
   },
-  more: { left: undefined, right: 14 },
+  more: { left: 'auto', right: 14 },
   primary: { flex: 1, height: 52, borderRadius: 16, backgroundColor: ACTION, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 16, minWidth: 0 },
   primaryText: { color: Colors.white, fontSize: 16, fontWeight: '700', flexShrink: 1 },
   primaryQuiet: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto', alignSelf: 'stretch', backgroundColor: '#F1F1F3' },

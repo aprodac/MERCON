@@ -12,6 +12,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, Clock, CreditCard, Fuel, Paperclip, Plus, Receipt, Route as RouteIcon, TrendingDown, TrendingUp, Wrench, type LucideIcon } from 'lucide-react-native';
 import { EmptyState, SkeletonBlock } from '@mercon/mobile-shared/ui';
 import { matchesSearch } from '@mercon/mobile-shared/lib/search';
+import { TourPart } from '@/features/help/tourParts';
 import { AppTopBar } from '@/components/AppTopBar';
 import { ListSearch } from '@/components/ListSearch';
 import { tap } from '../../trips/create/components/ui';
@@ -130,12 +131,12 @@ export default function ExpensesScreen() {
         </Hero>
 
         {/* Everything spent is added from here (Costs merged in, 25 Nov): one tap per kind. */}
-        <View style={s.adds}>
+        <TourPart name="add-tiles" style={s.adds}>
           <AddTile icon={CreditCard} tone="amber" label="Expense" onPress={() => router.push('/expense-add')} />
           <AddTile icon={Receipt} tone="blue" label="Truck cost" onPress={() => router.push('/cost-add')} />
           <AddTile icon={Wrench} tone="coral" label="Service" onPress={() => router.push('/maintenance-add')} />
           <AddTile icon={Fuel} tone="green" label="Fuel" onPress={() => router.push('/fuel-add')} />
-        </View>
+        </TourPart>
 
         {counts.Pending > 0 && status !== 'Pending' ? (
           <TouchableOpacity style={u.cue} onPress={() => { tap(); setStatus('Pending'); }} accessibilityRole="button">

@@ -5,6 +5,7 @@
 import React from 'react';
 import { ActivityIndicator, StyleSheet, TextInput, TouchableOpacity, View } from 'react-native';
 import { Search, X } from 'lucide-react-native';
+import { useTourPart } from '@/features/help/tourParts';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
@@ -18,8 +19,9 @@ interface ListSearchProps {
 }
 
 export function ListSearch({ value, onChangeText, placeholder, loading }: ListSearchProps) {
+  const part = useTourPart('search');
   return (
-    <View style={s.search}>
+    <View ref={part} collapsable={false} style={s.search}>
       <Search size={17} color={MUTED} />
       <TextInput
         style={s.input}

@@ -17,13 +17,14 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import {
   Activity, BarChart3, BookOpen, Clock, FileClock, Fuel, ImageUp, Send, Trash2, TrendingUp, Zap,
-  Bell, Building2, CalendarDays, Link2, CircleAlert, CreditCard, Eye, FileText, FolderOpen, Gauge, IdCard, Inbox, Layers, LayoutGrid, Mail, Map as MapIcon, MapPin,
+  Bell, Building2, CalendarDays, Link2, CircleAlert, CircleHelp, CreditCard, Eye, FileText, FolderOpen, Gauge, IdCard, Inbox, Layers, LayoutGrid, Mail, Map as MapIcon, MapPin,
   MessageCircle, MessageSquarePlus, Navigation, Phone, ReceiptText, Route, Satellite, Share2, SquareUserRound, Tag, Timer, Truck, User, UserCog, UserRound, UserRoundCog,
   Users, Wallet, Weight, Wrench, type LucideIcon,
   ArrowDownLeft, ArrowUpRight, Landmark, Percent, Scale,
 } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TONE, type Tone } from '@/features/trips/details/tripDetailsModel';
+import { HelpDot } from '@/features/help/HelpDot';
 
 const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
@@ -49,6 +50,7 @@ const PAGE_ICONS: Record<string, LucideIcon> = {
   profile: User,
   notifications: Bell,
   feedback: MessageSquarePlus,
+  help: CircleHelp,
   'customer links': Link2,
   'customer link': Link2,
   'transit times': Timer,
@@ -113,6 +115,7 @@ export function PageTitle({ title }: { title: string }) {
     <View style={s.title}>
       {Icon ? <Icon size={16} color={Colors.primary} strokeWidth={2.3} /> : null}
       <Text style={s.titleText} numberOfLines={1}>{title}</Text>
+      <HelpDot size={17} />
     </View>
   );
 }

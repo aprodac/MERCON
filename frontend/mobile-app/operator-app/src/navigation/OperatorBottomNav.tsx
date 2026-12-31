@@ -11,6 +11,7 @@ import React, { useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
 import { usePathname, useRouter } from 'expo-router';
 import { House, Truck, User, Users, Plus, type LucideIcon } from 'lucide-react-native';
+import { TourPart } from '@/features/help/tourParts';
 import { Colors, Spacing, Radius, Shadows } from '@mercon/mobile-shared/theme/tokens';
 
 export type OperatorTab = 'Home' | 'Trips' | 'Drivers' | 'Profile';
@@ -82,7 +83,7 @@ export function OperatorBottomNav({ activeTab: explicitActive, onTabPress, onFab
           {LEFT_TABS.map(renderTab)}
 
           {/* FAB */}
-          <View style={styles.fabSlot}>
+          <TourPart name="new-trip" style={styles.fabSlot}>
             <TouchableOpacity
               onPress={onFabPress ?? (() => router.push(DEFAULT_FAB_ROUTE as any))}
               activeOpacity={0.85}
@@ -92,7 +93,7 @@ export function OperatorBottomNav({ activeTab: explicitActive, onTabPress, onFab
             >
               <Plus size={26} color={Colors.primary} strokeWidth={2.8} />
             </TouchableOpacity>
-          </View>
+          </TourPart>
 
           {RIGHT_TABS.map(renderTab)}
         </View>

@@ -33,6 +33,7 @@ import { ErrorState } from '@mercon/mobile-shared/ui';
 import { getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { operatorService, type OperatorTrip } from '../../../lib/operator';
 import { TripCard } from './TripCard';
+import { TourPart } from '@/features/help/tourParts';
 import { AppTopBar } from '@/components/AppTopBar';
 import { FilterChips } from '@/components/FilterChips';
 import { useNow, useTripList, HISTORY_DAYS, SCHEDULE_AFTER, type View as ListView } from './useTripList';
@@ -374,7 +375,7 @@ export default function TripsScreen() {
       </View>
 
       {/* Search */}
-      <View style={s.searchBar}>
+      <TourPart name="search" style={s.searchBar}>
         <Search size={17} color={MUTED} />
         <TextInput
           style={s.searchInput}
@@ -400,7 +401,7 @@ export default function TripsScreen() {
         >
           <Building2 size={16} color={scope?.kind === 'customer' ? Colors.white : MUTED} />
         </TouchableOpacity>
-      </View>
+      </TourPart>
       <CompanyFilterSheet
         visible={companyOpen}
         onClose={() => setCompanyOpen(false)}
@@ -434,7 +435,7 @@ export default function TripsScreen() {
       ) : (
         <>
           {/* View switch */}
-          <View style={s.segment}>
+          <TourPart name="views" style={s.segment}>
             {views.map((v) => {
               const on = v.id === view;
               return (
@@ -444,7 +445,7 @@ export default function TripsScreen() {
                 </TouchableOpacity>
               );
             })}
-          </View>
+          </TourPart>
 
           {view === 'now' ? (
             <SectionList

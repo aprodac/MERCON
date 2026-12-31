@@ -39,6 +39,8 @@ import { FleetUtilisation } from '../home/FleetUtilisation';
 import { BillingSplitCard } from '../home/BillingSplitCard';
 import { YesterdayLine } from '../home/YesterdayLine';
 import { StartingSoon } from '../home/StartingSoon';
+import { FirstSteps } from '@/features/help/FirstSteps';
+import { TourPart } from '@/features/help/tourParts';
 import { needTiles } from '../home/needsTiles';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 
@@ -94,6 +96,7 @@ export default function DashboardHomeScreen() {
         />
 
         {/* Alerts first, then Monthly | Extra as the main block (Lazin, 15 Nov #9642–#9643). */}
+        <TourPart name="needs">
         <NeedsCard
           needs={needs}
           items={inbox.items}
@@ -101,11 +104,15 @@ export default function DashboardHomeScreen() {
           onTodo={() => router.push({ pathname: '/notifications', params: { tab: 'todo' } })}
           onKind={(kind) => router.push({ pathname: '/needs-action', params: { kind } })}
         />
+        </TourPart>
 
-        <BillingSplitCard tz={inbox.tz} now={now} onOpen={(p) => router.push({ pathname: '/monthly-sets', params: p } as any)} onOpenTrip={(id) => openTrip(id)} />
+        <FirstSteps canHide />
+
+        <TourPart name="sets"><BillingSplitCard tz={inbox.tz} now={now} onOpen={(p) => router.push({ pathname: '/monthly-sets', params: p } as any)} onOpenTrip={(id) => openTrip(id)} /></TourPart>
 
         {inbox.liveError ? <ErrorState message="Couldn't load live trips." onRetry={inbox.retry} /> : null}
 
+        <TourPart name="live">
         <LiveTrips
           units={inbox.units}
           loading={inbox.loading}
@@ -116,6 +123,7 @@ export default function DashboardHomeScreen() {
           onAll={() => trips('now')}
           onMap={() => router.push('/fleet-map')}
         />
+        </TourPart>
 
         <StartingSoon units={inbox.units} tz={inbox.tz} now={now} onOpenTrip={(id) => openTrip(id)} onAll={() => trips('schedule')} />
 

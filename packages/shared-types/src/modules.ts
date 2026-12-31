@@ -115,7 +115,7 @@ export const MODULES: ModuleDef[] = [
   // Platform
   { key: 'taxonomy', label: 'Taxonomy', description: 'Truck classes, trip line types and billing types.', group: 'Platform', tier: 'standard', defaultOn: true, apps: ['web'] },
   { key: 'aprodac-documents', label: 'Aprodac vault', description: 'Contracts and documents shared with Aprodac.', group: 'Platform', tier: 'standard', defaultOn: true, apps: ['web'] },
-  { key: 'learning', label: 'Learning', description: 'Training videos and guides.', group: 'Platform', tier: 'standard', defaultOn: true, apps: ['web'] },
+  { key: 'learning', label: 'Learning', description: 'Training videos and guides.', group: 'Platform', tier: 'standard', defaultOn: true, apps: ['web', 'operator'] },
   { key: 'recycle-bin', label: 'Recycle bin', description: 'Restore deleted records.', group: 'Platform', tier: 'core', defaultOn: true, apps: ['web', 'operator'], internal: true },
 ];
 
