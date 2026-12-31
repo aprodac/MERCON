@@ -120,3 +120,18 @@ test('sync against the database: post, change, to pay → paid, delete', async (
   assert.equal(gone.entries.length, 0);
   assert.deepEqual(await lines(), []);
 });
+
+test('plan: a bank fee is its own pair of lines, on the payment only', () => {
+  const s = { ...setup, bankChargesAccountId: 'CHARGES' };
+  const rows = (ls: { accountId: string; debit: number; credit: number }[]) => ls.map((l) => [l.accountId, l.debit, l.credit]);
+  const now = planExpenseEntries({ ...base, bank_fee: 1.15 }, s, null);
+  assert.deepEqual(rows(now.entries[0].lines), [['FUEL', 100, 0], ['BANK', 0, 100], ['CHARGES', 1.15, 0], ['BANK', 0, 1.15]]);
+  // To pay: no fee yet. Paid later: the cost entry is untouched, the payment carries the fee
+  const pending = planExpenseEntries({ ...base, status: 'Pending', bank_fee: 1.15 }, s, null);
+  assert.deepEqual(rows(pending.entries[0].lines), [['FUEL', 100, 0], ['AP', 0, 100]]);
+  const later = planExpenseEntries({ ...base, bank_fee: 8.05, bill_paid_date: new Date('2026-09-25T00:00:00Z') }, s, { day: '2026-09-10', lines: pending.entries[0].lines });
+  assert.deepEqual(rows(later.entries[0].lines), rows(pending.entries[0].lines));
+  assert.deepEqual(rows(later.entries[1].lines), [['AP', 100, 0], ['BANK', 0, 100], ['CHARGES', 8.05, 0], ['BANK', 0, 8.05]]);
+  // No charges account chosen: the expense's own account, never unposted
+  assert.equal(planExpenseEntries({ ...base, bank_fee: 1 }, setup, null).problem, null);
+});

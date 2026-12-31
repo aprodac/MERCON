@@ -77,6 +77,7 @@ export async function clearBusinessData(): Promise<{ trips: number }> {
         defaultEmployeeAdvanceAccountId: null, defaultReceivableAccountId: null, defaultRevenueAccountId: null,
         defaultVatOutputAccountId: null, defaultPayableAccountId: null, defaultRetainedEarningsAccountId: null,
         defaultExpenseAccountId: null, expenseAccountMap: Prisma.DbNull,
+        defaultBankChargesAccountId: null, bankTransferPrices: Prisma.DbNull,
       },
     });
     if (tables.length) await tx.$executeRawUnsafe(`TRUNCATE ${tables.join(', ')} CASCADE`);
