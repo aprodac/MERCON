@@ -393,7 +393,7 @@ export default function ChartOfAccountsPage() {
           subtitle="MERCON Logistics General Ledger Accounts Register"
           filteredData={accounts}
           columns={CHART_OF_ACCOUNTS_EXPORT_COLUMNS}
-          formats={['xlsx', 'csv']}
+          formats={['xlsx', 'pdf']}
         />
 
         {/* Create / Edit Modal */}

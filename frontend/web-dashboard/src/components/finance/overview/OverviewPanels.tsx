@@ -32,6 +32,7 @@ export function Outlook({ d }: { d: FinanceDashboard }) {
       </div>
       <p className="mt-3 mb-4 text-[11px] text-muted-foreground">
         {o.late_customers > 0 ? <>Another <span className="fin-num font-semibold text-foreground">{whole(o.late_customers)}</span> is already late from customers. It is not counted, as it may not come.</> : 'If customers pay on their due date.'}
+        {' '}Salaries, fuel, rent and VAT not yet entered as bills are not counted, so expect less.
       </p>
       <div className="mt-auto"><VatLine vat={d.vat} /></div>
     </>

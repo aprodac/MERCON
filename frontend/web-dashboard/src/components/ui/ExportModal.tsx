@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { companyTablePdf, saveBlob, type CompanyTable } from '@/lib/companyPdf';
 import { exportExcelTable, downloadCSVTable, exportPDFTable } from '@/utils/exportUtils';
 
 export interface ExportColumn<T> {
@@ -61,6 +62,8 @@ export interface ExportModalProps<T = any> {
   initialFormat?: 'xlsx' | 'csv' | 'pdf';
   // Themes supported for Excel export
   themes?: { id: string; label: string }[];
+  /** The report as it should print (sections, subtotals): used for PDF instead of the plain rows. */
+  pdfTable?: () => CompanyTable;
   // Optional date filtering
   rowDateAccessor?: (row: T) => string | Date | null | undefined;
   dateRangeLabel?: string;
@@ -91,6 +94,7 @@ export default function ExportModal<T = any>({
   rowDateAccessor,
   dateRangeLabel = 'Date Range',
   initialFormat = 'xlsx',
+  pdfTable,
 }: ExportModalProps<T>) {
   const effectivePrefix = filename || fileNamePrefix || 'Export';
   const effectiveFilteredData = data || filteredData || [];
@@ -169,6 +173,16 @@ export default function ExportModal<T = any>({
     try {
       setIsExporting(true);
 
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const baseName = effectivePrefix.endsWith(dateStr) ? effectivePrefix : `${effectivePrefix}_${dateStr}`;
+
+      if (format === 'pdf' && pdfTable) {
+        saveBlob(await companyTablePdf(pdfTable()), `${baseName}.pdf`);
+        toast.success('PDF saved');
+        onClose();
+        return;
+      }
+
       // 1. Determine base dataset based on scope
       let rows: T[] = [];
       if (scope === 'selected') {
@@ -232,9 +246,8 @@ export default function ExportModal<T = any>({
         })
       );
 
-      const dateStr = new Date().toISOString().slice(0, 10);
-      const fileName = `${fileNamePrefix}_${dateStr}.${format}`;
-      const exportTitle = title.replace(/^Export\s+/i, 'MERCON ').trim();
+      const fileName = `${baseName}.${format}`;
+      const exportTitle = title.replace(/^Export\s+/i, '').trim();
 
       if (format === 'xlsx') {
         const headerStrings = headers.map(h => typeof h === 'string' ? h : h);
@@ -242,7 +255,7 @@ export default function ExportModal<T = any>({
       } else if (format === 'csv') {
         downloadCSVTable(headers, dataRows, fileName);
       } else if (format === 'pdf') {
-        exportPDFTable(exportTitle, headers, dataRows, fileName, { subtitle });
+        if (!(await exportPDFTable(exportTitle, headers, dataRows, fileName, { subtitle }))) return;
       }
 
       toast.success(`Exported ${rows.length} record${rows.length === 1 ? '' : 's'} successfully`);

@@ -9,7 +9,7 @@ import {
   getGeneralLedgerMonthly,
 } from '../controllers/financeReportsController';
 import { getARAgeing, getAPAgeing } from '../controllers/ageingReportsController';
-import { getCustomerStatementLedger } from '../controllers/customerStatementController';
+import { getCustomerStatementLedger, getCustomerStatementPdf } from '../controllers/customerStatementController';
 import { getTripProfitability } from '../controllers/tripProfitabilityController';
 import { getVatReturn } from '../controllers/vatReturnController';
 import { getFinanceDashboard } from '../controllers/financeDashboardController';
@@ -32,6 +32,7 @@ router.get('/reports/balance-sheet', getBalanceSheet);
 router.get('/reports/ar-ageing', getARAgeing);
 router.get('/reports/ap-ageing', getAPAgeing);
 router.get('/reports/customer-statement', getCustomerStatementLedger);
+router.get('/reports/customer-statement/pdf', getCustomerStatementPdf);
 router.get('/reports/cash-flow', getCashFlow);
 router.get('/reports/trip-profitability', getTripProfitability);
 router.get('/reports/vat-return', getVatReturn);

@@ -1,4 +1,3 @@
-import { withLetterhead } from '../utils/merconLetterhead';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { normalizeBillingTypeToken } from '@mercon/shared-types';
@@ -18,6 +17,9 @@ import { invoicePeriods, NO_TRIPS } from '../utils/invoicePeriod';
 import { withDetails } from '../utils/invoiceLineText';
 import { specsText, type SpecValue } from '../services/jobOrders/catalogue';
 import { renderTaxInvoicePdf } from '../services/taxInvoicePdf';
+import { renderVoucherPdf } from '../services/voucherPdf';
+import { dashDay } from '../services/letterheadKit';
+import { loadCompanyLetterhead, loadPrintedBanks, pdfHeaders, printedCustomer } from '../services/companyLetterhead';
 import { alreadyBilled, dayIn, loadPrintedRows, rowTripSelect, toRowTrip } from '../services/invoiceRows';
 import { asInvoiceStyle, autoStyle, INVOICE_STYLES, planRows, qtyRate, rowLabel, round2, type InvoiceStyle, type PlannedLine, type RowGroup, type RowOptions } from '../utils/invoiceRows';
 import { submitCreditNoteToZatca, submitInvoiceToZatca, ZatcaRejectedError } from '../services/zatca/einvoicing';
@@ -622,18 +624,10 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
     });
     if (!invoice) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Invoice not found' } });
 
-    const [settings, zatca, banks, printed] = await Promise.all([
-      prisma.settings.findFirst(),
-      prisma.zatcaConfig.findUnique({ where: { id: 'singleton' }, select: { sellerNameAr: true, vatNumber: true } }),
-      prisma.bankAccount.findMany({ where: { deletedAt: null, isActive: true, is_cash: false }, include: { account: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }),
-      loadPrintedRows(id),
-    ]);
+    const [{ company, currency, timezone }, banks, printed] = await Promise.all([loadCompanyLetterhead(), loadPrintedBanks(), loadPrintedRows(id)]);
 
     const number = invoice.ref_id ?? 'DRAFT';
-    const safe = number.replace(/[^A-Za-z0-9-]+/g, '-');
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', `attachment; filename="${invoice.status === 'Draft' ? 'draft' : 'tax-invoice'}-${safe}.pdf"`);
-    res.setHeader('Cache-Control', 'no-store');
+    pdfHeaders(res, `${invoice.status === 'Draft' ? 'draft' : 'tax-invoice'}-${number}`);
     renderTaxInvoicePdf(
       {
         invoice: {
@@ -642,7 +636,7 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
           invoiceDate: invoice.invoice_date,
           dueDate: invoice.due_date,
           poNumber: invoice.po_number,
-          currency: invoice.currency || settings?.baseCurrency || 'SAR',
+          currency: invoice.currency || currency,
           subtotal: Number(invoice.subtotal),
           taxAmount: Number(invoice.tax_amount),
           total: Number(invoice.total_amount),
@@ -652,34 +646,13 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
           issuedAt: invoice.journalEntry?.createdAt ?? invoice.invoice_date,
           zatcaQr: invoice.zatca_qr,
         },
-        customer: {
-          name: invoice.customer.name,
-          // Free-text billing address, else the national address
-          address: invoice.customer.billing_address
-            || [invoice.customer.building_number && `Building No.: ${invoice.customer.building_number}`, invoice.customer.street_name, invoice.customer.district, invoice.customer.postal_code, invoice.customer.city].filter(Boolean).join(', ')
-            || null,
-          attention: invoice.customer.attention,
-          vatNumber: invoice.customer.vat_number,
-        },
-        company: withLetterhead({
-          nameEn: settings?.companyLegalName ?? 'MERCON',
-          nameAr: settings?.companyNameAr || zatca?.sellerNameAr || null,
-          vatNumber: settings?.vatNumber || zatca?.vatNumber || null,
-          crNumber: settings?.crNumber ?? null,
-          logoUrl: settings?.logoUrl ?? null,
-          headerUrl: settings?.invoiceHeaderUrl ?? null,
-          footerUrl: settings?.invoiceFooterUrl ?? null,
-          stampUrl: settings?.invoiceStampUrl ?? null,
-          address: settings?.companyAddress ?? null,
-          phone: settings?.companyPhone ?? null,
-          email: settings?.companyEmail ?? null,
-          website: settings?.companyWebsite ?? null,
-        }),
-        banks: banks.map((b) => ({ name: b.bank_name || b.account.name, accountNumber: b.account_number, iban: b.iban })),
+        customer: printedCustomer(invoice.customer),
+        company,
+        banks,
         // One row per quotation or truck, in the quotation's words; the same rows ZATCA gets
         lines: printed.rows.map((r) => ({ date: r.day, description: r.description, awb: r.awb, rate: r.rate, quantity: r.quantity, taxRate: r.taxRate, taxAmount: r.taxAmount, amount: r.amount })),
         period: printed.period,
-        timezone: settings?.timezone || 'Asia/Riyadh',
+        timezone,
       },
       res,
     );
@@ -1286,6 +1259,96 @@ export const getCreditNote = async (req: Request, res: Response) => {
     res.json({ success: true, data: creditNoteOut(note) });
   } catch (error: any) {
     sendAccountingError(res, error, 'load credit note');
+  }
+};
+
+/** GET /invoices/credit-notes/:noteId/pdf — the tax credit note, on the same form as the tax invoice. */
+export const getCreditNotePdf = async (req: Request, res: Response) => {
+  try {
+    const note = await prisma.creditNote.findUnique({
+      where: { id: String(req.params.noteId) },
+      include: { lines: true, invoice: { select: { ref_id: true, currency: true, tax_rate: true, customer: true } } },
+    });
+    if (!note) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Credit note not found' } });
+    const [{ company, currency, timezone }, banks] = await Promise.all([loadCompanyLetterhead(), loadPrintedBanks()]);
+    const against = note.invoice.ref_id;
+    pdfHeaders(res, `tax-credit-note-${note.ref_id ?? 'note'}`);
+    renderTaxInvoicePdf(
+      {
+        kind: 'creditNote',
+        invoice: {
+          number: note.ref_id ?? '',
+          status: note.status,
+          invoiceDate: note.credit_date,
+          dueDate: note.credit_date,
+          poNumber: null,
+          againstInvoice: against,
+          currency: note.invoice.currency || currency,
+          subtotal: Number(note.subtotal),
+          taxAmount: Number(note.tax_amount),
+          total: Number(note.total_amount),
+          taxRate: Number(note.lines.find((l) => Number(l.tax_rate) > 0)?.tax_rate ?? note.invoice.tax_rate),
+          notes: note.reason,
+          issuedAt: note.createdAt,
+          zatcaQr: note.zatca_qr,
+        },
+        customer: printedCustomer(note.invoice.customer),
+        company,
+        banks,
+        lines: note.lines.map((l) => ({
+          date: note.credit_date,
+          description: `${l.description}${against ? ` (Against ${against})` : ''}`,
+          awb: null,
+          rate: Number(l.amount),
+          quantity: 1,
+          taxRate: Number(l.tax_rate),
+          taxAmount: Number(l.tax_amount),
+          amount: Number(l.amount),
+        })),
+        timezone,
+      },
+      res,
+    );
+  } catch (error: any) {
+    if (res.headersSent) { logger.error({ err: error }, 'Failed to build credit note PDF'); res.end(); } else sendAccountingError(res, error, 'build the credit note PDF');
+  }
+};
+
+/** GET /invoices/refunds/:refundId/pdf — payment voucher for a customer refund. */
+export const getRefundPdf = async (req: Request, res: Response) => {
+  try {
+    const refund = await prisma.customerRefund.findUnique({
+      where: { id: String(req.params.refundId) },
+      include: { account: { select: { name: true } }, creditNote: { select: { ref_id: true, invoice: { select: { ref_id: true, currency: true, customer: { select: { name: true } } } } } } },
+    });
+    if (!refund) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Refund not found' } });
+    const { company, currency, timezone } = await loadCompanyLetterhead();
+    const inv = refund.creditNote.invoice;
+    pdfHeaders(res, `refund-voucher-${refund.ref_id ?? 'refund'}`);
+    renderVoucherPdf(
+      {
+        titleEn: 'REFUND VOUCHER',
+        titleAr: 'سند استرداد',
+        number: refund.ref_id ?? '',
+        date: dashDay(refund.refund_date, timezone),
+        rows: [
+          ['Paid to', inv.customer.name],
+          ['Paid from', refund.account.name],
+          ['Method', refund.payment_method],
+          ['Reference', refund.reference],
+          ['Against', `Credit note ${refund.creditNote.ref_id ?? ''}${inv.ref_id ? `, invoice ${inv.ref_id}` : ''}`],
+        ],
+        amount: Number(refund.amount),
+        currency: inv.currency || currency,
+        notes: refund.notes,
+        signatures: ['Prepared by', 'Approved by', 'Received by (customer)'],
+        voided: refund.status === 'Void',
+        company,
+      },
+      res,
+    );
+  } catch (error: any) {
+    if (res.headersSent) { logger.error({ err: error }, 'Failed to build refund voucher PDF'); res.end(); } else sendAccountingError(res, error, 'build the refund voucher');
   }
 };
 

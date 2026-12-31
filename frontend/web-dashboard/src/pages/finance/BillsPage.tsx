@@ -292,7 +292,7 @@ export default function BillsPage() {
           subtitle="MERCON Logistics Bills Ledger"
           filteredData={bills}
           columns={BILLS_EXPORT_COLUMNS}
-          formats={['xlsx', 'csv']}
+          formats={['xlsx', 'pdf']}
           totalCount={pagination.total}
         />
 

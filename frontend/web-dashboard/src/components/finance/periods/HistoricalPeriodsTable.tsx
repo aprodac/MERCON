@@ -117,10 +117,10 @@ export function HistoricalPeriodsTable({
         description="Choose export format and settings."
         fileNamePrefix="accounting_periods"
         sheetName="Accounting Periods"
-        subtitle="MERCON Logistics Accounting Periods"
+        subtitle="Every accounting period and its status"
         filteredData={periods}
         columns={ACCOUNTING_PERIODS_EXPORT_COLUMNS}
-        formats={['xlsx', 'csv']}
+        formats={['xlsx', 'pdf']}
       />
     </>
   );

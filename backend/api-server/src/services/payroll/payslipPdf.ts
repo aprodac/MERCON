@@ -3,7 +3,7 @@
  * right to left: pdfkit shapes each word but drops the spaces between Arabic words (taxInvoicePdf.ts).
  */
 import PDFDocument from 'pdfkit';
-import { fontFile, localImage } from '../taxInvoicePdf';
+import { fontFile, localImage } from '../letterheadKit';
 
 export interface Payslip {
   name: string;

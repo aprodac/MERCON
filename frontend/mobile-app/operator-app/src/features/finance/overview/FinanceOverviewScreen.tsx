@@ -59,6 +59,7 @@ export default function FinanceOverviewScreen() {
                 <OutlookSteps o={d.outlook} />
                 <Text style={[st.small, { marginTop: 10 }]}>
                   {d.outlook.late_customers > 0 ? `Another ${signed(d.outlook.late_customers)} is already late from customers. It is not counted, as it may not come.` : 'If customers pay on their due date.'}
+                  {' Salaries, fuel, rent and VAT not yet entered as bills are not counted, so expect less.'}
                 </Text>
               </>
             ) : <Text style={rs.empty}>Add a bank or cash account to see this.</Text>}

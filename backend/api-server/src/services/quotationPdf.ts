@@ -5,11 +5,9 @@
  * validity. Internal figures (driver pay, margin, usage) are never printed:
  * this document is sent to the customer.
  */
-import fs from 'fs';
-import path from 'path';
 import PDFDocument from 'pdfkit';
 import { formatQuotationRef, lineTypeLabel, normalizeBillingTypeToken, normalizeLineTypeToken } from '@mercon/shared-types';
-import { getUploadDir } from '../middlewares/upload';
+import { letterheadKit, type LetterheadCompany } from './letterheadKit';
 
 export interface PdfQuotation {
   quotation_number: number | null;
@@ -28,7 +26,7 @@ export interface PdfQuotation {
 
 export interface PdfInput {
   title: string;
-  settings: { companyLegalName: string; vatNumber: string | null; crNumber: string | null; logoUrl: string | null };
+  company: LetterheadCompany;
   customer: { name: string; logo_url: string | null };
   quotations: PdfQuotation[];
   timezone: string;
@@ -38,18 +36,6 @@ const INK = '#3E3C3D';
 const MUTED = '#6B6B76';
 const BRAND = '#FA634E';
 const LINE = '#E4E4E8';
-
-/** An uploaded image (`/uploads/x.png`) as a local file pdfkit can embed, or null. */
-function localImage(url: string | null): string | null {
-  if (!url) return null;
-  const m = /\/uploads\/(?:s\/\d+\/[A-Za-z0-9_-]+\/)?([A-Za-z0-9._~ -]+)$/.exec(url.split('?')[0]);
-  if (!m || m[1].includes('..') || !/\.(png|jpe?g)$/i.test(m[1])) return null;
-  for (const dir of [getUploadDir(), path.resolve(process.cwd(), 'uploads')]) {
-    const file = path.join(dir, m[1]);
-    if (fs.existsSync(file)) return file;
-  }
-  return null;
-}
 
 const titleCase = (s: string) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
 
@@ -76,22 +62,17 @@ function day(d: Date | null, tz: string) {
 
 /** Writes the PDF to `out` (an HTTP response or file stream) and ends it. */
 export function renderQuotationPdf(input: PdfInput, out: NodeJS.WritableStream) {
-  const doc = new PDFDocument({ size: 'A4', margin: 40, info: { Title: input.title, Author: input.settings.companyLegalName } });
+  const doc = new PDFDocument({ size: 'A4', margin: 40, info: { Title: input.title, Author: input.company.nameEn } });
   doc.pipe(out);
   const left = doc.page.margins.left;
   const width = doc.page.width - left - doc.page.margins.right;
 
-  // Letterhead
-  const logo = localImage(input.settings.logoUrl);
-  let y = doc.y;
-  if (logo) {
-    try { doc.image(logo, left, y, { fit: [90, 44] }); } catch { /* unreadable image: letterhead without it */ }
-  }
-  doc.fillColor(INK).font('Helvetica-Bold').fontSize(13).text(input.settings.companyLegalName, left, y, { width, align: 'right' });
-  const ids = [input.settings.vatNumber && `VAT ${input.settings.vatNumber}`, input.settings.crNumber && `CR ${input.settings.crNumber}`].filter(Boolean).join('   ·   ');
-  if (ids) doc.font('Helvetica').fontSize(9).fillColor(MUTED).text(ids, left, doc.y + 2, { width, align: 'right' });
-  y = Math.max(doc.y, y + (logo ? 48 : 16)) + 14;
-  doc.moveTo(left, y).lineTo(left + width, y).lineWidth(2).strokeColor(BRAND).stroke();
+  const kit = letterheadKit(doc, input.company);
+  const bottom = doc.page.height - kit.footerH() - 12;
+  // The artwork is placed on an absolute spot: keep pdfkit from starting a page of its own for it
+  const letterhead = () => { const m = doc.page.margins.bottom; doc.page.margins.bottom = 0; kit.header(); kit.footer(); doc.page.margins.bottom = m; };
+  letterhead();
+  let y = kit.headerH;
 
   // Title + customer
   doc.font('Helvetica-Bold').fontSize(20).fillColor(INK).text(input.title, left, y + 16);
@@ -137,9 +118,10 @@ export function renderQuotationPdf(input: PdfInput, out: NodeJS.WritableStream) 
     };
     doc.font('Helvetica').fontSize(9.5);
     const h = Math.max(...cols.map((c) => doc.heightOfString(cells[c.key], { width: c.w - 12 }))) + 14;
-    if (y + h > doc.page.height - doc.page.margins.bottom - 30) {
+    if (y + h > bottom) {
       doc.addPage();
-      y = header(doc.page.margins.top);
+      letterhead();
+      y = header(kit.headerH + 8);
     }
     let x = left;
     for (const c of cols) {

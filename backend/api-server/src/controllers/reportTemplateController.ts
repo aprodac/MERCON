@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { logger } from '../utils/logger';
 import { prisma } from '../db';
 import ExcelJS from 'exceljs';
+import { addExcelLetterhead } from '../services/excelLetterhead';
+import { loadCompanyLetterhead } from '../services/companyLetterhead';
 import {
   LINE_TYPES,
   REPORT_FIELDS_BY_SOURCE,
@@ -61,31 +63,34 @@ async function buildStandardWorkbook(opts: {
   totals?: boolean;
 }) {
   const { fields, rows } = opts;
+  const { company } = await loadCompanyLetterhead();
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'MERCON Logistics Platform';
+  wb.creator = company.nameEn;
   wb.created = new Date();
   const ws = wb.addWorksheet('Export', {
-    views: [{ state: 'frozen', ySplit: 4 }],
+    views: [{ state: 'frozen', ySplit: 5 }],
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
   const cols = Math.max(1, fields.length);
   const thin = (argb: string) => ({ style: 'thin' as const, color: { argb } });
 
-  ws.mergeCells(1, 1, 1, cols);
-  const title = ws.getCell(1, 1);
+  // Row 1 is the letterhead
+  ws.mergeCells(2, 1, 2, cols);
+  const title = ws.getCell(2, 1);
   title.value = opts.title;
   title.font = { name: 'Calibri', size: 16, bold: true, color: { argb: XL.ink } };
-  title.alignment = { vertical: 'middle' };
-  ws.getRow(1).height = 26;
+  title.alignment = { vertical: 'middle', horizontal: 'center' };
+  ws.getRow(2).height = 26;
 
-  ws.mergeCells(2, 1, 2, cols);
-  const sub = ws.getCell(2, 1);
-  sub.value = [opts.subtitle, `${rows.length} record${rows.length === 1 ? '' : 's'}`, 'MERCON Logistics Platform'].filter(Boolean).join(' · ');
+  ws.mergeCells(3, 1, 3, cols);
+  const sub = ws.getCell(3, 1);
+  sub.value = [opts.subtitle, `${rows.length} record${rows.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
   sub.font = { name: 'Calibri', size: 10, italic: true, color: { argb: XL.subtle } };
-  ws.getRow(2).height = 16;
-  ws.getRow(3).height = 6;
+  sub.alignment = { horizontal: 'center' };
+  ws.getRow(3).height = 16;
+  ws.getRow(4).height = 6;
 
-  const head = ws.getRow(4);
+  const head = ws.getRow(5);
   fields.forEach((f, i) => {
     const c = head.getCell(i + 1);
     c.value = f.label;
@@ -112,7 +117,7 @@ async function buildStandardWorkbook(opts: {
   };
 
   rows.forEach((row, r) => {
-    const line = ws.getRow(5 + r);
+    const line = ws.getRow(6 + r);
     fields.forEach((f, i) => {
       const c = line.getCell(i + 1);
       c.value = valueOf(row, f);
@@ -124,7 +129,7 @@ async function buildStandardWorkbook(opts: {
 
   const money = fields.map((f, i) => (f.type === 'money' ? i : -1)).filter((i) => i >= 0);
   if (opts.totals && rows.length && money.length) {
-    const line = ws.getRow(5 + rows.length);
+    const line = ws.getRow(6 + rows.length);
     fields.forEach((f, i) => {
       const c = line.getCell(i + 1);
       if (money.includes(i)) c.value = rows.reduce((sum, row) => sum + (Number((row as Record<string, unknown>)[f.key]) || 0), 0);
@@ -146,7 +151,8 @@ async function buildStandardWorkbook(opts: {
     }
     ws.getColumn(i + 1).width = Math.min(40, Math.max(10, width + 3));
   });
-  if (fields.length) ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: fields.length } };
+  if (fields.length) ws.autoFilter = { from: { row: 5, column: 1 }, to: { row: 5, column: fields.length } };
+  addExcelLetterhead(wb, ws, cols, company);
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 

@@ -3,6 +3,10 @@ import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { parseReportDateRange } from './financeReportsController';
 import { computeARAgeing } from './ageingReportsController';
+import { invoicePeriods } from '../utils/invoicePeriod';
+import { loadCompanyLetterhead, pdfHeaders } from '../services/companyLetterhead';
+import { renderTablePdf, type TablePdfRow } from '../services/tablePdf';
+import { dayParts, dashDay } from '../services/letterheadKit';
 
 /**
  * Customer statement of account (Tally "Ledger" / Zoho "Customer statement").
@@ -21,6 +25,9 @@ export interface StatementLine {
   description: string;
   debit: number;
   credit: number;
+  /** What the movement was for, as printed on the statement: "Trips November-2026". */
+  remarks: string;
+  payment_method: string | null;
   running_balance: number;
   document_id: string;
 }
@@ -33,9 +40,21 @@ interface Movement {
   debit: number;
   credit: number;
   document_id: string;
+  remarks?: string;
+  payment_method?: string | null;
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+/** "Trips November-2026" when they are all in one month, else the first and last day. */
+function periodText(p?: { trips_from: string | null; trips_to: string | null }): string {
+  if (!p?.trips_from || !p.trips_to) return '';
+  const [y, m] = p.trips_from.split('-');
+  if (p.trips_to.startsWith(`${y}-${m}-`)) return `Trips ${MONTHS[Number(m) - 1]}-${y}`;
+  const day = (d: string) => d.split('-').reverse().join('-');
+  return `Trips ${day(p.trips_from)} to ${day(p.trips_to)}`;
+}
 
 /** Every receivable movement for one customer up to `to` (inclusive), oldest first. */
 async function loadMovements(customerId: string, to: Date): Promise<Movement[]> {
@@ -48,6 +67,7 @@ async function loadMovements(customerId: string, to: Date): Promise<Movement[]> 
     },
   });
 
+  const periods = await invoicePeriods(invoices.map((i) => i.id));
   const movements: Movement[] = [];
   for (const inv of invoices) {
     // A void only exists on the books if the invoice was issued (it has a journal entry)
@@ -63,6 +83,7 @@ async function loadMovements(customerId: string, to: Date): Promise<Movement[]> 
       debit: total,
       credit: 0,
       document_id: inv.id,
+      remarks: periodText(periods.get(inv.id)) || inv.po_number || inv.notes?.split('\n')[0].slice(0, 90) || '',
     });
 
     for (const p of inv.payments) {
@@ -74,6 +95,8 @@ async function loadMovements(customerId: string, to: Date): Promise<Movement[]> 
         debit: 0,
         credit: Number(p.amount || 0),
         document_id: inv.id,
+        remarks: `Payment received for ${ref ?? 'invoice'}${p.reference ? ` (${p.reference})` : ''}`,
+        payment_method: p.payment_method,
       });
     }
 
@@ -119,7 +142,7 @@ async function loadMovements(customerId: string, to: Date): Promise<Movement[]> 
   // Voids carry no reversal date of their own here: voidedAt is when it happened on the books.
   for (const n of notes) {
     const total = Number(n.total_amount || 0);
-    movements.push({ date: n.credit_date, type: 'CreditNote', ref: n.ref_id, description: `Credit note ${n.ref_id ?? ''} on ${n.invoice?.ref_id ?? 'invoice'}: ${n.reason}`.replace(/\s+/g, ' '), debit: 0, credit: total, document_id: n.invoiceId });
+    movements.push({ date: n.credit_date, type: 'CreditNote', ref: n.ref_id, description: `Credit note ${n.ref_id ?? ''} on ${n.invoice?.ref_id ?? 'invoice'}: ${n.reason}`.replace(/\s+/g, ' '), debit: 0, credit: total, document_id: n.invoiceId, remarks: `Credit note: ${n.reason}${n.invoice?.ref_id ? ` (against ${n.invoice.ref_id})` : ''}` });
     if (n.status === 'Void' && n.voidedAt && n.voidedAt <= to) {
       movements.push({ date: n.voidedAt, type: 'CreditNoteVoided', ref: n.ref_id, description: `Credit note ${n.ref_id ?? ''} voided`.trim(), debit: total, credit: 0, document_id: n.invoiceId });
     }
@@ -162,6 +185,8 @@ export async function buildCustomerStatement(customerId: string, dateFrom?: stri
       type: m.type,
       ref: m.ref,
       description: m.description,
+      remarks: m.remarks ?? m.description,
+      payment_method: m.payment_method ?? null,
       debit: round2(m.debit),
       credit: round2(m.credit),
       running_balance: round2(running),
@@ -235,5 +260,79 @@ export const getCustomerStatementLedger = async (req: Request, res: Response) =>
   } catch (error: any) {
     logger.error({ err: error }, 'Failed to build customer statement');
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
+  }
+};
+
+const VOUCHER_TYPE: Record<StatementLineType, string> = {
+  Invoice: 'Sales Invoice',
+  Payment: 'Payment Slip',
+  AdvanceApplied: 'Advance Applied',
+  InvoiceVoided: 'Invoice Voided',
+  CreditNote: 'Credit Note',
+  CreditNoteVoided: 'Credit Note Voided',
+  Refund: 'Refund',
+  RefundVoided: 'Refund Voided',
+};
+
+/** The statement as the rows of the printed sheet: opening balance, each movement, closing balance. */
+export function statementRows(data: NonNullable<Awaited<ReturnType<typeof buildCustomerStatement>>>, timezone: string): TablePdfRow[] {
+  const day = (iso: string) => { const p = dayParts(new Date(iso), timezone); return `${Number(p.d)}-${Number(p.m)}-${p.y}`; };
+  return [
+    { cells: ['', 'Opening Balance', '', '', null, null, data.opening_balance || '0'], style: 'strong' },
+    ...data.lines.map((l): TablePdfRow => ({
+      cells: [
+        day(l.date),
+        l.type === 'Payment' ? l.payment_method || 'Payment' : l.ref,
+        VOUCHER_TYPE[l.type],
+        l.remarks,
+        l.debit || null,
+        l.credit || null,
+        l.running_balance,
+      ],
+      ...(l.type === 'CreditNote' ? { style: 'strong' as const } : {}),
+    })),
+    { cells: ['Closing Balance', null, null, null, null, null, data.closing_balance], style: 'total', span: 6 },
+  ];
+}
+
+/** GET /finance/reports/customer-statement/pdf — the statement of account on the company's letterhead, stamped. */
+export const getCustomerStatementPdf = async (req: Request, res: Response) => {
+  try {
+    const customerId = String(req.query.customer_id || '');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(customerId)) {
+      return res.status(400).json({ success: false, error: { code: 'INVALID_CUSTOMER_ID', message: 'customer_id is required' } });
+    }
+    const [data, { company, currency, timezone }] = await Promise.all([
+      buildCustomerStatement(customerId, req.query.date_from ? String(req.query.date_from) : undefined, req.query.date_to ? String(req.query.date_to) : undefined),
+      loadCompanyLetterhead(),
+    ]);
+    if (!data) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Customer not found' } });
+    const to = dashDay(new Date(data.date_to), timezone);
+    pdfHeaders(res, `SOA-${data.customer.name}-${to}`);
+    await renderTablePdf(
+      {
+        title: `SOA ${data.customer.name}`,
+        subtitle: data.date_from ? `${dashDay(new Date(data.date_from), timezone)} to ${to}` : `Up to ${to}`,
+        columns: [
+          { label: 'Date', kind: 'date' },
+          { label: 'Invoice No', align: 'center' },
+          { label: 'Voucher Type', align: 'center' },
+          { label: 'Remarks', align: 'center' },
+          { label: `Debit (${currency})`, kind: 'money' },
+          { label: `Credit (${currency})`, kind: 'money' },
+          { label: `Balance (${currency})`, kind: 'money' },
+        ],
+        rows: statementRows(data, timezone),
+        orientation: 'portrait',
+        stamp: true,
+        company,
+        timezone,
+      },
+      res,
+    );
+  } catch (error: any) {
+    logger.error({ err: error }, 'Failed to build the statement PDF');
+    if (!res.headersSent) res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to build the PDF' } });
+    else res.end();
   }
 };
