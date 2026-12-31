@@ -1,22 +1,24 @@
 # Training videos: which pages have one
 
-As of 31 December 2026, from the 25 videos on the Learning page of mercon.tech.
+As of 31 December 2026, from the 36 videos for the Learning page: 25 for the web dashboard, 11 for the operator app.
 
 | | Videos | Pages | With a video | Without |
 |---|---|---|---|---|
-| Web dashboard | 14 | 63 | 21 | 42 |
+| Web dashboard | 25 | 63 | 19 | 44 |
 | Operator app | 11 | 40 | 16 | 24 |
 
-“Yes” means a video shows in Help on that page. A video can cover several pages, and may show only part of a page.
+“Yes” means a video shows in Help on that page. On the web dashboard each video is about one page only.
 
 ## Needs a new recording
 
-These still play, but the page has changed since they were recorded (18 November 2026). Marked 🔄 below.
+| Page | Why |
+|---|---|
+| Invoices: choosing the accounts (Setup) | The old recording shows the page before it changed on 31 December, so it was left out |
+| Advances | “Give a driver an advance” still plays, but the New advance form is shorter now |
+| Payables | The old supplier bills video never showed this page |
+| Trips | The old video only passed through it on the way to an invoice |
 
-| Video | What is out of date | New video should show |
-|---|---|---|
-| Finance 4: Invoice from trips | Old Invoices page: no Ready to bill card or Bill a month; “Save and issue” is now “Approve” | New invoice, add trips, approve, send it, record a full and a part payment |
-| Finance 5: Bulk invoicing and customer payments | Old “Create invoices” button and panel, now Bill a month | Ready to bill, pick the month, Monthly or Extra and the customers, check the drafts, approve |
+“Finance 4” and “Finance 5: Bulk invoicing” are replaced by “Invoices: bill, approve, send, get paid”.
 
 ## Web dashboard
 
@@ -33,7 +35,7 @@ Every page that can have a video, including pages only some people see and pages
 | Page | Video | Which one |
 |---|---|---|
 | Live map | ❌ No | – |
-| Trips | ✅ Yes | From trip to QR invoice (1:32) |
+| Trips | ❌ No | – |
 | Check timestamp | ❌ No | – |
 | Not recorded | ❌ No | – |
 | Orders | ❌ No | – |
@@ -57,48 +59,48 @@ Every page that can have a video, including pages only some people see and pages
 
 | Page | Video | Which one |
 |---|---|---|
-| Invoices | ✅ Yes | Finance 2: Periods and posting rules (1:40)<br>🔄 Finance 4: Invoice from trips (1:43)<br>🔄 Finance 5: Bulk invoicing and customer payments (1:29)<br>From trip to QR invoice (1:32)<br>Fill in a customer's invoice details (1:38) |
+| Invoices | ✅ Yes | Invoices: bill, approve, send, get paid (3:28)<br>From trip to QR invoice (1:32) |
 | Credit notes & refunds | ❌ No | – |
-| Receivables | ✅ Yes | 🔄 Finance 5: Bulk invoicing and customer payments (1:29)<br>Finance 10: Financial statements (1:42) |
+| Receivables | ✅ Yes | Record what customers pay (0:53)<br>See who owes you, and how late (0:09) |
 
 ### Finance: Purchases
 
 | Page | Video | Which one |
 |---|---|---|
-| Bills | ✅ Yes | Finance 7: Supplier bills (1:19) |
-| Expenses | ✅ Yes | Finance 2: Periods and posting rules (1:40)<br>Finance 6: Expenses (1:36)<br>Finance 8: Cash, driver advances and payables (1:14) |
-| Driver pay | ✅ Yes | Finance 12: Driver payouts (3:10) |
+| Bills | ✅ Yes | Supplier bills (1:19) |
+| Expenses | ✅ Yes | Accounts behind your expenses (0:33)<br>Pay an expense that is still open (0:14)<br>Expenses (1:36) |
+| Driver pay | ✅ Yes | Driver payouts (3:10) |
 | Supplier credits | ❌ No | – |
-| Payables | ✅ Yes | Finance 7: Supplier bills (1:19) |
+| Payables | ❌ No | – |
 
 ### Finance: Banking
 
 | Page | Video | Which one |
 |---|---|---|
-| Bank accounts | ✅ Yes | Finance 3: Bank, cash and opening capital (1:50) |
-| Contra entries | ✅ Yes | Finance 8: Cash, driver advances and payables (1:14) |
+| Bank accounts | ✅ Yes | Add your bank account and cash box (0:53) |
+| Contra entries | ✅ Yes | Take cash out of the bank (0:24) |
 | Reconciliation | ❌ No | – |
-| Advances | ✅ Yes | Finance 8: Cash, driver advances and payables (1:14)<br>Finance 12: Driver payouts (3:10) |
+| Advances | ✅ Yes | Give a driver an advance (0:28) |
 
 ### Finance: Accounting
 
 | Page | Video | Which one |
 |---|---|---|
-| Journal entries | ✅ Yes | Finance 3: Bank, cash and opening capital (1:50)<br>Finance 9: Trip profit, journals and ledger (1:24) |
-| General ledger | ✅ Yes | Finance 9: Trip profit, journals and ledger (1:24) |
-| Chart of accounts | ✅ Yes | Finance 1: Chart of accounts (1:11) |
-| Period close | ✅ Yes | Finance 2: Periods and posting rules (1:40)<br>Finance 11: Month-end close (1:03) |
+| Journal entries | ✅ Yes | Add a journal entry: the owners' money (0:42)<br>Read the journal entries (0:24) |
+| General ledger | ✅ Yes | Read the general ledger (0:21) |
+| Chart of accounts | ✅ Yes | Chart of accounts (1:11) |
+| Period close | ✅ Yes | Open the accounting periods (0:34)<br>Month-end close (1:03) |
 
 ### Finance: Reports
 
 | Page | Video | Which one |
 |---|---|---|
-| Profit & loss | ✅ Yes | Finance 10: Financial statements (1:42) |
-| Balance sheet | ✅ Yes | Finance 10: Financial statements (1:42) |
-| Trial balance | ✅ Yes | Finance 10: Financial statements (1:42) |
-| Trip profitability | ✅ Yes | Finance 9: Trip profit, journals and ledger (1:24) |
-| VAT return | ✅ Yes | Finance 10: Financial statements (1:42) |
-| Cash flow | ✅ Yes | Finance 10: Financial statements (1:42) |
+| Profit & loss | ✅ Yes | Read your profit and loss (0:21) |
+| Balance sheet | ✅ Yes | Read your balance sheet (0:19) |
+| Trial balance | ✅ Yes | Check the trial balance (0:10) |
+| Trip profitability | ✅ Yes | What each trip earned (0:31) |
+| VAT return | ✅ Yes | Read your VAT return (0:13) |
+| Cash flow | ✅ Yes | Read your cash flow (0:18) |
 | Vehicle P&L | ❌ No | – |
 | Cost setup | ❌ No | – |
 
