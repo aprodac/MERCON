@@ -44,7 +44,7 @@ import {
   type DraftHeader,
   type DraftLine,
 } from '@/lib/finance/invoiceDraft';
-import { groupTrips, isPeriodNote, periodNote, type BillKind } from '@/lib/finance/billPeriod';
+import { groupTrips, isPeriodNote, periodNote, periodOf, type BillKind } from '@/lib/finance/billPeriod';
 import type { SheetResult } from '@/lib/finance/invoiceSheet';
 import { tripAmount, tripBillable, tripCharges, tripLineDescription, tripRef } from '@/lib/finance/tripBilling';
 import type { Account, Invoice } from '@mercon/shared-types';
@@ -185,6 +185,7 @@ export default function InvoiceCreatePage() {
   const onInvoice = useMemo(() => new Set(lines.filter((l) => l.tripId).map((l) => l.tripId as string)), [lines]);
   const remainingTrips = customerTrips.filter((t) => tripAmount(t) > 0 && !onInvoice.has(t.id));
   const billGroups = useMemo(() => groupTrips(customerTrips), [customerTrips]);
+  const period = useMemo(() => periodOf([...onInvoice].map((id) => tripsById.get(id)).filter(Boolean)), [onInvoice, tripsById]);
   const remaining = { count: remainingTrips.length, amount: remainingTrips.reduce((s, t) => s + tripBillable(t), 0) };
 
   // Every trip on the invoice brings its extra charges as lines of their own: ticked (billed)
@@ -588,7 +589,7 @@ export default function InvoiceCreatePage() {
             </Card>
 
             <div className="min-h-0 overflow-y-auto max-lg:overflow-visible">
-              <InvoiceEditorRail totals={totals} dueDate={dueDate} dueInDays={dueInDays} customer={position} accounts={postingAccounts} issues={issues} />
+              <InvoiceEditorRail totals={totals} period={period} dueDate={dueDate} dueInDays={dueInDays} customer={position} accounts={postingAccounts} issues={issues} />
             </div>
           </div>
         )}

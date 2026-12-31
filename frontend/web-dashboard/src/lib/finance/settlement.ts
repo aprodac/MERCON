@@ -24,6 +24,12 @@ export function invoiceDocument(inv: Invoice, today: string): AgeingDocument {
     bucket: days_overdue === 0 ? 'current' : days_overdue <= 30 ? '1-30' : days_overdue <= 60 ? '31-60' : days_overdue <= 90 ? '61-90' : '90+',
     party_id: inv.customerId,
     party_name: inv.customer?.name ?? 'Customer',
+    invoice_total: Number(inv.total_amount) || 0,
+    paid: Number(inv.paid_amount) || 0,
+    credited: Number(inv.credited_amount) || 0,
+    trips_from: inv.trips_from,
+    trips_to: inv.trips_to,
+    trip_count: inv.trip_count,
   };
 }
 

@@ -102,6 +102,16 @@ describe('recording a payment from an invoice', () => {
     expect(screen.queryByText(/more than/)).toBeNull();
   });
 
+  it('shows the months, trips and amounts of the invoice, and the months of the others', () => {
+    const nov2 = { ...nov, trips_from: '2026-10-05', trips_to: '2026-11-29', trip_count: 9 };
+    show({ documents: [nov2, dec], invoice: { ...dec, invoice_total: 800, paid: 200, credited: 100, trips_from: '2026-12-03', trips_to: '2026-12-28', trip_count: 1 } });
+    expect(screen.getByText('· December 2026')).toBeTruthy();
+    expect(screen.getByText('Trips 3 Dec – 28 Dec 2026 · 1 trip')).toBeTruthy();
+    expect(screen.getByText(/Total 800\.00 · paid 200\.00 · credited 100\.00/)).toBeTruthy();
+    fireEvent.click(screen.getByText('Add another invoice'));
+    expect(screen.getByText('· October – November 2026')).toBeTruthy();
+  });
+
   it('removes an added invoice again', () => {
     show({ invoice: dec });
     fireEvent.click(screen.getByText('Add another invoice'));

@@ -22,6 +22,7 @@ import { JournalLinesTable } from '@/components/finance/kit/JournalLinesTable';
 import { financeService } from '@/services/financeService';
 import { settingsService } from '@/services/settingsService';
 import { allocateOldestFirst, addDays, dueOn, toDateOnly, type AgeingDocument } from '@/lib/finance/ageing';
+import { periodDays, periodMonths, tripsText } from '@/lib/finance/billPeriod';
 import { appliedTotal, isOverBalance } from '@/lib/finance/settlement';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { BankAccountPicker } from './BankAccountPicker';
@@ -415,12 +416,32 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                         <div key={d.id} className="flex items-center gap-3 p-2.5 text-xs">
                           <div className="min-w-0 flex-1">
                             <p className="truncate font-medium">
-                              {d.ref_id ?? d.id.slice(0, 8)} <span className="font-normal text-muted-foreground">· {d.party_name}</span>
+                              {d.ref_id ?? d.id.slice(0, 8)}{' '}
+                              {mode === 'pay' ? (
+                                <span className="font-normal text-muted-foreground">· {d.party_name}</span>
+                              ) : (
+                                periodMonths(d) && <span className="text-brand">· {periodMonths(d)}</span>
+                              )}
                             </p>
+                            {mode === 'collect' && (
+                              <p className="text-[11px] text-muted-foreground">
+                                {periodDays(d) ? `Trips ${periodDays(d)} · ${tripsText(d.trip_count ?? 0)}` : 'No trips on this invoice'}
+                              </p>
+                            )}
                             <p className="text-[11px] text-muted-foreground">
-                              Due {formatDate(d.due_date ?? d.doc_date)} · balance <span className="fin-num">{formatMoney(d.balance)}</span>
-                              {d.days_overdue > 0 && ` · ${d.days_overdue} days overdue`}
+                              {mode === 'collect' && `Invoice date ${formatDate(d.doc_date)} · `}
+                              {mode === 'collect' ? 'due' : 'Due'} {formatDate(d.due_date ?? d.doc_date)}
+                              {mode === 'pay' && <> · balance <span className="fin-num">{formatMoney(d.balance)}</span></>}
+                              {d.days_overdue > 0 && <span className="text-chip-negative-fg"> · {d.days_overdue} days overdue</span>}
                             </p>
+                            {mode === 'collect' && (
+                              <p className="fin-num text-[11px] text-muted-foreground">
+                                {d.invoice_total !== undefined && `Total ${formatMoney(d.invoice_total)} · `}
+                                {(d.paid ?? 0) > 0.005 && `paid ${formatMoney(d.paid)} · `}
+                                {(d.credited ?? 0) > 0.005 && `credited ${formatMoney(d.credited)} · `}
+                                <span className="font-medium text-foreground">balance {formatMoney(d.balance)}</span>
+                              </p>
+                            )}
                             {mode === 'collect' && isOverBalance(d, amounts) && (
                               <p className="text-[11px] text-chip-negative-fg">This invoice only owes {formatMoney(d.balance)}.</p>
                             )}
@@ -461,7 +482,10 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                             <button key={d.id} type="button" onClick={() => addInvoice(d)} className="flex w-full items-center justify-between gap-3 p-2.5 text-left text-xs hover:bg-muted/40">
                               <span className="min-w-0">
                                 <span className="font-medium">{d.ref_id ?? d.id.slice(0, 8)}</span>
-                                <span className="text-muted-foreground"> · due {formatDate(d.due_date ?? d.doc_date)}</span>
+                                {periodMonths(d) && <span className="font-medium text-brand"> · {periodMonths(d)}</span>}
+                                <span className="block text-[11px] text-muted-foreground">
+                                  {periodDays(d) ? `Trips ${periodDays(d)} · ${tripsText(d.trip_count ?? 0)}` : 'No trips'} · due {formatDate(d.due_date ?? d.doc_date)}
+                                </span>
                               </span>
                               <span className="fin-num">{formatMoney(d.balance)}</span>
                             </button>

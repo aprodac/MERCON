@@ -9,9 +9,9 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { BillPeriodPicker } from '@/components/finance/invoices/BillPeriodPicker';
-import { ALL_MONTHS, billMonths, defaultMonth, pickGroups, type BillKind } from '@/lib/finance/billPeriod';
+import { ALL_MONTHS, billMonths, defaultMonth, pickGroups, tripDay, type BillKind } from '@/lib/finance/billPeriod';
 import type { BillGroup } from '@/services/financeService';
-import { formatMoney } from '@/lib/finance/format';
+import { formatDate, formatMoney } from '@/lib/finance/format';
 import { billedLines, lineFigures, type DraftLine } from '@/lib/finance/invoiceDraft';
 import { tripDestination, tripOrigin, tripRef } from '@/lib/finance/tripBilling';
 import { cn } from '@/lib/utils';
@@ -282,7 +282,7 @@ export function InvoiceLinesTable({
                         </div>
                         {trip && (
                           <p className="truncate text-[11px] text-muted-foreground">
-                            {tripOrigin(trip)} → {tripDestination(trip)}
+                            {tripDay(trip) && `${formatDate(tripDay(trip))} · `}{tripOrigin(trip)} → {tripDestination(trip)}
                           </p>
                         )}
                       </div>

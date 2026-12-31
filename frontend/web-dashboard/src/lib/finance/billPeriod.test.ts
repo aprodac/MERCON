@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_MONTHS, billMonths, defaultMonth, groupTrips, isPeriodNote, periodNote, pickGroups, pickTrips } from './billPeriod';
+import { ALL_MONTHS, billMonths, defaultMonth, groupTrips, isPeriodNote, periodDays, periodMonths, periodNote, periodOf, pickGroups, pickTrips } from './billPeriod';
 
 const trip = (id: string, start: string, type: string | null, amount = 100, charges: number[] = []) => ({ id, actual_start: start, operation_type: type, billing_amount: amount, charges: charges.map((a, i) => ({ id: `${id}${i}`, amount: a, rate: a, quantity: 1 })) });
 const groups = groupTrips([
@@ -42,5 +42,24 @@ describe('billing a month', () => {
     expect(periodNote(ALL_MONTHS, 'Extra')).toBeNull();
     expect(isPeriodNote(periodNote('2026-12', 'all') as string)).toBe(true);
     expect(isPeriodNote('Trips of December 2026, gate 4')).toBe(false);
+  });
+});
+
+describe('the days an invoice covers', () => {
+  const p = (trips_from: string | null, trips_to: string | null) => ({ trips_from, trips_to });
+  it('says the month, or from which month to which', () => {
+    expect(periodMonths(p('2026-12-03', '2026-12-28'))).toBe('December 2026');
+    expect(periodMonths(p('2026-10-03', '2026-12-28'))).toBe('October – December 2026');
+    expect(periodMonths(p('2026-11-03', '2027-01-02'))).toBe('November 2026 – January 2027');
+    expect(periodMonths(p(null, null))).toBeNull();
+  });
+  it('says the first and last day', () => {
+    expect(periodDays(p('2026-12-03', '2026-12-28'))).toBe('3 Dec – 28 Dec 2026');
+    expect(periodDays(p('2026-12-03', '2026-12-03'))).toBe('3 Dec 2026');
+    expect(periodDays(p('2026-12-30', '2027-01-02'))).toBe('30 Dec 2026 – 2 Jan 2027');
+  });
+  it('reads it from trips, on the day they loaded in Riyadh', () => {
+    expect(periodOf([trip('x', '2026-11-30T21:30:00Z', null), trip('y', '2026-12-05T08:00:00Z', null)])).toEqual({ trips_from: '2026-12-01', trips_to: '2026-12-05', trip_count: 2 });
+    expect(periodOf([])).toEqual({ trips_from: null, trips_to: null, trip_count: 0 });
   });
 });

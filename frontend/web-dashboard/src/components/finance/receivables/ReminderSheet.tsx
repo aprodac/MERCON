@@ -13,6 +13,7 @@ import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
 import { SegmentedControl } from '@/components/finance/kit/SegmentedControl';
 import { BucketChip } from '@/lib/finance/chips';
 import { dueOn, sumBalance, type AgeingDocument } from '@/lib/finance/ageing';
+import { periodMonths } from '@/lib/finance/billPeriod';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { REMINDER_TONES, buildReminder, reminderSubject, suggestTone, type ReminderTone } from '@/lib/finance/reminders';
 import { mailtoLink, whatsAppLink } from '@/lib/share';
@@ -128,7 +129,7 @@ export function ReminderSheet({
                   <Checkbox checked={selected.has(d.id)} onCheckedChange={(c) => toggle(d.id, c === true)} />
                   <span className="min-w-0 flex-1">
                     <span className="font-medium">{d.ref_id ?? d.id.slice(0, 8)}</span>
-                    <span className="text-muted-foreground"> · due {formatDate(dueOn(d))}</span>
+                    <span className="text-muted-foreground">{periodMonths(d) && ` · ${periodMonths(d)}`} · due {formatDate(dueOn(d))}</span>
                   </span>
                   <BucketChip bucket={d.bucket} />
                   <span className="fin-num w-24 text-right font-medium">{formatMoney(d.balance)}</span>

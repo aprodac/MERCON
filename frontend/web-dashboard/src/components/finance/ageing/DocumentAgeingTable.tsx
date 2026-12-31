@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { AgeingDocument } from '@/lib/finance/ageing';
+import { periodDays, periodMonths, tripsText } from '@/lib/finance/billPeriod';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { BucketChip } from '@/lib/finance/chips';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -67,7 +68,12 @@ export function DocumentAgeingTable({
               <td className={td}>
                 <Checkbox aria-label={`Select ${d.ref_id ?? d.id}`} checked={selected.has(d.id)} onCheckedChange={(c) => toggle(d.id, !!c)} />
               </td>
-              <td className={cn(td, 'font-medium text-foreground')}>{d.ref_id ?? d.id.slice(0, 8)}</td>
+              <td className={cn(td, 'font-medium text-foreground')}>
+                {d.ref_id ?? d.id.slice(0, 8)}
+                {periodMonths(d) && (
+                  <span className="block whitespace-nowrap text-[11px] font-normal text-muted-foreground" title={`Trips ${periodDays(d)} · ${tripsText(d.trip_count ?? 0)}`}>{periodMonths(d)}</span>
+                )}
+              </td>
               <td className={cn(td, 'text-foreground')}>{d.party_name}</td>
               <td className={cn(td, 'text-muted-foreground')}>{formatDate(d.doc_date)}</td>
               <td className={cn(td, 'text-muted-foreground')}>{formatDate(d.due_date)}</td>

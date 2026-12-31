@@ -28,6 +28,13 @@ export interface AgeingDocument {
   bucket: AgeingBucket;
   party_id: string;
   party_name: string;
+  /** Invoices only: its amounts, and the days its trips cover. */
+  invoice_total?: number;
+  paid?: number;
+  credited?: number;
+  trips_from?: string | null;
+  trips_to?: string | null;
+  trip_count?: number;
 }
 
 // ── Dates (date-only strings, YYYY-MM-DD) ───────────────────────────────
@@ -57,6 +64,12 @@ export function flattenAgeingDocuments(rows: AgeingRow[], key: 'bills' | 'invoic
       bucket: d.bucket,
       party_id: r.party_id,
       party_name: r.party_name,
+      invoice_total: d.invoice_total,
+      paid: d.paid,
+      credited: d.credited,
+      trips_from: d.trips_from,
+      trips_to: d.trips_to,
+      trip_count: d.trip_count,
     })),
   );
 }

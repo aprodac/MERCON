@@ -30,6 +30,7 @@ import { customerService } from '@/services/customerService';
 import { financeService, type InvoiceListStatus, type InvoiceSort } from '@/services/financeService';
 import type { PeriodPreset } from '@/lib/finance/pnlPeriodHelpers';
 import { dueText, invoiceState, paidShare } from '@/lib/finance/invoices';
+import { periodDays, periodMonths, tripsText } from '@/lib/finance/billPeriod';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
 import { cur } from '@/lib/currency';
@@ -56,6 +57,9 @@ const SORTS: { value: InvoiceSort; label: string }[] = [
 const exportColumns: ExportColumn<Invoice>[] = [
   { id: 'ref_id', label: 'Invoice', accessor: (i) => i.ref_id ?? i.id },
   { id: 'customer', label: 'Customer', accessor: (i) => i.customer?.name ?? '' },
+  { id: 'trips_from', label: 'Trips from', accessor: (i) => (i.trips_from ? formatDate(i.trips_from) : '') },
+  { id: 'trips_to', label: 'Trips to', accessor: (i) => (i.trips_to ? formatDate(i.trips_to) : '') },
+  { id: 'trip_count', label: 'Trips', accessor: (i) => i.trip_count ?? 0 },
   { id: 'invoice_date', label: 'Invoice date', accessor: (i) => formatDate(i.invoice_date) },
   { id: 'due_date', label: 'Due date', accessor: (i) => (i.due_date ? formatDate(i.due_date) : '') },
   { id: 'status', label: 'Status', accessor: (i) => i.status },
@@ -363,7 +367,7 @@ export default function InvoicesPage() {
             </>
           }
         >
-          <table className="w-full min-w-[980px] text-left">
+          <table className="w-full min-w-[1120px] text-left">
             <thead className="sticky top-0 z-10 border-b bg-background shadow-xs">
               <tr>
                 <th className={cn(th, 'w-10')}>
@@ -371,7 +375,8 @@ export default function InvoicesPage() {
                 </th>
                 <th className={th}>Invoice</th>
                 <th className={th}>Customer</th>
-                <th className={th}>Date</th>
+                <th className={th}>Trips from – to</th>
+                <th className={th}>Invoice date</th>
                 <th className={th}>Due</th>
                 <th className={cn(th, 'text-right')}>Total</th>
                 <th className={cn(th, 'text-right')}>Balance</th>
@@ -383,12 +388,12 @@ export default function InvoicesPage() {
               {list.isLoading &&
                 Array.from({ length: 8 }, (_, i) => (
                   <tr key={i} className="border-b">
-                    <td colSpan={9} className="px-3 py-3"><div className="h-4 w-full animate-pulse rounded bg-muted" /></td>
+                    <td colSpan={10} className="px-3 py-3"><div className="h-4 w-full animate-pulse rounded bg-muted" /></td>
                   </tr>
                 ))}
               {!list.isLoading && invoices.length === 0 && (
                 <tr>
-                  <td colSpan={9} className="py-14 text-center text-xs text-muted-foreground">
+                  <td colSpan={10} className="py-14 text-center text-xs text-muted-foreground">
                     <span className="mx-auto mb-3 flex size-10 items-center justify-center rounded-full bg-muted"><ReceiptText className="size-5" /></span>
                     {search || customerId || dateFrom ? 'No invoices match these filters.' : tab === 'overdue' ? 'Nothing overdue. Nice.' : 'No invoices here yet.'}
                   </td>
@@ -397,7 +402,6 @@ export default function InvoicesPage() {
               {invoices.map((inv) => {
                 const state = invoiceState(inv, today);
                 const paid = paidShare(inv);
-                const trips = (inv as any)._count?.trips || 0;
                 return (
                   <tr
                     key={inv.id}
@@ -420,13 +424,22 @@ export default function InvoicesPage() {
                     </td>
                     <td className={td}>
                       <span className="fin-num font-semibold text-foreground">{inv.ref_id ?? inv.id.slice(0, 8)}</span>
-                      {trips > 0 && <span className="ml-1.5 text-[11px] text-muted-foreground">{trips} trip{trips === 1 ? '' : 's'}</span>}
                     </td>
                     <td className={td}>
                       <span className="flex items-center gap-2">
                         <PartyAvatar name={inv.customer?.name ?? '?'} logo={inv.customer?.logo_url} />
                         <span className="truncate font-medium text-foreground">{inv.customer?.name}</span>
                       </span>
+                    </td>
+                    <td className={cn(td, 'whitespace-nowrap')}>
+                      {periodMonths(inv) ? (
+                        <>
+                          <span className="block font-medium text-foreground">{periodMonths(inv)}</span>
+                          <span className="block text-[11px] text-muted-foreground">{periodDays(inv)} · {tripsText(inv.trip_count ?? 0)}</span>
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">No trips</span>
+                      )}
                     </td>
                     <td className={cn(td, 'whitespace-nowrap text-muted-foreground')}>{formatDate(inv.invoice_date)}</td>
                     <td className={cn(td, 'whitespace-nowrap', state === 'overdue' ? cn('font-medium', TONE_CLASSES.negative.fg) : 'text-muted-foreground')}>{dueText(inv, today)}</td>

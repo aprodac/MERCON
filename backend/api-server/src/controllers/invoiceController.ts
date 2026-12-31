@@ -13,6 +13,7 @@ import { AccountingError } from '../utils/accountingEngine';
 import { logAuditEvent } from '../services/auditService';
 import { baseInvoiceWhere, invoiceOrderBy, invoiceWhere, statusWhere } from '../utils/invoiceQuery';
 import { invoiceTotals, lineAmounts, type LineAmounts } from '../utils/invoiceMath';
+import { invoicePeriods, NO_TRIPS } from '../utils/invoicePeriod';
 import { withDetails } from '../utils/invoiceLineText';
 import { specsText, type SpecValue } from '../services/jobOrders/catalogue';
 import { renderTaxInvoicePdf, tripLineDescription } from '../services/taxInvoicePdf';
@@ -291,10 +292,11 @@ export const getInvoices = async (req: Request, res: Response) => {
     ]);
     // Logos are stored inline (base64): send each as a cacheable link
     invoices.forEach((i) => linkInlineImage(i.customer, 'customer'));
+    const periods = await invoicePeriods(invoices.map((i) => i.id));
 
     return res.json({
       success: true,
-      data: invoices,
+      data: invoices.map((i) => ({ ...i, ...(periods.get(i.id) ?? NO_TRIPS) })),
       pagination: {
         page: pageNumber,
         per_page: limit,
@@ -511,7 +513,7 @@ export const getInvoiceById = async (req: Request, res: Response) => {
       include: {
         customer: true,
         lines: {
-          include: { trip: { select: { id: true, ref_id: true, vehicle_type: true, billing_amount: true, status: true, awb_number: true, actual_start: true } } },
+          include: { trip: { select: { id: true, ref_id: true, vehicle_type: true, billing_amount: true, status: true, awb_number: true, actual_start: true, planned_start: true } } },
         },
         payments: {
           include: { account: { select: { id: true, account_code: true, name: true } } },
@@ -530,7 +532,8 @@ export const getInvoiceById = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Invoice not found' } });
     }
 
-    return res.json({ success: true, data: invoice });
+    const period = (await invoicePeriods([invoice.id])).get(invoice.id) ?? NO_TRIPS;
+    return res.json({ success: true, data: { ...invoice, ...period } });
   } catch (error: any) {
     logger.error({ err: error }, 'Failed to fetch invoice');
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });

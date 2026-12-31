@@ -1251,6 +1251,13 @@ export interface AgeingBillDetail {
   days_overdue: number;
   balance: number;
   bucket: 'current' | '1-30' | '31-60' | '61-90' | '90+';
+  /** Invoices only: what it adds up to, and the days its trips cover. */
+  invoice_total?: number;
+  paid?: number;
+  credited?: number;
+  trips_from?: string | null;
+  trips_to?: string | null;
+  trip_count?: number;
 }
 
 export interface AgeingPartyContact {

@@ -6,6 +6,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { normalizeBillingTypeToken } from '@mercon/shared-types';
 import type { BillGroup } from '@/services/financeService';
+import { formatDate } from './format';
 import { tripAmount, tripBillable, tripOperationType } from './tripBilling';
 
 export type BillKind = 'all' | 'Monthly' | 'Extra';
@@ -21,6 +22,40 @@ export const tripMonth = (t: any): string | null => {
   const start = t.actual_start ?? t.planned_start;
   return start ? riyadhDay.format(new Date(start)).slice(0, 7) : null;
 };
+/** The day a trip loaded, YYYY-MM-DD. */
+export const tripDay = (t: any): string | null => {
+  const start = t.actual_start ?? t.planned_start;
+  return start ? riyadhDay.format(new Date(start)) : null;
+};
+
+/** The days an invoice's trips cover. */
+export interface TripPeriod { trips_from?: string | null; trips_to?: string | null; trip_count?: number }
+
+/** "December 2026", "October – December 2026", "November 2026 – January 2027"; null without trip dates. */
+export function periodMonths(p: TripPeriod): string | null {
+  if (!p.trips_from || !p.trips_to) return null;
+  const [from, to] = [p.trips_from.slice(0, 7), p.trips_to.slice(0, 7)];
+  if (from === to) return monthLabel(to);
+  const first = monthLabel(from);
+  return `${from.slice(0, 4) === to.slice(0, 4) ? first.replace(/ \d{4}$/, '') : first} – ${monthLabel(to)}`;
+}
+
+/** "3 Dec – 28 Dec 2026", or one day; null without trip dates. */
+export function periodDays(p: TripPeriod): string | null {
+  if (!p.trips_from || !p.trips_to) return null;
+  if (p.trips_from === p.trips_to) return formatDate(p.trips_to);
+  const first = formatDate(p.trips_from);
+  return `${p.trips_from.slice(0, 4) === p.trips_to.slice(0, 4) ? first.replace(/ \d{4}$/, '') : first} – ${formatDate(p.trips_to)}`;
+}
+
+export const tripsText = (n: number) => `${n} trip${n === 1 ? '' : 's'}`;
+
+/** The days covered by trips already loaded. */
+export function periodOf(trips: any[]): TripPeriod {
+  const days = trips.map(tripDay).filter((d): d is string => Boolean(d)).sort();
+  return { trips_from: days[0] ?? null, trips_to: days[days.length - 1] ?? null, trip_count: trips.length };
+}
+
 export const tripKind = (t: any): 'Monthly' | 'Extra' => normalizeBillingTypeToken(tripOperationType(t));
 
 export const monthLabel = (m: string) => (m === ALL_MONTHS ? 'All months' : new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }));

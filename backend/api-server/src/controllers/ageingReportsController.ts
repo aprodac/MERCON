@@ -1,9 +1,14 @@
 import { Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../db';
+import { invoicePeriods, NO_TRIPS, type InvoicePeriod } from '../utils/invoicePeriod';
 import { logger } from '../utils/logger';
 
-export interface AgeingBillDetail {
+/** Invoices also say what they add up to and which days their trips cover; bills leave these out. */
+export interface AgeingBillDetail extends Partial<InvoicePeriod> {
+  invoice_total?: number;
+  paid?: number;
+  credited?: number;
   id: string;
   ref_id: string | null;
   bill_date: string;
@@ -90,6 +95,10 @@ export async function computeARAgeing(opts: {
         advanceApplications: {
           where: { applied_date: { lte: asOf } },
         },
+        // Credit notes used on the invoice lower what it still owes
+        creditApplications: {
+          where: { applied_date: { lte: asOf } },
+        },
       },
       orderBy: { invoice_date: 'asc' },
     });
@@ -108,7 +117,8 @@ export async function computeARAgeing(opts: {
       const totalAmount = Number(inv.total_amount || 0);
       const paidAmount = inv.payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
       const advAmount = inv.advanceApplications.reduce((sum, a) => sum + Number(a.amount || 0), 0);
-      const balance = totalAmount - paidAmount - advAmount;
+      const creditedAmount = inv.creditApplications.reduce((sum, c) => sum + Number(c.amount || 0), 0);
+      const balance = totalAmount - paidAmount - advAmount - creditedAmount;
 
       if (balance <= 0.001) continue;
 
@@ -182,6 +192,9 @@ export async function computeARAgeing(opts: {
           days_overdue: Math.max(0, diffDays),
           balance,
           bucket,
+          invoice_total: totalAmount,
+          paid: paidAmount + advAmount,
+          credited: creditedAmount,
         });
       }
 
@@ -191,8 +204,10 @@ export async function computeARAgeing(opts: {
     const rows = Array.from(partyMap.values());
 
     if (includeInvoices) {
+      const periods = await invoicePeriods(rows.flatMap((r) => (r.invoices ?? []).map((i) => i.id)));
       for (const r of rows) {
         if (r.invoices) {
+          r.invoices.forEach((i) => Object.assign(i, periods.get(i.id) ?? NO_TRIPS));
           r.invoices.sort(
             (a, b) => new Date(a.due_date || a.bill_date).getTime() - new Date(b.due_date || b.bill_date).getTime()
           );
