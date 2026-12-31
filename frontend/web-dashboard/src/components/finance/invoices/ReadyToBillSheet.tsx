@@ -238,7 +238,7 @@ export function ReadyToBillSheet({
                       <div className="flex items-center gap-2 pr-2 text-xs hover:bg-muted/40">
                         <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 pl-3">
                           <Checkbox checked={state} onCheckedChange={(v) => tick(c.trip_ids, v === true)} aria-label={`Bill ${c.customer_name}`} />
-                          <PartyAvatar name={c.customer_name} />
+                          <PartyAvatar name={c.customer_name} logo={c.logo_url} />
                           <span className="min-w-0 flex-1">
                             <span className="block truncate font-medium text-foreground">{c.customer_name}</span>
                             <span className="block text-[11px] text-muted-foreground">

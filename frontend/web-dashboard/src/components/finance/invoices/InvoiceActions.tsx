@@ -4,11 +4,12 @@ import { Button } from '@/components/ui/button';
 import { Chip, type ChipTone } from '@/components/ui/chip';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { canVoid, invoiceState, nextAction, type InvoiceState } from '@/lib/finance/invoices';
+import { TONE_CLASSES } from '@/components/finance/kit/tones';
 import { cn } from '@/lib/utils';
 import type { InvoiceCommand } from './useInvoiceWorkflow';
 
 const STATE_CHIP: Record<InvoiceState, { tone: ChipTone; label: string }> = {
-  draft: { tone: 'neutral', label: 'Draft' },
+  draft: { tone: 'violet', label: 'Draft' },
   unpaid: { tone: 'info', label: 'Unpaid' },
   part_paid: { tone: 'warning', label: 'Part paid' },
   overdue: { tone: 'negative', label: 'Overdue' },
@@ -18,14 +19,14 @@ const STATE_CHIP: Record<InvoiceState, { tone: ChipTone; label: string }> = {
 
 export function InvoiceStateChip({ invoice, today, className }: { invoice: Invoice; today: string; className?: string }) {
   const c = STATE_CHIP[invoiceState(invoice, today)];
-  return <Chip tone={c.tone} size="sm" className={className}>{c.label}</Chip>;
+  return <Chip tone={c.tone} size="sm" dot className={className}>{c.label}</Chip>;
 }
 
 const PRIMARY = {
-  issue: { label: 'Approve', icon: FileCheck2 },
-  record_payment: { label: 'Record payment', icon: HandCoins },
-  remind: { label: 'Remind', icon: BellRing },
-  send: { label: 'Send', icon: Send },
+  issue: { label: 'Approve', icon: FileCheck2, tone: 'violet' },
+  record_payment: { label: 'Record payment', icon: HandCoins, tone: 'positive' },
+  remind: { label: 'Remind', icon: BellRing, tone: 'negative' },
+  send: { label: 'Send', icon: Send, tone: 'info' },
 } as const;
 
 /**
@@ -62,7 +63,7 @@ export function InvoiceActions({
           onClick={() => run(primary, invoice)}
           className={cn('gap-1.5 text-xs', compact ? 'h-7' : 'h-8 bg-brand text-white hover:bg-brand-hover')}
         >
-          <P.icon className="size-3.5" /> {P.label}
+          <P.icon className={cn('size-3.5', compact && TONE_CLASSES[P.tone].fg)} /> {P.label}
         </Button>
       )}
       {!compact && (
