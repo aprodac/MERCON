@@ -6,7 +6,7 @@ import {
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
   ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, FileMinus2, ClipboardList, ListChecks, ClipboardCheck, ClipboardX,
-  CalendarOff, LifeBuoy, Timer, MessageSquarePlus, Settings2,
+  CalendarOff, Gauge, LifeBuoy, Timer, MessageSquarePlus, Settings2,
 } from 'lucide-react';
 import { OPT_IN_MODULE_KEYS, type ModuleKey } from '@mercon/shared-types';
 
@@ -183,6 +183,8 @@ export const NAV_PAGES: NavPage[] = [
   { id: 'maintenance', label: 'Maintenance', path: '/maintenance', icon: Wrench, section: 'fleet', moduleKey: 'maintenance', keywords: ['service', 'workshop'] },
   { id: 'third-party', label: 'Third-party fleet', path: '/third-party', icon: Handshake, section: 'fleet', moduleKey: 'third-party', keywords: ['3pl', 'providers', 'subcontract'] },
 
+  // Finance: the owner's page, above the groups. Exact path only: every finance page starts with /finance/
+  { id: 'finance-overview', label: 'Overview', path: '/finance', icon: Gauge, section: 'finance', moduleKey: 'finance', keywords: ['finance dashboard', 'financial dashboard', 'owner', 'profit', 'cash', 'money'], match: (p) => p === '/finance' },
   // Finance — Sales
   { id: 'invoices', label: 'Invoices', path: '/finance/invoices', icon: ReceiptText, section: 'finance', group: 'sales', moduleKey: 'finance', keywords: ['billing', 'ar'] },
   { id: 'credit-notes', label: 'Credit notes & refunds', path: '/finance/credit-notes', icon: FileMinus2, section: 'finance', group: 'sales', moduleKey: 'finance', keywords: ['sales return', 'refund', 'credit note', 'customer credit'] },

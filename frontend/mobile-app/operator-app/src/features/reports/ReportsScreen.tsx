@@ -12,7 +12,7 @@ import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Building2, Fuel, Table2, Tag, ChevronRight, Clock3, FileSpreadsheet, Layers, Timer, TrendingUp, Users, type LucideIcon } from 'lucide-react-native';
+import { BarChart3, Building2, Fuel, Table2, Tag, ChevronRight, Clock3, FileSpreadsheet, Layers, Timer, TrendingUp, Users, Gauge, type LucideIcon } from 'lucide-react-native';
 import { Colors } from '@mercon/mobile-shared/theme/tokens';
 import { TourPart } from '@/features/help/tourParts';
 import { AppTopBar } from '@/components/AppTopBar';
@@ -86,6 +86,7 @@ export default function ReportsScreen() {
       go: () => router.push('/unpriced-trips') },
   ];
   const money: Item[] = [
+    { icon: Gauge, tone: 'green', title: 'Finance overview', sub: 'Cash, what is owed, profit and what to do', go: () => router.push('/finance') },
     { icon: Layers, tone: 'green', title: 'Financial statements', sub: 'Profit & loss, balance sheet, who owes us, VAT', go: () => router.push('/finance-reports') },
   ];
 

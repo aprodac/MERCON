@@ -17,6 +17,7 @@ export const ROUTE_GATES: Record<string, ModuleGate> = {
   '/third-party': { module: 'third-party' },
   '/maintenance': { module: 'maintenance' },
   '/quotations': { module: 'quotations' },
+  '/finance': { module: 'finance' },
   '/invoices': { module: 'finance' },
   '/invoice-layout': { module: 'finance' },
   '/zatca': { module: 'zatca' },

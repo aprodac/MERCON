@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { TRANSFER_WAY_LABEL } from '@mercon/shared-types';
 import { toast } from 'sonner';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, BookOpenCheck, CheckCircle2, Copy, Pencil, Route, Trash2, Truck, User, Wrench } from 'lucide-react';
@@ -140,6 +141,12 @@ export function ExpenseQuickView({
                 <Field label="Status">{pending ? 'Waiting to be paid' : 'Paid'}</Field>
                 <Field label="Bill issued">{e.bill_issued_date ? formatDate(e.bill_issued_date) : '—'}</Field>
                 <Field label="Bill paid">{e.bill_paid_date ? formatDate(e.bill_paid_date) : '—'}</Field>
+                {Number(e.bank_fee) > 0 && (
+                  <>
+                    <Field label="Bank fee">{formatMoney(e.bank_fee)}{e.transfer_way ? ` · ${TRANSFER_WAY_LABEL[e.transfer_way]}` : ''}</Field>
+                    <Field label="Total the bank took">{formatMoney(Number(e.amount) + Number(e.bank_fee))}</Field>
+                  </>
+                )}
                 <Field label="Recorded">{formatDate(e.createdAt)}</Field>
                 <Field label="Last changed">{formatDate(e.updatedAt)}</Field>
               </dl>

@@ -390,6 +390,8 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
         if (section.id === 'finance') {
           return (
             <div key={section.id} className={cn('space-y-1 pt-3 mt-3 border-t', S.divider)}>
+              {sectionPages.filter((x) => !x.page.group && x.state === 'visible').map(({ page }) =>
+                renderRailItem(page.id, page.icon, page.label, activePage?.id === page.id, [], page.path, toneIcon('finance', false)))}
               {FINANCE_GROUPS.map((g) => {
                 const items = sectionPages.filter((x) => x.page.group === g.id);
                 if (items.length === 0) return null;
@@ -424,6 +426,7 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
             <div className="space-y-0.5">{sectionPages.map(({ page, state }) => renderPageRow(page, state))}</div>
           ) : (
             <div className="space-y-0.5">
+              {sectionPages.filter((x) => !x.page.group).map(({ page, state }) => renderPageRow(page, state))}
               {FINANCE_GROUPS.map((g) => {
                 const items = sectionPages.filter((x) => x.page.group === g.id);
                 if (items.length === 0) return null;

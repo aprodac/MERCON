@@ -195,7 +195,7 @@ export default function InvoicesPage() {
     }
   };
 
-  const [readyOpen, setReadyOpen] = useState(false);
+  const [readyOpen, setReadyOpen] = useState(params.get('bill') === '1');
   const ub = unbilled.data?.data;
 
   const allChecked = invoices.length > 0 && invoices.every((i) => selected.has(i.id));

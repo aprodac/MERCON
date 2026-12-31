@@ -2,7 +2,8 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { financeService } from '@/services/financeService';
-import { lastPayFrom, payFromOptions, suggestPayFrom } from '@/lib/expenses/expenseForm';
+import { payFromOptions } from '@/lib/expenses/expenseForm';
+import { MarkPaidDialog, type PaidItem } from '@/components/expenses/MarkPaidDialog';
 import { BookOpenCheck, CheckCircle2, ChevronLeft, ChevronRight, Copy, Download, MoreHorizontal, Pencil, Plus, Route, Search, Trash2, Truck, User, Wrench, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { EXPENSE_CATEGORIES, EXPENSE_PAYMENT_METHODS } from '@mercon/shared-types';
@@ -28,7 +29,7 @@ import { authStore } from '@/store/authStore';
 import { expenseService, type Expense, type ExpenseFilters, type ExpenseLink, type ExpenseSort } from '@/services/expenseService';
 import { resolvePeriodPreset, type PeriodPreset } from '@/lib/finance/pnlPeriodHelpers';
 import { formatDate, formatMoney } from '@/lib/finance/format';
-import { categoryTone, driverName, expenseRef, expenseText, LINK_KINDS, LINK_LABEL, monthKey, monthLabel, todayIso } from '@/lib/expenses/expenseMeta';
+import { categoryTone, driverName, expenseRef, expenseText, LINK_KINDS, LINK_LABEL, monthKey, monthLabel } from '@/lib/expenses/expenseMeta';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { cn } from '@/lib/utils';
 import { cur } from '@/lib/currency';
@@ -43,6 +44,7 @@ const EXPORT_COLUMNS: ExportColumn<Expense>[] = [
   { id: 'category', label: 'Category', accessor: (e) => e.category },
   { id: 'status', label: 'Status', accessor: (e) => e.status },
   { id: 'amount', label: `Amount (${cur()})`, accessor: (e) => Number(e.amount) || 0 },
+  { id: 'bank_fee', label: `Bank fee (${cur()})`, accessor: (e) => Number(e.bank_fee) || 0 },
   { id: 'payee', label: 'Paid to', accessor: (e) => e.payee || '' },
   { id: 'vehicle', label: 'Truck', accessor: (e) => e.vehicle?.plate_number || '' },
   { id: 'driver', label: 'Driver', accessor: (e) => driverName(e) || '' },
@@ -194,19 +196,15 @@ export default function ExpenseListPage() {
 
   const { data: bankRes } = useQuery({ queryKey: ['bank-accounts'], queryFn: () => financeService.getBankAccounts() });
   const payFrom = useMemo(() => payFromOptions((bankRes?.data ?? []) as any[]), [bankRes]);
+  // Expenses whose payment is being checked before they are marked as paid
+  const [toPay, setToPay] = useState<Expense[] | null>(null);
   const markPaid = useMutation({
-    mutationFn: async (items: Expense[]) => {
-      // Paid from the account last used for the method (as the form suggests); the toast names it.
-      const remembered = lastPayFrom();
-      const results = await Promise.allSettled(
-        items.map((e) =>
-          expenseService.update(e.id, {
-            status: 'Paid',
-            bill_paid_date: e.bill_paid_date?.slice(0, 10) || todayIso(),
-            payment_account_id: e.paymentAccountId || suggestPayFrom(e.payment_method ?? '', payFrom, remembered) || null,
-          }),
-        ),
-      );
+    mutationFn: async (paid: PaidItem[]) => {
+      const items = paid.map((p) => p.expense);
+      // One after another: at the same moment two payments could take the same journal entry
+      // number, and one was left out of the ledger
+      const results: PromiseSettledResult<Expense>[] = [];
+      for (const p of paid) results.push(...(await Promise.allSettled([expenseService.update(p.expense.id, p.payload)])));
       const saved = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
       const account = payFrom.find((a) => a.accountId === saved[0]?.paymentAccountId)?.name;
       const ledgerProblem = saved.find((x) => x.ledger?.problem)?.ledger?.problem ?? null;
@@ -217,6 +215,7 @@ export default function ExpenseListPage() {
     },
     onSuccess: ({ done, failed, account, ledgerProblem }) => {
       refresh();
+      setToPay(null);
       setSelected(new Set());
       if (done > 0) toast.success(`${done} ${done === 1 ? 'expense' : 'expenses'} marked as paid${account ? ` from ${account}` : ''}`);
       if (ledgerProblem) toast.warning(`Not in the ledger: ${ledgerProblem}`);
@@ -353,7 +352,7 @@ export default function ExpenseListPage() {
                 </Button>
                 <div className="ml-auto flex gap-2">
                   {selectedRows.some((r) => r.status === 'Pending') && (
-                    <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" disabled={markPaid.isPending} onClick={() => markPaid.mutate(selectedRows.filter((r) => r.status === 'Pending'))}>
+                    <Button size="sm" variant="outline" className="h-8 gap-1.5 text-xs" disabled={markPaid.isPending} onClick={() => setToPay(selectedRows.filter((r) => r.status === 'Pending'))}>
                       <CheckCircle2 className="size-3.5" /> Mark as paid
                     </Button>
                   )}
@@ -617,7 +616,7 @@ export default function ExpenseListPage() {
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end" className="w-44">
                             {pending && (
-                              <DropdownMenuItem className="gap-2 text-xs" onSelect={() => markPaid.mutate([r])}>
+                              <DropdownMenuItem className="gap-2 text-xs" onSelect={() => setToPay([r])}>
                                 <CheckCircle2 className="size-3.5" /> Mark as paid
                               </DropdownMenuItem>
                             )}
@@ -664,9 +663,10 @@ export default function ExpenseListPage() {
         onDuplicate={openDuplicate}
         onOpenOrder={openOrder}
         onDelete={(e) => setToDelete([e])}
-        onMarkPaid={(e) => markPaid.mutate([e])}
+        onMarkPaid={(e) => setToPay([e])}
         markingPaid={markPaid.isPending}
       />
+      <MarkPaidDialog items={toPay} onClose={() => setToPay(null)} onConfirm={(paid) => markPaid.mutate(paid)} saving={markPaid.isPending} />
 
 
       <ConfirmModal

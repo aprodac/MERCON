@@ -3,8 +3,9 @@
  * look like the one being entered (same amount and category or payee, within a few days).
  * Linking rules come from @mercon/shared-types, the same ones the API enforces.
  */
-import { EXPENSE_CATEGORIES, expenseCategoryRule, expenseLinkProblem, type ExpenseLinkKind } from '@mercon/shared-types';
+import { EXPENSE_CATEGORIES, expenseCategoryRule, expenseLinkProblem, type ExpenseLinkKind, type TransferWay } from '@mercon/shared-types';
 import type { Expense, ExpenseStatus } from '@/services/expenseService';
+import { feeProblem } from './bankFee';
 import { todayIso } from './expenseMeta';
 
 export interface ExpenseForm {
@@ -20,6 +21,9 @@ export interface ExpenseForm {
   payment_method: string;
   /** Bank or cash GL account a paid expense came out of. */
   payment_account_id: string;
+  /** What the bank took on top ('' = none), and how it was sent. */
+  bank_fee: string;
+  transfer_way: TransferWay | '';
   trip_id: string;
   vehicle_id: string;
   driver_id: string;
@@ -52,6 +56,8 @@ export const emptyExpenseForm = (): ExpenseForm => ({
   payee: '',
   payment_method: 'Bank Transfer',
   payment_account_id: '',
+  bank_fee: '',
+  transfer_way: '',
   trip_id: '',
   vehicle_id: '',
   driver_id: '',
@@ -75,6 +81,9 @@ export function expenseFormFrom(e: Expense, duplicate: boolean): ExpenseForm {
     payee: e.payee ?? '',
     payment_method: e.payment_method ?? '',
     payment_account_id: e.paymentAccountId ?? '',
+    // A duplicate is a new payment: its fee is worked out again
+    bank_fee: !duplicate && Number(e.bank_fee) > 0 ? String(Number(e.bank_fee)) : '',
+    transfer_way: duplicate ? '' : e.transfer_way ?? '',
     // A trip is billed once; a duplicate keeps the truck but not the trip
     trip_id: duplicate ? '' : e.tripId ?? '',
     vehicle_id: e.vehicleId ?? '',
@@ -112,6 +121,8 @@ export function expenseFormProblems(f: ExpenseForm, trip?: FormTrip | null): str
   const vat = Number(f.vat_amount) || 0;
   if (vat < 0) out.push('VAT can’t be negative.');
   else if (vat > 0 && Number(f.amount) > 0 && vat >= Number(f.amount)) out.push('The VAT must be less than the amount (the amount includes the VAT).');
+  const fee = feeProblem(f.bank_fee);
+  if (fee) out.push(fee);
   if (f.category.trim()) {
     const link = expenseLinkProblem({
       category: f.category,
