@@ -9,6 +9,15 @@ As of 31 December 2026, from the 25 videos on the Learning page of mercon.tech.
 
 “Yes” means a video shows in Help on that page. A video can cover several pages, and may show only part of a page.
 
+## Needs a new recording
+
+These still play, but the page has changed since they were recorded (18 November 2026). Marked 🔄 below.
+
+| Video | What is out of date | New video should show |
+|---|---|---|
+| Finance 4: Invoice from trips | Old Invoices page: no Ready to bill card or Bill a month; “Save and issue” is now “Approve” | New invoice, add trips, approve, send it, record a full and a part payment |
+| Finance 5: Bulk invoicing and customer payments | Old “Create invoices” button and panel, now Bill a month | Ready to bill, pick the month, Monthly or Extra and the customers, check the drafts, approve |
+
 ## Web dashboard
 
 Every page that can have a video, including pages only some people see and pages of modules that may be switched off.
@@ -48,9 +57,9 @@ Every page that can have a video, including pages only some people see and pages
 
 | Page | Video | Which one |
 |---|---|---|
-| Invoices | ✅ Yes | Finance 2: Periods and posting rules (1:40)<br>Finance 4: Invoice from trips (1:43)<br>Finance 5: Bulk invoicing and customer payments (1:29)<br>From trip to QR invoice (1:32)<br>Fill in a customer's invoice details (1:38) |
+| Invoices | ✅ Yes | Finance 2: Periods and posting rules (1:40)<br>🔄 Finance 4: Invoice from trips (1:43)<br>🔄 Finance 5: Bulk invoicing and customer payments (1:29)<br>From trip to QR invoice (1:32)<br>Fill in a customer's invoice details (1:38) |
 | Credit notes & refunds | ❌ No | – |
-| Receivables | ✅ Yes | Finance 5: Bulk invoicing and customer payments (1:29)<br>Finance 10: Financial statements (1:42) |
+| Receivables | ✅ Yes | 🔄 Finance 5: Bulk invoicing and customer payments (1:29)<br>Finance 10: Financial statements (1:42) |
 
 ### Finance: Purchases
 
