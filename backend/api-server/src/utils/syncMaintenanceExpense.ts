@@ -148,6 +148,7 @@ export async function syncSingleMaintenanceExpense(maintenanceId: string): Promi
           vat_amount: vatAmount,
           paymentAccountId,
           status,
+          ...(status === 'Pending' ? { bank_fee: 0, transfer_way: null } : {}),
           payee,
           vehicleId: record.vehicleId,
           expense_date: expenseDate,
