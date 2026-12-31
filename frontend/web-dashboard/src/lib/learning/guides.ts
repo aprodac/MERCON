@@ -254,6 +254,9 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
       { find: 'Search invoices', text: 'Find an invoice by its number, customer, trip or AWB.' },
       { find: 'New invoice', text: 'Makes one invoice yourself.' },
       { find: 'Bill a month', text: 'The quick way: one draft per customer with all their trips of a month.' },
+      { find: 'Record payment', text: 'Click it when the customer pays, all or a part.' },
+      { find: 'Remind', text: 'Writes a reminder to a customer who is late.' },
+      { find: 'Import from Excel', text: 'Makes the invoice from the sheet the customer sent back.' },
     ],
     tasks: [
       { title: 'Bill a month of trips', steps: ['Click Bill a month.', 'Pick the month, and Monthly, Extra or Both.', 'Choose the customers. Click Trips to leave out single trips.', 'Create the drafts, check each one and approve it.'] },
@@ -464,6 +467,10 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   'profit-and-loss': {
     about: 'Did the company make money? Income minus costs, for the dates you pick.',
     parts: [
+      { find: 'Revenue', text: 'What you earned from your work.' },
+      { find: 'Direct costs', text: 'What the trips cost: fuel, driver pay, other transport companies.' },
+      { find: 'Overheads', text: 'Costs of running the company, such as rent and office salaries.' },
+      { find: 'Net profit', text: 'What is left after all costs.' },
       { find: 'Month by month', text: 'Shows each month in its own column.' },
       { find: 'Previous period', text: 'Compares with the time just before.' },
       { find: 'Print', text: 'Prints it or saves it as PDF.' },
@@ -476,6 +483,9 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     about: 'What the company owns and owes on one day.',
     parts: [
       { find: 'As of', text: 'The day you are looking at.' },
+      { find: 'Assets', text: 'What the company owns: money in the bank, and what customers owe.' },
+      { find: 'Liabilities', text: 'What the company owes.' },
+      { find: 'Equity', text: 'What belongs to the owners: their money and the profit.' },
       { find: 'Last month end', text: 'Compares with the end of last month.' },
       { find: 'Current ratio', text: 'Above 1 means you can pay what is due soon.' },
       { find: 'Export', text: 'Downloads it.' },
@@ -486,6 +496,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     about: 'A check that the accounts add up: total debit must equal total credit.',
     parts: [
       { find: 'Accounting period', text: 'The month or dates you are checking.' },
+      { find: 'Debits', text: 'Debits and credits must be the same. If not, ask your accountant.' },
       { find: 'Export', text: 'Downloads it, for example for your accountant.' },
     ],
     tasks: [{ title: 'Check a month', steps: ['Pick the period.', 'See that total debit and total credit are equal.', 'Look for accounts with an amount you don’t expect, and open their ledger.'] }],
@@ -494,6 +505,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   'trip-profitability': {
     about: 'What each trip earned after driver pay and its other costs.',
     parts: [
+      { find: 'Margin', text: 'What is left of each trip after its costs.' },
       { find: 'Losing trips', text: 'Trips that cost more than they earned.' },
       { find: 'No price', text: 'Trips without a billing amount. Add it so they count properly.' },
       { find: 'Customers', text: 'Adds the trips up per customer.' },
@@ -506,6 +518,9 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     about: 'The numbers you need for your VAT return to ZATCA.',
     parts: [
       { find: 'Last quarter', text: 'The dates of the return. Pick the right quarter or month first.' },
+      { find: 'Output VAT on sales', text: 'VAT you charged your customers.' },
+      { find: 'Input VAT on purchases', text: 'VAT you paid to suppliers. You get it back.' },
+      { find: 'Net VAT payable', text: 'What you pay to ZATCA: the first minus the second.' },
       { find: 'Documents CSV', text: 'Downloads every invoice and bill behind the numbers.' },
     ],
     tasks: [{ title: 'Prepare the return', steps: ['Approve all invoices and bills of the period first. Drafts don’t count.', 'Pick the period.', 'Copy each box into the ZATCA form.'] }],

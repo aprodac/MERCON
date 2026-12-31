@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { findPart } from '@/lib/learning/findPart';
 import { PAGE_GUIDES, type GuidePart } from '@/lib/learning/guides';
 import { endTour, markSeen, openHelp, useHelp } from '@/lib/learning/helpStore';
-import { clipFor, helpPageFor } from '@/lib/learning/learning';
+import { clipFor, clock, helpPageFor, videosFor } from '@/lib/learning/learning';
 import { useLearningVideos } from '@/lib/learning/useLearningVideos';
 import { usePartBox } from '@/lib/learning/usePartBox';
 import ClipPlayer from './ClipPlayer';
@@ -41,6 +41,7 @@ export default function Walkthrough() {
 function Tour({ pageId, label }: { pageId: string; label: string }) {
   const guide = PAGE_GUIDES[pageId];
   const { tourPart, tourFrom } = useHelp();
+  const { pathname } = useLocation();
   const { videos } = useLearningVideos();
   const [watching, setWatching] = useState(false);
   // Parts the user can see now: some buttons only show with data, or for some people.
@@ -68,7 +69,10 @@ function Tour({ pageId, label }: { pageId: string; label: string }) {
   const done = index >= total;
   const part = parts?.[index];
   const box = usePartBox(part?.find);
-  const clip = part && clipFor(pageId, part.find, videos);
+  const own = videosFor(helpPageFor(pathname), videos).own;
+  const pageVideo = own.find((v) => !v.watched) ?? own[0];
+  // The start plays the page's whole video, each stop its own part of it.
+  const clip = part ? clipFor(pageId, part.find, videos) : index < 0 && parts && pageVideo ? { video: pageVideo, from: 0, to: Infinity } : undefined;
 
   useEffect(() => setWatching(false), [index]);
 
@@ -138,11 +142,11 @@ function Tour({ pageId, label }: { pageId: string; label: string }) {
           {index < 0 ? guide?.about : done ? 'Click Help at the top of any page for its steps, videos and word list.' : part?.text}
         </p>
         {clip && (watching ? (
-          <div className="mt-3"><ClipPlayer key={part.find} clip={clip} /></div>
+          <div className="mt-3"><ClipPlayer key={part?.find ?? clip.video.id} clip={clip} /></div>
         ) : (
           <button type="button" onClick={() => setWatching(true)} className="mt-3 flex w-full cursor-pointer items-center gap-2.5 rounded-xl bg-brand/10 px-3 py-2 text-left text-sm font-bold text-brand transition-colors hover:bg-brand/15">
             <span className="grid size-7 shrink-0 place-items-center rounded-full bg-brand text-white"><Play size={12} fill="currentColor" /></span>
-            Watch this part
+            {part ? 'Watch this part' : `Watch the video${clip.video.duration_seconds ? ` (${clock(clip.video.duration_seconds)})` : ''}`}
           </button>
         ))}
         {tourFrom && (

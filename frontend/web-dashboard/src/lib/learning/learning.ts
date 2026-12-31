@@ -32,13 +32,14 @@ export const GENERAL_AREA = 'Getting started';
 /** Help on the dashboard shows the dashboard: phone app videos are on the Learning page and in the app itself. */
 export const dashboardVideos = (videos: LearningVideo[]) => videos.filter((v) => v.app === 'web');
 
-/** Dashboard videos about this page, and others from the same part of the software. */
+/** Dashboard videos about this page, the one that shows most of its buttons first. Videos from the same part of the software only when it has none: they are about other pages. */
 export function videosFor(page: HelpPage | undefined, all: LearningVideo[]): { own: LearningVideo[]; related: LearningVideo[] } {
   const videos = dashboardVideos(all);
   if (!page) return { own: [], related: videos.filter((v) => pagesOf(v).length === 0) };
-  const own = videos.filter((v) => v.pages.includes(page.id));
+  const links = (v: LearningVideo) => new Set(v.steps.flatMap((s) => (s.part && hasPart(page, s.part) ? s.part : []))).size;
+  const own = videos.filter((v) => v.pages.includes(page.id)).sort((a, b) => links(b) - links(a));
   const area = pageArea(page);
-  return { own, related: videos.filter((v) => !own.includes(v) && pagesOf(v).some((p) => pageArea(p) === area)) };
+  return { own, related: own.length > 0 ? [] : videos.filter((v) => !own.includes(v) && pagesOf(v).some((p) => pageArea(p) === area)) };
 }
 
 /** Under one heading each, in menu order; general videos first. */
@@ -84,8 +85,8 @@ export interface Clip { video: LearningVideo; from: number; to: number }
 
 /** The piece of a dashboard video that shows this button: from its step until the next one. */
 export function clipFor(pageId: string, part: string, videos: LearningVideo[]): Clip | undefined {
-  for (const video of dashboardVideos(videos)) {
-    const i = video.pages.includes(pageId) ? video.steps.findIndex((s) => s.part === part) : -1;
+  for (const video of videosFor(PAGE_BY_ID.get(pageId), videos).own) {
+    const i = video.steps.findIndex((s) => s.part === part);
     if (i >= 0) return { video, from: video.steps[i].at, to: video.steps[i + 1]?.at ?? (video.duration_seconds || Infinity) };
   }
   return undefined;

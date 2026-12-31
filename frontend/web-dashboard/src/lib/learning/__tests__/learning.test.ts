@@ -15,11 +15,11 @@ describe('training videos', () => {
     expect(helpPageFor('/learning')).toBeUndefined();
   });
 
-  it('gives a page its own dashboard videos, then those of the same part of the software, never phone app ones', () => {
+  it('gives a page its own dashboard videos only, those of the same part of the software when it has none, never phone app ones', () => {
     const all = [video('app', ['trips'], 'operator'), video('web', ['trips']), video('quote', ['quotations']), video('app-quote', ['quotations'], 'operator'), video('invoice', ['invoices']), video('credit', ['credit-notes']), video('ledger', ['general-ledger'])];
     const trips = videosFor(helpPageFor('/trips'), all);
-    expect([ids(trips.own), ids(trips.related)]).toEqual([['web'], ['quote']]);
-    expect(ids(videosFor(helpPageFor('/finance/invoices'), all).related)).toEqual(['credit']);
+    expect([ids(trips.own), ids(trips.related)]).toEqual([['web'], []]);
+    expect(ids(videosFor(helpPageFor('/customers'), all).related)).toEqual(['web', 'quote']);
   });
 
   it('lists general videos first and never loses one, also when its page is gone', () => {
@@ -47,6 +47,9 @@ describe('training videos', () => {
     expect([from, to]).toEqual([33, 47]);
     expect(clipFor('receivables', 'Overdue', [v])).toBeUndefined();
     expect(unknownParts(steps, ['invoices'])).toEqual([]);
+    // The video that shows more of the page's buttons comes first; other pages' videos stay away.
+    const other = video('other', ['invoices']);
+    expect(videosFor(helpPageFor('/finance/invoices'), [other, v, video('bal', ['balance-sheet']), video('rec', ['receivables'])])).toEqual({ own: [v, other], related: [] });
     expect(unknownParts(steps, ['trips'])).toEqual(['Ready to bill', 'New invoice']);
   });
 });
