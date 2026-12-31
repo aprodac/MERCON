@@ -67,6 +67,7 @@ export const KeyboardShortcutsModal: React.FC = () => {
         { label: 'Command Palette / Search', shortcut: 'Ctrl + K' },
         { label: 'Collapse / Expand Sidebar', shortcut: 'Ctrl + B' },
         { label: 'New Trip', shortcut: 'Alt + T' },
+        { label: 'Send Feedback', shortcut: 'Alt + F' },
         { label: 'Toggle Keyboard Guide', shortcut: '?' },
         { label: 'Focus Search Bar', shortcut: '/' },
       ],

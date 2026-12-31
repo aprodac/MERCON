@@ -843,6 +843,29 @@ export const updateErrorEventBody = z.object({
   notes: z.string().trim().max(2000).optional(),
 });
 
+const optionalText = (max: number) => z.string().trim().max(max).optional().transform((v) => v || undefined);
+
+/** Multipart fields of POST /feedback; the screenshots come as files. */
+export const createFeedbackBody = z.object({
+  message: z.string().trim().min(1).max(4000),
+  page_path: optionalText(500),
+  page_title: optionalText(200),
+  browser: optionalText(300),
+  screen_size: optionalText(40),
+});
+
+export const feedbackStatus = z.enum(['Open', 'Acknowledged', 'Fixed']);
+
+export const feedbackListQuery = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  per_page: z.coerce.number().int().min(1).max(100).default(20),
+  status: feedbackStatus.optional(),
+});
+
+export const updateFeedbackBody = z
+  .object({ status: feedbackStatus.optional(), reply: z.string().trim().max(2000).optional() })
+  .refine((b) => b.status !== undefined || b.reply !== undefined, 'Nothing to change');
+
 export const clientErrorBody = z.object({
   message: z.string().trim().min(1).max(2000),
   stack: z.string().trim().max(8000).optional(),
