@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useKanakkuEnabled } from '@/hooks/useBranding';
 
 import { SettingsPage as SettingsShell, SettingsRow, SettingsSection } from '@/components/settings/SettingsKit';
+import { AdvanceAccountsSection } from '@/components/settings/AdvanceAccountsSection';
 import Btn from '@/components/ui/Btn';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -338,6 +339,8 @@ export default function SettingsPage() {
         </SettingsRow>
       </SettingsSection>
       )}
+
+      {settings?.enabledModules?.includes('finance') && <AdvanceAccountsSection settings={settings} canEdit={user?.role === 'Admin'} />}
 
       <SettingsSection
         title="Driver app"
