@@ -42,9 +42,28 @@ export function groupTrips(trips: any[]): BillGroup[] {
   return [...groups.values()];
 }
 
+const groupsIn = (groups: BillGroup[], month: string, kind: BillKind) => groups.filter((g) => (month === ALL_MONTHS || g.month === month) && (kind === 'all' || g.kind === kind));
+
 export function pickGroups(groups: BillGroup[], month: string, kind: BillKind): { trip_ids: string[]; amount: number; missing: number } {
-  const hit = groups.filter((g) => (month === ALL_MONTHS || g.month === month) && (kind === 'all' || g.kind === kind));
+  const hit = groupsIn(groups, month, kind);
   return { trip_ids: hit.flatMap((g) => g.trip_ids), amount: hit.reduce((s, g) => s + g.amount, 0), missing: hit.reduce((s, g) => s + g.missing_amount, 0) };
+}
+
+/**
+ * The ticked trips of one customer, and what they bill. A group ticked whole uses the server's amount;
+ * a partly ticked one adds up its trips, so `amount` is null until those trips are loaded.
+ */
+export function pickTrips(groups: BillGroup[], month: string, kind: BillKind, ticked: ReadonlySet<string>, amounts: ReadonlyMap<string, number>): { trip_ids: string[]; amount: number | null } {
+  const trip_ids: string[] = [];
+  let amount: number | null = 0;
+  for (const g of groupsIn(groups, month, kind)) {
+    const ids = g.trip_ids.filter((id) => ticked.has(id));
+    trip_ids.push(...ids);
+    if (amount === null || ids.length === 0) continue;
+    if (ids.length === g.trip_ids.length) amount += g.amount;
+    else amount = ids.every((id) => amounts.has(id)) ? amount + ids.reduce((s, id) => s + (amounts.get(id) as number), 0) : null;
+  }
+  return { trip_ids, amount };
 }
 
 /** Months with trips to bill, newest first. */

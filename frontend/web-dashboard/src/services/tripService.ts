@@ -430,6 +430,8 @@ export interface TripFilters {
   per_page?: number;
   /** Leave out the customer logo on each row (for callers that don't show it). */
   lite?: boolean;
+  /** Only trips that are not on an invoice yet. */
+  unbilled?: boolean;
 }
 
 /* ─── Monthly board ─────────────────────────────────────────────────────── */
