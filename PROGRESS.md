@@ -750,7 +750,7 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ## 3. 🔜 What's next (remaining work)
 
-### 🔄 Advance accounts in Settings — built 2026-12-31 (on `claude/wizardly-lamport-bf0v3i`, not released; no migration)
+### 🔄 Advance accounts in Settings — built 2026-12-31 (on `ilan`; no migration)
 - Settings → Account & company → **Advance accounts** (Finance module on): the ledger account for customer (Liability), provider and driver advances (Asset). Admin edits, Operator reads. `PUT /settings/advance-accounts`, `services/advanceAccounts.ts`.
 - Refused: wrong type, group, inactive or bank/cash accounts, and changing an account while its advances still have money left (using an advance posts to the account set at that moment).
 - New Advance: "No account is set for customer advances" links straight to the section and clears itself on return.
