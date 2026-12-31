@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { OpenPeriodLink } from '@/components/finance/kit/FixLink';
-import { AlertTriangle, CheckCircle2, HandCoins, Loader2, X, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, HandCoins, Loader2, Plus, X, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import type { AccountingPeriod, Account, Advance, BankAccount } from '@mercon/shared-types';
 
@@ -22,6 +22,7 @@ import { JournalLinesTable } from '@/components/finance/kit/JournalLinesTable';
 import { financeService } from '@/services/financeService';
 import { settingsService } from '@/services/settingsService';
 import { allocateOldestFirst, addDays, dueOn, toDateOnly, type AgeingDocument } from '@/lib/finance/ageing';
+import { appliedTotal, isOverBalance } from '@/lib/finance/settlement';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { BankAccountPicker } from './BankAccountPicker';
 import { cur } from '@/lib/currency';
@@ -32,7 +33,8 @@ export type SettlementMode = 'pay' | 'collect';
  * One sheet for settling open documents against a bank/cash account:
  *  - pay:     vendor bills  → Dr Accounts Payable / Cr bank  (Zoho "pay bills in bulk")
  *  - collect: customer invoices → Dr bank / Cr Accounts Receivable, from one amount received,
- *             allocated oldest-due first (Zoho "receive payment")
+ *             allocated oldest-due first (Zoho "receive payment"). Opened from one invoice it is for
+ *             that invoice only; the customer's other open invoices are added by hand.
  */
 const MODE = {
   pay: {
@@ -77,16 +79,21 @@ export interface SettlementSheetProps {
   initialIds?: string[];
   /** Party preselected when the sheet opens (collect mode). */
   initialPartyId?: string;
+  /** The one invoice being paid (collect mode, opened from an invoice). Without it, every open invoice of the customer is listed. */
+  invoice?: AgeingDocument | null;
   onSuccess?: () => void;
 }
 
-export function SettlementSheet({ mode, open, onOpenChange, documents, initialIds, initialPartyId, onSuccess }: SettlementSheetProps) {
+export function SettlementSheet({ mode, open, onOpenChange, documents, initialIds, initialPartyId, invoice, onSuccess }: SettlementSheetProps) {
   const cfg = MODE[mode];
   const queryClient = useQueryClient();
   const today = toDateOnly(new Date());
 
   const [amounts, setAmounts] = useState<Map<string, number>>(new Map());
   const [partyId, setPartyId] = useState<string>('');
+  // Opened from an invoice: the invoices on this payment. Null lists all the customer's open invoices.
+  const [picked, setPicked] = useState<AgeingDocument[] | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
   const [received, setReceived] = useState<number>(0);
   // Overpayment (roadmap 2.2): the extra is kept as a customer advance instead of blocking the receipt
   const [keepExtra, setKeepExtra] = useState(true);
@@ -132,10 +139,14 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
   // Documents the sheet works on: the selection (pay) or the chosen customer's open invoices (collect)
   const workingDocs = useMemo(
     () =>
-      (mode === 'collect' ? documents.filter((d) => d.party_id === partyId) : documents.filter((d) => amounts.has(d.id)))
+      (mode === 'pay' ? documents.filter((d) => amounts.has(d.id)) : picked ?? documents.filter((d) => d.party_id === partyId))
+        .slice()
         .sort((a, b) => dueOn(a).localeCompare(dueOn(b))),
-    [mode, documents, partyId, amounts],
+    [mode, documents, partyId, amounts, picked],
   );
+  const otherDocs = picked
+    ? documents.filter((d) => d.party_id === partyId && !picked.some((p) => p.id === d.id)).sort((a, b) => dueOn(a).localeCompare(dueOn(b)))
+    : [];
 
   // Reset whenever the sheet opens
   useEffect(() => {
@@ -148,9 +159,12 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
       const ids = new Set(initialIds ?? []);
       setAmounts(new Map(documents.filter((d) => ids.has(d.id)).map((d) => [d.id, d.balance])));
     } else {
-      setPartyId(initialPartyId ?? '');
-      setReceived(0);
-      setAmounts(new Map());
+      setPartyId(invoice?.party_id ?? initialPartyId ?? '');
+      setPicked(invoice ? [invoice] : null);
+      setAddOpen(false);
+      setKeepExtra(true);
+      setReceived(invoice?.balance ?? 0);
+      setAmounts(new Map(invoice ? [[invoice.id, invoice.balance]] : []));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -165,7 +179,8 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
     setAmounts(allocations);
   };
 
-  const total = workingDocs.reduce((s, d) => s + (amounts.get(d.id) ?? 0), 0);
+  const total = appliedTotal(workingDocs, amounts);
+  const overBalance = mode === 'collect' && workingDocs.some((d) => isOverBalance(d, amounts));
   const unallocated = mode === 'collect' ? Math.round((received - total) * 100) / 100 : 0;
   const bankBefore = Number(bank?.book_balance ?? 0);
   // Declared below; a function so it can be used before the `extra` line
@@ -174,14 +189,38 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
   }
   const bankAfter = mode === 'pay' ? bankBefore - total : bankBefore + total + extraForBank();
 
-  const setDocAmount = (doc: AgeingDocument, value: number) =>
-    setAmounts((prev) => new Map(prev).set(doc.id, Math.max(0, Math.min(doc.balance, value || 0))));
+  // Collect: typing on an invoice sets the amount received to what the invoices add up to
+  const setCollected = (docs: AgeingDocument[], next: Map<string, number>) => {
+    setAmounts(next);
+    setReceived(appliedTotal(docs, next));
+  };
+  const setDocAmount = (doc: AgeingDocument, value: number) => {
+    const v = Math.max(0, value || 0);
+    if (mode === 'pay') setAmounts((prev) => new Map(prev).set(doc.id, Math.min(doc.balance, v)));
+    else setCollected(workingDocs, new Map(amounts).set(doc.id, v));
+  };
+  const addInvoice = (doc: AgeingDocument) => {
+    const docs = [...(picked ?? []), doc];
+    setPicked(docs);
+    // Money already typed above the first invoice goes to the added one; otherwise it is paid in full
+    if (unallocated > 0.005) allocate(received, docs);
+    else setCollected(docs, new Map(amounts).set(doc.id, doc.balance));
+    if (otherDocs.length <= 1) setAddOpen(false);
+  };
+  const removeDoc = (doc: AgeingDocument) => {
+    const next = new Map(amounts);
+    next.delete(doc.id);
+    if (mode === 'pay') return setAmounts(next);
+    const docs = (picked ?? []).filter((d) => d.id !== doc.id);
+    setPicked(docs);
+    setCollected(docs, next);
+  };
 
   const selectForPay = (predicate: (d: AgeingDocument) => boolean) =>
     setAmounts(new Map(documents.filter(predicate).map((d) => [d.id, d.balance])));
 
   const extra = mode === 'collect' && keepExtra && unallocated > 0.005 && Boolean(partyId) ? unallocated : 0;
-  const valid = (total > 0 || extra > 0) && Boolean(accountId) && periodOpen && unallocated >= 0 && (unallocated <= 0.005 || extra > 0 || mode === 'pay') && running === null;
+  const valid = (total > 0 || extra > 0) && Boolean(accountId) && periodOpen && !overBalance && unallocated >= -0.005 && (unallocated <= 0.005 || extra > 0 || mode === 'pay') && running === null;
 
   const execute = async () => {
     setConfirmOpen(false);
@@ -249,8 +288,8 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
       <Sheet open={open} onOpenChange={onOpenChange}>
         <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-2xl">
           <SheetHeader className="border-b p-5">
-            <SheetTitle className="text-base">{cfg.title}</SheetTitle>
-            <SheetDescription className="text-xs">{cfg.description}</SheetDescription>
+            <SheetTitle className="text-base">{picked ? 'Record payment' : cfg.title}</SheetTitle>
+            <SheetDescription className="text-xs">{picked ? 'Record money received for this invoice. Enter less for a part payment.' : cfg.description}</SheetDescription>
           </SheetHeader>
 
           <div className="flex-1 space-y-5 overflow-y-auto p-5">
@@ -281,6 +320,9 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
                       <Label className="text-xs">Customer</Label>
+                      {picked ? (
+                        <p className="flex h-9 items-center truncate text-sm font-medium">{picked[0]?.party_name}</p>
+                      ) : (
                       <Select
                         value={partyId}
                         onValueChange={(v) => {
@@ -298,6 +340,7 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                           ))}
                         </SelectContent>
                       </Select>
+                      )}
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="settle-received" className="text-xs">Amount received ({cur()})</Label>
@@ -356,7 +399,7 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                 <div className="space-y-2">
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-medium">
-                      {workingDocs.length} {cfg.documentNoun}
+                      {workingDocs.length} {workingDocs.length === 1 ? cfg.documentNoun.slice(0, -1) : cfg.documentNoun}
                     </span>
                     <span className="text-muted-foreground">
                       Applying <span className="fin-num font-medium text-foreground">{cur()} {formatMoney(total)}</span>
@@ -378,6 +421,9 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                               Due {formatDate(d.due_date ?? d.doc_date)} · balance <span className="fin-num">{formatMoney(d.balance)}</span>
                               {d.days_overdue > 0 && ` · ${d.days_overdue} days overdue`}
                             </p>
+                            {mode === 'collect' && isOverBalance(d, amounts) && (
+                              <p className="text-[11px] text-chip-negative-fg">This invoice only owes {formatMoney(d.balance)}.</p>
+                            )}
                           </div>
                           <Input
                             type="number"
@@ -385,17 +431,17 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                             max={d.balance}
                             step="0.01"
                             aria-label={`Amount for ${d.ref_id ?? d.id}`}
-                            value={amounts.get(d.id) ?? 0}
+                            value={mode === 'collect' ? amounts.get(d.id) || '' : amounts.get(d.id) ?? 0}
                             onChange={(e) => setDocAmount(d, parseFloat(e.target.value))}
                             className="fin-num h-8 w-32 text-right text-xs"
                           />
-                          {mode === 'pay' && (
+                          {(mode === 'pay' || (picked && picked.length > 1)) && (
                             <Button
                               variant="ghost"
                               size="icon"
                               className="size-7"
                               aria-label={`Remove ${d.ref_id ?? d.id}`}
-                              onClick={() => setAmounts((prev) => { const next = new Map(prev); next.delete(d.id); return next; })}
+                              onClick={() => removeDoc(d)}
                             >
                               <X className="size-3.5" />
                             </Button>
@@ -404,11 +450,34 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                       ))}
                     </div>
                   )}
+                  {otherDocs.length > 0 && (
+                    <div>
+                      <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)}>
+                        <Plus className="size-3.5" /> Add another invoice
+                      </Button>
+                      {addOpen && (
+                        <div className="mt-1 max-h-48 divide-y overflow-y-auto rounded-lg border border-dashed">
+                          {otherDocs.map((d) => (
+                            <button key={d.id} type="button" onClick={() => addInvoice(d)} className="flex w-full items-center justify-between gap-3 p-2.5 text-left text-xs hover:bg-muted/40">
+                              <span className="min-w-0">
+                                <span className="font-medium">{d.ref_id ?? d.id.slice(0, 8)}</span>
+                                <span className="text-muted-foreground"> · due {formatDate(d.due_date ?? d.doc_date)}</span>
+                              </span>
+                              <span className="fin-num">{formatMoney(d.balance)}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {mode === 'collect' && unallocated > 0.005 && (
                     <Alert>
                       <AlertTriangle className="size-4" />
                       <AlertDescription className="space-y-1.5 text-xs">
-                        <p>{cur()} {formatMoney(unallocated)} is more than the open invoices.</p>
+                        <p>
+                          {cur()} {formatMoney(received)} is {formatMoney(unallocated)} more than {workingDocs.length === 1 ? 'this invoice owes' : 'these invoices owe'}.
+                          {otherDocs.length > 0 && ' If it also pays another invoice, add that one above.'}
+                        </p>
                         <label className="flex cursor-pointer items-start gap-2">
                           <input type="checkbox" checked={keepExtra} onChange={(e) => setKeepExtra(e.target.checked)} className="mt-0.5 size-3.5 accent-[var(--brand,#FA634E)]" />
                           <span>
@@ -419,9 +488,6 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
                         {!keepExtra && <p className="text-chip-negative-fg">Lower the amount received, or keep the extra as an advance.</p>}
                       </AlertDescription>
                     </Alert>
-                  )}
-                  {mode === 'collect' && unallocated < 0 && (
-                    <p className="text-xs text-chip-negative-fg">The amounts applied are more than the amount received.</p>
                   )}
                 </div>
 
@@ -500,6 +566,7 @@ export function SettlementSheet({ mode, open, onOpenChange, documents, initialId
             <AlertDialogDescription>
               This posts {workingDocs.filter((d) => (amounts.get(d.id) ?? 0) > 0).length} {cfg.documentNoun === 'bills' ? 'payments' : 'receipts'} totalling {cur()}{' '}
               {formatMoney(total)} {mode === 'pay' ? 'from' : 'into'} {bank?.bank_name || 'the selected account'} on {formatDate(date)}.
+              {extra > 0 && ` Another ${cur()} ${formatMoney(extra)} is kept as an advance from this customer.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
