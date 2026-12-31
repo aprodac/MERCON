@@ -215,7 +215,7 @@ export default function BillsPage() {
           setSelectedStatus('all');
           setPage(1);
         }}
-        className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${selectedStatus === 'all' ? 'bg-card text-foreground border border-border text-white' : 'bg-muted text-muted-foreground hover:bg-muted'}`}
+        className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap ${selectedStatus === 'all' ? 'bg-card text-foreground border border-border' : 'bg-muted text-muted-foreground hover:bg-muted'}`}
       >
         All Statuses
       </button>

@@ -46,7 +46,7 @@ export default function DeleteBankAccountDialog({ account, onClose, onDeleted }:
           </AlertDialogDescription>
         </AlertDialogHeader>
         {Math.abs(balance) >= 0.01 && (
-          <p className="text-xs rounded-lg border border-amber-200 bg-amber-50 text-amber-900 px-3 py-2">
+          <p className="text-xs rounded-lg border border-chip-warning-border bg-chip-warning-bg text-chip-warning-fg px-3 py-2">
             This account still shows a balance of <b>{formatMoney(balance, { currency: account?.currency })}</b>. If the money is really in another account, cancel, activate this one and transfer it there first.
           </p>
         )}

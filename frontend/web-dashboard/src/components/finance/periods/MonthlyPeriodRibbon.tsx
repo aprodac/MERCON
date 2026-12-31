@@ -58,7 +58,7 @@ export function MonthlyPeriodRibbon({
           if (status === 'Closed') {
             tileClass = 'bg-amber-500/10 text-amber-700 dark:text-amber-300 ring-1 ring-inset ring-amber-600/20/90 dark:bg-amber-950/40 border-amber-200/90 dark:border-amber-800/80 text-amber-950 dark:text-amber-200';
           } else if (status === 'Locked') {
-            tileClass = 'bg-card text-foreground border border-border text-white border-transparent';
+            tileClass = 'bg-card text-foreground border border-border border-transparent';
           }
 
           const jeCount = matchingPeriod._count?.journalEntries || 0;
