@@ -104,14 +104,9 @@ export default function DriverAvailabilityPage() {
   }, [openLeaveId, list.data, allLeave.data]);
 
   return (
-    <DashboardLayout active="/driver-availability" title="Driver availability">
+    <DashboardLayout active="/driver-availability" backTo="/drivers" backLabel="Drivers" title="Driver availability">
       <div className="px-4 sm:px-6 pb-10 w-full flex flex-col gap-5 animate-fade-in">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-col gap-1 min-w-0">
-            <Link to="/drivers" className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-brand"><ChevronLeft className="h-3.5 w-3.5" /> Drivers</Link>
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-50">Driver availability</h1>
-            <p className="text-sm text-slate-500">Who is free, on a trip or on leave, day by day. Approved leave keeps a driver off trips on those days.</p>
-          </div>
+        <div className="flex flex-wrap items-center justify-end gap-3">
           <Button className="gap-1.5" onClick={() => setEditor({})}><Plus className="h-4 w-4" /> Add leave</Button>
         </div>
 

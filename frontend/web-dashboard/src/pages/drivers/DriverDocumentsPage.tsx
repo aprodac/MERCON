@@ -8,7 +8,6 @@ import { driverService } from '@/services/driverService';
 import OwnerFolderDetail from '@/components/documents/OwnerFolderDetail';
 import DriverAvatar from '@/components/ui/DriverAvatar';
 import StatusBadge from '@/components/ui/StatusBadge';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import DriverPreviewModal from '@/components/drivers/DriverPreviewModal';
 
@@ -35,17 +34,7 @@ export default function DriverDocumentsPage() {
       <div className="px-3 sm:px-5 pb-4 space-y-3 animate-fade-in max-w-[1350px] mx-auto w-full">
         
         {/* Slim Top Action Strip */}
-        <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex items-center gap-3">
-            <User className="w-6 h-6 text-indigo-600 dark:text-indigo-400 shrink-0" />
-            <h1 className="text-lg font-black text-slate-900 dark:text-slate-100 tracking-tight">
-              Driver Documents: {driverFullName}
-            </h1>
-            <Badge className="bg-indigo-100 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-400 font-bold border-none text-[11px] px-2 py-0.5">
-              Compliance Vault
-            </Badge>
-          </div>
-
+        <div className="flex items-center justify-end gap-3 pb-2 border-b border-slate-200 dark:border-slate-800">
           <div className="flex items-center gap-1.5">
             <Button
               variant="outline"

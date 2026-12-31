@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Zap,
-  ArrowLeft,
+  
   RotateCw,
   Download,
   SlidersHorizontal,
@@ -648,35 +648,10 @@ export default function QuickReportPage() {
   };
 
   return (
-    <DashboardLayout active="Report Builder" title="Quick Report Wizard">
+    <DashboardLayout active="Report Builder" backTo="/report-builder" backLabel="Report builder" title="Quick Report Wizard">
       <div className="px-4 sm:px-6 lg:px-8 max-w-[1600px] mx-auto space-y-6 pb-16">
         {/* Top Header Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
-          <div className="flex items-center gap-3">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => navigate('/report-builder')}
-              className="text-slate-500 hover:text-slate-900"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </Button>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-xl font-bold text-slate-900 tracking-tight flex items-center gap-2">
-                  <Zap className="w-6 h-6 text-amber-500 shrink-0" />
-                  Quick Report Wizard
-                </h1>
-                <Badge className="bg-[#E8450F]/10 text-[#E8450F] border-[#E8450F]/20 font-semibold">
-                  Operations Module
-                </Badge>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Generate standard logistics reports in 3 easy steps.
-              </p>
-            </div>
-          </div>
-
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-4 border-b border-slate-200 pb-4">
           <div className="flex items-center gap-2">
             <Button
               variant="outline"

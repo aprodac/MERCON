@@ -159,24 +159,7 @@ export default function ReportBuilderLandingPage() {
     <DashboardLayout active="Report Builder" title="Smart Report Builder">
       <div className="px-4 sm:px-6 lg:px-8 max-w-[1600px] mx-auto space-y-6 pb-12">
         {/* Top Bar Header Layout */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
-          <div className="flex items-center gap-3">
-            <SlidersHorizontal className="w-7 h-7 text-[#E8450F] shrink-0" />
-            <div>
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
-                  Smart Report Builder
-                </h1>
-                <Badge className="bg-indigo-50 text-indigo-600 border-indigo-200 font-semibold">
-                  Analytics & BI Module
-                </Badge>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Build ad-hoc pivot reports, wizard presets, and natural language analytics across fleet operations.
-              </p>
-            </div>
-          </div>
-
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-end gap-4 border-b border-slate-200 pb-4">
           <div className="flex items-center gap-2.5">
             <Button
               variant="outline"

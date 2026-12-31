@@ -750,6 +750,13 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ## 3. 🔜 What's next (remaining work)
 
+### 🔄 No repeated page titles + "fix it" links — built 2026-12-31, on `ilan`, not yet released (web only, no migration)
+- The page name shows once, in the top bar. The second title, breadcrumb and description under it are gone from finance, orders, quotations, reports, documents, drivers, trucks, customers, notifications, users and learning pages. Record cards (number + status) stay.
+- The top bar's Back button names the parent list and always goes there ("← Advances", "← Orders": `backTo` / `backLabel` on `DashboardLayout`). The small back rows inside pages are gone, also on bill, invoice, credit note, order and truck P&L pages.
+- General Ledger → Monthly summary scrolls; locked-height pages also scroll on phones (`AppShell`).
+- "No open accounting period covers this date" now has an **Open a period** link (`components/finance/kit/FixLink.tsx`) on New advance, payments, refunds, supplier credits and journal entries. It opens in a new tab and the check refreshes on return.
+- ⬜ Open: Settings has no field for the default customer / provider advance account, so that check's Settings link leads nowhere useful.
+
 ### 🔄 Owner photos 22 Dec: TT on the web's Stops, Left before Arrived, trips by day — built 2026-12-22, on `ilan`, not yet released (no migration)
 - ✅ **TT shown as a sum** (web trip details): a leg's last stop shows TT · Left <loading> · Due · Reached · Late · Left here (`stopTT`, `TripStopsPanel`), before it is reached too; it showed the booked time beside a lateness judged by the TT. `GET /trips/:id` gives `given_tt_min` (the customer's saved TT). The way back counts from when the truck really left the turning point (`transitLegs`, shared by every screen).
 - ✅ **Left before Arrived is never saved**: `checkedStopTimes` in confirm-time, trip-log placement and auto-check (confirm-times and the partner link already refused it). An offload's check has no Left field, so an older automatic Left moves with Arrived. Stops already saved that way show a red note; nothing is changed by itself.

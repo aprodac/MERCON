@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, CheckCircle2, CreditCard, ExternalLink, FileMinus2, Loader2, MoreHorizontal, Paperclip, Receipt, Undo2, Upload, XCircle } from 'lucide-react';
+import { CheckCircle2, CreditCard, ExternalLink, FileMinus2, Loader2, MoreHorizontal, Paperclip, Receipt, Undo2, Upload, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import type { BankAccount, Bill } from '@mercon/shared-types';
 
@@ -229,22 +229,17 @@ export default function BillDetailPage() {
   });
   const { data: activity = [], isLoading: loadingActivity } = useQuery({ queryKey: ['bills', 'activity', id], queryFn: () => financeService.getBillActivity(id), enabled: side === 'activity' });
 
-  const back = (
-    <Link to="/finance/bills" className="inline-flex w-fit items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
-      <ArrowLeft className="size-3.5" /> Bills
-    </Link>
-  );
   if (isLoading) {
     return (
-      <DashboardLayout active="finance" title="Bill">
-        <div className="mx-auto w-full max-w-[1400px] space-y-3 p-4">{back}<Skeleton className="h-20 rounded-xl" /><Skeleton className="h-12 rounded-xl" /><Skeleton className="h-80 rounded-xl" /></div>
+      <DashboardLayout active="finance" backTo="/finance/bills" backLabel="Bills" title="Bill">
+        <div className="mx-auto w-full max-w-[1400px] space-y-3 p-4"><Skeleton className="h-20 rounded-xl" /><Skeleton className="h-12 rounded-xl" /><Skeleton className="h-80 rounded-xl" /></div>
       </DashboardLayout>
     );
   }
   if (isError || !bill) {
     return (
-      <DashboardLayout active="finance" title="Bill">
-        <div className="mx-auto w-full max-w-[1400px] space-y-3 p-4">{back}<FinanceEmptyState icon={CreditCard} title="This bill could not be loaded" action={{ label: 'Retry', onClick: () => refetch() }} /></div>
+      <DashboardLayout active="finance" backTo="/finance/bills" backLabel="Bills" title="Bill">
+        <div className="mx-auto w-full max-w-[1400px] space-y-3 p-4"><FinanceEmptyState icon={CreditCard} title="This bill could not be loaded" action={{ label: 'Retry', onClick: () => refetch() }} /></div>
       </DashboardLayout>
     );
   }
@@ -282,10 +277,8 @@ export default function BillDetailPage() {
   };
 
   return (
-    <DashboardLayout active="finance" title={`Bill ${bill.ref_id ?? ''}`.trim()}>
+    <DashboardLayout active="finance" backTo="/finance/bills" backLabel="Bills" title={`Bill ${bill.ref_id ?? ''}`.trim()}>
       <div className="mx-auto w-full max-w-[1400px] space-y-3 p-4 animate-fade-in">
-        {back}
-
         <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-xs md:flex-row md:items-center md:justify-between">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">

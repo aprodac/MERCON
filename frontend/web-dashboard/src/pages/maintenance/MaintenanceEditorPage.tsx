@@ -192,8 +192,6 @@ export default function MaintenanceEditorPage() {
     <DashboardLayout active="Vehicles" title={title}>
       <div className="mx-auto w-full max-w-[1200px] space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2 border-b pb-2.5">
-          <Chip tone={editing ? 'info' : 'neutral'} size="sm">{editing ? 'Editing' : 'New'}</Chip>
-          <span className="text-sm font-medium text-foreground">{title}</span>
           <div className="ml-auto flex items-center gap-2">
             <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => navigate(-1)} disabled={saving}>Cancel</Button>
             <Button size="sm" className="h-8 gap-1.5 rounded-full bg-brand px-4 text-xs text-white hover:bg-brand-hover" onClick={save} disabled={saving}>
