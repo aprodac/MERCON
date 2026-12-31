@@ -29,9 +29,9 @@ const PASSPORT = 'files-1787659967483-325494989.jpg'; // a Driver document
 const POD = 'files-1790000000000-111111111.png'; // a Trip photo (public)
 const NOW = Date.UTC(2026, 9, 4, 8, 20, 0); // 13:50 IST
 
-/** Stub the four tables the private-file lookup reads; returns a call counter. */
+/** Stub the tables the private-file lookup reads; returns a call counter. */
 function stubPrivate(t: any, privateUrls: string[]) {
-  const orig = { d: prisma.document.findMany, f: prisma.documentFile.findMany, i: prisma.documentImportItem.findMany, fb: prisma.feedback.findMany };
+  const orig = { d: prisma.document.findMany, f: prisma.documentFile.findMany, i: prisma.documentImportItem.findMany, fb: prisma.feedback.findMany, lv: prisma.learningVideo.findMany };
   let calls = 0;
   const match = (args: any) =>
     privateUrls.filter((u) => args.where.OR.some((o: any) => u.endsWith(o.file_url.endsWith))).map((file_url) => ({ file_url }));
@@ -44,11 +44,14 @@ function stubPrivate(t: any, privateUrls: string[]) {
   prisma.documentImportItem.findMany = (async () => []) as any;
   prisma.feedback.findMany = (async (args: any) =>
     privateUrls.filter((u) => args.where.screenshots.hasSome.includes(u) && u.includes('/feedback-')).map((u) => ({ screenshots: [u] }))) as any;
+  prisma.learningVideo.findMany = (async (args: any) =>
+    privateUrls.filter((u) => args.where.OR[0].video_url.in.includes(u) && u.includes('/training-')).map((video_url) => ({ video_url, thumbnail_url: null }))) as any;
   t.after(() => {
     prisma.document.findMany = orig.d;
     prisma.documentFile.findMany = orig.f;
     prisma.documentImportItem.findMany = orig.i;
     prisma.feedback.findMany = orig.fb;
+    prisma.learningVideo.findMany = orig.lv;
     clearPrivateFileCache();
   });
   clearPrivateFileCache();
@@ -71,6 +74,13 @@ test('feedback screenshots are private', async (t) => {
   stubPrivate(t, [`/uploads/${shot}`]);
   prisma.document.findMany = (async () => []) as any;
   assert.deepEqual([...(await privateFileNames([shot, POD]))], [shot]);
+});
+
+test('training videos are private', async (t) => {
+  const video = 'training-6f1c1c1e-0000-4000-8000-000000000001-ready.mp4';
+  stubPrivate(t, [`/uploads/${video}`]);
+  prisma.document.findMany = (async () => []) as any;
+  assert.deepEqual([...(await privateFileNames([video, POD]))], [video]);
 });
 
 test('origins are kept; non-upload strings are left alone', () => {

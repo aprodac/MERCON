@@ -1284,45 +1284,32 @@ export interface BalanceSheetReport {
   is_balanced: boolean;
 }
 
-export interface TimestampedStep {
-  time: string;
+/** The app a training video shows. */
+export const LEARNING_APPS = ['web', 'operator', 'driver'] as const;
+export type LearningApp = (typeof LEARNING_APPS)[number];
+
+/** A moment in a training video people can jump to. */
+export interface LearningStep {
+  /** Seconds from the start. */
+  at: number;
   title: string;
-  description: string;
 }
 
-export interface LearningResource {
+export interface LearningVideo {
   id: string;
   title: string;
-  category: string;
-  categoryLabel: string;
-  courseName?: string | null;
-  episodeNumber?: number | null;
-  targetRoute?: string | null;
   description: string;
-  durationSeconds: number;
-  videoUrl: string;
-  thumbnailUrl?: string | null;
-  steps?: TimestampedStep[] | null;
-  keyTakeaways?: string[] | null;
-  created_by?: string | null;
+  app: LearningApp;
+  /** Dashboard pages it explains: ids from the web navigation ("trips", "invoices"). */
+  pages: string[];
+  steps: LearningStep[];
+  video_url: string;
+  thumbnail_url: string | null;
+  duration_seconds: number;
+  created_by: string;
   createdAt: string;
-  updatedAt: string;
-  isWatched?: boolean;
-  createdBy?: {
-    id: string;
-    name?: string | null;
-  } | null;
-}
-
-export interface CreateLearningResourceDTO {
-  title: string;
-  category: string;
-  categoryLabel?: string;
-  courseName?: string;
-  episodeNumber?: number;
-  targetRoute?: string;
-  description: string;
-  durationSeconds?: number;
+  /** Watched by the signed-in user. */
+  watched: boolean;
 }
 
 export * from './quotationMatching';
