@@ -6,7 +6,7 @@ import {
   SlidersHorizontal, Files, GraduationCap, Bell, Settings, Palette, UserCog, ShieldCheck, Smile,
   Map as MapIcon, MapPin, Layers, Tags, FileType, Trash2, ScrollText, AlertTriangle, Activity, FolderArchive, FileCheck2,
   ArrowLeftRight, Percent, Banknote, Eraser, Sparkles, FileMinus2, ClipboardList, ListChecks, ClipboardCheck, ClipboardX,
-  CalendarOff, LifeBuoy, Timer,
+  CalendarOff, LifeBuoy, Timer, MessageSquarePlus,
 } from 'lucide-react';
 import { OPT_IN_MODULE_KEYS, type ModuleKey } from '@mercon/shared-types';
 
@@ -227,6 +227,7 @@ export const NAV_PAGES: NavPage[] = [
   },
   { id: 'users', label: 'Users', path: '/settings/users', icon: UserCog, section: 'workspace', adminOnly: true, keywords: ['user management', 'roles', 'accounts', 'team', 'admins', 'operators', 'driver app password'] },
   { id: 'learning', label: 'Learning', path: '/learning', icon: GraduationCap, section: 'workspace', moduleKey: 'learning', keywords: ['academy', 'tutorials'] },
+  { id: 'feedback', label: 'Feedback', path: '/feedback', icon: MessageSquarePlus, section: 'workspace', keywords: ['bug', 'problem', 'issue', 'idea', 'suggestion', 'report a problem', 'fixed'] },
   { id: 'notifications', label: 'Notifications', path: '/notifications', icon: Bell, section: 'workspace', keywords: ['alerts', 'inbox'], hiddenInSidebar: true },
 ];
 

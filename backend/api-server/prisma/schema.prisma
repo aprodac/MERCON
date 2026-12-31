@@ -2905,6 +2905,32 @@ model ErrorEvent {
   @@map("error_events")
 }
 
+// Feedback sent from the web dashboard (screenshot + a few words). Everyone in the
+// office and Linaul see the same list; only superadmins change the status.
+// Names are copied in, so an item survives its sender's account being deleted.
+model Feedback {
+  id             String    @id @default(uuid()) @db.Uuid
+  number         Int       @unique @default(autoincrement()) // "#12", how people refer to it
+  message        String    @db.Text
+  screenshots    String[]  @default([]) // "/uploads/<file>", served through signed links only
+  page_path      String?
+  page_title     String?
+  browser        String?
+  screen_size    String?
+  created_by_id  String?   @db.Uuid
+  created_by     String
+  status         String    @default("Open") // Open | Acknowledged | Fixed
+  reply          String?   @db.Text // Linaul's answer, shown to everyone
+  status_by      String?
+  acknowledged_at DateTime? @db.Timestamptz
+  fixed_at       DateTime? @db.Timestamptz
+  createdAt      DateTime  @default(now()) @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @db.Timestamptz
+
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
 // -----------------------------------------
 // 22. MASTER DATA TAXONOMY & VEHICLE COMPATIBILITY
 // -----------------------------------------

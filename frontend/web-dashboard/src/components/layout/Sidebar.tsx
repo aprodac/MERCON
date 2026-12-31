@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   ChevronRight, ChevronsLeft, ChevronsRight, Keyboard, Lock, LogOut, Moon, Pin, PinOff, Plus, Search,
-  Settings, Sun, X,
+  MessageSquarePlus, Settings, Sun, X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
@@ -17,6 +17,7 @@ import {
 import {
   navStore, openCommandPalette, openShortcutsGuide, usePinnedIds, useSidebarTheme, type SidebarTheme,
 } from '@/lib/navigation/navStore';
+import { openFeedback } from '@/lib/feedback/feedback';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
@@ -611,6 +612,11 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
                   </DropdownMenuRadioItem>
                 </DropdownMenuRadioGroup>
                 <DropdownMenuSeparator />
+                {/* After the menu has closed, so it isn't in the picture. */}
+                <DropdownMenuItem onSelect={() => { setTimeout(openFeedback, 250); }} className="gap-2">
+                  <MessageSquarePlus size={15} className="text-muted-foreground" /> Send feedback
+                  <DropdownMenuShortcut>Alt F</DropdownMenuShortcut>
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={openShortcutsGuide} className="gap-2">
                   <Keyboard size={15} className="text-muted-foreground" /> Keyboard shortcuts
                   <DropdownMenuShortcut>?</DropdownMenuShortcut>

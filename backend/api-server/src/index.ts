@@ -162,6 +162,7 @@ import { getUploadDir } from './middlewares/upload';
 import { uploadsGuard, apiFileLinks } from './middlewares/fileLinks';
 import mediaRoutes from './routes/mediaRoutes';
 import pushReceiptRoutes from './routes/pushReceiptRoutes';
+import feedbackRoutes from './routes/feedbackRoutes';
 // Private documents (driver / vehicle / customer / company) need a signed link;
 // signed links are checked and handed to the static handlers below.
 app.use('/uploads', uploadsGuard);
@@ -214,6 +215,7 @@ apiRouter.use('/public', publicRoutes);
 apiRouter.use('/operator-inbox', operatorInboxRoutes);
 apiRouter.use('/tracking-links', trackingLinkRoutes);
 apiRouter.use('/error-events', errorEventRoutes);
+apiRouter.use('/feedback', feedbackRoutes);
 apiRouter.use('/ai-usage', aiUsageRoutes);
 apiRouter.use('/accounts', accountRoutes);
 apiRouter.use('/accounting-periods', accountingPeriodRoutes);
