@@ -990,6 +990,12 @@ export const financeService = {
     return response.data;
   },
 
+  /** Only a deactivated account can be deleted; its past entries stay in the books. */
+  deleteBankAccount: async (id: string): Promise<ApiResponse<{ id: string }>> => {
+    const response = await api.delete(`/bank-accounts/${id}`);
+    return response.data;
+  },
+
   transferFunds: async (data: TransferFundsDTO): Promise<ApiResponse<any>> => {
     const response = await api.post('/bank-accounts/transfer', data);
     return response.data;
