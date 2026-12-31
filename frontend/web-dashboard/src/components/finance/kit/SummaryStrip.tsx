@@ -27,6 +27,13 @@ export interface SummaryStripProps {
   className?: string;
 }
 
+const TONES = {
+  default: 'text-foreground',
+  positive: 'text-emerald-600 dark:text-emerald-400',
+  negative: 'text-rose-600 dark:text-rose-400',
+  muted: 'text-muted-foreground',
+};
+
 export function SummaryStrip({
   items,
   isLoading = false,
@@ -64,6 +71,9 @@ export function SummaryStrip({
 
                 {isLoading ? (
                   <Skeleton className="h-7 w-28 my-1" />
+                ) : typeof item.value === 'string' && Number.isNaN(Number(item.value)) ? (
+                  // Already worded by the page ("SAR 1,200.00", "2 accounts"): MoneyText would print it as 0.00
+                  <span className={cn('fin-num text-[15px] font-semibold', TONES[item.tone ?? 'default'])}>{item.value}</span>
                 ) : (
                   <MoneyText
                     value={item.value}

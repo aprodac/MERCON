@@ -10,6 +10,7 @@ import {
   Copy,
   Pencil,
   Power,
+  Trash2,
   Calendar,
   ExternalLink,
   Search,
@@ -71,6 +72,7 @@ import {
   TransferSheet,
 } from '@/components/finance/banking/TransferSheet';
 import { formatDate, formatMoney, formatIban, renderSourceBadge } from '@/lib/finance';
+import DeleteBankAccountDialog from '@/components/finance/banking/DeleteBankAccountDialog';
 import { financeService } from '@/services/financeService';
 import type { BankAccount, BankTransactionRow, BankReconciliation } from '@mercon/shared-types';
 import { appCurrency, cur } from '@/lib/currency';
@@ -83,6 +85,7 @@ export default function BankAccountDetailPage() {
   const [activeTab, setActiveTab] = useState<'transactions' | 'reconciliations' | 'details'>('transactions');
   const [chartDays, setChartDays] = useState<number>(90);
   const [isTransferSheetOpen, setIsTransferSheetOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [isDeactivateDialogOpen, setIsDeactivateDialogOpen] = useState(false);
 
   // Transaction Filters State
@@ -352,13 +355,19 @@ export default function BankAccountDetailPage() {
                   <Power className="w-3.5 h-3.5 mr-2" />
                   <span>{account.isActive ? 'Deactivate account' : 'Activate account'}</span>
                 </DropdownMenuItem>
+                {!account.isActive && (
+                  <DropdownMenuItem onClick={() => setDeleting(true)} className="text-rose-600">
+                    <Trash2 className="w-3.5 h-3.5 mr-2" />
+                    <span>Delete account</span>
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
         </div>
 
-        {/* IDENTITY HERO (Charcoal Surface Card #3E3C3D) */}
-        <div className="rounded-[20px] bg-card text-foreground border border-border text-white p-6 shadow-md space-y-4">
+        {/* IDENTITY HERO */}
+        <div className="rounded-[20px] bg-card text-foreground border border-border p-6 shadow-md space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             {/* Left Bank Metadata */}
             <div className="flex items-start gap-4">
@@ -367,7 +376,7 @@ export default function BankAccountDetailPage() {
               </div>
               <div className="space-y-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-xl font-extrabold tracking-tight text-white">
+                  <h1 className="text-xl font-extrabold tracking-tight text-foreground">
                     {account.is_cash ? 'Cash Drawer' : account.bank_name || 'Bank Account'}
                   </h1>
                   {!account.isActive && (
@@ -375,25 +384,25 @@ export default function BankAccountDetailPage() {
                       Inactive
                     </Chip>
                   )}
-                  <Badge variant="outline" className="bg-card/10 text-white border-white/20 text-[10px] font-mono">
+                  <Badge variant="outline" className="bg-muted text-foreground border-border text-[10px] font-mono">
                     {cur(account.currency)}
                   </Badge>
                 </div>
 
-                <div className="flex items-center gap-3 text-xs text-slate-300 font-mono flex-wrap">
+                <div className="flex items-center gap-3 text-xs text-muted-foreground font-mono flex-wrap">
                   {!account.is_cash && account.account_number && (
-                    <span>Account: <span className="font-bold text-white">{maskAccountNumber(account.account_number)}</span></span>
+                    <span>Account: <span className="font-bold text-foreground">{maskAccountNumber(account.account_number)}</span></span>
                   )}
                   {!account.is_cash && account.iban && (
                     <div className="flex items-center gap-1">
-                      <span>IBAN: <span className="font-bold text-white">{formatIban(account.iban)}</span></span>
-                      <button onClick={handleCopyIban} className="p-1 hover:text-white text-muted-foreground transition-colors" title="Copy IBAN">
+                      <span>IBAN: <span className="font-bold text-foreground">{formatIban(account.iban)}</span></span>
+                      <button onClick={handleCopyIban} className="p-1 hover:text-foreground text-muted-foreground transition-colors" title="Copy IBAN">
                         <Copy className="w-3 h-3" />
                       </button>
                     </div>
                   )}
                   {!account.is_cash && account.swift_code && (
-                    <span>SWIFT: <span className="font-bold text-white">{account.swift_code}</span></span>
+                    <span>SWIFT: <span className="font-bold text-foreground">{account.swift_code}</span></span>
                   )}
                 </div>
 
@@ -403,7 +412,7 @@ export default function BankAccountDetailPage() {
                       to={`/finance/general-ledger?account_id=${account.accountId}`}
                       className="inline-flex items-center gap-1.5 text-xs text-[#FA634E] hover:underline font-semibold"
                     >
-                      <span className="font-mono bg-card/10 px-1.5 py-0.5 rounded text-[11px]">GL {account.account.account_code}</span>
+                      <span className="font-mono bg-muted px-1.5 py-0.5 rounded text-[11px]">GL {account.account.account_code}</span>
                       <span>{account.account.name} →</span>
                     </Link>
                   </div>
@@ -412,13 +421,13 @@ export default function BankAccountDetailPage() {
             </div>
 
             {/* Right Book Balance Hero */}
-            <div className="md:text-right space-y-1 bg-card/5 md:bg-transparent p-4 md:p-0 rounded-xl border border-white/10 md:border-none">
+            <div className="md:text-right space-y-1 bg-muted/50 md:bg-transparent p-4 md:p-0 rounded-xl border border-border md:border-none">
               <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground block">Book Balance as of Today</span>
-              <div className="text-3xl font-extrabold fin-num text-white tracking-tight">
+              <div className="text-3xl font-extrabold fin-num text-foreground tracking-tight">
                 {formatMoney(bookBal, { currency: account.currency || appCurrency() })}
               </div>
               {openingBal !== 0 && (
-                <span className="text-[11px] text-amber-300 font-medium block">
+                <span className="text-[11px] text-amber-700 dark:text-amber-300 font-medium block">
                   Includes {formatMoney(openingBal)} opening balance (not in ledger)
                 </span>
               )}
@@ -482,8 +491,8 @@ export default function BankAccountDetailPage() {
                       if (active && payload && payload.length) {
                         const data = payload[0].payload;
                         return (
-                          <div className="bg-card text-foreground border border-border text-white p-3 rounded-xl text-xs space-y-1 shadow-lg">
-                            <p className="font-bold text-slate-300">{formatDate(label)}</p>
+                          <div className="bg-card text-foreground border border-border p-3 rounded-xl text-xs space-y-1 shadow-lg">
+                            <p className="font-bold text-muted-foreground">{formatDate(label)}</p>
                             <p className="fin-num font-extrabold text-sm text-[#FA634E]">
                               Balance: {formatMoney(data.balance)}
                             </p>
@@ -701,7 +710,7 @@ export default function BankAccountDetailPage() {
               <Button
                 size="sm"
                 onClick={() => navigate(`/finance/bank-accounts/${account.id}/edit`)}
-                className="h-8 text-xs font-bold gap-1.5 bg-card text-foreground border border-border dark:bg-muted text-white dark:text-foreground rounded-xl"
+                className="h-8 text-xs font-bold gap-1.5 bg-card text-foreground border border-border dark:bg-muted rounded-xl"
               >
                 <Pencil className="w-3.5 h-3.5" />
                 <span>Edit Account</span>
@@ -764,6 +773,12 @@ export default function BankAccountDetailPage() {
           open={isTransferSheetOpen}
           onOpenChange={setIsTransferSheetOpen}
           initialFromBankAccountId={account.id}
+        />
+
+        <DeleteBankAccountDialog
+          account={deleting ? account : null}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => navigate('/finance/bank-accounts')}
         />
 
         {/* Deactivate/Activate Dialog */}

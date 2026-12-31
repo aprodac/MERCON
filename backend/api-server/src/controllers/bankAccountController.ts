@@ -427,23 +427,26 @@ export const createBankAccount = async (req: Request, res: Response) => {
 
     const userId = (req as any).user?.id;
 
-    const bankAccount = await prisma.bankAccount.create({
-      data: {
-        accountId,
-        bank_name: is_cash ? null : bank_name || null,
-        account_number: is_cash ? null : account_number || null,
-        iban: is_cash ? null : iban || null,
-        swift_code: is_cash ? null : swift_code || null,
-        is_cash: Boolean(is_cash),
-        opening_balance: opening_balance || 0,
-        opening_date: opening_date ? new Date(opening_date) : null,
-        currency: currency || 'SAR',
-        created_by: userId || null,
-      },
-      include: {
-        account: true,
-      },
-    });
+    const data = {
+      accountId,
+      bank_name: is_cash ? null : bank_name || null,
+      account_number: is_cash ? null : account_number || null,
+      iban: is_cash ? null : iban || null,
+      swift_code: is_cash ? null : swift_code || null,
+      is_cash: Boolean(is_cash),
+      opening_balance: opening_balance || 0,
+      opening_date: opening_date ? new Date(opening_date) : null,
+      currency: currency || 'SAR',
+    };
+    // A ledger account holds one bank account row, so adding one again after a delete reuses that row
+    const deleted = await prisma.bankAccount.findFirst({ where: { accountId, deletedAt: { not: null } }, select: { id: true } });
+    const bankAccount = deleted
+      ? await prisma.bankAccount.update({
+          where: { id: deleted.id },
+          data: { ...data, deletedAt: null, isActive: true, updated_by: userId || null },
+          include: { account: true },
+        })
+      : await prisma.bankAccount.create({ data: { ...data, created_by: userId || null }, include: { account: true } });
 
     const [enriched] = await enrichBankAccountsBatch([bankAccount]);
     res.status(201).json({ success: true, data: enriched });
@@ -500,6 +503,30 @@ export const updateBankAccount = async (req: Request, res: Response) => {
     res.json({ success: true, data: enriched });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
+  }
+};
+
+/**
+ * DELETE /bank-accounts/:id: takes a deactivated account off the list, the pickers and the printed
+ * invoice. The row is kept (deletedAt) because past payments, transfers and reconciliations read it.
+ */
+export const deleteBankAccount = async (req: Request, res: Response) => {
+  try {
+    const id = String(req.params.id);
+    const { count } = await prisma.bankAccount.updateMany({
+      where: { id, deletedAt: null, isActive: false },
+      data: { deletedAt: new Date(), updated_by: (req as any).user?.id || null },
+    });
+    if (count === 0) {
+      const active = await prisma.bankAccount.findFirst({ where: { id, deletedAt: null }, select: { id: true } });
+      return active
+        ? res.status(409).json({ success: false, error: 'Deactivate this account before you delete it' })
+        : res.status(404).json({ success: false, error: 'Bank account not found' });
+    }
+    return res.json({ success: true, data: { id } });
+  } catch (error: any) {
+    logger.error({ err: error }, 'Failed to delete bank account');
+    return res.status(500).json({ success: false, error: error.message });
   }
 };
 

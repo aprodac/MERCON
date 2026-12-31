@@ -4,6 +4,7 @@ import {
   getBankAccountById,
   createBankAccount,
   updateBankAccount,
+  deleteBankAccount,
   transferFundsHandler,
   listContraEntries,
   getBankAccountTransactions,
@@ -27,6 +28,7 @@ router.get('/:id', getBankAccountById);
 router.get('/:id/transactions', getBankAccountTransactions);
 router.get('/:id/balance-history', getBankAccountBalanceHistory);
 router.put('/:id', updateBankAccount);
+router.delete('/:id', deleteBankAccount);
 
 export default router;
 

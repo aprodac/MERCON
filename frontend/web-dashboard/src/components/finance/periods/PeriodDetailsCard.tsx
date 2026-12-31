@@ -58,7 +58,7 @@ export function PeriodDetailsCard({
             <span
               className={`px-2 py-1 rounded-lg border font-semibold ${
                 selectedPeriod.status === 'Locked'
-                  ? 'bg-card text-foreground border border-border text-white border-transparent'
+                  ? 'bg-card text-foreground border border-border border-transparent'
                   : 'bg-muted text-muted-foreground border-border '
               }`}
             >

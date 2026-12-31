@@ -17,6 +17,7 @@ import {
   ExternalLink,
   Pencil,
   Power,
+  Trash2,
   Download,
 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -62,6 +63,7 @@ import {
   maskAccountNumber,
   TransferSheet,
 } from '@/components/finance/banking/TransferSheet';
+import DeleteBankAccountDialog from '@/components/finance/banking/DeleteBankAccountDialog';
 import { formatDate, formatMoney } from '@/lib/finance';
 import { ReconChip } from '@/lib/finance/chips';
 import { financeService } from '@/services/financeService';
@@ -123,6 +125,7 @@ export default function BankAccountsPage() {
 
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [toggleActiveAccount, setToggleActiveAccount] = useState<BankAccount | null>(null);
+  const [deleteAccount, setDeleteAccount] = useState<BankAccount | null>(null);
 
   // Fetch Bank Accounts
   const { data: bankAccountsRes, isLoading } = useQuery({
@@ -138,6 +141,8 @@ export default function BankAccountsPage() {
       financeService.updateBankAccount(id, { isActive }),
     onSuccess: (_, variables) => {
       toast.success(`Account ${variables.isActive ? 'activated' : 'deactivated'}`);
+      // Keep a just-deactivated account on screen: it can be activated again or deleted from its menu
+      if (!variables.isActive) setShowInactive(true);
       queryClient.invalidateQueries({ queryKey: ['bankAccounts'] });
       setToggleActiveAccount(null);
     },
@@ -191,6 +196,7 @@ export default function BankAccountsPage() {
     }).length;
 
     return {
+      activeCount: activeOnly.length,
       totalBook,
       totalIn,
       totalOut,
@@ -317,6 +323,12 @@ export default function BankAccountsPage() {
                 <Power className="w-3.5 h-3.5 mr-2" />
                 <span>{row.isActive ? 'Deactivate' : 'Activate'}</span>
               </DropdownMenuItem>
+              {!row.isActive && (
+                <DropdownMenuItem onClick={() => setDeleteAccount(row)} className="text-rose-600">
+                  <Trash2 className="w-3.5 h-3.5 mr-2" />
+                  <span>Delete</span>
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -451,7 +463,7 @@ export default function BankAccountsPage() {
             {
               label: 'Total cash & bank',
               value: formatMoney(summaryMetrics.totalBook, { currency: appCurrency() }),
-              sub: `${counts.all} active accounts`,
+              sub: `${summaryMetrics.activeCount} active account${summaryMetrics.activeCount === 1 ? '' : 's'}`,
             },
             {
               label: 'Money in this month',
@@ -531,7 +543,7 @@ export default function BankAccountsPage() {
                     <div onClick={(e) => e.stopPropagation()}>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 transition-opacity">
+                          <Button variant="ghost" size="icon" className="h-7 w-7 text-muted-foreground hover:text-foreground">
                             <MoreHorizontal className="w-4 h-4" />
                           </Button>
                         </DropdownMenuTrigger>
@@ -563,6 +575,12 @@ export default function BankAccountsPage() {
                             <Power className="w-3.5 h-3.5 mr-2" />
                             <span>{acc.isActive ? 'Deactivate' : 'Activate'}</span>
                           </DropdownMenuItem>
+                          {!acc.isActive && (
+                            <DropdownMenuItem onClick={() => setDeleteAccount(acc)} className="text-rose-600">
+                              <Trash2 className="w-3.5 h-3.5 mr-2" />
+                              <span>Delete</span>
+                            </DropdownMenuItem>
+                          )}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </div>
@@ -659,6 +677,8 @@ export default function BankAccountsPage() {
           filteredData={filteredAccounts}
           columns={exportColumns}
         />
+
+        <DeleteBankAccountDialog account={deleteAccount} onClose={() => setDeleteAccount(null)} />
 
         {/* Deactivate/Activate Confirmation Dialog */}
         <AlertDialog open={Boolean(toggleActiveAccount)} onOpenChange={(o) => !o && setToggleActiveAccount(null)}>
