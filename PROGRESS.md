@@ -750,7 +750,7 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ## 3. 🔜 What's next (remaining work)
 
-### 🔄 No repeated page titles + "fix it" links — built 2026-12-31, on `claude/wizardly-lamport-bf0v3i`, not yet released (web only, no migration)
+### 🔄 No repeated page titles + "fix it" links — built 2026-12-31, on `ilan`, not yet released (web only, no migration)
 - The page name shows once, in the top bar. The second title, breadcrumb and description under it are gone from finance, orders, quotations, reports, documents, drivers, trucks, customers, notifications, users and learning pages. Record cards (number + status) stay.
 - The top bar's Back button names the parent list and always goes there ("← Advances", "← Orders": `backTo` / `backLabel` on `DashboardLayout`). The small back rows inside pages are gone, also on bill, invoice, credit note, order and truck P&L pages.
 - General Ledger → Monthly summary scrolls; locked-height pages also scroll on phones (`AppShell`).
