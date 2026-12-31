@@ -750,6 +750,12 @@ names, unreliable arrivals and no reasons, and cannot be backfilled.
 
 ## 3. 🔜 What's next (remaining work)
 
+### 🔄 Advance accounts in Settings — built 2026-12-31 (on `ilan`; no migration)
+- Settings → Account & company → **Advance accounts** (Finance module on): the ledger account for customer (Liability), provider and driver advances (Asset). Admin edits, Operator reads. `PUT /settings/advance-accounts`, `services/advanceAccounts.ts`.
+- Refused: wrong type, group, inactive or bank/cash accounts, and changing an account while its advances still have money left (using an advance posts to the account set at that moment).
+- New Advance: "No account is set for customer advances" links straight to the section and clears itself on return.
+- Checked against a real API and database locally (`npm run test:advance-accounts-db`), and in the browser as Admin and Operator.
+
 ### 🔄 No repeated page titles + "fix it" links — built 2026-12-31, on `ilan`, not yet released (web only, no migration)
 - The page name shows once, in the top bar. The second title, breadcrumb and description under it are gone from finance, orders, quotations, reports, documents, drivers, trucks, customers, notifications, users and learning pages. Record cards (number + status) stay.
 - The top bar's Back button names the parent list and always goes there ("← Advances", "← Orders": `backTo` / `backLabel` on `DashboardLayout`). The small back rows inside pages are gone, also on bill, invoice, credit note, order and truck P&L pages.

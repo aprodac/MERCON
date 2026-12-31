@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { getModuleHistory, getPublicSettings, getSettings, updateSettings, updateTimezone, updateInvoiceLetterhead, updateSupportWhatsapp, updateBataSettings, getSystemHealth, getAuditLogs, updateAssistantConfig } from '../controllers/settingsController';
+import { getModuleHistory, getPublicSettings, getSettings, updateSettings, updateTimezone, updateInvoiceLetterhead, updateSupportWhatsapp, updateBataSettings, updateAdvanceAccounts, getSystemHealth, getAuditLogs, updateAssistantConfig } from '../controllers/settingsController';
 import { validate } from '../middlewares/validate';
-import { assistantConfigBody } from '../schemas';
+import { advanceAccountsBody, assistantConfigBody } from '../schemas';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles, requireSuperAdmin } from '../middlewares/rbac';
 import { updateDriverAppMinVersion } from '../controllers/driverPhoneController';
@@ -44,6 +44,7 @@ router.put('/timezone', authorizeRoles('Admin'), updateTimezone);
 router.put('/invoice-letterhead', authorizeRoles('Admin'), updateInvoiceLetterhead);
 router.put('/support-whatsapp', authorizeRoles('Admin'), updateSupportWhatsapp);
 router.put('/bata', authorizeRoles('Admin'), updateBataSettings);
+router.put('/advance-accounts', authorizeRoles('Admin'), validate({ body: advanceAccountsBody }), updateAdvanceAccounts);
 router.put('/assistant', authorizeRoles('Admin'), validate({ body: assistantConfigBody }), updateAssistantConfig);
 router.put('/driver-app-version', authorizeRoles('Admin'), updateDriverAppMinVersion);
 

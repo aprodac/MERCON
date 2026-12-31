@@ -1,8 +1,8 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
 import { Check, X, AlertCircle } from 'lucide-react';
 import { FixLink, JournalLinesTable, OpenPeriodLink } from '@/components/finance/kit';
 import type { Account, AdvancePartyType, AdvanceDirection, AccountingPeriod, Settings } from '@mercon/shared-types';
+import { authStore } from '@/store/authStore';
 import { cur } from '@/lib/currency';
 
 interface ReadinessCheck {
@@ -10,7 +10,6 @@ interface ReadinessCheck {
   label: string;
   passed: boolean;
   errorMsg?: string;
-  settingsLink?: boolean;
   /** Where to put it right, shown when the check fails. */
   fix?: React.ReactNode;
 }
@@ -89,8 +88,10 @@ export const AdvanceReadinessRail: React.FC<AdvanceReadinessRailProps> = ({
       id: 'settings',
       label: `Default ${partyType} advance account configured in Settings`,
       passed: Boolean(defaultAdvAccountId),
-      errorMsg: 'Configure default advance account in Settings',
-      settingsLink: true,
+      errorMsg: `No account is set for ${partyType === 'Employee' ? 'driver' : partyType.toLowerCase()} advances`,
+      fix: authStore.getUser()?.role === 'Admin'
+        ? <FixLink to="/settings#advance-accounts" label="Choose the account" refresh="settings" />
+        : <span className="text-muted-foreground"> Ask an Admin to choose it in Settings.</span>,
     },
     {
       id: 'bank',
@@ -162,11 +163,6 @@ export const AdvanceReadinessRail: React.FC<AdvanceReadinessRailProps> = ({
                   {check.passed ? check.label : check.errorMsg}
                 </span>
                 {!check.passed && check.fix}
-                {!check.passed && check.settingsLink && (
-                  <Link to="/settings" className="ml-1.5 text-brand underline font-bold hover:text-brand-dark">
-                    Settings →
-                  </Link>
-                )}
               </div>
             </div>
           ))}

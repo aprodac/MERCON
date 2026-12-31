@@ -35,6 +35,8 @@ export interface ModuleHistoryEntry {
   changes: { key: string; label: string; from: string; to: string }[];
 }
 
+export type AdvanceAccounts = Record<'defaultCustomerAdvanceAccountId' | 'defaultProviderAdvanceAccountId' | 'defaultEmployeeAdvanceAccountId', string | null>;
+
 export const settingsService = {
   async getPublic(): Promise<PublicSettings> {
     try {
@@ -153,6 +155,12 @@ export const settingsService = {
   /** Ops WhatsApp number for the customer tracking page's "Ask us" button (Admin). Empty switches the button off. */
   async updateBata(defaultBataPerDay: number | null): Promise<{ defaultBataPerDay: number | null }> {
     const res = await api.put<ApiResponse<{ defaultBataPerDay: number | null }>>('/settings/bata', { defaultBataPerDay });
+    return res.data.data;
+  },
+
+  /** The ledger account each kind of advance is held in (Admin). */
+  async updateAdvanceAccounts(accounts: AdvanceAccounts): Promise<AdvanceAccounts> {
+    const res = await api.put<ApiResponse<AdvanceAccounts>>('/settings/advance-accounts', accounts);
     return res.data.data;
   },
 

@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { prisma } from '../db';
 import { DEFAULT_MODULE_KEYS, COMMON_TIMEZONES, FEATURE_KEYS, MODULE_KEYS, checkModules, isFeatureOn, moduleDef, featureDef, normalizeAssistantConfig, type FeatureKey } from '@mercon/shared-types';
+import { AccountingError } from '../utils/accountingEngine';
+import { saveAdvanceAccounts } from '../services/advanceAccounts';
 import { logAuditEvent } from '../services/auditService';
 
 const SINGLETON_ID = 'singleton';
@@ -239,6 +241,17 @@ export const updateSupportWhatsapp = async (req: Request, res: Response) => {
     return res.json({ success: true, data: settings });
   } catch (error) {
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to save the WhatsApp number' } });
+  }
+};
+
+/** PUT /settings/advance-accounts (Admin): the ledger account each kind of advance is held in. */
+export const updateAdvanceAccounts = async (req: Request, res: Response) => {
+  try {
+    await getOrCreateSettings();
+    return res.json({ success: true, data: await saveAdvanceAccounts(req.body, (req as any).user?.id) });
+  } catch (error) {
+    if (error instanceof AccountingError) return res.status(error.statusCode).json({ success: false, error: { code: error.code, message: error.message } });
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Failed to save the advance accounts' } });
   }
 };
 
