@@ -97,7 +97,7 @@ export function ZoomableImage({ uri, style }: { uri: string | null | undefined; 
  * A small picture (list thumbnails). When it can't load it shows a crossed-out picture icon
  * instead of a plain grey box, so "not loaded" is visible at a glance.
  */
-export function MediaThumb({ uri, style }: { uri: string | null | undefined; style?: StyleProp<ViewStyle> }) {
+export function MediaThumb({ uri, style, position = 'center' }: { uri: string | null | undefined; style?: StyleProp<ViewStyle>; /** Which part stays in view: `top` for screenshots. */ position?: 'center' | 'top' }) {
   const [failedUri, setFailedUri] = useState<string | null>(null);
   const broken = !uri || failedUri === uri;
   return (
@@ -107,6 +107,7 @@ export function MediaThumb({ uri, style }: { uri: string | null | undefined; sty
           source={{ uri: uri! }}
           style={StyleSheet.absoluteFill}
           contentFit="cover"
+          contentPosition={position}
           onError={(e) => {
             console.warn('[image] could not load', uri, e.error);
             setFailedUri(uri!);

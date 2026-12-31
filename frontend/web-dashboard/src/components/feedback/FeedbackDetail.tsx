@@ -47,6 +47,14 @@ export default function FeedbackDetail({ id, preview, canManage, userId, onClose
   });
   const item = q.data ?? preview;
   const messageCount = q.data?.messages.length ?? 0;
+  const qc = useQueryClient();
+  // Reading it cleared its notifications on the server: refresh the numbers and the bell.
+  useEffect(() => {
+    if (!q.data) return;
+    qc.invalidateQueries({ queryKey: ['feedback', 'count'] });
+    qc.invalidateQueries({ queryKey: ['notifications'] });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q.data?.id, messageCount, qc]);
   const endRef = useRef<HTMLDivElement>(null);
   // Straight to the newest reply, on opening and when one arrives.
   useEffect(() => { if (messageCount) endRef.current?.scrollIntoView({ block: 'end' }); }, [id, messageCount]);

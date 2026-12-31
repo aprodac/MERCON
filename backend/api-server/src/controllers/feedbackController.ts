@@ -60,6 +60,32 @@ async function readScreenshots(req: AuthenticatedRequest, res: Response): Promis
   }
 }
 
+/**
+ * The feedback that needs this person: something they haven't read yet, plus what waits for
+ * an answer from them (a superadmin: still open; the sender: marked fixed, "does it work?").
+ */
+async function needsMe(req: AuthenticatedRequest): Promise<string[]> {
+  const me = req.user!.id;
+  const [unread, waiting] = await Promise.all([
+    prisma.notification.findMany({ where: { userId: me, is_read: false, entity_type: 'Feedback', entity_id: { not: null } }, select: { entity_id: true }, distinct: ['entity_id'] }),
+    prisma.feedback.findMany({
+      where: { OR: [{ created_by_id: me, status: 'Fixed', confirmed_at: null }, ...(isTeam(req) ? [{ status: 'Open' }] : [])] },
+      select: { id: true },
+    }),
+  ]);
+  return [...new Set([...unread.map((n) => n.entity_id!), ...waiting.map((f) => f.id)])];
+}
+
+/** The number on the Feedback menu item. */
+export const countFeedback = async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    res.json({ success: true, data: { count: (await needsMe(req)).length } });
+  } catch (err) {
+    logger.error({ err }, 'Failed to count feedback');
+    serverError(res, 'Failed to count feedback');
+  }
+};
+
 export const createFeedback = async (req: AuthenticatedRequest, res: Response) => {
   const screenshots = await readScreenshots(req, res);
   if (!screenshots) return;
@@ -86,7 +112,7 @@ export const listFeedback = async (req: AuthenticatedRequest, res: Response) => 
   try {
     const { page, per_page, status } = req.query as unknown as { page: number; per_page: number; status?: FeedbackStatus };
     const where = status ? { status } : {};
-    const [items, groups] = await Promise.all([
+    const [items, groups, mine] = await Promise.all([
       prisma.feedback.findMany({
         where,
         orderBy: { createdAt: 'desc' },
@@ -98,11 +124,12 @@ export const listFeedback = async (req: AuthenticatedRequest, res: Response) => 
         },
       }),
       prisma.feedback.groupBy({ by: ['status'], _count: { _all: true } }),
+      needsMe(req),
     ]);
     const counts: Record<FeedbackStatus, number> = { Open: 0, Acknowledged: 0, Fixed: 0 };
     for (const g of groups) counts[g.status as FeedbackStatus] = g._count._all;
     const total = status ? counts[status] : counts.Open + counts.Acknowledged + counts.Fixed;
-    res.json({ success: true, data: { items: items.map(({ messages, _count, ...f }) => ({ ...visible(f, req), last_message: messages[0] ?? null, message_count: _count.messages })), counts }, meta: { page, per_page, total, total_pages: Math.ceil(total / per_page) } });
+    res.json({ success: true, data: { items: items.map(({ messages, _count, ...f }) => ({ ...visible(f, req), needs_me: mine.includes(f.id), last_message: messages[0] ?? null, message_count: _count.messages })), counts }, meta: { page, per_page, total, total_pages: Math.ceil(total / per_page) } });
   } catch (err) {
     logger.error({ err }, 'Failed to fetch feedback');
     serverError(res, 'Failed to fetch feedback');
@@ -116,6 +143,8 @@ export const getFeedback = async (req: AuthenticatedRequest, res: Response) => {
       include: { messages: { orderBy: { createdAt: 'asc' } } },
     });
     if (!item) return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Feedback not found' } });
+    // Reading the conversation is reading its notifications: the count and the bell go down.
+    await prisma.notification.updateMany({ where: { userId: req.user!.id, is_read: false, entity_type: 'Feedback', entity_id: item.id }, data: { is_read: true } });
     res.json({ success: true, data: visible(item, req) });
   } catch (err) {
     logger.error({ err }, 'Failed to fetch feedback item');

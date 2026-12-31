@@ -79,6 +79,7 @@ export default function FeedbackPage() {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="mb-0.5 flex flex-wrap items-center gap-2">
+                      {f.needs_me && <span className="size-2 shrink-0 rounded-full bg-brand" role="img" aria-label="Needs you" title="New, or waiting for you" />}
                       <span className="text-xs font-bold tabular-nums text-muted-foreground">#{f.number}</span>
                       <StatusBadge status={f.status} />
                       {f.confirmed_at && <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">{f.created_by_id === userId ? 'You' : f.created_by} confirmed it works</span>}

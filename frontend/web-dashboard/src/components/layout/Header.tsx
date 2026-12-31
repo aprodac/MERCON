@@ -39,6 +39,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 
 import { isTopLevelPath } from '@/config/navigation';
 import { openCommandPalette } from '@/lib/navigation/navStore';
+import FeedbackCount from '@/components/feedback/FeedbackCount';
 import { openFeedback } from '@/lib/feedback/feedback';
 import HelpButton from '@/components/learning/HelpButton';
 import PinnedBar from './PinnedBar';
@@ -329,6 +330,7 @@ export default function Header({ title, icon, breadcrumb, hideBackButton, onBack
             <MessageSquarePlus size={16} />
             <span className="hidden xl:inline">Feedback</span>
           </button>
+          <FeedbackCount />
 
           {/* Fullscreen toggle */}
           <button
