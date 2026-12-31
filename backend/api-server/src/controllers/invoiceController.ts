@@ -5,6 +5,7 @@ import { prisma } from '../db';
 import { deploymentTimezone } from '../services/sameDayTrips';
 import { generateRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
+import { linkInlineImage } from '../services/inlineImages';
 import { checkInvoiceIssuable, issueInvoice, recordInvoicePayment, voidInvoice } from '../utils/invoiceEngine';
 import { reverseInvoicePayment } from '../utils/paymentReversal';
 import { applyCreditNote, issueCreditNote, refundCreditNote, removeCreditApplication, voidCreditNote, voidRefund } from '../utils/creditNoteEngine';
@@ -279,7 +280,7 @@ export const getInvoices = async (req: Request, res: Response) => {
       prisma.invoice.findMany({
         where: whereClause,
         include: {
-          customer: { select: { id: true, name: true, contact_phone: true, whatsapp_number: true, payment_terms: true } },
+          customer: { select: { id: true, name: true, contact_phone: true, whatsapp_number: true, payment_terms: true, logo_url: true } },
           _count: { select: { lines: true, payments: true, trips: true } },
         },
         orderBy: invoiceOrderBy(sort, req.query.status),
@@ -288,6 +289,8 @@ export const getInvoices = async (req: Request, res: Response) => {
       }),
       prisma.invoice.count({ where: whereClause }),
     ]);
+    // Logos are stored inline (base64): send each as a cacheable link
+    invoices.forEach((i) => linkInlineImage(i.customer, 'customer'));
 
     return res.json({
       success: true,
@@ -380,11 +383,12 @@ export const getUnbilledTrips = async (_req: Request, res: Response) => {
     const day = new Intl.DateTimeFormat('en-CA', { timeZone: await deploymentTimezone() });
     type Group = { month: string | null; kind: 'Monthly' | 'Extra'; trip_ids: string[]; amount: number; missing_amount: number };
 
-    const byCustomer = new Map<string, { customer_id: string; customer_name: string; payment_terms: string | null; trip_ids: string[]; amount: number; missing_amount: number; groups: Group[] }>();
+    const byCustomer = new Map<string, { customer_id: string; customer_name: string; logo_url: string | null; payment_terms: string | null; trip_ids: string[]; amount: number; missing_amount: number; groups: Group[] }>();
     for (const t of trips) {
       const row = byCustomer.get(t.customerId) ?? {
         customer_id: t.customerId,
         customer_name: t.customer?.name ?? 'Unknown customer',
+        logo_url: null,
         payment_terms: t.customer?.payment_terms ?? null,
         trip_ids: [],
         amount: 0,
@@ -411,6 +415,10 @@ export const getUnbilledTrips = async (_req: Request, res: Response) => {
       }
       byCustomer.set(t.customerId, row);
     }
+
+    // Logos once per customer, not once per trip: they are large inline pictures
+    const logos = await prisma.customer.findMany({ where: { id: { in: [...byCustomer.keys()] }, logo_url: { not: null } }, select: { id: true, logo_url: true } });
+    for (const c of logos) (byCustomer.get(c.id) as { logo_url: string | null }).logo_url = linkInlineImage(c, 'customer').logo_url;
 
     const customers = [...byCustomer.values()].sort((a, b) => b.amount - a.amount);
     return res.json({

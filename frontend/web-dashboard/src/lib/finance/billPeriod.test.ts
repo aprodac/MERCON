@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_MONTHS, billMonths, defaultMonth, groupTrips, isPeriodNote, periodNote, pickGroups } from './billPeriod';
+import { ALL_MONTHS, billMonths, defaultMonth, groupTrips, isPeriodNote, periodNote, pickGroups, pickTrips } from './billPeriod';
 
 const trip = (id: string, start: string, type: string | null, amount = 100, charges: number[] = []) => ({ id, actual_start: start, operation_type: type, billing_amount: amount, charges: charges.map((a, i) => ({ id: `${id}${i}`, amount: a, rate: a, quantity: 1 })) });
 const groups = groupTrips([
@@ -17,6 +17,18 @@ describe('billing a month', () => {
     expect(pickGroups(groups, '2026-12', 'Extra')).toEqual({ trip_ids: ['c'], amount: 350, missing: 1 });
     expect(pickGroups(groups, '2026-12', 'all').trip_ids).toEqual(['b', 'c']);
     expect(pickGroups(groups, ALL_MONTHS, 'all').trip_ids).toEqual(['a', 'b', 'c']);
+  });
+  it('bills only the ticked trips, charges included', () => {
+    const dec = groupTrips([trip('b', '2026-12-01T08:00:00Z', 'Monthly', 200), trip('c', '2026-12-05T08:00:00Z', 'Monthly', 300, [50]), trip('e', '2026-12-06T08:00:00Z', 'Extra', 400)]);
+    const none = new Map<string, number>();
+    // Whole groups need no trip amounts
+    expect(pickTrips(dec, '2026-12', 'all', new Set(['b', 'c']), none)).toEqual({ trip_ids: ['b', 'c'], amount: 550 });
+    // Part of a group: unknown until its trips are loaded
+    expect(pickTrips(dec, '2026-12', 'all', new Set(['c', 'e']), none)).toEqual({ trip_ids: ['c', 'e'], amount: null });
+    expect(pickTrips(dec, '2026-12', 'all', new Set(['c', 'e']), new Map([['c', 350]]))).toEqual({ trip_ids: ['c', 'e'], amount: 750 });
+    // A ticked trip outside the chosen month or kind is not billed
+    expect(pickTrips(dec, '2026-12', 'Monthly', new Set(['c', 'b', 'e']), none).trip_ids).toEqual(['b', 'c']);
+    expect(pickTrips(dec, '2026-11', 'all', new Set(['c']), none)).toEqual({ trip_ids: [], amount: 0 });
   });
   it('starts on last month early in a month, this month late in it, else the newest', () => {
     const months = ['2027-01', '2026-12', '2026-11'];

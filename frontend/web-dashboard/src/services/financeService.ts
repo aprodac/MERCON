@@ -1157,6 +1157,8 @@ export interface BillGroup {
 export interface UnbilledCustomer {
   customer_id: string;
   customer_name: string;
+  /** The customer's logo, as a link. */
+  logo_url?: string | null;
   payment_terms: string | null;
   trip_ids: string[];
   amount: number;

@@ -1,7 +1,8 @@
+/* eslint-disable @typescript-eslint/no-explicit-any */
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCircle2, Loader2, XCircle } from 'lucide-react';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, CheckCircle2, ChevronDown, Loader2, XCircle } from 'lucide-react';
 
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Button } from '@/components/ui/button';
@@ -12,9 +13,12 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { PartyAvatar } from '@/components/finance/ageing/PartyAvatar';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
 import { financeService, type UnbilledCustomer, type UnbilledTrips } from '@/services/financeService';
-import { ALL_MONTHS, billMonths, defaultMonth, periodNote, pickGroups, type BillKind } from '@/lib/finance/billPeriod';
+import { ALL_MONTHS, billMonths, defaultMonth, periodNote, pickGroups, pickTrips, type BillKind } from '@/lib/finance/billPeriod';
 import { BillPeriodPicker } from './BillPeriodPicker';
 import { InvoiceTripSheetButton } from './InvoiceTripSheetButton';
+import { ReadyToBillTrips } from './ReadyToBillTrips';
+import { tripService } from '@/services/tripService';
+import { tripBillable } from '@/lib/finance/tripBilling';
 import { dueDateFor } from '@/lib/finance/invoices';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
@@ -23,15 +27,27 @@ import { cur } from '@/lib/currency';
 const DEFAULT_VAT = 15;
 
 interface Result {
-  customer: UnbilledCustomer;
+  customer: Pick<UnbilledCustomer, 'customer_id' | 'customer_name'>;
   ok: boolean;
   invoiceId?: string;
   ref?: string;
   error?: string;
 }
 
+/** Every completed trip of a customer that is not on an invoice yet (a month can be 300 trips and more). */
+async function loadUnbilledTrips(customerId: string): Promise<any[]> {
+  const data: any[] = [];
+  for (let page = 1; page <= 50; page++) {
+    const res = await tripService.getAll({ customer_id: customerId, status: 'Completed', unbilled: true, lite: true, sort: 'day', per_page: 200, page });
+    data.push(...(res.data ?? []));
+    if ((res.data ?? []).length < 200) break;
+  }
+  return data;
+}
+
 /**
- * Bill a month: choose the month, monthly or extra trips, and the customers. Makes one draft invoice
+ * Bill a month: choose the month, monthly or extra trips, and the customers. A customer opens to
+ * its trips, so single trips can be left off. Makes one draft invoice
  * per customer, due date from their payment terms, with the Excel to send them right there.
  */
 export function ReadyToBillSheet({
@@ -60,7 +76,9 @@ export function ReadyToBillSheet({
   );
   const billable = useMemo(() => inPeriod.filter((c) => c.trip_ids.length > 0).sort((a, b) => b.amount - a.amount), [inPeriod]);
   const missing = inPeriod.reduce((n, c) => n + c.missing_amount, 0);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  // The ticked trips; ticking a customer ticks all its trips of the chosen month and kind
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [invoiceDate, setInvoiceDate] = useState(today);
   const [vat, setVat] = useState(DEFAULT_VAT);
   const [running, setRunning] = useState<number | null>(null);
@@ -71,7 +89,8 @@ export function ReadyToBillSheet({
     setMonth(defaultMonth(months, today));
     setKind('all');
     setSearch('');
-    setSelected(new Set());
+    setTicked(new Set());
+    setExpanded(new Set());
     setInvoiceDate(today);
     setVat(DEFAULT_VAT);
     setResults(null);
@@ -79,10 +98,24 @@ export function ReadyToBillSheet({
   }, [open]);
 
   const shown = billable.filter((c) => c.customer_name.toLowerCase().includes(search.trim().toLowerCase()));
-  const allShown = shown.length > 0 && shown.every((c) => selected.has(c.customer_id));
-  const chosen = billable.filter((c) => selected.has(c.customer_id));
+  const tickState = (ids: string[]): boolean | 'indeterminate' => {
+    const n = ids.filter((id) => ticked.has(id)).length;
+    return n === 0 ? false : n === ids.length ? true : 'indeterminate';
+  };
+  const allShown = tickState(shown.flatMap((c) => c.trip_ids));
+
+  // Trips are loaded for a customer that is open, or partly ticked (its amount needs them)
+  const toLoad = open && !results ? billable.filter((c) => expanded.has(c.customer_id) || tickState(c.trip_ids) === 'indeterminate').map((c) => c.customer_id) : [];
+  const loads = useQueries({ queries: toLoad.map((id) => ({ queryKey: ['trips', 'unbilled', id], queryFn: () => loadUnbilledTrips(id) })) });
+  const loadOf = (id: string) => loads[toLoad.indexOf(id)];
+  const amounts = new Map<string, number>(loads.flatMap((l) => (l.data ?? []).map((t): [string, number] => [t.id, tripBillable(t)])));
+
+  const picks = new Map(billable.map((c) => [c.customer_id, pickTrips(c.groups, month, kind, ticked, amounts)]));
+  const chosen = billable
+    .map((c) => ({ ...c, ...(picks.get(c.customer_id) as ReturnType<typeof pickTrips>) }))
+    .filter((c) => c.trip_ids.length > 0);
   const trips = chosen.reduce((n, c) => n + c.trip_ids.length, 0);
-  const amount = chosen.reduce((n, c) => n + c.amount, 0);
+  const amount = chosen.reduce<number | null>((n, c) => (n === null || c.amount === null ? null : n + c.amount), 0);
 
   const create = async () => {
     const out: Result[] = [];
@@ -109,11 +142,16 @@ export function ReadyToBillSheet({
     queryClient.invalidateQueries({ queryKey: ['trips'] });
   };
 
-  const toggle = (id: string, on: boolean) =>
-    setSelected((prev) => {
+  const tick = (tripIds: string[], on: boolean) =>
+    setTicked((prev) => {
       const next = new Set(prev);
-      if (on) next.add(id);
-      else next.delete(id);
+      tripIds.forEach((id) => (on ? next.add(id) : next.delete(id)));
+      return next;
+    });
+  const toggleOpen = (id: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
       return next;
     });
 
@@ -122,7 +160,7 @@ export function ReadyToBillSheet({
       <SheetContent side="right" className="flex w-full flex-col gap-0 p-0 sm:max-w-xl">
         <SheetHeader className="border-b p-5">
           <SheetTitle className="text-base">Bill a month</SheetTitle>
-          <SheetDescription className="text-xs">Choose the month and the customers. Each gets one draft invoice, ready to send as Excel.</SheetDescription>
+          <SheetDescription className="text-xs">Choose the month and the customers. Open a customer to leave trips off. Each gets one draft invoice, ready to send as Excel.</SheetDescription>
         </SheetHeader>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5">
@@ -178,7 +216,7 @@ export function ReadyToBillSheet({
                     <Checkbox
                       checked={allShown}
                       disabled={!shown.length}
-                      onCheckedChange={(v) => setSelected((prev) => { const next = new Set(prev); shown.forEach((c) => (v === true ? next.add(c.customer_id) : next.delete(c.customer_id))); return next; })}
+                      onCheckedChange={(v) => tick(shown.flatMap((c) => c.trip_ids), v === true)}
                       aria-label="Choose every customer shown"
                     />
                     <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search customers…" aria-label="Search customers" className="h-8 text-xs" />
@@ -190,20 +228,47 @@ export function ReadyToBillSheet({
                   </p>
                 )}
                 {billable.length > 0 && shown.length === 0 && <p className="p-6 text-center text-xs text-muted-foreground">No customer matches.</p>}
-                {shown.map((c) => (
-                  <label key={c.customer_id} className="flex cursor-pointer items-center gap-3 p-3 text-xs hover:bg-muted/40">
-                    <Checkbox checked={selected.has(c.customer_id)} onCheckedChange={(v) => toggle(c.customer_id, v === true)} />
-                    <PartyAvatar name={c.customer_name} />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-medium text-foreground">{c.customer_name}</span>
-                      <span className="block text-[11px] text-muted-foreground">
-                        {c.trip_ids.length} trip{c.trip_ids.length === 1 ? '' : 's'} · due {formatDate(dueDateFor(invoiceDate, c.payment_terms))}
-                        {c.payment_terms ? ` (${c.payment_terms})` : ' (30 days)'}
-                      </span>
-                    </span>
-                    <span className="fin-num font-medium text-foreground">{formatMoney(c.amount)}</span>
-                  </label>
-                ))}
+                {shown.map((c) => {
+                  const pick = picks.get(c.customer_id) as ReturnType<typeof pickTrips>;
+                  const state = tickState(c.trip_ids);
+                  const isOpen = expanded.has(c.customer_id);
+                  const load = loadOf(c.customer_id);
+                  return (
+                    <div key={c.customer_id}>
+                      <div className="flex items-center gap-2 pr-2 text-xs hover:bg-muted/40">
+                        <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 pl-3">
+                          <Checkbox checked={state} onCheckedChange={(v) => tick(c.trip_ids, v === true)} aria-label={`Bill ${c.customer_name}`} />
+                          <PartyAvatar name={c.customer_name} logo={c.logo_url} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium text-foreground">{c.customer_name}</span>
+                            <span className="block text-[11px] text-muted-foreground">
+                              {state === 'indeterminate' ? `${pick.trip_ids.length} of ` : ''}{c.trip_ids.length} trip{c.trip_ids.length === 1 ? '' : 's'} · due {formatDate(dueDateFor(invoiceDate, c.payment_terms))}
+                              {c.payment_terms ? ` (${c.payment_terms})` : ' (30 days)'}
+                            </span>
+                          </span>
+                          <span className="fin-num font-medium text-foreground">
+                            {state !== 'indeterminate' ? formatMoney(c.amount) : pick.amount === null ? '…' : formatMoney(pick.amount)}
+                          </span>
+                        </label>
+                        <Button variant="ghost" size="sm" className="h-8 shrink-0 gap-1 px-2 text-xs text-muted-foreground" aria-expanded={isOpen} aria-label={`Trips of ${c.customer_name}`} onClick={() => toggleOpen(c.customer_id)}>
+                          Trips <ChevronDown className={cn('size-4 transition-transform', isOpen && 'rotate-180')} />
+                        </Button>
+                      </div>
+                      {isOpen && (
+                        <ReadyToBillTrips
+                          trips={load?.data}
+                          isError={Boolean(load?.isError)}
+                          onRetry={() => load?.refetch()}
+                          tripIds={c.trip_ids}
+                          month={month}
+                          kind={kind}
+                          ticked={ticked}
+                          onTick={tick}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
               </div>
               <p className="text-[11px] text-muted-foreground">Amounts are before VAT. A draft can still be changed. Deleting it frees its trips.</p>
             </>
@@ -213,7 +278,7 @@ export function ReadyToBillSheet({
         <SheetFooter className="flex-row justify-end gap-2 border-t p-4 sm:pr-20">
           {results ? (
             <>
-            <Button variant="outline" onClick={() => { setResults(null); setSelected(new Set()); }}>Bill another</Button>
+            <Button variant="outline" onClick={() => { setResults(null); setTicked(new Set()); setExpanded(new Set()); }}>Bill another</Button>
             <Button
               onClick={() => {
                 onOpenChange(false);
@@ -232,7 +297,7 @@ export function ReadyToBillSheet({
                     <Loader2 className="mr-1 size-4 animate-spin" /> {running + 1} of {chosen.length}
                   </>
                 ) : (
-                  chosen.length === 0 ? 'Choose a customer' : `Create ${chosen.length} draft${chosen.length === 1 ? '' : 's'} · ${trips} trip${trips === 1 ? '' : 's'} · ${cur()} ${formatMoney(amount)}`
+                  chosen.length === 0 ? 'Choose a customer' : `Create ${chosen.length} draft${chosen.length === 1 ? '' : 's'} · ${trips} trip${trips === 1 ? '' : 's'}${amount === null ? '' : ` · ${cur()} ${formatMoney(amount)}`}`
                 )}
               </Button>
             </>
