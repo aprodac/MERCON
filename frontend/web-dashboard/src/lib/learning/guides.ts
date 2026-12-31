@@ -244,6 +244,23 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     words: [['3PL', 'Third-party logistics: another company doing the trip for you.'], ['Provider', 'The other transport company.'], ['Outlay', 'What you paid them.']],
   },
+  'finance-overview': {
+    about: 'The company’s money on one page: what there is, what is owed, and what to do about it.',
+    parts: [
+      { find: 'Cash and bank', text: 'All the money in your bank and cash accounts today. Click any card to open its page.' },
+      { find: 'Owed to us', text: 'Unpaid invoices. The redder the bar, the later they are.' },
+      { find: 'Not billed yet', text: 'Finished trips with no invoice. Click to bill them.' },
+      { find: 'What needs you', text: 'The most pressing things first. Click one to settle it.' },
+      { find: 'Last 6 months', text: 'What you billed each month, and how much of it you kept.' },
+      { find: 'Next 30 days', text: 'What is left in the bank if customers and you pay on time.' },
+      { find: 'Who earns, who loses', text: 'The customers, trucks, routes and drivers that bring money or cost it.' },
+    ],
+    tasks: [
+      { title: 'Check the company in a minute', steps: ['Look at the four cards for money today.', 'Look at Profit and its arrow: up or down on the period before.', 'Open the first lines under What needs you.'] },
+      { title: 'See another period', steps: ['Click the dates on the Profit card.', 'Pick a month, quarter or year. The cards on top always show today.'] },
+    ],
+    words: [['Kept', 'What is left of the money billed after every cost: trips, trucks and salaries.'], ['Late', 'Past the day it should have been paid.']],
+  },
   invoices: {
     about: 'Bills you send to customers, and what they have paid.',
     parts: [

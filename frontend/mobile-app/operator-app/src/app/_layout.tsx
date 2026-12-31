@@ -26,7 +26,7 @@ import { BRAND } from '@mercon/mobile-shared/lib/brand';
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
 const TAB_ROUTES = [
-  '/', '/trips', '/ledger', '/drivers', '/vehicles', '/invoices',
+  '/', '/trips', '/ledger', '/drivers', '/vehicles', '/finance', '/invoices',
   '/more', '/profile', '/customers',
   '/quotations', '/third-party', '/maintenance',
   '/expenses', '/documents', '/notifications', '/user-management', '/push-log', '/links', '/feedback',
@@ -82,6 +82,7 @@ function RootNavigator() {
         <Stack.Screen name="trips" options={{ animation: 'none' }} />
         <Stack.Screen name="drivers" options={{ animation: 'none' }} />
         <Stack.Screen name="vehicles" options={{ animation: 'none' }} />
+        <Stack.Screen name="finance" options={{ animation: 'none' }} />
         <Stack.Screen name="invoices" options={{ animation: 'none' }} />
         <Stack.Screen name="more" options={{ animation: 'none' }} />
         <Stack.Screen name="customers" options={{ animation: 'none' }} />

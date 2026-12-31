@@ -1,3 +1,4 @@
+import type { TransferPrices, TransferWay } from '@mercon/shared-types';
 import { api, ApiResponse } from '@/lib/api';
 
 export type ExpenseStatus = 'Paid' | 'Pending';
@@ -31,6 +32,9 @@ export interface Expense {
   amount: number;
   /** Reclaimable VAT inside `amount`; the cost is amount − vat_amount. */
   vat_amount?: number | string;
+  /** What the bank took on top of `amount` for paying it. */
+  bank_fee?: number | string;
+  transfer_way?: TransferWay | null;
   currency: string;
   expense_date: string;
   payment_method?: string | null;
@@ -75,6 +79,8 @@ export interface CreateExpensePayload {
   payee?: string;
   amount: number;
   vat_amount?: number;
+  bank_fee?: number;
+  transfer_way?: TransferWay | null;
   currency?: string;
   expense_date?: string;
   payment_method?: string;
@@ -154,6 +160,10 @@ export interface ExpenseLedgerSetup {
   vat_input_account_id?: string | null;
   /** Driver / employee advances (Asset). */
   employee_advance_account_id?: string | null;
+  /** Where bank fees post; null = the default expense account. */
+  bank_charges_account_id?: string | null;
+  /** Per bank GL account, VAT included. */
+  bank_transfer_prices?: Record<string, TransferPrices>;
   unposted_count: number;
   /** A month's payroll is approved: salaries are entered in HR & Payroll from now on. */
   payroll_in_use?: boolean;
@@ -228,7 +238,7 @@ export const expenseService = {
     return res.data.data;
   },
 
-  async updateLedgerSetup(body: { default_expense_account_id: string | null; category_accounts: Record<string, string>; payable_account_id?: string | null; vat_input_account_id?: string | null; employee_advance_account_id?: string | null }): Promise<void> {
+  async updateLedgerSetup(body: { default_expense_account_id: string | null; category_accounts: Record<string, string>; payable_account_id?: string | null; vat_input_account_id?: string | null; employee_advance_account_id?: string | null; bank_charges_account_id?: string | null; bank_transfer_prices?: Record<string, TransferPrices> }): Promise<void> {
     await api.put('/expenses/ledger/setup', body);
   },
 

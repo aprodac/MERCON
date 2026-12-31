@@ -109,6 +109,7 @@ const ExpenseDetailsPage      = lazyWithRetry(() => import('@/pages/expenses/Exp
 const ExpenseEditorPage       = lazyWithRetry(() => import('@/pages/expenses/ExpenseEditorPage'));
 
 // Accounting & Finance Foundation
+const FinanceOverviewPage     = lazyWithRetry(() => import('@/pages/finance/FinanceOverviewPage'));
 const ChartOfAccountsPage     = lazyWithRetry(() => import('@/pages/finance/ChartOfAccountsPage'));
 const AccountingPeriodsPage   = lazyWithRetry(() => import('@/pages/finance/AccountingPeriodsPage'));
 const JournalEntriesPage      = lazyWithRetry(() => import('@/pages/finance/JournalEntriesPage'));
@@ -430,6 +431,7 @@ export default function AppRouter() {
             <Route path="/expenses/:id"             element={<RequireModule moduleKey="expenses"><ExpenseDetailsPage /></RequireModule>} />
 
             {/* Finance & General Ledger */}
+            <Route path="/finance"                   element={<RequireModule moduleKey="finance"><FinanceOverviewPage /></RequireModule>} />
             <Route path="/finance/chart-of-accounts" element={<RequireModule moduleKey="finance"><ChartOfAccountsPage /></RequireModule>} />
             <Route path="/finance/periods"           element={<RequireModule moduleKey="finance"><AccountingPeriodsPage /></RequireModule>} />
             <Route path="/finance/journal-entries"   element={<RequireModule moduleKey="finance"><JournalEntriesPage /></RequireModule>} />

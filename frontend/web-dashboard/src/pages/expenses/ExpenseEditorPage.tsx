@@ -28,6 +28,8 @@ import { driverService, type Driver } from '@/services/driverService';
 import { categoryTone, expenseRef, todayIso } from '@/lib/expenses/expenseMeta';
 import { allowedLinks, emptyExpenseForm, expenseFormFrom, expenseFormProblems, fitLinksToCategory, defaultFor, forOf, forOptions, linksFor, likelyDuplicates, suggestPayFrom, payFromOptions, lastPayFrom, rememberPayFrom, vatInside, type ExpenseForm, type ExpenseFor } from '@/lib/expenses/expenseForm';
 import { financeService } from '@/services/financeService';
+import { BankFeeFields } from '@/components/expenses/BankFeeFields';
+import { suggestFee, usualFee } from '@/lib/expenses/bankFee';
 import { TripPicker } from '@/components/expenses/TripPicker';
 import { toPickedTrip, type PickedTrip } from '@/lib/expenses/pickedTrip';
 import { tripService } from '@/services/tripService';
@@ -83,6 +85,9 @@ export default function ExpenseEditorPage() {
   const [showBillDate, setShowBillDate] = useState(false);
   // VAT: off, worked out at 15% of the amount (kept in step with it), or typed from the receipt
   const [vatMode, setVatMode] = useState<'off' | 'auto' | 'manual'>('off');
+  // Bank fee: worked out from the amount and bank ('auto'), for a way the user picked ('way'), or
+  // typed ('manual'). A saved payment's fee is left alone.
+  const [feeMode, setFeeMode] = useState<'auto' | 'way' | 'manual'>(editing ? 'manual' : 'auto');
   // "What it's for" before its trip, truck or driver is picked
   const [forPick, setForPick] = useState<ExpenseFor | null>(null);
   const loaded = useRef<string | null>(null);
@@ -97,6 +102,7 @@ export default function ExpenseEditorPage() {
     loaded.current = source.data.id;
     setForm(expenseFormFrom(source.data, !editing));
     setVatMode(Number(source.data.vat_amount) > 0 ? 'manual' : 'off');
+    setFeeMode(editing && source.data.status === 'Paid' ? 'manual' : 'auto');
   }, [source.data, editing]);
 
   // The chosen trip (its truck and driver are the expense's); loaded for a saved expense or ?trip=
@@ -171,10 +177,21 @@ export default function ExpenseEditorPage() {
     const next = vatInside(Number(form.amount));
     setForm((f) => (f.vat_amount === (next ? String(next) : '') ? f : { ...f, vat_amount: next ? String(next) : '' }));
   }, [vatMode, form.amount]);
+  // The bank takes a fee only on a payment out of a bank account
+  const fromBank = paid && !byDriver && payFrom.some((a) => a.accountId === form.payment_account_id && !a.is_cash);
+  const bankPrices = ledgerSetup.data?.bank_transfer_prices;
+  useEffect(() => {
+    if (feeMode === 'manual' || ledgerSetup.isLoading) return;
+    setForm((f) => {
+      const next = fromBank ? suggestFee(Number(f.amount) || 0, f.payment_account_id, f.payment_method, feeMode === 'way' ? f.transfer_way : '', bankPrices, currency) : { way: '' as const, fee: '' };
+      return f.bank_fee === next.fee && f.transfer_way === next.way ? f : { ...f, bank_fee: next.fee, transfer_way: next.way };
+    });
+  }, [feeMode, ledgerSetup.isLoading, fromBank, form.amount, form.payment_account_id, form.payment_method, form.transfer_way, bankPrices, currency]);
+  const bankFee = fromBank ? Number(form.bank_fee) || 0 : 0;
   const rule = expenseCategoryRule(form.category);
   const links = allowedLinks(form.category);
   const vehicleRequired = paid && Boolean(rule.needsTruckWhenPaid) && !form.trip_id;
-  const problems = expenseFormProblems(form, chosenTrip);
+  const problems = expenseFormProblems(fromBank ? form : { ...form, bank_fee: '' }, chosenTrip);
   const duplicates = useMemo(() => likelyDuplicates(form, recent), [form, recent]);
   const samePayee = useMemo(
     () => (form.payee.trim() ? recent.filter((e) => e.payee?.trim().toLowerCase() === form.payee.trim().toLowerCase()).slice(0, 3) : []),
@@ -221,6 +238,8 @@ export default function ExpenseEditorPage() {
         payment_method: form.payment_method || undefined,
         trip_id: form.trip_id || null,
         payment_account_id: paid && !byDriver ? form.payment_account_id || null : null,
+        bank_fee: bankFee,
+        transfer_way: fromBank ? form.transfer_way || null : null,
         paid_by_driver: byDriver,
         advance_id: form.paid_by === 'advance' ? form.advance_id || null : null,
         vehicle_id: form.trip_id ? null : form.vehicle_id || null,
@@ -241,6 +260,7 @@ export default function ExpenseEditorPage() {
           // Keep the kind of expense for the next one
           // Same trip too: several costs of one trip are usually entered together
           setForm((f) => ({ ...emptyExpenseForm(), category: f.category, customCategory: f.customCategory, payment_method: f.payment_method, expense_date: f.expense_date, status: f.status, trip_id: f.trip_id }));
+          setFeeMode('auto');
           document.getElementById('exp-amount')?.focus();
         } else navigate(editing ? back : saved?.id ? `/expenses?view=${saved.id}` : back);
       } catch (err: any) {
@@ -249,7 +269,7 @@ export default function ExpenseEditorPage() {
         setSaving(false);
       }
     },
-    [saving, problems, form, amount, vat, paid, byDriver, editing, editId, queryClient, navigate, back],
+    [saving, problems, form, amount, vat, bankFee, fromBank, paid, byDriver, editing, editId, queryClient, navigate, back],
   );
 
   // Ctrl/⌘+S saves
@@ -377,7 +397,11 @@ export default function ExpenseEditorPage() {
   );
 
   const methodSelect = (
-    <Select value={form.payment_method || NONE} onValueChange={(v) => v && setForm((f) => ({ ...f, payment_method: v === NONE ? '' : v, payment_account_id: '' }))}>
+    <Select value={form.payment_method || NONE} onValueChange={(v) => {
+        if (!v) return;
+        setForm((f) => ({ ...f, payment_method: v === NONE ? '' : v, payment_account_id: '' }));
+        setFeeMode('auto');
+      }}>
       <SelectTrigger className="h-9 text-sm" aria-label="Payment method">
         <SelectValue />
       </SelectTrigger>
@@ -622,6 +646,7 @@ export default function ExpenseEditorPage() {
                       ]}
                     />
                     {paid ? (
+                      <>
                       <div className="grid gap-3 sm:grid-cols-3">
                         <div className="space-y-1">
                           <Label className={label}>Method</Label>
@@ -649,6 +674,24 @@ export default function ExpenseEditorPage() {
                           <Input id="exp-billpaid" type="date" value={form.bill_paid_date} onChange={(e) => set('bill_paid_date', e.target.value)} className="h-9 text-sm" title="Leave empty when it was paid on the expense date" />
                         </div>
                       </div>
+                      {fromBank && (
+                        <BankFeeFields
+                          idPrefix="exp"
+                          amount={amount || 0}
+                          way={form.transfer_way}
+                          fee={form.bank_fee}
+                          usualFee={usualFee(form.transfer_way, amount || 0, form.payment_account_id, bankPrices, currency)}
+                          onWay={(w) => {
+                            setFeeMode('way');
+                            set('transfer_way', w);
+                          }}
+                          onFee={(fee) => {
+                            setFeeMode('manual');
+                            set('bank_fee', fee);
+                          }}
+                        />
+                      )}
+                      </>
                     ) : (
                       <div className="grid gap-3 sm:grid-cols-3">
                         <div className="space-y-1">
@@ -730,6 +773,11 @@ export default function ExpenseEditorPage() {
                     {formatMoney(netCost)} + VAT {formatMoney(vat)}
                   </p>
                 )}
+                {bankFee > 0 && (
+                  <p className="fin-num text-muted-foreground">
+                    + bank fee {formatMoney(bankFee)} = <span className="font-medium text-foreground">{formatMoney(amount + bankFee)}</span>
+                  </p>
+                )}
                 {form.payee.trim() && <p className="truncate text-muted-foreground">to {form.payee.trim()}</p>}
                 <p className="flex items-center gap-1.5 text-muted-foreground" title="Where this cost counts">
                   <WhereIcon className="size-3.5 shrink-0" /> {where}
@@ -750,6 +798,7 @@ export default function ExpenseEditorPage() {
                     <>
                       <p className="fin-num flex justify-between gap-2 text-foreground"><span className="truncate font-sans">Dr {form.category || 'expense'}</span>{amount > 0 && <span>{formatMoney(netCost)}</span>}</p>
                       {vat > 0 && <p className="fin-num flex justify-between gap-2 text-foreground"><span className="font-sans">Dr VAT input</span><span>{formatMoney(vat)}</span></p>}
+                      {bankFee > 0 && <p className="fin-num flex justify-between gap-2 text-foreground"><span className="font-sans">Dr Bank charges</span><span>{formatMoney(bankFee)}</span></p>}
                       <p className="text-foreground">Cr {form.paid_by === 'advance' ? 'driver advances' : paid ? payFromName ?? 'the chosen account' : 'payables, until paid'}</p>
                     </>
                   )}

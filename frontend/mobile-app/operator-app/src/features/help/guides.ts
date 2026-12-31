@@ -259,6 +259,15 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     tasks: [{ title: 'Find what loses money', steps: ['Pick the days at the top.', 'Open Customers, Trucks or Routes.', 'Tap one to see where the money goes.'] }],
     words: [['Margin', 'What is left of the price after the costs.']],
   },
+  '/finance': {
+    title: 'Finance overview', area: 'Finance',
+    about: 'The company’s money on one page: what there is, what is owed, and what to do about it.',
+    tasks: [
+      { title: 'Check the company in a minute', steps: ['Look at Cash and bank, and what is owed both ways.', 'Look at Profit and its arrow: up or down on the period before.', 'Open the first lines under What needs you.'] },
+      { title: 'See another period', steps: ['Tap the period above Profit.', 'Pick a month, quarter or year. The cards on top always show today.'] },
+    ],
+    words: [['Kept', 'What is left of the money billed after every cost: trips, trucks and salaries.'], ['Late', 'Past the day it should have been paid.'], ['Not billed yet', 'Finished trips with no invoice.']],
+  },
   '/finance-reports': {
     title: 'Financial reports', area: 'Finance', videos: 'profit-and-loss',
     about: 'The books: profit, what you own and owe, cash, and VAT.',
