@@ -9,6 +9,10 @@ As of 31 December 2026, from the 36 videos for the Learning page: 25 for the web
 
 “Yes” means a video shows in Help on that page. On the web dashboard each video is about one page only.
 
+## Languages
+
+Every video is in English. Also in Malayalam: “Invoices: bill, approve, send, get paid” (4:02). No video is in Arabic or Hindi yet. To add one: Learning page → the language button beside the video.
+
 ## Needs a new recording
 
 | Page | Why |
