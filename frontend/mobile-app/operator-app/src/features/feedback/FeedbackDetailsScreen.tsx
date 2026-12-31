@@ -19,7 +19,7 @@ import { DocumentViewer, type ViewerDocument } from '../documents/DocumentViewer
 import { C } from '../costs/formUi';
 import { Tag } from '../finance/financeUi';
 import { Composer } from './Composer';
-import { feedbackApi, feedbackCountKey, feedbackKey, feedbackWhen, statusTag, useIsSuperAdmin, waitsForSender, type FeedbackEvent, type FeedbackMessage, type FeedbackThread } from './feedbackApi';
+import { feedbackApi, feedbackCountKey, feedbackKey, feedbackWhen, senderCannotReply, statusTag, useIsSuperAdmin, waitsForSender, type FeedbackEvent, type FeedbackMessage, type FeedbackThread } from './feedbackApi';
 
 const STEP: Record<FeedbackEvent, { you: string; other: string }> = {
   Open: { you: 'opened this again', other: 'opened this again' },
@@ -67,6 +67,8 @@ export default function FeedbackDetailsScreen() {
               <Text style={s.message}>{f.message}</Text>
               <Pictures urls={f.screenshots} onOpen={show} large />
               <Text style={s.meta}>{`${f.created_by_id === profile?.id ? 'You' : f.created_by}, ${feedbackWhen(f.createdAt)}${f.page_title ? ` · ${f.page_title}` : ''}`}</Text>
+              {canManage && f.browser ? <Text style={s.meta}>{f.browser}</Text> : null}
+              {senderCannotReply(f) ? <Text style={s.meta}>Sent from TestFlight by someone without a MERCON login, so they don’t see replies here.</Text> : null}
             </View>
             {canManage && f.errors?.length ? (
               <View style={s.card}>

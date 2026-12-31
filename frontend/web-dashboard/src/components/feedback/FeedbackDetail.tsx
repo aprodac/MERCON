@@ -10,7 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { extractApiErrorMessage } from '@/lib/api';
 import { resolveFileUrl } from '@/lib/documents';
 import { MAX_SHOTS, canvasFromFile, newShot, shotToBlob, type Shot } from '@/lib/feedback/feedback';
-import { feedbackWhen, waitsForSender } from '@/lib/feedback/status';
+import { feedbackWhen, senderCannotReply, waitsForSender } from '@/lib/feedback/status';
 import { cn } from '@/lib/utils';
 import { feedbackService, type FeedbackEvent, type FeedbackItem, type FeedbackMessage } from '@/services/feedbackService';
 
@@ -76,12 +76,14 @@ export default function FeedbackDetail({ id, preview, canManage, userId, onClose
                 <DialogDescription>
                   {item.created_by}, {feedbackWhen(item.createdAt)}
                   {item.page_path && <> · from <Link to={item.page_path} className="font-semibold text-brand hover:underline">{item.page_title || item.page_path}</Link></>}
+                  {!item.page_path && item.page_title && ` · ${item.page_title}`}
                 </DialogDescription>
               </div>
               <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
                 <p className="whitespace-pre-line break-words text-sm text-foreground">{item.message}</p>
                 <Pictures urls={item.screenshots} size={messageCount ? 'medium' : 'large'} />
                 {canManage && <TechnicalDetails item={item} />}
+                {senderCannotReply(item) && <p className="text-xs text-muted-foreground">Sent from TestFlight by someone without a MERCON login, so they don’t see replies here.</p>}
 
                 {!!q.data?.messages.length && (
                   <ul className="space-y-3 border-t border-black/[0.06] pt-4 dark:border-white/10">

@@ -33,6 +33,8 @@ export interface FeedbackItem {
   created_by: string;
   status: FeedbackStatus;
   confirmed_at: string | null;
+  /** "testflight:…" when it came from TestFlight. */
+  external_id?: string | null;
   /** Superadmins only; null for everyone else. */
   errors: FeedbackError[] | null;
   createdAt: string;
@@ -92,6 +94,9 @@ export function useIsSuperAdmin(): boolean {
   const q = useQuery({ queryKey: ['feedback', 'is-superadmin'], queryFn: async () => (await api.get('/auth/me')).data.data?.isSuperAdmin === true, staleTime: 5 * 60_000 });
   return q.data === true;
 }
+
+/** Came from TestFlight, and the tester has no MERCON login to read replies with. */
+export const senderCannotReply = (f: Pick<FeedbackItem, 'external_id' | 'created_by_id'>) => !!f.external_id && !f.created_by_id;
 
 export const waitsForSender = (f: Pick<FeedbackItem, 'status' | 'confirmed_at'>) => f.status === 'Fixed' && !f.confirmed_at;
 

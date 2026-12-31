@@ -32,6 +32,8 @@ export interface FeedbackItem {
   acknowledged_at: string | null;
   fixed_at: string | null;
   confirmed_at: string | null;
+  /** "testflight:…" when it came from TestFlight. */
+  external_id: string | null;
   /** Superadmins only; null for everyone else. */
   errors: RecentError[] | null;
   createdAt: string;

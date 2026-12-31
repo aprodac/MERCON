@@ -1,12 +1,8 @@
-import { randomUUID } from 'crypto';
-import fs from 'fs/promises';
-import path from 'path';
 import type { Response } from 'express';
 import type { Feedback, Prisma } from '@prisma/client';
-import sharp from 'sharp';
 import { prisma } from '../db';
 import type { AuthenticatedRequest } from '../middlewares/auth';
-import { getUploadDir } from '../middlewares/upload';
+import { deletePictures, savePictures, superAdminIds } from '../services/feedbackPictures';
 import { logger } from '../utils/logger';
 import { createNotification } from './notificationController';
 
@@ -26,33 +22,10 @@ const short = (text: string) => (text.length > 140 ? `${text.slice(0, 139)}…` 
 const serverError = (res: Response, message: string) =>
   res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message } });
 
-/** Re-encodes the pictures (a file that isn't one is refused) and only then writes them. */
-async function saveScreenshots(files: Express.Multer.File[]): Promise<string[]> {
-  const pictures = await Promise.all(
-    files.map((f) =>
-      sharp(f.buffer).rotate().resize({ width: 2560, height: 2560, fit: 'inside', withoutEnlargement: true })
-        .flatten({ background: '#ffffff' }).jpeg({ quality: 82 }).toBuffer(),
-    ),
-  );
-  return Promise.all(
-    pictures.map(async (buf) => {
-      const name = `feedback-${randomUUID()}.jpg`;
-      await fs.writeFile(path.join(getUploadDir(), name), buf);
-      return `/uploads/${name}`;
-    }),
-  );
-}
-
-const deleteScreenshots = (urls: string[]) =>
-  Promise.all(urls.map((u) => fs.unlink(path.join(getUploadDir(), path.basename(u))).catch(() => {})));
-
-const superAdminIds = async () =>
-  (await prisma.user.findMany({ where: { isSuperAdmin: true, isActive: true, deletedAt: null }, select: { id: true } })).map((u) => u.id);
-
 /** The pictures of a request, saved; null when one couldn't be read (already answered). */
 async function readScreenshots(req: AuthenticatedRequest, res: Response): Promise<string[] | null> {
   try {
-    return await saveScreenshots((req.files as Express.Multer.File[] | undefined) ?? []);
+    return await savePictures(((req.files as Express.Multer.File[] | undefined) ?? []).map((f) => f.buffer));
   } catch (err) {
     logger.warn({ err }, 'Feedback screenshot could not be read');
     res.status(400).json({ success: false, error: { code: 'INVALID_IMAGE', message: 'A picture could not be read. Remove it and send again.' } });
@@ -103,7 +76,7 @@ export const createFeedback = async (req: AuthenticatedRequest, res: Response) =
   } catch (err) {
     logger.error({ err }, 'Failed to save feedback');
     if (res.headersSent) return;
-    await deleteScreenshots(screenshots);
+    await deletePictures(screenshots);
     serverError(res, 'Failed to save feedback');
   }
 };
@@ -213,7 +186,7 @@ export const addFeedbackMessage = async (req: AuthenticatedRequest, res: Respons
       return true;
     });
     if (!done) {
-      await deleteScreenshots(screenshots);
+      await deletePictures(screenshots);
       return refuse(409, 'STATUS_CHANGED', 'The status has changed in the meantime. Check it and try again.');
     }
 
@@ -230,7 +203,7 @@ export const addFeedbackMessage = async (req: AuthenticatedRequest, res: Respons
   } catch (err) {
     logger.error({ err }, 'Failed to save feedback message');
     if (res.headersSent) return;
-    await deleteScreenshots(screenshots);
+    await deletePictures(screenshots);
     serverError(res, 'Failed to save the message');
   }
 };
