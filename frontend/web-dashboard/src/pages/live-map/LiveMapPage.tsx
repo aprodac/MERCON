@@ -10,6 +10,7 @@ import { GLASS } from '@/components/maps/live/LiveUnitPanel';
 import { TONE } from '@/components/maps/live/liveMapStyle';
 import HelpButton from '@/components/learning/HelpButton';
 import HelpPanel from '@/components/learning/HelpPanel';
+import Walkthrough from '@/components/learning/Walkthrough';
 import FeedbackDialog from '@/components/feedback/FeedbackDialog';
 import { openFeedback } from '@/lib/feedback/feedback';
 import ConfirmModal from '@/components/ui/ConfirmModal';
@@ -851,6 +852,7 @@ export default function LiveMapPage() {
         onSaved={() => { invalidateTrips(); endAssign(); }}
       />
       <HelpPanel floating />
+      <Walkthrough />
       <FeedbackDialog />
     </div>
   );
