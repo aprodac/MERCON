@@ -1,3 +1,4 @@
+import { withLetterhead } from '../utils/merconLetterhead';
 import { Request, Response } from 'express';
 import { z } from 'zod';
 import { normalizeBillingTypeToken } from '@mercon/shared-types';
@@ -654,12 +655,12 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
           name: invoice.customer.name,
           // Free-text billing address, else the national address
           address: invoice.customer.billing_address
-            || [[invoice.customer.building_number, invoice.customer.street_name].filter(Boolean).join(' '), invoice.customer.district, [invoice.customer.city, invoice.customer.postal_code].filter(Boolean).join(' ')].filter(Boolean).join(', ')
+            || [invoice.customer.building_number && `Building No.: ${invoice.customer.building_number}`, invoice.customer.street_name, invoice.customer.district, invoice.customer.postal_code, invoice.customer.city].filter(Boolean).join(', ')
             || null,
           attention: invoice.customer.attention,
           vatNumber: invoice.customer.vat_number,
         },
-        company: {
+        company: withLetterhead({
           nameEn: settings?.companyLegalName ?? 'MERCON',
           nameAr: settings?.companyNameAr || zatca?.sellerNameAr || null,
           vatNumber: settings?.vatNumber || zatca?.vatNumber || null,
@@ -672,7 +673,7 @@ export const getInvoicePdf = async (req: Request, res: Response) => {
           phone: settings?.companyPhone ?? null,
           email: settings?.companyEmail ?? null,
           website: settings?.companyWebsite ?? null,
-        },
+        }),
         banks: banks.map((b) => ({ name: b.bank_name || b.account.name, accountNumber: b.account_number, iban: b.iban })),
         // One row per quotation or truck, in the quotation's words; the same rows ZATCA gets
         lines: printed.rows.map((r) => ({ date: r.day, description: r.description, awb: r.awb, rate: r.rate, quantity: r.quantity, taxRate: r.taxRate, taxAmount: r.taxAmount, amount: r.amount })),

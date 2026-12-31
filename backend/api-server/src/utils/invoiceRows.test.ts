@@ -46,7 +46,10 @@ describe('iMile: price per trip × trips', () => {
   });
   test('its totals: 129,270 + 19,390.50 = 148,660.50', () => assert.deepEqual([inv.totals.subtotal, inv.totals.tax_amount, inv.totals.total], [129270, 19390.5, 148660.5]));
   test('no limit: 31 trips bill 31', () => assert.deepEqual(invoice(trips(quote('q9', '10 TON', 'Riyadh', ['Abha'], 13500), 'A', 31, 450), 'TRIPS').rows.map((r) => r.quantity), [31]));
-  test('the period runs from the first to the last trip', () => assert.deepEqual(inv.period, { from: '2026-03-01', to: '2026-03-30' }));
+  test('a whole month of monthly trips reads as the month; part of one, first to last trip', () => {
+    assert.deepEqual(inv.period, { from: '2026-03-01', to: '2026-03-31' });
+    assert.deepEqual(invoice(trips(quote('q9', '10 TON', 'Riyadh', ['Abha'], 13500), 'A', 12, 450), 'TRIPS').period, { from: '2026-03-01', to: '2026-03-12' });
+  });
 });
 
 describe('JDL: the full monthly price per truck', () => {

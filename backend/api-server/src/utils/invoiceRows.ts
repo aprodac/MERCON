@@ -283,6 +283,16 @@ export function printedRows(lines: StoredRowLine[], style: InvoiceStyle | null, 
     list = lines.map((l) => { const p = freight(l) ? plan.get(l.tripId!) : undefined; return p ? { ...l, row_no: p.row_no, row_label: p.row_label, row_qty: p.row_qty } : l; });
   }
 
+  // Monthly work billed for a whole month reads "01 … to 31 …", as on their invoices; so does a monthly price
+  const monthDays = new Map<string, string[]>();
+  list.forEach((l) => { if (l.trip?.day && contractKey(l.trip)) { const m = l.trip.day.slice(0, 7); monthDays.set(m, [...(monthDays.get(m) ?? []), l.trip.day.slice(8)]); } });
+  const whole = (l: StoredRowLine) => {
+    if (!l.trip?.day || l.tripChargeId || !contractKey(l.trip)) return false;
+    if (style === 'MONTHLY') return true;
+    const days = [...monthDays.get(l.trip.day.slice(0, 7))!].sort();
+    return l.row_no != null && style !== 'EACH' && days[0] <= '03' && days[days.length - 1] >= '28';
+  };
+
   const byRow = new Map<string, StoredRowLine[]>();
   list.forEach((l, i) => {
     const key = l.row_no != null && !l.tripChargeId ? `r${l.row_no}` : `l${i}`;
@@ -297,7 +307,7 @@ export function printedRows(lines: StoredRowLine[], style: InvoiceStyle | null, 
     const wholeMonth = style === 'MONTHLY' && grouped && !!l.trip && !!contractKey(l.trip);
     const awbs = [...new Set(ls.map((x) => x.trip?.awb).filter((a): a is string => !!a))];
     const row: PrintedRow = {
-      day: wholeMonth ? `${days[0].slice(0, 7)}-01` : days[0] ?? null,
+      day: grouped && ls.every(whole) ? `${days[0].slice(0, 7)}-01` : days[0] ?? null,
       description: grouped ? l.row_label ?? l.description : l.description,
       awb: awbs.length ? (awbs.length === 1 ? awbs[0] : null) : wholeMonth ? mostUsed(ls.map((x) => x.trip!.plate)) : null,
       ...(grouped ? qtyRate(net, l.row_qty ?? ls.length) : l.discount_pct > 0 ? qtyRate(net, l.quantity) : { quantity: l.quantity, rate: l.rate }),
@@ -312,7 +322,7 @@ export function printedRows(lines: StoredRowLine[], style: InvoiceStyle | null, 
   rows.sort((a, b) => a.rank - b.rank || a.no - b.no || a.day.localeCompare(b.day) || a.order - b.order);
 
   const all = list.filter((l) => l.trip?.day);
-  const from = all.map((l) => (style === 'MONTHLY' && contractKey(l.trip!) ? `${l.trip!.day!.slice(0, 7)}-01` : l.trip!.day!)).sort()[0];
-  const to = all.map((l) => (style === 'MONTHLY' && contractKey(l.trip!) ? lastOfMonth(l.trip!.day!.slice(0, 7)) : l.trip!.day!)).sort().pop();
+  const from = all.map((l) => (whole(l) ? `${l.trip!.day!.slice(0, 7)}-01` : l.trip!.day!)).sort()[0];
+  const to = all.map((l) => (whole(l) ? lastOfMonth(l.trip!.day!.slice(0, 7)) : l.trip!.day!)).sort().pop();
   return { rows: rows.map((r) => r.row), period: from && to && from !== to ? { from, to } : null };
 }
