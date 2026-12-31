@@ -204,7 +204,7 @@ export default function TripStopsPanel({ trip, phase, documents, tz, formatTime,
             const name = stopTitle(s, i);
             const done = !!s.actual_arrival;
             const isNext = i === nextIndex;
-            // By the transit time: a stop in between is only behind pace, never late on its own.
+            // By the transit time: a stop in between has no TT of its own, so nothing says it is late or behind.
             const timing = stopTransitTiming(trip as any, s.id);
             const tt = phase === 'cancelled' ? null : stopTT(trip as any, s.id);
             const stopUpdates = updatesFor(s.id);
@@ -236,23 +236,22 @@ export default function TripStopsPanel({ trip, phase, documents, tz, formatTime,
                   {tt ? <TTBlock tt={tt} stop={s} active={phase === 'active'} formatTime={formatTime} formatDateTime={formatDateTime} /> : null}
                   {s.actual_arrival && !tt && (() => {
                     const cell = 'rounded-md bg-slate-50 px-2 py-1 dark:bg-slate-800/60';
-                    const minutes = timing.late ?? timing.behind;
+                    const minutes = timing.late;
                     const over = minutes != null && minutes > ON_TIME_GRACE_MIN;
-                    // A stop in between shows when it was expected on pace, not a booked time it isn't judged by.
-                    const planned = timing.pace && timing.due ? timing.due : s.planned_arrival;
                     return (
                       <>
                         {/* Planned vs real, side by side */}
-                        <div className="mt-1.5 grid grid-cols-3 gap-1.5 text-xs">
-                          <div className={cell}><p className={CELL_LABEL}>{timing.pace && timing.due ? 'Expected' : 'Planned'}</p><p className="font-medium tabular-nums">{planned ? formatDateTime(planned) : '—'}</p></div>
-                          <div className={cell}><p className={CELL_LABEL}>Arrived</p><p className={cn('font-medium tabular-nums', timing.late != null ? (over ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400') : over && 'text-amber-700 dark:text-amber-400')}>{formatDateTime(s.actual_arrival)}</p></div>
+                        <div className={cn('mt-1.5 grid gap-1.5 text-xs', timing.pace ? 'grid-cols-2' : 'grid-cols-3')}>
+                          {timing.pace ? null : <div className={cell}><p className={CELL_LABEL}>Planned</p><p className="font-medium tabular-nums">{s.planned_arrival ? formatDateTime(s.planned_arrival) : '—'}</p></div>}
+                          <div className={cell}><p className={CELL_LABEL}>Arrived</p><p className={cn('font-medium tabular-nums', timing.late != null && (over ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'))}>{formatDateTime(s.actual_arrival)}</p></div>
                           <div className={cell}><p className={CELL_LABEL}>Left</p><p className="font-medium tabular-nums">{s.actual_departure ? formatTime(s.actual_departure) : phase === 'active' ? 'Still there' : '—'}</p></div>
                         </div>
                         <p className="mt-1 text-xs text-muted-foreground">
-                          {minutes == null ? 'No planned time'
-                            : over ? `${minutesText(minutes)} ${timing.pace ? 'behind pace' : 'late'}`
-                            : minutes < -ON_TIME_GRACE_MIN ? `${minutesText(minutes)} ${timing.pace ? 'ahead of pace' : 'early'}`
-                            : timing.pace ? 'On pace' : 'On time'}
+                          {timing.pace ? 'Stop on the way'
+                            : minutes == null ? 'No planned time'
+                            : over ? `${minutesText(minutes)} late`
+                            : minutes < -ON_TIME_GRACE_MIN ? `${minutesText(minutes)} early`
+                            : 'On time'}
                           {stayText(s)}
                         </p>
                       </>

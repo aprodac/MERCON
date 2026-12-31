@@ -57,7 +57,7 @@ function fakeDb(state: { drivers: any[]; vehicles: any[]; running?: any[] }) {
         return { id: v.id, plate_number: v.plate_number, assignedDriver: holder ? { ...driverRow(holder), deletedAt: null } : null };
       },
     },
-    trip: { findMany: async () => state.running ?? [] },
+    trip: { findMany: async () => state.running ?? [], findFirst: async () => state.running?.[0] ?? null },
   } as any;
 }
 

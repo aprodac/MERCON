@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import MapGL, { Layer, Marker, Source, type MapRef } from 'react-map-gl/maplibre';
+import { rememberMap } from '@/lib/feedback/maps';
 import type { StyleSpecification } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import Supercluster from 'supercluster';
@@ -798,7 +799,7 @@ export default function FleetCommandMap({
           dragRotate
           touchPitch
           attributionControl={false}
-          onLoad={() => { onStyleLoad(); setMapLoaded(true); }}
+          onLoad={(e) => { rememberMap(e.target); onStyleLoad(); setMapLoaded(true); }}
           onStyleData={onStyleLoad}
           onMove={syncCamera}
           onMoveEnd={snapshotView}

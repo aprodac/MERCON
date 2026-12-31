@@ -2,7 +2,9 @@
  * Monthly sets: JDL's whole journey on 9 Nov. Run: npx tsx src/features/trips/sets/monthlySetsModel.test.ts
  * (ACCEPTANCE test for [288]).
  */
-import { setWhatsAppMessage, stopsWithoutTime } from '@mercon/shared-types';
+// @ts-ignore node builtin, only when run with tsx
+import assert from 'node:assert/strict';
+import { boardCrew, setWhatsAppMessage, stopsWithoutTime } from '@mercon/shared-types';
 import { setGroupOf, stopMarksOf, buildSetView, closesLabel, defaultSetDay, monthsForDay, pickCustomer, type MonthlyBoardCompany, type MonthlyBoardTrip } from './monthlySetsModel';
 
 declare const require: (m: string) => any; // node's fs (this file runs under tsx)
@@ -148,3 +150,14 @@ check('Send set button hands the set trip ids to the existing WhatsApp share', /
 }
 
 if (failed) { console.error(`${failed} failed`); process.exit(1); }
+
+// A 3PL partner's trip and our driver in a rented truck (TestFlight 30 Dec: "Show its 3dp"; 23 Dec, TRP-0639).
+{
+  const none = { driver: null, vehicle: null };
+  const partner = { name: 'Barakat', driver_name: null, driver_phone: null, plate: 'XYZ 99' };
+  const hired = boardCrew({ ...none, is_third_party: true, partner });
+  assert.deepEqual([hired.driverName, hired.plate, hired.partner, hired.hired], ['Barakat', 'XYZ 99', '3PL · Barakat', true]);
+  const rented = boardCrew({ driver: { id: 'd', ref_id: null, name: 'Rana', phone_primary: '05' }, vehicle: null, is_third_party: false, partner });
+  assert.deepEqual([rented.driverName, rented.plate, rented.partner, rented.hired], ['Rana', 'XYZ 99', 'Rented · Barakat', false]);
+  assert.equal(boardCrew(none).driverName, null);
+}

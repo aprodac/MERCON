@@ -5,7 +5,7 @@
  * @mercon/shared-types (monthlySetBoard), the same code the web "Daily sets" tab uses.
  */
 import {
-  autoSetDayOf, busiestMonthlyCustomer, customerOfTrip, dayInZone, isSetMoved, extraTripsOn, firstAfterMidnightIndex, fmtClock, lateText, loadingSpan, previousSetBanner, setCounts,
+  autoSetDayOf, boardCrew, busiestMonthlyCustomer, customerOfTrip, dayInZone, isSetMoved, extraTripsOn, firstAfterMidnightIndex, fmtClock, lateText, loadingSpan, previousSetBanner, setCounts,
   setArrivedAt, setDueText, setHeadline, setKindCounts, setProgressLine, setStatusChip, setStatusKind, shiftDay, tripsInSet,
   type MonthlyBoardCompany, type MonthlyBoardTrip, type SetChipTone, type SetStatusKind,
 } from '@mercon/shared-types';
@@ -43,6 +43,9 @@ export interface SetRow {
   driverPhone: string | null;
   avatarUrl: string | null;
   plate: string | null;
+  /** "3PL · Barakat" / "Rented · Barakat", null for our own driver and truck. */
+  partner: string | null;
+  hired: boolean;
   ton: string | null;
   stopsDone: number;
   stopsTotal: number;
@@ -112,6 +115,7 @@ export function buildSetView(
     const loadDay = t.planned_start ? dayInZone(t.planned_start, tz) : null;
     const afterMidnight = !extra && !!loadDay && loadDay > day;
     const kind = setStatusKind(t);
+    const crew = boardCrew(t);
     const missing = t.stops?.missing ?? [];
     return {
       trip: t,
@@ -129,12 +133,15 @@ export function buildSetView(
       progress: setProgressLine(t, tz),
       late: t.transit?.finished_late_min
         ? `Delayed · ${lateText(t.transit.finished_late_min)} over TT`
-        : t.transit?.late ? `Leg ${t.transit.late.leg + 1} late · ${lateText(t.transit.late.minutes)}` : null,
+        : t.transit?.late ? `Leg ${t.transit.late.leg + 1} late · ${lateText(t.transit.late.minutes)}`
+        : t.transit?.chance ? `Delay chance · ${lateText(t.transit.chance.minutes)} over TT` : null,
       headline: setHeadline(t),
-      driverName: t.driver?.name ?? null,
-      driverPhone: t.driver?.phone_primary ?? null,
-      avatarUrl: t.driver?.avatar_url ?? null,
-      plate: t.vehicle?.plate_number ?? null,
+      driverName: crew.driverName,
+      driverPhone: crew.driverPhone,
+      avatarUrl: crew.hired ? null : t.driver?.avatar_url ?? null,
+      plate: crew.plate,
+      partner: crew.partner,
+      hired: crew.hired,
       ton: t.vehicle_type,
       stopsDone: t.stops?.done ?? 0,
       stopsTotal: t.stops?.total ?? 0,

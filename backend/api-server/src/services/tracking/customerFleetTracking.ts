@@ -184,7 +184,7 @@ export function toDeliveredTrip(
   return {
     token,
     ref: trip.ref_id,
-    plate: options && !options.show_plate ? null : third ? third.vehiclePlate : trip.vehicle?.plate_number ?? null,
+    plate: options && !options.show_plate ? null : third ? third.vehiclePlate : trip.vehicle?.plate_number ?? trip.subcontract?.vehiclePlate ?? null,
     type: (third ? third.vehicleType : null) || trip.vehicle_type || trip.vehicle?.asset_type || null,
     route_label: bookedRouteLabel(trip) ?? routeLabel(tripDutyCategory(trip.rate_category, trip.quotation?.line_type) ? names.map(dutyPlace) : names),
     billing: tripBilling(trip),

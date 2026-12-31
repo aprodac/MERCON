@@ -99,7 +99,7 @@ export function clearPrivateFileCache(): void {
 /**
  * The file names (of those given) that belong to a private document: a
  * Document — or one of its extra pages, or a bulk-import item — that is not a
- * Trip document. Deleted documents stay private. Answers are cached for five
+ * Trip document, or that are feedback screenshots. Deleted documents stay private. Answers are cached for five
  * minutes; a lookup failure is thrown so callers can fail closed.
  */
 export async function privateFileNames(names: string[], nowMs: number = Date.now()): Promise<Set<string>> {
@@ -118,14 +118,20 @@ export async function privateFileNames(names: string[], nowMs: number = Date.now
     const batch = unknown.slice(i, i + 200);
     const endsWith = batch.map((n) => ({ file_url: { endsWith: `/${n}` } }));
     const notPublic = { entity_type: { notIn: PUBLIC_DOCUMENT_ENTITY_TYPES } };
-    const [docs, pages, imports] = await Promise.all([
+    const [docs, pages, imports, feedback] = await Promise.all([
       prisma.document.findMany({ where: { ...notPublic, OR: endsWith }, select: { file_url: true } }),
       prisma.documentFile.findMany({ where: { document: notPublic, OR: endsWith }, select: { file_url: true } }),
       prisma.documentImportItem.findMany({ where: { OR: endsWith }, select: { file_url: true } }),
+      // Feedback screenshots show whatever was on the sender's screen (customers, money).
+      prisma.feedback.findMany({ where: { screenshots: { hasSome: batch.map((n) => `/uploads/${n}`) } }, select: { screenshots: true } }),
     ]);
     const found = new Set<string>();
     for (const row of [...docs, ...pages, ...imports]) {
       const name = uploadFileName(row.file_url) ?? row.file_url.split('/').pop() ?? '';
+      if (name) found.add(name);
+    }
+    for (const url of feedback.flatMap((f) => f.screenshots)) {
+      const name = uploadFileName(url);
       if (name) found.add(name);
     }
     if (privateCache.size > CACHE_MAX) privateCache.clear();

@@ -118,6 +118,7 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: (newD
   const originalTruckId = driver?.assignedVehicleId ?? driver?.assignedVehicle?.id ?? null;
   const [truckId, setTruckId] = useState<string | null>(originalTruckId);
   const [truckLabel, setTruckLabel] = useState(driver?.assignedVehicle?.plate_number ?? '');
+  const [afterTrip, setAfterTrip] = useState<string | null>(null);
   const [truckPickerOpen, setTruckPickerOpen] = useState(false);
   const truckChanged = truckId !== originalTruckId;
   const [errors, setErrors] = useState<Errors>({});
@@ -177,7 +178,7 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: (newD
 
       if (truckChanged && driverId) {
         try {
-          await operatorService.applyTruckAssignment({ driver_id: driverId, vehicle_id: truckId });
+          await operatorService.applyTruckAssignment({ driver_id: driverId, vehicle_id: truckId, ...(!isNew && truckId && afterTrip ? { after_trip_id: afterTrip } : {}) });
         } catch (err) {
           Alert.alert('Driver saved, truck not changed', getApiErrorMessage(err));
         }
@@ -302,7 +303,7 @@ function DriverForm({ driver, onDone }: { driver?: OperatorDriver; onDone: (newD
 
         <Section title="Truck" Icon={Truck} note="Optional">
           <Field label="Usual truck" value={truckLabel} placeholder="No truck" onPressBox={() => setTruckPickerOpen(true)} />
-          <AssignmentImpact driverId={driver?.id ?? null} vehicleId={truckId} changed={!isNew && truckChanged} />
+          <AssignmentImpact driverId={driver?.id ?? null} vehicleId={truckId} changed={!isNew && truckChanged} afterTripId={afterTrip} onAfterTrip={setAfterTrip} />
           {isNew && truckChanged ? (
             <AssignmentImpact driverId={null} vehicleId={truckId} changed />
           ) : null}

@@ -115,7 +115,7 @@ export const driverPhoneOf = (t: OperatorTrip) =>
   t.is_third_party ? t.subcontract?.driverPhone ?? null : t.driver?.phone_primary ?? null;
 
 export const plateOf = (t: OperatorTrip) =>
-  t.is_third_party ? t.subcontract?.vehiclePlate ?? null : t.vehicle?.plate_number ?? null;
+  t.is_third_party ? t.subcontract?.vehiclePlate ?? null : t.vehicle?.plate_number ?? t.subcontract?.vehiclePlate ?? null;
 
 export type FlagTone = 'red' | 'amber' | 'gray' | 'violet';
 export interface Flag { key: string; label: string; tone: FlagTone }
@@ -142,20 +142,17 @@ export function plannedTransitMin(t: OperatorTrip): number | null {
 const transitOf = (t: OperatorTrip) => ({ rate_category: t.rate_category ?? null, planned_start: t.planned_start ?? null, actual_start: t.actual_start ?? null, stops: stopsOf(t) });
 
 /**
- * The next stop's lateness by the transit time: a deadline (loading, a leg's last stop) late past
- * the grace, or a stop in between behind pace — then said as the leg's last stop projected late.
+ * Late by the transit time: the deadline ahead (the loading, a leg's last stop) has passed. A stop in
+ * between is never late; the leg's end projected over the TT is a `chance`, not a delay (27 Dec, TRP-0732).
  */
-function transitLate(t: OperatorTrip, now: number): { label: string; minutes: number } | null {
+function transitLate(t: OperatorTrip, now: number): { place: string; minutes: number; chance: boolean } | null {
   const tr = transitOf(t);
   const n = nextStopVerdict(tr, now);
   if (!n) return null;
   const st = routeStops(tr.stops);
-  const place = placeName(st[n.index]);
-  if (n.verdict.role !== 'pace') {
-    return n.verdict.state === 'late' && n.verdict.minutes != null ? { label: `Late to ${place}`, minutes: n.verdict.minutes } : null;
-  }
+  if (n.late) return { place: placeName(st[n.late.index]), minutes: n.late.minutes, chance: false };
   const p = n.projection;
-  return p && p.lateMin > TRANSIT_GRACE_MIN ? { label: `Behind pace · ${placeName(st[p.lastIndex])} late`, minutes: p.lateMin } : null;
+  return p && p.lateMin > TRANSIT_GRACE_MIN ? { place: placeName(st[p.lastIndex]), minutes: p.lateMin, chance: true } : null;
 }
 
 /** What's wrong with a trip — the pills on its card, most serious first. */
@@ -183,11 +180,12 @@ export function flagsOf(t: OperatorTrip, now = Date.now()): Flag[] {
     if (over > 5 * 60000) flags.push({ key: 'overdue', label: `Over ${duty} h duty · ${shortDuration(minutes(over))}`, tone: 'amber' });
   } else if (phase === 'running' || phase === 'delayed') {
     const late = transitLate(t, now);
-    if (late) flags.push({ key: 'overdue', label: `${late.label} · ${shortDuration(late.minutes)}`, tone: 'amber' });
+    if (late) flags.push({ key: 'overdue', label: `${late.chance ? 'Delay chance ·' : 'Late to'} ${late.place} · ${shortDuration(late.minutes)}`, tone: 'amber' });
   }
   if (open && !t.is_third_party && !t.driver) flags.push({ key: 'no-driver', label: 'No driver', tone: 'red' });
-  if (open && !t.is_third_party && !t.vehicle) flags.push({ key: 'no-truck', label: 'No truck', tone: 'red' });
+  if (open && !t.is_third_party && !plateOf(t)) flags.push({ key: 'no-truck', label: 'No truck', tone: 'red' });
   if (t.is_third_party) flags.push({ key: '3pl', label: '3PL', tone: 'violet' });
+  else if (!t.vehicle && t.subcontract?.vehiclePlate) flags.push({ key: 'rented', label: 'Rented truck', tone: 'violet' });
   if (t.driver_workflow === 'EXTERNAL_APP') flags.push({ key: 'ext', label: 'Customer app', tone: 'gray' });
   return flags;
 }
@@ -226,7 +224,7 @@ export function lateLineOf(t: OperatorTrip, now: number, time: (iso: string) => 
   // By the transit time (shared-types tripTransit): one that left counts as reached even without an
   // arrival time (TestFlight 24 Oct, TRP-0013); a stop in between only through the leg's projection.
   const late = transitLate(t, now);
-  if (late) return `${lateFor(late.minutes)} late · ${late.label.replace(/^Late to /, 'to ')}`;
+  if (late) return late.chance ? `Delay chance · ${late.place} ${lateFor(late.minutes)} over TT` : `${lateFor(late.minutes)} late · to ${late.place}`;
   const end = t.planned_end ? Date.parse(t.planned_end) : NaN;
   return Number.isFinite(end) && end < now ? `${lateFor((now - end) / 60000)} past planned end` : null;
 }

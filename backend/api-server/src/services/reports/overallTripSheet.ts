@@ -10,12 +10,12 @@ import ExcelJS from 'exceljs';
 import type { Prisma } from '@prisma/client';
 import { dayInZone, dutyHours, isRoundTrip, setDayOf, shiftDay, tripDutyCategory } from '@mercon/shared-types';
 import { prisma } from '../../db';
-import { calculateBackendTripFinancials } from '../../utils/tripFinancials';
+import { calculateBackendTripFinancials, rentedTruckCost } from '../../utils/tripFinancials';
 import { deploymentTz } from '../tripDays';
 
 const SELECT = {
   id: true, ref_id: true, set_day: true, planned_start: true, actual_start: true, createdAt: true, operation_type: true,
-  customerId: true, customer: { select: { name: true } },
+  customerId: true, vehicleId: true, customer: { select: { name: true } },
   rate_category: true, vehicle_type: true, carrier_name: true, is_third_party: true,
   billing_amount: true, driver_payout: true, co_driver_payout: true, co_driver_id: true,
   driver: { select: { first_name: true, last_name: true, phone_primary: true } },
@@ -176,14 +176,14 @@ export function buildOverallRows(trips: OverallTrip[], opts: { startDate: string
     for (const c of t.charges) extra[chargeColumn(c.charge_type)] += Number(c.amount);
     const billing = r2(fin.perTripBilling);
     const total = r2(billing + extra.waiting + extra.stops + extra.other);
-    const cost = r2(fin.totalDriverPayout);
+    const cost = r2(fin.totalDriverPayout + rentedTruckCost(t));
     const sub = t.is_third_party ? t.subcontract : null;
     const { from, to } = routeText(t);
     const name = company(t);
     rows.push({
       tripRef: t.ref_id, serial: rows.length + 1, day, job,
       driver: sub ? (sub.driverName ?? '').toUpperCase() : [fullName(t.driver), fullName(t.coDriver)].filter(Boolean).join(' / '),
-      plate: (sub ? sub.vehiclePlate : t.vehicle?.plate_number)?.toUpperCase() ?? '',
+      plate: (sub ? sub.vehiclePlate : t.vehicle?.plate_number ?? t.subcontract?.vehiclePlate)?.toUpperCase() ?? '',
       vehicle_type: truckSize(t),
       mobile: (sub ? sub.driverPhone : t.driver?.phone_primary) ?? '',
       carrier: t.is_third_party ? `3DP/ ${(sub?.provider?.name ?? t.carrier_name ?? '').toUpperCase()}`.trim() : (t.carrier_name || own).toUpperCase(),

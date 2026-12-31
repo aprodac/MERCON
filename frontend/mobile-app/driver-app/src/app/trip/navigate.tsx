@@ -1,4 +1,4 @@
-/** Route: /trip/navigate — live map to the delivery stop; auto-detects arrival (InTransit -> AtDelivery). */
+/** Route: /trip/navigate — where the driver is going, and "I've arrived" (no map). */
 import LiveNavigationScreen from '@/screens/LiveNavigationScreen';
 import { TripLogRedirect } from '@/components/TripLogRedirect';
 

@@ -69,7 +69,7 @@ export async function findDriverVehicle(driverId: string, now: Date = new Date()
     prisma.trip.findMany({
       where: { driverId, deletedAt: null, status: { in: CURRENT_TRIP_STATUSES } },
       orderBy: { planned_start: { sort: 'asc', nulls: 'last' } },
-      select: { ref_id: true, status: true, actual_start: true, driver_workflow_state: true, vehicle: { select: vehicleSelect } },
+      select: { ref_id: true, status: true, actual_start: true, driver_workflow_state: true, vehicle: { select: vehicleSelect }, subcontract: { select: { vehiclePlate: true } } },
     }),
     prisma.driver.findFirst({
       where: { id: driverId, deletedAt: null },
@@ -79,6 +79,8 @@ export async function findDriverVehicle(driverId: string, now: Date = new Date()
 
   const trip = currentTripFor(trips);
   const tripVehicle = trip?.vehicle && !trip.vehicle.deletedAt ? trip.vehicle : null;
+  // Out in a rented truck: his usual truck is not the one he is driving.
+  if (trip && !tripVehicle && trip.subcontract?.vehiclePlate) return null;
   const assigned = driver?.assignedVehicle && !driver.assignedVehicle.deletedAt ? driver.assignedVehicle : null;
   const chosen = tripVehicle ?? assigned;
   if (!chosen) return null;

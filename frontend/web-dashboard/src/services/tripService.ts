@@ -438,6 +438,9 @@ export interface TripFilters {
 
 /** One trip as it appears on the monthly board — a day, a driver, a truck. */
 export interface MonthlyBoardTrip {
+  /** Run by a 3PL partner, or our driver in a truck rented from one (shared-types boardCrew). */
+  is_third_party?: boolean;
+  partner?: { name: string | null; driver_name: string | null; driver_phone: string | null; plate: string | null } | null;
   id: string;
   ref_id: string | null;
   status: TripStatus;

@@ -70,7 +70,7 @@ const OpsTripCard = forwardRef<HTMLDivElement, Props>(function OpsTripCard(
   const phone = driverPhone(trip);
   const plate = plateOf(trip);
   const thirdParty = isThirdParty(trip);
-  const needsAssign = !thirdParty && (!trip.driver || !trip.vehicle) && ['Draft', 'Scheduled', 'Loading', 'InTransit', 'Delayed'].includes(trip.status);
+  const needsAssign = !thirdParty && (!trip.driver || !plate) && ['Draft', 'Scheduled', 'Loading', 'InTransit', 'Delayed'].includes(trip.status);
   const live = unit?.position && !isOffline(unit);
 
   const share = () => {
