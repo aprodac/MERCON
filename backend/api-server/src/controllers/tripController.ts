@@ -37,6 +37,7 @@ import { PlaceLogError, pastTimes, refuseWrongOrder } from '../services/tripLogP
 import { settleStopOrder } from '../services/stopOrder';
 import { rehomeStopPhotos } from '../services/stopPhotos';
 import { givenTTOf } from '../services/transitTimes';
+import { Refused, checkOpen } from '../services/tripOpen';
 import { setNumbersOf } from '../services/setNumbers';
 import { deploymentTz, earlierOpenWhere, inWindowWhere, listWindow, OPEN_TRIP_STATUSES, tripDaySummary } from '../services/tripDays';
 
@@ -1779,8 +1780,20 @@ export const dispatchTrip = async (req: Request, res: Response) => {
       if (!trip) {
         throw new Error('NOT_FOUND');
       }
-      if (CLOSED_TRIP_STATUSES.includes(trip.status)) {
+      // A finished trip can still get the truck it ran in, until it is billed (TestFlight 31 Dec,
+      // TRP-0807: finished with no truck, "now i can't add"). Its driver stays.
+      const correcting = trip.status === TripStatus.Completed && !!vehicle_id && !driver_id && !trip.is_third_party;
+      if (CLOSED_TRIP_STATUSES.includes(trip.status) && !correcting) {
         throw new Error('TRIP_CLOSED');
+      }
+      if (correcting) {
+        await checkOpen(tx, trip);
+        if (!await tx.vehicle.findFirst({ where: { id: vehicle_id, deletedAt: null }, select: { id: true } })) throw new Refused(404, 'NOT_FOUND', 'Truck not found');
+        if (vehicle_id !== trip.vehicleId) {
+          await tx.tripAssignmentEvent.create({
+            data: { tripId: trip.id, entityType: AssignmentEntityType.VEHICLE, fromId: trip.vehicleId, toId: vehicle_id, reason: 'Truck set after the trip finished', changedBy: getValidUuid((req as any).user?.id) },
+          });
+        }
       }
 
       // Atomically claim the driver/vehicle — see createTrip for why this
@@ -1864,6 +1877,9 @@ export const dispatchTrip = async (req: Request, res: Response) => {
 
     res.json({ success: true, data: result });
   } catch (error: any) {
+    if (error instanceof Refused) {
+      return res.status(error.status).json({ success: false, error: { code: error.code, message: error.message } });
+    }
     if (error.message === 'NOT_FOUND') {
       return res.status(404).json({ success: false, error: { code: 'NOT_FOUND', message: 'Trip not found' } });
     }

@@ -25,6 +25,7 @@ import { Card, INK, MUTED, PAGE } from '@/features/trips/details/components/part
 import { statusChip } from '@/features/trips/details/tripDetailsModel';
 import { operatorService } from '@/lib/operator';
 import { quotationsApi } from '../api/quotationsApi';
+import { ApplyPriceSheet } from '../components/ApplyPriceSheet';
 import { CompanyLogo, QuotationBadges, RouteSketch, expiryText, pinnedStops, truckOrder } from '../components';
 import { useQuotations } from '../hooks';
 import { shareQuotationPdf } from '../services/quotationPdf';
@@ -63,6 +64,13 @@ export default function QuotationDetailsScreen() {
     queryFn: () => operatorService.quotationHistory(q!.id),
     enabled: !!q,
   });
+  /** Trips made before the price was edited keep the old one until the office changes them. */
+  const otherQ = useQuery({
+    queryKey: ['quotations', 'detail', id, 'other-price'],
+    queryFn: () => operatorService.otherPriceTrips(q!.id),
+    enabled: !!q,
+  });
+  const [applying, setApplying] = useState(false);
   const changes = (historyQ.data ?? []).filter((c) => {
     const [r0, r1, p0, p1] = [num(c.old_rate), num(c.new_rate), num(c.old_driver_payout), num(c.new_driver_payout)];
     return (r1 !== null && r1 !== r0) || (p1 !== null && p1 !== p0);
@@ -78,7 +86,7 @@ export default function QuotationDetailsScreen() {
   }, [quotations, q]);
 
   const back = () => (router.canGoBack() ? router.back() : router.replace('/quotations'));
-  const reload = () => { refresh(); chargesQ.refetch(); tripsQ.refetch(); historyQ.refetch(); };
+  const reload = () => { refresh(); chargesQ.refetch(); tripsQ.refetch(); historyQ.refetch(); otherQ.refetch(); };
 
   const [pdfBusy, setPdfBusy] = useState(false);
   const queryClient = useQueryClient();
@@ -272,6 +280,17 @@ export default function QuotationDetailsScreen() {
           {facts.map((f, i) => <FactRow key={f.label} label={f.label} value={f.value} accent={f.accent} first={i === 0} />)}
         </Card>
 
+        {otherQ.data?.trips.length ? (
+          <TouchableOpacity style={s.otherPrice} activeOpacity={0.75} onPress={() => setApplying(true)} accessibilityRole="button">
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={s.rowTitle}>{`${otherQ.data.trips.length} trip${otherQ.data.trips.length === 1 ? ' has' : 's have'} another price or driver pay`}</Text>
+              <Text style={s.sub}>Use this quotation’s on all or some of them</Text>
+            </View>
+            <Text style={s.otherPriceBtn}>Choose</Text>
+          </TouchableOpacity>
+        ) : null}
+        {applying && otherQ.data ? <ApplyPriceSheet quotationId={q.id} list={otherQ.data} onClose={() => setApplying(false)} /> : null}
+
         {/* 2 · the route drawn from its pins, and every stop when the lane has more than its two ends */}
         {showRoute ? (
           <Card style={{ paddingBottom: 4 }}>
@@ -432,6 +451,8 @@ function PriceChange({ label, from, to, cur }: { label: string; from: number | n
 }
 
 const s = StyleSheet.create({
+  otherPrice: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, backgroundColor: '#FFF3D6' },
+  otherPriceBtn: { fontSize: 14, fontWeight: '800', color: INK },
   actionDanger: { borderColor: '#FECDCA', backgroundColor: '#FEF3F2' },
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 8 },
   barBtn: { width: 40, height: 40, borderRadius: 13, backgroundColor: Colors.white, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#E9E9EC' },

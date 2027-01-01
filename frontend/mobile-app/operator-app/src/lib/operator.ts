@@ -973,6 +973,21 @@ export type RepeatResult =
   | { trip_id: string; status: 'skipped'; reason: string };
 export interface RepeatOutcome { results: RepeatResult[]; summary: { created: number; skipped: number; clashes: number; text: string } }
 
+/** A trip whose price or driver pay is not its quotation's (services/quotationReprice.ts on the server). */
+export interface OtherPriceTrip {
+  id: string;
+  ref_id: string | null;
+  status: string;
+  /** YYYY-MM-DD, the company's day. */
+  day: string;
+  driver: string | null;
+  plate: string | null;
+  price: { from: number | null; to: number } | null;
+  pay: { from: number; to: number } | null;
+  payKept: 'settled' | 'own' | null;
+}
+export interface OtherPriceTrips { price: number; driver_pay: number | null; trips: OtherPriceTrip[]; billed: number }
+
 export const operatorService = {
   async summary(): Promise<DashboardSummary> {
     const { data } = await api.get('/reports/summary');
@@ -1433,6 +1448,18 @@ export const operatorService = {
   async updateQuotation(id: string, payload: Record<string, unknown>): Promise<OperatorQuotationDetail> {
     const { data } = await api.put(`/quotations/${id}`, payload);
     return data.data as OperatorQuotationDetail;
+  },
+
+  /** The quotation's trips that have another price or driver pay (GET /quotations/:id/other-price-trips). */
+  async otherPriceTrips(quotationId: string): Promise<OtherPriceTrips> {
+    const { data } = await api.get(`/quotations/${quotationId}/other-price-trips`);
+    return data.data as OtherPriceTrips;
+  },
+
+  /** Gives those trips the quotation's price and driver pay (POST /quotations/:id/apply-to-trips). */
+  async applyQuotationToTrips(quotationId: string, tripIds: string[]): Promise<{ changed: number; skipped: number }> {
+    const { data } = await api.post(`/quotations/${quotationId}/apply-to-trips`, { trip_ids: tripIds });
+    return data.data as { changed: number; skipped: number };
   },
 
   /** Which of these new trips' drivers already have a trip that day (Create Trip warns). */

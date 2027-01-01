@@ -30,7 +30,7 @@ import { fmtClash } from '../create/assignModel';
 import { HelpDot } from '@/features/help/HelpDot';
 import { useTourPart } from '@/features/help/tourParts';
 import { useTripDetails } from './useTripDetails';
-import { ago, canTakeDriverOff, digits, distanceFromStop, makeFormatters, mapsLink, metersText, minutesText, finishedBar, nextActionFor, photoPinsForStop, sendStatus, shownStops, sortedStops, stopName, updateForLogEntry, liveArrivalOf, mapStatusOf, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
+import { ago, canChangeAssignment, canTakeDriverOff, hasTruck, digits, distanceFromStop, makeFormatters, mapsLink, metersText, minutesText, finishedBar, nextActionFor, photoPinsForStop, sendStatus, shownStops, sortedStops, stopName, updateForLogEntry, liveArrivalOf, mapStatusOf, updateTitle, type PhotoPin, type QuickKind, type Stop } from './tripDetailsModel';
 import { needsPin } from './components/StopsTab';
 import { TripMap } from './components/TripMap';
 import { TripHeader } from './components/TripHeader';
@@ -337,7 +337,17 @@ export default function TripDetailsScreen() {
   // ── Actions ────────────────────────────────────────────────────────────────
   const advance = () => {
     if (!next) return;
-    if (trip.status === 'InTransit' || trip.status === 'Delayed') { setEndSheet('confirm'); return; }
+    if (trip.status === 'InTransit' || trip.status === 'Delayed') {
+      // Last chance to say which truck it was (TestFlight 31 Dec, TRP-0807: "ask final confirmation").
+      if (!hasTruck(trip)) {
+        Alert.alert('No truck on this trip', 'Add the truck it ran in before you confirm the delivery? You can also add it later.', [
+          { text: 'Add truck', onPress: () => { void openChange('truck'); } },
+          { text: 'Confirm without a truck', onPress: () => setEndSheet('confirm') },
+          { text: 'Not yet', style: 'cancel' },
+        ]);
+      } else setEndSheet('confirm');
+      return;
+    }
     const run = async () => {
       setBusy(true);
       try {
@@ -458,7 +468,7 @@ export default function TripDetailsScreen() {
     }
     const truck = picker?.kind === 'truck' ? picker.vehicles?.find((v) => v.id === value) : null;
     const usual = truck?.assignedDriver;
-    if (picker?.kind === 'truck' && !trip.driver && !trip.is_third_party && usual?.id) {
+    if (picker?.kind === 'truck' && !trip.driver && canChangeAssignment(trip) && usual?.id) {
       const name = niceName(`${usual.first_name} ${usual.last_name}`);
       Alert.alert('Add the driver too?', `${name} drives ${truck!.plate_number}. Assign them to this trip as well?`, [
         { text: 'Truck only', onPress: () => applyChange(value) },
@@ -1018,6 +1028,10 @@ export default function TripDetailsScreen() {
             <TouchableOpacity style={s.doneBtn} onPress={() => { tap(); setTimesStop(finished.stopId!); setCheckingTimes(true); }} activeOpacity={0.85} accessibilityRole="button">
               <Text style={s.doneBtnText}>Add time</Text>
             </TouchableOpacity>
+          ) : finished.noTruck ? (
+            <TouchableOpacity style={s.doneBtn} onPress={() => { tap(); void openChange('truck'); }} activeOpacity={0.85} accessibilityRole="button">
+              <Text style={s.doneBtnText}>Add truck</Text>
+            </TouchableOpacity>
           ) : null}
         </View>
       ) : null}
@@ -1197,6 +1211,8 @@ function withState(
   hit: { ref: string | null; start: string } | undefined, tz: string,
   option: { value: string; label: string; sub?: string },
 ): PickerOption {
+  // A finished trip only gets the truck it ran in: what that truck does now doesn't matter.
+  if (tripStatus === 'Completed') return option;
   const row = withBooking(hit, current, tz, option);
   const now = current || row.disabled ? null : assignState(state, isRunning(tripStatus));
   return now ? { ...row, disabled: now.disabled, chips: [{ label: now.label, tone: 'warning' }] } : row;

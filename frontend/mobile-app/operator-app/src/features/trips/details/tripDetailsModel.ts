@@ -84,10 +84,11 @@ export function nextActionFor(status: TripStatus | string): NextAction | null {
  * (TestFlight 22 Dec, TRP-0548: "farmans trip not showing complete trip option" — it was closed the
  * day before, and nothing said so). Stops with no time are named, and can be filled in.
  */
-export function finishedBar(t: OperatorTripDetail, f: Formatters): { title: string; note: string; stopId: string | null } | null {
+export function finishedBar(t: OperatorTripDetail, f: Formatters): { title: string; note: string; stopId: string | null; noTruck?: boolean } | null {
   if (t.status !== 'Completed' && t.status !== 'Invoiced') return null;
   const title = `Completed${t.actual_end ? ` ${f.dateTime(t.actual_end)}` : ''}`;
   if (t.status === 'Invoiced') return { title, note: 'Invoiced', stopId: null };
+  if (!hasTruck(t)) return { title, note: 'No truck on this trip', stopId: null, noTruck: true };
   const stops = sortedStops(t);
   const untimed = dutyOf(t) || t.is_third_party ? [] : stops.filter((st) => !st.actual_arrival && !st.actual_departure);
   if (!untimed.length) return { title, note: 'Nothing left to confirm', stopId: null };
@@ -98,6 +99,12 @@ export function finishedBar(t: OperatorTripDetail, f: Formatters): { title: stri
 /** Driver and truck can still be changed (the server refuses it on a finished trip). */
 export const canChangeAssignment = (t: OperatorTripDetail) =>
   !t.is_third_party && !['Completed', 'Invoiced', 'Cancelled'].includes(t.status);
+
+/** The truck also on a finished trip, until it is billed (TestFlight 31 Dec, TRP-0807). */
+export const canChangeTruck = (t: OperatorTripDetail) => canChangeAssignment(t) || (!t.is_third_party && t.status === 'Completed');
+
+/** One of our trucks, a rented one or the partner's. */
+export const hasTruck = (t: OperatorTripDetail) => !!t.is_third_party || !!t.vehicle || !!t.third_party_vehicle_plate;
 
 /** "No driver" is offered until the trip starts; after that another driver takes over (same rule as the server). */
 export const canTakeDriverOff = (t: OperatorTripDetail) =>

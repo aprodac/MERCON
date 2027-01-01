@@ -14,6 +14,8 @@ import {
   exportQuotationsExcel,
   clearDriverPayouts,
 } from '../controllers/quotationController';
+import { applyToTrips, applyToTripsBody, getOtherPriceTrips } from '../controllers/quotationRepriceController';
+import { validate } from '../middlewares/validate';
 import { authenticateJWT } from '../middlewares/auth';
 import { authorizeRoles } from '../middlewares/rbac';
 
@@ -39,6 +41,8 @@ router.get('/', getQuotations);
 router.get('/:id', getQuotationById);
 router.get('/:id/history', getQuotationHistory);
 router.get('/:id/pdf', getQuotationsPdf);
+router.get('/:id/other-price-trips', getOtherPriceTrips);
+router.post('/:id/apply-to-trips', validate({ body: applyToTripsBody }), applyToTrips);
 router.put('/:id', updateQuotation);
 router.delete('/:id', deleteQuotation);
 
