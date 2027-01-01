@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { companyFilePrefix, companyName, companyShort, driverApp, getCompany, importTemplate, setCompany } from '../company';
 
@@ -26,5 +26,17 @@ describe('whose dashboard this is', () => {
   it('has a blank import file for every template', () => {
     setCompany(settings({ is_mercon: false }));
     for (const f of FILES) expect(existsSync(resolve(process.cwd(), 'public' + importTemplate(...f))), f[1]).toBe(true);
+  });
+
+  // public/ is downloadable without signing in: these once held real customers' prices and addresses
+  it('keeps real customers out of the import files', async () => {
+    const XLSX = await import('xlsx');
+    const dir = resolve(process.cwd(), 'public/templates');
+    for (const f of ['MERCON_RateCards_Import_Template.xlsx', 'MERCON_Canonical_Locations_IMPORT.xlsx', 'standard/RateCards_Import_Template.xlsx', 'standard/Customer_Locations_Import_Template.xlsx']) {
+      const wb = XLSX.read(readFileSync(resolve(dir, f)));
+      expect(wb.SheetNames.length, f).toBe(1);
+      expect(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, blankrows: false }).length, f).toBe(1);
+    }
+    expect(readdirSync(dir).filter((f) => /quotations/i.test(f))).toEqual([]);
   });
 });

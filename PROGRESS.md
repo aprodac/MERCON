@@ -112,7 +112,7 @@ Whose system it is comes from `CLIENT_NAME`: `mercon`, `dev` or empty = Mercon, 
 | Blank import files for other companies (`public/templates/standard`); their web container removes Mercon's at start (`docker/40-company.sh`; run with sh only, not in Docker yet) | 🔄 |
 | Ready-made Saudi chart (40 accounts), posting defaults, payroll accounts and this year's 12 months: made when a pack is set in the Control Center, or Chart of Accounts → Set up accounts (`POST /accounts/starter`, Admin, empty books only) | ✅ |
 | Control Center: VAT and CR number on New company and on the company's Brand | ✅ |
-| Mercon's import files with real customer prices and addresses can be downloaded from mercon.tech without signing in | ⬜ owner decision |
+| Mercon's public import files no longer hold real customer prices and addresses: rate cards and customer locations are blank, the unused August file is deleted (mercon.tech keeps the old ones until this is released; git history still has them) | 🔄 |
 | The next year's accounting months are still opened by hand | ⬜ |
 
 ## HR & Payroll (31 Dec 2026)
