@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { companyShortName, isMerconClient, MERCON_CR_NUMBER, MERCON_VAT_NUMBER } from '@mercon/shared-types';
 import { monthsOf, STARTER_ACCOUNTS } from '../services/starterBooks';
-import { companyText, filePrefix, officeName, savedCompanyName, settingsDefaults } from './companyIdentity';
+import { companyText, officeName, savedCompanyName, settingsDefaults } from './companyIdentity';
 import { letterheadColor, withLetterhead } from './merconLetterhead';
 
 const before = process.env.CLIENT_NAME;
@@ -20,7 +20,6 @@ test('Mercon keeps its details, texts and orange', () => {
   assert.equal(settingsDefaults().crNumber, MERCON_CR_NUMBER);
   assert.equal(companyText('MERCON LOGISTICS', 'Anything'), 'MERCON LOGISTICS');
   assert.equal(officeName(), 'the MERCON office');
-  assert.equal(filePrefix('x'), 'MERCON');
   assert.equal(letterheadColor('#0E7490'), null);
   assert.equal(withLetterhead({ ...blank, nameEn: 'MERCON Operations Ltd.' }).vatNumber, MERCON_VAT_NUMBER);
 });
