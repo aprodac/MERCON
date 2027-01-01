@@ -3,7 +3,7 @@
  *
  * Paying posts one journal entry:
  *   Dr driver pay expense   (gross trip pay)
- *   Cr employee advance     (each advance recovered, on that advance's own account)
+ *   Cr employee advance     (each advance recovered, on the account it is held in)
  *   Cr bank / cash          (net paid)
  * A trip's pay (per role: driver, co-driver) can be in one settlement only; voiding reverses the
  * entry, gives the advances their balance back and frees the trips.
@@ -11,6 +11,7 @@
 import { Prisma, StopType } from '@prisma/client';
 import { prisma } from '../db';
 import { AccountingError, postJournalEntryTx, voidJournalEntryTx } from './accountingEngine';
+import { holdingAccounts } from './advanceEngine';
 import { generateRefId, nextJournalEntryRefId } from './refId';
 import { tripPayShares } from './tripFinancials';
 
@@ -191,6 +192,8 @@ export async function settleDriver(input: SettleInput) {
       return { row, amount: r2(a.amount) };
     });
 
+    const held = await holdingAccounts(tx, advances.map((a) => a.row.id));
+
     let paymentAccountId: string | null = input.paymentAccountId || null;
     if (paymentAccountId) {
       const bank = await tx.bankAccount.findFirst({ where: { accountId: paymentAccountId, deletedAt: null, isActive: true } });
@@ -199,7 +202,7 @@ export async function settleDriver(input: SettleInput) {
     const posting = settlementPosting({
       gross,
       driverPayAccountId,
-      advances: advances.map((a) => ({ accountId: a.row.accountId, amount: a.amount, ref: a.row.ref_id })),
+      advances: advances.map((a) => ({ accountId: held.get(a.row.id)!, amount: a.amount, ref: a.row.ref_id })),
       paymentAccountId,
       driverName,
     });

@@ -1,0 +1,123 @@
+[
+  {
+    "id": "9dd6adc1-3044-4177-a9c3-65f2c7b3408d",
+    "file": "hr-payroll-english.mp4",
+    "title": "Pay salaries at month end, and see them in your accounts",
+    "description": "Start the month, approve, pay, and where it shows: journal entries, profit and loss, balance sheet and bank.",
+    "language": "en",
+    "pages": [
+      "payroll",
+      "journal-entries",
+      "profit-and-loss",
+      "balance-sheet",
+      "reconciliation"
+    ],
+    "steps": [
+      {
+        "at": 7,
+        "title": "Start the month"
+      },
+      {
+        "at": 14,
+        "title": "What each person gets"
+      },
+      {
+        "at": 24,
+        "title": "Approve"
+      },
+      {
+        "at": 31,
+        "title": "Journal entry"
+      },
+      {
+        "at": 41,
+        "title": "Profit & loss"
+      },
+      {
+        "at": 51,
+        "title": "Balance sheet before paying"
+      },
+      {
+        "at": 60,
+        "title": "Pay one person, then everyone"
+      },
+      {
+        "at": 76,
+        "title": "Journal entry of the payment"
+      },
+      {
+        "at": 84,
+        "title": "Balance sheet after paying"
+      },
+      {
+        "at": 94,
+        "title": "Bank"
+      },
+      {
+        "at": 99,
+        "title": "Two steps to remember"
+      }
+    ]
+  },
+  {
+    "id": "62156ffc-5b87-4ccc-994d-31a47da244e3",
+    "file": "hr-payroll-malayalam.mp4",
+    "title": "മാസാവസാനം ശമ്പളം കൊടുക്കാം, കണക്കിൽ കാണാം",
+    "description": "മാസം തുടങ്ങുക, approve ചെയ്യുക, ശമ്പളം കൊടുക്കുക; അത് journal entries, profit & loss, balance sheet, ബാങ്ക് എന്നിവയിൽ എവിടെ കാണാം.",
+    "language": "ml",
+    "translation_of": "9dd6adc1-3044-4177-a9c3-65f2c7b3408d",
+    "pages": [
+      "payroll",
+      "journal-entries",
+      "profit-and-loss",
+      "balance-sheet",
+      "reconciliation"
+    ],
+    "steps": [
+      {
+        "at": 9,
+        "title": "മാസം തുടങ്ങുക"
+      },
+      {
+        "at": 16,
+        "title": "ഓരോരുത്തർക്കും എത്ര"
+      },
+      {
+        "at": 28,
+        "title": "Approve ചെയ്യുക"
+      },
+      {
+        "at": 38,
+        "title": "Journal entry"
+      },
+      {
+        "at": 51,
+        "title": "Profit & loss"
+      },
+      {
+        "at": 62,
+        "title": "Balance sheet, കൊടുക്കുന്നതിന് മുമ്പ്"
+      },
+      {
+        "at": 74,
+        "title": "ഒരാൾക്കും എല്ലാവർക്കും കൊടുക്കുക"
+      },
+      {
+        "at": 93,
+        "title": "Payment-ന്റെ journal entry"
+      },
+      {
+        "at": 101,
+        "title": "Balance sheet, കൊടുത്തതിന് ശേഷം"
+      },
+      {
+        "at": 114,
+        "title": "ബാങ്ക്"
+      },
+      {
+        "at": 120,
+        "title": "ഓർക്കേണ്ട രണ്ട് കാര്യങ്ങൾ"
+      }
+    ]
+  }
+]

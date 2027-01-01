@@ -13,6 +13,10 @@ As of 31 December 2026, from the 36 videos for the Learning page: 25 for the web
 
 Every video is in English. Also in Malayalam: “Invoices: bill, approve, send, get paid” (4:02). No video is in Arabic or Hindi yet. To add one: Learning page → the language button beside the video.
 
+## Videos in the repository
+
+“Pay salaries at month end, and see them in your accounts” (English 1:53, Malayalam 2:17) shows in Help on Payroll, Journal entries, Profit & loss, Balance sheet and Reconciliation. Its files are in `backend/api-server/training-videos`; the workflow “Add training videos to Learning” puts them on the page. It is not counted in the tables here.
+
 ## Needs a new recording
 
 | Page | Why |

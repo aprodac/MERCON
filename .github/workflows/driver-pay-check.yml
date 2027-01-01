@@ -1,0 +1,31 @@
+name: Driver pay advances check (read-only)
+
+# Lists driver pay settlements that took back an advance from the bank account
+# instead of the advance (before the fix of 1 Jan 2027), so their entries can be
+# corrected. Prints references and amounts, no names. Changes nothing.
+on:
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, prod]
+    timeout-minutes: 5
+    steps:
+      - name: Settlements to correct
+        env:
+          POSTGRES_USER: ${{ secrets.POSTGRES_USER }}
+        run: |
+          docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' mercon-postgres \
+            psql -U "$POSTGRES_USER" -d mercon_db -v ON_ERROR_STOP=1 <<'SQL'
+          SELECT s.ref_id AS settlement, s.paid_date::date AS paid, j.ref_id AS entry, a.ref_id AS advance, x.amount, acc.account_code AS bank_credited
+          FROM "AdvanceApplication" x
+          JOIN "DriverSettlement" s ON s.id = x."driverSettlementId" AND s.status = 'Paid'
+          JOIN "Advance" a ON a.id = x."advanceId"
+          JOIN "JournalEntry" j ON j.id = s."journalEntryId"
+          JOIN "Account" acc ON acc.id = a."accountId"
+          WHERE EXISTS (SELECT 1 FROM "JournalLine" l WHERE l."journalEntryId" = j.id AND l."accountId" = a."accountId" AND l.credit > 0 AND l.description LIKE 'Advance recovered%')
+          ORDER BY s.paid_date;
+          SQL
