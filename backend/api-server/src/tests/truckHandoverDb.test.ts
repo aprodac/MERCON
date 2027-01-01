@@ -100,11 +100,11 @@ describe('Truck handover and rented truck (db)', () => {
     const t = await row();
     assert.deepEqual([t.vehicleId, t.subcontract], [other, null]);
   });
-  it('refuses our own plate, a finished trip and a partner trip', async () => {
+  it('refuses our own plate, an invoiced trip and a partner trip', async () => {
     assert.equal((await call(rentTruck, { plate: `${tag}-B` }, trip)).error.code, 'OWN_TRUCK');
     await prisma.trip.update({ where: { id: trip }, data: { is_third_party: true } });
     assert.equal((await call(rentTruck, { plate: 'XYZ 99' }, trip)).error.code, 'THIRD_PARTY_TRIP');
-    await prisma.trip.update({ where: { id: trip }, data: { is_third_party: false, status: 'Completed' } });
+    await prisma.trip.update({ where: { id: trip }, data: { is_third_party: false, status: 'Invoiced' } });
     assert.equal((await call(rentTruck, { plate: 'XYZ 99' }, trip)).error.code, 'TRIP_CLOSED');
   });
 });

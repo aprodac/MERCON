@@ -235,8 +235,9 @@ export function TruckDriverOverlay({
   const change = (mode: 'driver' | 'truck') => (
     <button type="button" onClick={() => onReassign(mode)} className="shrink-0 text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400">Change</button>
   );
-  // A finished trip keeps the driver and truck it ran with — no Change (the server refuses it too).
+  // A finished trip keeps its driver; its truck can be added or corrected until it is billed (same rule as the server).
   const canChange = !trip.is_third_party && !['Completed', 'Invoiced', 'Cancelled'].includes(trip.status);
+  const canChangeTruck = canChange || (!trip.is_third_party && trip.status === 'Completed');
   const phoneDigits = (p?: string | null) => (p ?? '').replace(/[^0-9]/g, '');
 
   return (
@@ -264,7 +265,7 @@ export function TruckDriverOverlay({
             </p>
           )}
         </div>
-        {canChange && change('truck')}
+        {canChangeTruck && change('truck')}
       </div>
 
       {/* Driver */}

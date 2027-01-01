@@ -9,6 +9,7 @@ import { logAuditEvent } from '../services/auditService';
 import { releaseDriversIfFree, releaseVehiclesIfFree } from '../services/tripLifecycle';
 import { driverWasTold } from '../services/driverPhone/assignmentNotice';
 import { createDriverNotification } from './notificationController';
+import { Refused, checkOpen, refuse } from '../services/tripOpen';
 import { resolveLocation } from './locationController';
 import { resolveTripId } from './tripController';
 
@@ -38,10 +39,6 @@ export const rentTruckBody = z.object({
   cost: z.number().min(0, 'Enter the rent').max(1_000_000).nullable().optional(),
 });
 
-class Refused extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) { super(message); }
-}
-const refuse = (status: number, code: string, message: string): never => { throw new Refused(status, code, message); };
 
 const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -50,16 +47,6 @@ async function tripIdOf(req: Request): Promise<string> {
   const raw = String(req.params.id || '').trim();
   const id = isUuid(raw) ? raw : await resolveTripId(raw);
   return id || refuse(404, 'NOT_FOUND', 'Trip not found');
-}
-
-/** Refuses a trip whose bill is already made: invoiced, cancelled, or a line on a live invoice. */
-async function checkOpen(tx: Prisma.TransactionClient, trip: { id: string; status: string; invoiceId: string | null }) {
-  if (trip.status === 'Invoiced' || trip.status === 'Cancelled') {
-    refuse(409, 'TRIP_CLOSED', `This trip is ${trip.status.toLowerCase()}, so it can no longer be changed.`);
-  }
-  const billed = trip.invoiceId
-    || await tx.invoiceLine.findFirst({ where: { tripId: trip.id, invoice: { status: { not: 'Void' } } }, select: { id: true } });
-  if (billed) refuse(409, 'TRIP_ON_INVOICE', 'This trip is already on an invoice. Take it off the invoice first.');
 }
 
 const answer = (res: Response, err: unknown, what: string) => {
@@ -211,9 +198,10 @@ export const rentTruck = async (req: Request, res: Response) => {
     const from = await prisma.$transaction(async (tx) => {
       const trip = await tx.trip.findFirst({
         where: { id: tripId, deletedAt: null },
-        select: { id: true, status: true, vehicleId: true, driverId: true, vehicle_type: true, is_third_party: true },
+        select: { id: true, status: true, invoiceId: true, vehicleId: true, driverId: true, vehicle_type: true, is_third_party: true },
       }) ?? refuse(404, 'NOT_FOUND', 'Trip not found');
-      if (['Completed', 'Invoiced', 'Cancelled'].includes(trip.status)) refuse(409, 'TRIP_CLOSED', "This trip is finished — its truck can't be changed.");
+      // A finished trip can still get the truck it ran in, until it is billed (TestFlight 31 Dec, TRP-0807).
+      await checkOpen(tx, trip);
       if (trip.is_third_party) refuse(409, 'THIRD_PARTY_TRIP', "This is a 3PL partner's trip: it already runs with their truck.");
       const rent = { providerId: provider_id ?? null, vehiclePlate: plate, vehicleType: trip.vehicle_type, driverName: null, driverPhone: null, cost: cost ?? 0 };
       await tx.tripSubcontract.upsert({ where: { tripId }, create: { tripId, ...rent }, update: rent });

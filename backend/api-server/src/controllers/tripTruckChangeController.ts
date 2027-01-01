@@ -43,7 +43,8 @@ async function load(db: Prisma.TransactionClient, raw: string): Promise<{ trip: 
   const id = isUuid(raw) ? raw : await resolveTripId(raw);
   const trip = id ? await db.trip.findFirst({ where: { id, deletedAt: null }, select: TRIP }) : null;
   if (!trip) throw new Refused(404, 'NOT_FOUND', 'Trip not found');
-  if (!trip.driverId || !trip.vehicleId || !trip.planned_start || trip.is_third_party) return { trip, earlier: [] };
+  // A finished trip is corrected on its own (POST /trips/:id/dispatch).
+  if (!trip.driverId || !trip.vehicleId || !trip.planned_start || trip.is_third_party || ['Completed', 'Invoiced', 'Cancelled'].includes(trip.status)) return { trip, earlier: [] };
   const before = await db.trip.findMany({
     where: {
       id: { not: trip.id }, deletedAt: null, driverId: trip.driverId, is_third_party: false, status: { notIn: ['Draft', 'Cancelled'] },

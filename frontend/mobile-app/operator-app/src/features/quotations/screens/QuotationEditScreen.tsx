@@ -28,11 +28,12 @@ import { api, getApiErrorMessage } from '@mercon/mobile-shared/lib/api';
 import { DeleteRecord } from '@/components/DeleteRecord';
 import {
   operatorService, useOperatorCustomers,
-  type OperatorLocation, type OperatorQuotationDetail,
+  type OperatorLocation, type OperatorQuotationDetail, type OtherPriceTrips,
 } from '../../../lib/operator';
 import { Field, FormHeader, SaveBar, Section, SwitchRow, formStyles } from '@/features/users/components/FormKit';
 import { PickerSheet, Segmented, niceName, tap } from '@/features/trips/create/components/ui';
 import { quotationsApi, type RawQuotation } from '../api/quotationsApi';
+import { ApplyPriceSheet } from '../components/ApplyPriceSheet';
 import { findSameRates } from '../services/sameRate';
 import { isEmptyPrice, pricesToSave, truckTypeName, trucksNeedingRate, type TruckPrice } from '../services/truckPrices';
 import { lineMoney, pricingChecks, routeChecks, TRIP_FREQUENCY_PRESETS, type RouteBuilderStop } from '@mercon/shared-types';
@@ -153,6 +154,8 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
   const [datePicker, setDatePicker] = useState<'from' | 'to' | null>(null);
   const [errors, setErrors] = useState<Errors>({});
   const [saving, setSaving] = useState(false);
+  /** Saved with another price: the trips already made that could get it too. */
+  const [otherPrice, setOtherPrice] = useState<OtherPriceTrips | null>(null);
 
   // Places are saved per customer, so the list follows the chosen customer.
   useEffect(() => {
@@ -341,7 +344,14 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
     try {
       await operatorService.updateQuotation(quotation.id, { ...payload, is_active: isActive });
       await queryClient.invalidateQueries({ queryKey: ['quotations'] });
-      onDone();
+      // Another price: ask about the trips already made. The quotation is saved by now, so a miss here
+      // only skips the question; its page offers the same.
+      const number = (v: unknown) => Number(v) || 0;
+      const repriced = number(quotation.rate) !== number(rate) || number(quotation.driver_payout) !== number(payout)
+        || quotation.pricing_basis !== basis || number(quotation.trips_per_truck_month) !== number(monthly ? tripsPerTruck : null);
+      const list = repriced ? await operatorService.otherPriceTrips(quotation.id).catch(() => null) : null;
+      if (list?.trips.length) setOtherPrice(list);
+      else onDone();
     } catch (err) {
       Alert.alert('Could not save the quotation', getApiErrorMessage(err));
     } finally {
@@ -836,6 +846,7 @@ function QuotationForm({ quotation, template, hasTrucks, presetCustomerId, onDon
           setDatePicker(null);
         }}
       />
+      {quotation && otherPrice ? <ApplyPriceSheet quotationId={quotation.id} list={otherPrice} onClose={() => { setOtherPrice(null); onDone(); }} /> : null}
     </KeyboardAvoidingView>
   );
 }

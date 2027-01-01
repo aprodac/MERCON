@@ -19,7 +19,7 @@ import { CrewDocuments } from './CrewDocuments';
 import { initialsOf, niceName } from '../../create/components/ui';
 import { transitText } from '../../create/components/TransitSheet';
 import type { LiveGpsFix, OperatorTripDetail, OperatorTripDocument, TripOverview, TripPhase } from '../../../../lib/operator';
-import { ON_TIME_GRACE_MIN, TONE, type Tone, ago, billingLabel, canChangeAssignment, formatDuration, lineType, moneyOf, runTimes, sar, sortedStops, stopTiming, transitTripOf, tripOverTT, type Formatters, tripLegsOf, stopName, dutyOf } from '../tripDetailsModel';
+import { ON_TIME_GRACE_MIN, TONE, type Tone, ago, billingLabel, canChangeAssignment, canChangeTruck, formatDuration, lineType, moneyOf, runTimes, sar, sortedStops, stopTiming, transitTripOf, tripOverTT, type Formatters, tripLegsOf, stopName, dutyOf } from '../tripDetailsModel';
 import { Card, Chip, Divider, INK, InfoRow, MUTED, SectionHead } from './parts';
 
 interface Props {
@@ -288,7 +288,7 @@ function Assignment({ trip, phase, overview, f, onChange }: { trip: OperatorTrip
   const d = trip.driver;
   const v = trip.vehicle;
   const co = trip.coDriver;
-  const canChange = canChangeAssignment(trip);
+  const canChange = { driver: canChangeAssignment(trip), truck: canChangeTruck(trip) };
   const tp = !!trip.is_third_party;
   const phone = tp ? trip.third_party_driver_phone : d?.phone_primary;
   const driverName = tp ? trip.third_party_driver_name || 'Third-party driver' : d ? niceName(`${d.first_name} ${d.last_name}`) : 'No driver assigned';
@@ -302,7 +302,7 @@ function Assignment({ trip, phase, overview, f, onChange }: { trip: OperatorTrip
   const unit = overview?.unit;
   const showFeeds = !tp && (phase === 'active' || phase === 'planned');
 
-  const changeBtn = (w: 'driver' | 'truck') => canChange ? (
+  const changeBtn = (w: 'driver' | 'truck') => canChange[w] ? (
     <TouchableOpacity style={s.change} onPress={() => onChange(w)} hitSlop={6}>
       <Text style={s.changeText}>{(w === 'driver' ? d : v || rented) ? 'Change' : 'Assign'}</Text>
     </TouchableOpacity>
