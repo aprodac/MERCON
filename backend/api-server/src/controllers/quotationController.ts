@@ -14,6 +14,7 @@ import { buildQuotationWorkbook, type WbCompany } from '../services/quotationWor
 import { vehicleTypeField, rateCategoryField, billingTypeField } from '../schemas';
 import { clearQuotationDriverPayouts } from '../services/quotationPayoutClear';
 import { logAuditEvent } from '../services/auditService';
+import { settingsDefaults } from '../utils/companyIdentity';
 
 /**
  * Normalises tier fields from request body.
@@ -1141,7 +1142,7 @@ export const exportQuotationsExcel = async (req: Request, res: Response) => {
     const companies = [...byCompany.values()];
     const wb = buildQuotationWorkbook(companies, {
       driverPay,
-      issuer: settings?.companyLegalName ?? 'MERCON',
+      issuer: settings?.companyLegalName ?? settingsDefaults().companyLegalName,
       timezone: settings?.timezone || 'Asia/Riyadh',
     });
 

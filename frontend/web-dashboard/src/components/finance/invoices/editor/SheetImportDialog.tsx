@@ -21,6 +21,7 @@ import { useModuleEnabled } from '@/components/auth/RequireModule';
 import { reportTemplateService } from '@/services/reportTemplateService';
 import { cur } from '@/lib/currency';
 import { cn } from '@/lib/utils';
+import { isMercon } from '@/lib/company';
 
 type Filter = 'all' | 'trip' | 'ask' | 'typed' | 'blocked';
 const NONE = '__none';
@@ -361,7 +362,7 @@ export function SheetImportDialog({
                 <div className="mx-auto flex h-full max-w-sm flex-col items-center justify-center gap-4 p-8 text-center">
                   <div>
                     <p className="text-sm font-medium text-foreground">Which customer is this sheet for?</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{plural(lines.length, 'row')} read. The sheet has no trip numbers or AWBs that Mercon knows, so choose the customer to find the trips.</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{plural(lines.length, 'row')} read. The sheet has no trip numbers or AWBs that {isMercon() ? 'Mercon knows' : 'are known here'}, so choose the customer to find the trips.</p>
                   </div>
                   <CustomerPicker customers={customers} value="" onChange={(id) => { setChosenCustomer(id); setAnswers(noAnswers()); }} unbilled={unbilled} />
                 </div>
@@ -372,7 +373,7 @@ export function SheetImportDialog({
                       <th className={cn(th, 'w-9 pl-5')}><Checkbox checked={allOn} disabled={!shownUsable.length} onCheckedChange={(v) => toggle(shownUsable.map((p) => p.line.row), v === true)} aria-label="Include all shown rows" /></th>
                       <th className={cn(th, 'w-12')}>Row</th>
                       <th className={th}>On the sheet</th>
-                      <th className={th}>Trip in Mercon</th>
+                      <th className={th}>{isMercon() ? 'Trip in Mercon' : 'Trip'}</th>
                       <th className={cn(th, 'w-28 text-right')}>Sheet price</th>
                       <th className={cn(th, 'w-64')}>Result</th>
                       <th className={cn(th, 'w-28 pr-5 text-right')}>Before VAT</th>

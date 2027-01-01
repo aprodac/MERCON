@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Camera, Check, CheckCircle2, Clock, Loader2, MapPin, MapPinOff, Navigation, Truck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { partnerService, type PartnerStop, type PartnerTrip } from '@/services/partnerService';
 import { Centered } from './trackingParts';
+import { companyShort, type Company } from '@/lib/company';
+import { useCompany } from '@/hooks/useBranding';
+import CompanyLogo from '@/components/ui/CompanyLogo';
 
 /**
  * The third-party driver's page (/p/:token) — sent by the MERCON office on
@@ -61,6 +64,12 @@ const TEXT = {
 
 type Text = (typeof TEXT)[Lang];
 
+/** The same texts with this company's name where Mercon's is. */
+function textFor(lang: Lang, company: Company): Text {
+  if (company.mercon) return TEXT[lang];
+  return JSON.parse(JSON.stringify(TEXT[lang]).replace(/MERCON|ميركون/g, () => JSON.stringify(companyShort(company)).slice(1, -1)));
+}
+
 const LANG_KEY = 'mercon.partner.lang';
 function initialLang(): Lang {
   try {
@@ -82,7 +91,8 @@ export default function PartnerPage() {
   const { token = '' } = useParams();
   const qc = useQueryClient();
   const [lang, setLang] = useState<Lang>(initialLang);
-  const t = TEXT[lang];
+  const company = useCompany();
+  const t = useMemo(() => textFor(lang, company), [lang, company]);
   const counted = useRef(false);
   const { data, error, isLoading } = useQuery({
     queryKey: ['partner-trip', token],
@@ -133,8 +143,8 @@ export default function PartnerPage() {
 
   const dir = lang === 'en' ? 'ltr' : 'rtl';
   useEffect(() => {
-    document.title = data?.ref_id ? `MERCON · ${data.ref_id}` : 'MERCON';
-  }, [data?.ref_id]);
+    document.title = data?.ref_id ? `${companyShort(company)} · ${data.ref_id}` : companyShort(company);
+  }, [data?.ref_id, company]);
 
   if (isLoading) {
     return <Centered><Loader2 className="size-6 animate-spin text-slate-400" /></Centered>;
@@ -156,7 +166,9 @@ export default function PartnerPage() {
     <div dir={dir} className="min-h-[100dvh] bg-slate-50 pb-10">
       <header className="bg-[#2E2C2D] px-4 pb-5 pt-4 text-white">
         <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
-          <img src="/mercon-logo.webp" alt="MERCON" className="h-5 w-auto brightness-0 invert" />
+          {company.mercon
+            ? <img src="/mercon-logo.webp" alt="MERCON" className="h-5 w-auto brightness-0 invert" />
+            : <CompanyLogo mercon="" light className="h-8 w-auto max-w-[140px]" />}
           <LangRow lang={lang} onPick={chooseLang} dark />
         </div>
         <div className="mx-auto mt-4 max-w-lg">

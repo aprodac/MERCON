@@ -614,6 +614,12 @@ export const financeService = {
     return response.data;
   },
 
+  /** The ready-made Saudi chart, posting accounts and this year's months. Only works on empty books. */
+  async createStarterAccounts(): Promise<{ accounts: number; periods: number }> {
+    const response = await api.post('/accounts/starter');
+    return response.data.data;
+  },
+
   createAccount: async (data: CreateAccountDTO) => {
     const response = await api.post('/accounts', data);
     return response.data;

@@ -31,6 +31,7 @@ import { exportExcelTable } from '@/utils/exportUtils';
 import { cn } from '@/lib/utils';
 import { Badge, Count, CustomerAvatar, PhoneLine, StatCell, ui, type CustomerTabId } from '@/components/customers/customerUi';
 import { cur } from '@/lib/currency';
+import { companyName, companyShort } from '@/lib/company';
 
 /** ?tab= values, including the older names other pages still link with. */
 const TAB_ALIASES: Record<string, CustomerTabId> = {
@@ -213,7 +214,7 @@ export default function CustomerDetailsPage() {
         t.is_third_party ? (t.third_party_vehicle_plate || '3PL Vehicle') : (t.vehicle?.plate_number || 'Unassigned'),
         t.vehicle ? `${(t.vehicle.capacity_kg / 1000).toFixed(0)} TON` : (t.third_party_vehicle_type || ''),
         t.is_third_party ? (t.third_party_driver_phone || t.thirdPartyProvider?.phone || '') : (t.driver?.phone_primary || ''),
-        t.is_third_party ? (t.thirdPartyProvider?.name || t.carrier_name || '3PL Provider') : (t.carrier_name || 'MERCON LOGISTICS'),
+        t.is_third_party ? (t.thirdPartyProvider?.name || t.carrier_name || '3PL Provider') : (t.carrier_name || companyName().toUpperCase()),
         customer.name,
         'Dropoff',
         extraCharges, billing, total, tripCharges, balance,
@@ -222,7 +223,7 @@ export default function CustomerDetailsPage() {
     });
     const summaryRow = ['TOTALS', '', '', '', '', '', '', '', '', '', sumExtraCharges, sumBilling, sumTotal, sumTripCharges, sumBalance, ''];
     await exportExcelTable(
-      `MERCON Customer Ledger - ${customer.name}`,
+      `${companyShort()} Customer Ledger - ${customer.name}`,
       headers,
       [...rows, summaryRow],
       `${customer.name.toLowerCase().replace(/\s+/g, '_')}_trip_ledger_${new Date().toISOString().slice(0, 10)}.xlsx`,

@@ -7,7 +7,7 @@ import { ApiError, api, type Company, type CompanyStatus } from '../api';
 import { randomPassword, type Made } from '../accounts';
 import { slugUser } from '../invite';
 import { Page, can, useMe } from '../App';
-import { BrandForm, BrandPreview, type BrandDraft } from '../brand';
+import { BrandForm, BrandPreview, numbersOk, type BrandDraft } from '../brand';
 import { Button, Card, Field, cn, inputCls, useToast } from '../ui';
 
 const STEPS = ['Company', 'Kind of business', 'Brand', 'Connect', 'First admin', 'Review'] as const;
@@ -32,7 +32,7 @@ export default function NewCompanyPage() {
   const [notes, setNotes] = useState('');
   const [pack, setPack] = useState<string>('contract');
   const [region, setRegion] = useState<CompanyRegionKey>('SA');
-  const [brand, setBrand] = useState<BrandDraft>({ appName: '', legalName: '', color: '#FD4D03', logo: null });
+  const [brand, setBrand] = useState<BrandDraft>({ appName: '', legalName: '', color: '#FD4D03', logo: null, vat: '', cr: '' });
   const [web, setWeb] = useState('');
   const [apiBase, setApiBase] = useState('');
   const [apiTouched, setApiTouched] = useState(false);
@@ -53,7 +53,7 @@ export default function NewCompanyPage() {
   const valid = [
     name.trim().length >= 2 && /^[a-z0-9][a-z0-9-]{0,62}$/.test(key) && (!appCode || /^[A-Z0-9]{3,12}$/.test(appCode)),
     !!pack,
-    brand.appName.trim().length > 0 && /^#[0-9a-fA-F]{6}$/.test(brand.color),
+    brand.appName.trim().length > 0 && /^#[0-9a-fA-F]{6}$/.test(brand.color) && numbersOk(brand),
     url(web) && url(effectiveApi) && platformKey.trim().length >= 32 && test?.ok === true,
     !admin.on || (admin.name.trim().length >= 2 && /^[a-z0-9._-]{3,40}$/.test(admin.username) && admin.password.length >= 8),
     true,
@@ -80,6 +80,7 @@ export default function NewCompanyPage() {
             enabledModules: sel.enabledModules, disabledFeatures: sel.disabledFeatures, pack, region,
             appName: brand.appName.trim(), ...(brand.legalName.trim() ? { companyLegalName: brand.legalName.trim() } : {}),
             primaryColor: brand.color.toUpperCase(), logoUrl: brand.logo,
+            ...(brand.vat.trim() ? { vatNumber: brand.vat.trim() } : {}), ...(brand.cr.trim() ? { crNumber: brand.cr.trim() } : {}),
           },
         });
         toast(`${name} added, with the ${BUSINESS_PACKS.find((p) => p.key === pack)?.label} modules and its brand.`);
@@ -244,6 +245,7 @@ export default function NewCompanyPage() {
               <dt className="text-muted">Kind of business</dt><dd>{BUSINESS_PACKS.find((p) => p.key === pack)?.label} · {sel.enabledModules.length} modules</dd>
               <dt className="text-muted">Name in the apps</dt><dd>{brand.appName}</dd>
               {brand.legalName && <><dt className="text-muted">Legal name</dt><dd>{brand.legalName}</dd></>}
+              <dt className="text-muted">VAT / CR number</dt><dd className="font-mono">{brand.vat.trim() || 'No VAT number yet'} / {brand.cr.trim() || 'No CR number yet'}</dd>
               <dt className="text-muted">Web address</dt><dd className="break-all">{web}</dd>
               <dt className="text-muted">API address</dt><dd className="break-all">{effectiveApi}</dd>
               <dt className="text-muted">Connection</dt><dd className="text-ok font-semibold">{test?.text}</dd>

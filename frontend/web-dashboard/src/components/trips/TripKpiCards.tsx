@@ -2,6 +2,7 @@ import React from 'react';
 import { cn } from '@/lib/utils';
 import KpiCard from '@/components/ui/KpiCard';
 import { Truck, MapPin, CheckCircle2, Calendar, AlertTriangle } from 'lucide-react';
+import { truckImage } from '@/lib/company';
 
 export interface TripKpiCardsProps {
   /** The dates the list shows, e.g. "Yesterday · 21 Dec": every card counts the trips of those dates. */
@@ -45,8 +46,8 @@ export const RouteLineTruck3D: React.FC<{ className?: string; color?: string }> 
 
   return (
     <img
-      src="/mercon_truck_3d.png"
-      alt="MERCON Logistics Truck"
+      src={truckImage()}
+      alt=""
       className={cn("object-contain select-none pointer-events-none drop-shadow-2xs transition-all duration-200", className)}
       style={{ filter: filterStyle }}
     />

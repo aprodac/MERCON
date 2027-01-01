@@ -1,4 +1,5 @@
 import { api, ApiResponse } from '@/lib/api';
+import { getCompany, setCompany } from '@/lib/company';
 import type { AssistantConfig, PublicSettings, Settings } from '@mercon/shared-types';
 
 export interface EtaAccuracyRow {
@@ -39,37 +40,31 @@ export type AdvanceAccounts = Record<'defaultCustomerAdvanceAccountId' | 'defaul
 
 export const settingsService = {
   async getPublic(): Promise<PublicSettings> {
+    // Server not answering: the company from the last visit, so the sign-in page still looks like theirs
+    const offline = () => {
+      const c = getCompany();
+      return {
+        appName: c.appName,
+        companyLegalName: c.legalName,
+        vatNumber: null,
+        crNumber: null,
+        logoUrl: c.logoUrl,
+        primaryColor: c.color,
+        themeColors: null,
+        timezone: 'Asia/Riyadh',
+        defaultCountryCode: 'SA',
+        defaultCountryDialCode: '+966',
+        maintenanceMode: false,
+        maintenanceBanner: null,
+      } as PublicSettings;
+    };
     try {
       const res = await api.get<ApiResponse<PublicSettings>>('/settings/public');
-      return res.data?.data || {
-        appName: 'MERCON Operator Platform',
-        companyLegalName: 'MERCON Logistics',
-        vatNumber: null,
-        crNumber: null,
-        logoUrl: null,
-        primaryColor: '#E8450F',
-        themeColors: null,
-        timezone: 'Asia/Riyadh',
-        defaultCountryCode: 'SA',
-        defaultCountryDialCode: '+966',
-        maintenanceMode: false,
-        maintenanceBanner: null,
-      } as PublicSettings;
+      if (!res.data?.data) return offline();
+      setCompany(res.data.data);
+      return res.data.data;
     } catch {
-      return {
-        appName: 'MERCON Operator Platform',
-        companyLegalName: 'MERCON Logistics',
-        vatNumber: null,
-        crNumber: null,
-        logoUrl: null,
-        primaryColor: '#E8450F',
-        themeColors: null,
-        timezone: 'Asia/Riyadh',
-        defaultCountryCode: 'SA',
-        defaultCountryDialCode: '+966',
-        maintenanceMode: false,
-        maintenanceBanner: null,
-      } as PublicSettings;
+      return offline();
     }
   },
 

@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { settingsService } from '@/services/settingsService';
 import CrewChief, { type CrewChiefHandle, type CrewChiefMood } from '@/components/assistant/CrewChief';
 import { useAssistantConfig } from '@/components/assistant/useAssistantConfig';
+import { isMercon } from '@/lib/company';
 
 /**
  * Settings → Assistant (Admin): what the floating assistant reports and how
@@ -94,7 +95,7 @@ export default function AssistantSettingsPage() {
   return (
     <SettingsPage
       title="Assistant"
-      description="The Mercon tile in the corner of the screen that checks finished trips with you. Choose what it reports and how it looks for everyone on the team. Each person can still hide it from the top bar."
+      description={`The ${isMercon() ? 'Mercon' : 'assistant'} tile in the corner of the screen that checks finished trips with you. Choose what it reports and how it looks for everyone on the team. Each person can still hide it from the top bar.`}
       actions={
         <>
           <Btn label="Reset to defaults" variant="secondary" disabled={save.isPending || JSON.stringify(draft) === JSON.stringify(DEFAULT_ASSISTANT_CONFIG)} onClick={() => setDraft(DEFAULT_ASSISTANT_CONFIG)} />

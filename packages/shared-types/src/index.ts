@@ -630,7 +630,10 @@ export interface Settings {
 }
 
 /** Subset returned by the unauthenticated GET /settings/public endpoint. */
-export type PublicSettings = Pick<Settings, 'appName' | 'companyLegalName' | 'vatNumber' | 'crNumber' | 'logoUrl' | 'primaryColor' | 'timezone' | 'defaultCountryCode' | 'defaultCountryDialCode' | 'baseCurrency'>;
+export type PublicSettings = Pick<Settings, 'appName' | 'companyLegalName' | 'vatNumber' | 'crNumber' | 'logoUrl' | 'primaryColor' | 'timezone' | 'defaultCountryCode' | 'defaultCountryDialCode' | 'baseCurrency'> & {
+  /** Mercon's own server (CLIENT_NAME): the web keeps Mercon's built-in name, logo and colours only there. */
+  is_mercon?: boolean;
+};
 
 // ─── Location DTO ───────────────────────────────────────────────
 export interface Location {
@@ -1400,6 +1403,7 @@ export * from './payroll';
 export * from './payrollPeople';
 export * from './financeDashboard';
 export * from './bankFee';
+export * from './company';
 
 /**
  * Converts a numeric amount to English words for payment/receipt vouchers.

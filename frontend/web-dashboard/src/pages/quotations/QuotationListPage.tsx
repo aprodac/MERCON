@@ -75,6 +75,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { companyFilePrefix, importTemplate } from '@/lib/company';
 
 function CompanyLogo({ name, logoUrl, className = "w-8 h-8" }: { name: string; logoUrl?: string | null; className?: string }) {
   const [hasError, setHasError] = useState(false);
@@ -523,7 +524,7 @@ export default function QuotationListPage() {
       }));
       const day = new Date().toISOString().slice(0, 10);
       const who = scope === 'customer' && selectedGroup ? selectedGroup.name.replace(/[^\w]+/g, '_').replace(/^_|_$/g, '') : 'All_customers';
-      await downloadQuotationWorkbook(customers, `MERCON_Quotations_${who}_${day}.xlsx`);
+      await downloadQuotationWorkbook(customers, `${companyFilePrefix()}Quotations_${who}_${day}.xlsx`);
       toast.success('Excel file ready', { id: toastId });
     } catch {
       toast.error("Couldn't create the Excel file. Try again.", { id: toastId });
@@ -1170,7 +1171,7 @@ export default function QuotationListPage() {
         columns={RATE_CARD_COLUMNS}
         requiredFields={['price']}
         preferSheet="Quotations"
-        templateUrl="/templates/MERCON_RateCards_Import_Template.xlsx"
+        templateUrl={importTemplate('MERCON_RateCards_Import_Template.xlsx', 'RateCards_Import_Template.xlsx')}
         onImport={(rows) => quotationService.importRows(rows as any)}
         invalidateKeys={[['quotations']]}
       />

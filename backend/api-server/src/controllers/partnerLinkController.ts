@@ -25,6 +25,7 @@ import {
   resolvePartnerToken,
   revokePartnerLinks,
 } from '../services/partnerLink';
+import { officeName } from '../utils/companyIdentity';
 
 const PHOTO_TYPES = /^(image\/(jpeg|png|webp|heic|heif)|video\/(mp4|quicktime|webm|3gpp))$/;
 const PHOTO_EXT = /\.(jpe?g|png|webp|heic|heif|mp4|mov|webm|3gp)$/i;
@@ -148,7 +149,7 @@ export const addPartnerStep = async (req: Request, res: Response) => {
 
 const GONE: Record<string, { status: number; message: string }> = {
   not_found: { status: 404, message: 'This link is not valid.' },
-  expired: { status: 410, message: 'This link has expired. Ask the MERCON office for a new one.' },
+  expired: { status: 410, message: `This link has expired. Ask ${officeName()} for a new one.` },
   closed: { status: 410, message: 'This trip is finished. Thank you!' },
 };
 

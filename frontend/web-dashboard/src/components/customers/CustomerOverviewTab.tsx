@@ -19,6 +19,7 @@ import {
 } from '@/components/customers/customerUi';
 import { copyText, opensLabel } from '@/components/customers/trackingLinks';
 import { cur } from '@/lib/currency';
+import { isMercon } from '@/lib/company';
 
 const money = (v: unknown) => {
   const n = Number(v);
@@ -116,7 +117,7 @@ export default function CustomerOverviewTab({
       missing: !customer.secondary_contact_person && !customer.secondary_contact_phone,
     },
     { label: 'Payment terms', value: customer.payment_terms, missing: !customer.payment_terms },
-    { label: 'Driver app', value: customer.driver_workflow === 'EXTERNAL_APP' ? 'External app (screenshots)' : 'MERCON Driver App', missing: false },
+    { label: 'Driver app', value: customer.driver_workflow === 'EXTERNAL_APP' ? 'External app (screenshots)' : isMercon() ? 'MERCON Driver App' : 'Driver app', missing: false },
     { label: 'Customer since', value: fmtDate(customer.createdAt, tz), missing: false },
     { label: 'Customer ID', value: `CUST-${customer.id.slice(0, 8).toUpperCase()}`, missing: false },
   ];

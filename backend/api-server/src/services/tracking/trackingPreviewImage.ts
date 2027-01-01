@@ -23,6 +23,7 @@ import { getUploadDir } from '../../middlewares/upload';
 import { truckStandingAt } from '@mercon/shared-types';
 import type { PublicTracking } from './customerTracking';
 import type { CustomerFleetTracking } from './customerFleetTracking';
+import { isMercon } from '../../utils/companyIdentity';
 
 const W = 1200;
 const H = 630;
@@ -32,7 +33,7 @@ const MUTED = '#7b7678';
 const LINE = '#e7e3e1';
 const BRAND = '#fa634e';
 /** The web app's own logo file, used when Settings has no logo. */
-const COMPANY_LOGO_FALLBACK = '/mercon-logo.png';
+const COMPANY_LOGO_FALLBACK = isMercon() ? '/mercon-logo.png' : null;
 const FONT = "'Noto Sans', 'Noto Sans Arabic', 'DejaVu Sans', 'Segoe UI', Arial, sans-serif";
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

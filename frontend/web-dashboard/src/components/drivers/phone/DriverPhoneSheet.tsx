@@ -22,6 +22,7 @@ import {
   type DriverDevice, type DriverNotificationTrail, type DriverActivityRow,
 } from '@/services/driverPhoneService';
 import { PhoneLevelPill, PushStatusPill } from './PhoneStatus';
+import { driverApp } from '@/lib/company';
 
 export const driverPhoneKey = (driverId: string) => ['driver-phone', driverId];
 
@@ -209,7 +210,7 @@ export default function DriverPhoneSheet({
             <TabsContent value="phone" className="flex-1 min-h-0 overflow-y-auto px-5 pb-5 space-y-2.5">
               {active.length === 0 && (
                 <p className="text-sm font-semibold text-rose-600 dark:text-rose-400 pt-2">
-                  No phone registered. The driver needs to log in to the MERCON Driver app.
+                  No phone registered. The driver needs to log in to the {driverApp()}.
                 </p>
               )}
               {active.map((d) => <DeviceCard key={d.id} d={d} tz={tz} minVersion={data.minVersion} />)}

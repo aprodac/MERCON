@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useTrackingLink } from '@/hooks/useTrackingLink';
+import { companyName } from '@/lib/company';
 
 interface TripDelayNotificationModalProps {
   isOpen: boolean;
@@ -66,7 +67,7 @@ export default function TripDelayNotificationModal({
 
   const handleNotifyWhatsApp = () => {
     const text = encodeURIComponent(
-      `*Trip Delay Notification — MERCON Logistics*\n\n` +
+      `*Trip Delay Notification — ${companyName()}*\n\n` +
       `• *Trip ID*: ${trip?.ref_id || trip?.id || '—'}\n` +
       `• *Vehicle Plate*: ${truckNo}\n` +
       `• *Driver*: ${driverName}\n` +

@@ -37,7 +37,7 @@ export interface ClientStatus {
     country_code?: string | null; dial_code?: string | null; currency?: string | null;
     bata_per_day?: number | null; fuel_price_per_litre?: number | null;
   };
-  branding?: { app_name: string | null; legal_name: string | null; legal_name_ar: string | null; logo_url: string | null; primary_color: string | null };
+  branding?: { app_name: string | null; legal_name: string | null; legal_name_ar: string | null; logo_url: string | null; primary_color: string | null; vat_number?: string | null; cr_number?: string | null };
   counts: { users: number; drivers: number; trucks: number; trips_this_month: number };
   modules: { enabled: ModuleKey[]; hidden: ModuleKey[]; disabled_features: FeatureKey[] };
   maintenance: { on: boolean; banner: string | null };

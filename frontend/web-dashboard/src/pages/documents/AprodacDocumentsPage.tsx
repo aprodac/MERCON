@@ -15,6 +15,7 @@ import {
   DropdownMenuItem,
 } from '@/components/ui/dropdown-menu';
 import { FileSpreadsheet } from 'lucide-react';
+import { companyShort } from '@/lib/company';
 
 export interface AprodacDocument {
   id: string;
@@ -242,7 +243,7 @@ export default function AprodacDocumentsPage() {
       a.click();
       document.body.removeChild(a);
     } else {
-      const content = `MERCON DEVELOPER VAULT DOCUMENT\n===================================\nDocument Title: ${doc.title}\nCategory: ${doc.category}\nVersion: ${doc.version}\nStatus: ${doc.status}\nUploaded Date: ${doc.uploadedAt}\nDescription: ${doc.description}`;
+      const content = `${companyShort()} DEVELOPER VAULT DOCUMENT\n===================================\nDocument Title: ${doc.title}\nCategory: ${doc.category}\nVersion: ${doc.version}\nStatus: ${doc.status}\nUploaded Date: ${doc.uploadedAt}\nDescription: ${doc.description}`;
       const blob = new Blob([content], { type: doc.mimeType || 'text/plain' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');

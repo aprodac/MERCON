@@ -29,6 +29,7 @@ import { publicImage } from './publicImages';
 import { whatsAppGroupUrl, TRUCK_MAX_KPH, truckDriveSeconds, transitPlan, isDutyCategory, dutyEndsAt, dutyHours, TRANSIT_GRACE_MIN, tripDutyCategory } from '@mercon/shared-types';
 import { logLinkOpen } from './linkOpens';
 import { namesFor, placeKey } from '../geo/placeNames';
+import { companyText, savedCompanyName } from '../../utils/companyIdentity';
 
 export const TRACKING_UPDATE_KEY = 'tracking';
 export const TRACKING_CHANNEL = 'tracking_link';
@@ -672,7 +673,7 @@ export async function loadTrackingContext(db: PrismaClient): Promise<TrackingCon
     brand: {
       // Customers see the company, never the internal app name ("MERCON Operator Platform").
       // The schema's placeholder legal name counts as unset.
-      name: (s?.companyLegalName && s.companyLegalName !== 'MERCON Operations Ltd.' ? s.companyLegalName : null) || 'MERCON',
+      name: savedCompanyName(s?.companyLegalName) ?? companyText('MERCON', null),
       logo_url: s?.logoUrl ?? null,
       primary_color: s?.primaryColor ?? null,
       support_whatsapp: waDigits(s?.supportWhatsapp),

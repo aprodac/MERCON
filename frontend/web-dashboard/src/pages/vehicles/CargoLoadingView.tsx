@@ -32,6 +32,7 @@ import DocumentsValidityFolder from '@/components/ui/DocumentsValidityFolder';
 import VisualRouteProgress from '@/components/trips/VisualRouteProgress';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
 import { cur } from '@/lib/currency';
+import { companyName, companyShort, isMercon } from '@/lib/company';
 
 function WhatsAppIcon({ className = "w-4 h-4" }: { className?: string }) {
   return (
@@ -589,7 +590,7 @@ export default function CargoLoadingView() {
         { label: 'Plate Number', value: plateNumber || '8849 - B R D', isMono: true, isHighlight: true },
         { label: 'Vehicle Make & Model', value: `${vehicle?.asset_type || 'Box'} Truck (ISUZU FVR 34)` },
         { label: 'VIN / Chassis No.', value: (vehicle as any)?.chassis_number || (vehicle as any)?.vin || 'KMC-FLT-2026-8849-SA', isMono: true },
-        { label: 'Registered Owner', value: 'MERCON LOGISTICS CO.' },
+        { label: 'Registered Owner', value: isMercon() ? 'MERCON LOGISTICS CO.' : companyName() },
         { label: 'Gross Vehicle Weight', value: capacityFormatted || '18,000 Kg' },
         { label: 'Vehicle Color', value: 'White / Coral Red Trim' },
       ]
@@ -611,7 +612,7 @@ export default function CargoLoadingView() {
       fields: [
         { label: 'Policy Number', value: 'POL-TAW-8849-2025', isMono: true, isHighlight: true },
         { label: 'Coverage Type', value: 'Comprehensive Commercial Fleet & 3rd Party' },
-        { label: 'Insured Entity', value: 'MERCON LOGISTICS CO.' },
+        { label: 'Insured Entity', value: isMercon() ? 'MERCON LOGISTICS CO.' : companyName() },
         { label: 'Deductible Amount', value: `${cur()} 1,500 per Incident` },
         { label: 'Towing & Roadside', value: 'Included (24/7 Kingdom-wide)' },
         { label: 'Claims Support', value: '9200-19990' },
@@ -634,7 +635,7 @@ export default function CargoLoadingView() {
       fields: [
         { label: 'Operation Card No.', value: 'TGA-8849201-SA', isMono: true, isHighlight: true },
         { label: 'Permitted Activity', value: 'Intercity Land Freight Transport' },
-        { label: 'Bayan Platform Sync', value: 'Active · Integrated with MERCON' },
+        { label: 'Bayan Platform Sync', value: `Active · Integrated with ${companyShort()}` },
         { label: 'Authorized Routes', value: 'All Saudi Provinces & GCC Transit' },
         { label: 'Payload Category', value: 'General Cargo & Cold Chain Box' },
         { label: 'Compliance Rating', value: 'Class A Commercial Operator' },

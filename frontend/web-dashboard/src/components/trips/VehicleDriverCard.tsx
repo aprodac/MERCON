@@ -2,6 +2,7 @@ import React from 'react';
 import { Phone, Star, Truck } from 'lucide-react';
 import { Avatar, AvatarImage, AvatarFallback } from '@/components/ui/avatar';
 import SlowScrollingDriverName from '@/components/ui/SlowScrollingDriverName';
+import { truckImage } from '@/lib/company';
 
 interface VehicleDriverCardProps {
   trip: any;
@@ -55,7 +56,7 @@ export default function VehicleDriverCard({ trip }: VehicleDriverCardProps) {
           {/* Vehicle Thumbnail */}
           <div className="w-14 h-11 rounded-lg bg-slate-50 border border-slate-200/70 flex items-center justify-center p-1 shrink-0 overflow-hidden">
             <img
-              src="/mercon_truck_3d.png"
+              src={truckImage()}
               alt={plateNumber}
               className="w-full h-full object-contain"
               onError={(e) => {

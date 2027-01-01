@@ -4,6 +4,9 @@ import { AlertCircle, ArrowUp, Check, Eye, EyeOff, Loader2, WifiOff } from 'luci
 import { authStore, type RememberedUser } from '@/store/authStore';
 import { authService } from '@/services/authService';
 import { cn } from '@/lib/utils';
+import { useCompany } from '@/hooks/useBranding';
+import CompanyLogo from '@/components/ui/CompanyLogo';
+import { companyName, companyShort } from '@/lib/company';
 
 /**
  * Staff sign-in. A framed card: a Saudi road at dusk on the left (a short
@@ -29,6 +32,9 @@ const initials = (name: string) =>
   name.replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '?';
 
 export default function LoginPage() {
+  const company = useCompany();
+  const name = companyName(company);
+  const short = companyShort(company);
   const navigate = useNavigate();
   // Arriving from /welcome (an invite): their password is saved, so fill in the username for them.
   const welcomed = (useLocation().state as { welcome?: string } | null)?.welcome ?? null;
@@ -128,7 +134,7 @@ export default function LoginPage() {
       <div className="mx-auto grid min-h-[100dvh] w-full max-w-[1180px] grid-cols-1 bg-white sm:min-h-0 sm:rounded-[28px] sm:p-2.5 sm:shadow-[0_24px_70px_-28px_rgba(45,43,44,0.28)] lg:min-h-[min(700px,calc(100dvh-48px))] lg:grid-cols-[1.05fr_1fr]">
         {/* ── The scene: a Saudi road at dusk ── */}
         <section
-          aria-label="MERCON Logistics"
+          aria-label={name}
           className="relative hidden h-60 overflow-hidden rounded-[18px] text-white sm:block lg:h-auto lg:min-h-[560px] lg:rounded-[20px] [@media(max-height:560px)_and_(orientation:landscape)]:hidden"
           style={{ background: 'linear-gradient(180deg,#1c1a1b 0%,#2d2b2c 34%,#6b3a33 58%,#e8714c 76%,#3a2722 86%,#221b1b 100%)' }}
         >
@@ -148,10 +154,10 @@ export default function LoginPage() {
           />
           <div className="absolute inset-x-5 top-5 sm:inset-x-8 sm:top-7 lg:inset-x-10 lg:top-9">
             <span className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.14em] text-white/75 sm:text-xs">
-              <span className="size-1.5 rounded-full bg-brand shadow-[0_0_0_4px_rgba(250,99,78,.25)]" /> MERCON Logistics
+              <span className="size-1.5 rounded-full bg-brand shadow-[0_0_0_4px_rgba(250,99,78,.25)]" /> {name}
             </span>
             <h2 className="mt-2.5 text-2xl font-extrabold tracking-tight sm:mt-3.5 sm:text-3xl lg:mt-4 lg:text-[38px] lg:leading-[1.12]">Operations portal</h2>
-            <p className="mt-2 hidden max-w-[40ch] text-[15px] leading-relaxed text-white/70 sm:block">For the MERCON team: trips, drivers, fleet and billing.</p>
+            <p className="mt-2 hidden max-w-[40ch] text-[15px] leading-relaxed text-white/70 sm:block">For the {short} team: trips, drivers, fleet and billing.</p>
           </div>
           <span className="absolute bottom-6 left-10 hidden text-xs font-semibold tracking-wide text-white/70 lg:block">Authorised staff only</span>
         </section>
@@ -159,7 +165,7 @@ export default function LoginPage() {
         {/* ── The form ── */}
         <main className="flex flex-col px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] sm:px-8 sm:pb-6 sm:pt-7 lg:px-11 lg:pb-6 lg:pt-7">
           <div className="flex items-center justify-between">
-            <img src="/mercon-mark.webp" alt="MERCON" className="h-9 w-auto sm:h-10" />
+            <CompanyLogo mercon="/mercon-mark.webp" className="h-9 w-auto max-w-[200px] sm:h-10" />
             {isTestSite() && (
               <span title="You're on the test site — changes here don't affect live data" className="rounded-md bg-[#fff1c7] px-2 py-0.5 text-[11px] font-bold tracking-wide text-[#8a5a00]">
                 DEV
@@ -170,7 +176,7 @@ export default function LoginPage() {
           <div className="flex flex-1 items-center justify-center py-6 sm:py-10 lg:py-4">
             <div className="w-full max-w-[400px]">
               <h1 className="text-[26px] font-extrabold leading-tight tracking-tight text-[#2d2b2c] sm:text-[30px]">{remembered ? 'Welcome back' : 'Sign in'}</h1>
-              <p className="mt-1 text-[14.5px] text-[#6e6a6b]">{remembered ? 'Enter your password to continue.' : 'Use your MERCON username or phone number.'}</p>
+              <p className="mt-1 text-[14.5px] text-[#6e6a6b]">{remembered ? 'Enter your password to continue.' : `Use your ${company.mercon ? 'MERCON ' : ''}username or phone number.`}</p>
 
               {remembered && (
                 <div className="mt-6 flex items-center gap-3 rounded-2xl border border-[#e4e5e7] px-3 py-2.5">
@@ -209,7 +215,7 @@ export default function LoginPage() {
                       )}
                       {error.kind === 'missing' && <b className="font-semibold">{error.field === 'username' ? 'Enter your username or phone number.' : 'Enter your password.'}</b>}
                       {error.kind === 'locked' && (<><b className="block font-semibold">Too many attempts.</b>For your security, try again in <span className="font-bold tabular-nums">{mmss}</span>.</>)}
-                      {error.kind === 'offline' && (<><b className="block font-semibold">Can't reach MERCON.</b>Check your internet connection and try again.</>)}
+                      {error.kind === 'offline' && (<><b className="block font-semibold">Can't reach {company.mercon ? 'MERCON' : 'the server'}.</b>Check your internet connection and try again.</>)}
                       {error.kind === 'other' && error.message}
                     </span>
                   </div>
@@ -295,7 +301,7 @@ export default function LoginPage() {
           </div>
 
           <p className="text-center text-[12.5px] text-[#6e6a6b] lg:text-left">
-            Trouble signing in? <b className="font-semibold text-[#2d2b2c]">Ask your MERCON Admin.</b>
+            Trouble signing in? <b className="font-semibold text-[#2d2b2c]">Ask your {short} Admin.</b>
           </p>
         </main>
       </div>

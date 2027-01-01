@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import PhoneInput from '@/components/ui/PhoneInput';
 import { Button } from '@/components/ui/button';
 import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
+import { driverApp } from '@/lib/company';
 
 interface CreateCustomerModalProps {
   isOpen: boolean;
@@ -145,7 +146,7 @@ export default function CreateCustomerModal({ isOpen, onClose, onSuccess }: Crea
               onChange={(e) => setDriverWorkflow(e.target.value as 'NATIVE' | 'EXTERNAL_APP')}
               className="w-full h-9 px-3 rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-brand"
             >
-              <option value="NATIVE">MERCON Driver app</option>
+              <option value="NATIVE">{driverApp()}</option>
               <option value="EXTERNAL_APP" disabled={!customerAppOn}>Customer's own app (drivers send screenshots)</option>
             </select>
             {!customerAppOn && driverWorkflow === 'EXTERNAL_APP' && (

@@ -14,6 +14,7 @@ import { LOCATION_COLUMNS } from '@/utils/importUtils';
 import { cn } from '@/lib/utils';
 import { isExactPin } from '@/components/locations/PinChip';
 import { Badge, EmptyRow, SearchField, Toolbar, ui, type UiTone } from '@/components/customers/customerUi';
+import { importTemplate } from '@/lib/company';
 
 // Same two states as everywhere else (PinChip): exact, or a pin is still needed.
 const PIN_EXACT: { tone: UiTone; label: string } = { tone: 'emerald', label: 'Exact' };
@@ -128,7 +129,7 @@ export default function CustomerLocationsTab({ customerId, locations }: { custom
         columns={LOCATION_COLUMNS}
         requiredFields={['customer_name', 'name']}
         preferSheet="locations"
-        templateUrl="/templates/MERCON_Locations_Import_Template.xlsx"
+        templateUrl={importTemplate('MERCON_Locations_Import_Template.xlsx', 'Locations_Import_Template.xlsx')}
         matchLabel="customer + name"
         onImport={(rows) => locationService.importRows(rows)}
         invalidateKeys={[['locations', customerId]]}

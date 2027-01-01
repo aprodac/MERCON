@@ -6,6 +6,7 @@ import { ROUTE_COLOR } from '@/components/maps/live/liveMapStyle';
 import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
 import type { TrackingBrand } from '@/services/trackingService';
 import type { TrackingText } from './trackingI18n';
+import { isMerconName } from '@mercon/shared-types';
 
 /** Shared pieces of the customer tracking pages (/t/ trip page and /c/ customer page). */
 
@@ -55,6 +56,8 @@ export function Chip({ tone, children }: { tone: 'blue' | 'violet' | 'green' | '
 
 /** The company's logo — Settings' logo, else the web app's own logo file. */
 export function BrandMark({ brand, className }: { brand: TrackingBrand; className?: string }) {
+  // No logo saved: Mercon has its own file; another company shows its name
+  if (!brand.logo_url && !isMerconName(brand.name)) return <span className={cn('max-w-[160px] truncate text-sm font-extrabold', className)}>{brand.name}</span>;
   return <img src={brand.logo_url ? resolveFileUrl(brand.logo_url) : '/mercon-logo.webp'} alt={brand.name} className={cn('h-5 w-auto max-w-[120px] object-contain', className)} />;
 }
 

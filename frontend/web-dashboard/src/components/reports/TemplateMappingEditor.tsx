@@ -4,6 +4,7 @@ import { firstGuess, type TemplateInspection } from '@/services/reportTemplateSe
 import { FileSearch, RotateCcw, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Combobox, ComboboxOption } from '@/components/ui/combobox';
+import { companyShort } from '@/lib/company';
 
 const SPECIAL_OPTIONS: ComboboxOption[] = [
   { value: 'blank', label: 'Leave empty', group: 'Special' },
@@ -76,8 +77,8 @@ const TRIP_OPTIONS: ComboboxOption[] = [
   { value: 'field:total_with_vat', label: 'Total with VAT', group: 'Money', keywords: 'total including inclusive incl vat tax' },
 
   // What MERCON pays and keeps — the sheet goes to the customer, so these are rarely wanted.
-  { value: 'field:driver_payout', label: 'Driver payout', group: 'Internal (MERCON only)', keywords: 'driver charge payout trip charge fee' },
-  { value: 'field:balance_amount', label: 'Balance (total − extras − payout)', group: 'Internal (MERCON only)', keywords: 'balance margin net' },
+  { value: 'field:driver_payout', label: 'Driver payout', group: `Internal (${companyShort()} only)`, keywords: 'driver charge payout trip charge fee' },
+  { value: 'field:balance_amount', label: 'Balance (total − extras − payout)', group: `Internal (${companyShort()} only)`, keywords: 'balance margin net' },
 ];
 
 const OPTIONS_BY_SOURCE: Record<ReportSource, ComboboxOption[]> = {

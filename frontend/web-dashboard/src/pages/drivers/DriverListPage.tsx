@@ -105,6 +105,7 @@ import {
 } from '@/components/ui/dialog';
 
 import { dutyStatusOf } from '@/components/drivers/driverDutyStatus';
+import { companyName, companyShort, importTemplate } from '@/lib/company';
 
 const DRIVER_EXPORT_COLUMNS: ExportColumn<Driver>[] = [
   { id: 'ref_id', label: 'Driver ID', accessor: (d) => d.ref_id || `DRV-${d.id.slice(0, 5).toUpperCase()}` },
@@ -307,7 +308,7 @@ export default function DriverListPage() {
 
   const openWhatsappShare = React.useCallback((driver: Driver) => {
     setWhatsappDriver(driver);
-    const text = `*MERCON LOGISTICS - Driver Profile*\n` +
+    const text = `*${companyName().toUpperCase()} - Driver Profile*\n` +
                  `• *Name:* ${driver.first_name} ${driver.last_name}\n` +
                  `• *Status:* ${driver.status}\n` +
                  `• *Phone:* ${driver.phone_primary || 'N/A'}\n` +
@@ -374,7 +375,7 @@ export default function DriverListPage() {
       ];
     });
 
-    await exportExcelTable('MERCON Drivers', headers, dataRows, `drivers_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    await exportExcelTable(`${companyShort()} Drivers`, headers, dataRows, `drivers_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
   const handleExportPDF = (rowsToExport: Driver[]) => {
@@ -403,7 +404,7 @@ export default function DriverListPage() {
       ];
     });
 
-    exportPDFTable('MERCON Drivers', headers, dataRows, `drivers_${new Date().toISOString().slice(0, 10)}.pdf`);
+    exportPDFTable(`${companyShort()} Drivers`, headers, dataRows, `drivers_${new Date().toISOString().slice(0, 10)}.pdf`);
   };
 
   const handleExportCSV = (rowsToExport: Driver[]) => {
@@ -1033,7 +1034,7 @@ export default function DriverListPage() {
           columns={DRIVER_COLUMNS}
           requiredFields={['first_name', 'last_name', 'phone_primary', 'license_number', 'license_expiry']}
           preferSheet="driver"
-          templateUrl="/templates/MERCON_Drivers_Import_Template.xlsx"
+          templateUrl={importTemplate('MERCON_Drivers_Import_Template.xlsx', 'Drivers_Import_Template.xlsx')}
           onImport={(rows: any[]) => driverService.importRows(rows)}
           invalidateKeys={[['drivers'], ['drivers-select']]}
         />

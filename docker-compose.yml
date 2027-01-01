@@ -139,6 +139,10 @@ services:
         # `:?` because a missing one is genuinely unserviceable; this is not.
         VITE_GOOGLE_MAPS_API_KEY: "${VITE_GOOGLE_MAPS_API_KEY:-}"
     container_name: "${CLIENT_NAME:-mercon}-frontend"
+    environment:
+      # Any name but mercon / dev: the web server drops Mercon's page title and import files at start
+      # (frontend/web-dashboard/docker/40-company.sh).
+      CLIENT_NAME: "${CLIENT_NAME:-mercon}"
     restart: unless-stopped
     mem_limit: "${FRONTEND_MEM_LIMIT:-256m}"
     cpus: "${FRONTEND_CPU_LIMIT:-0.25}"

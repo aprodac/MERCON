@@ -12,6 +12,7 @@ import DashboardLayout from '@/components/layout/DashboardLayout';
 import { Combobox } from '@/components/ui/combobox';
 import CustomerExportsTab, { type ExportPeriod } from '@/components/customers/CustomerExportsTab';
 import { customerService } from '@/services/customerService';
+import { isMercon } from '@/lib/company';
 
 const PERIODS: ExportPeriod[] = ['day', 'last_month', 'this_month', 'custom'];
 
@@ -60,7 +61,7 @@ export default function CustomerSheetsPage() {
           <div className="bg-white dark:bg-card rounded-2xl border border-dashed border-black/[0.1] p-10 text-center">
             <Building2 className="mx-auto size-8 text-faint" />
             <p className="mt-3 text-sm font-bold text-ink">Pick a customer to see their sheets</p>
-            <p className="mt-1 text-xs text-subtle">Their uploaded Excel layouts show here with a Download for one day or a month. Customers without a layout get Mercon's standard sheet.</p>
+            <p className="mt-1 text-xs text-subtle">Their uploaded Excel layouts show here with a Download for one day or a month. Customers without a layout get {isMercon() ? "Mercon's" : 'the'} standard sheet.</p>
           </div>
         )}
       </div>

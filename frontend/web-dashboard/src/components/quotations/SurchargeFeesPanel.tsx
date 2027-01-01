@@ -48,6 +48,7 @@ import { customerService } from '@/services/customerService';
 import { exportExcelTable, exportPDFTable } from '@/utils/exportUtils';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { cur } from '@/lib/currency';
+import { importTemplate } from '@/lib/company';
 
 function getChargeTypeBadgeStyle(type: string): string {
   const t = (type || '').toUpperCase();
@@ -759,7 +760,7 @@ export default function SurchargeFeesPanel({ activeTab = 'surcharges', setActive
         columns={SURCHARGE_COLUMNS}
         requiredFields={['customer_name', 'charge_type', 'rate']}
         preferSheet="surcharge"
-        templateUrl="/templates/MERCON_SurchargeFees_Import_Template.xlsx"
+        templateUrl={importTemplate('MERCON_SurchargeFees_Import_Template.xlsx', 'SurchargeFees_Import_Template.xlsx')}
         matchLabel="customer + lane + charge type + vehicle type"
         onImport={(rows) => surchargeRuleService.importRows(rows)}
         invalidateKeys={[['surcharge-rules']]}

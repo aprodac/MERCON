@@ -109,6 +109,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { cur } from '@/lib/currency';
+import { companyName, companyShort } from '@/lib/company';
 
 type ThirdPartySortOption = 'latest' | 'oldest' | 'name_asc' | 'name_desc' | 'trips_desc' | 'cost_desc' | 'status';
 
@@ -221,7 +222,7 @@ export default function ThirdPartyListPage() {
   const openWhatsappShare = (provider: ThirdPartyProvider) => {
     setWhatsappProvider(provider);
     const text =
-      `*MERCON LOGISTICS - Third-Party Carrier Profile*\n` +
+      `*${companyName().toUpperCase()} - Third-Party Carrier Profile*\n` +
       `• *Provider:* ${provider.name}\n` +
       `• *Contact:* ${provider.contact_person || 'N/A'}\n` +
       `• *Phone:* ${provider.phone || 'N/A'}\n` +
@@ -292,12 +293,12 @@ export default function ThirdPartyListPage() {
     const { headers, rows } = getProviderExportData(rowsToExport);
     const dateStr = new Date().toISOString().slice(0, 10);
     await exportExcelTable(
-      'MERCON Third-Party Providers',
+      `${companyShort()} Third-Party Providers`,
       headers,
       rows,
       `third_party_providers_${dateStr}.xlsx`,
       {
-        subtitle: `Generated on ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()} · MERCON Logistics Platform · ${rowsToExport.length} record${rowsToExport.length === 1 ? '' : 's'}`,
+        subtitle: `Generated on ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()} · ${companyName()} Platform · ${rowsToExport.length} record${rowsToExport.length === 1 ? '' : 's'}`,
         sheetName: '3PL Providers',
       }
     );
@@ -307,12 +308,12 @@ export default function ThirdPartyListPage() {
     const { headers, rows } = getProviderExportData(rowsToExport);
     const dateStr = new Date().toISOString().slice(0, 10);
     exportPDFTable(
-      'MERCON Third-Party Providers',
+      `${companyShort()} Third-Party Providers`,
       headers,
       rows,
       `third_party_providers_${dateStr}.pdf`,
       {
-        subtitle: `Generated on ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()} · MERCON Logistics Platform · ${rowsToExport.length} record${rowsToExport.length === 1 ? '' : 's'}`,
+        subtitle: `Generated on ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()} · ${companyName()} Platform · ${rowsToExport.length} record${rowsToExport.length === 1 ? '' : 's'}`,
       }
     );
   };
@@ -1007,7 +1008,7 @@ export default function ThirdPartyListPage() {
         description="Choose your export preferences, filters, and columns."
         fileNamePrefix="third_party_providers"
         sheetName="3PL Providers"
-        subtitle="MERCON Logistics Third-Party Logistics Partners"
+        subtitle={`${companyName()} Third-Party Logistics Partners`}
         filteredData={providers}
         allData={providers}
         selectedData={selectedProvidersForExport}

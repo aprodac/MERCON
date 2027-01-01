@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import { parseSheet, TRIP_COLUMNS } from '@/utils/importUtils';
 import { BulkImportTripRow } from '@/services/tripService';
 import { buildTripStops, isRoundTripCategory } from '@mercon/shared-types';
+import { companyFilePrefix } from '@/lib/company';
 
 /**
  * Stops for an imported row. A "stops" column lists only the intermediate
@@ -125,7 +126,7 @@ export function useTripFileImportState() {
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = 'MERCON_Bulk_Trips_Template.csv';
+    link.download = `${companyFilePrefix()}Bulk_Trips_Template.csv`;
     link.click();
   };
 

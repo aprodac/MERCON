@@ -1,3 +1,4 @@
+import { companyShort } from '@/lib/company';
 export type GpsHealthState =
   | 'ACTIVE'
   | 'STALE'
@@ -65,7 +66,7 @@ export function getGpsHealthInfo(
       timeAgoText: '—',
       formattedLastSeen: 'No physical GPS tracker assigned',
       iccesDeviceId: null,
-      details: 'This vehicle has no physical GPS tracker assigned in MERCON.',
+      details: `This vehicle has no physical GPS tracker assigned in ${companyShort()}.`,
     };
   }
 
@@ -129,7 +130,7 @@ export function getGpsHealthInfo(
       timeAgoText: 'Never',
       formattedLastSeen: 'No telemetry received yet',
       iccesDeviceId: deviceId,
-      details: `Tracker ${deviceId} is assigned but has not reported telemetry to MERCON yet.`,
+      details: `Tracker ${deviceId} is assigned but has not reported telemetry to ${companyShort()} yet.`,
     };
   }
 

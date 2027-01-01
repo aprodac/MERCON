@@ -1,18 +1,20 @@
 /** The company details every printed document carries, from Settings (MERCON's own artwork until some is uploaded). */
 import { prisma } from '../db';
-import { withLetterhead, type LetterheadCompany } from '../utils/merconLetterhead';
+import { settingsDefaults } from '../utils/companyIdentity';
+import { letterheadColor, withLetterhead, type LetterheadCompany } from '../utils/merconLetterhead';
 
 export async function loadCompanyLetterhead(): Promise<{ company: LetterheadCompany; currency: string; timezone: string }> {
   const [settings, zatca] = await Promise.all([
     prisma.settings.findFirst(),
-    prisma.zatcaConfig.findUnique({ where: { id: 'singleton' }, select: { sellerNameAr: true, vatNumber: true } }),
+    prisma.zatcaConfig.findUnique({ where: { id: 'singleton' }, select: { sellerNameAr: true, vatNumber: true, crNumber: true } }),
   ]);
   return {
     company: withLetterhead({
-      nameEn: settings?.companyLegalName ?? 'MERCON',
+      color: letterheadColor(settings?.primaryColor),
+      nameEn: settings?.companyLegalName ?? settingsDefaults().companyLegalName,
       nameAr: settings?.companyNameAr || zatca?.sellerNameAr || null,
       vatNumber: settings?.vatNumber || zatca?.vatNumber || null,
-      crNumber: settings?.crNumber ?? null,
+      crNumber: settings?.crNumber || zatca?.crNumber || null,
       logoUrl: settings?.logoUrl ?? null,
       headerUrl: settings?.invoiceHeaderUrl ?? null,
       footerUrl: settings?.invoiceFooterUrl ?? null,

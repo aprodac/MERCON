@@ -10,6 +10,7 @@ import DriverAvatar from '@/components/ui/DriverAvatar';
 import StatusBadge from '@/components/ui/StatusBadge';
 import { Button } from '@/components/ui/button';
 import DriverPreviewModal from '@/components/drivers/DriverPreviewModal';
+import { companyName } from '@/lib/company';
 
 export default function DriverDocumentsPage() {
   const { id } = useParams<{ id: string }>();
@@ -101,7 +102,7 @@ export default function DriverDocumentsPage() {
 
           <div className="flex items-center gap-2">
             <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-brand/10 text-brand border border-brand/20 flex items-center gap-1.5">
-              <Building2 className="w-3.5 h-3.5" /> MERCON Logistics Vault
+              <Building2 className="w-3.5 h-3.5" /> {companyName()} Vault
             </span>
           </div>
         </div>

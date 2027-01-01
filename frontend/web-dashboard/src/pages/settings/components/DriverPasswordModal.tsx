@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import { DriverSignInMethods } from '@/components/drivers/DriverSignInMethods';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { companyShort } from '@/lib/company';
 
 interface DriverPasswordModalProps {
   isOpen: boolean;
@@ -71,7 +72,7 @@ export default function DriverPasswordModal({
   const handleCopyCredentials = () => {
     if (!password) return;
     const phone = driver.phone_primary || 'N/A';
-    const text = `MERCON Mobile App Credentials:\nDriver: ${driver.first_name} ${driver.last_name}\nLogin Phone: ${phone}\nPassword: ${password}`;
+    const text = `${companyShort()} Mobile App Credentials:\nDriver: ${driver.first_name} ${driver.last_name}\nLogin Phone: ${phone}\nPassword: ${password}`;
     navigator.clipboard.writeText(text);
     setCopied(true);
     toast.success('Login credentials copied to clipboard');
@@ -122,7 +123,7 @@ export default function DriverPasswordModal({
                 {driver.hasAccountPassword ? 'Update Driver Password' : 'Set Mobile App Password'}
               </DialogTitle>
               <DialogDescription className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 font-medium leading-normal">
-                Configure authentication details for MERCON Mobile App access
+                Configure authentication details for {companyShort()} Mobile App access
               </DialogDescription>
             </div>
           </div>

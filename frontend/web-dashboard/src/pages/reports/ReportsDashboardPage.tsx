@@ -34,6 +34,7 @@ import ReportsHeader from '@/components/reports/ReportsHeader';
 import { documentService } from '@/services/documentService';
 import { daysUntil } from '@/lib/documents';
 import { cur } from '@/lib/currency';
+import { companyShort } from '@/lib/company';
 
 const CHART_COLORS = ['var(--color-brand)', '#111111', '#16A34A', '#2563EB', '#CA8A04', '#9898A4'];
 
@@ -80,7 +81,7 @@ export default function ReportsDashboardPage() {
       ...(summary.monthly_revenue_chart || []).map((m: any) => ['Monthly Revenue', m.month, m.revenue]),
     ];
 
-    const title = 'MERCON Executive Reports Summary';
+    const title = `${companyShort()} Executive Reports Summary`;
     const filename = `executive_reports_summary_${new Date().toISOString().slice(0, 10)}.${format === 'excel' ? 'xlsx' : 'pdf'}`;
     if (format === 'excel') {
       await exportExcelTable(title, headers, rows, filename);

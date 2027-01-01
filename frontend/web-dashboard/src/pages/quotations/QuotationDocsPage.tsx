@@ -32,6 +32,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { cur } from '@/lib/currency';
+import { isMercon } from '@/lib/company';
 
 function getLineTypeLabel(lineType?: string | null): string {
   const lt = (lineType || '').toUpperCase();
@@ -344,7 +345,7 @@ export default function QuotationDocsPage() {
                 <div className="p-3 bg-slate-50 dark:bg-slate-800/40 rounded-lg border border-slate-200/60 dark:border-slate-800 text-[11px] text-slate-500 space-y-1">
                   <span className="font-bold text-slate-700 dark:text-slate-300 block">Commercial Authority Hierarchy:</span>
                   <p>1. Signed / Approved Source Document (Evidence)</p>
-                  <p>2. Active Mercon Quotation (Live Dispatch Matching)</p>
+                  <p>2. Active {isMercon() ? 'Mercon ' : ''}Quotation (Live Dispatch Matching)</p>
                   <p>3. Trip Snapshot (Historical Billing Snapshot)</p>
                 </div>
               </CardContent>

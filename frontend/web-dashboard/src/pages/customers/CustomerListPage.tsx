@@ -29,6 +29,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { appCurrency, cur } from '@/lib/currency';
+import { companyName, companyShort, importTemplate } from '@/lib/company';
 
 const custRef = (c: Customer) => `CUST-${c.id.slice(0, 5).toUpperCase()}`;
 const contactPhone = (c: Customer) => c.primary_contact_phone || c.contact_phone || c.phone || '';
@@ -135,8 +136,8 @@ export default function CustomerListPage() {
   const exportRows = (rows: Customer[]) =>
     rows.map((c) => [custRef(c), c.name, contactPhone(c) || 'N/A', c.primary_contact_person || '—', c.payment_terms || '—', c.isActive ? 'Active' : 'Inactive']);
   const stamp = () => new Date().toISOString().slice(0, 10);
-  const exportExcel = (rows: Customer[]) => exportExcelTable('MERCON Customer Accounts', EXPORT_HEADERS, exportRows(rows), `customers_${stamp()}.xlsx`);
-  const exportPdf = (rows: Customer[]) => exportPDFTable('MERCON Customer Accounts', EXPORT_HEADERS, exportRows(rows), `customers_${stamp()}.pdf`);
+  const exportExcel = (rows: Customer[]) => exportExcelTable(`${companyShort()} Customer Accounts`, EXPORT_HEADERS, exportRows(rows), `customers_${stamp()}.xlsx`);
+  const exportPdf = (rows: Customer[]) => exportPDFTable(`${companyShort()} Customer Accounts`, EXPORT_HEADERS, exportRows(rows), `customers_${stamp()}.pdf`);
   const exportCsv = (rows: Customer[]) =>
     downloadCSV(
       rows.map((c) => ({
@@ -577,7 +578,7 @@ export default function CustomerListPage() {
           columns={CUSTOMER_COLUMNS}
           requiredFields={['name', 'contact_phone']}
           preferSheet="customer"
-          templateUrl="/templates/MERCON_Customers_Import_Template.xlsx"
+          templateUrl={importTemplate('MERCON_Customers_Import_Template.xlsx', 'Customers_Import_Template.xlsx')}
           onImport={(rows) => customerService.importRows(rows)}
           invalidateKeys={[['customers']]}
         />
@@ -589,7 +590,7 @@ export default function CustomerListPage() {
           description="Choose your export preferences, filters, and columns."
           fileNamePrefix="customers"
           sheetName="Customers"
-          subtitle="MERCON Logistics Customer Accounts"
+          subtitle={`${companyName()} Customer Accounts`}
           filteredData={customers}
           allData={customers}
           selectedData={exportRowsSelected}

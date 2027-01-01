@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { formatInDeploymentTz } from '@/lib/datetime';
 import { cur } from '@/lib/currency';
 import { companyTablePdf, exportLetterhead, saveBlob, type CompanyTable, type CompanyTableKind } from '@/lib/companyPdf';
+import { companyShort } from '@/lib/company';
 
 /** Default deployment timezone used by the exporters below when the caller
  *  doesn't have (or doesn't bother passing) the configured value from
@@ -194,7 +195,7 @@ function moneyValue(cell: any): any {
   return cell.trim().startsWith('(') ? -Math.abs(n) : n;
 }
 /** The company is named by the letterhead, not in every title. */
-const plainTitle = (title: string) => { const t = title.replace(/^MERCON\s+/i, '').trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
+const plainTitle = (title: string) => { const own = `${companyShort()} `; const t = (title.toLowerCase().startsWith(own.toLowerCase()) ? title.slice(own.length) : title).trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const GOOD_WORDS = ['active', 'completed', 'delivered', 'paid', 'clear', 'approved', 'available'];
 const BAD_WORDS = ['inactive', 'cancelled', 'overdue', 'expired', 'rejected', 'blocked', 'suspended'];
 
@@ -452,7 +453,7 @@ export async function exportExcelTable(
 export async function exportExcel<T extends Record<string, any>>(
   data: T[],
   filename: string = 'mercon_export.xlsx',
-  title: string = 'MERCON Export',
+  title: string = 'Export',
   options: TableExportOptions = {},
   timezone: string = DEFAULT_EXPORT_TZ
 ) {
@@ -523,7 +524,7 @@ export async function exportPDFTable(
  */
 export async function exportPDF<T extends Record<string, any>>(
   data: T[],
-  title: string = 'MERCON Export',
+  title: string = 'Export',
   filename?: string,
   options: TableExportOptions = {},
   timezone: string = DEFAULT_EXPORT_TZ

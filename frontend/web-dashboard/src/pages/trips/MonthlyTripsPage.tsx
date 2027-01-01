@@ -38,6 +38,7 @@ import { tripService, type MonthlyBoardCompany } from '@/services/tripService';
 import { exportExcelTable, exportPDFTable, downloadCSVTable } from '@/utils/exportUtils';
 import { appCurrency } from '@/lib/currency';
 import { useDeploymentTimezone } from '@/lib/datetime';
+import { companyFilePrefix } from '@/lib/company';
 
 /** The Prisma TripStatus enum — the only values the bulk endpoint accepts. */
 const STATUS_OPTIONS = [
@@ -394,7 +395,7 @@ export default function MonthlyTripsPage() {
   const handleExport = (format: 'excel' | 'pdf' | 'csv') => {
     if (exportRows.length === 0) return;
     const title = `${kindLabel} Trips — ${monthLabel(month)}`;
-    const baseName = `MERCON_${kindLabel}_Trips_${month}`;
+    const baseName = `${companyFilePrefix()}${kindLabel}_Trips_${month}`;
 
     const matrix = exportRows.map((r) => [
       r.company_name,

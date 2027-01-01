@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import gsap from 'gsap';
+import { companyShort } from '@/lib/company';
 
 /**
  * The extra-charges assistant's character: the Mercon brand tile with a face.
@@ -397,7 +398,7 @@ const CrewChief = forwardRef<CrewChiefHandle, Props>(function CrewChief({ size =
           <stop offset="0" stopColor="#555153" /><stop offset="1" stopColor="#2d2b2c" />
         </linearGradient>
         <linearGradient id="cc-pennant" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#ff8b72" /><stop offset="1" stopColor="#fa634e" />
+          <stop offset="0" stopColor="var(--company-accent-light, #ff8b72)" /><stop offset="1" stopColor="var(--company-accent, #fa634e)" />
         </linearGradient>
         <pattern id="cc-checker" width="6" height="6" patternUnits="userSpaceOnUse">
           <rect width="6" height="6" fill="#fff" /><rect width="3" height="3" fill="#2d2b2c" /><rect x="3" y="3" width="3" height="3" fill="#2d2b2c" />
@@ -440,7 +441,7 @@ const CrewChief = forwardRef<CrewChiefHandle, Props>(function CrewChief({ size =
           <line x1="99" y1="22" x2="108" y2="-30" stroke="#3e3c3d" strokeWidth="2.2" strokeLinecap="round" />
           <path data-cc="pennant" d={WAVE[0]} fill="url(#cc-pennant)" />
           <path data-cc="stripe" d="M108 -24 Q118 -25 126 -22.5" fill="none" stroke="#fff" strokeWidth="1.6" strokeLinecap="round" opacity=".7" />
-          <circle cx="108" cy="-30.5" r="2.4" fill="#fa634e" />
+          <circle cx="108" cy="-30.5" r="2.4" fill="var(--company-accent, #fa634e)" />
         </g>
         {/* Delivery cap */}
         <g data-cc="cap" style={{ display: look.cap ? undefined : 'none' }}>
@@ -450,8 +451,8 @@ const CrewChief = forwardRef<CrewChiefHandle, Props>(function CrewChief({ size =
             <path d="M60 -5 Q49 9 45 27" fill="none" stroke="#fff" strokeWidth="1.2" opacity=".14" />
             <path d="M60 -5 Q71 9 75 27" fill="none" stroke="#fff" strokeWidth="1.2" opacity=".14" />
             <path d="M34 9 Q42 1 52 -1" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" opacity=".16" />
-            <rect x="49" y="7" width="22" height="13" rx="4" fill="#fa634e" />
-            <text x="60" y="17.5" textAnchor="middle" fontWeight="800" fontSize="10" fill="#fff">M</text>
+            <rect x="49" y="7" width="22" height="13" rx="4" fill="var(--company-accent, #fa634e)" />
+            <text x="60" y="17.5" textAnchor="middle" fontWeight="800" fontSize="10" fill="#fff">{[...companyShort()][0]}</text>
             <circle cx="60" cy="-5" r="2.6" fill="#3e3c3d" />
             <path d="M22 29 Q60 19 98 29 Q105 35 96 38 Q60 29 24 38 Q15 35 22 29 Z" fill="#3e3c3d" />
             <path d="M28 31 Q60 23 92 31" fill="none" stroke="#fff" strokeWidth="1.4" strokeLinecap="round" opacity=".16" />
@@ -462,8 +463,8 @@ const CrewChief = forwardRef<CrewChiefHandle, Props>(function CrewChief({ size =
           <path d="M17 54 Q16 6 60 5 Q104 6 103 54" fill="none" stroke="#3e3c3d" strokeWidth="5" strokeLinecap="round" />
           <rect x="8" y="44" width="13" height="24" rx="6.5" fill="#3e3c3d" />
           <rect x="99" y="44" width="13" height="24" rx="6.5" fill="#3e3c3d" />
-          <rect x="11" y="49" width="5" height="14" rx="2.5" fill="#fa634e" opacity=".9" />
-          <rect x="104" y="49" width="5" height="14" rx="2.5" fill="#fa634e" opacity=".9" />
+          <rect x="11" y="49" width="5" height="14" rx="2.5" fill="var(--company-accent, #fa634e)" opacity=".9" />
+          <rect x="104" y="49" width="5" height="14" rx="2.5" fill="var(--company-accent, #fa634e)" opacity=".9" />
           <path d="M14 66 Q17 86 40 85" fill="none" stroke="#3e3c3d" strokeWidth="3" strokeLinecap="round" />
           <rect x="38" y="81" width="9" height="7" rx="3.5" fill="#2d2b2c" />
           <circle data-cc="onAir" cx="105.5" cy="44" r="2" fill="#5ee38f" opacity="0" />

@@ -6,6 +6,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { vehicleService, PhysicalGpsStatusSummary } from '@/services/vehicleService';
+import { companyShort } from '@/lib/company';
 
 const STATUS_CONFIG: Record<
   string,
@@ -173,7 +174,7 @@ export const FleetStatusDonutChart: React.FC = () => {
           <div className="grid grid-cols-3 gap-2 bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl border border-slate-200/80 dark:border-slate-700/80 text-xs font-semibold">
             <div className="flex flex-col">
               <span className="text-[9px] uppercase font-bold text-slate-500 dark:text-slate-400">
-                MERCON Fleet
+                {companyShort()} Fleet
               </span>
               <span className="text-sm font-black text-slate-900 dark:text-slate-100 font-mono">
                 {mercon_total} <span className="text-[10px] font-normal text-slate-500">Vehicles</span>

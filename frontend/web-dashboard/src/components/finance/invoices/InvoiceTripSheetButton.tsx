@@ -9,6 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { useModuleEnabled } from '@/components/auth/RequireModule';
 import ExportFormatDialog, { exportFormatsKey } from '@/components/reports/ExportFormatDialog';
 import { reportTemplateService, type ReportTemplateSummary } from '@/services/reportTemplateService';
+import { isMercon } from '@/lib/company';
 
 /**
  * Downloads the invoice's trips in the customer's own Excel layout — the trip
@@ -46,7 +47,7 @@ export function InvoiceTripSheetButton({ invoiceId, customerId, customerName, co
   if (formats.length === 0) {
     return (
       <div className="flex items-center gap-3">
-        <button type="button" onClick={() => setTeaching(true)} className="text-[11px] text-muted-foreground hover:text-foreground hover:underline" title={`Upload an Excel ${customerName} uses; Mercon fills it from then on`}>
+        <button type="button" onClick={() => setTeaching(true)} className="text-[11px] text-muted-foreground hover:text-foreground hover:underline" title={`Upload an Excel ${customerName} uses; ${isMercon() ? 'Mercon fills it' : 'it is filled for you'} from then on`}>
           {compact ? 'Use their format' : 'Use this customer’s own format'}
         </button>
         <ExportFormatDialog open={teaching} onOpenChange={setTeaching} customerId={customerId} customerName={customerName} />

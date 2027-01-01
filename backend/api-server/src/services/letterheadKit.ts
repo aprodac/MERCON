@@ -56,6 +56,7 @@ export interface TextOpts { bold?: boolean; width?: number; align?: 'left' | 'ri
 
 /** Fonts, text and letterhead for one PDF document. Page sizes are read from the page being drawn. */
 export function letterheadKit(doc: PDFKit.PDFDocument, company: LetterheadCompany) {
+  const accent = company.color || ORANGE;
   const ar = fontFile('NotoSansArabic_400Regular.ttf');
   const arBold = fontFile('NotoSansArabic_700Bold.ttf');
   if (ar) doc.registerFont('ar', ar);
@@ -193,8 +194,8 @@ export function letterheadKit(doc: PDFKit.PDFDocument, company: LetterheadCompan
     }
     const logo = localImage(company.logoUrl);
     if (logo) doc.image(logo, W / 2 - 40, 10, { fit: [80, 58], align: 'center', valign: 'center' });
-    if (company.nameAr) arText(company.nameAr, W / 2 - 52, 40, 17, { bold: true, color: ORANGE });
-    en(company.nameEn.toUpperCase(), W / 2 + 52, 20, 16, { bold: true, color: ORANGE, width: W - 6 - (W / 2 + 52) });
+    if (company.nameAr) arText(company.nameAr, W / 2 - 52, 40, 17, { bold: true, color: accent });
+    en(company.nameEn.toUpperCase(), W / 2 + 52, 20, 16, { bold: true, color: accent, width: W - 6 - (W / 2 + 52) });
     const ids = [company.crNumber && `C.R NO. ${company.crNumber}`, company.vatNumber && `VAT NO.${company.vatNumber}`].filter(Boolean).join(' | ');
     if (ids) en(ids, 7, 78, 8.5, { bold: true, width: W - 13, align: 'center' });
   };
@@ -209,7 +210,7 @@ export function letterheadKit(doc: PDFKit.PDFDocument, company: LetterheadCompan
       return;
     }
     // The orange swoosh of the letterhead, simplified: a band with a slanted end.
-    doc.save().moveTo(0, top + 18).lineTo(W * 0.36, top + 18).lineTo(W * 0.42, H).lineTo(0, H).closePath().fill(ORANGE).restore();
+    doc.save().moveTo(0, top + 18).lineTo(W * 0.36, top + 18).lineTo(W * 0.42, H).lineTo(0, H).closePath().fill(accent).restore();
     doc.save().moveTo(W * 0.36, top + 18).lineTo(W * 0.39, top + 18).lineTo(W * 0.45, H).lineTo(W * 0.42, H).closePath().fill('#333333').restore();
     const lines = [company.address, [company.phone, company.website].filter(Boolean).join('   '), company.email].filter(Boolean) as string[];
     lines.forEach((t, i) => en(t, W * 0.46, top + 18 + i * 13, 8, { color: MUTED, width: W - 6 - W * 0.46, align: 'center' }));

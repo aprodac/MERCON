@@ -3,6 +3,7 @@ import { prisma } from '../../../db';
 import { computeTripChargesTotal } from '../../../utils/tripFinancials';
 import { deploymentTimezone } from '../../sameDayTrips';
 import { dayStartInZone } from '../transitDelayReport';
+import { companyText } from '../../../utils/companyIdentity';
 
 const YMD = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -91,7 +92,7 @@ export async function fetchTripRows(
   if (status && status !== 'all') whereClause.status = status;
 
   const settings = await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { companyLegalName: true } });
-  const defaultCarrierName = settings?.companyLegalName || 'MERCON Logistics';
+  const defaultCarrierName = settings?.companyLegalName || companyText('MERCON Logistics', null);
 
   const rows: Record<TripReportFieldKey, unknown>[] = [];
   let skip = 0;

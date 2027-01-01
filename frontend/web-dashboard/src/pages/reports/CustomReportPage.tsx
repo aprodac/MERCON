@@ -44,6 +44,7 @@ import { reportsService } from '@/services/reportsService';
 import { driverService } from '@/services/driverService';
 import { vehicleService } from '@/services/vehicleService';
 import { downloadCSVTable, exportExcelTable, exportPDFTable } from '@/utils/exportUtils';
+import { companyShort, isMercon } from '@/lib/company';
 
 // ─── TYPES & MODULE DATA ───────────────────────────────────────────────────
 
@@ -270,9 +271,9 @@ export default function CustomReportPage() {
         thirdPartyCost: Number(t.balance_amount || 3200),
         tripId: t.ref_id || 'TRIP-101',
         location: 'Jeddah Hub',
-        customerName: t.customer || 'MERCON Client',
+        customerName: t.customer || `${companyShort()} Client`,
         receiver: t.receiver || 'Standard Depot',
-        carrierName: t.carrier_name || 'MERCON Fleet',
+        carrierName: t.carrier_name || `${companyShort()} Fleet`,
         vehicleType: t.vehicle_type || '10 TON',
         distance: 240,
         extraCharges: Number(t.total_charges || 350),
@@ -285,7 +286,7 @@ export default function CustomReportPage() {
       location: 'Dammam Port',
       customerName: 'Aramco Logistics',
       receiver: 'Central Warehouse',
-      carrierName: 'MERCON Express',
+      carrierName: `${companyShort()} Express`,
       vehicleType: 'Heavy Truck 16M',
       distance: 350,
       extraCharges: 750,
@@ -356,7 +357,7 @@ export default function CustomReportPage() {
       `₹${r.thirdPartyCost.toLocaleString()}`,
     ]);
 
-    const title = 'MERCON Logistics - Custom Performance Report';
+    const title = isMercon() ? 'MERCON Logistics - Custom Performance Report' : 'Custom Performance Report';
     if (format === 'csv') {
       downloadCSVTable(headers, rows, 'mercon_custom_report.csv');
     } else if (format === 'excel') {

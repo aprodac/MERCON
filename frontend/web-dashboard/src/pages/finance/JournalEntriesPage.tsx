@@ -54,6 +54,7 @@ import { formatDate, formatMoney, SOURCE_CONFIG, renderSourceBadge } from '@/lib
 import { AccountChip, SourceChip } from '@/lib/finance/chips';
 import { Chip } from '@/components/ui/chip';
 import { appCurrency } from '@/lib/currency';
+import { companyName } from '@/lib/company';
 
 // Account flow summary helper returning structured Dr and Cr account data
 function getAccountFlowDetails(lines?: JournalEntry['lines']) {
@@ -759,7 +760,7 @@ export default function JournalEntriesPage() {
           description="Choose your export preferences and columns."
           fileNamePrefix="journal_entries"
           sheetName="Journal Entries"
-          subtitle="MERCON Logistics General Ledger Daybook"
+          subtitle={`${companyName()} General Ledger Daybook`}
           filteredData={entries}
           columns={EXPORT_COLUMNS}
           formats={['xlsx', 'pdf']}

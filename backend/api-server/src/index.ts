@@ -342,7 +342,7 @@ io.on('connection', (socket: Socket) => {
 app.get(['/health', '/api/health'], async (req: Request, res: Response) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
-    res.json({ success: true, message: 'MERCON API is running perfectly!', db: 'connected' });
+    res.json({ success: true, message: 'API is running perfectly!', db: 'connected' });
   } catch (err: any) {
     logger.error({ err }, 'Healthcheck database probe failed');
     res.status(503).json({ success: false, db: 'unavailable' });

@@ -113,6 +113,7 @@ import {
   DropdownMenuLabel 
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import { companyShort, importTemplate } from '@/lib/company';
 
 /** Origin → destination for an active trip, from its stops — same pickup/dropoff pattern used on the monthly board. */
 /**
@@ -643,7 +644,7 @@ export default function VehicleListPage() {
       ];
     });
 
-    await exportExcelTable('MERCON Fleet Inventory', headers, dataRows, `fleet_inventory_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    await exportExcelTable(`${companyShort()} Fleet Inventory`, headers, dataRows, `fleet_inventory_${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
   const handleExportPDF = (rowsToExport: Vehicle[]) => {
@@ -677,7 +678,7 @@ export default function VehicleListPage() {
       ];
     });
 
-    exportPDFTable('MERCON Fleet Inventory', headers, dataRows, `fleet_inventory_${new Date().toISOString().slice(0, 10)}.pdf`);
+    exportPDFTable(`${companyShort()} Fleet Inventory`, headers, dataRows, `fleet_inventory_${new Date().toISOString().slice(0, 10)}.pdf`);
   };
 
   const handleExportCSV = (rowsToExport: Vehicle[]) => {
@@ -1982,7 +1983,7 @@ export default function VehicleListPage() {
           columns={VEHICLE_COLUMNS}
           requiredFields={['plate_number', 'asset_type', 'capacity_kg']}
           preferSheet="vehicle"
-          templateUrl="/templates/MERCON_Vehicles_Import_Template.xlsx"
+          templateUrl={importTemplate('MERCON_Vehicles_Import_Template.xlsx', 'Vehicles_Import_Template.xlsx')}
           onImport={(rows) => vehicleService.importRows(rows)}
           invalidateKeys={[['vehicles'], ['vehicles-select']]}
         />
@@ -2077,7 +2078,7 @@ export default function VehicleListPage() {
           description="Choose your export preferences, filters, and columns."
           fileNamePrefix="vehicles_roster"
           sheetName="Vehicles"
-          subtitle="MERCON trucks"
+          subtitle={`${companyShort()} trucks`}
           filteredData={vehicles}
           allData={fleetRosterRes?.data || []}
           selectedData={selectedVehiclesForExport}

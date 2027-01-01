@@ -27,6 +27,8 @@ import {
 import { cn } from '@/lib/utils';
 import { timeCheckService } from '@/services/timeCheckService';
 import { notRecordedService } from '@/services/notRecordedService';
+import { useCompany } from '@/hooks/useBranding';
+import CompanyLogo from '@/components/ui/CompanyLogo';
 
 interface SidebarProps {
   active?: string;
@@ -119,6 +121,7 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
   const { userRole, isSuperAdmin } = usePermissions();
   const access = useNavAccess();
   const pinnedIds = usePinnedIds();
+  const company = useCompany();
   const sidebarTheme = useSidebarTheme();
   const S = SIDEBAR_THEMES[sidebarTheme];
   const rowBase = cn(rowShape, S.ring);
@@ -491,18 +494,24 @@ export default function Sidebar({ open = false, onClose, collapsed = false, onTo
           collapsed ? 'lg:w-16' : 'lg:w-60',
         )}
       >
-        {/* Brand header — keeps the MERCON angled mark, at a compact height */}
+        {/* Brand header — the MERCON angled mark, at a compact height; another company gets a plain bar with its own logo */}
         <div className="relative flex items-center shrink-0 h-16 px-3 overflow-hidden" style={{ backgroundColor: S.headerBg }}>
-          <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 280 64" preserveAspectRatio="none" fill="none" aria-hidden="true">
+          {company.mercon && <svg className="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 280 64" preserveAspectRatio="none" fill="none" aria-hidden="true">
             <rect width="280" height="64" style={{ fill: S.headerBg }} />
             <path d="M -10 64 H 290 V 34 L -10 58 Z" style={{ fill: S.wedge }} />
             <path d="M -10 58 L 290 34" stroke="#FA634E" strokeWidth="2" strokeLinecap="round" opacity="0.85" />
-          </svg>
-          <img
-            src="/merconclosed.png"
-            alt="MERCON"
-            className={cn('relative z-10 w-auto object-contain object-left -mt-3', collapsed ? 'lg:h-7 h-9 max-w-[64px]' : 'h-9 max-w-[64px]')}
-          />
+          </svg>}
+          {company.mercon ? (
+            <img
+              src="/merconclosed.png"
+              alt="MERCON"
+              className={cn('relative z-10 w-auto object-contain object-left -mt-3', collapsed ? 'lg:h-7 h-9 max-w-[64px]' : 'h-9 max-w-[64px]')}
+            />
+          ) : (
+            <div className="relative z-10 flex min-w-0 max-w-[190px] items-center">
+              <CompanyLogo mercon="" compact={collapsed} className={cn('h-9 w-auto', collapsed ? 'max-w-[40px]' : 'max-w-[150px]')} />
+            </div>
+          )}
           <button
             onClick={onClose}
             aria-label="Close navigation menu"

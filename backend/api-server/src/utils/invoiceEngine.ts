@@ -1,3 +1,4 @@
+import { isMercon } from './companyIdentity';
 import { Prisma } from '@prisma/client';
 import { invoiceTotals } from './invoiceMath';
 import { prisma } from '../db';
@@ -103,6 +104,14 @@ export async function checkInvoiceIssuable(client: Prisma.TransactionClient, inv
         'SETTINGS_NOT_CONFIGURED',
         400,
       );
+    }
+
+    // A Saudi tax invoice must carry the seller's VAT number (Mercon's is built into its letterhead)
+    if (totals.tax_amount > 0 && !isMercon() && settings.defaultCountryCode.toUpperCase() === 'SA' && !settings.vatNumber) {
+      const zatca = await client.zatcaConfig.findUnique({ where: { id: 'singleton' }, select: { vatNumber: true } });
+      if (!zatca?.vatNumber) {
+        throw new AccountingError('Your company’s VAT number is not set, and a tax invoice must show it. Add it in Settings → ZATCA, or ask Linaul support.', 'COMPANY_VAT_MISSING', 400);
+      }
     }
 
     // The ledger entry is dated on the invoice date, so an open period has to cover that date

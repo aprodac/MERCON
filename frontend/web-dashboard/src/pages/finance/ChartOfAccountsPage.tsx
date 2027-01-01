@@ -24,6 +24,9 @@ import { formatMoney } from '@/lib/finance';
 import { financeService, CreateAccountDTO } from '@/services/financeService';
 import type { Account, AccountType } from '@mercon/shared-types';
 import { appCurrency } from '@/lib/currency';
+import { companyName } from '@/lib/company';
+import { useDeploymentCountry } from '@/hooks/useBranding';
+import { authService } from '@/services/authService';
 
 const ACCOUNT_TYPES: AccountType[] = ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense'];
 
@@ -119,6 +122,20 @@ export default function ChartOfAccountsPage() {
     onError: (err: any) => {
       toast.error(err?.response?.data?.error?.message || 'Failed to delete account');
     },
+  });
+
+  // A new company has no accounts, and can't issue an invoice until it does
+  const { data: me } = useQuery({ queryKey: ['auth', 'me'], queryFn: authService.getMe });
+  const isAdmin = me?.role === 'Admin';
+  const saudi = useDeploymentCountry() === 'SA';
+  const empty = !isLoading && accounts.length === 0 && selectedType === 'all' && !search;
+  const starterMutation = useMutation({
+    mutationFn: financeService.createStarterAccounts,
+    onSuccess: (r) => {
+      toast.success(`${r.accounts} accounts added${r.periods ? `, and ${r.periods} months opened` : ''}. You can issue invoices now.`);
+      queryClient.invalidateQueries();
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.error?.message || 'Could not set up the accounts'),
   });
 
   const openCreateModal = (parentId?: string | null) => {
@@ -368,6 +385,18 @@ export default function ChartOfAccountsPage() {
           </div>
         </div>
 
+        {empty && saudi && isAdmin && (
+          <div className="bg-card border border-border rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-foreground">No accounts yet</p>
+              <p className="text-xs text-muted-foreground">Start with a ready-made chart for a Saudi transport company: 15% VAT, GOSI and payroll accounts, and this year’s months open. You can rename or add accounts later.</p>
+            </div>
+            <Button size="sm" disabled={starterMutation.isPending} onClick={() => starterMutation.mutate()} className="h-8 text-xs font-semibold rounded-xl shrink-0">
+              {starterMutation.isPending ? 'Setting up…' : 'Set up accounts'}
+            </Button>
+          </div>
+        )}
+
         {/* Flat Ledger Table View */}
         <DataTable<Account>
           columns={columns}
@@ -390,7 +419,7 @@ export default function ChartOfAccountsPage() {
           description="Download Chart of Accounts ledger and balances."
           fileNamePrefix="chart_of_accounts"
           sheetName="Chart of Accounts"
-          subtitle="MERCON Logistics General Ledger Accounts Register"
+          subtitle={`${companyName()} General Ledger Accounts Register`}
           filteredData={accounts}
           columns={CHART_OF_ACCOUNTS_EXPORT_COLUMNS}
           formats={['xlsx', 'pdf']}

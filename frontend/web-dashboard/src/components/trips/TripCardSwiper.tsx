@@ -21,6 +21,7 @@ import {
   Carousel, CarouselContent, CarouselItem, CarouselPrevious, CarouselNext, useCarousel,
 } from '@/components/ui/carousel';
 import StatusBadge from '@/components/ui/StatusBadge';
+import { companyName } from '@/lib/company';
 
 const ROUTE_KEYS: Record<string, string> = {
   'TRP-8922': 'dammam-riyadh',
@@ -214,7 +215,7 @@ export default function TripCardSwiper() {
                           <div className="space-y-1">
                             <p className="text-xs font-extrabold text-[#111]">{truck.driverName || 'Primary Driver'}</p>
                             <p className="text-[10px] font-medium text-muted-foreground">
-                              Assigned Fleet Driver — Mercon Logistics
+                              Assigned Fleet Driver — {companyName()}
                             </p>
                             {truck.driverPhone && (
                               <p className="font-mono text-[10px] font-semibold text-brand">

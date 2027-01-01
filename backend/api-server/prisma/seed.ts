@@ -1,8 +1,13 @@
 import { PrismaClient, Role, DocOwnerType, DocRequirement, DocType } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
-import { DEFAULT_MODULE_KEYS, MODULE_KEYS, moduleDef } from '@mercon/shared-types';
+import {
+  DEFAULT_MODULE_KEYS, isMerconClient, MERCON_CR_NUMBER, MERCON_SETTINGS_DEFAULTS, MERCON_VAT_NUMBER, MODULE_KEYS, moduleDef, NEW_COMPANY_SETTINGS_DEFAULTS,
+} from '@mercon/shared-types';
 
 const prisma = new PrismaClient();
+
+/** Mercon's own server, or another company's? Mercon's name, VAT and CR numbers belong to Mercon only. */
+const isMercon = isMerconClient(process.env.CLIENT_NAME);
 
 /**
  * Seeds the canonical accounts: admin (role Admin), operator (role Operator),
@@ -90,7 +95,7 @@ async function warnIfPasswordIsPublic(username: string, leaked: string) {
 }
 
 async function main() {
-  console.log('🌱 Seeding MERCON default accounts...');
+  console.log(`🌱 Seeding default accounts (${isMercon ? 'Mercon' : process.env.CLIENT_NAME})...`);
 
   // Only used to create accounts that don't exist yet. Existing accounts are
   // never touched here — see the `update` blocks below, which intentionally
@@ -105,10 +110,10 @@ async function main() {
     update: {}, // never touch role/password/isActive on an existing account
     create: {
       username: 'admin',
-      email: 'admin@mercon.tech',
-      phone: '+966500000001',
+      email: isMercon ? 'admin@mercon.tech' : null,
+      phone: isMercon ? '+966500000001' : null,
       password_hash,
-      name: 'Mercon Admin',
+      name: isMercon ? 'Mercon Admin' : 'Admin',
       role: Role.Admin,
       isActive: true,
       // Platform (superadmin) access is Linaul staff's, not the client admin's —
@@ -123,29 +128,32 @@ async function main() {
     update: {},
     create: {
       username: 'operator',
-      email: 'operator@mercon.tech',
-      phone: '+966500000002',
+      email: isMercon ? 'operator@mercon.tech' : null,
+      phone: isMercon ? '+966500000002' : null,
       password_hash,
-      name: 'Mercon Operator',
+      name: isMercon ? 'Mercon Operator' : 'Operator',
       role: Role.Operator,
       isActive: true,
     },
   });
   console.log(`  ✓ Operator user: ${operator.username}`);
 
-  const ilan = await prisma.user.upsert({
-    where: { username: 'ilan' },
-    update: {},
-    create: {
-      username: 'ilan',
-      email: 'ilan@mercon.tech',
-      password_hash,
-      name: 'Ilan',
-      role: Role.Admin,
-      isActive: true,
-    },
-  });
-  console.log(`  ✓ Admin user: ${ilan.username}`);
+  // Mercon only: Linaul staff reach other companies through support sessions, not an account of theirs
+  if (isMercon) {
+    const ilan = await prisma.user.upsert({
+      where: { username: 'ilan' },
+      update: {},
+      create: {
+        username: 'ilan',
+        email: 'ilan@mercon.tech',
+        password_hash,
+        name: 'Ilan',
+        role: Role.Admin,
+        isActive: true,
+      },
+    });
+    console.log(`  ✓ Admin user: ${ilan.username}`);
+  }
   await warnIfPasswordIsPublic('ilan', LEAKED_ILAN_PASSWORD);
 
   // enabledModules defaults to every known module on first creation, so an
@@ -154,18 +162,16 @@ async function main() {
   // client's superadmin can then turn specific modules off deliberately.
   await prisma.settings.upsert({
     where: { id: 'singleton' },
-    update: {
-      vatNumber: '312709215800003',
-      crNumber: '1009152862',
-    },
+    // Another company's numbers are its own to keep: never written over
+    update: isMercon ? { vatNumber: MERCON_VAT_NUMBER, crNumber: MERCON_CR_NUMBER } : {},
     create: {
       id: 'singleton',
       enabledModules: [...DEFAULT_MODULE_KEYS],
       knownModules: [...MODULE_KEYS],
-      vatNumber: '312709215800003',
-      crNumber: '1009152862',
+      ...(isMercon ? MERCON_SETTINGS_DEFAULTS : NEW_COMPANY_SETTINGS_DEFAULTS),
     },
   });
+  if (!isMercon) await removeMerconDetails();
   console.log('  ✓ Settings row present');
 
   // The upsert above only sets enabledModules on first creation, so an
@@ -185,6 +191,27 @@ async function main() {
   await backfillVehicleIccesDeviceIds();
 
   console.log('✅ Default accounts seeded successfully!');
+}
+
+/**
+ * Companies set up before 1 Jan 2027 were given Mercon's VAT and CR numbers, names and account
+ * emails. Takes out only what is still exactly Mercon's; anything the company entered stays.
+ */
+async function removeMerconDetails() {
+  const was = MERCON_SETTINGS_DEFAULTS;
+  const now = NEW_COMPANY_SETTINGS_DEFAULTS;
+  const fixes = await Promise.all([
+    prisma.settings.updateMany({ where: { vatNumber: was.vatNumber }, data: { vatNumber: null } }),
+    prisma.settings.updateMany({ where: { crNumber: was.crNumber }, data: { crNumber: null } }),
+    prisma.settings.updateMany({ where: { appName: was.appName }, data: { appName: now.appName } }),
+    prisma.settings.updateMany({ where: { companyLegalName: was.companyLegalName }, data: { companyLegalName: now.companyLegalName } }),
+    prisma.user.updateMany({ where: { username: 'admin', name: 'Mercon Admin' }, data: { name: 'Admin' } }),
+    prisma.user.updateMany({ where: { username: 'operator', name: 'Mercon Operator' }, data: { name: 'Operator' } }),
+    prisma.user.updateMany({ where: { username: 'admin', email: 'admin@mercon.tech' }, data: { email: null } }),
+    prisma.user.updateMany({ where: { username: 'operator', email: 'operator@mercon.tech' }, data: { email: null } }),
+  ]);
+  const count = fixes.reduce((n, f) => n + f.count, 0);
+  if (count) console.log(`  ✓ Removed ${count} Mercon detail(s) from this company's settings and accounts`);
 }
 
 /**

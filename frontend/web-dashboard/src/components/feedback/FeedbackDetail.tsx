@@ -13,6 +13,7 @@ import { MAX_SHOTS, canvasFromFile, newShot, shotToBlob, type Shot } from '@/lib
 import { feedbackWhen, senderCannotReply, waitsForSender } from '@/lib/feedback/status';
 import { cn } from '@/lib/utils';
 import { feedbackService, type FeedbackEvent, type FeedbackItem, type FeedbackMessage } from '@/services/feedbackService';
+import { companyShort } from '@/lib/company';
 
 const STEP: Record<FeedbackEvent, string> = {
   Open: 'opened this again',
@@ -83,7 +84,7 @@ export default function FeedbackDetail({ id, preview, canManage, userId, onClose
                 <p className="whitespace-pre-line break-words text-sm text-foreground">{item.message}</p>
                 <Pictures urls={item.screenshots} size={messageCount ? 'medium' : 'large'} />
                 {canManage && <TechnicalDetails item={item} />}
-                {senderCannotReply(item) && <p className="text-xs text-muted-foreground">Sent from TestFlight by someone without a MERCON login, so they don’t see replies here.</p>}
+                {senderCannotReply(item) && <p className="text-xs text-muted-foreground">Sent from TestFlight by someone without a {companyShort()} login, so they don’t see replies here.</p>}
 
                 {!!q.data?.messages.length && (
                   <ul className="space-y-3 border-t border-black/[0.06] pt-4 dark:border-white/10">

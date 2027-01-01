@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
+import { companyName, companyShort } from '@/lib/company';
+import { useCompany } from '@/hooks/useBranding';
 
 function resolveDocUrl(url?: string | null): string {
   if (!url) return '';
@@ -23,6 +25,7 @@ function resolveDocUrl(url?: string | null): string {
 }
 
 export default function TripEvidencePublicGalleryPage() {
+  const company = useCompany();
   const [searchParams] = useSearchParams();
   // Opened by the trip's secret token (?t=). Old ?ref=<trip number> links no
   // longer work — trip numbers could be changed to see other customers' trips —
@@ -55,11 +58,11 @@ export default function TripEvidencePublicGalleryPage() {
       <header className="h-16 px-4 sm:px-6 border-b border-slate-800 flex items-center justify-between bg-charcoal/80 backdrop-blur-md sticky top-0 z-30">
         <div className="flex items-center gap-3">
           <div className="w-8.5 h-8.5 rounded-xl bg-[#FA634E] flex items-center justify-center font-black text-white text-sm shadow-md">
-            M
+            {companyShort(company)[0]}
           </div>
           <div>
             <h1 className="font-bold text-sm sm:text-base text-white flex items-center gap-2">
-              <span>MERCON Evidence Gallery</span>
+              <span>{companyShort(company)} Evidence Gallery</span>
               <Badge className="bg-[#FA634E]/20 text-[#FA634E] border-[#FA634E]/30 text-[10px]">
                 Official
               </Badge>
@@ -105,7 +108,7 @@ export default function TripEvidencePublicGalleryPage() {
             <AlertTriangle className="w-10 h-10 text-rose-400 mx-auto mb-3" />
             <h2 className="text-base font-bold text-white">Invalid or Expired Share Link</h2>
             <p className="text-xs text-rose-300/80 mt-1">
-              {(error as any)?.response?.data?.error?.message || 'This link is not valid. Ask MERCON for a new one.'}
+              {(error as any)?.response?.data?.error?.message || `This link is not valid. Ask ${companyShort(company)} for a new one.`}
             </p>
           </div>
         )}
@@ -301,7 +304,7 @@ export default function TripEvidencePublicGalleryPage() {
 
       {/* Footer */}
       <footer className="py-4 text-center text-slate-500 text-xs border-t border-slate-800/80">
-        Powered by MERCON Logistics Operating System • Verified Evidence Gallery
+        Powered by {companyName(company)} Operating System • Verified Evidence Gallery
       </footer>
     </div>
   );

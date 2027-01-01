@@ -12,6 +12,7 @@ import ExportFormatDialog, { exportFormatsKey } from '@/components/reports/Expor
 import { cn } from '@/lib/utils';
 import { reportTemplateService, type ExportSummary, type ReportTemplateSummary } from '@/services/reportTemplateService';
 import { cur } from '@/lib/currency';
+import { companyShort } from '@/lib/company';
 
 /** 'day' is the daily sheet: the same layout as the monthly one, for one day's trips. */
 export type ExportPeriod = 'day' | 'last_month' | 'this_month' | 'custom';
@@ -120,7 +121,7 @@ export default function CustomerExportsTab({ customerId, customerName, initialPe
     <>
       <Section
         title="Excel trip sheets"
-        meta={<span className="hidden text-xs font-normal text-slate-500 sm:inline">{customerName}'s own layouts, filled from MERCON — or the standard layout</span>}
+        meta={<span className="hidden text-xs font-normal text-slate-500 sm:inline">{customerName}'s own layouts, filled from {companyShort()} — or the standard layout</span>}
         action={
           <Button size="sm" onClick={() => upload('trips')} className={ui.btnSm}>
             <Plus /> Upload their format
@@ -245,7 +246,7 @@ export default function CustomerExportsTab({ customerId, customerName, initialPe
                     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
                       <FileSpreadsheet className="size-4 shrink-0 text-slate-400" />
                       <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-medium text-slate-900 dark:text-white">MERCON standard layout</p>
+                        <p className="text-[13px] font-medium text-slate-900 dark:text-white">{companyShort()} standard layout</p>
                         <p className="text-xs text-slate-500">Built in · always available</p>
                       </div>
                       <Button

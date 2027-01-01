@@ -130,6 +130,7 @@ import {
   DropdownMenuPortal,
 } from '@/components/ui/dropdown-menu';
 import { cur } from '@/lib/currency';
+import { companyName, companyShort, isMercon } from '@/lib/company';
 
 type ExportStatusGroup = 'All' | 'Completed' | 'InTransit' | 'NotCompleted';
 
@@ -221,7 +222,7 @@ const TRIP_EXPORT_COLUMNS: ExportColumn<Trip>[] = [
   { id: 'billing_amount', label: 'Billing Amount', accessor: (t) => Number(t.billing_amount || t.rateCard?.base_price || 0) },
   { id: 'carrier', label: 'Carrier / Provider', accessor: (t) => t.is_third_party
       ? (t.thirdPartyProvider?.name || t.carrier_name || '3PL Provider')
-      : (t.carrier_name || 'MERCON LOGISTICS')
+      : (t.carrier_name || companyName().toUpperCase())
   },
 
   // --- JD MONTHLY SPECIFIC COLUMNS (defaultSelected: false) ---
@@ -236,7 +237,7 @@ const TRIP_EXPORT_COLUMNS: ExportColumn<Trip>[] = [
       : (t.vehicle?.plate_number || 'Unassigned'), defaultSelected: false },
   { id: 'jd_vehicle_type', label: 'VEHICLE TYPE', accessor: (t) => t.quotation_vehicle_class || t.financials?.quotation_vehicle_class || t.vehicle_type || getTripPayloadCapacity(t), defaultSelected: false },
   { id: 'jd_mobile', label: 'MOBILE NUMBER', accessor: (t) => t.driver?.phone_primary || t.third_party_driver_phone || '—', defaultSelected: false },
-  { id: 'jd_provider', label: 'MERCON OR 3RD PARTY', accessor: (t) => t.is_third_party ? '3rd Party' : 'MERCON', defaultSelected: false },
+  { id: 'jd_provider', label: isMercon() ? 'MERCON OR 3RD PARTY' : 'OWN OR 3RD PARTY', accessor: (t) => t.is_third_party ? '3rd Party' : companyShort(), defaultSelected: false },
   { id: 'jd_customer', label: 'SENDER/CUSTOMER', accessor: (t) => t.customer?.name || 'Unassigned', defaultSelected: false },
   { id: 'jd_receiver', label: 'RECEIVER', accessor: (t) => {
       const d = getDropoffInfo(t);
@@ -258,7 +259,7 @@ const TRIP_EXPORT_COLUMNS: ExportColumn<Trip>[] = [
       const tripCharge = Number(t.driver_payout || t.trip_charges || 0);
       return total - tripCharge;
   }, defaultSelected: false },
-  { id: 'jd_company', label: 'COMPANY NAME', accessor: (t) => t.carrier_name || 'MERCON LOGISTICS', defaultSelected: false },
+  { id: 'jd_company', label: 'COMPANY NAME', accessor: (t) => t.carrier_name || companyName().toUpperCase(), defaultSelected: false },
 ];
 
 
@@ -457,7 +458,7 @@ const tripsToExportRows = (trips: Trip[], tz: string = 'Asia/Riyadh') => trips.m
     : (t.vehicle?.plate_number || 'Unassigned');
   const carrierLabel = t.is_third_party
     ? (t.thirdPartyProvider?.name || t.carrier_name || '3PL Provider')
-    : (t.carrier_name || 'MERCON LOGISTICS');
+    : (t.carrier_name || companyName().toUpperCase());
 
   return [
     t.ref_id,
@@ -1131,12 +1132,12 @@ export default function TripListPage() {
         label: 'Provider Type',
         options: [
           { label: 'All Providers', value: 'All' },
-          { label: 'MERCON Fleet Only', value: 'Mercon' },
+          { label: `${companyShort()} Fleet Only`, value: 'Mercon' },
           { label: 'Third-Party (3PL) Only', value: '3PL' },
         ],
         filterFn: (t, val) => {
           if (val === 'All') return true;
-          const is3PL = !!(t.is_third_party || t.thirdPartyProviderId || (t.carrier_name && t.carrier_name !== 'MERCON LOGISTICS'));
+          const is3PL = !!(t.is_third_party || t.thirdPartyProviderId || (isMercon() && t.carrier_name && t.carrier_name !== 'MERCON LOGISTICS'));
           return val === '3PL' ? is3PL : !is3PL;
         },
       },
@@ -1304,7 +1305,7 @@ export default function TripListPage() {
       });
       let matched = (res.data || []).filter(t => matchesExportStatusGroup(t.status, opts.statusGroup));
       if (opts.thirdPartyOnly) {
-        matched = matched.filter(t => t.is_third_party || t.thirdPartyProviderId || (t.carrier_name && t.carrier_name !== 'MERCON LOGISTICS'));
+        matched = matched.filter(t => t.is_third_party || t.thirdPartyProviderId || (isMercon() && t.carrier_name && t.carrier_name !== 'MERCON LOGISTICS'));
       }
 
       if (!matched.length) {
@@ -1322,7 +1323,7 @@ export default function TripListPage() {
 
       const exportRows = tripsToExportRowsWithTotals(matched, tz);
       const title = opts.thirdPartyOnly ? `Third-Party (3PL) Trips Export — ${groupLabel}` : `Trips Export — ${groupLabel}`;
-      const subtitle = `Generated on ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()} · MERCON Logistics Platform · ${matched.length} record${matched.length === 1 ? '' : 's'}`;
+      const subtitle = `Generated on ${new Date().toLocaleDateString()} ${new Date().toLocaleTimeString()} · ${companyName()} Platform · ${matched.length} record${matched.length === 1 ? '' : 's'}`;
 
       if (format === 'excel') {
         await exportExcelTable(title, TRIP_EXPORT_HEADERS, exportRows, `${baseName}.xlsx`, { subtitle, sheetName: opts.thirdPartyOnly ? '3PL Trips' : 'Trips' });
@@ -1693,7 +1694,7 @@ export default function TripListPage() {
           ? Number(primaryCharge) + coDriverPayout
           : undefined;
         return (
-          <div className="flex flex-col font-mono text-xs" title="What MERCON pays the driver(s) — not the customer-billed amount">
+          <div className="flex flex-col font-mono text-xs" title={`What ${companyShort()} pays the driver(s) — not the customer-billed amount`}>
             <span className="font-bold text-slate-500 dark:text-slate-400">
               {combinedCharge !== undefined && combinedCharge > 0
                 ? `${cur()} ${combinedCharge.toLocaleString('en-US')}`
@@ -2568,7 +2569,7 @@ export default function TripListPage() {
           filters={tripExportFilters}
           formats={['xlsx', 'csv', 'pdf']}
           themes={[
-            { id: 'standard', label: 'Standard (MERCON Brand)' },
+            { id: 'standard', label: `Standard (${companyShort()} Brand)` },
             { id: 'jd-monthly', label: 'JD Monthly Summary' }
           ]}
           rowDateAccessor={(t) => t.planned_start || t.createdAt}

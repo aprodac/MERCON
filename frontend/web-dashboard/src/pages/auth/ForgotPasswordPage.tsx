@@ -3,8 +3,11 @@ import { Link } from 'react-router-dom';
 import { ArrowLeft, LifeBuoy, Send, CheckCircle2 } from 'lucide-react';
 import FormInput from '@/components/ui/FormInput';
 import { authService } from '@/services/authService';
+import { useCompany } from '@/hooks/useBranding';
+import CompanyLogo from '@/components/ui/CompanyLogo';
 
 export default function ForgotPasswordPage() {
+  const company = useCompany();
   const [identifier, setIdentifier] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isSent, setIsSent] = useState(false);
@@ -36,7 +39,9 @@ export default function ForgotPasswordPage() {
           </div>
           <div className="relative z-10 flex flex-col items-center">
             <div className="w-full max-w-[200px] flex items-center justify-center bg-white rounded-lg p-0 mb-4 shadow-md overflow-hidden h-16">
-              <img src="/invoice-logo.png" alt="MERCON Logo" className="w-full h-full object-cover scale-[1.35] origin-center" />
+              {company.mercon
+                ? <img src="/invoice-logo.png" alt="MERCON Logo" className="w-full h-full object-cover scale-[1.35] origin-center" />
+                : <CompanyLogo mercon="" className="h-12 w-auto max-w-[180px]" />}
             </div>
             <h1 className="text-white text-2xl font-bold tracking-tight">Forgot Password</h1>
             <p className="text-[#9898A4] text-sm mt-2 font-medium">Reset your account access</p>
@@ -57,7 +62,7 @@ export default function ForgotPasswordPage() {
 
               <FormInput
                 label="Username or Email"
-                placeholder="you@mercon.sa"
+                placeholder={company.mercon ? 'you@mercon.sa' : 'you@company.sa'}
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 required

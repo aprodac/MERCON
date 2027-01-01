@@ -12,6 +12,7 @@ import { dayInZone, dutyHours, isRoundTrip, setDayOf, shiftDay, tripDutyCategory
 import { prisma } from '../../db';
 import { calculateBackendTripFinancials, rentedTruckCost } from '../../utils/tripFinancials';
 import { deploymentTz } from '../tripDays';
+import { companyText, isMercon, savedCompanyName } from '../../utils/companyIdentity';
 
 const SELECT = {
   id: true, ref_id: true, set_day: true, planned_start: true, actual_start: true, createdAt: true, operation_type: true,
@@ -161,7 +162,7 @@ export function buildOverallRows(trips: OverallTrip[], opts: { startDate: string
     .sort((a, b) => a.day.localeCompare(b.day) || company(a.t).localeCompare(company(b.t)) || Number(isMonthly(b.t)) - Number(isMonthly(a.t))
       || at(a.t) - at(b.t) || (a.t.ref_id ?? a.t.id).localeCompare(b.t.ref_id ?? b.t.id, 'en', { numeric: true }));
   // The schema's placeholder legal name counts as unset.
-  const own = opts.legalName && opts.legalName !== 'MERCON Operations Ltd.' ? opts.legalName : 'MERCON LOGISTICS';
+  const own = savedCompanyName(opts.legalName) ?? companyText('MERCON LOGISTICS', null);
 
   const jobs = new Map<string, number>();
   const rows: OverallRow[] = [];
@@ -232,7 +233,7 @@ export function overallColumns(rows: OverallRow[]): Column[] {
     { key: 'plate', label: 'VEHICLE NO:', width: 13, type: 'string', center: true },
     { key: 'vehicle_type', label: 'VEHICLE TYPE', width: 11, type: 'string', center: true },
     { key: 'mobile', label: 'MOBILE NUMBER', width: 14, type: 'string' },
-    { key: 'carrier', label: 'MERCON OR 3RD PARTY', width: 16, type: 'string' },
+    { key: 'carrier', label: isMercon() ? 'MERCON OR 3RD PARTY' : 'OWN OR 3RD PARTY', width: 16, type: 'string' },
     { key: 'sender', label: 'SENDER/CUSTOMER', width: 14, type: 'string' },
     { key: 'receiver', label: 'RECEIVER', width: 20, type: 'string' },
     { key: 'waiting', label: 'WAITING/ LABOR CHARGES', width: 13, type: 'money' },

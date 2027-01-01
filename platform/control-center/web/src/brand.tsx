@@ -3,7 +3,10 @@ import { useRef, useState } from 'react';
 import { ImagePlus, Trash2, Truck, Users, LayoutDashboard } from 'lucide-react';
 import { Button, CompanyLogo, Field, cn, inputCls } from './ui';
 
-export interface BrandDraft { appName: string; legalName: string; color: string; logo: string | null }
+export interface BrandDraft { appName: string; legalName: string; color: string; logo: string | null; vat: string; cr: string }
+
+/** Empty, or the right number of digits. */
+export const numbersOk = (b: BrandDraft) => /^(\d{15})?$/.test(b.vat.trim()) && /^(\d{10})?$/.test(b.cr.trim());
 
 const SWATCHES = ['#FD4D03', '#FA634E', '#E11D48', '#7C3AED', '#2A62C9', '#0E7490', '#1E8E4E', '#B26A00', '#24211F'];
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -45,6 +48,14 @@ export function BrandForm({ value, onChange, disabled }: { value: BrandDraft; on
         </Field>
         <Field label="Legal company name" hint="On invoices and documents.">
           <input id="brand-legal-name" className={inputCls} value={value.legalName} maxLength={160} disabled={disabled} onChange={(e) => onChange({ ...value, legalName: e.target.value })} placeholder="e.g. Maal Amal Mudun Co." />
+        </Field>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="VAT number" hint="15 digits. Printed on invoices: they can’t be issued with VAT without it." error={/^(\d{15})?$/.test(value.vat.trim()) ? null : 'The VAT number has 15 digits'}>
+          <input id="brand-vat" className={cn(inputCls, 'font-mono')} value={value.vat} inputMode="numeric" maxLength={15} disabled={disabled} onChange={(e) => onChange({ ...value, vat: e.target.value })} placeholder="3XXXXXXXXXXXXX3" />
+        </Field>
+        <Field label="CR number" hint="Commercial registration, 10 digits." error={/^(\d{10})?$/.test(value.cr.trim()) ? null : 'The CR number has 10 digits'}>
+          <input id="brand-cr" className={cn(inputCls, 'font-mono')} value={value.cr} inputMode="numeric" maxLength={10} disabled={disabled} onChange={(e) => onChange({ ...value, cr: e.target.value })} />
         </Field>
       </div>
       <Field label="Brand colour" error={value.color && !HEX.test(value.color) ? 'Colour like #FD4D03' : null}>

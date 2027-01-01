@@ -1,4 +1,4 @@
-import { defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
@@ -19,6 +19,32 @@ const devAgent = new https.Agent({
   },
 });
 
+/**
+ * Many pages use Mercon's orange as a fixed class (`text-[#FA634E]`). In the built CSS that orange becomes
+ * `var(--company-accent, <the same orange>)`: Mercon never sets the variable, so nothing changes there;
+ * another company's pages take its own colour (hooks/useBranding sets it).
+ */
+function companyAccent(): Plugin {
+  const swap = (css: string, hex: string, name: string) => css.replace(
+    // Not after a backslash: that is the class name itself (`.text-\\[\\#FA634E\\]`)
+    new RegExp(`(?<!\\\\)#${hex}([0-9a-f]{2})?(?![0-9a-f])`, 'gi'),
+    (all, alpha?: string) => {
+      const color = `var(--${name}, ${all.slice(0, 7)})`;
+      return alpha ? `color-mix(in srgb, ${color} ${+((parseInt(alpha, 16) / 255) * 100).toFixed(1)}%, transparent)` : color;
+    },
+  );
+  return {
+    name: 'company-accent',
+    transform(code, id) {
+      if (!/\.css(\?|$)/.test(id) || !/#(fa634e|e8450f|e0523d|e5533f|df4834|d24a2c)/i.test(code)) return;
+      let css = code;
+      for (const hex of ['fa634e', 'e8450f']) css = swap(css, hex, 'company-accent');
+      for (const hex of ['e0523d', 'e5533f', 'df4834', 'd24a2c']) css = swap(css, hex, 'company-accent-dark');
+      return { code: css, map: null };
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, __dirname, '');
   const proxyTarget = env.VITE_BACKEND_URL || (env.VITE_API_URL && env.VITE_API_URL.startsWith('http') ? env.VITE_API_URL.replace(/\/api\/?$/, '') : 'https://dev.mercon.tech');
@@ -28,6 +54,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
+      companyAccent(),
     ],
     resolve: {
       alias: {

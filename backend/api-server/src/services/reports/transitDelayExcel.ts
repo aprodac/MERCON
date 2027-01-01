@@ -6,6 +6,7 @@
  */
 import ExcelJS from 'exceljs';
 import type { TransitGroup, TransitGroupBy, TransitReport, TransitRow } from './transitDelayReport';
+import { companyText } from '../../utils/companyIdentity';
 
 const BRAND = 'FFE5533F';
 const LATE_FILL = 'FFFBE3DF';
@@ -148,7 +149,7 @@ function groupSheet(wb: ExcelJS.Workbook, by: TransitGroupBy, groups: TransitGro
 
 export async function transitDelayWorkbook(report: TransitReport): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'MERCON';
+  wb.creator = companyText('MERCON', null, 'Operations Platform');
   wb.created = new Date();
   const tz = report.range.timezone;
   tripsSheet(wb, report.rows, tz);

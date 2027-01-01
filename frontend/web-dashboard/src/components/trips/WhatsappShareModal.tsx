@@ -42,6 +42,7 @@ import { useTrackingLink } from '@/hooks/useTrackingLink';
 import { galleryUrl } from '@/services/trackingService';
 import { useDeploymentTimezone } from '@/lib/datetime';
 import { tripStatusEntry, tripStatusMessage } from '@/utils/statusMessage';
+import { companyShort } from '@/lib/company';
 
 export interface WhatsappShareModalProps {
   isOpen: boolean;
@@ -168,7 +169,7 @@ export default function WhatsappShareModal({
         ? `Company: ${selectedCompany}\n`
         : `Scope: All Active Operations\n`;
 
-    let text = `*MERCON ACTIVE TRANSIT FLEET REPORT*\n`;
+    let text = `*${companyShort()} ACTIVE TRANSIT FLEET REPORT*\n`;
     text += `Date: ${today}\n`;
     text += companyHeader;
     text += `Total Active Trips: ${breakdown.total} trips\n\n`;

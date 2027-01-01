@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Clock, Loader2, MapPin, Truck, UserRound, X } from 'lucide-react';
 import { resolveFileUrl } from '@/lib/documents';
 import { operatorInboxService } from '@/services/operatorInboxService';
+import { companyShort } from '@/lib/company';
+import { useCompany } from '@/hooks/useBranding';
 
 /**
  * The page behind a forwarded WhatsApp link (/s/:token). No login — the
@@ -87,7 +89,7 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen bg-slate-50">
       <div className="mx-auto max-w-2xl px-4 py-6">
-        <p className="mb-5 text-sm font-bold tracking-wide text-charcoal">MERCON</p>
+        <p className="mb-5 text-sm font-bold tracking-wide text-charcoal">{companyShort(useCompany())}</p>
         {children}
       </div>
     </div>

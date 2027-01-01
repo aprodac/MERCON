@@ -41,6 +41,7 @@ import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
 import { exportExcelTable } from '@/utils/exportUtils';
 import { cn } from '@/lib/utils';
 import { cur } from '@/lib/currency';
+import { companyName, companyShort } from '@/lib/company';
 
 function renderTripCardBadge(status: string) {
   const norm = (status || '').toLowerCase().replace(/[\s\-_]+/g, '');
@@ -337,7 +338,7 @@ export default function ThirdPartyDetailsPage() {
 
   const openWhatsappShare = () => {
     const text =
-      `*MERCON LOGISTICS - 3PL Partner Profile*\n` +
+      `*${companyName().toUpperCase()} - 3PL Partner Profile*\n` +
       `• *Provider:* ${provider.name}\n` +
       `• *Contact:* ${provider.contact_person || 'N/A'}\n` +
       `• *Phone:* ${provider.phone || 'N/A'}\n` +
@@ -661,7 +662,7 @@ export default function ThirdPartyDetailsPage() {
     ]);
 
     await exportExcelTable(
-      `MERCON 3PL Partner Ledger - ${provider.name}`,
+      `${companyShort()} 3PL Partner Ledger - ${provider.name}`,
       headers,
       rows,
       `${provider.name.toLowerCase().replace(/\s+/g, '_')}_subcontract_ledger_${new Date().toISOString().slice(0,10)}.xlsx`

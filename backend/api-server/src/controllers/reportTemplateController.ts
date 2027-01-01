@@ -20,6 +20,7 @@ import { fetchTripRows, TripReportFilters } from '../services/reports/xlsxTempla
 import { loadOverallRows, overallColumns, overallTotals, overallWorkbook } from '../services/reports/overallTripSheet';
 import { fetchStatementRows } from '../services/reports/xlsxTemplate/statementData';
 import { fetchRateRows } from '../services/reports/xlsxTemplate/rateData';
+import { isMercon } from '../utils/companyIdentity';
 
 /*
  * A report template is one customer's own Excel layout for data MERCON sends
@@ -735,7 +736,7 @@ export const previewStandardExport = async (req: Request, res: Response) => {
     const fields = standardFields(source, columns);
     const { rows, summary, filename } = await resolveRun({ source, customerId: customerId ?? null }, startDate && endDate ? { startDate, endDate } : {});
     const table = await previewTable(fields.map((f) => ({ label: f.label, key: f.key, type: f.type })), rows);
-    res.json({ success: true, data: { ...summary, filename, layout: 'Mercon sheet', sheets: [{ name: 'Export', ...table }] } });
+    res.json({ success: true, data: { ...summary, filename, layout: isMercon() ? 'Mercon sheet' : 'Standard sheet', sheets: [{ name: 'Export', ...table }] } });
   } catch (error) {
     runFailure(res, error, 'Preview standard export');
   }

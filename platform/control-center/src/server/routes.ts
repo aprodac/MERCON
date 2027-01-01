@@ -263,6 +263,9 @@ const configBody = z.object({
   defaultRedirectModule: z.string().optional(),
   appName: z.string().trim().min(1).max(80).optional(),
   companyLegalName: z.string().trim().min(1).max(160).optional(),
+  /** Printed on the company's invoices. */
+  vatNumber: z.string().trim().regex(/^\d{15}$/, 'The VAT number has 15 digits').nullable().optional(),
+  crNumber: z.string().trim().regex(/^\d{10}$/, 'The CR number has 10 digits').nullable().optional(),
   /** A link, or a small inline image (data:image/…;base64) — the client keeps it in its settings. */
   logoUrl: z.string().trim().max(400_000, 'The logo is too big: keep it under 300 KB.').nullable().optional(),
   primaryColor: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, 'Colour like #FD4D03').optional(),

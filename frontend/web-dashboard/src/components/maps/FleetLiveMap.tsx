@@ -31,12 +31,13 @@ import StatusBadge from '@/components/ui/StatusBadge';
 import { GpsHealthBadge } from '@/components/fleet/GpsHealthBadge';
 import { matchesSearch } from '@/lib/search';
 import { Combobox, ComboboxOption } from '@/components/ui/combobox';
+import { companyName, companyShort } from '@/lib/company';
 
 const COMPANY_OPTIONS: ComboboxOption[] = [
   {
     value: 'our_company',
     label: 'Our Company Name',
-    keywords: 'our company name mercon logistics',
+    keywords: 'our company name logistics',
     icon: <Building2 className="w-3.5 h-3.5 text-brand" />,
   },
   {
@@ -53,8 +54,8 @@ const COMPANY_OPTIONS: ComboboxOption[] = [
   },
   {
     value: 'mercon',
-    label: 'MERCON Logistics',
-    keywords: 'mercon logistics fleet',
+    get label() { return companyName(); },
+    keywords: 'company logistics fleet',
     icon: <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />,
   },
   {
@@ -146,21 +147,21 @@ export default function FleetLiveMap() {
       return rowCompanies[truck.tripId];
     }
     if (filterKey === 'our_company' || filterKey === 'mercon') {
-      return 'MERCON Logistics';
+      return companyName();
     }
     if (filterKey === 'separate_row') {
-      return `${truck.refId} • MERCON Fleet`;
+      return `${truck.refId} • ${companyShort()} Fleet`;
     }
     if (filterKey === 'separate_text') {
       const idx = (truck.refId || '1').charCodeAt((truck.refId || '1').length - 1) % 4;
-      if (idx === 0) return `${truck.refId} • MERCON Logistics Fleet`;
+      if (idx === 0) return `${truck.refId} • ${companyName()} Fleet`;
       if (idx === 1) return `${truck.refId} • Saudi Aramco Logistics`;
       if (idx === 2) return `${truck.refId} • SABIC Heavy Haul`;
       return `${truck.refId} • Express Cold Chain Logistics`;
     }
     if (filterKey === 'aramco') return 'Saudi Aramco Logistics';
     if (filterKey === 'sabic') return 'SABIC Supply Chain';
-    return 'MERCON Logistics';
+    return companyName();
   };
 
   // Filter fleet based on user input
@@ -413,7 +414,7 @@ export default function FleetLiveMap() {
                             </div>
                             {companyFilter === 'our_company' && (
                               <Badge className="bg-brand/10 text-brand border-brand/20 text-[9px] font-bold">
-                                MERCON
+                                {companyShort()}
                               </Badge>
                             )}
                           </div>
@@ -463,11 +464,11 @@ export default function FleetLiveMap() {
                   <span className="text-brand flex items-center gap-1.5">
                     <Building2 className="w-3.5 h-3.5 inline" />
                     {companyFilter === 'our_company'
-                      ? 'MERCON Logistics (Our Company)'
+                      ? `${companyName()} (Our Company)`
                       : companyFilter === 'separate_text'
                       ? 'Separate Text per Vehicle'
                       : companyFilter === 'mercon'
-                      ? 'MERCON Logistics'
+                      ? companyName()
                       : companyFilter === 'all'
                       ? 'All Companies'
                       : getTruckCompanyLabel(filteredFleet[0] || {} as any, companyFilter)}

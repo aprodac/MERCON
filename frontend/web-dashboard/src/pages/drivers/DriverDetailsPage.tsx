@@ -44,6 +44,7 @@ import {
   StatusPill, TripStatusPill, entityStatusTone, entityStatusLabel,
   DetailTitleRow, KpiCard, MetricCard, PanelHeader, PanelSearch, EmptyState, ListPager, ViewAllButton, TripCard, TripPreview,
 } from '@/components/details/DetailKit';
+import { companyShort } from '@/lib/company';
 
 
 function WhatsAppIcon({ className = "w-4 h-4" }: { className?: string }) {
@@ -503,7 +504,7 @@ export default function DriverDetailsPage() {
           <AlertTriangle className="w-8 h-8 text-rose-500 shrink-0" />
           <h2 className="text-xl font-black text-slate-900 dark:text-slate-100">Driver Account Not Found</h2>
           <p className="text-xs text-slate-500 max-w-md">
-            The requested driver profile does not exist or may have been deleted from MERCON.
+            The requested driver profile does not exist or may have been deleted from {companyShort()}.
           </p>
           <Button onClick={() => navigate('/drivers')} size="sm" className="mt-2 text-xs font-bold bg-[#FA634E] hover:bg-[#e0523d] text-white shadow-xs">
             Return to Drivers

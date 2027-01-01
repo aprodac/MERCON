@@ -124,8 +124,8 @@ export default function OverallTripSheetPage() {
                     <tr key={i}>
                       {r.map((v, j) => {
                         const label = sheet.columns[j].label;
-                        const red = label === 'TRIP CHARGES' || (label === 'MERCON OR 3RD PARTY' && v.startsWith('3DP/'));
-                        const wrap = label === 'DRIVER NAME' || label === 'RECEIVER' || label === 'MERCON OR 3RD PARTY';
+                        const red = label === 'TRIP CHARGES' || (label.endsWith(' OR 3RD PARTY') && v.startsWith('3DP/'));
+                        const wrap = label === 'DRIVER NAME' || label === 'RECEIVER' || label.endsWith(' OR 3RD PARTY');
                         return <td key={j} className={`border border-black/10 px-1.5 py-2 font-semibold tabular-nums ${red ? 'text-red-700' : 'text-ink'} ${wrap ? 'min-w-[104px]' : 'whitespace-nowrap'}`}>{v}</td>;
                       })}
                     </tr>

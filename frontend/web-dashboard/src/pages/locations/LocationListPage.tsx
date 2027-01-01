@@ -42,6 +42,7 @@ import {
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { exportExcelTable, exportPDFTable } from '@/utils/exportUtils';
+import { companyShort, importTemplate } from '@/lib/company';
 
 // ─── helpers ───────────────────────────────────────────────────────────────
 const quotationUses = (l: Location) => l._count?.quotationStops ?? 0;
@@ -229,8 +230,8 @@ export default function LocationListPage() {
         quotationUses(l), tripUses(l), l.is_active ? 'Active' : 'Inactive',
       ]);
       toast.dismiss(toastId);
-      if (format === 'xlsx') await exportExcelTable('MERCON Customer Locations', headers, rows, `customer_locations_${new Date().toISOString().slice(0, 10)}.xlsx`);
-      else exportPDFTable('MERCON Customer Locations', headers, rows, `customer_locations_${new Date().toISOString().slice(0, 10)}.pdf`);
+      if (format === 'xlsx') await exportExcelTable(`${companyShort()} Customer Locations`, headers, rows, `customer_locations_${new Date().toISOString().slice(0, 10)}.xlsx`);
+      else exportPDFTable(`${companyShort()} Customer Locations`, headers, rows, `customer_locations_${new Date().toISOString().slice(0, 10)}.pdf`);
     } catch {
       toast.dismiss(toastId);
       toast.error('Failed to generate export');
@@ -239,7 +240,7 @@ export default function LocationListPage() {
 
   const handleShareWhatsapp = (loc: Location) => {
     const text = [
-      `📍 *MERCON Location Details*`,
+      `📍 *${companyShort()} Location Details*`,
       `• *Location Name:* ${loc.name}`,
       `• *Code:* ${loc.code}`,
       `• *Customer:* ${loc.customer?.name || '—'}`,
@@ -807,7 +808,7 @@ export default function LocationListPage() {
         columns={LOCATION_COLUMNS}
         requiredFields={['name']}
         preferSheet="CANONICAL_IMPORT"
-        templateUrl="/templates/MERCON_Canonical_Locations_IMPORT.xlsx"
+        templateUrl={importTemplate('MERCON_Canonical_Locations_IMPORT.xlsx', 'Customer_Locations_Import_Template.xlsx')}
         onImport={(rows: any[]) => locationService.importRows(rows)}
         invalidateKeys={[['locations'], ['locations-all']]}
       />

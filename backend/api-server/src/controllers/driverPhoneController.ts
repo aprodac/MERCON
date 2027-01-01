@@ -22,6 +22,7 @@ import {
   loadDevicesByDriver,
   pushFailureText,
 } from '../services/driverPhone/attention';
+import { officeName } from '../utils/companyIdentity';
 
 const fail = (res: Response, err: unknown, message: string) => {
   logger.error({ err }, message);
@@ -207,7 +208,7 @@ export const sendTestPush = async (req: Request, res: Response) => {
     const notification = await createDriverNotification(
       driverId,
       'Test notification',
-      'This is a test from the MERCON office to check your phone receives alerts. No action needed.',
+      `This is a test from ${officeName()} to check your phone receives alerts. No action needed.`,
       'TestPush',
     );
     await logAuditEvent({

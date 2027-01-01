@@ -25,6 +25,8 @@ import { logAuditEvent } from '../services/auditService';
 import { MIN_KEY_LENGTH, NonceCache, verify } from '../services/platform/signature';
 import { updateSettings } from './settingsController';
 import { LINAUL_SUPPORT_USERNAME, clearPlanCache, planSummary } from '../services/plan/access';
+import { isMercon } from '../utils/companyIdentity';
+import { createStarterBooks } from '../services/starterBooks';
 
 const nonces = new NonceCache();
 const fail = (res: Response, status: number, code: string, message: string) => res.status(status).json({ success: false, error: { code, message } });
@@ -91,7 +93,7 @@ export const platformStatus = async (_req: Request, res: Response) => {
         },
         // Current branding, for the Control Center's Branding tab (logo: a link, an /uploads path or an inline image).
         branding: {
-          app_name: settings?.appName ?? null, legal_name: settings?.companyLegalName ?? null, legal_name_ar: settings?.companyNameAr ?? null,
+          app_name: settings?.appName ?? null, legal_name: settings?.companyLegalName ?? null, legal_name_ar: settings?.companyNameAr ?? null, vat_number: settings?.vatNumber ?? null, cr_number: settings?.crNumber ?? null,
           logo_url: settings?.logoUrl ?? null, primary_color: settings?.primaryColor ?? null,
         },
         counts: { users, drivers, trucks, trips_this_month: tripsThisMonth },
@@ -108,7 +110,11 @@ export const platformStatus = async (_req: Request, res: Response) => {
   }
 };
 
-const CONFIG_KEYS = ['enabledModules', 'hiddenModules', 'disabledFeatures', 'defaultRedirectModule', 'appName', 'companyLegalName', 'primaryColor', 'logoUrl', 'themeColors', 'maintenanceMode', 'maintenanceBanner', 'timezone', 'defaultCountryCode', 'defaultCountryDialCode', 'baseCurrency'] as const;
+const CONFIG_KEYS = ['enabledModules', 'hiddenModules', 'disabledFeatures', 'defaultRedirectModule', 'appName', 'companyLegalName', 'vatNumber', 'crNumber', 'primaryColor', 'logoUrl', 'themeColors', 'maintenanceMode', 'maintenanceBanner', 'timezone', 'defaultCountryCode', 'defaultCountryDialCode', 'baseCurrency'] as const;
+const companyNumbersBody = z.object({
+  vatNumber: z.string().trim().regex(/^(\d{15})?$/, 'The VAT number has 15 digits').nullable().optional(),
+  crNumber: z.string().trim().regex(/^(\d{10})?$/, 'The CR number has 10 digits').nullable().optional(),
+});
 const actorBody = z.object({ by: z.string().trim().min(2).max(80) });
 
 /**
@@ -146,9 +152,19 @@ export const platformConfig = async (req: Request, res: Response) => {
     if (body.logoUrl.length > 400_000) return fail(res, 400, 'VALIDATION_ERROR', 'The logo is too big: keep it under 300 KB.');
   }
   if (body.primaryColor !== undefined && !/^#[0-9a-fA-F]{6}$/.test(String(body.primaryColor))) return fail(res, 400, 'VALIDATION_ERROR', 'Colour like #FD4D03.');
+  const numbers = companyNumbersBody.safeParse(body);
+  if (!numbers.success) return fail(res, 400, 'VALIDATION_ERROR', numbers.error.issues[0].message);
   req.body = body;
   (req as any).platformActor = `Linaul Control Center (${who.data.by})`;
-  return updateSettings(req, res);
+  await updateSettings(req, res);
+  // A new Saudi company gets its books when its pack is set, so it can invoice at once. A failure here
+  // doesn't undo the save: Finance → Chart of accounts has a button that does the same.
+  if (typeof body.pack === 'string' && !isMercon() && res.statusCode < 400) {
+    const s = await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { enabledModules: true, defaultCountryCode: true } });
+    if (s?.enabledModules.includes('finance') && s.defaultCountryCode.toUpperCase() === 'SA') {
+      await createStarterBooks().catch((err) => { if (err?.code !== 'BOOKS_EXIST') logger.error({ err }, '[platform] starter books failed'); });
+    }
+  }
 };
 
 // ─── Plan and trial ───────────────────────────────────────────────────────────

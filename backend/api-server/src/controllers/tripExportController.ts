@@ -33,6 +33,7 @@ import {
   computeTripBaseBilling,
   computeTripBalance,
 } from '../utils/tripFinancials';
+import { companyText, isMercon } from '../utils/companyIdentity';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -208,7 +209,7 @@ function getCarrierLabel(t: any): string {
   if (t.is_third_party) {
     return t.subcontract?.provider?.name || t.thirdPartyProvider?.name || t.carrier_name || '3PL Provider';
   }
-  return t.carrier_name ?? 'MERCON LOGISTICS';
+  return t.carrier_name ?? companyText('MERCON LOGISTICS', null);
 }
 
 // ─── Column headers per export type ──────────────────────────────────────────
@@ -461,7 +462,7 @@ function buildFilename(type: string, format: string): string {
   const slug = type.replace(/-/g, '_');
   const date = new Date().toISOString().slice(0, 10);
   const ext = format === 'csv' ? 'csv' : 'xlsx';
-  return `MERCON_trips_${slug}_${date}.${ext}`;
+  return `${isMercon() ? 'MERCON_' : ''}trips_${slug}_${date}.${ext}`;
 }
 
 // ─── CSV cell escaper ─────────────────────────────────────────────────────────

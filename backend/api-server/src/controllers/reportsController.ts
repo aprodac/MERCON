@@ -5,6 +5,7 @@ import { prisma } from '../db';
 import { TripStatus, DriverStatus, AssetStatus } from '@prisma/client';
 import { getEnabledModules } from './settingsController';
 import { computeTripChargesTotal } from '../utils/tripFinancials';
+import { companyText } from '../utils/companyIdentity';
 
 /* ─── Dashboard summary KPIs ──────────────────────────────────────────────── */
 export const getSummary = async (req: Request, res: Response) => {
@@ -404,7 +405,7 @@ export const getCustomReport = async (req: Request, res: Response) => {
             driver_phone: t.driver?.phone_primary || 'N/A',
             vehicle: t.vehicle?.plate_number || 'N/A',
             vehicle_type: vehicleTypeLabel,
-            carrier_name: t.carrier_name || 'MERCON LOGISTICS',
+            carrier_name: t.carrier_name || companyText('MERCON LOGISTICS', null),
             customer: t.customer?.name || 'N/A',
             receiver: dutyStopName(dropoff?.location_name)?.place || dropoff?.location_name || dropoff?.location_address || 'N/A',
             total_charges: chargesTotal,
@@ -415,7 +416,7 @@ export const getCustomReport = async (req: Request, res: Response) => {
             trip_charges: driverCharge,
             driver_charge: driverCharge,
             balance_amount: balance,
-            company_name: t.customer?.name || 'MERCON',
+            company_name: t.customer?.name || companyText('MERCON', null),
             status: t.status,
             is_post_trip_settled: t.is_post_trip_settled
           };

@@ -36,6 +36,7 @@ import { CustomerInvoiceFields } from '@/components/customers/CustomerInvoiceFie
 import { invoiceDetailErrors, invoiceDetailsOf, invoiceDetailsPayload, type CustomerInvoiceErrors } from '@/lib/customerInvoiceDetails';
 import { useFormKeyboardShortcuts } from '@/hooks/useFormKeyboardShortcuts';
 import { KbdBadge } from '@/components/ui/KbdBadge';
+import { driverApp } from '@/lib/company';
 
 export interface ContactPerson {
   id: string;
@@ -387,7 +388,7 @@ export default function EditCustomerPage() {
                           <SelectValue placeholder="Select workflow..." />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="NATIVE">MERCON Driver app</SelectItem>
+                          <SelectItem value="NATIVE">{driverApp()}</SelectItem>
                           <SelectItem value="EXTERNAL_APP">External Customer App</SelectItem>
                         </SelectContent>
                       </Select>

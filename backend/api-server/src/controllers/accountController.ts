@@ -2,6 +2,9 @@ import { Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
+import { AccountingError } from '../utils/accountingEngine';
+import { createStarterBooks } from '../services/starterBooks';
+import { logAuditEvent } from '../services/auditService';
 
 const createAccountSchema = z.object({
   account_code: z.string().min(1, 'Account code is required'),
@@ -298,5 +301,18 @@ export const deleteAccount = async (req: Request, res: Response) => {
   } catch (error: any) {
     logger.error({ err: error }, 'Failed to delete account');
     return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: error.message } });
+  }
+};
+
+/** POST /accounts/starter (Admin): the ready-made books for a Saudi company with no accounts yet. */
+export const createStarterAccounts = async (req: Request, res: Response) => {
+  try {
+    const made = await createStarterBooks((req as any).user?.id);
+    await logAuditEvent({ req, action: 'STARTER_BOOKS_CREATED', entityType: 'Account', metadata: made });
+    res.status(201).json({ success: true, data: made });
+  } catch (error: any) {
+    if (error instanceof AccountingError) return res.status(error.statusCode).json({ success: false, error: { code: error.code, message: error.message } });
+    logger.error({ err: error }, 'Failed to create the starter books');
+    return res.status(500).json({ success: false, error: { code: 'SERVER_ERROR', message: 'Could not set up the accounts' } });
   }
 };

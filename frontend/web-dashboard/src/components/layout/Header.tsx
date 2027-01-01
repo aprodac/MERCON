@@ -48,6 +48,7 @@ import FeedbackCount from '@/components/feedback/FeedbackCount';
 import { openFeedback } from '@/lib/feedback/feedback';
 import HelpButton from '@/components/learning/HelpButton';
 import PinnedBar from './PinnedBar';
+import { companyShort } from '@/lib/company';
 
 interface HeaderProps {
   title?: string;
@@ -271,7 +272,7 @@ export default function Header({ title, icon, breadcrumb, hideBackButton, onBack
             ) : null}
             <div className="min-w-0">
               <p className="text-base sm:text-lg font-black text-slate-900 dark:text-slate-100 truncate leading-tight">
-                {title || 'MERCON'}
+                {title || companyShort()}
               </p>
               {breadcrumb && (
                 <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate leading-tight">{breadcrumb}</p>

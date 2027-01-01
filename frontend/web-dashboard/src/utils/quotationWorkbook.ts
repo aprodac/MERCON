@@ -3,6 +3,7 @@ import { formatQuotationRef, type QuotationTransitLeg } from '@mercon/shared-typ
 import type { Quotation, SurchargeRule } from '@/services/quotationService';
 import { isMonthlyQuotation, quotationOffLabel, quotationStopNames } from '@/components/quotations/QuotationRouteMatrix';
 import { cur } from '@/lib/currency';
+import { companyName, companyShort } from '@/lib/company';
 
 /** Same look as the other MERCON exports (exportUtils): orange header row, slate text, zebra rows. */
 const C = {
@@ -106,7 +107,7 @@ function addCustomerSheet(wb: ExcelJS.Workbook, sheetName: string, c: CustomerQu
   ws.getRow(1).height = 26;
   ws.mergeCells(2, 1, 2, cols);
   Object.assign(ws.getCell(2, 1), {
-    value: `Quotations · ${qs.length} total · ${qs.length - monthly} per trip · ${monthly} monthly · ${withPay} with driver pay · exported ${exportedAt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} from MERCON`,
+    value: `Quotations · ${qs.length} total · ${qs.length - monthly} per trip · ${monthly} monthly · ${withPay} with driver pay · exported ${exportedAt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} from ${companyShort()}`,
     font: { name: 'Calibri', size: 10, italic: true, color: { argb: C.subtle } },
   });
   ws.getRow(3).height = 6;
@@ -220,7 +221,7 @@ function addCustomerSheet(wb: ExcelJS.Workbook, sheetName: string, c: CustomerQu
  */
 export function buildQuotationWorkbook(customers: CustomerQuotations[], exportedAt = new Date()): ExcelJS.Workbook {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'MERCON Logistics Platform';
+  wb.creator = `${companyName()} Platform`;
   wb.created = exportedAt;
 
   const list = customers.filter((c) => c.quotations.length > 0 || c.charges.length > 0).sort((a, b) => a.name.localeCompare(b.name));
@@ -234,7 +235,7 @@ export function buildQuotationWorkbook(customers: CustomerQuotations[], exported
     const widths = [36, 12, 10, 10, 15, 36, 14];
     widths.forEach((w, i) => { summary.getColumn(i + 1).width = w; });
     summary.mergeCells(1, 1, 1, heads.length);
-    Object.assign(summary.getCell(1, 1), { value: 'MERCON quotations', font: { name: 'Calibri', size: 16, bold: true, color: { argb: C.ink } } });
+    Object.assign(summary.getCell(1, 1), { value: `${companyShort()} quotations`, font: { name: 'Calibri', size: 16, bold: true, color: { argb: C.ink } } });
     summary.getRow(1).height = 26;
     summary.mergeCells(2, 1, 2, heads.length);
     const total = list.reduce((n, c) => n + c.quotations.length, 0);

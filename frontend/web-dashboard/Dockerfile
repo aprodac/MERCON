@@ -58,6 +58,8 @@ RUN sed -e 's|<meta charset="UTF-8" />|&<!--# include virtual="/__og$request_uri
         -e 's|<link rel="preload" href="/login-bg.webp"[^>]*>|<link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />|' \
       /usr/share/nginx/html/index.html > /usr/share/nginx/html/track.html \
  && grep -q '__og' /usr/share/nginx/html/track.html
+# At start, on another company's server: takes Mercon's title and import files out (see the script)
+COPY frontend/web-dashboard/docker/40-company.sh /docker-entrypoint.d/40-company.sh
 # Expose port 80
 EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]

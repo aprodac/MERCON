@@ -10,7 +10,7 @@ import { AccountsTab, AddAccountDialog, type Made } from '../accounts';
 import { PlanTab } from './PlanTab';
 import { DemoTab } from './DemoTab';
 import { Page, can, useMe } from '../App';
-import { BrandForm, BrandPreview, type BrandDraft } from '../brand';
+import { BrandForm, BrandPreview, numbersOk, type BrandDraft } from '../brand';
 import { ActivityList } from './ActivityPage';
 import { Button, Card, CompanyLogo, Dialog, Field, Pill, STATUS_TONE, Tabs, ago, cn, health, inputCls, useToast, when } from '../ui';
 
@@ -239,6 +239,7 @@ function BrandingTab({ c }: { c: Company }) {
   const editable = can.editCompanySettings(me) && !!st;
   const current: BrandDraft = useMemo(() => ({
     appName: st?.branding?.app_name ?? st?.company.name ?? '', legalName: st?.branding?.legal_name ?? st?.company.legal_name ?? '',
+    vat: st?.branding?.vat_number ?? '', cr: st?.branding?.cr_number ?? '',
     color: (st?.branding?.primary_color ?? '#FD4D03').toUpperCase(), logo: logoSrc(c, st?.branding?.logo_url),
   }), [st, c]);
   const [brand, setBrand] = useState<BrandDraft>(current);
@@ -256,6 +257,8 @@ function BrandingTab({ c }: { c: Company }) {
   const saveBrand = () => save.mutate({
     appName: brand.appName.trim(), primaryColor: brand.color.toUpperCase(),
     ...(brand.legalName.trim() ? { companyLegalName: brand.legalName.trim() } : {}),
+    ...(brand.vat.trim() !== current.vat ? { vatNumber: brand.vat.trim() || null } : {}),
+    ...(brand.cr.trim() !== current.cr ? { crNumber: brand.cr.trim() || null } : {}),
     // Only send the logo when it changed (an unchanged one comes back as a link to their server).
     ...(brand.logo !== current.logo ? { logoUrl: brand.logo } : {}),
   });
@@ -268,7 +271,7 @@ function BrandingTab({ c }: { c: Company }) {
           <BrandForm value={brand} onChange={setBrand} disabled={!editable} />
           {editable && (
             <div className="flex gap-2">
-              <Button onClick={saveBrand} busy={save.isPending} disabled={!dirtyBrand || !brand.appName.trim() || !/^#[0-9a-fA-F]{6}$/.test(brand.color)}>Save brand</Button>
+              <Button onClick={saveBrand} busy={save.isPending} disabled={!dirtyBrand || !brand.appName.trim() || !/^#[0-9a-fA-F]{6}$/.test(brand.color) || !numbersOk(brand)}>Save brand</Button>
               {dirtyBrand && <Button kind="ghost" onClick={() => setBrand(current)}>Discard</Button>}
             </div>
           )}

@@ -21,6 +21,7 @@ export type { TransitRow, TransitSummary, TransitGroup, TransitGroupBy, TransitS
 import { prisma } from '../../db';
 import { deploymentTimezone } from '../sameDayTrips';
 import { inlineImageLink, type InlineImageKind } from '../inlineImages';
+import { companyText } from '../../utils/companyIdentity';
 
 /** Upper bound on trips pulled into memory for one report. */
 const MAX_TRIPS = 5000;
@@ -336,7 +337,7 @@ export async function loadTransitDelayReport(q: TransitQuery): Promise<TransitRe
   const tz = await deploymentTimezone();
   const { start, end } = parseRange(q, tz);
   const settings = await prisma.settings.findUnique({ where: { id: 'singleton' }, select: { companyLegalName: true } });
-  const companyName = settings?.companyLegalName || 'MERCON Logistics';
+  const companyName = settings?.companyLegalName || companyText('MERCON Logistics', null);
 
   const inWindow = { gte: start, lte: end };
   const trips = await prisma.trip.findMany({

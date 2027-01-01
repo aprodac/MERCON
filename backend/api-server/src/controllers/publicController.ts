@@ -2,10 +2,12 @@ import { Request, Response } from 'express';
 import { prisma } from '../db';
 import { logger } from '../utils/logger';
 import { firstName, resolveTripToken } from '../services/tracking/customerTracking';
+import { isMercon } from '../utils/companyIdentity';
 
+const who = isMercon() ? 'MERCON' : 'the office';
 const GALLERY_GONE = {
-  replaced: 'This link is no longer valid. Ask MERCON for a new one.',
-  expired: 'This link has expired. Ask MERCON for a new one.',
+  replaced: `This link is no longer valid. Ask ${who} for a new one.`,
+  expired: `This link has expired. Ask ${who} for a new one.`,
   cancelled: 'This trip was cancelled.',
   disabled: "Photos aren't available for this shipment.",
 } as const;

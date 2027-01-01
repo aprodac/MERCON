@@ -21,9 +21,10 @@ import { PAYROLL_ACCOUNTS, PAYROLL_ACCOUNT_KEYS, checkPayrollAccounts, getPayrol
 import { renderPayslips } from '../services/payroll/payslipPdf';
 import { dayNumber, dayString, localDay } from '../services/vehicleFinancials/engine';
 import { AccountingError } from '../utils/accountingEngine';
-import { withLetterhead } from '../utils/merconLetterhead';
+import { letterheadColor, withLetterhead } from '../utils/merconLetterhead';
 import { generateRefId } from '../utils/refId';
 import { logger } from '../utils/logger';
+import { settingsDefaults } from '../utils/companyIdentity';
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
 /** Returned by a handler that is already writing its own answer (a PDF). */
@@ -439,7 +440,7 @@ export const payslipsPdf = payroll('make the payslips', async (req, res) => {
   if (run.status === 'Draft') throw new AccountingError('Approve the payroll first: a draft has no payslips.', 'NOT_APPROVED', 409);
   const s = await prisma.settings.findUnique({ where: { id: 'singleton' } });
   const company = withLetterhead({
-    nameEn: s?.companyLegalName ?? 'MERCON', nameAr: s?.companyNameAr ?? null, vatNumber: s?.vatNumber ?? null, crNumber: s?.crNumber ?? null, logoUrl: s?.logoUrl ?? null,
+    color: letterheadColor(s?.primaryColor), nameEn: s?.companyLegalName ?? settingsDefaults().companyLegalName, nameAr: s?.companyNameAr ?? null, vatNumber: s?.vatNumber ?? null, crNumber: s?.crNumber ?? null, logoUrl: s?.logoUrl ?? null,
     headerUrl: null, footerUrl: null, stampUrl: null, address: s?.companyAddress ?? null, phone: null, email: null, website: null,
   });
   const [y, m] = run.month.split('-').map(Number);

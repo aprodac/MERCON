@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { parseSheet, ParsedSheet } from '@/utils/importUtils';
 import { cn } from '@/lib/utils';
+import { companyShort } from '@/lib/company';
 
 export interface ImportRowResult {
   row: number;
@@ -139,7 +140,7 @@ export default function ExcelImportDialog({
           <DialogDescription className="text-xs">
             {summary
               ? 'Import finished.'
-              : 'Upload the completed MERCON template. You\'ll see what it contains before anything is saved.'}
+              : `Upload the completed ${companyShort()} template. You'll see what it contains before anything is saved.`}
           </DialogDescription>
         </DialogHeader>
 

@@ -3,6 +3,7 @@ import { Check, Navigation, Truck, MapPin, Flag, Clock } from 'lucide-react';
 import { formatInDeploymentTz } from '@/lib/datetime';
 import { cn } from '@/lib/utils';
 import { isRoundTrip as checkIsRoundTrip, parseTripRouteNodes, getTimelineProgress, getTimelineVehiclePosition, timelineStopRole, STOP_ROLE_COLORS, type StopRole } from '@mercon/shared-types';
+import { truckImage } from '@/lib/company';
 
 interface VisualRouteProgressProps {
   stops: any[];
@@ -268,8 +269,8 @@ export default function VisualRouteProgress({ stops, tz, tripStatus, hideBadges,
                 )}
 
                 <img
-                  src="/mercon_truck_3d.png"
-                  alt="MERCON Logistics Truck"
+                  src={truckImage()}
+                  alt=""
                   className={cn(
                     "h-10 sm:h-12 w-auto object-contain select-none pointer-events-none z-40 relative drop-shadow-md",
                     !isTripFullyCompleted && (

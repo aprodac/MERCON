@@ -3,6 +3,7 @@ import { AlertTriangle, RotateCcw, Home, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { isChunkLoadError } from '@/utils/lazyWithRetry';
 import { errorConsoleService } from '@/services/errorConsoleService';
+import { companyShort } from '@/lib/company';
 
 interface Props {
   children: ReactNode;
@@ -84,7 +85,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
           <p className="text-xs text-slate-500 dark:text-slate-400 mb-6 leading-relaxed">
             {isChunkError
-              ? 'A new update of MERCON has been published or your connection was temporarily lost. Please refresh to load the latest version.'
+              ? `A new update of ${companyShort()} has been published or your connection was temporarily lost. Please refresh to load the latest version.`
               : 'An unexpected error occurred while loading this view. You can reload this section or navigate back to the overview.'}
           </p>
 

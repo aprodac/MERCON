@@ -23,6 +23,7 @@ import {
 import { authStore } from '@/store/authStore';
 import { tripService } from '@/services/tripService';
 import { useDeploymentTimezone } from '@/lib/datetime';
+import { companyShort } from '@/lib/company';
 
 /** "Good evening" by the hour in the deployment timezone. */
 function greetingIn(tz: string): string {
@@ -60,7 +61,7 @@ export default function DashboardPage() {
   const [inbox, setInbox] = useState<{ open: boolean; tab: InboxTab; nonce: number }>({ open: false, tab: 'updates', nonce: 0 });
 
   const user = authStore.getUser();
-  const userName = user?.name ? user.name.split(' ')[0] : 'Mercon';
+  const userName = user?.name ? user.name.split(' ')[0] : companyShort();
 
   // The inbox's "no driver or truck" alerts read the trip list.
   const { data: tripsRes } = useQuery({

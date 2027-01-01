@@ -30,6 +30,7 @@ import { parseNaturalLanguageQuery } from '@/utils/askMerconParser';
 import { ScheduleReportModal } from '@/components/report-builder/ScheduleReportModal';
 import { downloadCSV } from '@/utils/exportUtils';
 import { useDeploymentTimezone, formatInDeploymentTz } from '@/lib/datetime';
+import { isMercon } from '@/lib/company';
 
 export default function ReportBuilderLandingPage() {
   const navigate = useNavigate();
@@ -265,7 +266,7 @@ export default function ReportBuilderLandingPage() {
                   NL Query
                 </Badge>
               </div>
-              <CardTitle className="text-base font-bold text-slate-900">Ask Mercon Assistant</CardTitle>
+              <CardTitle className="text-base font-bold text-slate-900">{isMercon() ? 'Ask Mercon Assistant' : 'Ask the assistant'}</CardTitle>
               <CardDescription className="text-xs text-slate-600 leading-relaxed mt-1">
                 Type your request in plain natural language (e.g. "driver revenue this month").
               </CardDescription>
@@ -287,7 +288,7 @@ export default function ReportBuilderLandingPage() {
                 disabled={!nlQuery.trim()}
                 onClick={() => handleAskMercon()}
               >
-                Ask Mercon <Sparkles className="w-3.5 h-3.5" />
+                {isMercon() ? 'Ask Mercon' : 'Ask'} <Sparkles className="w-3.5 h-3.5" />
               </Button>
             </CardFooter>
           </Card>

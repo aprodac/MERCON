@@ -18,6 +18,7 @@ import { financeService } from '@/services/financeService';
 import { ReversePaymentDialog, type PaymentToReverse } from '@/components/finance/payments/ReversePaymentDialog';
 import type { Bill, BillStatus, Account } from '@mercon/shared-types';
 import { cur } from '@/lib/currency';
+import { companyName } from '@/lib/company';
 
 const STATUS_BADGES: Record<BillStatus, string> = {
   Draft: 'bg-amber-500/10 text-amber-700 dark:text-amber-300 ring-1 ring-inset ring-amber-600/20 text-amber-700 border-amber-200',
@@ -289,7 +290,7 @@ export default function BillsPage() {
           description="Choose your export preferences and columns."
           fileNamePrefix="bills_ledger"
           sheetName="Bills"
-          subtitle="MERCON Logistics Bills Ledger"
+          subtitle={`${companyName()} Bills Ledger`}
           filteredData={bills}
           columns={BILLS_EXPORT_COLUMNS}
           formats={['xlsx', 'pdf']}

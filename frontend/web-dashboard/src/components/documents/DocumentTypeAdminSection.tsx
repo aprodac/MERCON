@@ -11,6 +11,7 @@ import Btn from '@/components/ui/Btn';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import { documentTypeService, type DocumentType, type DocOwnerType, type DocRequirement } from '@/services/documentTypeService';
 import { matchesSearch } from '@/lib/search';
+import { companyShort } from '@/lib/company';
 
 const OWNER_TYPES: DocOwnerType[] = ['Driver', 'Vehicle', 'Trip', 'Customer', 'Company', 'Other'];
 const REQUIREMENTS: DocRequirement[] = ['MANDATORY', 'OPTIONAL', 'DISABLED'];
@@ -128,7 +129,7 @@ export default function DocumentTypeAdminSection() {
                 Document Type Configuration & Requirements
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Defines required documents for Vehicles, Drivers, Operations & Company entities. Mandatory types drive compliance checklists automatically across MERCON.
+                Defines required documents for Vehicles, Drivers, Operations & Company entities. Mandatory types drive compliance checklists automatically across {companyShort()}.
               </p>
             </div>
           </div>

@@ -30,6 +30,9 @@ import LoginPage         from '@/pages/auth/LoginPage';
 import ForgotPasswordPage from '@/pages/auth/ForgotPasswordPage';
 import SupportLoginPage from '@/pages/auth/SupportLoginPage';
 import InviteWelcomePage from '@/pages/auth/InviteWelcomePage';
+import { companyShort } from '@/lib/company';
+import { useCompany } from '@/hooks/useBranding';
+import CompanyLogo from '@/components/ui/CompanyLogo';
 
 /* ─── Protected pages (lazy with automatic chunk retry) ──────────────────── */
 const DashboardPage           = lazyWithRetry(() => import('@/pages/dashboard/DashboardPage'));
@@ -212,12 +215,13 @@ function QuotationIdRedirect() {
 
 /** Anything that isn't a customer link, on the customer-links address. */
 function LinkNotFound() {
+  const company = companyShort(useCompany());
   return (
     <main className="grid min-h-[100dvh] place-items-center bg-white px-6 text-center" style={{ colorScheme: 'light' }}>
       <div className="max-w-sm">
-        <img src="/mercon-mark.webp" alt="MERCON" className="mx-auto h-10 w-auto" />
+        <CompanyLogo mercon="/mercon-mark.webp" className="mx-auto h-10 w-auto" />
         <h1 className="mt-6 text-xl font-bold text-[#2d2b2c]">This page isn't available</h1>
-        <p className="mt-2 text-sm leading-relaxed text-[#6e6a6b]">Open the full tracking link you were sent on WhatsApp. If it stopped working, ask MERCON for a new one.</p>
+        <p className="mt-2 text-sm leading-relaxed text-[#6e6a6b]">Open the full tracking link you were sent on WhatsApp. If it stopped working, ask {company} for a new one.</p>
       </div>
     </main>
   );

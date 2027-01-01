@@ -69,6 +69,7 @@ export interface ChargeReviewTrip {
 
 export type { CustomerChargeHabit } from '@mercon/shared-types';
 import type { CustomerChargeHabit } from '@mercon/shared-types';
+import { companyFilePrefix } from '@/lib/company';
 
 export type DriverTripRole = 'PRIMARY' | 'CO_DRIVER' | 'RELIEVER';
 export type AssignmentEntityType = 'DRIVER' | 'VEHICLE';
@@ -974,7 +975,7 @@ export async function downloadTripExport(params: TripExportParams): Promise<{ bl
   // Try to extract the filename from Content-Disposition header
   const contentDisp: string = response.headers['content-disposition'] ?? '';
   const match = contentDisp.match(/filename="([^"]+)"/);
-  const filename = match ? match[1] : `MERCON_trips_${params.type}_export.${params.format}`;
+  const filename = match ? match[1] : `${companyFilePrefix()}trips_${params.type}_export.${params.format}`;
 
   return { blob: response.data as Blob, filename };
 }

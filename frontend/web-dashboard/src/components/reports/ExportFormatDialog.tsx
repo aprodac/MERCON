@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import TemplateMappingEditor from '@/components/reports/TemplateMappingEditor';
 import { cn } from '@/lib/utils';
 import { firstGuess, reportTemplateService, type ReportTemplateSummary, type TemplateInspection } from '@/services/reportTemplateService';
+import { companyShort } from '@/lib/company';
 
 export const exportFormatsKey = (customerId: string) => ['report-templates', customerId];
 
@@ -184,7 +185,7 @@ export default function ExportFormatDialog({
             <span className="truncate text-xs font-normal text-slate-400">· {customerName}</span>
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Map {customerName}’s Excel columns to MERCON {REPORT_SOURCE_LABELS[source].toLowerCase()} fields.
+            Map {customerName}’s Excel columns to {companyShort()} {REPORT_SOURCE_LABELS[source].toLowerCase()} fields.
           </DialogDescription>
         </DialogHeader>
 

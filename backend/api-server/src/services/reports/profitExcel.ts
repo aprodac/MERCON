@@ -3,6 +3,7 @@
  */
 import ExcelJS from 'exceljs';
 import type { customerProfit, driverProfit, routeProfit, tripProfit, truckProfit } from './profitReports';
+import { companyText } from '../../utils/companyIdentity';
 
 const BRAND = 'FFE5533F';
 const LOSS = 'FFFBE3DF';
@@ -26,7 +27,7 @@ const p = (v: number | null) => (v == null ? null : v / 100);
 
 export async function profitWorkbook(kind: 'customers' | 'trucks' | 'routes' | 'drivers' | 'trips', data: any): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'MERCON';
+  wb.creator = companyText('MERCON', null, 'Operations Platform');
   if (kind === 'customers') {
     const d = data as Awaited<ReturnType<typeof customerProfit>>;
     sheet(wb, 'Profit by customer', [

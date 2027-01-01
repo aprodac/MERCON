@@ -4,17 +4,14 @@ import { DEFAULT_MODULE_KEYS, COMMON_TIMEZONES, FEATURE_KEYS, MODULE_KEYS, check
 import { AccountingError } from '../utils/accountingEngine';
 import { saveAdvanceAccounts } from '../services/advanceAccounts';
 import { logAuditEvent } from '../services/auditService';
+import { isMercon, settingsDefaults } from '../utils/companyIdentity';
 
 const SINGLETON_ID = 'singleton';
 
 const DEFAULT_SETTINGS = {
   id: SINGLETON_ID,
-  appName: 'MERCON Operator Platform',
-  companyLegalName: 'MERCON Operations Ltd.',
-  vatNumber: '312709215800003',
-  crNumber: '1009152862',
+  ...settingsDefaults(),
   logoUrl: null,
-  primaryColor: '#E8450F',
   timezone: 'Asia/Riyadh',
   defaultCountryCode: 'SA',
   defaultCountryDialCode: '+966',
@@ -35,9 +32,9 @@ const DEFAULT_SETTINGS = {
 export async function getCompanyLegalName(): Promise<string> {
   try {
     const settings = await getOrCreateSettings();
-    return settings?.companyLegalName || 'MERCON Operations Ltd.';
+    return settings?.companyLegalName || DEFAULT_SETTINGS.companyLegalName;
   } catch {
-    return 'MERCON Operations Ltd.';
+    return DEFAULT_SETTINGS.companyLegalName;
   }
 }
 
@@ -84,8 +81,7 @@ async function getOrCreateSettings() {
         enabledModules: [...DEFAULT_MODULE_KEYS], knownModules: [...MODULE_KEYS], 
         hiddenModules: [], 
         defaultRedirectModule: 'quotations',
-        vatNumber: '312709215800003',
-        crNumber: '1009152862'
+        ...settingsDefaults(),
       },
     });
   } catch (err: any) {
@@ -101,6 +97,7 @@ export const getPublicSettings = async (_req: Request, res: Response) => {
     return res.json({
       success: true,
       data: {
+        is_mercon: isMercon(),
         appName: settings.appName,
         companyLegalName: settings.companyLegalName,
         vatNumber: settings.vatNumber,
@@ -121,6 +118,7 @@ export const getPublicSettings = async (_req: Request, res: Response) => {
     return res.json({
       success: true,
       data: {
+        is_mercon: isMercon(),
         appName: DEFAULT_SETTINGS.appName,
         companyLegalName: DEFAULT_SETTINGS.companyLegalName,
         vatNumber: DEFAULT_SETTINGS.vatNumber,

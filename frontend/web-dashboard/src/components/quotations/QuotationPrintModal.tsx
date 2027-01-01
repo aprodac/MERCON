@@ -8,6 +8,12 @@ import {
 import { Button } from '@/components/ui/button';
 import { Printer, Download, X, FileText } from 'lucide-react';
 import { cur } from '@/lib/currency';
+import { useQuery } from '@tanstack/react-query';
+import { MERCON_CR_NUMBER, MERCON_VAT_NUMBER } from '@mercon/shared-types';
+import { useCompany } from '@/hooks/useBranding';
+import { companyName } from '@/lib/company';
+import { resolveFileUrl } from '@/lib/documents';
+import { settingsService } from '@/services/settingsService';
 
 interface QuotationPrintLineItem {
   originName?: string;
@@ -80,6 +86,10 @@ export function QuotationPrintModal({
     };
   }, [lineItems]);
 
+  const company = useCompany();
+  // VAT, CR and Arabic name for the printed header; Mercon's are fixed text
+  const { data: details } = useQuery({ queryKey: ['settings'], queryFn: settingsService.get, enabled: isOpen && !company.mercon, staleTime: 5 * 60_000 });
+
   const handlePrint = () => {
     window.print();
   };
@@ -135,42 +145,42 @@ export function QuotationPrintModal({
                 {/* Arabic Title */}
                 <div className="text-right">
                   <h1 className="text-base font-black text-slate-900 leading-tight">
-                    شركة ميركون
+                    {company.mercon ? 'شركة ميركون' : (details as { companyNameAr?: string | null } | undefined)?.companyNameAr}
                   </h1>
-                  <p className="text-[11px] font-bold text-slate-700">
+                  {company.mercon && <p className="text-[11px] font-bold text-slate-700">
                     للخدمات اللوجستية
-                  </p>
+                  </p>}
                 </div>
 
                 {/* Center MERCON Logo */}
                 <div className="flex flex-col items-center">
-                  <img
-                    src="/invoice-logo.png"
-                    alt="MERCON Logo"
+                  {(company.mercon || company.logoUrl) && <img
+                    src={company.mercon ? '/invoice-logo.png' : resolveFileUrl(company.logoUrl!)}
+                    alt={`${companyName(company)} logo`}
                     className="h-14 w-auto object-contain"
                     onError={(e) => {
                       (e.target as HTMLElement).style.display = 'none';
                     }}
-                  />
-                  <span className="text-[10px] font-black tracking-widest text-[#FA634E] uppercase mt-1">
+                  />}
+                  {company.mercon && <span className="text-[10px] font-black tracking-widest text-[#FA634E] uppercase mt-1">
                     MERCON LOGISTICS
-                  </span>
+                  </span>}
                 </div>
 
                 {/* English Title */}
                 <div className="text-left">
                   <h1 className="text-base font-black text-[#FA634E] tracking-tight leading-tight">
-                    MERCON LOGISTICS
+                    {companyName(company).toUpperCase()}
                   </h1>
-                  <p className="text-[11px] font-bold text-slate-800 tracking-wider">
+                  {company.mercon && <p className="text-[11px] font-bold text-slate-800 tracking-wider">
                     SERVICES COMPANY
-                  </p>
+                  </p>}
                 </div>
               </div>
 
               {/* Sub-header C.R & VAT NO. */}
               <div className="text-center text-[10px] font-mono font-bold text-slate-700 pt-1 border-t border-slate-300">
-                C.R NO. 1009152862 | VAT NO.312709215800003
+                {company.mercon ? `C.R NO. ${MERCON_CR_NUMBER} | VAT NO.${MERCON_VAT_NUMBER}` : [details?.crNumber && `C.R NO. ${details.crNumber}`, details?.vatNumber && `VAT NO. ${details.vatNumber}`].filter(Boolean).join(' | ')}
               </div>
             </div>
 
@@ -306,7 +316,7 @@ export function QuotationPrintModal({
             <div className="pt-8 border-t border-slate-300 flex justify-between text-[11px] font-bold text-slate-700">
               <div>
                 <p>Prepared By: ___________________</p>
-                <p className="text-[9px] font-normal text-slate-500 mt-1">MERCON Logistics Commercial Dept</p>
+                <p className="text-[9px] font-normal text-slate-500 mt-1">{companyName(company)} Commercial Dept</p>
               </div>
               <div className="text-right">
                 <p>Customer Acceptance: ___________________</p>

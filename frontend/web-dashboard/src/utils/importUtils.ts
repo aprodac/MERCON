@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { companyShort } from '@/lib/company';
 
 /**
  * Reads the fleet import workbooks in the browser, so the operator sees exactly
@@ -191,7 +192,7 @@ export async function parseSheet(
 
   if (headerRowIdx === null) {
     throw new Error(
-      `Couldn't find the column headers on sheet "${targetSheetName}". Use the MERCON template, or check the header row wasn't deleted.`
+      `Couldn't find the column headers on sheet "${targetSheetName}". Use the ${companyShort()} template, or check the header row wasn't deleted.`
     );
   }
 
