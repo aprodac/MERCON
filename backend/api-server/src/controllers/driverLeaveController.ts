@@ -15,6 +15,7 @@ import { deploymentTimezone } from '../services/sameDayTrips';
 import {
   dateOf, dayOf, daysBetween, eachDay, isDay, leaveLabel, overlaps, rangeText, tripDaySpan, tripsDuringLeave,
 } from '../services/driverLeave';
+import { syncDriverLeave } from '../services/payroll/driverLeaveSync';
 
 const day = z.string().refine(isDay, 'Use a date like 2026-12-03');
 const note = z.string().trim().max(500).optional().nullable();
@@ -263,6 +264,7 @@ export const createLeave = async (req: Request, res: Response) => {
       },
       include: { driver: { select: driverSelect } },
     });
+    await syncDriverLeave(made.id, by);
     if (b.approve) await tellDriver(made, 'Leave approved', `${leaveLabel(made.type)} ${rangeText(b.start_date, b.end_date)} is in your schedule.`);
     const trips = await tripsDuringLeave(made.driverId, b.start_date, b.end_date);
     res.status(201).json({ success: true, data: present(made, { trips }) });
@@ -293,6 +295,7 @@ export const updateLeave = async (req: Request, res: Response) => {
       },
       include: { driver: { select: driverSelect } },
     });
+    await syncDriverLeave(saved.id, userId(req));
     const moved = from !== dayOf(l.start_date) || to !== dayOf(l.end_date);
     if (moved && l.status === 'Approved') await tellDriver(saved, 'Leave changed', `Your ${leaveLabel(saved.type).toLowerCase()} is now ${rangeText(from, to)}.`);
     res.json({ success: true, data: present(saved, { trips: await tripsDuringLeave(saved.driverId, from, to) }) });
@@ -315,6 +318,7 @@ export const decideLeave = (decision: 'Approved' | 'Rejected') => async (req: Re
       data: { status: decision, decision_note: b.note || null, decided_by: userId(req), decided_at: new Date(), updated_by: userId(req) },
       include: { driver: { select: driverSelect } },
     });
+    await syncDriverLeave(saved.id, userId(req));
     const range = rangeText(dayOf(saved.start_date), dayOf(saved.end_date));
     await tellDriver(saved,
       decision === 'Approved' ? 'Leave approved' : 'Leave not approved',
@@ -338,6 +342,7 @@ export const cancelLeave = async (req: Request, res: Response) => {
       data: { status: DriverLeaveStatus.Cancelled, decision_note: b.note || l.decision_note, updated_by: userId(req) },
       include: { driver: { select: driverSelect } },
     });
+    await syncDriverLeave(saved.id, userId(req));
     await tellDriver(saved, 'Leave cancelled', `${leaveLabel(saved.type)} ${rangeText(dayOf(saved.start_date), dayOf(saved.end_date))} was cancelled by the office.${b.note ? ` ${b.note}` : ''}`);
     res.json({ success: true, data: present(saved) });
   } catch (error) {

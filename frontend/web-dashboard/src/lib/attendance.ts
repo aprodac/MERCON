@@ -7,7 +7,7 @@ export type SheetPerson = LeavePerson & AttendancePerson<Leave> & { tripOn: Map<
 export function sheetPerson(p: LeavePerson): SheetPerson {
   const tripOn = new Map<string, string[]>();
   for (const t of p.trips) tripOn.set(t.day, [...(tripOn.get(t.day) ?? []), t.ref ?? 'Trip']);
-  return { ...p, tripOn, worked_days: p.trips.filter((t) => t.started).map((t) => t.day) };
+  return { ...p, tripOn, worked_days: [...p.off_worked, ...p.trips.filter((t) => t.started).map((t) => t.day)] };
 }
 
 const LETTER: Record<LeaveType, string> = { Annual: 'L', Sick: 'S', Family: 'F', Hajj: 'H', Maternity: 'M', Unpaid: 'U', Absent: 'A' };
@@ -41,7 +41,7 @@ export const CELL_CLASS: Record<DayTone, string> = {
 
 export const SHEET_LEGEND: { tone: DayTone; mark: string; label: string }[] = [
   { tone: 'work', mark: '✓', label: 'At work' }, { tone: 'unpaid', mark: 'A', label: 'No pay' }, { tone: 'part', mark: '½', label: 'Part pay' },
-  { tone: 'paid', mark: 'L', label: 'Paid leave' }, { tone: 'off', mark: '–', label: 'Day off' }, { tone: 'offWorked', mark: '✓', label: 'Trip on a day off' },
+  { tone: 'paid', mark: 'L', label: 'Paid leave' }, { tone: 'off', mark: '–', label: 'Day off' }, { tone: 'offWorked', mark: '✓', label: 'Worked on a day off' },
 ];
 
 /** The choices when a day is marked. `pay` undefined: worked out when saved (sick pay follows the days already taken). */
@@ -54,6 +54,9 @@ export const MARKS: { id: string; label: string; type: LeaveType | null; pay?: n
   { id: 'unpaid', label: 'Unpaid leave', type: 'Unpaid', pay: 0, tone: 'unpaid', mark: 'U' },
 ];
 export type Mark = (typeof MARKS)[number];
+/** On a day off the first choice is that they came to work, and it can be taken back. */
+export const OFF_WORKED: Mark = { id: 'work', label: 'Worked on their day off', type: null, tone: 'offWorked', mark: '✓' };
+export const DAY_OFF: Mark = { id: 'off', label: 'Day off', type: null, tone: 'off', mark: '–' };
 
 /** The sheet as rows, for Excel and PDF. */
 export function sheetTable(people: SheetPerson[], days: string[], today: string) {
@@ -62,5 +65,5 @@ export function sheetTable(people: SheetPerson[], days: string[], today: string)
   const rows = people.map((p) => [p.ref_id ?? '', p.name, ...days.map((d) => code(p, d)), daysWorked(p, days, today), (p.pay?.days ?? 0) + (p.pay?.typed_days ?? 0), p.pay?.amount ?? 0]);
   return { heads, rows };
 }
-export const SHEET_KEY = 'P at work, A absent, ½ part day, L annual leave, S sick, U unpaid leave, F family, H Hajj, M maternity, O day off, W trip on a day off';
+export const SHEET_KEY = 'P at work, A absent, ½ part day, L annual leave, S sick, U unpaid leave, F family, H Hajj, M maternity, O day off, W worked on a day off';
 export const spanText = (from: string, to: string) => (from === to ? formatDate(from) : `${formatDate(from)} to ${formatDate(to)}`);

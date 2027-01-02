@@ -42,6 +42,7 @@ export function SettlementSheet({ person, today, onClose }: { person: ServicePer
       ...(typed.current.has('service') ? {} : { service: String(f.amount) }),
       ...(typed.current.has('leave') ? {} : { leave: String(Math.max(0, f.leave_left)) }),
       ...(typed.current.has('loan') ? {} : { loan: f.owes ? String(f.owes) : '' }),
+      ...(typed.current.has('off') ? {} : { off: f.charges ? String(f.charges) : '' }),
     }));
   }, [f]);
   const n = (k: keyof Money) => Number(v[k]) || 0;
@@ -95,7 +96,7 @@ export function SettlementSheet({ person, today, onClose }: { person: ServicePer
               </section>
               <section className="space-y-3">
                 <h3 className="text-sm font-semibold">Taken off</h3>
-                <div className="grid grid-cols-2 gap-3">{field('loan', 'Loans to take back', cur(), f.owes ? `They owe ${formatMoney(f.owes)}` : 'They owe nothing')}{field('off', 'Other', cur(), 'Damage, fines')}</div>
+                <div className="grid grid-cols-2 gap-3">{field('loan', 'Loans to take back', cur(), f.owes ? `They owe ${formatMoney(f.owes)}` : 'They owe nothing')}{field('off', 'Fines and other', cur(), f.charges ? `${formatMoney(f.charges)} in open fines and charges` : 'Damage, fines')}</div>
               </section>
               <div className="space-y-1"><Label htmlFor="st-note" className={fieldLabel}>Note</Label><Input id="st-note" value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Optional" className="h-9 text-sm" /></div>
             </>

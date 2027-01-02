@@ -5,6 +5,7 @@ import { LEAVING_REASONS, LEAVE_TYPES } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { logAuditEvent } from '../services/auditService';
 import { setAttendance } from '../services/payroll/attendance';
+import { addCharge, changeCharge, chargeOfExpense, listCharges, stopCharge } from '../services/payroll/charges';
 import { leaveOverview, removeLeave, saveLeave } from '../services/payroll/leave';
 import { cancelLoan, giveLoan, listLoans, savePlan } from '../services/payroll/loans';
 import { payrollReport } from '../services/payroll/reports';
@@ -32,7 +33,7 @@ export const deleteLeave = payroll('remove the leave', async (req) => {
 export const postAttendance = payroll('save the attendance', async (req) => {
   const change = z.object({
     employee_id: z.string().uuid(), from: isoDay, to: isoDay, type: z.enum(LEAVE_TYPES).nullable(),
-    pay_percent: z.coerce.number().int().min(0, 'Pay is 0 to 100%').max(100, 'Pay is 0 to 100%').optional(), note: text(300).optional(),
+    pay_percent: z.coerce.number().int().min(0, 'Pay is 0 to 100%').max(100, 'Pay is 0 to 100%').optional(), note: text(300).optional(), worked: z.boolean().optional(), driverLeaveId: z.string().uuid().optional(),
   });
   const { changes } = z.object({ changes: z.array(change).min(1, 'Choose at least one day').max(2000) }).parse(req.body);
   const r = await setAttendance(changes, userOf(req));
@@ -70,6 +71,27 @@ export const deleteLoan = payroll('cancel the loan', async (req) => {
   await log(req, 'EMPLOYEE_LOAN_CANCELLED', 'Advance', idOf(req));
 });
 
+/* ── Fines and charges ─────────────────────────────────────────────────── */
+
+const chargeBody = z.object({ employee_id: z.string().uuid('Choose the person'), expense_id: z.string().uuid().nullable().optional(), reason: z.string().trim().min(2, 'Write what it is for').max(120), date: isoDay, amount: above0, installment: above0, start_month: monthField });
+export const getCharges = payroll('load the fines and charges', listCharges);
+export const getExpenseCharge = payroll('load the charge', (req) => chargeOfExpense(idOf(req)));
+export const postCharge = payroll('save the charge', async (req, res) => {
+  const c = await addCharge(chargeBody.parse(req.body), userOf(req));
+  await log(req, 'SALARY_CHARGE_ADDED', 'SalaryCharge', c.id, { employeeId: c.employeeId, expenseId: c.expenseId });
+  res.status(201);
+  return { id: c.id };
+});
+export const putCharge = payroll('save the charge', async (req) => {
+  await changeCharge(idOf(req), chargeBody.pick({ reason: true, installment: true, start_month: true }).parse(req.body), userOf(req));
+  await log(req, 'SALARY_CHARGE_CHANGED', 'SalaryCharge', idOf(req));
+});
+export const deleteCharge = payroll('stop the charge', async (req) => {
+  const r = await stopCharge(idOf(req), userOf(req));
+  await log(req, r.removed ? 'SALARY_CHARGE_REMOVED' : 'SALARY_CHARGE_STOPPED', 'SalaryCharge', idOf(req));
+  return r;
+});
+
 /* ── End of service and final settlement ───────────────────────────────── */
 
 const reason = z.enum(LEAVING_REASONS);
@@ -83,7 +105,7 @@ export const postProvision = payroll('book the amount', async (req) => {
 export const getSettlementFigures = payroll('work out the settlement', async (req) => {
   const q = z.object({ last_day: isoDay, reason }).parse(req.query);
   const f = await settlementFigures(idOf(req), q.last_day, q.reason);
-  return { joined: f.joined, wage: f.wage, ...f.service, leave_left: f.leave.left, leave_opening: f.leave.opening, owes: f.owes };
+  return { joined: f.joined, wage: f.wage, ...f.service, leave_left: f.leave.left, leave_opening: f.leave.opening, owes: f.owes, charges: f.charges };
 });
 export const postSettlement = payroll('save the settlement', async (req, res) => {
   const b = z.object({ last_day: isoDay, reason, service_amount: money, leave_days: z.coerce.number().min(0).max(730), other_amount: money, deduction_amount: money, loan_amount: money, note: text(500) }).parse(req.body);

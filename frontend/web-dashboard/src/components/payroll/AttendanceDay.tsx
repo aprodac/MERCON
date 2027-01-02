@@ -24,7 +24,7 @@ export function AttendanceDay({ people, day, today, locked, pending, onMark, onP
             {trips && <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground" title="Has a trip this day"><Truck className="size-3.5" />{[...new Set(trips)][0]}</span>}
             <span className="flex gap-1 max-sm:w-full">
               {QUICK.map((m) => (
-                <button key={m.id} type="button" aria-pressed={on === m.id} aria-label={`${p.name}: ${SHORT[m.id]}`} disabled={pending || locked || (m.type === null && x.tone === 'off')} onClick={() => on !== m.id && onMark(p, m)}
+                <button key={m.id} type="button" aria-pressed={on === m.id} aria-label={`${p.name}: ${SHORT[m.id]}`} disabled={pending || locked || (m.type === null && x.tone === 'off' && day > today)} onClick={() => on !== m.id && onMark(p, m)}
                   className={cn('h-9 flex-1 whitespace-nowrap rounded-md border px-3 outline-none transition hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 sm:h-8', on === m.id && cn(CELL_CLASS[m.tone], 'border-transparent font-semibold'))}>{SHORT[m.id]}</button>
               ))}
               <button type="button" aria-label={`${p.name}: leave and more`} title="Leave and more" onClick={(e) => onPick([p.employee_id], day, e.currentTarget)} className="flex h-9 items-center rounded-md border px-2.5 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:h-8"><MoreHorizontal className="size-4" /></button>

@@ -10,7 +10,7 @@
 | Whole VPS snapshot | Hostinger snapshot (one at a time) | by hand before risky changes | 24 h | Hostinger account |
 
 Every nightly run also **restores its own dump** into a throwaway Postgres
-container (no network, data on tmpfs, removed afterwards). The run fails if
+container (no network, data in its own temporary volume, removed afterwards). The run fails if
 the restored table or migration count differs from production. The run summary
 shows the result.
 

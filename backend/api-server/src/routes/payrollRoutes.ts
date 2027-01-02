@@ -57,6 +57,12 @@ router.post('/loans', p.postLoan);
 router.put('/loans/:id/plan', p.putPlan);
 router.delete('/loans/:id', p.deleteLoan);
 
+router.get('/charges', p.getCharges);
+router.post('/charges', p.postCharge);
+router.put('/charges/:id', p.putCharge);
+router.delete('/charges/:id', p.deleteCharge);
+router.get('/expenses/:id/charge', p.getExpenseCharge);
+
 router.get('/service', p.getService);
 router.post('/service/provision', p.postProvision);
 router.get('/employees/:id/settlement', p.getSettlementFigures);

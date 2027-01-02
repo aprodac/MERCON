@@ -15,6 +15,7 @@ import { holdingAccounts } from '../../utils/advanceEngine';
 import { localDay } from '../vehicleFinancials/engine';
 import { balanceOf, leavePeople, type LeavePerson } from './leave';
 import { employeeName, giveBackAdvances, openAdvances, partyOf, postEntry, reverseEntry, takeBack, useAdvance, type Tx } from './runs';
+import { openCharges } from './charges';
 import { companyTz, salariesOf, serializePackage } from './salaries';
 import { getPayrollSettings } from './settings';
 
@@ -126,7 +127,8 @@ export async function settlementFigures(employeeId: string, lastDay: string, rea
   if (!wage) throw new AccountingError('Set a salary for this person first.', 'VALIDATION_ERROR', 400);
   const open = await openAdvances(db, [partyOf(e)]);
   const leave = balanceOf(e, lastDay)!;
-  return { e, open, wage, joined, service: endOfService({ joined, last_day: lastDay, monthly_wage: wage, reason }), leave, owes: payR2(open.reduce((t, a) => t + num(a.remaining_amount), 0)) };
+  const charges = await openCharges(db, e.id);
+  return { e, open, wage, joined, service: endOfService({ joined, last_day: lastDay, monthly_wage: wage, reason }), leave, owes: payR2(open.reduce((t, a) => t + num(a.remaining_amount), 0)), charges: payR2(charges.reduce((t, c) => t + c.remaining, 0)) };
 }
 
 export async function settle(b: SettlementInput, userId?: string | null) {
@@ -168,6 +170,14 @@ export async function settle(b: SettlementInput, userId?: string | null) {
       const entry = await postEntry(tx, { date: b.last_day, memo: label, source: SETTLEMENT_SOURCE, sourceId: row.id, lines, userId });
       for (const u of uses) await useAdvance(tx, u.advance, u.amount, { employeeSettlementId: row.id }, entry, userId);
       await tx.employeeSettlement.update({ where: { id: row.id }, data: { journalEntryId: entry.id } });
+    }
+    // The deduction pays off open fines and charges first, oldest first
+    let off = b.deduction_amount;
+    for (const c of await openCharges(tx, f.e.id)) {
+      const amount = payR2(Math.min(off, c.remaining));
+      if (amount <= 0) break;
+      await tx.salaryChargeTake.create({ data: { chargeId: c.id, settlementId: row.id, amount } });
+      off = payR2(off - amount);
     }
     await tx.employee.update({ where: { id: f.e.id }, data: { leaving_date: new Date(b.last_day), updated_by: userId } });
     return row;

@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
-import { CELL_CLASS, MARKS, dayCell, spanText, type Mark, type SheetPerson } from '@/lib/attendance';
+import { CELL_CLASS, DAY_OFF, MARKS, OFF_WORKED, dayCell, spanText, type Mark, type SheetPerson } from '@/lib/attendance';
 import { changesFor, doneText, type MarkDays } from '@/lib/markDays';
 import { monthLabel, plural } from '@/lib/payroll';
 import { formatDate } from '@/lib/finance/format';
@@ -37,8 +37,10 @@ export function MarkDay({ picked, people, today, approved, mark, onEdit, onClose
   const locked = approved.filter((m) => m >= day.slice(0, 7) && m <= last.slice(0, 7));
   // An approved month keeps its pay, so there only a change that costs the same can be made
   const blocked = (m: Mark) => locked.length > 0 && !who.every((p) => payOf(p, m) === (dayCell(p, day, today).leave?.pay_percent ?? 100) && day === last);
-  // Nothing to take away on a day off: only days away are kept
   const dayOff = now?.tone === 'off' || now?.tone === 'offWorked';
+  // A trip on the day off already says they worked
+  const first = !dayOff || day !== last ? MARKS[0] : one?.off_worked.includes(day) ? DAY_OFF : OFF_WORKED;
+  const marks = [first, ...MARKS.slice(1)];
   const save = (m: Mark) => mark.mutate({ changes: changesFor(who, day, last, m), done: doneText(who, day, last, m) }, { onSuccess: () => onClose(picked) });
   const maxTo = day ? `${nextMonth(day.slice(0, 7), 11)}-28` : undefined;
 
@@ -55,12 +57,12 @@ export function MarkDay({ picked, people, today, approved, mark, onEdit, onClose
         {locked.length > 0 && (
           <p className={cn('mt-2 flex gap-1.5 rounded-md border p-2', TONE_CLASSES.info.bg, TONE_CLASSES.info.border)}><Lock className={cn('mt-px size-3.5 shrink-0', TONE_CLASSES.info.fg)} /><span>The {locked.map(monthLabel).join(', ')} payroll is approved, so its pay can’t change here. <Link to="/payroll/runs" className="font-medium underline underline-offset-2">Reopen it first</Link>.</span></p>
         )}
-        {dayOff && <p className="mt-2 text-muted-foreground">If they worked on their day off, add the hours as overtime in the payroll.</p>}
+        {dayOff && <p className="mt-2 text-muted-foreground">Work on a day off is not paid by itself: add the hours as overtime in the payroll.</p>}
         <div className="mt-2 grid grid-cols-1 gap-1">
-          {MARKS.map((m) => {
+          {marks.map((m) => {
             const pay = one && m.pay === undefined && m.type ? one.sick_pay_percent : null;
             return (
-              <button key={m.id} type="button" disabled={mark.isPending || !who.length || blocked(m) || (m.type === null && dayOff && day === last)} onClick={() => save(m)}
+              <button key={m.id} type="button" disabled={mark.isPending || !who.length || blocked(m) || (m.id === 'work' && dayOff && day === last && (now?.tone === 'offWorked' || day > today))} onClick={() => save(m)}
                 className="flex items-center gap-2 rounded-md px-1.5 py-1.5 text-left outline-none transition hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40">
                 <span className={cn('flex size-6 items-center justify-center rounded text-[11px]', CELL_CLASS[m.tone])}>{m.mark}</span>
                 <span className="flex-1">{m.label}{pay !== null && <span className="text-muted-foreground">, {pay === 100 ? 'full pay' : pay ? `${pay}% pay` : 'no pay'}</span>}</span>

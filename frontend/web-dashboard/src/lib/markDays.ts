@@ -19,5 +19,5 @@ export function useMarkDays() {
 }
 export type MarkDays = ReturnType<typeof useMarkDays>;
 
-export const changesFor = (people: SheetPerson[], from: string, to: string, m: Mark): AttendanceChange[] => people.map((p) => ({ employee_id: p.employee_id, from, to, type: m.type, pay_percent: m.pay }));
+export const changesFor = (people: SheetPerson[], from: string, to: string, m: Mark): AttendanceChange[] => people.map((p) => ({ employee_id: p.employee_id, from, to, type: m.type, pay_percent: m.pay, ...(m.type === null && m.id === 'work' && from === to ? { worked: true } : {}) }));
 export const doneText = (people: SheetPerson[], from: string, to: string, m: Mark) => `${people.length === 1 ? people[0].name : plural(people.length, 'person', 'people')}: ${m.label.split(',')[0].toLowerCase()}, ${spanText(from, to)}`;

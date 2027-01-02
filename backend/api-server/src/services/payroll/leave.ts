@@ -12,7 +12,7 @@ const day = (d: Date) => d.toISOString().slice(0, 10);
 const dayOrNull = (d: Date | null) => (d ? day(d) : null);
 export const serializeLeave = (l: EmployeeLeave) => ({ id: l.id, employee_id: l.employeeId, type: l.type, start_date: day(l.start_date), end_date: day(l.end_date), days: calendarDays(day(l.start_date), day(l.end_date)), pay_percent: l.pay_percent, note: l.note });
 
-const people = { ...employeeSelect, createdAt: true, annual_leave_days: true, leave_opening_days: true, leave_opening_date: true, own_days_off: true, weekly_off: true, leaves: { orderBy: { start_date: 'desc' as const } } } satisfies Prisma.EmployeeSelect;
+const people = { ...employeeSelect, createdAt: true, annual_leave_days: true, leave_opening_days: true, leave_opening_date: true, own_days_off: true, weekly_off: true, daysWorked: { select: { day: true } }, leaves: { orderBy: { start_date: 'desc' as const } } } satisfies Prisma.EmployeeSelect;
 export type LeavePerson = Prisma.EmployeeGetPayload<{ select: typeof people }>;
 export const leavePeople = (db: Tx | typeof prisma, where: Prisma.EmployeeWhereInput = {}): Promise<LeavePerson[]> => db.employee.findMany({ where: { deletedAt: null, ...where }, select: people, orderBy: { full_name: 'asc' } });
 
@@ -55,7 +55,7 @@ export async function leaveOverview(month: string) {
           joining_date: dayOrNull(e.joining_date), leaving_date: dayOrNull(e.leaving_date),
           annual_leave_days: e.annual_leave_days === null ? null : Number(e.annual_leave_days),
           leave_opening_days: e.leave_opening_days === null ? null : Number(e.leave_opening_days), leave_opening_date: dayOrNull(e.leave_opening_date),
-          days_off: e.own_days_off ? e.weekly_off : sheet.weekly_off, own_days_off: e.own_days_off, trips: sheet.trips.get(e.driverId ?? '') ?? [], pay: sheet.pay.get(e.id) ?? null,
+          days_off: e.own_days_off ? e.weekly_off : sheet.weekly_off, own_days_off: e.own_days_off, trips: sheet.trips.get(e.driverId ?? '') ?? [], off_worked: e.daysWorked.map((w) => day(w.day)).filter((d) => d.startsWith(month)), pay: sheet.pay.get(e.id) ?? null,
           leaves, balance: balanceOf(e, today), sick_days_this_year: sick, sick_pay_percent: sickPayPercent(sick),
         };
       })

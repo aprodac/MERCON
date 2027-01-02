@@ -3520,6 +3520,9 @@ model Employee {
   leaves     EmployeeLeave[]
   loans      EmployeeLoan[]
   settlement EmployeeSettlement?
+  charges    SalaryCharge[]
+  // Days off they came to work on; pay for it is typed as overtime
+  daysWorked EmployeeDayWorked[]
 
   @@index([deletedAt, full_name])
 }
@@ -3548,6 +3551,8 @@ model EmployeeLeave {
   end_date    DateTime @db.Date
   pay_percent Int      @default(100)
   note        String?
+  // The approved driver leave it came from (no relation: that module can be off)
+  driverLeaveId String? @db.Uuid
   created_by  String?  @db.Uuid
   updated_by  String?  @db.Uuid
   createdAt   DateTime @default(now()) @db.Timestamptz
@@ -3555,6 +3560,60 @@ model EmployeeLeave {
 
   @@index([employeeId, start_date])
   @@index([start_date, end_date])
+  @@index([driverLeaveId])
+}
+
+model EmployeeDayWorked {
+  employeeId String   @db.Uuid
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  day        DateTime @db.Date
+  created_by String?  @db.Uuid
+  createdAt  DateTime @default(now()) @db.Timestamptz
+
+  @@id([employeeId, day])
+}
+
+/// A fine or other cost taken from someone's salary, at once or a part each month.
+model SalaryCharge {
+  id          String   @id @default(uuid()) @db.Uuid
+  employeeId  String   @db.Uuid
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  // The expense the company paid for it, when there is one (no relation: an expense can be deleted)
+  expenseId   String?  @unique @db.Uuid
+  // Printed on the payslip
+  reason      String
+  charge_date DateTime @db.Date
+  amount      Decimal  @db.Decimal(12, 2)
+  installment Decimal  @db.Decimal(12, 2)
+  // YYYY-MM, the first salary it is taken from
+  start_month String
+  // Set = the rest is not taken any more
+  stopped_at  DateTime? @db.Timestamptz
+  created_by  String?  @db.Uuid
+  updated_by  String?  @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz
+  updatedAt   DateTime @default(now()) @updatedAt @db.Timestamptz
+
+  takes SalaryChargeTake[]
+
+  @@index([employeeId])
+}
+
+/// What an approved payroll or a final settlement took of a charge.
+model SalaryChargeTake {
+  id            String              @id @default(uuid()) @db.Uuid
+  chargeId      String              @db.Uuid
+  charge        SalaryCharge        @relation(fields: [chargeId], references: [id], onDelete: Restrict)
+  payrollItemId String?             @db.Uuid
+  payrollItem   PayrollItem?        @relation(fields: [payrollItemId], references: [id], onDelete: Cascade)
+  settlementId  String?             @db.Uuid
+  settlement    EmployeeSettlement? @relation(fields: [settlementId], references: [id], onDelete: Cascade)
+  amount        Decimal             @db.Decimal(12, 2)
+  createdAt     DateTime            @default(now()) @db.Timestamptz
+
+  @@index([chargeId])
+  @@index([payrollItemId])
+  @@index([settlementId])
 }
 
 /// The monthly plan for paying back an advance out of the salary. The money itself is the Advance.
@@ -3605,6 +3664,7 @@ model EmployeeSettlement {
   reference        String?
 
   advanceApplications AdvanceApplication[]
+  chargeTakes         SalaryChargeTake[]
 
   created_by String?  @db.Uuid
   createdAt  DateTime @default(now()) @db.Timestamptz
@@ -3704,6 +3764,8 @@ model PayrollItem {
   // Filled in from the leave page and the loan plans
   leave_days       Decimal @default(0.0) @db.Decimal(5, 2)
   planned_recovery Decimal @default(0.0) @db.Decimal(12, 2)
+  // This month's part of the fines and charges (SalaryCharge); other_deduction is what is typed on top
+  charge_deduction Decimal @default(0.0) @db.Decimal(12, 2)
 
   // Worked out (packages/shared-types/src/payroll.ts)
   days_paid           Decimal @default(0.0) @db.Decimal(5, 2)
@@ -3723,6 +3785,7 @@ model PayrollItem {
   paymentId           String?              @db.Uuid
   payment             PayrollPayment?      @relation(fields: [paymentId], references: [id], onDelete: SetNull)
   advanceApplications AdvanceApplication[]
+  chargeTakes         SalaryChargeTake[]
 
   createdAt DateTime @default(now()) @db.Timestamptz
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz

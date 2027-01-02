@@ -56,7 +56,7 @@ function Breakdown({ i, children }: { i: PayrollItem; children: ReactNode }) {
   const rows: [string, number][] = [
     ['Basic salary', i.base_salary], ['Housing', i.housing_allowance], ['Transport', i.transport_allowance], ['Food', i.food_allowance], ['Other allowances', i.other_allowance],
     [`Overtime, ${i.overtime_hours} hours`, i.overtime_amount], ['Bonus', i.bonus], [`Absent or unpaid leave, ${i.absent_days + i.leave_days} days`, -i.absence_amount], ['GOSI, their share', -i.gosi_employee],
-    ['Taken off every month', -i.fixed_deduction], ['Fine or other deduction', -i.other_deduction], ['Advance taken back', -i.advance_recovery],
+    ['Taken off every month', -i.fixed_deduction], ...i.charges.map((c): [string, number] => [c.reason, -c.amount]), ['Fine or other deduction', -i.other_deduction], ['Advance taken back', -i.advance_recovery],
   ];
   return (
     <Popover>
@@ -141,7 +141,7 @@ export default function PayrollRunPage() {
     { label: 'Net pay', color: 'var(--pay-3)', value: net },
     { label: 'GOSI from staff', color: 'var(--pay-1)', value: sum(inRun, (i) => i.gosi_employee) },
     { label: 'Advances taken back', color: 'var(--pay-4)', value: sum(inRun, (i) => i.advance_recovery) },
-    { label: 'Fines and deductions', color: 'var(--pay-8)', value: sum(inRun, (i) => i.fixed_deduction + i.other_deduction) },
+    { label: 'Fines and deductions', color: 'var(--pay-8)', value: sum(inRun, (i) => i.fixed_deduction + i.other_deduction + i.charge_deduction) },
   ];
   const paid = sum(inRun, (i) => (i.payment_id ? i.net : 0));
   const unpaid = inRun.filter((i) => !i.payment_id && i.net > 0);
@@ -270,10 +270,10 @@ export default function PayrollRunPage() {
                       <Person name={i.name} photo={i.photo} sub={`${i.job_title || i.ref_id || ''}${i.pay_method === 'Cash' ? ' · cash' : ''}`} />
                     </td>
                     <td className="px-2 py-1.5 text-right"><span className="fin-num">{formatMoney(salaryOf(i))}</span>{i.days_paid < wholeMonth && <span className="block text-[11px] text-muted-foreground">{i.days_paid} days</span>}</td>
-                    <td className="px-2 py-1.5 text-right">{num('overtime_hours', 'Overtime hours')}{i.overtime_amount > 0 && <span className={cn('fin-num block text-[11px] font-medium', TONE_CLASSES.positive.fg)}>+{formatMoney(i.overtime_amount)}</span>}</td>
+                    <td className="px-2 py-1.5 text-right">{num('overtime_hours', 'Overtime hours')}{i.overtime_amount > 0 && <span className={cn('fin-num block text-[11px] font-medium', TONE_CLASSES.positive.fg)}>+{formatMoney(i.overtime_amount)}</span>}{i.days_off_worked > 0 && <span className="block whitespace-nowrap text-[11px] text-muted-foreground" title="From the attendance sheet. Add the hours here to pay for it.">{plural(i.days_off_worked, 'day')} off worked</span>}</td>
                     <td className="px-2 py-1.5 text-right">{num('bonus', 'Bonus')}</td>
                     <td className="px-2 py-1.5 text-right"><Link to={`/payroll/leave?month=${run.month}`} title="Change it on the attendance sheet" className="fin-num underline decoration-dotted underline-offset-2 hover:decoration-solid">{i.leave_days || (i.absent_days ? 0 : '—')}</Link>{i.absent_days > 0 && <span className="mt-0.5 block whitespace-nowrap text-[11px] text-muted-foreground" title="Typed here before, and cut on top of the attendance sheet. Set it to 0 if those days are marked there too.">{num('absent_days', 'Days typed here before')} typed here</span>}{i.absence_amount > 0 && <span className={cn('fin-num block text-[11px] font-medium', TONE_CLASSES.negative.fg)}>−{formatMoney(i.absence_amount)}</span>}</td>
-                    <td className="px-2 py-1.5 text-right">{num('other_deduction', 'Fine or other deduction')}</td>
+                    <td className="px-2 py-1.5 text-right">{num('other_deduction', 'Fine or other deduction')}{i.charges.map((c) => <Link key={c.id} to="/payroll/loans?show=charges" title={`${c.reason}. Filled in from Fines & charges`} className="ml-auto mt-0.5 block max-w-36 truncate text-[11px] text-muted-foreground underline-offset-2 hover:underline">{c.reason} <span className={cn('fin-num font-medium', TONE_CLASSES.negative.fg)}>−{formatMoney(c.amount)}</span></Link>)}</td>
                     <td className="px-2 py-1.5 text-right">
                       {draft && i.open_advances === 0 && !i.advance_recovery ? <span className="text-muted-foreground">—</span> : num('advance_recovery', 'Advance taken back', i.open_advances)}
                       {draft && i.open_advances > 0 && <span className="fin-num block whitespace-nowrap text-[11px] text-muted-foreground">{i.planned_recovery > 0 && i.planned_recovery === i.advance_recovery ? 'plan, ' : ''}owes {formatMoney(i.open_advances)}</span>}
@@ -299,7 +299,7 @@ export default function PayrollRunPage() {
       <PayDialog run={run} what={paying} onClose={() => setPaying(null)} onPaid={(r) => { store(r); setPicked(new Set()); invalidate(); }} />
       <ConfirmModal isOpen={confirm === 'approve'} onClose={() => setConfirm(null)} onConfirm={() => act.mutate('approve')} isLoading={act.isPending || saving} title={`Approve ${label}?`} confirmLabel="Approve" message={`The cost goes into the ledger on ${formatDate(run.month_end)}. No money is paid yet.`}>
         <dl className="mt-2 w-full space-y-1 rounded-lg border p-3 text-left text-xs">
-          {([['Net pay to owe', net], ['GOSI to owe', gosi], ['Advances taken back', sum(inRun, (i) => i.advance_recovery)], ['Total cost to the company', sum(inRun, (i) => i.gross + i.gosi_employer - i.fixed_deduction - i.other_deduction)]] as [string, number][]).filter(([, v]) => v !== 0).map(([l, v]) => (
+          {([['Net pay to owe', net], ['GOSI to owe', gosi], ['Advances taken back', sum(inRun, (i) => i.advance_recovery)], ['Total cost to the company', sum(inRun, (i) => i.gross + i.gosi_employer - i.fixed_deduction - i.other_deduction - i.charge_deduction)]] as [string, number][]).filter(([, v]) => v !== 0).map(([l, v]) => (
             <div key={l} className="flex justify-between gap-3 last:border-t last:pt-1 last:font-semibold"><dt>{l}</dt><dd className="fin-num">{cur()} {formatMoney(v)}</dd></div>
           ))}
         </dl>

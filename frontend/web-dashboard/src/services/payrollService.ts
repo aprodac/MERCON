@@ -84,7 +84,9 @@ export interface PayrollItemInput {
 export interface PayrollItem extends PayPackageFields {
   id: string; employee_id: string; name: string; ref_id: string | null; job_title: string | null; department: string | null; photo: string | null; is_driver: boolean;
   pay_method: 'Bank' | 'Cash'; has_iban: boolean; included: boolean; note: string | null; open_advances: number; payment_id: string | null;
-  overtime_hours: number; bonus: number; absent_days: number; other_deduction: number; advance_recovery: number; days_paid: number; leave_days: number; planned_recovery: number;
+  overtime_hours: number; bonus: number; absent_days: number; other_deduction: number; charge_deduction: number; advance_recovery: number; days_paid: number; leave_days: number; planned_recovery: number;
+  /** What charge_deduction is made of. */
+  charges: { id: string; reason: string; amount: number }[]; days_off_worked: number;
   overtime_amount: number; absence_amount: number; gosi_employee: number; gosi_employer: number; gross: number; net: number;
 }
 export interface PayrollPayment {
@@ -116,6 +118,8 @@ export interface LeavePerson extends PersonRow, Omit<LeaveTerms, 'weekly_off'> {
   /** Weekly days off that count for them: their own, or the company's. */
   days_off: number[];
   trips: { day: string; ref: string | null; started: boolean }[];
+  /** Days off this month marked as worked. */
+  off_worked: string[];
   /** This month's days without pay. `amount` is null without a salary. */
   pay: { days: number; typed_days: number; amount: number | null } | null;
 }
@@ -128,6 +132,14 @@ export interface Loan {
   history: { id: string; date: string; amount: number; from: string }[];
 }
 export interface LoanInput extends LoanPlan { employee_id: string; amount: number; date: string; payment_account_id: string; memo: string | null }
+
+/** A fine or other cost taken from a salary, at once or a part each month. */
+export interface Charge {
+  id: string; employee_id: string; name: string; ref_id: string | null; job_title: string | null; photo: string | null; is_driver: boolean;
+  reason: string; date: string; amount: number; taken: number; remaining: number; stopped: boolean; installment: number; start_month: string; next_month: string | null; ends: string | null;
+  expense: { id: string; ref_id: string | null } | null; history: { id: string; amount: number; month: string | null }[];
+}
+export interface ChargeInput { employee_id: string; expense_id: string | null; reason: string; date: string; amount: number; installment: number; start_month: string }
 
 export interface ServicePerson extends PersonRow {
   joining_date: string | null; leaving_date: string | null; has_left: boolean; wage: number | null; years: number | null;
@@ -142,12 +154,12 @@ export interface ServiceOverview {
   today: string; accounts_ready: boolean; held: { service: number; leave: number }; last_booked: { id: string; ref_id: string; date: string } | null;
   people: ServicePerson[]; settlements: Settlement[];
 }
-export interface SettlementFigures { joined: string; wage: number; years: number; full: number; share: number; amount: number; leave_left: number; leave_opening: boolean; owes: number }
+export interface SettlementFigures { joined: string; wage: number; years: number; full: number; share: number; amount: number; leave_left: number; leave_opening: boolean; owes: number; /** Open fines and charges. */ charges: number }
 export interface SettlementInput { last_day: string; reason: LeavingReason; service_amount: number; leave_days: number; other_amount: number; deduction_amount: number; loan_amount: number; note: string | null }
 
 export interface ReportRow extends PersonRow, PayPackageFields {
   month: string; run_id: string; item_id: string; department: string | null; nationality: string | null; id_number: string | null; pay_method: 'Bank' | 'Cash'; bank_name: string | null; iban: string | null;
-  paid: boolean; note: string | null; overtime_hours: number; bonus: number; absent_days: number; leave_days: number; other_deduction: number; advance_recovery: number; days_paid: number;
+  paid: boolean; note: string | null; overtime_hours: number; bonus: number; absent_days: number; leave_days: number; other_deduction: number; charge_deduction: number; advance_recovery: number; days_paid: number;
   overtime_amount: number; absence_amount: number; gosi_employee: number; gosi_employer: number; gross: number; net: number;
 }
 export interface PayrollReport { from: string; to: string; rows: ReportRow[]; owed: { salaries: number; gosi: number; settlements: number; loans: number } }
@@ -200,6 +212,11 @@ export const payrollService = {
   loans: () => data<{ today: string; account_ready: boolean; loans: Loan[] }>(api.get('/payroll/loans')),
   giveLoan: (b: LoanInput) => data<{ id: string }>(api.post('/payroll/loans', b)),
   saveLoanPlan: (id: string, plan: LoanPlan | null) => data<null>(api.put(`/payroll/loans/${id}/plan`, { plan })),
+  charges: () => data<{ today: string; next_pay: string; charges: Charge[] }>(api.get('/payroll/charges')),
+  expenseCharge: (expenseId: string) => data<{ charge: Charge | null; suggested_employee_id: string | null; next_pay: string }>(api.get(`/payroll/expenses/${expenseId}/charge`)),
+  addCharge: (b: ChargeInput) => data<{ id: string }>(api.post('/payroll/charges', b)),
+  changeCharge: (id: string, b: Pick<ChargeInput, 'reason' | 'installment' | 'start_month'>) => data<null>(api.put(`/payroll/charges/${id}`, b)),
+  stopCharge: (id: string) => data<{ removed: boolean }>(api.delete(`/payroll/charges/${id}`)),
   cancelLoan: (id: string) => data<null>(api.delete(`/payroll/loans/${id}`)),
 
   service: () => data<ServiceOverview>(api.get('/payroll/service')),

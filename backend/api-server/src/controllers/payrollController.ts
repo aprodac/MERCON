@@ -437,7 +437,7 @@ export const payslipsPdf = payroll('make the payslips', async (req, res) => {
   const ids = String(req.query.items || '').split(',').filter((x) => UUID.test(x));
   const run = await prisma.payrollRun.findUnique({
     where: { id: idOf(req) },
-    include: { items: { where: { included: true, ...(ids.length ? { id: { in: ids } } : {}) }, include: { employee: { select: employeeSelect }, payment: { select: { paid_date: true } } } } },
+    include: { items: { where: { included: true, ...(ids.length ? { id: { in: ids } } : {}) }, include: { employee: { select: employeeSelect }, payment: { select: { paid_date: true } }, chargeTakes: { include: { charge: { select: { reason: true } } } } } } },
   });
   if (!run || !run.items.length) throw new AccountingError('Payslip not found', 'NOT_FOUND', 404);
   if (run.status === 'Draft') throw new AccountingError('Approve the payroll first: a draft has no payslips.', 'NOT_APPROVED', 409);
@@ -462,7 +462,7 @@ export const payslipsPdf = payroll('make the payslips', async (req, res) => {
       ] as [string, string, number][],
       deductions: [
         [`Absence and unpaid leave (${n(i.absent_days) + n(i.leave_days)} days)`, 'غياب', n(i.absence_amount), away.get(i.employeeId)], ['GOSI', 'التأمينات الاجتماعية', n(i.gosi_employee)], ['Monthly deduction', 'خصم شهري', n(i.fixed_deduction)],
-        ['Other deduction', 'خصم آخر', n(i.other_deduction)], ['Advance taken back', 'سداد سلفة', n(i.advance_recovery)],
+        ['Fines and charges', 'غرامات ورسوم', n(i.charge_deduction), i.chargeTakes.map((t) => t.charge.reason).join(' · ') || undefined], ['Other deduction', 'خصم آخر', n(i.other_deduction)], ['Advance taken back', 'سداد سلفة', n(i.advance_recovery)],
       ] as [string, string, number, string?][],
     };
   }).sort((a, b) => a.name.localeCompare(b.name));

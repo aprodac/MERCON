@@ -55,6 +55,8 @@ export interface PayInputs {
   /** Days of pay lost to leave, from the leave page. */
   leave_days?: number;
   other_deduction: number;
+  /** This month's part of fines and charges. */
+  charge_deduction?: number;
   advance_recovery: number;
 }
 
@@ -138,7 +140,7 @@ export function computePay(p: {
 
   const fixedDeduction = paid ? last!.fixed_deduction : 0;
   const gross = payR2(fixed + overtime + p.inputs.bonus - absence);
-  const net = payR2(gross - gosiEmployee - fixedDeduction - p.inputs.other_deduction - p.inputs.advance_recovery);
+  const net = payR2(gross - gosiEmployee - fixedDeduction - p.inputs.other_deduction - (p.inputs.charge_deduction ?? 0) - p.inputs.advance_recovery);
   return {
     days_paid: whole ? basis : Math.min(paid, basis),
     base_salary: base, housing_allowance: housing, transport_allowance: transport, food_allowance: food, other_allowance: other,
