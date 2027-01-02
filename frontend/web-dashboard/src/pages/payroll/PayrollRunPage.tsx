@@ -17,7 +17,7 @@ import { ScrollTableCard } from '@/components/finance/kit/ScrollTableCard';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
 import { Faces, Legend, PartsBar, Person, Steps } from '@/components/payroll/kit';
 import { PayDialog } from '@/components/payroll/PayDialog';
-import { STATUS_TONE, fail, monthLabel, openPayslips, usePayrollInvalidation } from '@/lib/payroll';
+import { STATUS_TONE, fail, monthLabel, openPayslips, plural, usePayrollInvalidation } from '@/lib/payroll';
 import { cur } from '@/lib/currency';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
@@ -149,6 +149,7 @@ export default function PayrollRunPage() {
   const toPay = chosen.length ? chosen : unpaid;
   const payments = run.payments.filter((p) => !p.undone);
   const gosiPaid = payments.some((p) => p.kind === 'GOSI');
+  const daysCut = inRun.filter((i) => i.absent_days + i.leave_days > 0);
   const below = inRun.filter((i) => i.net < 0);
   const blocked = !run.accounts_ready || !run.period_open || below.length > 0 || inRun.length === 0;
   const wholeMonth = run.rules.day_basis === '30' ? 30 : Number(run.month_end.slice(8));
@@ -271,7 +272,7 @@ export default function PayrollRunPage() {
                     <td className="px-2 py-1.5 text-right"><span className="fin-num">{formatMoney(salaryOf(i))}</span>{i.days_paid < wholeMonth && <span className="block text-[11px] text-muted-foreground">{i.days_paid} days</span>}</td>
                     <td className="px-2 py-1.5 text-right">{num('overtime_hours', 'Overtime hours')}{i.overtime_amount > 0 && <span className={cn('fin-num block text-[11px] font-medium', TONE_CLASSES.positive.fg)}>+{formatMoney(i.overtime_amount)}</span>}</td>
                     <td className="px-2 py-1.5 text-right">{num('bonus', 'Bonus')}</td>
-                    <td className="px-2 py-1.5 text-right">{num('absent_days', 'Days absent')}{i.leave_days > 0 && <Link to={`/payroll/leave?month=${run.month}`} className={cn('block whitespace-nowrap text-[11px] underline underline-offset-2', TONE_CLASSES.info.fg)}>+{i.leave_days} from leave</Link>}{i.absence_amount > 0 && <span className={cn('fin-num block text-[11px] font-medium', TONE_CLASSES.negative.fg)}>−{formatMoney(i.absence_amount)}</span>}</td>
+                    <td className="px-2 py-1.5 text-right"><Link to={`/payroll/leave?month=${run.month}`} title="Change it on the attendance sheet" className="fin-num underline decoration-dotted underline-offset-2 hover:decoration-solid">{i.leave_days || (i.absent_days ? 0 : '—')}</Link>{i.absent_days > 0 && <span className="mt-0.5 block whitespace-nowrap text-[11px] text-muted-foreground" title="Typed here before, and cut on top of the attendance sheet. Set it to 0 if those days are marked there too.">{num('absent_days', 'Days typed here before')} typed here</span>}{i.absence_amount > 0 && <span className={cn('fin-num block text-[11px] font-medium', TONE_CLASSES.negative.fg)}>−{formatMoney(i.absence_amount)}</span>}</td>
                     <td className="px-2 py-1.5 text-right">{num('other_deduction', 'Fine or other deduction')}</td>
                     <td className="px-2 py-1.5 text-right">
                       {draft && i.open_advances === 0 && !i.advance_recovery ? <span className="text-muted-foreground">—</span> : num('advance_recovery', 'Advance taken back', i.open_advances)}
@@ -302,6 +303,12 @@ export default function PayrollRunPage() {
             <div key={l} className="flex justify-between gap-3 last:border-t last:pt-1 last:font-semibold"><dt>{l}</dt><dd className="fin-num">{cur()} {formatMoney(v)}</dd></div>
           ))}
         </dl>
+        {daysCut.length > 0 && (
+          <div className="mt-2 w-full rounded-lg border p-3 text-left text-xs">
+            <p className="mb-1 font-semibold">Days cut from pay</p>
+            <ul className="max-h-40 space-y-1 overflow-y-auto">{daysCut.map((i) => <li key={i.id} className="flex justify-between gap-3"><span className="truncate">{i.name}, {plural(i.absent_days + i.leave_days, 'day')}</span><span className="fin-num">−{formatMoney(i.absence_amount)}</span></li>)}</ul>
+          </div>
+        )}
       </ConfirmModal>
       <ConfirmModal isOpen={confirm === 'reopen'} onClose={() => setConfirm(null)} onConfirm={() => act.mutate('reopen')} isLoading={act.isPending} title={`Reopen ${label}?`} confirmLabel="Reopen" message="Its ledger entry is reversed with today’s date and it becomes a draft again. What you typed stays." />
       <ConfirmModal isOpen={confirm === 'delete'} onClose={() => setConfirm(null)} onConfirm={() => act.mutate('delete')} isLoading={act.isPending} variant="destructive" title={`Delete the ${label} draft?`} confirmLabel="Delete" message="The overtime, bonuses and other figures typed here are lost. Salaries stay as they are." />

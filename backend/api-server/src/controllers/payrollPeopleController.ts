@@ -4,12 +4,13 @@ import { z } from 'zod';
 import { LEAVING_REASONS, LEAVE_TYPES } from '@mercon/shared-types';
 import { prisma } from '../db';
 import { logAuditEvent } from '../services/auditService';
+import { setAttendance } from '../services/payroll/attendance';
 import { leaveOverview, removeLeave, saveLeave } from '../services/payroll/leave';
 import { cancelLoan, giveLoan, listLoans, savePlan } from '../services/payroll/loans';
 import { payrollReport } from '../services/payroll/reports';
 import { bookProvision, paySettlement, serviceOverview, settle, settlementFigures, undoSettlement } from '../services/payroll/service';
 import { AccountingError } from '../utils/accountingEngine';
-import { idOf, isoDay, money, monthField, payroll, text, userOf } from './payrollController';
+import { daysOff, idOf, isoDay, money, monthField, payroll, text, userOf } from './payrollController';
 
 const log = (req: Request, action: string, entityType: string, entityId?: string, metadata?: Record<string, unknown>) => logAuditEvent({ req, action, entityType, entityId, metadata });
 
@@ -27,10 +28,21 @@ export const deleteLeave = payroll('remove the leave', async (req) => {
   await removeLeave(idOf(req), idOf(req, 'leaveId'));
   await log(req, 'LEAVE_REMOVED', 'EmployeeLeave', idOf(req, 'leaveId'), { employeeId: idOf(req) });
 });
+/** Mark days on the attendance sheet, for one or many people. Answers with the changes that undo it. */
+export const postAttendance = payroll('save the attendance', async (req) => {
+  const change = z.object({
+    employee_id: z.string().uuid(), from: isoDay, to: isoDay, type: z.enum(LEAVE_TYPES).nullable(),
+    pay_percent: z.coerce.number().int().min(0, 'Pay is 0 to 100%').max(100, 'Pay is 0 to 100%').optional(), note: text(300).optional(),
+  });
+  const { changes } = z.object({ changes: z.array(change).min(1, 'Choose at least one day').max(2000) }).parse(req.body);
+  const r = await setAttendance(changes, userOf(req));
+  await log(req, 'ATTENDANCE_MARKED', 'EmployeeLeave', undefined, { people: r.people, changes: changes.slice(0, 50).map(({ note: _n, ...c }) => c) });
+  return r;
+});
 /** Days a year in the contract, and leave left from before this list. */
 export const putLeaveTerms = payroll('save the leave balance', async (req) => {
   const days = z.coerce.number().min(-365, 'That is not a real balance').max(730, 'That is not a real balance');
-  const b = z.object({ annual_leave_days: z.coerce.number().min(0).max(120, 'Leave a year is 120 days at most').nullable(), leave_opening_days: days.nullable(), leave_opening_date: isoDay.nullable() })
+  const b = z.object({ annual_leave_days: z.coerce.number().min(0).max(120, 'Leave a year is 120 days at most').nullable(), leave_opening_days: days.nullable(), leave_opening_date: isoDay.nullable(), own_days_off: z.boolean().optional(), weekly_off: daysOff.optional() })
     .refine((x) => (x.leave_opening_days === null) === (x.leave_opening_date === null), 'Enter both the days left and the day they were counted').parse(req.body);
   const done = await prisma.employee.updateMany({ where: { id: idOf(req), deletedAt: null }, data: { ...b, leave_opening_date: b.leave_opening_date ? new Date(b.leave_opening_date) : null, updated_by: userOf(req) } });
   if (!done.count) throw new AccountingError('Employee not found', 'NOT_FOUND', 404);

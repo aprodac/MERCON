@@ -3512,6 +3512,11 @@ model Employee {
   leave_opening_days Decimal?  @db.Decimal(6, 2)
   leave_opening_date DateTime? @db.Date
 
+  // This person's own weekly days off (0 = Sunday … 6 = Saturday) instead of the company's;
+  // own_days_off with an empty list = no day off
+  own_days_off Boolean @default(false)
+  weekly_off   Int[]   @default([])
+
   leaves     EmployeeLeave[]
   loans      EmployeeLoan[]
   settlement EmployeeSettlement?
@@ -3648,6 +3653,8 @@ model PayrollSettings {
   overtime_percent Decimal @default(50) @db.Decimal(5, 2)
   // Day of the month salaries are paid; 0 = the last day
   pay_day          Int     @default(0)
+  // The company's weekly days off on the attendance page (0 = Sunday … 6 = Saturday)
+  weekly_off       Int[]   @default([5])
 
   updated_by String?  @db.Uuid
   updatedAt  DateTime @default(now()) @updatedAt @db.Timestamptz

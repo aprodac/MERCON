@@ -54,9 +54,9 @@ export const employedIn = (db: Tx | typeof prisma, month: string) =>
 export const partyOf = (e: { id: string; driverId: string | null }) => e.driverId ?? e.id;
 
 type Inputs = { leave_days?: unknown; overtime_hours: unknown; bonus: unknown; absent_days: unknown; other_deduction: unknown; advance_recovery: unknown };
-const NO_INPUTS: Inputs = { overtime_hours: 0, bonus: 0, absent_days: 0, other_deduction: 0, advance_recovery: 0 };
+export const NO_INPUTS: Inputs = { overtime_hours: 0, bonus: 0, absent_days: 0, other_deduction: 0, advance_recovery: 0 };
 
-const figures = (e: EmployeeRow, packages: ReturnType<typeof toPackage>[], i: Inputs, month: string, rules: PayRules) =>
+export const figures = (e: EmployeeRow, packages: ReturnType<typeof toPackage>[], i: Inputs, month: string, rules: PayRules) =>
   computePay({
     month, rules, packages, gosi_type: e.gosi_type, joining_date: day(e.joining_date), leaving_date: day(e.leaving_date),
     inputs: {
@@ -66,7 +66,7 @@ const figures = (e: EmployeeRow, packages: ReturnType<typeof toPackage>[], i: In
   });
 
 /** Days of pay each person loses to leave in the month. */
-async function leaveIn(db: Tx, month: string, employeeIds: string[]): Promise<Map<string, number>> {
+export async function leaveIn(db: Tx, month: string, employeeIds: string[]): Promise<Map<string, number>> {
   const rows = await db.employeeLeave.findMany({ where: { employeeId: { in: employeeIds }, pay_percent: { lt: 100 }, start_date: { lte: new Date(monthEnd(month)) }, end_date: { gte: new Date(monthStart(month)) } } });
   const spans = (id: string): LeaveSpan[] => rows.filter((r) => r.employeeId === id).map((r) => ({ type: r.type, start_date: day(r.start_date)!, end_date: day(r.end_date)!, pay_percent: r.pay_percent }));
   return new Map(employeeIds.map((id) => [id, unpaidLeaveDays(spans(id), month)]));
@@ -107,6 +107,27 @@ async function fillRun(tx: Tx, run: PayrollRun, tz: string) {
     else await tx.payrollItem.create({ data: { runId: run.id, employeeId: e.id, ...f } });
   }
   await tx.payrollItem.deleteMany({ where: { runId: run.id, employeeId: { notIn: [...keep] } } });
+}
+
+/** The payrolls of these months, locked: nobody approves one while the days in it change. */
+export const lockRuns = (tx: Tx, fromMonth: string, toMonth: string) =>
+  tx.$queryRaw<{ id: string; month: string; status: string }[]>`SELECT id, month, status FROM "PayrollRun" WHERE month >= ${fromMonth} AND month <= ${toMonth} ORDER BY month FOR UPDATE`;
+
+/** Puts the days lost to leave, as they are now, into drafts that are already open. Nothing else in them changes. */
+export async function syncLeave(tx: Tx, runs: { id: string; month: string; status: string }[], employeeIds: string[], tz: string) {
+  const drafts = runs.filter((r) => r.status === 'Draft');
+  if (!drafts.length) return;
+  const rules = rulesOf(await getPayrollSettings(tx));
+  for (const run of drafts) {
+    const items = await tx.payrollItem.findMany({ where: { runId: run.id, employeeId: { in: employeeIds } }, include: { employee: { select: employeeSelect } } });
+    const [leave, salaries] = await Promise.all([leaveIn(tx, run.month, items.map((i) => i.employeeId)), salariesOf(tx, items.map((i) => i.employee))]);
+    for (const i of items) {
+      const leave_days = leave.get(i.employeeId) ?? 0;
+      if (Math.abs(leave_days - num(i.leave_days)) < 0.005) continue;
+      const f = figures(i.employee, (salaries.get(i.employeeId) ?? []).map((s) => toPackage(s, tz)), { ...i, leave_days }, run.month, rules);
+      await tx.payrollItem.update({ where: { id: i.id }, data: { leave_days, ...f } });
+    }
+  }
 }
 
 export async function createRun(month: string, userId?: string | null) {

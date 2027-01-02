@@ -1,4 +1,4 @@
-import type { GosiRates, GosiType, LeaveBalance, LeavingReason, LeaveType, PayRules } from '@mercon/shared-types';
+import type { AttendanceChange, GosiRates, GosiType, LeaveBalance, LeavingReason, LeaveType, PayRules } from '@mercon/shared-types';
 import { api } from '@/lib/api';
 
 export type PayrollStatus = 'Draft' | 'Approved' | 'Paid';
@@ -69,6 +69,8 @@ export type PayrollSettings = Record<PayrollAccountKey, string | null> & {
   overtime_percent: number;
   /** 0 = the last day of the month. */
   pay_day: number;
+  /** Weekly days off, 0 = Sunday. */
+  weekly_off: number[];
   ready: boolean;
 };
 
@@ -107,12 +109,17 @@ export interface PayslipRow {
 interface PersonRow { employee_id: string; name: string; ref_id: string | null; job_title: string | null; photo: string | null; is_driver: boolean }
 export interface Leave { id: string; employee_id: string; type: LeaveType; start_date: string; end_date: string; days: number; pay_percent: number; note: string | null }
 export interface LeaveInput { type: LeaveType; start_date: string; end_date: string; pay_percent: number; note: string | null }
-export interface LeaveTerms { annual_leave_days: number | null; leave_opening_days: number | null; leave_opening_date: string | null }
-export interface LeavePerson extends PersonRow, LeaveTerms {
+export interface LeaveTerms { annual_leave_days: number | null; leave_opening_days: number | null; leave_opening_date: string | null; own_days_off: boolean; weekly_off: number[] }
+export interface LeavePerson extends PersonRow, Omit<LeaveTerms, 'weekly_off'> {
   department: string | null; joining_date: string | null; leaving_date: string | null;
   leaves: Leave[]; balance: (LeaveBalance & { opening: boolean }) | null; sick_days_this_year: number; sick_pay_percent: number;
+  /** Weekly days off that count for them: their own, or the company's. */
+  days_off: number[];
+  trips: { day: string; ref: string | null; started: boolean }[];
+  /** This month's days without pay. `amount` is null without a salary. */
+  pay: { days: number; typed_days: number; amount: number | null } | null;
 }
-export interface LeaveOverview { today: string; month: string; approved_months: string[]; people: LeavePerson[] }
+export interface LeaveOverview { today: string; month: string; approved_months: string[]; run: { id: string; status: PayrollStatus } | null; weekly_off: number[]; people: LeavePerson[] }
 
 export interface LoanPlan { installment: number; start_month: string }
 export interface Loan {
@@ -187,6 +194,7 @@ export const payrollService = {
   leave: (month: string) => data<LeaveOverview>(api.get('/payroll/leave', { params: { month } })),
   saveLeave: (employeeId: string, id: string | null, b: LeaveInput) => data<{ id: string }>(id ? api.put(`/payroll/employees/${employeeId}/leaves/${id}`, b) : api.post(`/payroll/employees/${employeeId}/leaves`, b)),
   deleteLeave: (employeeId: string, id: string) => data<null>(api.delete(`/payroll/employees/${employeeId}/leaves/${id}`)),
+  markDays: (changes: AttendanceChange[]) => data<{ people: number; undo: AttendanceChange[] }>(api.post('/payroll/attendance', { changes })),
   saveLeaveTerms: (employeeId: string, b: LeaveTerms) => data<null>(api.put(`/payroll/employees/${employeeId}/leave-terms`, b)),
 
   loans: () => data<{ today: string; account_ready: boolean; loans: Loan[] }>(api.get('/payroll/loans')),

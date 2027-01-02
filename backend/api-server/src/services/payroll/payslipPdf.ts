@@ -17,7 +17,8 @@ export interface Payslip {
   payMethod: string;
   daysPaid: number;
   earnings: [string, string, number][];
-  deductions: [string, string, number][];
+  /** The fourth part is a small line under the label: which days, for absence. */
+  deductions: [string, string, number, string?][];
   gross: number;
   net: number;
   paidOn: string | null;
@@ -105,17 +106,18 @@ export function renderPayslips(input: PayslipInput, out: NodeJS.WritableStream) 
       y += 17;
     }
 
-    const table = (title: string, titleAr: string, rows: [string, string, number][], total: [string, string, number]) => {
+    const table = (title: string, titleAr: string, rows: [string, string, number, string?][], total: [string, string, number]) => {
       y += 16;
       doc.rect(L, y - 13, R - L, 20).fill('#F4F5F7');
       text(title, L + 8, y + 1, 10, { bold: true });
       arabic(titleAr, mid + 20, y + 1, 10, { bold: true, align: 'right' });
       text(input.currency, R - 8, y + 1, 9, { align: 'right', color: MUTED });
       y += 24;
-      for (const [en, ar, amount] of rows) {
+      for (const [en, ar, amount, detail] of rows) {
         text(en, L + 8, y, 10);
         arabic(ar, mid + 20, y, 10, { align: 'right' });
         text(money(amount), R - 8, y, 10, { align: 'right' });
+        if (detail) { y += 12; text(detail, L + 8, y, 8.5, { color: MUTED }); }
         y += 8;
         line(y, '#ECEDF0');
         y += 13;
@@ -127,7 +129,7 @@ export function renderPayslips(input: PayslipInput, out: NodeJS.WritableStream) 
     };
     const earned = s.earnings.filter((r) => r[2] > 0);
     const taken = s.deductions.filter((r) => r[2] > 0);
-    const sum = (rows: [string, string, number][]) => rows.reduce((t, r) => t + r[2], 0);
+    const sum = (rows: [string, string, number, string?][]) => rows.reduce((t, r) => t + r[2], 0);
     table('Pay', 'المستحقات', earned, ['Total pay', 'إجمالي المستحقات', sum(earned)]);
     if (taken.length) table('Deductions', 'الاستقطاعات', taken, ['Total deductions', 'إجمالي الاستقطاعات', sum(taken)]);
 

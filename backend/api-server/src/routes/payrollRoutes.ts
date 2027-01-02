@@ -46,6 +46,7 @@ router.post('/payments/:paymentId/undo', c.undoPay);
 router.get('/payslips', c.listPayslips);
 
 router.get('/leave', p.getLeave);
+router.post('/attendance', p.postAttendance);
 router.post('/employees/:id/leaves', p.putLeave);
 router.put('/employees/:id/leaves/:leaveId', p.putLeave);
 router.delete('/employees/:id/leaves/:leaveId', p.deleteLeave);
