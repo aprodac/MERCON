@@ -339,11 +339,11 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     words: [['Overhead', 'A cost that belongs to no single trip or truck, such as office rent.'], ['Not in ledger', 'The cost is saved, but not in the accounts yet. Open it to see why.']],
   },
   'driver-pay': {
-    about: 'What you owe drivers for the trips they finished. Monthly salaries are in HR & Payroll, not here.',
+    about: 'What you owe drivers for the trips they finished. Salaries are paid in HR & Payroll.',
     parts: [
       { find: 'Trip pay owed', text: 'All trip pay that is not paid yet.' },
       { find: 'To pay', text: 'The drivers waiting for money.' },
-      { find: 'By month', text: 'What each month earned, paid and still owes.' },
+      { find: 'By month', text: 'What each month earned, paid and still owes. Admins also see the salary and the total.' },
       { find: 'Paid', text: 'Payments you already made.' },
     ],
     tasks: [
@@ -361,6 +361,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     ],
     tasks: [
       { title: 'Do a month', steps: ['Click Start. Everyone with a salary is filled in, with their unpaid leave and loans.', 'Type overtime hours and bonuses. Days absent come from Attendance & leave, and fines from Fines & charges.', 'Click Approve. The cost goes into the ledger on the last day of the month.', 'Click Pay, choose the bank or cash account and the date. To pay only some people, tick them first.'] },
+      { title: 'See a driver’s salary and trip pay together', steps: ['Open the month.', 'Click Salary + trip pay above the list. Each driver shows both, and the total.', 'Click the trip pay to see the trips.'] },
       { title: 'Pay GOSI', steps: ['Open the approved month.', 'Click Pay GOSI and choose the account.'] },
       { title: 'Fix a mistake after approving', steps: ['Click Undo beside each payment at the bottom.', 'Open the ⋯ menu and click Reopen for changes.', 'Correct it and approve again. What you typed is still there.'] },
     ],

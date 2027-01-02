@@ -55,6 +55,7 @@
     "test:attendance": "node -r ts-node/register --test src/tests/attendance.test.ts",
     "test:attendance-db": "node -r ts-node/register --test src/tests/attendanceDb.test.ts",
     "test:salary-charges-db": "node -r ts-node/register --test src/tests/salaryChargesDb.test.ts",
+    "test:payroll-trip-pay-db": "node -r ts-node/register --test --test-force-exit src/tests/payrollTripPayDb.test.ts",
     "test:payroll-people-db": "node -r ts-node/register --test src/tests/payrollPeopleDb.test.ts",
     "test:driver-settlement": "node -r ts-node/register --test src/tests/driverSettlement.test.ts",
     "test:driver-settlement-db": "node -r ts-node/register --test src/tests/driverSettlementDb.test.ts",

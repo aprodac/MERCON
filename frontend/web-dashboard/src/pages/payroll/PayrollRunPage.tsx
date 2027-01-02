@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Check, ExternalLink, FileText, MoreHorizontal, RefreshCw, StickyNote } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,6 +13,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
+import { SettleDriverSheet } from '@/components/finance/driverPay/SettleDriverSheet';
+import { TripPayTable } from '@/components/payroll/TripPayTable';
+import { SegmentedControl } from '@/components/finance/kit/SegmentedControl';
 import { ScrollTableCard } from '@/components/finance/kit/ScrollTableCard';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
 import { Faces, Legend, PartsBar, Person, Steps } from '@/components/payroll/kit';
@@ -95,6 +98,8 @@ export default function PayrollRunPage() {
   const q = useQuery({ queryKey: key, queryFn: () => payrollService.run(id) });
   const run = q.data;
   const [confirm, setConfirm] = useState<'approve' | 'reopen' | 'delete' | { undo: string; amount: number } | null>(null);
+  const [params, setParams] = useSearchParams();
+  const [settling, setSettling] = useState<{ id: string; name: string } | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [paying, setPaying] = useState<PayrollItem[] | 'GOSI' | null>(null);
   const store = (r: PayrollRunDetail) => queryClient.setQueryData(key, r);
@@ -154,6 +159,7 @@ export default function PayrollRunPage() {
   const blocked = !run.accounts_ready || !run.period_open || below.length > 0 || inRun.length === 0;
   const wholeMonth = run.rules.day_basis === '30' ? 30 : Number(run.month_end.slice(8));
   const label = monthLabel(run.month);
+  const both = run.has_trip_pay && params.get('show') === 'both';
   const save = (item: string) => (b: PayrollItemInput) => edit.mutate({ item, b });
   const toggle = (itemId: string, on: boolean) => setPicked((p) => { const n = new Set(p); if (on) n.add(itemId); else n.delete(itemId); return n; });
 
@@ -221,6 +227,12 @@ export default function PayrollRunPage() {
         )}
 
         <ScrollTableCard
+          toolbar={run.has_trip_pay && run.items.some((i) => i.is_driver) ? (
+            <>
+              <SegmentedControl aria-label="Show" value={both ? 'both' : 'salary'} onChange={(v) => setParams(v === 'both' ? { show: 'both' } : {}, { replace: true })} options={[{ value: 'salary', label: 'Salary' }, { value: 'both', label: 'Salary + trip pay' }]} />
+              {both && <span className="text-[11px] text-muted-foreground">Trips finished in {label}. The salary is paid here, trip pay with “Pay trips”.</span>}
+            </>
+          ) : undefined}
           footer={!draft && (payments.length > 0 || run.entry) ? (
             <div className="flex w-full flex-wrap items-center gap-x-5 gap-y-1.5">
               {run.entry && <Link to={`/finance/journal-entries/${run.entry.id}`} className="inline-flex items-center gap-1 font-medium underline underline-offset-2">Entry {run.entry.ref_id} <ExternalLink className="size-3" /></Link>}
@@ -237,7 +249,7 @@ export default function PayrollRunPage() {
             </div>
           ) : undefined}
         >
-          <table className="w-full min-w-[1080px] text-xs">
+          {both ? <TripPayTable run={run} onPay={setSettling} /> : <table className="w-full min-w-[1080px] text-xs">
             <thead className="sticky top-0 z-20 bg-card text-[11px] text-muted-foreground">
               <tr className="border-b text-left">
                 <th className="w-8 px-3 py-2">
@@ -292,10 +304,11 @@ export default function PayrollRunPage() {
                 );
               })}
             </tbody>
-          </table>
+          </table>}
         </ScrollTableCard>
       </div>
 
+      <SettleDriverSheet driver={settling} onOpenChange={(o) => { if (!o) { setSettling(null); queryClient.invalidateQueries({ queryKey: key }); } }} />
       <PayDialog run={run} what={paying} onClose={() => setPaying(null)} onPaid={(r) => { store(r); setPicked(new Set()); invalidate(); }} />
       <ConfirmModal isOpen={confirm === 'approve'} onClose={() => setConfirm(null)} onConfirm={() => act.mutate('approve')} isLoading={act.isPending || saving} title={`Approve ${label}?`} confirmLabel="Approve" message={`The cost goes into the ledger on ${formatDate(run.month_end)}. No money is paid yet.`}>
         <dl className="mt-2 w-full space-y-1 rounded-lg border p-3 text-left text-xs">

@@ -17,6 +17,7 @@ import { holdingAccounts } from '../../utils/advanceEngine';
 import { nextJournalEntryRefId } from '../../utils/refId';
 import { getPayrollSettings, rulesOf } from './settings';
 import { companyTz, salariesOf, toPackage } from './salaries';
+import { tripPayIn } from './tripPay';
 
 export type Tx = Prisma.TransactionClient;
 export const PAYROLL_SOURCE = 'Payroll';
@@ -408,10 +409,13 @@ export async function runDetail(id: string) {
     run.journalEntryId ? prisma.journalEntry.findUnique({ where: { id: run.journalEntryId }, select: { id: true, ref_id: true } }) : null,
   ]);
   const ids = run.items.map((i) => i.employeeId);
-  const [charges, worked] = await Promise.all([
+  const [charges, worked, tripPay] = await Promise.all([
     draft ? chargesIn(prisma, run.month, ids) : null,
     prisma.employeeDayWorked.groupBy({ by: ['employeeId'], where: { employeeId: { in: ids }, day: { gte: new Date(monthStart(run.month)), lte: end } }, _count: true }),
+    tripPayIn(run.month),
   ]);
+  const driverIds = new Set(run.items.map((i) => i.employee.driverId));
+  const otherTripPay = [...(tripPay ?? [])].filter(([d]) => !driverIds.has(d)).map(([, t]) => t);
   const inRun = new Set(ids);
   const outside = people.filter((e) => !inRun.has(e.id));
   const salaries = outside.length ? await salariesOf(prisma, outside) : new Map();
@@ -426,6 +430,9 @@ export async function runDetail(id: string) {
       charges: charges ? charges.get(i.employeeId) ?? [] : i.chargeTakes.map((t) => ({ id: t.charge.id, reason: t.charge.reason, amount: num(t.amount) })),
       /** Days off they came to work on: a reminder to add overtime. */
       days_off_worked: worked.find((w) => w.employeeId === i.employeeId)?._count ?? 0,
+      driver_id: i.employee.driverId,
+      /** Earned on trips this month. Paid in Driver pay, never part of this payroll's net. */
+      trip_pay: (i.employee.driverId && tripPay?.get(i.employee.driverId)) || null,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return {
@@ -434,6 +441,10 @@ export async function runDetail(id: string) {
       const a = accounts.find((x) => x.id === p.paymentAccountId);
       return { id: p.id, kind: p.kind, amount: num(p.amount), paid_date: day(p.paid_date), people: p._count.items, reference: p.reference, account: a ? `${a.account_code} ${a.name}` : null, journal_entry_id: p.journalEntryId, undone: !!p.undone_at };
     }),
+    /** False when Driver pay is switched off. */
+    has_trip_pay: !!tripPay,
+    /** Drivers with trip pay this month who are not in this payroll. */
+    other_trip_pay: { drivers: otherTripPay.length, earned: payR2(otherTripPay.reduce((t, x) => t + x.earned, 0)), owed: payR2(otherTripPay.reduce((t, x) => t + x.owed, 0)) },
     /** Employed this month but not in the payroll. */
     missing: outside.map((e) => ({ employee_id: e.id, name: employeeName(e), has_salary: (salaries.get(e.id) ?? []).some((s: any) => { const p = toPackage(s, tz); return p.effective_from <= monthEnd(run.month) && (!p.effective_to || p.effective_to >= monthStart(run.month)); }) })),
     salary_expenses: { count: salaryExpenses._count, amount: num(salaryExpenses._sum.amount) },

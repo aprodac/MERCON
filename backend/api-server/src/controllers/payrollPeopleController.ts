@@ -8,6 +8,7 @@ import { setAttendance } from '../services/payroll/attendance';
 import { addCharge, changeCharge, chargeOfExpense, listCharges, stopCharge } from '../services/payroll/charges';
 import { leaveOverview, removeLeave, saveLeave } from '../services/payroll/leave';
 import { cancelLoan, giveLoan, listLoans, savePlan } from '../services/payroll/loans';
+import { driverSalariesIn } from '../services/payroll/tripPay';
 import { payrollReport } from '../services/payroll/reports';
 import { bookProvision, paySettlement, serviceOverview, settle, settlementFigures, undoSettlement } from '../services/payroll/service';
 import { AccountingError } from '../utils/accountingEngine';
@@ -74,6 +75,9 @@ export const deleteLoan = payroll('cancel the loan', async (req) => {
 /* ── Fines and charges ─────────────────────────────────────────────────── */
 
 const chargeBody = z.object({ employee_id: z.string().uuid('Choose the person'), expense_id: z.string().uuid().nullable().optional(), reason: z.string().trim().min(2, 'Write what it is for').max(120), date: isoDay, amount: above0, installment: above0, start_month: monthField });
+/** What drivers' salaries came to in a month, shown beside their trip pay. */
+export const getDriverSalaries = payroll('load the driver salaries', (req) => driverSalariesIn(monthField.parse(req.query.month)));
+
 export const getCharges = payroll('load the fines and charges', listCharges);
 export const getExpenseCharge = payroll('load the charge', (req) => chargeOfExpense(idOf(req)));
 export const postCharge = payroll('save the charge', async (req, res) => {

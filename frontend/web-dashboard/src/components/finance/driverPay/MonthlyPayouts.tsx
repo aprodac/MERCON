@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
+import { useModuleEnabled } from '@/components/auth/RequireModule';
 import { Button } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chip';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -12,6 +13,8 @@ import { financeService, type DriverPayoutMonth } from '@/services/financeServic
 import { addMonths, monthName, monthOf, paidPct } from '@/lib/finance/payoutMonths';
 import { formatDate, formatMoney } from '@/lib/finance/format';
 import { cn } from '@/lib/utils';
+import { authStore } from '@/store/authStore';
+import { payrollService } from '@/services/payrollService';
 
 const WINDOW = 12;
 
@@ -33,6 +36,13 @@ export function MonthlyPayouts({ onPay }: { onPay: (driver: { id: string; name: 
   const current = months.find((m) => m.month === month);
   const drivers = useMemo(() => (q.data?.drivers ?? []).filter((d) => d.month === month), [q.data, month]);
   const peak = Math.max(1, ...months.map((m) => m.earned));
+
+  // Salaries are for Admins only, here too
+  const seesSalary = useModuleEnabled('payroll') && authStore.getUser()?.role === 'Admin';
+  const salaries = useQuery({ queryKey: ['payroll', 'driver-salaries', month], queryFn: () => payrollService.driverSalaries(month), enabled: seesSalary });
+  const run = seesSalary ? salaries.data?.run : null;
+  const salaryOf = (id: string) => salaries.data?.drivers.find((s) => s.driver_id === id);
+  const openSalary = open && run ? salaryOf(open.driverId) : undefined;
 
   const trips = useQuery({ queryKey: ['driver-pay', 'monthly-trips', month, open?.driverId], queryFn: () => financeService.getMonthlyPayoutTrips(month, open!.driverId), enabled: Boolean(open) });
 
@@ -110,13 +120,14 @@ export function MonthlyPayouts({ onPay }: { onPay: (driver: { id: string; name: 
               <th className="px-3 py-2 text-right font-medium">Paid</th>
               <th className="px-3 py-2 text-right font-medium">Still owed</th>
               <th className="w-32 px-3 py-2 font-medium">Paid so far</th>
+              {run && <><th className="px-3 py-2 text-right font-medium" title="Net pay in the month’s payroll">Salary{run.status === 'Draft' && ', draft'}</th><th className="px-3 py-2 text-right font-medium" title="Trip pay and salary together">Total</th></>}
               <th className="px-3 py-2" />
             </tr>
           </thead>
           <tbody>
             {!q.isLoading && drivers.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-3 py-10 text-center text-muted-foreground">No trip pay earned in {monthName(month)}.</td>
+                <td colSpan={run ? 9 : 7} className="px-3 py-10 text-center text-muted-foreground">No trip pay earned in {monthName(month)}.</td>
               </tr>
             )}
             {drivers.map((d) => {
@@ -139,6 +150,7 @@ export function MonthlyPayouts({ onPay }: { onPay: (driver: { id: string; name: 
                       <span className="fin-num w-9 text-right text-[11px] text-muted-foreground">{pct.toFixed(0)}%</span>
                     </div>
                   </td>
+                  {run && <><td className="fin-num px-3 py-2 text-right">{salaryOf(d.driverId) ? formatMoney(salaryOf(d.driverId)!.net) : '—'}</td><td className="fin-num px-3 py-2 text-right font-semibold">{formatMoney(d.earned + (salaryOf(d.driverId)?.net ?? 0))}</td></>}
                   <td className="px-3 py-2 text-right" onClick={(e) => e.stopPropagation()}>
                     {d.owed > 0.005 ? (
                       <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => onPay({ id: d.driverId, name: d.driver_name })}>
@@ -164,6 +176,7 @@ export function MonthlyPayouts({ onPay }: { onPay: (driver: { id: string; name: 
                 <SheetDescription className="fin-num text-xs">
                   Earned {formatMoney(open.earned)} · paid {formatMoney(open.paid)} · still owed {formatMoney(open.owed)}
                 </SheetDescription>
+                {run && openSalary && <p className="pt-1 text-xs"><Link to={`/payroll/runs/${run.id}?show=both`} className="underline underline-offset-2">Salary</Link> <span className="fin-num">{formatMoney(openSalary.net)}</span>{run.status === 'Draft' ? ', draft' : openSalary.paid ? ', paid' : ', not paid yet'} · together <span className="fin-num font-semibold">{formatMoney(open.earned + openSalary.net)}</span></p>}
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto p-5 text-xs">
                 {trips.isLoading ? (
@@ -172,7 +185,7 @@ export function MonthlyPayouts({ onPay }: { onPay: (driver: { id: string; name: 
                   <div className="divide-y divide-border/60 rounded-lg border">
                     {(trips.data ?? []).map((t) => (
                       <div key={`${t.tripId}:${t.role}`} className="flex items-center gap-2 px-3 py-2">
-                        <span className="w-16 shrink-0 text-muted-foreground">{formatDate(t.day)}</span>
+                        <span className="w-20 shrink-0 whitespace-nowrap text-muted-foreground">{formatDate(t.day)}</span>
                         <Link to={`/trips/${t.tripId}`} className="w-20 shrink-0 font-medium text-foreground hover:underline">{t.tripRef}</Link>
                         <span className="min-w-0 flex-1 truncate text-muted-foreground" title={`${t.customer} · ${t.lane}`}>
                           {t.customer}

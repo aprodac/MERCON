@@ -87,6 +87,9 @@ export interface PayrollItem extends PayPackageFields {
   overtime_hours: number; bonus: number; absent_days: number; other_deduction: number; charge_deduction: number; advance_recovery: number; days_paid: number; leave_days: number; planned_recovery: number;
   /** What charge_deduction is made of. */
   charges: { id: string; reason: string; amount: number }[]; days_off_worked: number;
+  driver_id: string | null;
+  /** Earned on trips in the month; paid in Driver pay, not part of net. */
+  trip_pay: { trips: number; earned: number; paid: number; owed: number } | null;
   overtime_amount: number; absence_amount: number; gosi_employee: number; gosi_employer: number; gross: number; net: number;
 }
 export interface PayrollPayment {
@@ -97,6 +100,8 @@ export interface PayrollRunDetail {
   entry: { id: string; ref_id: string } | null;
   items: PayrollItem[];
   payments: PayrollPayment[];
+  has_trip_pay: boolean;
+  other_trip_pay: { drivers: number; earned: number; owed: number };
   missing: { employee_id: string; name: string; has_salary: boolean }[];
   salary_expenses: { count: number; amount: number };
   period_open: boolean;
@@ -212,6 +217,7 @@ export const payrollService = {
   loans: () => data<{ today: string; account_ready: boolean; loans: Loan[] }>(api.get('/payroll/loans')),
   giveLoan: (b: LoanInput) => data<{ id: string }>(api.post('/payroll/loans', b)),
   saveLoanPlan: (id: string, plan: LoanPlan | null) => data<null>(api.put(`/payroll/loans/${id}/plan`, { plan })),
+  driverSalaries: (month: string) => data<{ run: { id: string; status: PayrollStatus } | null; drivers: { driver_id: string; net: number; paid: boolean }[] }>(api.get('/payroll/driver-salaries', { params: { month } })),
   charges: () => data<{ today: string; next_pay: string; charges: Charge[] }>(api.get('/payroll/charges')),
   expenseCharge: (expenseId: string) => data<{ charge: Charge | null; suggested_employee_id: string | null; next_pay: string }>(api.get(`/payroll/expenses/${expenseId}/charge`)),
   addCharge: (b: ChargeInput) => data<{ id: string }>(api.post('/payroll/charges', b)),
