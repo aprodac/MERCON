@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, CalendarCheck, HandCoins, History, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { toast } from 'sonner';
@@ -12,6 +12,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { SegmentedControl } from '@/components/finance/kit/SegmentedControl';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
 import { Empty, Faces, Person, Ring, SearchBox, Tile, Tiles } from '@/components/payroll/kit';
+import { ChargesView } from '@/components/payroll/ChargesView';
 import { LoanSheet } from '@/components/payroll/LoanSheet';
 import { fail, monthLabel, plural, usePayrollInvalidation } from '@/lib/payroll';
 import { cur } from '@/lib/currency';
@@ -34,10 +35,12 @@ function Blocks({ loan }: { loan: Loan }) {
   );
 }
 
-/** Money given to staff, and how it comes back out of their salaries. */
+/** Money that comes back out of salaries: loans and advances, and fines and other charges. */
 export default function LoansPage() {
   const invalidate = usePayrollInvalidation();
-  const q = useQuery({ queryKey: ['payroll', 'loans'], queryFn: payrollService.loans });
+  const [params, setParams] = useSearchParams();
+  const charges = params.get('show') === 'charges';
+  const q = useQuery({ queryKey: ['payroll', 'loans'], queryFn: payrollService.loans, enabled: !charges });
   const [show, setShow] = useState<'open' | 'done'>('open');
   const [search, setSearch] = useState('');
   const [sheet, setSheet] = useState<Loan | 'new' | null>(null);
@@ -58,8 +61,10 @@ export default function LoansPage() {
   const drop = useMutation({ mutationFn: () => payrollService.cancelLoan(cancel!.id), onSuccess: () => { invalidate(); toast.success('Loan cancelled'); setCancel(null); }, onError: fail });
 
   return (
-    <DashboardLayout active="payroll" title="Loans & advances">
+    <DashboardLayout active="payroll" title={charges ? 'Fines & charges' : 'Loans & advances'}>
       <div className="mx-auto text-foreground flex w-full max-w-7xl flex-col gap-4 p-4">
+        <SegmentedControl aria-label="What" className="self-start" value={charges ? 'charges' : 'loans'} onChange={(v) => setParams(v === 'charges' ? { show: 'charges' } : {}, { replace: true })} options={[{ value: 'loans', label: 'Loans & advances' }, { value: 'charges', label: 'Fines & charges' }]} />
+        {charges ? <ChargesView /> : <>
         {q.data && !q.data.account_ready && (
           <p className={cn('flex flex-wrap items-center gap-2 rounded-xl border px-4 py-2.5 text-xs', TONE_CLASSES.warning.bg, TONE_CLASSES.warning.border)}><AlertTriangle className={cn('size-4', TONE_CLASSES.warning.fg)} />Choose the Employee advances account before giving a loan. <Link to="/settings#advance-accounts" className="font-semibold underline underline-offset-2">Choose it</Link></p>
         )}
@@ -112,6 +117,7 @@ export default function LoansPage() {
             );
           })}
         </div>
+        </>}
       </div>
       <LoanSheet open={sheet} thisMonth={q.data?.today.slice(0, 7) ?? ''} onClose={() => setSheet(null)} />
       <ConfirmModal isOpen={!!cancel} onClose={() => setCancel(null)} onConfirm={() => drop.mutate()} isLoading={drop.isPending} variant="destructive" title="Cancel this loan?" confirmLabel="Cancel loan" cancelLabel="Keep it" description="Its entry in the ledger is reversed and the money goes back to the account it came from. Use this only if it was never given." />

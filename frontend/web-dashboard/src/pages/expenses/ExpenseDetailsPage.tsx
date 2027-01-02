@@ -56,6 +56,7 @@ import {
 import ExpenseCategoryBadge from '@/components/expenses/ExpenseCategoryBadge';
 import { PdfPreviewModal } from '@/components/ui/PdfPreviewModal';
 import { getPdf } from '@/lib/companyPdf';
+import { ExpenseCharge } from '@/components/payroll/ExpenseCharge';
 import { MarkPaidDialog } from '@/components/expenses/MarkPaidDialog';
 import { TRANSFER_WAY_LABEL } from '@mercon/shared-types';
 import { expenseService, Expense, ExpenseStatus, type UpdateExpensePayload } from '@/services/expenseService';
@@ -582,6 +583,8 @@ export default function ExpenseDetailsPage() {
                 </div>
               </CardContent>
             </Card>
+
+            <ExpenseCharge expense={{ id: record.id, ref: expRef, category: record.category, amount: record.amount || 0, date: String(record.expense_date).slice(0, 10) }} />
 
             {/* Audit & System Info Card */}
             <Card className="border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 rounded-2xl shadow-xs p-0 gap-0 ring-0 overflow-hidden">

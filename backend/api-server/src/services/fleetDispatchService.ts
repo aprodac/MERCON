@@ -1,4 +1,4 @@
-import { approvedLeaveBetween, dayOf, leaveLabel, rangeText, tripDaySpan } from './driverLeave';
+import { approvedLeaveBetween, rangeText, tripDaySpan } from './driverLeave';
 import { deploymentTimezone } from './sameDayTrips';
 import { prisma } from '../db';
 import { AssignmentType, AssignmentEntityType } from '@prisma/client';
@@ -303,7 +303,7 @@ export async function getRecommendedDriversForTrip(params: {
   const onLeave = new Map((await approvedLeaveBetween(span.from, span.to)).map((l) => [l.driverId, l]));
   const leaveNote = (driverId: string) => {
     const l = onLeave.get(driverId);
-    return l ? `On ${leaveLabel(l.type).toLowerCase()} ${rangeText(dayOf(l.start_date), dayOf(l.end_date))}` : null;
+    return l ? `${l.what[0].toUpperCase()}${l.what.slice(1)} ${rangeText(l.from, l.to)}` : null;
   };
   const order = [...ranked].sort((a, b) => Number(onLeave.has(a.driverId)) - Number(onLeave.has(b.driverId)));
   return order.map((r) => {

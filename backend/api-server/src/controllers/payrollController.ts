@@ -17,6 +17,7 @@ import { addSalary, companyTz, salariesOf, salaryOwner, serializePackage } from 
 import {
   approveRun, createRun, deleteRun, employeeName, employeeSelect, openAdvances, payRun, refreshRun, reopenRun, runDetail, undoPayment, updateItem,
 } from '../services/payroll/runs';
+import { lostDays } from '../services/payroll/attendanceFacts';
 import { PAYROLL_ACCOUNTS, PAYROLL_ACCOUNT_KEYS, checkPayrollAccounts, getPayrollSettings, ratesOf, setUpPayrollAccounts } from '../services/payroll/settings';
 import { renderPayslips } from '../services/payroll/payslipPdf';
 import { dayNumber, dayString, localDay } from '../services/vehicleFinancials/engine';
@@ -51,6 +52,9 @@ export const idOf = (req: Request, key = 'id') => {
 export const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Dates must be real days').refine((d) => { const t = new Date(d); return !isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d; }, 'Dates must be real days');
 export const money = z.coerce.number().min(0, 'Amounts can’t be negative').max(10_000_000, 'This amount is too large');
 export const text = (max: number) => z.string().trim().max(max).nullish().transform((v) => v || null);
+
+/** Weekly days off, 0 = Sunday. One day of the week is always a working day. */
+export const daysOff = z.array(z.number().int().min(0).max(6)).max(6, 'Leave at least one working day').transform((v) => [...new Set(v)].sort());
 
 /* ── Employees ─────────────────────────────────────────────────────────── */
 
@@ -289,7 +293,7 @@ async function settingsOut() {
   return {
     ...Object.fromEntries(PAYROLL_ACCOUNT_KEYS.map((k) => [k, s[k]])),
     gosi_rates: ratesOf(s), gosi_wage_cap: Number(s.gosi_wage_cap), day_basis: s.day_basis, hours_per_day: Number(s.hours_per_day),
-    overtime_percent: Number(s.overtime_percent), pay_day: s.pay_day,
+    overtime_percent: Number(s.overtime_percent), pay_day: s.pay_day, weekly_off: s.weekly_off,
     ready: PAYROLL_ACCOUNT_KEYS.every((k) => !PAYROLL_ACCOUNTS[k].required || !!s[k]),
   };
 }
@@ -301,7 +305,7 @@ const settingsBody = z.object({
   gosi_rates: z.object({ Expat: rate, SaudiNew: rate, SaudiOld: rate }).optional(),
   gosi_wage_cap: money.optional(), day_basis: z.enum(['30', 'calendar']).optional(),
   hours_per_day: z.coerce.number().min(1, 'Hours a day are 1 to 24').max(24, 'Hours a day are 1 to 24').optional(),
-  overtime_percent: z.coerce.number().min(0).max(300).optional(), pay_day: z.coerce.number().int().min(0).max(31).optional(),
+  overtime_percent: z.coerce.number().min(0).max(300).optional(), pay_day: z.coerce.number().int().min(0).max(31).optional(), weekly_off: daysOff.optional(),
 });
 export const saveSettings = payroll('save the payroll settings', async (req) => {
   const b = settingsBody.parse(req.body);
@@ -433,7 +437,7 @@ export const payslipsPdf = payroll('make the payslips', async (req, res) => {
   const ids = String(req.query.items || '').split(',').filter((x) => UUID.test(x));
   const run = await prisma.payrollRun.findUnique({
     where: { id: idOf(req) },
-    include: { items: { where: { included: true, ...(ids.length ? { id: { in: ids } } : {}) }, include: { employee: { select: employeeSelect }, payment: { select: { paid_date: true } } } } },
+    include: { items: { where: { included: true, ...(ids.length ? { id: { in: ids } } : {}) }, include: { employee: { select: employeeSelect }, payment: { select: { paid_date: true } }, chargeTakes: { include: { charge: { select: { reason: true } } } } } } },
   });
   if (!run || !run.items.length) throw new AccountingError('Payslip not found', 'NOT_FOUND', 404);
   if (run.status === 'Draft') throw new AccountingError('Approve the payroll first: a draft has no payslips.', 'NOT_APPROVED', 409);
@@ -444,6 +448,7 @@ export const payslipsPdf = payroll('make the payslips', async (req, res) => {
   });
   const [y, m] = run.month.split('-').map(Number);
   const n = (v: unknown) => Number(v);
+  const away = await lostDays(run.month, run.items.map((i) => i.employeeId));
   const slips = run.items.map((i) => {
     const e = i.employee;
     return {
@@ -456,9 +461,9 @@ export const payslipsPdf = payroll('make the payslips', async (req, res) => {
         [`Overtime (${n(i.overtime_hours)} h)`, 'عمل إضافي', n(i.overtime_amount)], ['Bonus', 'مكافأة', n(i.bonus)],
       ] as [string, string, number][],
       deductions: [
-        [`Absence and unpaid leave (${n(i.absent_days) + n(i.leave_days)} days)`, 'غياب', n(i.absence_amount)], ['GOSI', 'التأمينات الاجتماعية', n(i.gosi_employee)], ['Monthly deduction', 'خصم شهري', n(i.fixed_deduction)],
-        ['Other deduction', 'خصم آخر', n(i.other_deduction)], ['Advance taken back', 'سداد سلفة', n(i.advance_recovery)],
-      ] as [string, string, number][],
+        [`Absence and unpaid leave (${n(i.absent_days) + n(i.leave_days)} days)`, 'غياب', n(i.absence_amount), away.get(i.employeeId)], ['GOSI', 'التأمينات الاجتماعية', n(i.gosi_employee)], ['Monthly deduction', 'خصم شهري', n(i.fixed_deduction)],
+        ['Fines and charges', 'غرامات ورسوم', n(i.charge_deduction), i.chargeTakes.map((t) => t.charge.reason).join(' · ') || undefined], ['Other deduction', 'خصم آخر', n(i.other_deduction)], ['Advance taken back', 'سداد سلفة', n(i.advance_recovery)],
+      ] as [string, string, number, string?][],
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
   res.type('application/pdf').set('Content-Disposition', `inline; filename="payslips-${run.month}.pdf"`);

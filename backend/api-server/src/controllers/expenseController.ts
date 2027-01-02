@@ -1,4 +1,5 @@
 import { loadCompanyLetterhead, pdfHeaders } from '../services/companyLetterhead';
+import { dropExpenseCharge } from '../services/payroll/charges';
 import { dashDay, num } from '../services/letterheadKit';
 import { renderVoucherPdf } from '../services/voucherPdf';
 import { Request, Response } from 'express';
@@ -658,6 +659,7 @@ async function updateMaintenanceExpensePayment(req: Request, res: Response, exis
  * by the next sync, which made it again from the order.
  */
 async function removeExpense(existing: FoundExpense, userId?: string): Promise<{ maintenance: string | null }> {
+  await dropExpenseCharge(existing.id, userId);
   const link = (await maintenanceLinks([existing])).get(existing.id);
   if (link) {
     await deleteMaintenanceWithExpense(link.id, userId);

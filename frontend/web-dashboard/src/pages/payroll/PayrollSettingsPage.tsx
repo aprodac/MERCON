@@ -14,6 +14,7 @@ import { SettingsRow, SettingsSection } from '@/components/settings/SettingsKit'
 import { SegmentedControl } from '@/components/finance/kit/SegmentedControl';
 import { TONE_CLASSES } from '@/components/finance/kit/tones';
 import { fail } from '@/lib/payroll';
+import { DaysOffPicker } from '@/components/payroll/DaysOffPicker';
 import { cur } from '@/lib/currency';
 import { cn } from '@/lib/utils';
 import { financeService } from '@/services/financeService';
@@ -47,10 +48,10 @@ const PATH: { icon: LucideIcon; tone: ChipTone; when: string; what: string; keys
 const RATE_KEYS = ['Expat', 'SaudiNew', 'SaudiOld'] as const;
 
 type Rates = Record<keyof GosiRates, { employee: string; employer: string }>;
-interface Form { rates: Rates; cap: string; basis: '30' | 'calendar'; hours: string; overtime: string; payDay: string }
+interface Form { rates: Rates; cap: string; basis: '30' | 'calendar'; hours: string; overtime: string; payDay: string; off: number[] }
 const toForm = (s: PayrollSettings): Form => ({
   rates: Object.fromEntries(RATE_KEYS.map((k) => [k, { employee: String(s.gosi_rates[k].employee), employer: String(s.gosi_rates[k].employer) }])) as Rates,
-  cap: String(s.gosi_wage_cap), basis: s.day_basis, hours: String(s.hours_per_day), overtime: String(s.overtime_percent), payDay: String(s.pay_day),
+  cap: String(s.gosi_wage_cap), basis: s.day_basis, hours: String(s.hours_per_day), overtime: String(s.overtime_percent), payDay: String(s.pay_day), off: s.weekly_off,
 });
 
 /** The ledger accounts payroll posts to, the GOSI rates, and how a day and an overtime hour are worked out. */
@@ -149,7 +150,7 @@ export default function PayrollSettingsPage() {
                 <Btn label="Save rules" size="sm" disabled={JSON.stringify(form) === formKey} isLoading={save.isPending}
                   onClick={() => save.mutate({
                     gosi_rates: Object.fromEntries(RATE_KEYS.map((k) => [k, { employee: num(form.rates[k].employee), employer: num(form.rates[k].employer) }])) as unknown as GosiRates,
-                    gosi_wage_cap: num(form.cap), day_basis: form.basis, hours_per_day: num(form.hours), overtime_percent: num(form.overtime), pay_day: num(form.payDay),
+                    gosi_wage_cap: num(form.cap), day_basis: form.basis, hours_per_day: num(form.hours), overtime_percent: num(form.overtime), pay_day: num(form.payDay), weekly_off: form.off,
                   })}
                 />
               }
@@ -178,6 +179,7 @@ export default function PayrollSettingsPage() {
               <SettingsRow label="Working hours a day" htmlFor="pr-hours" description="Used to work out one overtime hour.">{field('hours', 'hours', 24)}</SettingsRow>
               <SettingsRow label="Overtime extra" htmlFor="pr-overtime" description="An overtime hour is one hour’s full pay plus this part of the basic hour.">{field('overtime', '%', 300)}</SettingsRow>
               <SettingsRow label="Pay day" htmlFor="pr-payDay" description="Day of the month salaries are due. 0 means the last day.">{field('payDay', 'of month', 31)}</SettingsRow>
+              <SettingsRow label="Weekly day off" description="Shown grey on the attendance sheet. One person can have another day, under Leave left."><DaysOffPicker label="Weekly day off" value={form.off} onChange={(off) => setForm((f) => f && { ...f, off })} /></SettingsRow>
             </SettingsSection>
           </>
         )}

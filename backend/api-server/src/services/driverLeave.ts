@@ -70,48 +70,51 @@ export interface LeaveClash {
   leaveId: string;
   driverId: string;
   driverName: string;
-  type: DriverLeaveType;
   from: string;
   to: string;
   message: string;
 }
 
+/** A driver away on whole days: approved driver leave, or days away on the attendance sheet (HR & Payroll). */
+export interface Away { id: string; driverId: string; from: string; to: string; /** "annual leave"; only "away" from the sheet, which is for Admins. */ what: string }
+
+export async function approvedLeaveBetween(from: string, to: string, driverIds?: string[]): Promise<Away[]> {
+  const on = await getEnabledModules();
+  const days = { start_date: { lte: dateOf(to) }, end_date: { gte: dateOf(from) } };
+  const [asked, sheet] = await Promise.all([
+    on.has(LEAVE_MODULE) ? prisma.driverLeave.findMany({ where: { status: DriverLeaveStatus.Approved, ...days, ...(driverIds ? { driverId: { in: driverIds } } : {}) } }) : [],
+    on.has('payroll') ? prisma.employeeLeave.findMany({
+      // Half a day absent still leaves half a day to drive
+      where: { ...days, NOT: { type: 'Absent', pay_percent: { gt: 0, lt: 100 } }, employee: { deletedAt: null, driverId: driverIds ? { in: driverIds } : { not: null } } },
+      include: { employee: { select: { driverId: true } } },
+    }) : [],
+  ]);
+  return [
+    ...asked.map((l) => ({ id: l.id, driverId: l.driverId, from: dayOf(l.start_date), to: dayOf(l.end_date), what: `on ${leaveLabel(l.type).toLowerCase()}` })),
+    ...sheet.map((l) => ({ id: l.id, driverId: l.employee.driverId!, from: dayOf(l.start_date), to: dayOf(l.end_date), what: 'away' })),
+  ].sort((a, b) => a.from.localeCompare(b.from));
+}
+
 /**
  * Approved leave of any of `driverIds` on a day the trip [start, end] covers — or null. Returns
- * null when the module is off or the trip has no start.
+ * null when the trip has no start or both modules are off.
  */
 export async function findLeaveClash(opts: { driverIds: (string | null | undefined)[]; start: Date | null; end?: Date | null; tz?: string }): Promise<LeaveClash | null> {
   const ids = [...new Set(opts.driverIds.filter((x): x is string => typeof x === 'string' && x.length > 0))];
-  if (!opts.start || !ids.length || !(await leaveEnabled())) return null;
+  if (!opts.start || !ids.length) return null;
   const tz = opts.tz ?? (await deploymentTimezone());
   const span = tripDaySpan(opts.start, opts.end ?? null, tz);
-  const hit = await prisma.driverLeave.findFirst({
-    where: { driverId: { in: ids }, status: DriverLeaveStatus.Approved, start_date: { lte: dateOf(span.to) }, end_date: { gte: dateOf(span.from) } },
-    orderBy: { start_date: 'asc' },
-    include: { driver: { select: { first_name: true, last_name: true } } },
-  });
+  const [hit] = await approvedLeaveBetween(span.from, span.to, ids);
   if (!hit) return null;
-  const from = dayOf(hit.start_date), to = dayOf(hit.end_date);
-  const name = [hit.driver.first_name, hit.driver.last_name].filter(Boolean).join(' ') || 'The driver';
+  const driver = await prisma.driver.findUnique({ where: { id: hit.driverId }, select: { first_name: true, last_name: true } });
+  const name = [driver?.first_name, driver?.last_name].filter(Boolean).join(' ') || 'The driver';
   return {
-    leaveId: hit.id, driverId: hit.driverId, driverName: name, type: hit.type, from, to,
-    message: `${name} is on ${leaveLabel(hit.type).toLowerCase()} ${rangeText(from, to)}. Pick another driver or another date.`,
+    leaveId: hit.id, driverId: hit.driverId, driverName: name, from: hit.from, to: hit.to,
+    message: `${name} is ${hit.what} ${rangeText(hit.from, hit.to)}. Pick another driver or another date.`,
   };
 }
 
-/** Approved leave per driver overlapping [from, to] — for pickers and the availability grid. */
-export async function approvedLeaveBetween(from: string, to: string, driverIds?: string[]) {
-  if (!(await leaveEnabled())) return [];
-  return prisma.driverLeave.findMany({
-    where: {
-      status: DriverLeaveStatus.Approved,
-      start_date: { lte: dateOf(to) },
-      end_date: { gte: dateOf(from) },
-      ...(driverIds ? { driverId: { in: driverIds } } : {}),
-    },
-    select: { id: true, driverId: true, type: true, start_date: true, end_date: true },
-  });
-}
+
 
 /** Open trips of the driver (or as co-driver) on the days [from, to]: what approving leave would leave without a driver. */
 export async function tripsDuringLeave(driverId: string, from: string, to: string, tz?: string) {

@@ -53,24 +53,35 @@ export const employedIn = (db: Tx | typeof prisma, month: string) =>
 /** Advances and loans hang on the driver when there is one, so driver pay sees the same ones. */
 export const partyOf = (e: { id: string; driverId: string | null }) => e.driverId ?? e.id;
 
-type Inputs = { leave_days?: unknown; overtime_hours: unknown; bonus: unknown; absent_days: unknown; other_deduction: unknown; advance_recovery: unknown };
-const NO_INPUTS: Inputs = { overtime_hours: 0, bonus: 0, absent_days: 0, other_deduction: 0, advance_recovery: 0 };
+type Inputs = { leave_days?: unknown; charge_deduction?: unknown; overtime_hours: unknown; bonus: unknown; absent_days: unknown; other_deduction: unknown; advance_recovery: unknown };
+export const NO_INPUTS: Inputs = { overtime_hours: 0, bonus: 0, absent_days: 0, other_deduction: 0, advance_recovery: 0 };
 
-const figures = (e: EmployeeRow, packages: ReturnType<typeof toPackage>[], i: Inputs, month: string, rules: PayRules) =>
+export const figures = (e: EmployeeRow, packages: ReturnType<typeof toPackage>[], i: Inputs, month: string, rules: PayRules) =>
   computePay({
     month, rules, packages, gosi_type: e.gosi_type, joining_date: day(e.joining_date), leaving_date: day(e.leaving_date),
     inputs: {
       overtime_hours: num(i.overtime_hours), bonus: num(i.bonus), absent_days: num(i.absent_days), leave_days: num(i.leave_days),
-      other_deduction: num(i.other_deduction), advance_recovery: num(i.advance_recovery),
+      other_deduction: num(i.other_deduction), charge_deduction: num(i.charge_deduction), advance_recovery: num(i.advance_recovery),
     },
   });
 
 /** Days of pay each person loses to leave in the month. */
-async function leaveIn(db: Tx, month: string, employeeIds: string[]): Promise<Map<string, number>> {
+export async function leaveIn(db: Tx, month: string, employeeIds: string[]): Promise<Map<string, number>> {
   const rows = await db.employeeLeave.findMany({ where: { employeeId: { in: employeeIds }, pay_percent: { lt: 100 }, start_date: { lte: new Date(monthEnd(month)) }, end_date: { gte: new Date(monthStart(month)) } } });
   const spans = (id: string): LeaveSpan[] => rows.filter((r) => r.employeeId === id).map((r) => ({ type: r.type, start_date: day(r.start_date)!, end_date: day(r.end_date)!, pay_percent: r.pay_percent }));
   return new Map(employeeIds.map((id) => [id, unpaidLeaveDays(spans(id), month)]));
 }
+
+/** What each person's fines and charges take this month. Only approved payrolls and settlements count as taken. */
+export async function chargesIn(db: Tx | typeof prisma, month: string, employeeIds: string[]): Promise<Map<string, { id: string; reason: string; amount: number }[]>> {
+  const out = new Map<string, { id: string; reason: string; amount: number }[]>();
+  for (const c of await db.salaryCharge.findMany({ where: { employeeId: { in: employeeIds }, stopped_at: null, start_month: { lte: month } }, include: { takes: true }, orderBy: [{ charge_date: 'asc' }, { createdAt: 'asc' }] })) {
+    const amount = payR2(Math.min(num(c.installment), num(c.amount) - c.takes.reduce((t, x) => t + num(x.amount), 0)));
+    if (amount > 0) out.set(c.employeeId, [...(out.get(c.employeeId) ?? []), { id: c.id, reason: c.reason, amount }]);
+  }
+  return out;
+}
+const chargeTotal = (rows?: { amount: number }[]) => payR2((rows ?? []).reduce((t, c) => t + c.amount, 0));
 
 type OpenAdvance = Prisma.AdvanceGetPayload<{ include: { loan: true } }>;
 /** What the loan plans take back this month, per advance. */
@@ -92,14 +103,14 @@ async function fillRun(tx: Tx, run: PayrollRun, tz: string) {
   const people = await employedIn(tx, run.month);
   const salaries = await salariesOf(tx, people);
   const items = new Map((await tx.payrollItem.findMany({ where: { runId: run.id } })).map((i) => [i.employeeId, i]));
-  const [leave, advances] = await Promise.all([leaveIn(tx, run.month, people.map((e) => e.id)), openAdvances(tx, people.map(partyOf))]);
+  const [leave, charges, advances] = await Promise.all([leaveIn(tx, run.month, people.map((e) => e.id)), chargesIn(tx, run.month, people.map((e) => e.id)), openAdvances(tx, people.map(partyOf))]);
   const keep = new Set<string>();
   for (const e of people) {
     const old = items.get(e.id);
     const plan = payR2(planned(advances.filter((a) => a.party_id === partyOf(e)), run.month).reduce((t, p) => t + p.amount, 0));
     // The plan fills the box; a figure typed over it stays
     const typed = old && Math.abs(num(old.advance_recovery) - num(old.planned_recovery)) > 0.005;
-    const auto = { leave_days: leave.get(e.id) ?? 0, planned_recovery: plan, advance_recovery: typed ? num(old.advance_recovery) : plan };
+    const auto = { leave_days: leave.get(e.id) ?? 0, charge_deduction: chargeTotal(charges.get(e.id)), planned_recovery: plan, advance_recovery: typed ? num(old.advance_recovery) : plan };
     const f = { ...auto, ...figures(e, (salaries.get(e.id) ?? []).map((s) => toPackage(s, tz)), { ...(old ?? NO_INPUTS), ...auto }, run.month, rules) };
     if (!f.days_paid) continue; // no salary in this month: listed on the page as missing
     keep.add(e.id);
@@ -107,6 +118,29 @@ async function fillRun(tx: Tx, run: PayrollRun, tz: string) {
     else await tx.payrollItem.create({ data: { runId: run.id, employeeId: e.id, ...f } });
   }
   await tx.payrollItem.deleteMany({ where: { runId: run.id, employeeId: { notIn: [...keep] } } });
+}
+
+/** The payrolls of these months, locked: nobody approves one while the days in it change. */
+export const lockRuns = (tx: Tx, fromMonth: string, toMonth: string) =>
+  tx.$queryRaw<{ id: string; month: string; status: string }[]>`SELECT id, month, status FROM "PayrollRun" WHERE month >= ${fromMonth} AND month <= ${toMonth} ORDER BY month FOR UPDATE`;
+
+/** Puts the days lost to leave and the fines and charges, as they are now, into drafts that are already open. Nothing else in them changes. */
+export async function syncLeave(tx: Tx, runs: { id: string; month: string; status: string }[], employeeIds: string[], tz: string) {
+  const drafts = runs.filter((r) => r.status === 'Draft');
+  if (!drafts.length) return;
+  const rules = rulesOf(await getPayrollSettings(tx));
+  for (const run of drafts) {
+    const items = await tx.payrollItem.findMany({ where: { runId: run.id, employeeId: { in: employeeIds } }, include: { employee: { select: employeeSelect } } });
+    const ids = items.map((i) => i.employeeId);
+    const [leave, charges, salaries] = await Promise.all([leaveIn(tx, run.month, ids), chargesIn(tx, run.month, ids), salariesOf(tx, items.map((i) => i.employee))]);
+    for (const i of items) {
+      const leave_days = leave.get(i.employeeId) ?? 0;
+      const charge_deduction = chargeTotal(charges.get(i.employeeId));
+      if (Math.abs(leave_days - num(i.leave_days)) < 0.005 && Math.abs(charge_deduction - num(i.charge_deduction)) < 0.005) continue;
+      const f = figures(i.employee, (salaries.get(i.employeeId) ?? []).map((s) => toPackage(s, tz)), { ...i, leave_days, charge_deduction }, run.month, rules);
+      await tx.payrollItem.update({ where: { id: i.id }, data: { leave_days, charge_deduction, ...f } });
+    }
+  }
 }
 
 export async function createRun(month: string, userId?: string | null) {
@@ -235,6 +269,10 @@ export async function approveRun(id: string, expectedNet: number, userId?: strin
     const below = items.filter((i) => num(i.net) < 0);
     if (below.length) throw new AccountingError(`Deductions are more than the pay for ${below.map((i) => employeeName(i.employee)).join(', ')}.`, 'NEGATIVE_PAY', 400);
 
+    // Fines and charges: what this month takes of each, as the figures just worked out
+    const charges = await chargesIn(tx, run.month, items.map((i) => i.employeeId));
+    if (items.some((i) => Math.abs(chargeTotal(charges.get(i.employeeId)) - num(i.charge_deduction)) > 0.005)) throw new AccountingError('Fines or charges changed since this page was opened. Check the figures, then approve.', 'FIGURES_CHANGED', 409);
+
     const s = await getPayrollSettings(tx);
     const hasGosi = items.some((i) => num(i.gosi_employee) + num(i.gosi_employer) > 0);
     if (!s.salaryExpenseAccountId || !s.salaryPayableAccountId || (hasGosi && (!s.gosiExpenseAccountId || !s.gosiPayableAccountId))) {
@@ -253,7 +291,7 @@ export async function approveRun(id: string, expectedNet: number, userId?: strin
       label,
       people: items.map((i) => ({
         driver: !!i.employee.driverId, gross: num(i.gross), net: num(i.net), gosi_employee: num(i.gosi_employee), gosi_employer: num(i.gosi_employer),
-        deductions: payR2(num(i.fixed_deduction) + num(i.other_deduction)),
+        deductions: payR2(num(i.fixed_deduction) + num(i.other_deduction) + num(i.charge_deduction)),
       })),
       advances: uses.map((u) => ({ accountId: held.get(u.advance.id)!, amount: u.amount })),
       accounts: {
@@ -265,6 +303,7 @@ export async function approveRun(id: string, expectedNet: number, userId?: strin
     const entry = await postEntry(tx, { date: monthEnd(run.month), memo: `Payroll ${label}: ${items.length} ${items.length === 1 ? 'person' : 'people'}`, source: PAYROLL_SOURCE, sourceId: run.id, reference: run.ref_id, lines, userId });
 
     for (const u of uses) await useAdvance(tx, u.advance, u.amount, { payrollItemId: u.itemId }, entry, userId);
+    await tx.salaryChargeTake.createMany({ data: items.flatMap((i) => (charges.get(i.employeeId) ?? []).map((c) => ({ chargeId: c.id, payrollItemId: i.id, amount: c.amount }))) });
     return tx.payrollRun.update({
       where: { id },
       data: {
@@ -285,6 +324,7 @@ export async function reopenRun(id: string, userId?: string | null) {
     if (run.payments.length) throw new AccountingError('Undo its payments first.', 'HAS_PAYMENTS', 409);
     await reverseEntry(tx, run.journalEntryId, userId, `Payroll ${monthName(run.month)} reopened`);
     await giveBackAdvances(tx, { payrollItem: { runId: id } });
+    await tx.salaryChargeTake.deleteMany({ where: { payrollItem: { runId: id } } });
     return tx.payrollRun.update({ where: { id }, data: { status: 'Draft', journalEntryId: null, approved_at: null, approved_by: null, salaryPayableAccountId: null, gosiPayableAccountId: null } });
   });
 }
@@ -351,7 +391,7 @@ export async function undoPayment(paymentId: string, userId?: string | null) {
 export async function runDetail(id: string) {
   const run = await prisma.payrollRun.findUnique({
     where: { id },
-    include: { items: { include: { employee: { select: employeeSelect } } }, payments: { orderBy: { createdAt: 'asc' }, include: { _count: { select: { items: true } } } } },
+    include: { items: { include: { employee: { select: employeeSelect }, chargeTakes: { include: { charge: { select: { id: true, reason: true } } } } } }, payments: { orderBy: { createdAt: 'asc' }, include: { _count: { select: { items: true } } } } },
   });
   if (!run) throw new AccountingError('Payroll not found', 'NOT_FOUND', 404);
   const tz = await companyTz();
@@ -367,7 +407,12 @@ export async function runDetail(id: string) {
     prisma.expense.aggregate({ where: { deletedAt: null, category: 'Salary', expense_date: { gte: new Date(`${monthStart(run.month)}T00:00:00Z`), lte: new Date(`${monthEnd(run.month)}T23:59:59Z`) } }, _count: true, _sum: { amount: true } }),
     run.journalEntryId ? prisma.journalEntry.findUnique({ where: { id: run.journalEntryId }, select: { id: true, ref_id: true } }) : null,
   ]);
-  const inRun = new Set(run.items.map((i) => i.employeeId));
+  const ids = run.items.map((i) => i.employeeId);
+  const [charges, worked] = await Promise.all([
+    draft ? chargesIn(prisma, run.month, ids) : null,
+    prisma.employeeDayWorked.groupBy({ by: ['employeeId'], where: { employeeId: { in: ids }, day: { gte: new Date(monthStart(run.month)), lte: end } }, _count: true }),
+  ]);
+  const inRun = new Set(ids);
   const outside = people.filter((e) => !inRun.has(e.id));
   const salaries = outside.length ? await salariesOf(prisma, outside) : new Map();
   const rules = rulesOf(settings);
@@ -378,6 +423,9 @@ export async function runDetail(id: string) {
       ...Object.fromEntries(ITEM_NUMBERS.map((k) => [k, num(i[k])])) as Record<(typeof ITEM_NUMBERS)[number], number>,
       open_advances: payR2(advances.filter((a) => a.party_id === partyOf(i.employee)).reduce((t, a) => t + num(a.remaining_amount), 0)),
       payment_id: i.paymentId,
+      charges: charges ? charges.get(i.employeeId) ?? [] : i.chargeTakes.map((t) => ({ id: t.charge.id, reason: t.charge.reason, amount: num(t.amount) })),
+      /** Days off they came to work on: a reminder to add overtime. */
+      days_off_worked: worked.find((w) => w.employeeId === i.employeeId)?._count ?? 0,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
   return {
@@ -395,7 +443,7 @@ export async function runDetail(id: string) {
   };
 }
 export const ITEM_NUMBERS = [
-  'overtime_hours', 'bonus', 'absent_days', 'leave_days', 'other_deduction', 'advance_recovery', 'planned_recovery', 'days_paid', 'base_salary', 'housing_allowance', 'transport_allowance',
+  'overtime_hours', 'bonus', 'absent_days', 'leave_days', 'other_deduction', 'charge_deduction', 'advance_recovery', 'planned_recovery', 'days_paid', 'base_salary', 'housing_allowance', 'transport_allowance',
   'food_allowance', 'other_allowance', 'overtime_amount', 'absence_amount', 'fixed_deduction', 'gosi_employee', 'gosi_employer', 'gross', 'net',
 ] as const;
 

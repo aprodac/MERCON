@@ -100,11 +100,13 @@ jobs:
           set -euo pipefail
           NAME="mercon-restore-test-$GITHUB_RUN_ID"
           PW=$(openssl rand -hex 16); echo "::add-mask::$PW"
-          # Same image as production, data on tmpfs, no ports, no network,
-          # capped memory. Removed again in the next step whatever happens.
-          docker run -d --rm --name "$NAME" --network none --memory 384m \
-            --tmpfs /var/lib/postgresql/data:size=2g \
-            -e POSTGRES_PASSWORD="$PW" postgres:15-alpine >/dev/null
+          # Same image as production, no ports, no network, capped memory. The data
+          # goes on disk, in the container's own volume: on tmpfs it counted against
+          # the memory cap, and the restore was killed once the database outgrew it
+          # (every run from 28 Dec 2026). Removed again in the next step whatever happens.
+          docker run -d --rm --name "$NAME" --network none --memory 512m --shm-size 128m \
+            -e POSTGRES_PASSWORD="$PW" postgres:15-alpine \
+            -c max_parallel_maintenance_workers=0 -c fsync=off >/dev/null
           for i in $(seq 1 30); do docker exec "$NAME" pg_isready -U postgres -q && break; sleep 2; done
           docker exec "$NAME" pg_isready -U postgres
           docker cp "$DUMP_PATH" "$NAME:/tmp/restore.dump"
@@ -131,7 +133,7 @@ jobs:
 
       - name: Remove restore-test container
         if: always()
-        run: docker rm -f "mercon-restore-test-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
+        run: docker rm -f -v "mercon-restore-test-$GITHUB_RUN_ID" >/dev/null 2>&1 || true
 
       - name: Build encrypted bundle (database + uploads + encryption key)
         id: bundle

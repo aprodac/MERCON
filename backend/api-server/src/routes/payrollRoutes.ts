@@ -46,6 +46,7 @@ router.post('/payments/:paymentId/undo', c.undoPay);
 router.get('/payslips', c.listPayslips);
 
 router.get('/leave', p.getLeave);
+router.post('/attendance', p.postAttendance);
 router.post('/employees/:id/leaves', p.putLeave);
 router.put('/employees/:id/leaves/:leaveId', p.putLeave);
 router.delete('/employees/:id/leaves/:leaveId', p.deleteLeave);
@@ -55,6 +56,12 @@ router.get('/loans', p.getLoans);
 router.post('/loans', p.postLoan);
 router.put('/loans/:id/plan', p.putPlan);
 router.delete('/loans/:id', p.deleteLoan);
+
+router.get('/charges', p.getCharges);
+router.post('/charges', p.postCharge);
+router.put('/charges/:id', p.putCharge);
+router.delete('/charges/:id', p.deleteCharge);
+router.get('/expenses/:id/charge', p.getExpenseCharge);
 
 router.get('/service', p.getService);
 router.post('/service/provision', p.postProvision);

@@ -36,7 +36,7 @@ const money = (head: string, get: (r: ReportRow) => number): Column => ({ head, 
 const REGISTER: Column[] = [
   text('Month', (r) => monthLabel(r.month)), text('No.', (r) => r.ref_id), text('Name', (r) => r.name), text('Department', (r) => r.department),
   money('Basic', (r) => r.base_salary), money('Allowances', allowances), money('Overtime', (r) => r.overtime_amount), money('Bonus', (r) => r.bonus), money('Absence', (r) => -r.absence_amount), money('Gross pay', (r) => r.gross),
-  money('GOSI', (r) => r.gosi_employee), money('Advance back', (r) => r.advance_recovery), money('Deductions', (r) => r.fixed_deduction + r.other_deduction), money('Net pay', (r) => r.net), text('Paid', (r) => (r.paid ? 'Yes' : 'No')),
+  money('GOSI', (r) => r.gosi_employee), money('Advance back', (r) => r.advance_recovery), money('Deductions', (r) => r.fixed_deduction + r.other_deduction + r.charge_deduction), money('Net pay', (r) => r.net), text('Paid', (r) => (r.paid ? 'Yes' : 'No')),
 ];
 const GOSI: Column[] = [
   text('Month', (r) => monthLabel(r.month)), text('No.', (r) => r.ref_id), text('Name', (r) => r.name), text('ID number', (r) => r.id_number),
